@@ -1,0 +1,210 @@
+import { type InkadeClient } from "@inkade/sdk";
+import { loadOfflineQueueItems, saveOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import type { ClipperOfflineQueueItem, ClipperOfflineQueueItemStatus } from "../../shared/storage/types.ts";
+import { formatErrorMessage } from "../../shared/webext.ts";
+import { executeOfflineQueueItem } from "../offline-action-registry.ts";
+import {
+  buildFailedQueueItemPatch,
+  capClipperQueueItems,
+  combineQueueErrors,
+  countClipperQueueBuckets,
+  finalizeQueueSave,
+  MAX_DEAD_LETTER_ITEMS,
+  updateOfflineBadge,
+  type OfflineFlushOptions,
+  type OfflineFlushResult,
+  type OfflineRetryItemResult,
+} from "../offline-queue-policy.ts";
+import { hasSyncPushSupport } from "../sync-protocol.ts";
+import { isSyncPushBatchEligible } from "./replay-shared.ts";
+import { flushSyncEligibleRun } from "./flush.ts";
+import {
+  isForeignScopeQueueItem,
+  resolveClientFlushScopeKey,
+  withOfflineQueueLock,
+} from "./storage.ts";
+
+export async function retryOfflineQueueItem(
+  client: InkadeClient,
+  id: string,
+): Promise<OfflineRetryItemResult> {
+  return withOfflineQueueLock(async () => {
+    const items = await loadOfflineQueueItems();
+    const target = items.find((item) => item.id === id);
+    if (!target) {
+      const counts = countClipperQueueBuckets(items);
+      return { synced: false, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
+    }
+
+    const activeScope = await resolveClientFlushScopeKey(client);
+    if (isForeignScopeQueueItem(target, activeScope)) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: false,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        status: target.status,
+        error: "Queued item belongs to a different Inkade server or account",
+      };
+    }
+
+    let next: ClipperOfflineQueueItem[];
+    let synced = false;
+    let status: ClipperOfflineQueueItemStatus | undefined;
+    let errMsg: string | undefined;
+
+    if (hasSyncPushSupport(client) && isSyncPushBatchEligible(target)) {
+      const aliasMap = new Map<string, string>();
+      const res = await flushSyncEligibleRun(client, [target], items, Date.now(), aliasMap);
+      if (res.synced === 1 && res.remaining.length === 0) {
+        next = items.filter((item) => item.id !== id);
+        synced = true;
+      } else {
+        const patched = res.remaining[0] ?? target;
+        next = capClipperQueueItems(items.map((item) => (item.id === id ? patched : item)));
+        status = patched.status;
+        errMsg = patched.lastError?.message ?? res.lastError;
+      }
+    } else {
+      try {
+        await executeOfflineQueueItem(client, target);
+        next = items.filter((item) => item.id !== id);
+        synced = true;
+      } catch (err) {
+        const updated = buildFailedQueueItemPatch(target, err, Date.now());
+        next = capClipperQueueItems(items.map((item) => (item.id === id ? updated : item)));
+        status = updated.status;
+        errMsg = updated.lastError?.message ?? formatErrorMessage(err);
+      }
+    }
+
+    const summary = await finalizeQueueSave(items, next, await saveOfflineQueueItems(next));
+    const combinedErr = combineQueueErrors(errMsg, summary.storageError);
+    return {
+      synced: summary.saved && synced,
+      remaining: summary.remaining,
+      deadLetterCount: summary.deadLetterCount,
+      ...(status ? { status } : {}),
+      ...(combinedErr ? { error: combinedErr } : {}),
+    };
+  });
+}
+
+function collectSyncEligibleRun(
+  items: readonly ClipperOfflineQueueItem[],
+  startIndex: number,
+  activeScope: string | null,
+  respectBackoff: boolean,
+  nowMs: number,
+): { readonly run: ClipperOfflineQueueItem[]; readonly endIndex: number } {
+  const run: ClipperOfflineQueueItem[] = [items[startIndex]!];
+  let j = startIndex + 1;
+  while (j < items.length) {
+    const nextItem = items[j]!;
+    if (isForeignScopeQueueItem(nextItem, activeScope)) break;
+    if (nextItem.status === "dead_letter" || nextItem.status === "evicted") break;
+    if (respectBackoff && nextItem.status === "retry_wait" && nextItem.nextRetryAt) {
+      const retryAtMs = Date.parse(nextItem.nextRetryAt);
+      if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) break;
+    }
+    if (!isSyncPushBatchEligible(nextItem)) break;
+    run.push(nextItem);
+    j += 1;
+  }
+  return { run, endIndex: j };
+}
+
+function shouldDeferToBackoff(
+  item: ClipperOfflineQueueItem,
+  respectBackoff: boolean,
+  nowMs: number,
+): boolean {
+  if (!respectBackoff || item.status !== "retry_wait" || !item.nextRetryAt) return false;
+  const retryAtMs = Date.parse(item.nextRetryAt);
+  return Number.isFinite(retryAtMs) && retryAtMs > nowMs;
+}
+
+export async function flushOfflineQueue(
+  client: InkadeClient,
+  options?: OfflineFlushOptions,
+): Promise<OfflineFlushResult> {
+  return withOfflineQueueLock(async () => {
+    const items = await loadOfflineQueueItems();
+    if (items.length === 0) {
+      await updateOfflineBadge(0);
+      return { synced: 0, remaining: 0 };
+    }
+    const nowMs = options?.now ?? Date.now();
+    const respectBackoff = options?.respectBackoff ?? true;
+    const requestedDeadCap = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
+    const maxDeadLetterItems = requestedDeadCap > 0 ? requestedDeadCap : MAX_DEAD_LETTER_ITEMS;
+    const activeScope = await resolveClientFlushScopeKey(client);
+    let synced = 0;
+    let lastError: string | undefined;
+    const remaining: ClipperOfflineQueueItem[] = [];
+    const useSyncPushBatch = hasSyncPushSupport(client);
+    const aliasMap = new Map<string, string>();
+
+    let i = 0;
+    while (i < items.length) {
+      const item = items[i]!;
+      if (
+        isForeignScopeQueueItem(item, activeScope) ||
+        item.status === "dead_letter" ||
+        item.status === "evicted"
+      ) {
+        remaining.push(item);
+        i += 1;
+        continue;
+      }
+      if (shouldDeferToBackoff(item, respectBackoff, nowMs)) {
+        remaining.push(...items.slice(i));
+        break;
+      }
+
+      if (useSyncPushBatch && isSyncPushBatchEligible(item)) {
+        const { run, endIndex } = collectSyncEligibleRun(
+          items,
+          i,
+          activeScope,
+          respectBackoff,
+          nowMs,
+        );
+        const batchOutcome = await flushSyncEligibleRun(client, run, items, nowMs, aliasMap);
+        synced += batchOutcome.synced;
+        remaining.push(...batchOutcome.remaining);
+        if (batchOutcome.lastError) lastError = batchOutcome.lastError;
+        if (batchOutcome.stoppedOnRetryWait) {
+          remaining.push(...items.slice(endIndex));
+          break;
+        }
+        i = endIndex;
+        continue;
+      }
+
+      try {
+        await executeOfflineQueueItem(client, item);
+        synced += 1;
+      } catch (err) {
+        const updated = buildFailedQueueItemPatch(item, err, nowMs);
+        lastError = updated.lastError?.message;
+        remaining.push(updated);
+        if (updated.status !== "dead_letter") {
+          remaining.push(...items.slice(i + 1));
+          break;
+        }
+      }
+      i += 1;
+    }
+
+    const capped = capClipperQueueItems(remaining, maxDeadLetterItems);
+    const summary = await finalizeQueueSave(items, capped, await saveOfflineQueueItems(capped));
+    const combinedErr = combineQueueErrors(lastError, summary.storageError);
+    return {
+      synced,
+      remaining: summary.remaining,
+      ...(summary.deadLetterCount > 0 ? { deadLetterCount: summary.deadLetterCount } : {}),
+      ...(combinedErr ? { lastError: combinedErr } : {}),
+    };
+  });
+}

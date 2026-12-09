@@ -196,7 +196,8 @@ export async function updateOfflineBadge(count: number): Promise<void> {
       await action.setBadgeText({ text: "" });
     }
   } catch {
-    // ignore badge errors in headless/test environments
+    // intentional-fallback: badge APIs are unavailable in headless/test contexts; the queue is
+    // already persisted, so badge failure must not roll back the write.
   }
 }
 

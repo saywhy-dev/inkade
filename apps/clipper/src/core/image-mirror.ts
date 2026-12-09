@@ -97,7 +97,8 @@ async function tryCompressToWebp(
       };
     }
   } catch {
-    /* Graceful fallback to original image bytes */
+    // intentional-fallback: WebP re-encode is an optimization; keep original bytes and mime type
+    // so a single unsupported image never drops the mirrored attachment.
   }
   return { bytes, mimeType };
 }

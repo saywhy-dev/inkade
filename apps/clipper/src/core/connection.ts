@@ -143,7 +143,8 @@ export async function appendClipToDailySafely(
   try {
     return await appendClipToDaily(client, input);
   } catch {
-    /* Daily append is optional and may fail if Daily Space is out of token scope */
+    // intentional-fallback: daily append is optional and can be rejected when Daily is outside
+    // the token scope; returning undefined keeps the primary clip submission successful.
     return undefined;
   }
 }
