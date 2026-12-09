@@ -23,6 +23,7 @@ import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import {
   buildCorsOriginAllowlist,
   isAllowedCorsOrigin,
+  isSameWebSocketOrigin,
 } from "./auth/origin-policy.ts";
 import {
   createPrincipalMiddleware,
@@ -75,6 +76,49 @@ export interface InkadeAppInstance {
   readonly ready: Promise<void>;
   readonly fetch: InkadeAppFetch;
   close(): void;
+}
+
+const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const LOOPBACK_BIND_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+function isLoopbackBindHostname(rawHost: string | undefined): boolean {
+  const trimmed = rawHost?.trim().toLowerCase();
+  if (!trimmed) return false;
+  return LOOPBACK_BIND_HOSTNAMES.has(trimmed);
+}
+
+/** Fetch Metadata already classifies the request as not same-origin. */
+function isCrossSiteFetchMetadata(rawSecFetchSite: string | undefined): boolean {
+  const value = rawSecFetchSite?.trim().toLowerCase();
+  return value === "cross-site" || value === "same-site";
+}
+
+function crossOriginMutationForbidden(c: Context<InkadeAppEnv, "*">): Response {
+  return c.json(
+    {
+      error: {
+        code: "FORBIDDEN",
+        message: "Cross-origin cookie-authenticated mutations are blocked",
+      },
+    },
+    403,
+  );
+}
+
+/**
+ * Production fail-closed gate for passwordless local auto-auth: an instance that can be reached
+ * from a non-loopback interface must never turn anonymous requests into the workspace owner.
+ */
+function assertLocalAutoAuthIsSafe(localAutoAuth: boolean): void {
+  if (!localAutoAuth || process.env.NODE_ENV !== "production") return;
+  if (process.env.INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH === "true") return;
+  const bindHost = process.env.HOST ?? "0.0.0.0";
+  if (isLoopbackBindHostname(bindHost)) return;
+  throw new Error(
+    `INKADE_LOCAL_AUTO_AUTH=true is refused in production while HOST="${bindHost}" is not loopback. ` +
+      "Bind to 127.0.0.1/localhost/::1, disable local auto-auth, or set " +
+      "INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH=true to explicitly accept anonymous owner access",
+  );
 }
 
 function resolveDefaultXFrameOptions(frameAncestors: string): "SAMEORIGIN" | "DENY" | null {
@@ -264,6 +308,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
         "refusing to start with a missing, short, or placeholder secret",
     );
   }
+  assertLocalAutoAuthIsSafe(localAutoAuth);
 
   const sidecarSecret =
     options.sidecarSecret === undefined ? undefined : options.sidecarSecret.trim();
@@ -397,7 +442,20 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       return;
     }
     const origin = c.req.header("origin");
+    const cookieAuthenticatedMutation =
+      UNSAFE_HTTP_METHODS.has(c.req.method.toUpperCase()) &&
+      Boolean(c.req.header("cookie")?.trim()) &&
+      parseBearerHeader(c.req.header("authorization")) === null &&
+      !(
+        sidecarSecret &&
+        constantTimeSecretMatch(c.req.header("x-inkade-sidecar-secret")?.trim() ?? "", sidecarSecret)
+      );
     if (!origin) {
+      // A browser mutation that omits Origin (sandboxed iframe, legacy client) is still CSRF when
+      // Fetch Metadata already labels it cross-site/same-site; reject before any handler runs.
+      if (cookieAuthenticatedMutation && isCrossSiteFetchMetadata(c.req.header("sec-fetch-site"))) {
+        return crossOriginMutationForbidden(c);
+      }
       await next();
       return;
     }
@@ -405,6 +463,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       c.header("Vary", "Origin", { append: true });
       if (c.req.method === "OPTIONS") {
         return c.body(null, 403);
+      }
+      // Cookie-authenticated unsafe methods from a non-allowlisted origin are never executed,
+      // even when the browser labels them same-site: a sibling subdomain shares session cookies.
+      if (cookieAuthenticatedMutation && !isSameWebSocketOrigin(origin, c.req.raw)) {
+        return crossOriginMutationForbidden(c);
       }
       await next();
       return;
@@ -462,11 +525,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
 
     logger.error({ err }, "Unhandled server error");
+    // Never echo internal parser/driver text to clients; the details stay in the server log.
     return c.json(
       {
         error: {
           code: "INTERNAL_ERROR",
-          message: err instanceof Error ? err.message : "Internal server error",
+          message: "Internal server error",
         },
       },
       500,

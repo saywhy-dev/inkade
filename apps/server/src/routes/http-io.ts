@@ -15,12 +15,23 @@ export function decodeBase64Payload(raw: string): Uint8Array {
 }
 
 /**
+ * Reads a request body as text, converting transport/decoding failures into client errors.
+ */
+async function readBodyTextOrThrow(req: { readonly text: () => Promise<string> }): Promise<string> {
+  try {
+    return await req.text();
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Unable to read request body");
+  }
+}
+
+/**
  * Parses a required JSON request body, throwing `400 VALIDATION_ERROR` on empty or malformed JSON.
  */
 export async function parseJsonBodyOrThrow<T = unknown>(
   req: { readonly text: () => Promise<string> },
 ): Promise<T> {
-  const text = await req.text();
+  const text = await readBodyTextOrThrow(req);
   if (text.trim().length === 0) {
     throw new InkadeError("VALIDATION_ERROR", "JSON request body is required");
   }
@@ -38,7 +49,7 @@ export async function parseJsonBodyOrThrow<T = unknown>(
 export async function parseOptionalJsonBody<T = Record<string, unknown>>(
   req: { readonly text: () => Promise<string> },
 ): Promise<T> {
-  const text = await req.text();
+  const text = await readBodyTextOrThrow(req);
   if (text.trim().length === 0) {
     return {} as T;
   }
@@ -49,10 +60,106 @@ export async function parseOptionalJsonBody<T = Record<string, unknown>>(
   }
 }
 
+/**
+ * Parses a single-range `Range: bytes=<start>-<end>` header against a known total length.
+ * Returns `null` for absent/unsatisfiable/multi-range requests so callers serve the full body.
+ */
+export function parseByteRangeHeader(
+  rangeHeader: string | undefined,
+  totalLength: number,
+): { readonly start: number; readonly end: number } | null {
+  if (!rangeHeader) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return null;
+  const startRaw = match[1] ?? "";
+  const endRaw = match[2] ?? "";
+  if (!startRaw && !endRaw) return null;
+
+  let start = startRaw ? Number.parseInt(startRaw, 10) : 0;
+  let end = endRaw ? Number.parseInt(endRaw, 10) : totalLength - 1;
+  if (!startRaw && endRaw) {
+    const suffixLen = Number.parseInt(endRaw, 10);
+    start = Math.max(0, totalLength - suffixLen);
+    end = totalLength - 1;
+  }
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    start > end ||
+    start >= totalLength
+  ) {
+    return null;
+  }
+  return { start, end: Math.min(end, totalLength - 1) };
+}
+
 export interface MultipartFileResult {
   readonly bytes: Uint8Array;
   readonly filename: string;
   readonly mimeType: string;
+}
+
+function payloadTooLargeError(maxBytes: number): InkadeError {
+  return new InkadeError("VALIDATION_ERROR", `Request body exceeds maximum ${maxBytes} bytes`, {
+    maxBytes,
+  });
+}
+
+/**
+ * Reads a request body with a hard byte budget enforced *while streaming*, so a chunked upload
+ * without `Content-Length` can never be buffered past the limit.
+ */
+export async function readRequestBytesWithLimit(
+  req: { readonly body: ReadableStream<Uint8Array> | null; readonly headers: Headers },
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const declaredLength = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw payloadTooLargeError(maxBytes);
+  }
+  const body = req.body;
+  if (!body) return new Uint8Array();
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        throw payloadTooLargeError(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // intentional-fallback: the stream is already errored or closed; nothing left to cancel
+    }
+  }
+
+  if (chunks.length === 1) return chunks[0] ?? new Uint8Array();
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+/** UTF-8 variant of {@link readRequestBytesWithLimit}. */
+export async function readRequestTextWithLimit(
+  req: { readonly body: ReadableStream<Uint8Array> | null; readonly headers: Headers },
+  maxBytes: number,
+): Promise<string> {
+  const bytes = await readRequestBytesWithLimit(req, maxBytes);
+  return new TextDecoder().decode(bytes);
 }
 
 export async function readMultipartFile(
@@ -111,7 +218,14 @@ export async function readMultipartFileOrBase64(
 ): Promise<MultipartOrBase64Result> {
   const contentType = c.req.header("content-type") ?? "";
   if (contentType.includes("multipart/form-data")) {
-    const formData = await c.req.formData();
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      // Malformed multipart bodies throw native parser errors; report them as client errors and
+      // never leak parser internals through the 500 fallback.
+      throw new InkadeError("VALIDATION_ERROR", "Malformed multipart/form-data request body");
+    }
     const file = await readMultipartFile(formData, {
       defaultFilename: options.defaultFilename,
       defaultMimeType: options.defaultMimeType,

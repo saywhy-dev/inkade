@@ -37,7 +37,23 @@ import {
 } from "./scope-guard.ts";
 
 const UPLOADING_HALF_STATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/**
+ * Bounded half-state check: a pending upload is discovered by looking only at the newest handful of
+ * documents. A random 404 must never read thousands of document bodies.
+ */
+const UPLOADING_HALF_STATE_MAX_DOCS = 20;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const DEFAULT_MAX_ATTACHMENT_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+export function resolveMaxAttachmentUploadBytes(
+  rawValue: string | undefined = process.env.INKADE_ATTACHMENT_MAX_BYTES,
+): number {
+  const parsed = Number(rawValue ?? "");
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_MAX_ATTACHMENT_UPLOAD_BYTES;
+  }
+  return Math.floor(parsed);
+}
 
 export interface UploadAttachmentServiceInput {
   readonly id?: AttachmentId | undefined;
@@ -221,6 +237,14 @@ export class AttachmentService {
     input: UploadAttachmentServiceInput,
   ): Promise<UploadAttachmentResult> {
     await this.assertUploadAuthorized(principal, input.documentId);
+    const maxUploadBytes = resolveMaxAttachmentUploadBytes();
+    if (input.bytes.byteLength > maxUploadBytes) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Attachment exceeds maximum upload size of ${maxUploadBytes} bytes`,
+        { maxBytes: maxUploadBytes },
+      );
+    }
 
     if (input.id !== undefined && !isClientDeterministicId(ID_PREFIXES.attachment, input.id)) {
       throw new InkadeError(
@@ -409,7 +433,7 @@ export class AttachmentService {
         tagAllowlist: scopeFilter.tagAllowlist,
         includeTrashed: false,
         includeSystem: true,
-        maxDocuments: 50_000,
+        maxDocuments: UPLOADING_HALF_STATE_MAX_DOCS,
       },
     )) {
       for (const summary of batch) {
@@ -445,6 +469,32 @@ export class AttachmentService {
     principal: Principal,
     attachmentId: AttachmentId,
   ): Promise<{ readonly attachment: AttachmentRecord; readonly bytes: Uint8Array }> {
+    const { attachment, blobPath } = await this.resolveDownloadBlob(principal, attachmentId);
+
+    let data: Buffer;
+    try {
+      data = await readFile(blobPath);
+    } catch {
+      throw new InkadeError("NOT_FOUND", `Attachment blob "${attachmentId}" is missing on disk`);
+    }
+
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const actualHash = await sha256Hex(bytes);
+    if (actualHash !== attachment.sha256) {
+      throw new InkadeError("INTERNAL_ERROR", `Attachment "${attachmentId}" failed SHA-256 check`);
+    }
+
+    return { attachment, bytes };
+  }
+
+  /**
+   * Stream-ready download descriptor. Blob bytes are intentionally *not* read or re-hashed here:
+   * SHA-256 is verified once on write, and HTTP downloads stream straight from disk (Range-safe).
+   */
+  async resolveDownloadBlob(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
     let attachment: AttachmentRecord;
     try {
       attachment = await this.getAttachment(principal, attachmentId);
@@ -462,21 +512,12 @@ export class AttachmentService {
       throw err;
     }
     const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
-
-    let data: Buffer;
     try {
-      data = await readFile(blobPath);
+      await access(blobPath);
     } catch {
       throw new InkadeError("NOT_FOUND", `Attachment blob "${attachmentId}" is missing on disk`);
     }
-
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    const actualHash = await sha256Hex(bytes);
-    if (actualHash !== attachment.sha256) {
-      throw new InkadeError("INTERNAL_ERROR", `Attachment "${attachmentId}" failed SHA-256 check`);
-    }
-
-    return { attachment, bytes };
+    return { attachment, blobPath };
   }
 
   async listAttachments(

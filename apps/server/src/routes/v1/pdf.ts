@@ -16,33 +16,10 @@ import {
   buildDownloadHeaders,
   multipartTagsFieldSchema,
   normalizeTagValues,
+  parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-
-function parseByteRangeHeader(
-  rangeHeader: string | undefined,
-  totalLength: number,
-): { readonly start: number; readonly end: number } | null {
-  if (!rangeHeader) return null;
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-  if (!match) return null;
-  const startRaw = match[1] ?? "";
-  const endRaw = match[2] ?? "";
-  if (!startRaw && !endRaw) return null;
-
-  let start = startRaw ? Number.parseInt(startRaw, 10) : 0;
-  let end = endRaw ? Number.parseInt(endRaw, 10) : totalLength - 1;
-  if (!startRaw && endRaw) {
-    const suffixLen = Number.parseInt(endRaw, 10);
-    start = Math.max(0, totalLength - suffixLen);
-    end = totalLength - 1;
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalLength) {
-    return null;
-  }
-  return { start, end: Math.min(end, totalLength - 1) };
-}
 
 export function registerPdfRoutes(
   router: Hono<InkadeAppEnv>,

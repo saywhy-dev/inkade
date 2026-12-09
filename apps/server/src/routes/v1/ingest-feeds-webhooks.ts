@@ -12,6 +12,7 @@ import {
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { readRequestTextWithLimit } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
@@ -25,21 +26,10 @@ export function registerPublicIngestRoutes(
     if (webhookToken === "audio") {
       return next();
     }
-    const contentLength = Number(c.req.header("content-length") ?? 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_WEBHOOK_BODY_BYTES) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Webhook payload exceeds maximum ${MAX_WEBHOOK_BODY_BYTES} bytes`,
-      );
-    }
-
-    const rawText = await c.req.text();
-    if (Buffer.byteLength(rawText, "utf8") > MAX_WEBHOOK_BODY_BYTES) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Webhook payload exceeds maximum ${MAX_WEBHOOK_BODY_BYTES} bytes`,
-      );
-    }
+    // Authenticate the path token first: unauthenticated callers must never reach the body read,
+    // and the body budget is enforced while streaming (chunked requests declare no length).
+    await services.ingest.assertWebhookTokenActive(webhookToken);
+    const rawText = await readRequestTextWithLimit(c.req.raw, MAX_WEBHOOK_BODY_BYTES);
 
     const contentType = c.req.header("content-type") ?? "";
     let candidate: unknown;

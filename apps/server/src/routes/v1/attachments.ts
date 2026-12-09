@@ -18,6 +18,7 @@ import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
   decodeBase64Payload,
+  parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
@@ -185,9 +186,11 @@ export function registerAttachmentRoutes(
   router.get("/attachments/:id/download", zValidate("param", attachmentIdParamSchema), async (c) => {
     const principal = c.get("principal");
     const attachmentId = c.req.valid("param").id;
-    let downloaded: Awaited<ReturnType<InkadeServices["attachment"]["downloadAttachment"]>>;
+    let resolved: Awaited<
+      ReturnType<InkadeServices["attachment"]["resolveDownloadBlob"]>
+    >;
     try {
-      downloaded = await services.attachment.downloadAttachment(principal, attachmentId);
+      resolved = await services.attachment.resolveDownloadBlob(principal, attachmentId);
     } catch (err) {
       if (
         isInkadeError(err) &&
@@ -214,24 +217,47 @@ export function registerAttachmentRoutes(
       }
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
-    const { attachment, bytes } = downloaded;
-    const body = new Uint8Array(bytes.byteLength);
-    body.set(bytes);
+    const { attachment, blobPath } = resolved;
+    const file = Bun.file(blobPath);
+    const totalBytes = file.size;
     const normalizedMime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
     const isSafeInline =
       SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) ||
       normalizedMime.startsWith("audio/") ||
       normalizedMime.startsWith("video/");
     const disposition = isSafeInline ? "inline" : "attachment";
-    return new Response(body, {
+    const range = parseByteRangeHeader(c.req.header("range"), totalBytes);
+    if (range) {
+      const sliceLength = range.end - range.start + 1;
+      // `.stream()` keeps Bun from re-applying the request Range to a file-backed body; the
+      // slice itself is lazy, so only the requested bytes are ever read.
+      return new Response(file.slice(range.start, range.end + 1).stream(), {
+        status: 206,
+        headers: buildDownloadHeaders({
+          filename: attachment.filename,
+          mimeType: attachment.mimeType || "application/octet-stream",
+          byteLength: sliceLength,
+          disposition,
+          fallbackFilename: "attachment.bin",
+          extraHeaders: {
+            "accept-ranges": "bytes",
+            "content-range": `bytes ${range.start}-${range.end}/${totalBytes}`,
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
+          },
+        }),
+      });
+    }
+    return new Response(file.stream(), {
       status: 200,
       headers: buildDownloadHeaders({
         filename: attachment.filename,
         mimeType: attachment.mimeType || "application/octet-stream",
-        byteLength: attachment.byteSize,
+        byteLength: totalBytes,
         disposition,
         fallbackFilename: "attachment.bin",
         extraHeaders: {
+          "accept-ranges": "bytes",
           "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
         },

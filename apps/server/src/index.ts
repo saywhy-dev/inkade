@@ -33,6 +33,21 @@ function parsePreferredSidecarPort(raw: string | undefined): number {
   return parsed;
 }
 
+/** Grace window for in-flight requests before active connections are force-closed on shutdown. */
+export const SHUTDOWN_GRACE_MS = 400;
+
+/**
+ * Stops a listening server without hanging on open SSE / long-poll connections: `stop(false)` waits
+ * for every connection to close on its own, so it is raced against a short grace window and then
+ * hard-closed. Keeping this in one place lets the WAL checkpoint + `close()` always run.
+ */
+export async function stopListeningServer(server: {
+  stop(closeActiveConnections?: boolean): Promise<void> | void;
+}): Promise<void> {
+  await Promise.race([server.stop(false), Bun.sleep(SHUTDOWN_GRACE_MS)]);
+  await server.stop(true);
+}
+
 async function runStandardServer(): Promise<void> {
   const port = Number(process.env.PORT ?? 3456);
   const host = process.env.HOST ?? "0.0.0.0";
@@ -49,7 +64,8 @@ async function runStandardServer(): Promise<void> {
   const server = Bun.serve({
     port,
     hostname: host,
-    fetch: (req) => instance.fetch(req),
+    // Forward Bun's server handle so the app can key rate limits on the real socket peer.
+    fetch: (req, server) => instance.fetch(req, server),
     idleTimeout: 120,
   });
 
@@ -64,7 +80,7 @@ async function runStandardServer(): Promise<void> {
     shuttingDown = true;
     instance.logger.info({ signal }, "Shutting down Inkade server");
     try {
-      await server.stop(false);
+      await stopListeningServer(server);
     } catch {
       // Ignore server stop errors during teardown
     }
