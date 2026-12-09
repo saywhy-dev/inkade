@@ -73,9 +73,38 @@ export function extractWikilinks(markdown: string): ExtractedWikilink[] {
 
 /**
  * Extracts inline `#tags` from Markdown prose while ignoring headings, code blocks, and URL fragments.
+ *
+ * Results are memoized because this runs per task card, per kanban card, and on every Tasks search
+ * keystroke over the full (paginated) task list: a full unified/remark-parse pipeline per call costs
+ * ~48µs, i.e. ~100ms per keystroke for 2,000 tasks.
  */
 export function extractInlineTags(markdown: string): string[] {
   if (!markdown.includes("#")) return [];
+  if (markdown.length > INLINE_TAG_CACHE_MAX_INPUT_CHARS) return computeInlineTags(markdown);
+
+  const cached = inlineTagCache.get(markdown);
+  if (cached) return [...cached];
+
+  const tags = computeInlineTags(markdown);
+  if (inlineTagCache.size >= INLINE_TAG_CACHE_MAX_ENTRIES) {
+    const oldestKey = inlineTagCache.keys().next().value;
+    if (oldestKey !== undefined) inlineTagCache.delete(oldestKey);
+  }
+  inlineTagCache.set(markdown, tags);
+  return [...tags];
+}
+
+const INLINE_TAG_CACHE_MAX_ENTRIES = 2_048;
+/**
+ * Only inline-sized inputs are memoized (task bullets, card titles, list rows). Whole documents are
+ * parsed on demand so bulk import/index paths never pin hundreds of KB per cache entry.
+ */
+const INLINE_TAG_CACHE_MAX_INPUT_CHARS = 4_096;
+
+/** Insertion-ordered memo (FIFO eviction); the parse result depends only on the input string. */
+const inlineTagCache = new Map<string, readonly string[]>();
+
+function computeInlineTags(markdown: string): string[] {
   const tree = parseAst(markdown);
   const seen = new Set<string>();
 
