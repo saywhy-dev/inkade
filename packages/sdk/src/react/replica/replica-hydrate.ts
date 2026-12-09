@@ -22,7 +22,10 @@ import {
   readReplicaSpaces,
   readReplicaTemplates,
 } from "./replica-readers.ts";
-import { buildHydratedInfinitePages } from "./replica-hydrate-pages.ts";
+import {
+  buildHydratedInfinitePages,
+  mergeMonotonicOnlineDocumentList,
+} from "./replica-hydrate-pages.ts";
 import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
 import { readReplicaTasks } from "./replica-tasks.ts";
 
@@ -69,23 +72,6 @@ function shouldOverwriteDaily(
     isOffline || !existing || nextVersion > existing.document.version ||
     (nextVersion === existing.document.version && nextNodeCount > existing.nodes.length)
   );
-}
-
-function mergeMonotonicOnlineDocumentList(
-  existing: readonly DocumentSummary[],
-  replicaList: readonly DocumentSummary[],
-): readonly DocumentSummary[] | null {
-  const replicaById = new Map(replicaList.map((doc) => [doc.id, doc] as const));
-  let changed = false;
-  const next = existing.map((cached) => {
-    const incoming = replicaById.get(cached.id);
-    if (incoming && incoming.version > cached.version) {
-      changed = true;
-      return incoming;
-    }
-    return cached;
-  });
-  return changed ? next : null;
 }
 
 /**

@@ -51,3 +51,24 @@ export function buildHydratedInfinitePages(
   }
   return { pages, pageParams };
 }
+
+/**
+ * Monotonically upgrades existing cached document list rows when the synced local replica carries
+ * a strictly newer server version, while preserving server-only rows not yet pulled into replica.
+ */
+export function mergeMonotonicOnlineDocumentList(
+  existing: readonly DocumentSummary[],
+  replicaList: readonly DocumentSummary[],
+): readonly DocumentSummary[] | null {
+  const replicaById = new Map(replicaList.map((doc) => [doc.id, doc] as const));
+  let changed = false;
+  const next = existing.map((cached) => {
+    const incoming = replicaById.get(cached.id);
+    if (incoming && incoming.version > cached.version) {
+      changed = true;
+      return incoming;
+    }
+    return cached;
+  });
+  return changed ? next : null;
+}

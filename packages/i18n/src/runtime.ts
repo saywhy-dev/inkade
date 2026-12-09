@@ -36,6 +36,45 @@ export interface CreateInkadeI18nRuntimeOptions {
     | undefined;
 }
 
+function createLocaleSwitchController(
+  inkadeI18n: I18nInstance,
+  loadLocaleBundle: CreateInkadeI18nRuntimeOptions["loadLocaleBundle"],
+) {
+  let localeSwitchSeq = 0;
+  const pendingLoads = new Map<InkadeLocale, Promise<void>>();
+
+  function loadLocaleOnce(locale: InkadeLocale): Promise<void> {
+    if (inkadeI18n.hasResourceBundle(locale, "translation") || !loadLocaleBundle) {
+      return Promise.resolve();
+    }
+    const existing = pendingLoads.get(locale);
+    if (existing) return existing;
+    const pending = loadLocaleBundle(locale, inkadeI18n).finally(() => {
+      pendingLoads.delete(locale);
+    });
+    pendingLoads.set(locale, pending);
+    return pending;
+  }
+
+  function applyLocaleChange(locale: InkadeLocale): void {
+    const seq = ++localeSwitchSeq;
+    if (!inkadeI18n.hasResourceBundle(locale, "translation") && loadLocaleBundle) {
+      void loadLocaleOnce(locale)
+        .then(() => {
+          if (seq !== localeSwitchSeq) return;
+          return inkadeI18n.changeLanguage(locale);
+        })
+        .catch(() => {
+          // intentional-fallback: keep fallback catalog active if dynamic locale chunk fails
+        });
+      return;
+    }
+    void inkadeI18n.changeLanguage(locale);
+  }
+
+  return { loadLocaleOnce, applyLocaleChange };
+}
+
 /**
  * Builds an isolated i18next runtime over an explicit resource bundle.
  *
@@ -68,37 +107,10 @@ export function createInkadeI18nRuntime(
 
   syncDocumentLang(normalizeInkadeLocale(inkadeI18n.language));
 
-  let localeSwitchSeq = 0;
-  const pendingLoads = new Map<InkadeLocale, Promise<void>>();
-
-  function loadLocaleOnce(locale: InkadeLocale): Promise<void> {
-    if (inkadeI18n.hasResourceBundle(locale, "translation") || !options.loadLocaleBundle) {
-      return Promise.resolve();
-    }
-    const existing = pendingLoads.get(locale);
-    if (existing) return existing;
-    const pending = options.loadLocaleBundle(locale, inkadeI18n).finally(() => {
-      pendingLoads.delete(locale);
-    });
-    pendingLoads.set(locale, pending);
-    return pending;
-  }
-
-  function applyLocaleChange(locale: InkadeLocale): void {
-    const seq = ++localeSwitchSeq;
-    if (!inkadeI18n.hasResourceBundle(locale, "translation") && options.loadLocaleBundle) {
-      void loadLocaleOnce(locale)
-        .then(() => {
-          if (seq !== localeSwitchSeq) return;
-          return inkadeI18n.changeLanguage(locale);
-        })
-        .catch(() => {
-          // intentional-fallback: keep fallback catalog active if dynamic locale chunk fails
-        });
-      return;
-    }
-    void inkadeI18n.changeLanguage(locale);
-  }
+  const { loadLocaleOnce, applyLocaleChange } = createLocaleSwitchController(
+    inkadeI18n,
+    options.loadLocaleBundle,
+  );
 
   function initInkadeI18n(locale?: InkadeLocale): InkadeLocale {
     const target = locale ?? detectInitialLocale();
@@ -135,12 +147,30 @@ export function createInkadeI18nRuntime(
   }
 
   const t: TFunction<"translation", undefined> = inkadeI18n.t.bind(inkadeI18n);
+  const useInkadeTranslation = () => useTranslation("translation", { i18n: inkadeI18n });
+  const useInkadeLocale = createUseInkadeLocale(inkadeI18n, getInkadeLocale, setInkadeLocale);
+  const InkadeI18nProvider = createInkadeI18nProvider(inkadeI18n, setInkadeLocale);
 
-  function useInkadeTranslation() {
-    return useTranslation("translation", { i18n: inkadeI18n });
-  }
+  return {
+    i18n: inkadeI18n,
+    resources,
+    initInkadeI18n,
+    ensureInkadeLocaleLoaded,
+    getInkadeLocale,
+    setInkadeLocale,
+    t,
+    useInkadeTranslation,
+    useInkadeLocale,
+    InkadeI18nProvider,
+  };
+}
 
-  function useInkadeLocale(): {
+function createUseInkadeLocale(
+  inkadeI18n: I18nInstance,
+  getInkadeLocale: () => InkadeLocale,
+  setInkadeLocale: (next: InkadeLocale) => void,
+) {
+  return function useInkadeLocale(): {
     readonly locale: InkadeLocale;
     readonly setLocale: (next: InkadeLocale) => void;
     readonly locales: readonly InkadeLocale[];
@@ -161,14 +191,15 @@ export function createInkadeI18nRuntime(
       setInkadeLocale(next);
     }, []);
 
-    return {
-      locale,
-      setLocale: updateLocale,
-      locales: SUPPORTED_LOCALES,
-    };
-  }
+    return { locale, setLocale: updateLocale, locales: SUPPORTED_LOCALES };
+  };
+}
 
-  function InkadeI18nProvider({
+function createInkadeI18nProvider(
+  inkadeI18n: I18nInstance,
+  setInkadeLocale: (next: InkadeLocale) => void,
+) {
+  return function InkadeI18nProvider({
     children,
     locale,
   }: {
@@ -182,18 +213,5 @@ export function createInkadeI18nRuntime(
     }, [locale]);
 
     return React.createElement(I18nextProvider, { i18n: inkadeI18n }, children);
-  }
-
-  return {
-    i18n: inkadeI18n,
-    resources,
-    initInkadeI18n,
-    ensureInkadeLocaleLoaded,
-    getInkadeLocale,
-    setInkadeLocale,
-    t,
-    useInkadeTranslation,
-    useInkadeLocale,
-    InkadeI18nProvider,
   };
 }
