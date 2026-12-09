@@ -9,7 +9,18 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-export const inkadeHighlightsDecorationKey = new PluginKey("inkadeHighlightsDecoration");
+export const inkadeHighlightsDecorationKey =
+  new PluginKey<HighlightsDecorationPluginState>("inkadeHighlightsDecoration");
+
+/** Dispatched meta value that forces a full re-anchor of every highlight decoration. */
+export const REFRESH_HIGHLIGHT_DECORATIONS_META = "refresh";
+
+interface HighlightsDecorationPluginState {
+  readonly decorations: DecorationSet;
+  readonly highlights: readonly DocumentHighlight[];
+  readonly activeHighlightId: HighlightId | null;
+  readonly hoveredHighlightId: HighlightId | null;
+}
 
 export interface HighlightsDecorationOptions {
   readonly getHighlights: () => readonly DocumentHighlight[];
@@ -115,34 +126,64 @@ export const InkadeHighlightsDecorationExtension = Extension.create<HighlightsDe
 
   addProseMirrorPlugins() {
     const { getHighlights, getActiveHighlightId, getHoveredHighlightId } = this.options;
-    let cachedDoc: PMNode | null = null;
-    let cachedHighlights: readonly DocumentHighlight[] | null = null;
-    let cachedActiveId: string | null = null;
-    let cachedHoveredId: string | null = null;
-    let cachedDecos = DecorationSet.empty;
 
     return [
-      new Plugin({
+      new Plugin<HighlightsDecorationPluginState>({
         key: inkadeHighlightsDecorationKey,
+        state: {
+          init(_config, state): HighlightsDecorationPluginState {
+            const highlights = getHighlights();
+            const activeHighlightId = getActiveHighlightId();
+            const hoveredHighlightId = getHoveredHighlightId?.() ?? null;
+            return {
+              decorations: buildHighlightDecorations(
+                state.doc,
+                highlights,
+                activeHighlightId,
+                hoveredHighlightId,
+              ),
+              highlights,
+              activeHighlightId,
+              hoveredHighlightId,
+            };
+          },
+          /**
+           * Decorations live in plugin state: plain document edits (every keystroke) remap the
+           * existing set through `tr.mapping`, and the full text index + 50 contextual anchor scans
+           * only rerun when the highlight list/active/hover identity changes or a refresh is
+           * requested. Rebuilding on every keystroke cost ~5ms at 120k chars / 50 highlights.
+           */
+          apply(tr, value, _oldState, newState): HighlightsDecorationPluginState {
+            const highlights = getHighlights();
+            const activeHighlightId = getActiveHighlightId();
+            const hoveredHighlightId = getHoveredHighlightId?.() ?? null;
+            const refreshRequested =
+              tr.getMeta(inkadeHighlightsDecorationKey) === REFRESH_HIGHLIGHT_DECORATIONS_META;
+            const signatureChanged =
+              refreshRequested ||
+              value.highlights !== highlights ||
+              value.activeHighlightId !== activeHighlightId ||
+              value.hoveredHighlightId !== hoveredHighlightId;
+            if (signatureChanged) {
+              return {
+                decorations: buildHighlightDecorations(
+                  newState.doc,
+                  highlights,
+                  activeHighlightId,
+                  hoveredHighlightId,
+                ),
+                highlights,
+                activeHighlightId,
+                hoveredHighlightId,
+              };
+            }
+            if (!tr.docChanged) return value;
+            return { ...value, decorations: value.decorations.map(tr.mapping, tr.doc) };
+          },
+        },
         props: {
           decorations(state) {
-            const highlights = getHighlights();
-            const activeId = getActiveHighlightId();
-            const hoveredId = getHoveredHighlightId?.() ?? null;
-            if (
-              cachedDoc === state.doc &&
-              cachedHighlights === highlights &&
-              cachedActiveId === activeId &&
-              cachedHoveredId === hoveredId
-            ) {
-              return cachedDecos;
-            }
-            cachedDoc = state.doc;
-            cachedHighlights = highlights;
-            cachedActiveId = activeId;
-            cachedHoveredId = hoveredId;
-            cachedDecos = buildHighlightDecorations(state.doc, highlights, activeId, hoveredId);
-            return cachedDecos;
+            return inkadeHighlightsDecorationKey.getState(state)?.decorations ?? null;
           },
         },
       }),

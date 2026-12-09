@@ -1,6 +1,7 @@
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
+import { findFoldedMatches } from "./case-fold-search.ts";
 import {
   dispatchViewClearSearch,
   dispatchViewFindNextMatch,
@@ -31,6 +32,11 @@ export interface FindEngineAdapter {
   readonly id: "tiptap" | "prosemirror" | "textarea" | "dom";
   readonly supportsReplace: boolean;
   setQuery(query: string, caseSensitive: boolean): FindMatchStatus;
+  /**
+   * Recomputes matches against the current text without moving the caret or stealing focus.
+   * Used when the searched text changes while the user is editing inside it (source mode).
+   */
+  refreshMatches?(query: string, caseSensitive: boolean): FindMatchStatus;
   clear(): void;
   stepNext(): FindMatchStatus | null;
   stepPrev(): FindMatchStatus | null;
@@ -48,18 +54,8 @@ export function findTextareaMatches(
   query: string,
   caseSensitive: boolean,
 ): TextareaMatchRange[] {
-  if (!query || !text) return [];
-  const needle = caseSensitive ? query : query.toLowerCase();
-  const hay = caseSensitive ? text : text.toLowerCase();
-  const matches: TextareaMatchRange[] = [];
-  let start = 0;
-  while (start <= hay.length - needle.length) {
-    const idx = hay.indexOf(needle, start);
-    if (idx === -1) break;
-    matches.push({ start: idx, end: idx + needle.length });
-    start = idx + Math.max(1, needle.length);
-  }
-  return matches;
+  // Ranges stay in original code units even when case folding changes the text length (`İ` -> `i̇`).
+  return findFoldedMatches(text, query, caseSensitive);
 }
 
 function selectTextareaMatch(
@@ -68,6 +64,9 @@ function selectTextareaMatch(
   restoreFocusTo: HTMLInputElement | null,
 ): void {
   if (!textarea || !match) return;
+  // Never move the caret or pull focus out of a textarea the user is actively typing in; only the
+  // match index changes in that case (source-mode typing used to eject the caret on every key).
+  if (document.activeElement === textarea) return;
   try {
     textarea.setSelectionRange(match.start, match.end);
     const before = textarea.value.slice(0, match.start);
@@ -104,7 +103,6 @@ export function applyDomHighlights(
     return [];
   }
 
-  const needle = caseSensitive ? query : query.toLowerCase();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parentEl = node.parentElement;
@@ -121,10 +119,7 @@ export function applyDomHighlights(
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA" || tag === "INPUT") {
         return NodeFilter.FILTER_REJECT;
       }
-      const value = node.nodeValue ?? "";
-      if (!value) return NodeFilter.FILTER_REJECT;
-      const hay = caseSensitive ? value : value.toLowerCase();
-      return hay.includes(needle) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     },
   });
 
@@ -138,33 +133,29 @@ export function applyDomHighlights(
   const createdMarks: HTMLElement[] = [];
   for (const textNode of textNodes) {
     const raw = textNode.nodeValue ?? "";
-    const hay = caseSensitive ? raw : raw.toLowerCase();
+    // Folding runs once per candidate text node; ranges index the original string.
+    const matches = findFoldedMatches(raw, query, caseSensitive);
+    if (matches.length === 0) continue;
     let start = 0;
     const frag = document.createDocumentFragment();
-    let changed = false;
 
-    while (start <= hay.length - needle.length) {
-      const idx = hay.indexOf(needle, start);
-      if (idx === -1) break;
-      changed = true;
-      if (idx > start) {
-        frag.appendChild(document.createTextNode(raw.slice(start, idx)));
+    for (const match of matches) {
+      if (match.start > start) {
+        frag.appendChild(document.createTextNode(raw.slice(start, match.start)));
       }
       const mark = document.createElement("mark");
       mark.setAttribute(DOM_MARK_ATTR, "true");
       mark.className = "inkade-search-match";
-      mark.textContent = raw.slice(idx, idx + needle.length);
+      mark.textContent = raw.slice(match.start, match.end);
       frag.appendChild(mark);
       createdMarks.push(mark);
-      start = idx + Math.max(1, needle.length);
+      start = match.end;
     }
 
-    if (changed) {
-      if (start < raw.length) {
-        frag.appendChild(document.createTextNode(raw.slice(start)));
-      }
-      textNode.parentNode?.replaceChild(frag, textNode);
+    if (start < raw.length) {
+      frag.appendChild(document.createTextNode(raw.slice(start)));
     }
+    textNode.parentNode?.replaceChild(frag, textNode);
   }
 
   return createdMarks;
@@ -253,6 +244,12 @@ export function createTextareaFindEngine(params: {
   const { textareaRef, getText, onTextChange, getRestoreFocusEl } = params;
   let matches: TextareaMatchRange[] = [];
   let activeIndex = -1;
+  let lastQuery = "";
+  let lastCaseSensitive = false;
+
+  const recomputeMatches = (): void => {
+    matches = findTextareaMatches(getText(), lastQuery, lastCaseSensitive);
+  };
 
   const activateIndex = (nextIdx: number): FindMatchStatus => {
     if (matches.length === 0) {
@@ -273,8 +270,22 @@ export function createTextareaFindEngine(params: {
     id: "textarea",
     supportsReplace: Boolean(onTextChange),
     setQuery(query, caseSensitive) {
-      matches = findTextareaMatches(getText(), query, caseSensitive);
+      lastQuery = query;
+      lastCaseSensitive = caseSensitive;
+      recomputeMatches();
       return matches.length > 0 ? activateIndex(0) : { matchCount: 0, activeIndex: -1 };
+    },
+    refreshMatches(query, caseSensitive) {
+      lastQuery = query;
+      lastCaseSensitive = caseSensitive;
+      recomputeMatches();
+      if (matches.length === 0) {
+        activeIndex = -1;
+        return { matchCount: 0, activeIndex: -1 };
+      }
+      // Clamp only: the caret and focus stay exactly where the user left them.
+      activeIndex = activeIndex >= 0 ? Math.min(activeIndex, matches.length - 1) : -1;
+      return { matchCount: matches.length, activeIndex };
     },
     clear() {
       matches = [];

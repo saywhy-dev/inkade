@@ -5,6 +5,15 @@
   gap: 0.125rem;
 }
 
+/* The outline gutter packs 16px controls 2px apart, so the generic 44px touch overlay stole every
+ * neighbour's taps (grip activated the collapse chevron, the chevron activated zoom-in, and the
+ * bullet swallowed the first ~16px of the line's text). Each control may only grow into half of
+ * its own slot gap: 1px horizontally (2px gutter gap) and 4px vertically (26px row pitch). */
+.inkade-pm-outliner [data-outline-gutter="true"] {
+  --inkade-touch-expand-inline-pad: 1px;
+  --inkade-touch-expand-block-pad: 4px;
+}
+
 .inkade-pm-outliner [data-outline-item][data-row-hover="true"] > div > [data-outline-handle="true"] {
   opacity: 1;
 }

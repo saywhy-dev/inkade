@@ -179,7 +179,7 @@ export function resolveShikiLanguage(rawLang: string | null | undefined): string
   if (aliased === "plaintext" || aliased === "mermaid") {
     return aliased;
   }
-  return aliased in SHIKI_LANGUAGE_LOADERS ? aliased : "plaintext";
+  return Object.hasOwn(SHIKI_LANGUAGE_LOADERS, aliased) ? aliased : "plaintext";
 }
 
 /**
