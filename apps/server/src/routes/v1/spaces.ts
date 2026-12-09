@@ -22,6 +22,7 @@ import {
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { buildDownloadHeaders } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
@@ -57,8 +58,13 @@ export function registerSpaceRoutes(
   });
 
   router.get("/spaces/:id", zValidate("param", spaceIdParamSchema), async (c) => {
-    const space = await services.space.getSpace(c.get("principal"), c.req.valid("param").id);
-    return c.json({ space });
+    const spaceId = c.req.valid("param").id;
+    try {
+      const space = await services.space.getSpace(c.get("principal"), spaceId);
+      return c.json({ space });
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
+    }
   });
 
   router.get(

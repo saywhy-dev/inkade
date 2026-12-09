@@ -12,6 +12,7 @@ import {
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 
@@ -103,11 +104,13 @@ export function registerHighlightRoutes(
   );
 
   router.get("/highlights/:id/comments", zValidate("param", highlightIdParamSchema), async (c) => {
-    const thread = await services.highlight.listComments(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json(thread);
+    const highlightId = c.req.valid("param").id;
+    try {
+      const thread = await services.highlight.listComments(c.get("principal"), highlightId);
+      return c.json(thread);
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Highlight "${highlightId}" not found`);
+    }
   });
 
   router.post(

@@ -98,7 +98,7 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
     // Fail-closed single-document control (already defended before the fix).
     await expectInkadeError(
       createInkadeClient({ baseUrl, token: denyAll.rawToken }).documents.get(article.id),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
     );
 
     expect(rows(await readJson(baseUrl, "/api/v1/documents?limit=100", denyAll.rawToken), "documents")).toEqual([]);

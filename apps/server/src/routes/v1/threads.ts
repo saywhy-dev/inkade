@@ -18,6 +18,7 @@ import {
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 
@@ -41,16 +42,21 @@ export function registerThreadRoutes(
     zValidate("param", threadBindingIdParamSchema),
     zValidate("query", getThreadBindingQuerySchema),
     async (c) => {
-      const result = await dispatcher.dispatch({
-        op: "get_thread_binding",
-        principal: c.get("principal"),
-        input: {
-          bindingId: c.req.valid("param").id,
-          consumeSteering: Boolean(c.req.valid("query").consumeSteering),
-        },
-        ctx: c.get("execCtx"),
-      });
-      return c.json(result);
+      const bindingId = c.req.valid("param").id;
+      try {
+        const result = await dispatcher.dispatch({
+          op: "get_thread_binding",
+          principal: c.get("principal"),
+          input: {
+            bindingId,
+            consumeSteering: Boolean(c.req.valid("query").consumeSteering),
+          },
+          ctx: c.get("execCtx"),
+        });
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+      }
     },
   );
 

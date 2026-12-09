@@ -404,7 +404,7 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     const bearerForbiddenDoc = await fetch(`${baseUrl}/api/v1/documents/${secretDoc.id}`, {
       headers: { authorization: `Bearer ${issued.rawToken}` },
     });
-    expect(bearerForbiddenDoc.status).toBe(403);
+    expect(bearerForbiddenDoc.status).toBe(404);
 
     // 5b. /api/auth/* is protected by X-Inkade-Sidecar-Secret when sidecarSecret is configured
     const authNoSecret = await fetch(`${baseUrl}/api/auth/get-session`);

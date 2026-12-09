@@ -1662,6 +1662,73 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       return await fetch(`${baseUrl}${path}`, { ...init, method });
     };
 
+    // Restricted tokens must not distinguish "exists outside my scope" from "does not exist".
+    // These cases intentionally changed from 403 FORBIDDEN to 404 NOT_FOUND so the response is
+    // indistinguishable from an absent :id; visible-resource permission denials stay 403.
+    const hiddenResourceNotFoundActors: ReadonlyMap<string, ReadonlySet<ActorKey>> = new Map([
+      ["GET secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET allowed article with wrongKind (clip-only)", new Set(["wrongKind"])],
+      ["DELETE allowed article soft_delete", new Set(["wrongKind"])],
+      ["GET revisions of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET outline nodes of secret outline", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST trash secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST restore secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET backlinks of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET unlinked-mentions of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET graph of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET export markdown of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET secret attachment metadata", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET orphan attachment metadata (P1-4 fail-closed)", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET secret attachment download", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET orphan attachment download (P1-4 fail-closed)", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST upload attachment to secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET secret space", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST task on secret outline", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET highlights on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST highlight on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["DELETE allowed highlight (readOnly/appendOnly/wrongKind)", new Set(["wrongKind"])],
+      ["GET artifacts on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST artifact on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET secret thread binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST steer allowed binding (readOnly/appendOnly-no-gov/wrongKind)", new Set(["wrongKind"])],
+      ["POST approve secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST ai rewrite stream with readOnly on allowed doc", new Set(["wrongKind"])],
+      ["POST ai rewrite stream targeting secret doc", new Set(["appendOnly", "wrongKind"])],
+      ["POST audit batch rollback on secret batch", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /ask targeting secret documentIds", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /maintenance/health-apply targeting secret space/doc", new Set(["appendOnly", "wrongKind"])],
+      ["GET /documents/:id/pdf-asset for secret PDF doc", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /wake/:id/ack on secret wake event", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /artifacts/:id on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["DELETE /artifacts/:id on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /artifacts/:id/sandbox-ticket on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /artifacts/:id/comments on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /documents/:id/comment-threads on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /documents/:id/related on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /documents/:id/revisions/diff on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /documents/:id/read-agent-update on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /highlights/:id/comments on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /highlights/:id/comments on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /highlights/:id on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /highlights/:id/resolve on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /highlights/:id/reopen on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /highlights/:id/send-to-agent on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /documents/:id/highlights/batch-send on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /outline-nodes/:id/promote on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /share-links (governance/secret doc)", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /tasks/:taskId on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /tasks/batch-update on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /thread-bindings on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /thread-bindings/:id on secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["DELETE /thread-bindings/:id on secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /thread-bindings/:id/claim on secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /thread-bindings/request-decision on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /embed/command targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /embed/shell-event targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /viewer-context targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+    ]);
+
     for (const testCase of restDeniedCases) {
       for (const actor of testCase.actors) {
         const res = await trackedFetch(testCase.method, testCase.path, {
@@ -1671,12 +1738,23 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           },
           ...(testCase.body !== undefined ? { body: JSON.stringify(testCase.body) } : {}),
         });
-        const expectedStatus = actor === "revoked" ? 401 : 403;
+        const hiddenNotFound =
+          actor !== "revoked" &&
+          hiddenResourceNotFoundActors.get(testCase.name)?.has(actor) === true;
+        const expectedStatus = actor === "revoked" ? 401 : hiddenNotFound ? 404 : 403;
         if (res.status !== expectedStatus) {
           const text = await res.text();
           throw new Error(
             `REST breach on [${testCase.name}] actor=${actor}: expected ${expectedStatus}, got ${res.status} (${text})`,
           );
+        }
+        if (hiddenNotFound) {
+          const body = (await res.json()) as { readonly error?: { readonly code?: string } };
+          if (body.error?.code !== "NOT_FOUND") {
+            throw new Error(
+              `REST existence leak on [${testCase.name}] actor=${actor}: expected NOT_FOUND, got ${String(body.error?.code)}`,
+            );
+          }
         }
       }
     }
@@ -2595,7 +2673,9 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           });
           const text = readToolText(res);
           expect(res.isError).toBe(true);
-          expect(text).toContain("FORBIDDEN");
+          // Hidden-resource operations now use NOT_FOUND (oracle parity); visible-resource
+          // permission denials remain FORBIDDEN. Both are fail-closed and never leak content.
+          expect(text).toMatch(/FORBIDDEN|NOT_FOUND/);
           expect(text).not.toContain(SECRET_CANARY);
         }
       }

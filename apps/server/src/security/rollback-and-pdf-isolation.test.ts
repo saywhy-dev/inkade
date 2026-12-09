@@ -71,15 +71,15 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
       },
     });
 
-    for (const [token, code] of [
-      [readToken, "FORBIDDEN"],
-      [writeToken, "FORBIDDEN"],
-      [wrongSpaceAdminToken, "FORBIDDEN"],
-      [denyHardDeleteAdminToken, "HARD_DELETE_BLOCKED"],
+    for (const [token, status, code] of [
+      [readToken, 403, "FORBIDDEN"],
+      [writeToken, 403, "FORBIDDEN"],
+      [wrongSpaceAdminToken, 403, "FORBIDDEN"],
+      [denyHardDeleteAdminToken, 403, "HARD_DELETE_BLOCKED"],
     ] as const) {
       const sdk = createInkadeClient({ baseUrl, token });
       await expectInkadeError(sdk.auditLogs.rollbackBatch(committed.batchId, { force: true }), {
-        status: 403,
+        status,
         code,
       });
     }
@@ -289,13 +289,13 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
       const metaRes = await fetch(`${baseUrl}/api/v1/attachments/${trashedAtt.attachment.id}`, {
         headers: { authorization: `Bearer ${tok}` },
       });
-      expect(metaRes.status).toBe(403);
+      expect(metaRes.status).toBe(404);
 
       const dlRes = await fetch(
         `${baseUrl}/api/v1/attachments/${trashedAtt.attachment.id}/download`,
         { headers: { authorization: `Bearer ${tok}` } },
       );
-      expect(dlRes.status).toBe(403);
+      expect(dlRes.status).toBe(404);
     }
 
     const adminTrashedDl = await fetch(

@@ -369,9 +369,9 @@ describe("Phase 3 refactor verification suite", () => {
     const restDenied = await fetch(`${baseUrl}/api/v1/documents/${secretInboxDoc.id}`, {
       headers: { authorization: `Bearer ${issued.rawToken}` },
     });
-    expect(restDenied.status).toBe(403);
+    expect(restDenied.status).toBe(404);
     const restDeniedBody = (await restDenied.json()) as { error: { code: string } };
-    expect(restDeniedBody.error.code).toBe("FORBIDDEN");
+    expect(restDeniedBody.error.code).toBe("NOT_FOUND");
 
     const mcpDenied = await mcpClient.callTool({
       name: "get_document",
@@ -379,7 +379,7 @@ describe("Phase 3 refactor verification suite", () => {
     });
     expect(mcpDenied.isError).toBe(true);
     const mcpDeniedBody = JSON.parse(readToolText(mcpDenied)) as McpStructuredErrorPayload;
-    expect(mcpDeniedBody.error.code).toBe("FORBIDDEN");
+    expect(mcpDeniedBody.error.code).toBe("NOT_FOUND");
 
     // 5. Canonical audit_logs parity across REST and MCP
     const logs = await instance.repos.audit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
@@ -394,7 +394,9 @@ describe("Phase 3 refactor verification suite", () => {
       { rest: "append_outline_node", mcp: "append_outline_node" },
       { rest: "update_outline_node", mcp: "batch_mutate_outline" },
       { rest: "update_document_artifact", mcp: "upsert_document_artifact" },
-      { rest: "get_document", mcp: "get_document" },
+      // `get_document` on a hidden resource now returns an indistinguishable 404 and is
+      // deliberately not classified as an access-denied audit event (auditing it as denied
+      // would reintroduce the distinction in audit metadata).
     ]) {
       const restLogs = byTransportAndAction("rest", pair.rest);
       const mcpLogs = byTransportAndAction("mcp", pair.mcp);

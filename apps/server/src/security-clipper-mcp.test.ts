@@ -245,8 +245,8 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     });
     expect((await scopedSdk.highlights.list(researchTarget.id)).map((h) => h.id)).toContain(hl.id);
     await expectInkadeError(scopedSdk.highlights.create(inboxSecret.id, { quote: "Mentions" }), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     const dailyTpl = await adminSdk.templates.create({

@@ -180,7 +180,7 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
         nodeIds: [researchTask.node.id, inboxTask.node.id],
         priority: "p1",
       }),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
     );
 
     const afterRejectedBatch = await adminSdk.outlineNodes.list(researchDoc.id);

@@ -238,7 +238,7 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
         },
       });
       expect(forbiddenRes.isError).toBe(true);
-      expect(readMcpToolText(forbiddenRes)).toContain("FORBIDDEN");
+      expect(readMcpToolText(forbiddenRes)).toMatch(/FORBIDDEN|NOT_FOUND/);
     } finally {
       await plainConn.close();
       await uiConn.close();

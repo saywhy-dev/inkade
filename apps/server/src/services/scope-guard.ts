@@ -2,6 +2,7 @@ import {
   assertGovernanceAllowed,
   evaluateScopeAccess,
   InkadeError,
+  isInkadeError,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
   WORKSPACE_ROLE_RANK,
@@ -138,6 +139,20 @@ export function hasScopeAccess(
   return evaluateScopeAccess(scope, action, target, allSpaces).allowed;
 }
 
+/**
+ * Normalizes any downstream NOT_FOUND into the same per-resource message used for genuinely
+ * absent rows, so route handlers cannot leak whether a hidden resource exists.
+ */
+export function rethrowAsResourceNotFound(err: unknown, message: string): never {
+  if (
+    isInkadeError(err) &&
+    (err.code === "NOT_FOUND" || err.details?.hiddenResource === true)
+  ) {
+    throw new InkadeError("NOT_FOUND", message);
+  }
+  throw err;
+}
+
 export async function loadAuthorizedDocument<A extends ScopeAction>(
   deps: LoadAuthorizedDocumentDeps,
   principal: Principal,
@@ -160,12 +175,13 @@ export async function loadAuthorizedDocument<A extends ScopeAction>(
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
   }
 
-  assertScope(
-    principal.scope,
-    action,
-    { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-    allSpaces,
-  );
+  const target: ScopeTarget = { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags };
+  // Existence-oracle guard: a restricted token that cannot even read the document must not be
+  // able to distinguish "exists but hidden" (previously 403) from "does not exist" (404).
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
+  }
+  assertScope(principal.scope, action, target, allSpaces);
 
   return {
     doc: doc as AuthorizedDocument<A>,
@@ -191,9 +207,24 @@ export function assertScope(
   action: ScopeAction,
   target: ScopeTarget,
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
+  options: { readonly hideUnseen?: boolean | undefined } = {},
 ): void {
   const decision = evaluateScopeAccess(scope, action, target, allSpaces);
   if (!decision.allowed) {
+    const hideUnseen = options.hideUnseen === true;
+    // Only concrete resources can be probed for existence. Wildcard targets (e.g. "create a
+    // new space") keep their original 403 semantics and never disclose an entity.
+    if (target.spaceId !== "*") {
+      const visibleForRead = evaluateScopeAccess(scope, "read", target, allSpaces).allowed;
+      if (!visibleForRead) {
+        if (hideUnseen) {
+          throw new InkadeError("NOT_FOUND", "Resource not found");
+        }
+        // Mark hidden-resource denials so REST/MCP boundary normalizers can turn them into
+        // 404s, while non-HTTP consumers (e.g. sync push) keep their existing 403 contract.
+        throw new InkadeError("FORBIDDEN", "Resource not found", { hiddenResource: true });
+      }
+    }
     if (action === "hard_delete" && scope.denyHardDelete) {
       throw new InkadeError(
         "HARD_DELETE_BLOCKED",

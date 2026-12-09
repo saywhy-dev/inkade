@@ -126,7 +126,7 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
         highlightIds: [hlSecret.id],
         strictGrounded: true,
       }),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
     );
   });
 

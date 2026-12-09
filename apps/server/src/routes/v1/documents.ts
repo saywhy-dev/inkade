@@ -28,6 +28,7 @@ import {
   readIdempotencyKey,
 } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
@@ -313,6 +314,18 @@ function registerDocumentGraphRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
+  // Registered before outline.ts so existence-hidden documents normalize their 403 marker to
+  // the same 404 the document loader returns for absent IDs.
+  router.get("/documents/:id/nodes", zValidate("param", documentIdParamSchema), async (c) => {
+    const documentId = c.req.valid("param").id;
+    try {
+      const nodes = await services.outline.listNodes(c.get("principal"), documentId);
+      return c.json({ nodes });
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
+    }
+  });
+
   router.get("/documents/:id/backlinks", zValidate("param", documentIdParamSchema), async (c) => {
     const backlinks = await services.document.listBacklinks(
       c.get("principal"),

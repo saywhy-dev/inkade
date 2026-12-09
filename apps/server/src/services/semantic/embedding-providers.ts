@@ -11,9 +11,11 @@ import {
 import type { AiConfigRepo } from "@inkade/db";
 import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
+import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import {
   createAiSdkEmbeddingModel,
+  isPrivateAiEndpointExplicitlyAllowed,
   validateAiEndpointUrl,
 } from "../ai-provider-factory.ts";
 import type {
@@ -169,7 +171,10 @@ export async function resolveActiveEmbedder(params: {
         baseUrl: validated,
         model,
         apiKey,
-        fetchFn: params.transport.fetchFn,
+        fetchFn: createPinnedFetchForTransport(params.transport, {
+          allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(validated),
+          rejectRedirects: true,
+        }),
       }),
     });
   } catch (err) {
@@ -284,7 +289,10 @@ export async function testEmbeddingConnectionConfig(params: {
     baseUrl: validatedBase,
     model,
     apiKey,
-    fetchFn: params.transport.fetchFn,
+    fetchFn: createPinnedFetchForTransport(params.transport, {
+      allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(validatedBase),
+      rejectRedirects: true,
+    }),
   });
 
   try {

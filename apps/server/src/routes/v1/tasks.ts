@@ -20,6 +20,7 @@ import {
   readIdempotencyKey,
 } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 
@@ -86,13 +87,17 @@ export function registerTaskRoutes(
     zValidate("json", updateTaskInputSchema),
     async (c) => {
       const { taskId } = c.req.valid("param");
-      const result = await services.task.updateTask(
-        c.get("principal"),
-        taskId,
-        c.req.valid("json"),
-        c.get("execCtx"),
-      );
-      return c.json(result);
+      try {
+        const result = await services.task.updateTask(
+          c.get("principal"),
+          taskId,
+          c.req.valid("json"),
+          c.get("execCtx"),
+        );
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
+      }
     },
   );
 

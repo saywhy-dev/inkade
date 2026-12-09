@@ -252,7 +252,7 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
       { status: 403, code: "FORBIDDEN" },
     );
 
-    // Token with write ONLY on Research (no access to Daily) also fails 403
+    // Token with write ONLY on Research (no access to Daily) sees the hidden source as absent.
     const researchWriteOnly = makeScopedPrincipal({
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
@@ -265,7 +265,7 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
         targetSpaceId: DEFAULT_SPACE_IDS.research,
         keepLinkInNode: true,
       }),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
     );
 
     // 3. getOrCreateTasksInboxDocument fallback chain: inbox -> daily -> any writable -> FORBIDDEN
