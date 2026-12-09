@@ -22,7 +22,7 @@ Search and command palette lets a user press `Mod+k` (or click the topbar search
 Preconditions:
 
 - `control-inkade doctor` reports `ok: true` and `zh-CN` locale.
-- Set `CTRL=".bb/skills/verify-inkade/scripts/control-inkade"`.
+- Set `CTRL=".agents/skills/verify-inkade/scripts/control-inkade"`.
 - Seed one searchable article in `spc_research` (or create one through `/docs/new`):
   `$CTRL api POST /api/v1/documents --data '{"spaceId":"spc_research","kind":"article","title":"龙猫增量索引测试","contentMarkdown":"# 龙猫增量索引测试\n\n验证毫秒级中文全文检索。","tags":["research"]}'`
 

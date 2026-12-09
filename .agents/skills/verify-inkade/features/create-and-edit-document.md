@@ -20,7 +20,7 @@ Create and edit a document lets a user open a zero-modal draft at `/docs/new`, m
 Preconditions:
 
 - `control-inkade doctor` reports `ok: true` with `spacesCount >= 1` and `zh-CN` locale.
-- Set `CTRL=".bb/skills/verify-inkade/scripts/control-inkade"`.
+- Set `CTRL=".agents/skills/verify-inkade/scripts/control-inkade"`.
 
 - **Untouched draft creates zero documents.** Record existing document count, open `/docs/new`, then leave for `/daily`. Run `$CTRL api GET "/api/v1/documents?limit=200"`, `$CTRL browser goto /docs/new`, `$CTRL browser wait --testid new-doc-starter-strip`, `$CTRL browser goto /daily`, and `$CTRL api GET "/api/v1/documents?limit=200"`. No new non-daily document appears in the second API response.
 - **Open article draft and enter title + body.** Open `/docs/new`, focus the inline title, type a unique title, press `Enter`, and type body text. Run `$CTRL browser goto /docs/new`, `$CTRL browser click --testid document-inline-title`, `$CTRL browser type "验证新建文章-Alpha"`, `$CTRL browser press Enter`, and `$CTRL browser type "这是通过真实浏览器输入并落库的正文内容。"`. Both title and body render in the editor.

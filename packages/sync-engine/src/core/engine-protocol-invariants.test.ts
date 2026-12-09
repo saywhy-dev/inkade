@@ -18,7 +18,7 @@ import { MemoryReplicaStore } from "./memory-replica-store.ts";
 
 /**
  * Regression tests for the 3 cross-stage protocol invariants discovered by
- * `.bb/skills/verify-sync-protocol/spec/SyncProtocol.tla`:
+ * `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`:
  *   1. NoBootstrapEpochSkewLeak  (epoch rotation between bootstrap_hot and bootstrap_full)
  *   2. NoBootstrapScopeSkewLeak  (scope shrink between bootstrap_hot and bootstrap_full, or mid-hot)
  *   3. NoPushMasksEpochRotation  (runPushPhase must not overwrite meta.syncEpoch on rotation)

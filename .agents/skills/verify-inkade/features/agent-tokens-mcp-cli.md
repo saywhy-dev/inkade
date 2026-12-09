@@ -20,7 +20,7 @@ Agent tokens, MCP, and CLI lets a user mint a space-scoped API token in `/settin
 Preconditions:
 
 - `control-inkade doctor` reports `ok: true` and `cliBuilt: true`.
-- Set `CTRL=".bb/skills/verify-inkade/scripts/control-inkade"`.
+- Set `CTRL=".agents/skills/verify-inkade/scripts/control-inkade"`.
 - Seed one document in `spc_research` and one hidden document in `spc_inbox`:
   `$CTRL api POST /api/v1/documents --data '{"spaceId":"spc_research","kind":"article","title":"允许空间文档-Verify","contentMarkdown":"Visible research note"}'`
   `$CTRL api POST /api/v1/documents --data '{"spaceId":"spc_inbox","kind":"article","title":"隐藏空间机密-Verify","contentMarkdown":"Secret inbox canary"}'`

@@ -11,9 +11,9 @@ Formally model-checks every reachable interleaving of Inkade's offline sync stat
 
 - **Last confirmed sync commit**: `f94337eae9a004ebc70b5fffdead88ac8a6149e7`
 - **Spec files**:
-  - Model: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.tla`
-  - Config: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
-  - Plain-language statechart view: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs`
+  - Model: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
+  - Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
+  - Plain-language statechart view: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs`
 
 ### Covered Files & Functions
 
@@ -57,9 +57,9 @@ git diff --stat f94337eae9a004ebc70b5fffdead88ac8a6149e7 -- \
 
 Always run and read results with the **`/statechart`** skill against:
 
-- Spec: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.tla`
-- Config: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
-- View: `.bb/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs`
+- Spec: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
+- Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
+- View: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs`
 
 Write `/statechart` output to a scratch folder outside the repository so generated reports and diagrams never pollute the working tree.
 
@@ -109,7 +109,7 @@ The initial run against `67a0ec4d` surfaced and live-reproduced 3 real cross-sta
 
 When you intentionally change covered sync code:
 
-1. Update the corresponding action(s) in `.bb/skills/verify-sync-protocol/spec/SyncProtocol.tla` (and `SyncProtocol.view.mjs` if new phases/labels appear) so every step matches the new code one-for-one.
+1. Update the corresponding action(s) in `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla` (and `SyncProtocol.view.mjs` if new phases/labels appear) so every step matches the new code one-for-one.
 2. Rerun `/statechart` and confirm all 6 invariants and `NoDeadlock` hold.
 3. Update **Last confirmed sync commit** (and the `git diff` SHA in Step 1) **only after** confirming the model describes the committed code and `/statechart` passes.
 

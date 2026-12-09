@@ -19,7 +19,7 @@ Read [features/README.md](./features/README.md) first to choose the matching use
 2. Pick a unique `RUN_ID` and launch an isolated Inkade server + persistent headless Chromium session:
    ```sh
    export INKADE_VERIFY_RUN_ID="run-$(date +%s)-$$"
-   .bb/skills/verify-inkade/scripts/control-inkade launch
+   .agents/skills/verify-inkade/scripts/control-inkade launch
    ```
 
 What `launch` does from an **empty** data directory (`/tmp/inkade-verify-$RUN_ID/data`):
@@ -42,7 +42,7 @@ What `launch` does from an **empty** data directory (`/tmp/inkade-verify-$RUN_ID
 Run this read-only check before driving features or whenever anything looks unexpected:
 
 ```sh
-.bb/skills/verify-inkade/scripts/control-inkade doctor
+.agents/skills/verify-inkade/scripts/control-inkade doctor
 ```
 
 `doctor` exits `0` only when every check passes:
@@ -57,29 +57,29 @@ Every command uses `INKADE_VERIFY_RUN_ID` (or explicit `--run <id>`) and targets
 
 - **Browser navigation & interaction** (prefer `--role`/`--name`, `--testid`, `--placeholder`, or `--label` over raw CSS selectors; `Mod` auto-maps to `Meta` on macOS and `Control` on Linux/Windows):
   ```sh
-  .bb/skills/verify-inkade/scripts/control-inkade browser goto /daily
-  .bb/skills/verify-inkade/scripts/control-inkade browser click --role button --name "新建节点"
-  .bb/skills/verify-inkade/scripts/control-inkade browser type "验证大纲节点"
-  .bb/skills/verify-inkade/scripts/control-inkade browser press "Mod+k"
-  .bb/skills/verify-inkade/scripts/control-inkade browser fill --placeholder "搜索文档、大纲节点，或运行快捷命令…" --value "验证"
-  .bb/skills/verify-inkade/scripts/control-inkade browser wait --url "/docs/doc_"
-  .bb/skills/verify-inkade/scripts/control-inkade browser reload
-  .bb/skills/verify-inkade/scripts/control-inkade browser errors
+  .agents/skills/verify-inkade/scripts/control-inkade browser goto /daily
+  .agents/skills/verify-inkade/scripts/control-inkade browser click --role button --name "新建节点"
+  .agents/skills/verify-inkade/scripts/control-inkade browser type "验证大纲节点"
+  .agents/skills/verify-inkade/scripts/control-inkade browser press "Mod+k"
+  .agents/skills/verify-inkade/scripts/control-inkade browser fill --placeholder "搜索文档、大纲节点，或运行快捷命令…" --value "验证"
+  .agents/skills/verify-inkade/scripts/control-inkade browser wait --url "/docs/doc_"
+  .agents/skills/verify-inkade/scripts/control-inkade browser reload
+  .agents/skills/verify-inkade/scripts/control-inkade browser errors
   ```
 - **REST API** (read-only cross-checks, setup/cleanup, or scoped-token requests):
   ```sh
-  .bb/skills/verify-inkade/scripts/control-inkade api GET "/api/v1/documents?limit=20"
-  .bb/skills/verify-inkade/scripts/control-inkade api GET "/api/v1/documents/<docId>" --token "<rawToken>"
+  .agents/skills/verify-inkade/scripts/control-inkade api GET "/api/v1/documents?limit=20"
+  .agents/skills/verify-inkade/scripts/control-inkade api GET "/api/v1/documents/<docId>" --token "<rawToken>"
   ```
 - **MCP JSON-RPC** (Streamable HTTP `/mcp`):
   ```sh
-  .bb/skills/verify-inkade/scripts/control-inkade mcp initialize --token "<rawToken>"
-  .bb/skills/verify-inkade/scripts/control-inkade mcp tools/list --token "<rawToken>" --session "<sessionId>"
-  .bb/skills/verify-inkade/scripts/control-inkade mcp tools/call --token "<rawToken>" --session "<sessionId>" --params '{"name":"search_documents","arguments":{"query":"验证"}}'
+  .agents/skills/verify-inkade/scripts/control-inkade mcp initialize --token "<rawToken>"
+  .agents/skills/verify-inkade/scripts/control-inkade mcp tools/list --token "<rawToken>" --session "<sessionId>"
+  .agents/skills/verify-inkade/scripts/control-inkade mcp tools/call --token "<rawToken>" --session "<sessionId>" --params '{"name":"search_documents","arguments":{"query":"验证"}}'
   ```
 - **CLI** (real built `packages/cli/dist/inkade-bridge.mjs` with isolated `HOME` and `INKADE_URL`):
   ```sh
-  .bb/skills/verify-inkade/scripts/control-inkade cli -- doctor --json
+  .agents/skills/verify-inkade/scripts/control-inkade cli -- doctor --json
   ```
 
 Follow the feature-specific recipes in [features/README.md](./features/README.md).
@@ -100,7 +100,7 @@ Proof standards:
 Always run cleanup at the end of a run—including after failed attempts—so no server or Chromium processes are left behind:
 
 ```sh
-.bb/skills/verify-inkade/scripts/control-inkade cleanup
+.agents/skills/verify-inkade/scripts/control-inkade cleanup
 ```
 
 `cleanup`:
@@ -112,5 +112,5 @@ Always run cleanup at the end of a run—including after failed attempts—so no
 
 | Script | Purpose | Invocation |
 | :--- | :--- | :--- |
-| `.bb/skills/verify-inkade/scripts/control-inkade` | Executable Bun CLI controlling `launch`, `doctor`, `browser`, `api`, `mcp`, `cli`, and `cleanup` for an isolated Inkade instance. | `.bb/skills/verify-inkade/scripts/control-inkade <command> [--run <id>] ...` |
-| `.bb/skills/verify-inkade/scripts/browser-daemon.mjs` | Internal persistent Playwright Chromium HTTP daemon spawned and torn down by `control-inkade launch` / `cleanup` (not invoked directly). | Managed by `control-inkade` |
+| `.agents/skills/verify-inkade/scripts/control-inkade` | Executable Bun CLI controlling `launch`, `doctor`, `browser`, `api`, `mcp`, `cli`, and `cleanup` for an isolated Inkade instance. | `.agents/skills/verify-inkade/scripts/control-inkade <command> [--run <id>] ...` |
+| `.agents/skills/verify-inkade/scripts/browser-daemon.mjs` | Internal persistent Playwright Chromium HTTP daemon spawned and torn down by `control-inkade launch` / `cleanup` (not invoked directly). | Managed by `control-inkade` |

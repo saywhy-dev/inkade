@@ -19,7 +19,7 @@ Inbox triage and quick capture lets a user review incoming clips in a two-pane `
 Preconditions:
 
 - `control-inkade doctor` reports `ok: true` and `zh-CN` locale.
-- Set `CTRL=".bb/skills/verify-inkade/scripts/control-inkade"`.
+- Set `CTRL=".agents/skills/verify-inkade/scripts/control-inkade"`.
 - Seed two clip documents in `spc_inbox`:
   `$CTRL api POST /api/v1/documents --data '{"spaceId":"spc_inbox","kind":"clip","title":"Inbox条目一-Verify","contentMarkdown":"# Inbox条目一-Verify\n\n第一条剪藏正文。","tags":["triage"],"sourceUrl":"https://example.org/one"}'`
   `$CTRL api POST /api/v1/documents --data '{"spaceId":"spc_inbox","kind":"clip","title":"Inbox条目二-Verify","contentMarkdown":"# Inbox条目二-Verify\n\n第二条剪藏正文。","tags":["triage"],"sourceUrl":"https://example.org/two"}'`

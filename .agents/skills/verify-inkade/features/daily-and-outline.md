@@ -19,7 +19,7 @@ Daily note and outline editor lets a user capture structured bullets in today's 
 Preconditions:
 
 - `control-inkade doctor` reports `ok: true` and `zh-CN` locale.
-- Set `CTRL=".bb/skills/verify-inkade/scripts/control-inkade"`.
+- Set `CTRL=".agents/skills/verify-inkade/scripts/control-inkade"`.
 
 - **Open Daily outliner.** Navigate to `/daily` and wait for the outliner editor. Run `$CTRL browser goto /daily` and `$CTRL browser wait --selector ".inkade-pm-outliner .ProseMirror"`. Today's Daily Studio and outliner are visible.
 - **Create parent node.** Click `新建节点` and type parent text. Run `$CTRL browser click --role button --name "新建节点"`, `$CTRL browser type "中文父节点-Verify"`, and `$CTRL browser wait --selector '.inkade-pm-outliner [data-outline-item][data-node-id^="nod_"]' --timeout 10000`. The new item renders and receives a server-assigned `nod_*` ID.

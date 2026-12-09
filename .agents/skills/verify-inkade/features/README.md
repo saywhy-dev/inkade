@@ -5,9 +5,9 @@ This directory is the maintained source for verifying user-facing behavior in In
 ## Baseline preconditions
 
 - Build the production Web SPA (`bun run build:web`) and CLI bridge (`bun run --filter @inkade/cli build`) if missing or stale.
-- Choose a unique `INKADE_VERIFY_RUN_ID` and run `.bb/skills/verify-inkade/scripts/control-inkade launch`.
+- Choose a unique `INKADE_VERIFY_RUN_ID` and run `.agents/skills/verify-inkade/scripts/control-inkade launch`.
 - Launch starts an isolated server on `127.0.0.1:0` with a disposable SQLite database (`/tmp/inkade-verify-$INKADE_VERIFY_RUN_ID/data/inkade.db`), local auto-auth enabled, default seeded spaces (`spc_inbox`, `spc_research`, etc.), and a `zh-CN` `1440x900` Chromium session.
-- Run `.bb/skills/verify-inkade/scripts/control-inkade doctor` and require `ok: true`, matching git SHA, `healthOk: true`, and `spacesCount >= 1`.
+- Run `.agents/skills/verify-inkade/scripts/control-inkade doctor` and require `ok: true`, matching git SHA, `healthOk: true`, and `spacesCount >= 1`.
 - Never drive a developer's running `:3456` server or touch `./data/inkade.db`.
 
 ## Driving conventions
@@ -15,11 +15,11 @@ This directory is the maintained source for verifying user-facing behavior in In
 - Start every recipe from a healthy instance verified by `doctor`.
 - Prefer ARIA roles (`--role`, `--name`), `data-testid` (`--testid`), `--placeholder`, and route paths over brittle CSS selectors or pixel coordinates.
 - Treat commands in feature files as literal; keep quoted accessible names and flags unchanged.
-- Run UI actions through `.bb/skills/verify-inkade/scripts/control-inkade browser ...`.
-- Run read-only API cross-checks through `.bb/skills/verify-inkade/scripts/control-inkade api ...`.
-- Run MCP calls through `.bb/skills/verify-inkade/scripts/control-inkade mcp ...`.
-- Run CLI checks through `.bb/skills/verify-inkade/scripts/control-inkade cli -- ...`.
-- Always run `.bb/skills/verify-inkade/scripts/control-inkade cleanup` when done; proof artifacts in `/tmp/inkade-verify-evidence-$INKADE_VERIFY_RUN_ID/` survive teardown.
+- Run UI actions through `.agents/skills/verify-inkade/scripts/control-inkade browser ...`.
+- Run read-only API cross-checks through `.agents/skills/verify-inkade/scripts/control-inkade api ...`.
+- Run MCP calls through `.agents/skills/verify-inkade/scripts/control-inkade mcp ...`.
+- Run CLI checks through `.agents/skills/verify-inkade/scripts/control-inkade cli -- ...`.
+- Always run `.agents/skills/verify-inkade/scripts/control-inkade cleanup` when done; proof artifacts in `/tmp/inkade-verify-evidence-$INKADE_VERIFY_RUN_ID/` survive teardown.
 
 ## Proof and skip reporting
 
