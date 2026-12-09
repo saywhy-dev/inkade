@@ -21,6 +21,7 @@ import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useWorkspaceDocumentPool } from "../lib/useWorkspaceDocumentPool.ts";
 import { createMobileEditorRebaseHandler } from "./crash-drafts.ts";
 import { countDocumentChecklistTasks } from "./document-inspector-helpers.ts";
 import { extractDocumentQuickSummary } from "./editor-canvas-mappers.ts";
@@ -115,7 +116,7 @@ export function useDocumentQueriesAndSync({
   );
   const outlineNodes = document?.kind === "outline" ? outlineQuery.data : undefined;
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
-  const workspaceDocs = workspaceDocsQuery.documents;
+  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents);
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
 
   const { taskCounts, displayTitle, quickSummary } = useDerivedDocumentMetadata(
