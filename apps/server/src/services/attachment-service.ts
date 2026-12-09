@@ -39,7 +39,7 @@ import {
 const UPLOADING_HALF_STATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
-export interface UploadAttachmentInput {
+export interface UploadAttachmentServiceInput {
   readonly id?: AttachmentId | undefined;
   readonly sha256?: string | undefined;
   readonly documentId?: DocumentId | null | undefined;
@@ -166,7 +166,7 @@ export class AttachmentService {
   private async reconcileExistingDeterministicUpload(
     principal: Principal,
     existing: AttachmentRecord,
-    input: UploadAttachmentInput,
+    input: UploadAttachmentServiceInput,
     actualSha256: string,
   ): Promise<UploadAttachmentResult> {
     if (existing.sha256 !== actualSha256) {
@@ -218,7 +218,7 @@ export class AttachmentService {
 
   async uploadAttachment(
     principal: Principal,
-    input: UploadAttachmentInput,
+    input: UploadAttachmentServiceInput,
   ): Promise<UploadAttachmentResult> {
     await this.assertUploadAuthorized(principal, input.documentId);
 

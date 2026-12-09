@@ -1,4 +1,6 @@
 import type {
+  BootstrapWorkspaceSummary as CoreBootstrapWorkspaceSummary,
+  SetupOwnerRequest,
   EmbedCommandInput,
   EmbedShellEventInput,
   EmbedTicketExchangeResponse,
@@ -6,7 +8,6 @@ import type {
   UserId,
   WhoAmIResponse,
   Workspace,
-  WorkspaceId,
 } from "@inkade/core";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
@@ -21,11 +22,7 @@ export interface HealthResponse {
  * Unauthenticated-safe projection of the default workspace returned by `GET /api/v1/bootstrap`.
  * The endpoint is public, so it never exposes `ownerUserId` or the internal `slug`/`name`.
  */
-export interface BootstrapWorkspaceSummary {
-  readonly id: WorkspaceId;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
+type BootstrapWorkspaceSummary = CoreBootstrapWorkspaceSummary;
 
 export interface BootstrapResponse {
   readonly initialized: boolean;
@@ -35,11 +32,7 @@ export interface BootstrapResponse {
   readonly workspace: BootstrapWorkspaceSummary | null;
 }
 
-export interface SetupOwnerInput {
-  readonly name: string;
-  readonly email: string;
-  readonly password: string;
-}
+export type SetupOwnerInput = SetupOwnerRequest;
 
 export interface SetupOwnerResponse {
   readonly initialized: boolean;

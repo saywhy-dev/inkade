@@ -10,7 +10,7 @@ import type {
 } from "@inkade/core";
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 
-export interface SearchRequestOptions {
+interface SearchRequestOptions {
   readonly signal?: AbortSignal | undefined;
 }
 

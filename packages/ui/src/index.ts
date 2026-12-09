@@ -290,7 +290,6 @@ export {
 export {
   AlertDialog,
   AlertDialogClose,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -344,7 +343,6 @@ export {
 export {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -359,7 +357,6 @@ export {
   Drawer,
   DrawerBar,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
@@ -405,7 +402,6 @@ export {
   Popover,
   PopoverAnchor,
   PopoverClose,
-  PopoverContent,
   PopoverDescription,
   PopoverHeader,
   PopoverPopup,
@@ -421,7 +417,6 @@ export {
 } from "./primitives/index.ts";
 export {
   Select,
-  SelectContent,
   SelectGroup,
   SelectGroupLabel,
   SelectItem,

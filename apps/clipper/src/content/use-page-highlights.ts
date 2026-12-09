@@ -5,7 +5,7 @@ import {
   type DocumentId,
   type HighlightColor,
   type HighlightId,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import { useCallback, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { useTransientFlag } from "../shared/useTransientFlag.ts";

@@ -2,7 +2,7 @@ import {
   deduplicateTags,
   type ClipperTemplate,
   type SpaceId,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import { Liquid, type Context, type Emitter, type TagToken } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "../extractor.ts";

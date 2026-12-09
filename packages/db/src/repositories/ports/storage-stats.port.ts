@@ -3,6 +3,7 @@ import type {
   DocumentKind,
   SpaceId,
   StorageBucketsResponse,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface GetStorageBucketsOptions {
@@ -38,11 +39,11 @@ export interface WorkspaceAttentionItemRow {
 
 export interface StorageStatsRepo {
   getStorageBuckets(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: GetStorageBucketsOptions,
   ): Promise<StorageBucketsResponse>;
   getWorkspaceSummaryDocuments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     filter?: WorkspaceSummaryDocFilter,
   ): Promise<readonly WorkspaceSummaryDocRow[]>;
   getWorkspaceAttentionItems(workspaceId: string): Promise<readonly WorkspaceAttentionItemRow[]>;

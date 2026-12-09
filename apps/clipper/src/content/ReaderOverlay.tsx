@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core";
+import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import {
   BookmarkCheckIcon,

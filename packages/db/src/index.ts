@@ -1,4 +1,4 @@
-export * from "./constants.ts";
+export { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 export * from "./schema/sqlite.ts";
 export * from "./schema/auth-sqlite.ts";
 export * from "./client.ts";

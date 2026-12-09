@@ -60,4 +60,3 @@ export function AlertDialogPanel({
   );
 }
 
-export const AlertDialogContent = AlertDialogPopup;

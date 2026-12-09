@@ -1,4 +1,6 @@
-import type { WorkspaceId } from "@inkade/core";
+import type {
+  WorkspaceId,
+} from "@inkade/core";
 
 export const IDEMPOTENCY_KEY_STATUSES = ["pending", "completed"] as const;
 export type IdempotencyKeyStatus = (typeof IDEMPOTENCY_KEY_STATUSES)[number];

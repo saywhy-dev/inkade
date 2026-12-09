@@ -8,7 +8,7 @@ import type {
   DocumentId,
   HighlightColor,
   HighlightId,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";

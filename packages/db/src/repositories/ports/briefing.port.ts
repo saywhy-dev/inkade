@@ -12,6 +12,7 @@ import type {
   ParsedCreateBriefingJobInput,
   TokenScope,
   UpdateBriefingJobInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 /** Audit metadata recorded with a briefing job and never editable through the job payload. */
@@ -59,16 +60,16 @@ export interface BriefingRepo {
   listBriefingJobs(workspaceId: string): Promise<readonly AgentBriefingJobRecord[]>;
   listAllEnabledBriefingJobs(): Promise<readonly AgentBriefingJobRecord[]>;
   getBriefingJobById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     jobId: BriefingJobId | string,
   ): Promise<AgentBriefingJobRecord | null>;
   createBriefingJob(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: ParsedCreateBriefingJobInput,
     options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
   ): Promise<AgentBriefingJobRecord>;
   updateBriefingJob(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     jobId: BriefingJobId | string,
     input: UpdateBriefingJobInput &
       BriefingJobCreationAudit & {
@@ -76,27 +77,27 @@ export interface BriefingRepo {
         readonly lastStatus?: BriefingRunStatus | null | undefined;
       },
   ): Promise<AgentBriefingJobRecord>;
-  deleteBriefingJob(workspaceId: string, jobId: BriefingJobId | string): Promise<void>;
+  deleteBriefingJob(workspaceId: WorkspaceId, jobId: BriefingJobId | string): Promise<void>;
 
   listBriefingRuns(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListBriefingRunsOptions,
   ): Promise<readonly AgentBriefingRunRecord[]>;
   getBriefingRunById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
   ): Promise<AgentBriefingRunRecord | null>;
   createBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord>;
   updateBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
     patch: UpdateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord>;
   dismissBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
   ): Promise<AgentBriefingRunRecord>;
 }

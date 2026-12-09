@@ -76,4 +76,3 @@ export function DialogPanel({ className, ...props }: DialogPanelProps): React.Re
   );
 }
 
-export const DialogContent = DialogPopup;

@@ -41,7 +41,7 @@ export interface CreateTestSqliteOptions {
  * Creates an isolated SQLite database and repository bundle for DB unit/integration tests.
  * Always call `ctx.close()` (or prefer `withTestDb`) to release handles and temp dirs.
  */
-export async function createTestSqliteContext(
+async function createTestSqliteContext(
   options: CreateTestSqliteOptions = {},
 ): Promise<TestSqliteContext> {
   const tempDir = options.fileBacked ? mkdtempSync(join(tmpdir(), "inkade-db-test-")) : null;

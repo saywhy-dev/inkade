@@ -1,4 +1,13 @@
 import { z } from "zod";
+
+import {
+  ICON_PACK_PREFERENCES,
+  makeEnumGuard,
+  UI_SKIN_IDS,
+} from "./preferences-pure.ts";
+
+export * from "./preferences-pure.ts";
+
 import {
   LIBRARY_SORT_FIELDS,
   libraryViewModeSchema,
@@ -54,31 +63,9 @@ export const UI_DENSITIES = ["comfortable", "compact"] as const;
 export const uiDensitySchema = z.enum(UI_DENSITIES);
 export type UiDensity = (typeof UI_DENSITIES)[number];
 
-export const UI_SKIN_IDS = [
-  "inkade",
-  "minimal",
-  "modern-apple",
-  "linear",
-  "sketch",
-  "cuicui",
-  "mastra",
-  "rig",
-  "xp",
-  "windows-98",
-] as const;
 export const uiSkinIdSchema = z.enum(UI_SKIN_IDS);
-export type UiSkinIdPref = (typeof UI_SKIN_IDS)[number];
 
-export const ICON_PACK_PREFERENCES = [
-  "auto",
-  "solar-linear",
-  "solar-duotone",
-  "lucide",
-  "phosphor",
-  "pixel",
-] as const;
 export const iconPackPreferenceSchema = z.enum(ICON_PACK_PREFERENCES);
-export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES)[number];
 
 export interface ReaderTypographyPrefs {
   readonly fontFamily: ReaderFontFamilyPref;
@@ -87,18 +74,6 @@ export interface ReaderTypographyPrefs {
   readonly paper: ReaderPaperModePref;
 }
 
-export function isEnumValue<const T extends readonly string[]>(
-  allowed: T,
-  value: unknown,
-): value is T[number] {
-  return typeof value === "string" && (allowed as readonly string[]).includes(value);
-}
-
-function makeEnumGuard<const T extends readonly string[]>(
-  allowed: T,
-): (value: unknown) => value is T[number] {
-  return (value: unknown): value is T[number] => isEnumValue(allowed, value);
-}
 
 // Single-source generated type guards retained for downstream Web store/tests until W3-Web migration.
 export const isThemePreference = makeEnumGuard(THEME_PREFERENCES);

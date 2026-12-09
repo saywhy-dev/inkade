@@ -1,12 +1,16 @@
-import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
+import type {
+  UserPreferencesPatch,
+  UserPreferencesRecord,
+  WorkspaceId,
+} from "@inkade/core";
 
 export interface PreferencesRepo {
   getUserPreferences(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     principalKey: string,
   ): Promise<UserPreferencesRecord>;
   upsertUserPreferences(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     principalKey: string,
     patch: UserPreferencesPatch,
   ): Promise<UserPreferencesRecord>;

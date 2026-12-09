@@ -57,14 +57,14 @@ export interface UpdateViewerContextResponse {
   readonly context: ViewerContextSnapshot | null;
 }
 
-export interface ImportDocxResponse {
+interface ImportDocxResponse {
   readonly document: DocumentRecord;
   readonly attachmentIds: readonly AttachmentId[];
   readonly batchId: AuditBatchId;
   readonly warnings: readonly string[];
 }
 
-export type ImportDocxInput =
+type ImportDocxInput =
   | {
       readonly file: Blob;
       readonly filename?: string | undefined;

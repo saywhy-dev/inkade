@@ -1,4 +1,4 @@
-import { asSpaceId, normalizeClipUrl } from "@inkade/core";
+import { asSpaceId, normalizeClipUrl } from "@inkade/core/clipper-lite";
 import {
   CLIPPER_ADE_DRAFT_KEY,
   CLIPPER_POPUP_DRAFT_KEY,

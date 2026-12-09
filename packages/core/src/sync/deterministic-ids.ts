@@ -19,7 +19,7 @@ const BUILTIN_SEED_SPACE_IDS = new Set<string>([
 ]);
 
 const prngBuf = new Uint32Array(1);
-let fallbackPrngState = 0;
+let fallbackPrngState = 0x9e3779b9;
 
 function readRandomUnitFloat(): number {
   const cryptoObj = (
@@ -32,15 +32,13 @@ function readRandomUnitFloat(): number {
     getRandomValues.call(cryptoObj, prngBuf);
     return prngBuf[0]! / 0x1_0000_0000;
   }
-  // Safe fallback PRNG when `crypto.getRandomValues` is unavailable (e.g. unpolyfilled Hermes).
-  fallbackPrngState =
-    (fallbackPrngState + 0x9e3779b9 + ((Date.now() ^ Math.floor(Math.random() * 0x1_0000_0000)) >>> 0)) >>> 0;
-  let t = fallbackPrngState ^ (fallbackPrngState >>> 16);
-  t = Math.imul(t, 0x85ebca6b) >>> 0;
-  t = t ^ (t >>> 13);
-  t = Math.imul(t, 0xc2b2ae35) >>> 0;
-  t = (t ^ (t >>> 16)) >>> 0;
-  return t / 0x1_0000_0000;
+  // Deterministic xorshift32 fallback when `crypto.getRandomValues` is unavailable
+  // (e.g. unpolyfilled Hermes): no `Date.now()` / `Math.random()` entropy, so identical
+  // call sequences produce identical output across devices and runtimes.
+  fallbackPrngState ^= fallbackPrngState << 13;
+  fallbackPrngState ^= fallbackPrngState >>> 17;
+  fallbackPrngState ^= fallbackPrngState << 5;
+  return (fallbackPrngState >>> 0) / 0x1_0000_0000;
 }
 
 let nextMonotonicUlidFn: ((seedTime?: number) => string) | null = null;
@@ -98,6 +96,12 @@ export function createDailyTemplateNodeId(
   templateId: string,
   index: number,
 ): OutlineNodeId {
+  if (!workspaceId.trim() || !date.trim() || !templateId.trim()) {
+    throw new Error("createDailyTemplateNodeId requires non-empty workspaceId, date and templateId");
+  }
+  if (!Number.isInteger(index) || index < 0) {
+    throw new Error("createDailyTemplateNodeId requires a non-negative integer index");
+  }
   const digest = sha256Hex(`${workspaceId}:${date}:${templateId}:${index}`).slice(0, 20);
   return asOutlineNodeId(`nod_dtpl_${digest}`);
 }
@@ -110,6 +114,9 @@ export function computeSyncNamespaceId(
   workspaceId: string,
   principalId: string,
 ): string {
+  if (!serverIdentity.trim() || !workspaceId.trim() || !principalId.trim()) {
+    throw new Error("computeSyncNamespaceId requires non-empty serverIdentity, workspaceId and principalId");
+  }
   const normalizedIdentity = serverIdentity.trim().toLowerCase().replace(/\/+$/, "");
   return sha256Hex(`${normalizedIdentity}|${workspaceId}|${principalId}`).slice(0, 32);
 }

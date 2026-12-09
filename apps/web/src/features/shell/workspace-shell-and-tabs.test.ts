@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asDocumentId } from "@inkade/core";
 import {
-  resetPreferencesStoreForTests,
   usePreferencesStore,
   USER_PREFERENCES_STORAGE_KEY,
 } from "./preferences-store.ts";
+import { resetPreferencesStoreForTests } from "./preferences-store.test-support.ts";
 import {
   buildWorkspaceTabFromMatches,
   DEFAULT_ROUTE_STATIC_DATA,

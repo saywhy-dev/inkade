@@ -1,4 +1,4 @@
-import { stripTagPrefix } from "@inkade/core";
+import { stripTagPrefix } from "@inkade/core/clipper-lite";
 import { resolveAbsoluteHttpUrl } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { elementHtmlToCleanMarkdown, hostMatches, readMetaContent } from "./types.ts";

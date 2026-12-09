@@ -1,4 +1,10 @@
-import type { CreateSpaceInput, Space, UpdateSpaceInput } from "@inkade/core";
+import type {
+  CreateSpaceInput,
+  Space,
+  SpaceId,
+  UpdateSpaceInput,
+  WorkspaceId,
+} from "@inkade/core";
 
 export interface ListSpacesOptions {
   readonly includeArchived?: boolean | undefined;
@@ -6,17 +12,17 @@ export interface ListSpacesOptions {
 
 export interface SpaceRepo {
   listSpaces(workspaceId: string, options?: ListSpacesOptions): Promise<readonly Space[]>;
-  getSpaceById(workspaceId: string, spaceId: string): Promise<Space | null>;
+  getSpaceById(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<Space | null>;
   createSpace(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateSpaceInput,
     options?: { readonly id?: string | undefined },
   ): Promise<Space>;
-  updateSpace(workspaceId: string, spaceId: string, input: UpdateSpaceInput): Promise<Space>;
-  archiveSpace(workspaceId: string, spaceId: string): Promise<Space>;
+  updateSpace(workspaceId: WorkspaceId, spaceId: SpaceId, input: UpdateSpaceInput): Promise<Space>;
+  archiveSpace(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<Space>;
   /**
    * Deletes a leaf space only: returns `false` when the space still has documents or child spaces,
    * so callers must delete or re-parent those first.
    */
-  deleteSpaceIfEmpty(workspaceId: string, spaceId: string): Promise<boolean>;
+  deleteSpaceIfEmpty(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<boolean>;
 }

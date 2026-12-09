@@ -13,7 +13,8 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID, type TokenRuleRepo, type WorkspaceRepo } from "@inkade/db";
+import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
+import type { TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
 

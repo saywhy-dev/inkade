@@ -164,7 +164,7 @@ export function deleteFtsByEntityKeyPrefixSync(sqlite: Database, prefix: string)
   sqlite.query("DELETE FROM search_fts WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
 }
 
-export function resolveTargetDocIdSync(
+function resolveTargetDocIdSync(
   sqlite: Database,
   workspaceId: string,
   targetSlugOrTitle: string,

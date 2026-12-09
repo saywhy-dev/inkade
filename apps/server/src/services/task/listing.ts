@@ -1,4 +1,5 @@
 import {
+  asWorkspaceId,
   classifyTaskBucket,
   evaluateScopeAccess,
   extractMarkdownTasks,
@@ -94,7 +95,7 @@ async function indexOutlineNodesAndSubtasks(
     const docs = await Promise.all(
       markdownDocIds.map(async (docId) => ({
         docId,
-        doc: await repos.documentRepo.getDocumentById(workspaceId, docId),
+        doc: await repos.documentRepo.getDocumentById(asWorkspaceId(workspaceId), docId),
       })),
     );
     for (const { docId, doc } of docs) {

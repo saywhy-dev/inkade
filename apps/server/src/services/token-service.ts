@@ -13,11 +13,11 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
 } from "@inkade/core";
-import {
-  DEFAULT_LOCAL_OWNER_ID,
-  type SpaceRepo,
-  type TokenRuleRepo,
-  type WorkspaceRepo,
+import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
+import type {
+  SpaceRepo,
+  TokenRuleRepo,
+  WorkspaceRepo,
 } from "@inkade/db";
 import { generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";

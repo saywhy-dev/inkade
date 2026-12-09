@@ -8,13 +8,14 @@ import type {
   SpaceId,
   UpdateIngestWebhookInput,
   UpdateRssFeedInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface IngestRepo {
   listRssFeeds(workspaceId: string): Promise<readonly RssFeedRecord[]>;
-  getRssFeedById(workspaceId: string, feedId: RssFeedId | string): Promise<RssFeedRecord | null>;
+  getRssFeedById(workspaceId: WorkspaceId, feedId: RssFeedId | string): Promise<RssFeedRecord | null>;
   createRssFeed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: Omit<CreateRssFeedInput, "targetSpaceId" | "title"> & {
       readonly title: string;
       readonly targetSpaceId: SpaceId;
@@ -22,7 +23,7 @@ export interface IngestRepo {
     options?: { readonly id?: string | undefined },
   ): Promise<RssFeedRecord>;
   updateRssFeed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     feedId: RssFeedId | string,
     patch: UpdateRssFeedInput & {
       readonly etag?: string | null | undefined;
@@ -31,12 +32,12 @@ export interface IngestRepo {
       readonly lastError?: string | null | undefined;
     },
   ): Promise<RssFeedRecord>;
-  deleteRssFeed(workspaceId: string, feedId: RssFeedId | string): Promise<void>;
+  deleteRssFeed(workspaceId: WorkspaceId, feedId: RssFeedId | string): Promise<void>;
 
   listIngestWebhooks(workspaceId: string): Promise<readonly IngestWebhookRecord[]>;
   findIngestWebhookByTokenHash(tokenHash: string): Promise<IngestWebhookRecord | null>;
   createIngestWebhook(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: Omit<CreateIngestWebhookInput, "targetSpaceId"> & {
       readonly targetSpaceId: SpaceId;
       readonly tokenHash: string;
@@ -45,10 +46,10 @@ export interface IngestRepo {
     options?: { readonly id?: string | undefined },
   ): Promise<IngestWebhookRecord>;
   updateIngestWebhook(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     webhookId: IngestWebhookId | string,
     patch: UpdateIngestWebhookInput,
   ): Promise<IngestWebhookRecord>;
-  deleteIngestWebhook(workspaceId: string, webhookId: IngestWebhookId | string): Promise<void>;
+  deleteIngestWebhook(workspaceId: WorkspaceId, webhookId: IngestWebhookId | string): Promise<void>;
   touchIngestWebhookLastUsed(webhookId: IngestWebhookId | string, timestamp: string): Promise<void>;
 }

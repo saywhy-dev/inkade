@@ -4,7 +4,9 @@ import type {
   CreateThreadBindingInput,
   DocumentId,
   OutlineNodeId,
+  ThreadBindingId,
   UpdateThreadBindingInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ListThreadBindingsOptions {
@@ -15,32 +17,32 @@ export interface ListThreadBindingsOptions {
 
 export interface ThreadBindingRepo {
   listThreadBindings(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListThreadBindingsOptions,
   ): Promise<readonly AdeThreadBinding[]>;
   getThreadBindingById(
-    workspaceId: string,
-    bindingId: string,
+    workspaceId: WorkspaceId,
+    bindingId: ThreadBindingId,
   ): Promise<AdeThreadBinding | null>;
   getThreadBindingByExternal(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     adeKind: string,
     externalThreadId: string,
   ): Promise<AdeThreadBinding | null>;
   upsertThreadBinding(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateThreadBindingInput,
     options?: { readonly id?: string | undefined },
   ): Promise<AdeThreadBinding>;
   updateThreadBinding(
-    workspaceId: string,
-    bindingId: string,
+    workspaceId: WorkspaceId,
+    bindingId: ThreadBindingId,
     input: UpdateThreadBindingInput,
   ): Promise<AdeThreadBinding>;
   claimThreadBinding(
-    workspaceId: string,
-    bindingId: string,
+    workspaceId: WorkspaceId,
+    bindingId: ThreadBindingId,
     input: ClaimThreadBindingInput,
   ): Promise<AdeThreadBinding>;
-  deleteThreadBinding(workspaceId: string, bindingId: string): Promise<void>;
+  deleteThreadBinding(workspaceId: WorkspaceId, bindingId: ThreadBindingId): Promise<void>;
 }

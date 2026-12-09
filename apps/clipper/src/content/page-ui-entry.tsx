@@ -1,5 +1,5 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
-import { asDocumentId, asHighlightId, type DocumentHighlight } from "@inkade/core";
+import { asDocumentId, asHighlightId, type DocumentHighlight } from "@inkade/core/clipper-lite";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n/clipper";
 import { createRoot } from "react-dom/client";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";

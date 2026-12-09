@@ -4,21 +4,22 @@ import type {
   CalendarSubscription,
   CreateCalendarSubscriptionInput,
   UpdateCalendarSubscriptionInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface CalendarRepo {
   listCalendarSubscriptions(workspaceId: string): Promise<readonly CalendarSubscription[]>;
   getCalendarSubscriptionById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     subscriptionId: CalendarSubId | string,
   ): Promise<CalendarSubscription | null>;
   createCalendarSubscription(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateCalendarSubscriptionInput,
     options?: { readonly id?: string | undefined },
   ): Promise<CalendarSubscription>;
   updateCalendarSubscription(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     subscriptionId: CalendarSubId | string,
     patch: UpdateCalendarSubscriptionInput & {
       readonly etag?: string | null | undefined;
@@ -28,11 +29,11 @@ export interface CalendarRepo {
     },
   ): Promise<CalendarSubscription>;
   deleteCalendarSubscription(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     subscriptionId: CalendarSubId | string,
   ): Promise<void>;
   replaceCalendarEventsCache(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     subscriptionId: CalendarSubId | string,
     events: readonly Omit<
       CalendarEventCacheRecord,
@@ -40,7 +41,7 @@ export interface CalendarRepo {
     >[],
   ): Promise<readonly CalendarEventCacheRecord[]>;
   listCalendarEventsCache(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: {
       readonly subscriptionId?: CalendarSubId | string | undefined;
       readonly onlyEnabledSubscriptions?: boolean | undefined;

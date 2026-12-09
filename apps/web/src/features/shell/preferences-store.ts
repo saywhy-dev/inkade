@@ -292,19 +292,3 @@ export const useReaderMeasure = preferencesHooks.useReaderMeasure;
 export const useReaderTypography = preferencesHooks.useReaderTypography;
 export const useResolvedColorScheme = preferencesHooks.useResolvedColorScheme;
 export const useSidebarCollapsed = preferencesHooks.useSidebarCollapsed;
-
-/**
- * Test-only state reset helper. Kept off the persisted state slice so production UI
- * cannot accidentally wipe `updatedAt` and trigger server-vs-local split-brain hydration.
- */
-export function resetPreferencesStoreForTests(): void {
-  const nextState = {
-    ...createInitialPersistedPreferencesState(),
-    previewUiSkinId: null,
-    previewIconPackPreference: null,
-    isSyncing: false,
-    pendingServerPatch: null,
-  };
-  usePreferencesStore.setState(nextState);
-  syncAppearanceSnapshotToDocument(nextState);
-}
