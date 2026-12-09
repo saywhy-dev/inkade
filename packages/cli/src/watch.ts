@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import {
   ANY_HOST_KIND,
   normalizeHostKind,
@@ -21,6 +23,42 @@ export interface WatchSessionTarget {
   readonly workspacePath?: string | undefined;
 }
 
+/**
+ * Canonicalizes a workspace path for wake routing: resolves `.`/`..`, trailing separators, and
+ * symlinks (best effort) so `--workspace /repo`, a hook-reported `/repo/`, and `/repo/./` agree.
+ */
+export function canonicalizeWatchPath(rawPath: string | undefined): string | null {
+  const trimmed = rawPath?.trim();
+  if (!trimmed) return null;
+  const resolved = resolve(trimmed);
+  try {
+    return realpathSync.native(resolved);
+  } catch {
+    // intentional-fallback: stale binding paths may not exist on this machine; the resolved form is
+    // still canonical enough to route wakes deterministically.
+    return resolved;
+  }
+}
+
+function isPathInside(child: string, parent: string): boolean {
+  if (child === parent) return true;
+  const prefix = parent.endsWith(sep) ? parent : `${parent}${sep}`;
+  return child.startsWith(prefix);
+}
+
+/**
+ * True when both canonical paths address the same workspace, or one contains the other: hooks report
+ * the subdirectory they ran in, while bindings and `--workspace` usually report the repository root.
+ */
+export function watchWorkspacePathsOverlap(a: string, b: string): boolean {
+  return isPathInside(a, b) || isPathInside(b, a);
+}
+
+/**
+ * Decides whether this watch session owns a wake. Workspace-addressed wakes fail closed when the
+ * watch has no workspace path (previously any project's wake was accepted, injecting prompts
+ * across projects).
+ */
 export function shouldHandleWatchWake(
   wake: WakeEnvelope,
   target: WatchSessionTarget,
@@ -33,17 +71,14 @@ export function shouldHandleWatchWake(
     return false;
   }
   if (wake.targetExternalThreadId) {
-    if (!target.sessionId || wake.targetExternalThreadId !== target.sessionId) {
-      return false;
-    }
-  } else if (wake.targetWorkspacePath && target.workspacePath) {
-    if (wake.targetWorkspacePath !== target.workspacePath) {
-      return false;
-    }
-  } else if (!wake.targetExternalThreadId && !wake.targetWorkspacePath) {
-    return false;
+    return Boolean(target.sessionId) && wake.targetExternalThreadId === target.sessionId;
   }
-  return true;
+  if (!wake.targetWorkspacePath) return false;
+
+  const wakeWorkspace = canonicalizeWatchPath(wake.targetWorkspacePath);
+  const watchWorkspace = canonicalizeWatchPath(target.workspacePath);
+  if (!wakeWorkspace || !watchWorkspace) return false;
+  return watchWorkspacePathsOverlap(wakeWorkspace, watchWorkspace);
 }
 
 export type WatchWakeAction =
@@ -190,6 +225,14 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
           },
           client,
           output: options.output,
+        }).catch((error: unknown) => {
+          // A failed write (EPIPE) used to become an unhandled rejection and kill the watch daemon.
+          if (options.onNonFatalError) {
+            options.onNonFatalError(error);
+            return;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          process.stderr.write(`inkade watch: wake handling failed: ${message}\n`);
         });
       },
     },

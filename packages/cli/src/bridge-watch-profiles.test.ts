@@ -12,6 +12,7 @@ import {
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import {
+  canonicalizeWatchPath,
   forwardMcpJsonRpcLine,
   INKADE_DEFAULT_LOCAL_BASE_URL,
   loadAllHarnessProfiles,
@@ -22,6 +23,7 @@ import {
   resolveMcpTargetBaseUrl,
   runCli,
   runMcpBridge,
+  shouldHandleWatchWake,
   startWatchBridge,
 } from "./index.ts";
 
@@ -75,6 +77,30 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
     deliveredAt: overrides.deliveredAt ?? null,
     ackedAt: overrides.ackedAt ?? null,
   };
+}
+
+async function waitForCondition(
+  predicate: () => boolean,
+  label: string,
+  timeoutMs = 2_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`Timed out after ${timeoutMs}ms waiting for: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+/** Upstream call that never answers unless the bridge aborts it. */
+function hangUntilAborted(signal: AbortSignal | undefined): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    const fail = () => reject(signal?.reason instanceof Error ? signal.reason : new Error("aborted"));
+    if (signal?.aborted) {
+      fail();
+      return;
+    }
+    signal?.addEventListener("abort", fail, { once: true });
+  });
 }
 
 describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => {
@@ -214,7 +240,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
       error: { code: -32700 },
     });
 
-    // End-to-end runMcpBridge propagates mcp-session-id from line 1 to line 2
+    // End-to-end runMcpBridge propagates mcp-session-id from a completed response to the next request
     const seenSessionIds: Array<string | null> = [];
     const input = new PassThrough();
     const output = new PassThrough();
@@ -243,12 +269,112 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     });
 
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
+    await waitForCondition(() => seenSessionIds.length === 1, "first bridge request");
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
     input.end();
     await bridgePromise;
 
     expect(seenSessionIds).toEqual([null, "mcp_sticky_1"]);
     expect(written.trim().split("\n")).toHaveLength(2);
+  });
+
+  test("runMcpBridge dispatches concurrently, aborts on notifications/cancelled, and times out hung calls", async () => {
+    const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let written = "";
+    output.on("data", (chunk) => {
+      written += String(chunk);
+    });
+    const bodies: string[] = [];
+    const forwardedSignals: Array<AbortSignal | undefined> = [];
+
+    const bridgePromise = runMcpBridge({
+      baseUrl: "http://127.0.0.1:3456",
+      profile,
+      input,
+      output,
+      env: { INKADE_MCP_REQUEST_TIMEOUT_MS: "250" },
+      fetchImpl: (_url, init) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        bodies.push(body);
+        forwardedSignals.push(init?.signal ?? undefined);
+        if (body.includes('"initialize"')) return hangUntilAborted(init?.signal ?? undefined);
+        if (body.includes("notifications/cancelled")) {
+          return Promise.resolve(new Response("", { status: 202 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { ok: true } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+
+    // The hung `initialize` must not block the independent `ping`.
+    await waitForCondition(() => written.includes('"id":2'), "concurrent ping response");
+    expect(written.includes('"id":1')).toBe(false);
+
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`,
+    );
+    await waitForCondition(() => written.includes('"id":1'), "cancelled request error response");
+
+    const lines = written
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { id?: number; error?: { code?: number; message?: string } });
+    expect(lines.map((line) => line.id)).toEqual([2, 1]);
+    expect(lines[1]?.error?.code).toBe(-32603);
+    expect(lines[1]?.error?.message).toContain("cancelled");
+
+    // The cancellation notification itself is forwarded upstream without waiting on the hung call.
+    await waitForCondition(
+      () => bodies.some((body) => body.includes("notifications/cancelled")),
+      "forwarded cancellation notification",
+    );
+    expect(forwardedSignals[0]?.aborted).toBe(true);
+
+    input.end();
+    await bridgePromise;
+  });
+
+  test("runMcpBridge answers a hung upstream call with a -32603 timeout error", async () => {
+    const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let written = "";
+    output.on("data", (chunk) => {
+      written += String(chunk);
+    });
+
+    const bridgePromise = runMcpBridge({
+      baseUrl: "http://127.0.0.1:3456",
+      profile,
+      input,
+      output,
+      env: { INKADE_MCP_REQUEST_TIMEOUT_MS: "20" },
+      healthTimeoutMs: 5,
+      stderr: { write: () => {} },
+      fetchImpl: (_url, init) => hangUntilAborted(init?.signal ?? undefined),
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call" })}\n`);
+    await waitForCondition(() => written.includes('"id":7'), "timeout error response");
+    const payload = JSON.parse(written.trim()) as {
+      id?: number;
+      error?: { code?: number; message?: string };
+    };
+    expect(payload.id).toBe(7);
+    expect(payload.error?.code).toBe(-32603);
+    expect(payload.error?.message).toContain("timed out after 20ms");
+
+    input.end();
+    await bridgePromise;
   });
 
   test("watch acknowledges failed nudge with status:failed and stops cleanly on AbortSignal", async () => {
@@ -479,5 +605,76 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
         fetchImpl: () => Promise.reject(new Error("no discovery expected")),
       }),
     ).toBe("http://127.0.0.1:3456");
+  });
+});
+
+describe("@inkade/cli watch wake workspace routing", () => {
+  const claudeProfile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
+
+  function workspaceWake(targetWorkspacePath: string): WakeEnvelope {
+    return {
+      ...makeWake(),
+      targetAdeKind: null,
+      targetExternalThreadId: null,
+      targetWorkspacePath,
+    };
+  }
+
+  test("canonicalizes trailing slashes, dot segments, and subdirectories", () => {
+    const target = {
+      profile: claudeProfile,
+      sessionId: "ses_1",
+      workspacePath: "/Users/me/repo",
+    };
+
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo"), target)).toBe(true);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo/"), target)).toBe(true);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo/./"), target)).toBe(true);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo/apps/web"), target)).toBe(true);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo2"), target)).toBe(false);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/other/repo"), target)).toBe(false);
+    expect(canonicalizeWatchPath("/Users/me/repo/./")).toBe("/Users/me/repo");
+    expect(canonicalizeWatchPath("   ")).toBeNull();
+  });
+
+  test("fails closed when the watch has no workspace path or the wake is unaddressed", () => {
+    const target = { profile: claudeProfile, sessionId: "ses_1" };
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo"), target)).toBe(false);
+    expect(shouldHandleWatchWake(workspaceWake("/Users/me/repo"), { ...target, workspacePath: "" })).toBe(
+      false,
+    );
+
+    const unaddressed: WakeEnvelope = {
+      ...makeWake(),
+      targetAdeKind: null,
+      targetExternalThreadId: null,
+      targetWorkspacePath: null,
+    };
+    expect(shouldHandleWatchWake(unaddressed, { ...target, workspacePath: "/Users/me/repo" })).toBe(
+      false,
+    );
+  });
+
+  test("still routes thread-addressed wakes by external session id", () => {
+    const threadWake: WakeEnvelope = {
+      ...makeWake(),
+      targetAdeKind: null,
+      targetExternalThreadId: "ses_1",
+      targetWorkspacePath: "/Users/me/repo",
+    };
+    expect(
+      shouldHandleWatchWake(threadWake, {
+        profile: claudeProfile,
+        sessionId: "ses_1",
+        workspacePath: "/Users/me/repo",
+      }),
+    ).toBe(true);
+    expect(
+      shouldHandleWatchWake(threadWake, {
+        profile: claudeProfile,
+        sessionId: "ses_other",
+        workspacePath: "/Users/me/repo",
+      }),
+    ).toBe(false);
   });
 });
