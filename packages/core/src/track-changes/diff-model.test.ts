@@ -82,4 +82,29 @@ describe("packages/core track-changes diff-model", () => {
     expect(reconstructMarkdownFromSuggestions(model.segments, {}, "old")).toBe(oldMd);
     expect(reconstructMarkdownFromSuggestions(model.segments, {}, "new")).toBe(newMd);
   });
+
+  it("conserves both sides when a single line changes block marker", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["- bullet item", "---"],
+      ["- bullet", "> [!TIP]"],
+      ["> quoted", "- bullet"],
+      ["## Heading", "Paragraph text"],
+    ];
+
+    for (const [oldText, newText] of cases) {
+      const tokens = computeLineAwareDiffTokens(oldText, newText);
+      const rebuiltOld = tokens
+        .filter((token) => token.kind !== "insert")
+        .map((token) => token.text)
+        .join("");
+      const rebuiltNew = tokens
+        .filter((token) => token.kind !== "delete")
+        .map((token) => token.text)
+        .join("");
+
+      expect(rebuiltOld).toBe(oldText);
+      expect(rebuiltNew).toBe(newText);
+      expect(tokens.some((token) => token.text.includes("\n"))).toBe(false);
+    }
+  });
 });
