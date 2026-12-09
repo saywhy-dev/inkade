@@ -24,7 +24,7 @@ import {
   enqueueWakeOp,
   publishWakeEnqueuedEvent,
 } from "./wake/enqueue.ts";
-import { heartbeatBridgeSessionOp } from "./wake/sessions.ts";
+import { heartbeatBridgeSessionOp, listVisibleBridgeSessionsOp } from "./wake/sessions.ts";
 import {
   readHeaderValue,
   WAKE_RATE_LIMIT_MAX_PER_MIN,
@@ -125,7 +125,7 @@ export class WakeService {
     principal: Principal,
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]> {
-    return this.repos.wakeRepo.listBridgeSessions(principal.workspaceId, options);
+    return listVisibleBridgeSessionsOp(this.repos, principal, options);
   }
 
   pollWakeEvents(

@@ -143,7 +143,8 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
     expect(rolled[0]!.contentMarkdown).toBe("Remaining child task");
     expect(rolled[0]!.parentNodeId).toBeNull();
 
-    // 4. Mirror across documents: token with write on Research but NO write on Inbox gets 403 and rolls back source mutation
+    // 4. Mirror across documents: a token with write on Research but NO write on Inbox keeps its own
+    // edit and the out-of-scope mirror target is skipped (parity with the sync-push mirror path).
     const inboxOutline = await instance.services.document.createDocument(owner, {
       spaceId: DEFAULT_SPACE_IDS.inbox,
       kind: "outline",
@@ -170,21 +171,21 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
       denyHardDelete: true,
     });
 
-    await expectInkadeError(
-      instance.services.outline.updateNode(researchOnlyWriter, researchOrigin.id, {
-        contentMarkdown: "UNAUTHORIZED_MIRROR_SYNC",
-      }),
-      { status: 403, code: "FORBIDDEN" },
+    const updatedOrigin = await instance.services.outline.updateNode(
+      researchOnlyWriter,
+      researchOrigin.id,
+      { contentMarkdown: "AUTHORIZED_SOURCE_EDIT" },
     );
+    expect(updatedOrigin.contentMarkdown).toBe("AUTHORIZED_SOURCE_EDIT");
 
-    const originAfterFail = (
+    const originAfterSkip = (
       await instance.services.outline.listNodes(owner, outlineDoc.id)
     ).find((n) => n.id === researchOrigin.id);
-    const mirrorAfterFail = (
+    const mirrorAfterSkip = (
       await instance.services.outline.listNodes(owner, inboxOutline.id)
     ).find((n) => n.id === mirrorCreated.node.id);
-    expect(originAfterFail?.contentMarkdown).toBe("Original mirror text");
-    expect(mirrorAfterFail?.contentMarkdown).toBe("Original mirror text");
+    expect(originAfterSkip?.contentMarkdown).toBe("AUTHORIZED_SOURCE_EDIT");
+    expect(mirrorAfterSkip?.contentMarkdown).toBe("Original mirror text");
   });
 
   test("document-service: inline #tag triggers tagAllowlist 403; promote(keepLink:true) on read-only source 403; getOrCreateTasksInboxDocument fallback chain", async () => {

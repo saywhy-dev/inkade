@@ -14,6 +14,7 @@ import {
   resolvePrincipalActorKey,
 } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { readRequestBytesWithLimit } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 
 export function registerSyncRoutes(
@@ -64,8 +65,9 @@ export function registerSyncRoutes(
         }
       }
 
-      const buffer = await c.req.raw.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
+      // Stream with a hard byte budget: a chunked request without Content-Length must not be
+      // buffered past the chunk limit before `putChunk` validates it.
+      const bytes = await readRequestBytesWithLimit(c.req.raw, SYNC_BLOB_CHUNK_MAX_BYTES);
       const result = await services.syncBlobStore.putChunk(
         principal.workspaceId,
         sha256,

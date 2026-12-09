@@ -106,6 +106,7 @@ function createContentFeatures(
       revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
       ragIndexRepo: deps.repos.ragIndex,
+      searchFtsRepo: deps.repos.searchFts,
     },
     document,
   );

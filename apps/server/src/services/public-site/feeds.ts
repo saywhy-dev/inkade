@@ -16,7 +16,7 @@ import { assertAdminPrincipal, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import {
   resolveGardenContextOp,
   resolvePublicDocDetailOp,
-  selectGardenDocsOp,
+  selectGardenDocsCachedOp,
 } from "./selection.ts";
 import {
   buildStrongEtag,
@@ -44,7 +44,7 @@ export async function getPublicSiteCachedOp(
   slug: string,
 ): Promise<CachedPublicJsonResponse<PublicSitePayload>> {
   const site = await requireEnabledSiteBySlugOp(repos, slug);
-  const selection = await selectGardenDocsOp(repos, site);
+  const selection = await selectGardenDocsCachedOp(repos, caches, site);
   const firstDoc = selection.matchingDocs[0];
   const docVersionKey = `${selection.docsWatermark}:first=${firstDoc?.id ?? "none"}:${firstDoc?.version ?? 0}`;
   const cacheKey = `site:${site.id}:${site.slug}:${site.updatedAt}:${docVersionKey}`;
@@ -87,7 +87,7 @@ export async function getPublicSiteDocumentCachedOp(
   docSlug: string,
 ): Promise<CachedPublicJsonResponse<PublicSiteDocumentPayload>> {
   const site = await requireEnabledSiteBySlugOp(repos, slug);
-  const selection = await selectGardenDocsOp(repos, site);
+  const selection = await selectGardenDocsCachedOp(repos, caches, site);
   const doc = selection.matchingDocs.find((d) => d.slug === docSlug || d.id === docSlug);
   if (!doc) {
     throw new InkadeError("NOT_FOUND", `Document "${docSlug}" not found in garden "${slug}"`);
@@ -195,7 +195,7 @@ export async function generatePublicFeedXmlCachedOp(
   }
   const origin = options?.origin ?? "https://garden.invalid";
   const format = options?.format ?? "rss";
-  const selection = await selectGardenDocsOp(repos, site);
+  const selection = await selectGardenDocsCachedOp(repos, caches, site);
   const cacheKey = `feed:${site.id}:${site.slug}:${site.updatedAt}:${origin}:${format}:${selection.docsWatermark}`;
   const cached = caches.feedCache.get(cacheKey)?.value;
   if (cached) {

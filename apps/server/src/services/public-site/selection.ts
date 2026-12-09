@@ -32,9 +32,13 @@ import {
 import {
   toPublicMeta,
   type GardenDocsSelection,
+  type PublicSiteCacheSet,
   type PublicSiteServiceRepos,
   type ResolvedGardenContext,
 } from "./types.ts";
+
+/** How many recent/pinned summaries back the cheap garden-selection invalidation key. */
+const GARDEN_SELECTION_SAMPLE_SIZE = 50;
 
 function matchesSavedViewFilter(
   doc: DocumentSummary,
@@ -151,6 +155,77 @@ export async function selectGardenDocsOp(
     matchingDocs,
     docsWatermark,
   };
+}
+
+/**
+ * Cheap invalidation index for a garden's document selection. It samples only the most recently
+ * updated (and pinned) summaries plus a table-wide count and the active-space digest, so a warm
+ * garden never materializes the full summary set, let alone document bodies.
+ *
+ * An edit always stamps `updatedAt = now`, which moves the document into this sample (the only way
+ * to fall outside it is a workspace with more than 50 pinned documents). Trash/restore changes the
+ * count, and space renames change the digest.
+ */
+async function computeGardenSelectionIndexKey(
+  repos: PublicSiteServiceRepos,
+  site: PublicSite,
+): Promise<string> {
+  const [spaces, recentDocs, docCount] = await Promise.all([
+    repos.spaceRepo.listSpaces(site.workspaceId, { includeArchived: false }),
+    repos.documentRepo.listDocumentSummaries(site.workspaceId, {
+      includeTrashed: false,
+      includeSystem: false,
+      limit: GARDEN_SELECTION_SAMPLE_SIZE,
+    }),
+    repos.documentRepo.countDocumentSummaries(site.workspaceId, {
+      includeTrashed: false,
+      includeSystem: false,
+    }),
+  ]);
+
+  let maxUpdatedAt = "";
+  let versionSum = 0;
+  let docsDigest = 0x811c9dc5;
+  for (const doc of recentDocs) {
+    if (doc.updatedAt > maxUpdatedAt) maxUpdatedAt = doc.updatedAt;
+    versionSum += doc.version;
+    docsDigest = (docsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}`)) >>> 0;
+  }
+
+  let spaceDigest = 0x811c9dc5;
+  for (const space of spaces) {
+    spaceDigest =
+      (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
+  }
+
+  return [
+    site.updatedAt,
+    site.enabled ? "1" : "0",
+    docCount,
+    recentDocs.length,
+    maxUpdatedAt,
+    versionSum,
+    docsDigest.toString(36),
+    spaceDigest.toString(36),
+  ].join(":");
+}
+
+/**
+ * Cache-aware selection: a warm garden resolves its documents without any full-table scan, and a
+ * cold one pays the scan exactly once per change to the cheap index key.
+ */
+export async function selectGardenDocsCachedOp(
+  repos: PublicSiteServiceRepos,
+  caches: Pick<PublicSiteCacheSet, "selectionCache">,
+  site: PublicSite,
+): Promise<GardenDocsSelection> {
+  const indexKey = await computeGardenSelectionIndexKey(repos, site);
+  const cacheKey = `selection:${site.id}:${indexKey}`;
+  const cached = caches.selectionCache.get(cacheKey)?.value;
+  if (cached) return cached;
+  const selection = await selectGardenDocsOp(repos, site);
+  caches.selectionCache.set(cacheKey, { siteId: site.id, value: selection });
+  return selection;
 }
 
 export async function resolveGardenContextOp(

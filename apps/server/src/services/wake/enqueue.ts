@@ -18,7 +18,7 @@ import { formatWakePromptText } from "../../lib/wake-prompt.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import { loadAuthorizedActiveDocument } from "../scope-guard.ts";
-import { findRegisteredSessionOp, ownerTokenIdOfSession } from "./sessions.ts";
+import { assertBridgeSessionNotForeign, findRegisteredSessionOp, ownerTokenIdOfSession } from "./sessions.ts";
 import {
   buildWakeRateLimitKey,
   extractWakeFeedbackBody,
@@ -129,6 +129,9 @@ export async function enqueueWakeOp(params: {
       if (!resolvedBridgeSession) {
         throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
       }
+      // Same ownership rule as the poll path: another token's session may never be re-parented to
+      // the caller's document (that would steal its binding and blackhole its wake queue).
+      assertBridgeSessionNotForeign(principal, resolvedBridgeSession);
       resolvedBinding = await repos.threadBindingRepo.upsertThreadBinding(principal.workspaceId, {
         documentId: doc.id,
         nodeId: input.nodeId ?? null,

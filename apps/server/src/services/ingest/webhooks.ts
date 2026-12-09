@@ -102,15 +102,10 @@ export async function deleteWebhookOp(
   });
 }
 
-export async function ingestByWebhookTokenOp(
-  deps: IngestServiceRuntimeDeps,
+export async function resolveWebhookByTokenOp(
+  deps: Pick<IngestServiceRuntimeDeps, "ingestRepo">,
   rawToken: string,
-  payload: ParsedWebhookIngestPayload,
-): Promise<{
-  readonly webhookId: IngestWebhookId;
-  readonly document: DocumentRecord;
-  readonly batchId: AuditBatchId;
-}> {
+): Promise<IngestWebhookRecord> {
   const cleanToken = rawToken.trim();
   if (!cleanToken) {
     throw new InkadeError("UNAUTHORIZED", "Missing webhook token");
@@ -120,6 +115,19 @@ export async function ingestByWebhookTokenOp(
   if (!webhook || !webhook.enabled) {
     throw new InkadeError("UNAUTHORIZED", "Invalid or disabled webhook token");
   }
+  return webhook;
+}
+
+export async function ingestByWebhookTokenOp(
+  deps: IngestServiceRuntimeDeps,
+  rawToken: string,
+  payload: ParsedWebhookIngestPayload,
+): Promise<{
+  readonly webhookId: IngestWebhookId;
+  readonly document: DocumentRecord;
+  readonly batchId: AuditBatchId;
+}> {
+  const webhook = await resolveWebhookByTokenOp(deps, rawToken);
 
   deps.webhookRateLimiter.consume(webhook.id);
 

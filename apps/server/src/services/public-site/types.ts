@@ -70,6 +70,8 @@ export interface CachedSiteValue<V> {
 }
 
 export interface PublicSiteCacheSet {
+  /** Cheapest possible invalidation index for a garden's document selection. */
+  readonly selectionCache: BoundedLruCache<string, CachedSiteValue<GardenDocsSelection>>;
   readonly siteIndexCache: BoundedLruCache<
     string,
     CachedSiteValue<{

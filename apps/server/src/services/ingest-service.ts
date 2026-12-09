@@ -40,6 +40,7 @@ import {
   deleteWebhookOp,
   ingestByWebhookTokenOp,
   listWebhooksOp,
+  resolveWebhookByTokenOp,
   updateWebhookOp,
 } from "./ingest/webhooks.ts";
 
@@ -86,6 +87,14 @@ export class IngestService {
 
   async deleteWebhook(principal: Principal, webhookId: IngestWebhookId): Promise<void> {
     return deleteWebhookOp(this.deps, principal, webhookId);
+  }
+
+  /**
+   * Validates a public webhook token *before* any request body is read, so an unauthenticated
+   * caller cannot force the server to buffer arbitrary bytes.
+   */
+  async assertWebhookTokenActive(rawToken: string): Promise<void> {
+    await resolveWebhookByTokenOp(this.deps, rawToken);
   }
 
   async ingestByWebhookToken(

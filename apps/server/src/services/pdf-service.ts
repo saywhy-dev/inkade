@@ -63,6 +63,8 @@ import {
 } from "../realtime/entity-events.ts";
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
+/** Hard budget for one AI page-distillation call (falls back to the local summary on timeout). */
+const PDF_DISTILL_TIMEOUT_MS = 60_000;
 
 export type PdfServiceTransport = SafeFetchTestTransport;
 
@@ -600,6 +602,8 @@ export class PdfService {
             .filter(Boolean)
             .join("\n\n"),
           temperature: settings.temperature,
+          // Bound the provider call so a stalled model still falls back to the local summary.
+          abortSignal: AbortSignal.timeout(PDF_DISTILL_TIMEOUT_MS),
         });
         if (result.text.trim()) {
           summaryMarkdown = result.text.trim();

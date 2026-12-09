@@ -24,6 +24,11 @@ import type {
   SemanticRuntimeTransport,
 } from "./types.ts";
 
+/** Provider budget for a single embedding round-trip (remote providers can stall). */
+const EMBEDDING_REQUEST_TIMEOUT_MS = 60_000;
+/** Connectivity probes fail fast so the settings dialog never hangs. */
+const EMBEDDING_CONNECTIVITY_TIMEOUT_MS = 20_000;
+
 export class LocalEmbeddingProvider implements EmbeddingProvider {
   readonly providerName = "local" as const;
   readonly model = "local-ngram-128";
@@ -59,6 +64,8 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
       model: this.sdkModel,
       value: text,
       maxRetries: 0,
+      // A stalled provider must never hang a request or a background indexing job forever.
+      abortSignal: AbortSignal.timeout(EMBEDDING_REQUEST_TIMEOUT_MS),
     });
     if (!Array.isArray(res.embedding) || res.embedding.length === 0) {
       throw new Error(`${this.providerName} embedding response missing vector`);
@@ -72,6 +79,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
       model: this.sdkModel,
       values: [...texts],
       maxRetries: 0,
+      abortSignal: AbortSignal.timeout(EMBEDDING_REQUEST_TIMEOUT_MS),
     });
     return res.embeddings;
   }
@@ -300,6 +308,7 @@ export async function testEmbeddingConnectionConfig(params: {
       model: sdkModel,
       value: "inkade connectivity check",
       maxRetries: 0,
+      abortSignal: AbortSignal.timeout(EMBEDDING_CONNECTIVITY_TIMEOUT_MS),
     });
     return {
       // intentional-fallback: best-effort operation failed; return structured fallback result

@@ -354,6 +354,8 @@ export class SemanticSearchService {
       embedder,
       fallbackProvider: this.fallbackProvider,
       indexDoc: (doc) => this.indexDocument(doc),
+      scheduleIndex: (documentId) =>
+        this.scheduleIndexDocument(principal.workspaceId, documentId),
     });
 
     const ftsEntries =

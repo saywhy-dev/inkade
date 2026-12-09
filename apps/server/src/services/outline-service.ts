@@ -67,8 +67,9 @@ export class OutlineService {
   async getOrCreateDailyOutline(
     principal: Principal,
     dailyDate: string,
+    ctx?: ExecutionContext,
   ): Promise<DailyOutlineResult> {
-    return getOrCreateDailyOutlineOp(this.deps, principal, dailyDate);
+    return getOrCreateDailyOutlineOp(this.deps, principal, dailyDate, undefined, ctx);
   }
 
   async listNodes(principal: Principal, documentId: DocumentId): Promise<readonly OutlineNode[]> {
