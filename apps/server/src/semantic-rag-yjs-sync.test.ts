@@ -112,8 +112,8 @@ describe("Hybrid Semantic RAG", () => {
     expect(scopedRelated.map((r) => r.documentId)).not.toContain(docSecretInbox.id);
 
     await expectInkadeError(scopedSdk.documents.related(docSecretInbox.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     const logs = await adminSdk.auditLogs.list({ tokenId: scopedTokenMeta.id });

@@ -22,10 +22,66 @@ export interface AiSdkTransportConfig {
   readonly allowLocalForTest: boolean;
 }
 
+const TRUE_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
+const PRIVATE_ENDPOINT_ALLOWLIST_ENV_NAMES = [
+  "INKADE_OLLAMA_ALLOWLIST",
+  "INKADE_PRIVATE_AI_ALLOWLIST",
+] as const;
+
+export interface PrivateAiEndpointPolicy {
+  readonly allowAll: boolean;
+  readonly allowedOrigins: ReadonlySet<string>;
+}
+
+function normalizeEndpointOrigin(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Operator-controlled private AI egress policy. Tenant-writable AI settings can never opt
+ * themselves into loopback/RFC1918 access; only environment configuration can.
+ */
+export function readPrivateAiEndpointPolicy(): PrivateAiEndpointPolicy {
+  const allowAll = TRUE_ENV_VALUES.has(
+    (process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS ?? "").trim().toLowerCase(),
+  );
+  const allowedOrigins = new Set<string>();
+  for (const envName of PRIVATE_ENDPOINT_ALLOWLIST_ENV_NAMES) {
+    for (const entry of (process.env[envName] ?? "").split(/[\s,]+/)) {
+      const origin = normalizeEndpointOrigin(entry);
+      if (origin) allowedOrigins.add(origin);
+    }
+  }
+  return { allowAll, allowedOrigins };
+}
+
+/**
+ * Returns whether the operator explicitly opted this exact `scheme://host:port` origin into
+ * private/loopback AI egress. Used both by URL validation and by the pinned-IP fetch adapter.
+ */
+export function isPrivateAiEndpointExplicitlyAllowed(rawUrl: string): boolean {
+  const policy = readPrivateAiEndpointPolicy();
+  if (policy.allowAll) return true;
+  try {
+    return policy.allowedOrigins.has(new URL(rawUrl.trim()).origin);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Validates an AI / Embedding endpoint URL against SSRF rules.
- * Local Ollama (`provider === "ollama"`) is allowed on loopback/LAN addresses while still
- * blocking non-HTTP schemes, embedded URL credentials, and cloud link-local metadata IPs.
+ *
+ * Private/loopback/LAN AI gateways are fail-closed by default, regardless of the provider
+ * preset. Operators may explicitly opt in via `INKADE_ALLOW_PRIVATE_AI_ENDPOINTS=true` or an
+ * exact `scheme://host:port` entry in `INKADE_PRIVATE_AI_ALLOWLIST` / `INKADE_OLLAMA_ALLOWLIST`.
+ * Cloud metadata addresses remain blocked even under a blanket opt-in.
  */
 export async function validateAiEndpointUrl(
   rawUrl: string,
@@ -60,26 +116,34 @@ export async function validateAiEndpointUrl(
     return parsed.toString().replace(/\/+$/, "");
   }
 
-  if (options.allowPrivateLoopback) {
-    // Private/loopback LAN gateways (a self-hosted Ollama or whisper.cpp) are allowed, but
-    // link-local cloud metadata is never a gateway, whatever the configuration says.
-    const host = cleanIpLiteral(parsed.hostname.toLowerCase());
-    assertNoCloudMetadataAddress(host, "AI host");
-    if (!ipaddr.isValid(host)) {
-      try {
-        for (const address of await options.resolveDns(host)) {
-          assertNoCloudMetadataAddress(address, "AI host");
-        }
-      } catch (err) {
-        if (err instanceof InkadeError) throw err;
-        // Let non-metadata LAN hostnames fail at connection time if DNS is offline
-      }
+  try {
+    const safeUrl = await assertSafeExternalUrl(trimmed, options.resolveDns);
+    return safeUrl.toString().replace(/\/+$/, "");
+  } catch (err) {
+    if (!isPrivateAiEndpointExplicitlyAllowed(trimmed)) throw err;
+    if (
+      !(err instanceof InkadeError) ||
+      (err.code !== "FORBIDDEN" && err.code !== "VALIDATION_ERROR")
+    ) {
+      throw err;
     }
-    return parsed.toString().replace(/\/+$/, "");
   }
 
-  const safeUrl = await assertSafeExternalUrl(trimmed, options.resolveDns);
-  return safeUrl.toString().replace(/\/+$/, "");
+  // The operator explicitly allowlisted this origin. Keep blocking cloud metadata and
+  // non-gateway reserved ranges, but permit the configured private/loopback gateway.
+  const host = cleanIpLiteral(parsed.hostname.toLowerCase());
+  assertNoCloudMetadataAddress(host, "AI host");
+  if (!ipaddr.isValid(host)) {
+    try {
+      for (const address of await options.resolveDns(host)) {
+        assertNoCloudMetadataAddress(address, "AI host");
+      }
+    } catch (err) {
+      if (err instanceof InkadeError) throw err;
+      // Let an allowlisted non-metadata LAN hostname fail at connection time if DNS is offline.
+    }
+  }
+  return parsed.toString().replace(/\/+$/, "");
 }
 
 export function normalizeOpenAiV1BaseUrl(baseUrl: string): string {

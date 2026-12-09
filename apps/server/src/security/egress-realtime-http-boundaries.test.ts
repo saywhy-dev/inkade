@@ -114,31 +114,75 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
     expect(bigSub.subscription.lastError).toContain("exceeds maximum allowed size");
   });
 
-  test("validateAiEndpointUrl reuses ssrf-fetch metadata blocklist even with allowPrivateLoopback", async () => {
-    const allowedUrl = await validateAiEndpointUrl("http://127.0.0.1:11434/v1", {
-      allowPrivateLoopback: true,
-      allowLocalForTest: false,
-      resolveDns: () => Promise.resolve(["127.0.0.1"]),
-    });
-    expect(allowedUrl).toBe("http://127.0.0.1:11434/v1");
+  test("validateAiEndpointUrl fails closed for private AI endpoints unless an operator allowlist opts in", async () => {
+    const previousAllowAll = process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+    const previousAllowlist = process.env.INKADE_PRIVATE_AI_ALLOWLIST;
+    const previousOllamaAllowlist = process.env.INKADE_OLLAMA_ALLOWLIST;
+    delete process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+    delete process.env.INKADE_PRIVATE_AI_ALLOWLIST;
+    delete process.env.INKADE_OLLAMA_ALLOWLIST;
+    try {
+      const loopbackOptions = {
+        allowPrivateLoopback: true,
+        allowLocalForTest: false,
+        resolveDns: () => Promise.resolve(["127.0.0.1"]),
+      };
 
-    for (const blocked of [
-      "http://169.254.169.254/latest",
-      "http://[::ffff:169.254.169.254]/latest",
-      "http://metadata.google.internal/computeMetadata/v1",
-      "http://0.0.0.0:11434",
-    ]) {
-      let thrown: unknown = null;
-      try {
-        await validateAiEndpointUrl(blocked, {
-          allowPrivateLoopback: true,
-          allowLocalForTest: false,
-          resolveDns: () => Promise.resolve(["169.254.169.254"]),
-        });
-      } catch (err) {
-        thrown = err;
+      // The historical `provider === "ollama"` bypass must not open loopback by default.
+      for (const privateUrl of [
+        "http://127.0.0.1:11434/v1",
+        "http://192.168.1.20:11434/v1",
+        "http://localhost:11434/v1",
+      ]) {
+        let thrown: unknown = null;
+        try {
+          await validateAiEndpointUrl(privateUrl, loopbackOptions);
+        } catch (err) {
+          thrown = err;
+        }
+        expect(thrown).toBeInstanceOf(InkadeError);
+        expect((thrown as InkadeError).code).toBe("FORBIDDEN");
       }
-      expect(thrown).toBeInstanceOf(InkadeError);
+
+      // Exact scheme://host:port allowlist entries opt in only the configured origin.
+      process.env.INKADE_PRIVATE_AI_ALLOWLIST = "http://127.0.0.1:11434";
+      expect(
+        await validateAiEndpointUrl("http://127.0.0.1:11434/v1", loopbackOptions),
+      ).toBe("http://127.0.0.1:11434/v1");
+
+      process.env.INKADE_OLLAMA_ALLOWLIST = "http://192.168.1.20:11434";
+      expect(
+        await validateAiEndpointUrl("http://192.168.1.20:11434/v1", loopbackOptions),
+      ).toBe("http://192.168.1.20:11434/v1");
+
+      // A blanket opt-in still never permits cloud metadata / unspecified addresses.
+      process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS = "true";
+      for (const blocked of [
+        "http://169.254.169.254/latest",
+        "http://[::ffff:169.254.169.254]/latest",
+        "http://metadata.google.internal/computeMetadata/v1",
+        "http://0.0.0.0:11434",
+      ]) {
+        let thrown: unknown = null;
+        try {
+          await validateAiEndpointUrl(blocked, {
+            allowPrivateLoopback: true,
+            allowLocalForTest: false,
+            resolveDns: () => Promise.resolve(["169.254.169.254"]),
+          });
+        } catch (err) {
+          thrown = err;
+        }
+        expect(thrown).toBeInstanceOf(InkadeError);
+        expect((thrown as InkadeError).code).toBe("FORBIDDEN");
+      }
+    } finally {
+      if (previousAllowAll === undefined) delete process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+      else process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS = previousAllowAll;
+      if (previousAllowlist === undefined) delete process.env.INKADE_PRIVATE_AI_ALLOWLIST;
+      else process.env.INKADE_PRIVATE_AI_ALLOWLIST = previousAllowlist;
+      if (previousOllamaAllowlist === undefined) delete process.env.INKADE_OLLAMA_ALLOWLIST;
+      else process.env.INKADE_OLLAMA_ALLOWLIST = previousOllamaAllowlist;
     }
   });
 

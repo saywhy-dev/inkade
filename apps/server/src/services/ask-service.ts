@@ -24,10 +24,15 @@ import {
 import type { AiConfigRepo, DocumentRepo, RevisionLinkRepo, SpaceRepo } from "@inkade/db";
 import { streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
-import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
+import {
+  createChatLanguageModel,
+  isPrivateAiEndpointExplicitlyAllowed,
+  validateAiEndpointUrl,
+} from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   applySafeFetchTransport,
+  createPinnedFetchForTransport,
   createSafeFetchTransport,
   type SafeFetchTestTransport,
   type SafeFetchTransport,
@@ -274,13 +279,13 @@ export class AskService {
       Boolean(settings.baseUrl.trim()) &&
       (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
 
-    if (hasConfiguredLlm) {
-      await validateAiEndpointUrl(settings.baseUrl, {
-        allowPrivateLoopback: settings.provider === "ollama",
-        resolveDns: this.transport.resolveDns,
-        allowLocalForTest: this.transport.allowLocalForTest,
-      });
-    }
+    const validatedBaseUrl = hasConfiguredLlm
+      ? await validateAiEndpointUrl(settings.baseUrl, {
+          allowPrivateLoopback: settings.provider === "ollama",
+          resolveDns: this.transport.resolveDns,
+          allowLocalForTest: this.transport.allowLocalForTest,
+        })
+      : settings.baseUrl;
 
     return {
       principal,
@@ -307,7 +312,7 @@ export class AskService {
       settings: {
         enabled: settings.enabled,
         provider: settings.provider,
-        baseUrl: settings.baseUrl,
+        baseUrl: validatedBaseUrl,
         model: settings.model,
         apiKey: settings.apiKey,
         temperature: settings.temperature,
@@ -828,7 +833,10 @@ export class AskService {
       baseUrl: prepared.settings.baseUrl,
       model: prepared.settings.model,
       apiKey: prepared.settings.apiKey,
-      fetchFn: this.transport.fetchFn,
+      fetchFn: createPinnedFetchForTransport(this.transport, {
+        allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(prepared.settings.baseUrl),
+        rejectRedirects: true,
+      }),
     });
 
     let fullText = "";

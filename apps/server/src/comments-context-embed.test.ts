@@ -409,7 +409,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
         },
       }),
     });
-    expect(crossScopeRes.status).toBe(403);
+    expect(crossScopeRes.status).toBe(404);
 
     const [sseWebViewA, sseWebViewB, sseHostA, sseHostB] = await Promise.all([
       subscribeSseUntil({ baseUrl, token: sessionA.accessToken }),

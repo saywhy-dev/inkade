@@ -147,7 +147,7 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       },
       body: JSON.stringify({ scheduledDate: "2026-11-27" }),
     });
-    expect(deniedPatchRes.status).toBe(403);
+    expect(deniedPatchRes.status).toBe(404);
   });
 
   test("parses ICS calendar subscription, honors 304 ETag cache, expands RRULE with EXDATE, and exposes read-only events", async () => {

@@ -10,6 +10,10 @@ import {
   type AttachmentId,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
+import {
+  isUnrestrictedAdmin,
+  rethrowAsResourceNotFound,
+} from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
@@ -143,11 +147,17 @@ export function registerAttachmentRoutes(
   });
 
   router.get("/attachments/:id", zValidate("param", attachmentIdParamSchema), async (c) => {
-    const attachment = await services.attachment.getAttachment(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ attachment });
+    const principal = c.get("principal");
+    const attachmentId = c.req.valid("param").id;
+    try {
+      const attachment = await services.attachment.getAttachment(principal, attachmentId);
+      return c.json({ attachment });
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
+        throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+      }
+      rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+    }
   });
 
   router.post(
@@ -165,10 +175,11 @@ export function registerAttachmentRoutes(
   );
 
   router.get("/attachments/:id/download", zValidate("param", attachmentIdParamSchema), async (c) => {
+    const principal = c.get("principal");
     const attachmentId = c.req.valid("param").id;
     let downloaded: Awaited<ReturnType<InkadeServices["attachment"]["downloadAttachment"]>>;
     try {
-      downloaded = await services.attachment.downloadAttachment(c.get("principal"), attachmentId);
+      downloaded = await services.attachment.downloadAttachment(principal, attachmentId);
     } catch (err) {
       if (
         isInkadeError(err) &&
@@ -190,7 +201,10 @@ export function registerAttachmentRoutes(
           },
         );
       }
-      throw err;
+      if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
+        throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+      }
+      rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
     const { attachment, bytes } = downloaded;
     const body = new Uint8Array(bytes.byteLength);

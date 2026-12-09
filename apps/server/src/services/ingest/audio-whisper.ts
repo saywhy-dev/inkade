@@ -4,7 +4,10 @@ import {
 } from "@inkade/core";
 import { createPinnedFetchForTransport, readBytesWithLimit } from "../../lib/ssrf-fetch.ts";
 import type { Principal } from "../../types.ts";
-import { validateAiEndpointUrl } from "../ai-provider-factory.ts";
+import {
+  isPrivateAiEndpointExplicitlyAllowed,
+  validateAiEndpointUrl,
+} from "../ai-provider-factory.ts";
 import {
   AUDIO_TRANSCRIPTION_TIMEOUT_MS,
   MAX_AUDIO_RESPONSE_BYTES,
@@ -116,7 +119,7 @@ export async function requestWhisperTranscript(params: {
   }
 
   const pinnedFetch = createPinnedFetchForTransport(deps.transport, {
-    allowPrivateLoopback: settings.provider === "ollama",
+    allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(safeEndpoint),
     rejectRedirects: true,
   });
   const response = await pinnedFetch(safeEndpoint, {

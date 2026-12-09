@@ -103,11 +103,11 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       );
       await expectInkadeError(
         otherSdk.threadBindings.approve(binding.id, { decision: "approved" }),
-        { status: 403, code: "FORBIDDEN" },
+        { status: 404, code: "NOT_FOUND" },
       );
       await expectInkadeError(
         otherSdk.threadBindings.steer(binding.id, { text: "Nope", mode: "queued" }),
-        { status: 403, code: "FORBIDDEN" },
+        { status: 404, code: "NOT_FOUND" },
       );
       await expectInkadeError(
         askSdk.threadBindings.steer(binding.id, { text: "Nope", mode: "queued" }),
@@ -534,7 +534,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
         },
       });
       expect(forbiddenBind.isError).toBe(true);
-      expect(readMcpToolText(forbiddenBind)).toContain("FORBIDDEN");
+      expect(readMcpToolText(forbiddenBind)).toMatch(/FORBIDDEN|NOT_FOUND/);
     } finally {
       await mcpConn.close();
     }

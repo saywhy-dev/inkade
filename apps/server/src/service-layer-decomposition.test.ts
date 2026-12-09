@@ -275,8 +275,8 @@ describe("Phase 2 refactor verification suite", () => {
 
     // Verify fresh token scope DB lookup rejects forbidden access right away
     await expectInkadeError(tokenSdk.documents.get(doc.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     // Expand token scope to Research -> immediate invalidation allows access right away

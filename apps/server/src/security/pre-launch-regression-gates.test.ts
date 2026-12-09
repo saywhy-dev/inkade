@@ -439,7 +439,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         message: { protocol: INKADE_EMBED_PROTOCOL, type: "host.navigate", payload: { path: `/documents/${inboxDocId}` } },
       }),
     });
-    expect(navForeignDoc.status).toBe(403);
+    expect(navForeignDoc.status).toBe(404);
 
     const navForeignSpace = await fetch(`${baseUrl}/api/v1/embed/command`, {
       method: "POST",

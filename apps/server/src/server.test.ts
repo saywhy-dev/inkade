@@ -269,14 +269,14 @@ describe("Inkade Server & SDK Integration", () => {
     expect(publicDoc.unreadAgentUpdate).toBe(true);
     expect(publicDoc.lastEditedByType).toBe("agent");
 
-    // Cannot read secret doc or internal-tagged doc.
+    // Cannot read secret doc or internal-tagged doc; both respond as absent.
     await expectRejectsMatch(agentSdk.documents.get(secretDoc.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
     await expectRejectsMatch(agentSdk.documents.get(internalAlphaDoc.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     // List documents only exposes authorized docs.
@@ -323,8 +323,8 @@ describe("Inkade Server & SDK Integration", () => {
     const secretReadNow = await agentSdk.documents.get(secretDoc.id);
     expect(secretReadNow.id).toBe(secretDoc.id);
     await expectRejectsMatch(agentSdk.documents.get(publicDoc.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     // Revoking token immediately blocks next request with explicit TOKEN_REVOKED 401 code.
@@ -520,8 +520,8 @@ describe("Inkade Server & SDK Integration", () => {
     });
     const dailySdk = createInkadeClient({ baseUrl, token: dailyOnlyToken });
     await expectRejectsMatch(dailySdk.attachments.download(uploaded.attachment.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
   });
 
@@ -621,7 +621,7 @@ describe("Inkade Server & SDK Integration", () => {
         },
       });
       expect(forbiddenRes.isError).toBe(true);
-      expect(readToolText(forbiddenRes)).toContain("FORBIDDEN");
+      expect(readToolText(forbiddenRes)).toMatch(/FORBIDDEN|NOT_FOUND/);
 
       // Patch section + check revisions + diff via MCP.
       const patchedRes = await mcpClient.callTool({

@@ -208,7 +208,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       const sourceErrPayload = JSON.parse(
         readMcpToolText(forbiddenCrossScopeSource),
       ) as McpStructuredErrorPayload;
-      expect(sourceErrPayload.error.code).toBe("FORBIDDEN");
+      expect(sourceErrPayload.error.code).toBe("NOT_FOUND");
 
       const createdOut = await mcpClient.callTool({
         name: "upsert_document_artifact",

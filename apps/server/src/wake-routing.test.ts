@@ -573,8 +573,8 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       expect(inboxPending).toHaveLength(1);
 
       await expectInkadeError(researchSdk.threadBindings.ackWakeEvent(inboxPending[0]!.id), {
-        status: 403,
-        code: "FORBIDDEN",
+        status: 404,
+        code: "NOT_FOUND",
       });
 
       // ACK research wake

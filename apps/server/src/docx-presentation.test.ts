@@ -256,7 +256,7 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
       forbiddenErr = err;
     }
     expect(forbiddenErr).toBeInstanceOf(InkadeApiError);
-    expect((forbiddenErr as InkadeApiError).status).toBe(403);
+    expect((forbiddenErr as InkadeApiError).status).toBe(404);
 
     // Verify slide split parity on imported report
     const slides = splitMarkdownIntoSlides(quickImported.document.contentMarkdown, quickImported.document.title);

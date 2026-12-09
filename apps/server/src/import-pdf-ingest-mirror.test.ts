@@ -395,13 +395,29 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
       );
     }
 
-    // A private LAN gateway still works for the self-hosted Ollama / whisper.cpp case.
-    const allowed = await validateAiEndpointUrl("http://192.168.1.20:11434/v1", {
-      allowPrivateLoopback: true,
-      resolveDns: () => Promise.resolve(["192.168.1.20"]),
-      allowLocalForTest: false,
-    });
-    expect(allowed).toBe("http://192.168.1.20:11434/v1");
+    // A private LAN gateway is fail-closed unless the operator explicitly allowlists it.
+    await expectInkadeError(
+      validateAiEndpointUrl("http://192.168.1.20:11434/v1", {
+        allowPrivateLoopback: true,
+        resolveDns: () => Promise.resolve(["192.168.1.20"]),
+        allowLocalForTest: false,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    const previousAllowlist = process.env.INKADE_OLLAMA_ALLOWLIST;
+    process.env.INKADE_OLLAMA_ALLOWLIST = "http://192.168.1.20:11434";
+    try {
+      const allowed = await validateAiEndpointUrl("http://192.168.1.20:11434/v1", {
+        allowPrivateLoopback: true,
+        resolveDns: () => Promise.resolve(["192.168.1.20"]),
+        allowLocalForTest: false,
+      });
+      expect(allowed).toBe("http://192.168.1.20:11434/v1");
+    } finally {
+      if (previousAllowlist === undefined) delete process.env.INKADE_OLLAMA_ALLOWLIST;
+      else process.env.INKADE_OLLAMA_ALLOWLIST = previousAllowlist;
+    }
   });
 
   test("Outliner Mirror bidirectional sync, cycle rejection & AdeThreadBinding preservation", async () => {
