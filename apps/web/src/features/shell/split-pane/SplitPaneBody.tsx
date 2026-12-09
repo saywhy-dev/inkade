@@ -21,7 +21,7 @@ import { DocumentDetailSkeleton, OutlineTreeSkeleton } from "../ViewSkeletons.ts
 type SplitArtifactActions = NonNullable<ArticleReaderProps["artifactActions"]>;
 type SplitOutlineEditorProps = React.ComponentProps<typeof ProseMirrorOutlineEditor>;
 
-export interface SplitOutlineSurface {
+interface SplitOutlineSurface {
   readonly documentId: DocumentId;
   readonly nodes: readonly OutlineNode[];
   readonly rootTitle: string;

@@ -11,7 +11,7 @@ import { inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import type { QuickAddTaskVariables } from "./hooks/useTaskLifecycleMutations.ts";
 
-export interface OfflineQuickAddTarget {
+interface OfflineQuickAddTarget {
   readonly documentId: DocumentId;
   readonly dailyDate?: string | undefined;
 }

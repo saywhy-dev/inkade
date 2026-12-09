@@ -45,7 +45,7 @@ const UPLOADING_HALF_STATE_MAX_DOCS = 20;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const DEFAULT_MAX_ATTACHMENT_UPLOAD_BYTES = 100 * 1024 * 1024;
 
-export function resolveMaxAttachmentUploadBytes(
+function resolveMaxAttachmentUploadBytes(
   rawValue: string | undefined = process.env.INKADE_ATTACHMENT_MAX_BYTES,
 ): number {
   const parsed = Number(rawValue ?? "");

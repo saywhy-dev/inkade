@@ -144,7 +144,7 @@ export async function assertDocumentScopeAccess(
  * `markdown_task.patch` on trashed rows, so any device replaying an offline queue after another
  * device trashed the document silently rewrote the trashed copy (content, title, tags, pinned).
  */
-export function assertSyncDocumentNotTrashed(doc: Pick<DocumentRecord, "id" | "trashedAt">): void {
+function assertSyncDocumentNotTrashed(doc: Pick<DocumentRecord, "id" | "trashedAt">): void {
   if (doc.trashedAt === null) return;
   throw new InkadeError(
     "CONFLICT",

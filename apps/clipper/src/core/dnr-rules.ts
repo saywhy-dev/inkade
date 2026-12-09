@@ -12,7 +12,7 @@ import { getWebExt, type WebExtDnrRule } from "../shared/webext.ts";
 export const INKADE_SESSION_DNR_RULE_MIN_ID = 42_500;
 export const INKADE_SESSION_DNR_RULE_MAX_ID = 44_999;
 /** A single image-mirror batch installs at most one rule per non-builtin image host. */
-export const INKADE_SESSION_DNR_RULES_PER_BATCH = 50;
+const INKADE_SESSION_DNR_RULES_PER_BATCH = 50;
 
 const SESSION_DNR_RULE_WINDOW =
   INKADE_SESSION_DNR_RULE_MAX_ID - INKADE_SESSION_DNR_RULE_MIN_ID + 1;
@@ -111,14 +111,11 @@ export function buildSessionImageRefererRules(
 
   const domains = new Set<string>();
   for (const raw of imageUrls) {
-    try {
-      const parsedImg = new URL(raw);
-      if (parsedImg.protocol !== "http:" && parsedImg.protocol !== "https:") continue;
-      if (isCoveredByBuiltinAntiHotlinkRule(parsedImg.hostname)) continue;
-      domains.add(parsedImg.hostname.toLowerCase());
-    } catch {
-      // Skip invalid URLs
-    }
+    if (!URL.canParse(raw)) continue;
+    const parsedImg = new URL(raw);
+    if (parsedImg.protocol !== "http:" && parsedImg.protocol !== "https:") continue;
+    if (isCoveredByBuiltinAntiHotlinkRule(parsedImg.hostname)) continue;
+    domains.add(parsedImg.hostname.toLowerCase());
   }
 
   if (domains.size === 0) return [];
@@ -179,8 +176,9 @@ export async function withTemporaryImageRefererRules<T>(
     count: previewRules.length,
     occupied,
   });
-  if (ruleIds.length === 0) return run();
-  const rules = buildSessionImageRefererRules(sourcePageUrl, imageUrls, ruleIds[0]!, options);
+  const firstRuleId = ruleIds[0];
+  if (firstRuleId === undefined) return run();
+  const rules = buildSessionImageRefererRules(sourcePageUrl, imageUrls, firstRuleId, options);
   const allocatedIds = rules.map((rule) => rule.id);
 
   let installed = false;
@@ -188,7 +186,7 @@ export async function withTemporaryImageRefererRules<T>(
     await dnr.updateSessionRules({ removeRuleIds: allocatedIds, addRules: rules });
     installed = true;
   } catch {
-    // Best-effort: proceed without session rules if host lacks DNR session capability
+    // intentional-fallback: proceed without session rules if host lacks DNR session capability
   }
   try {
     return await run();

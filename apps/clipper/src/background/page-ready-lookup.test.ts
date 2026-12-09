@@ -7,8 +7,10 @@ import { handlePageReady } from "./handlers/page-and-pairing.ts";
 
 describe("@inkade/clipper automatic page lookup privacy", () => {
   let webExt: InstalledWebExtMock;
+  let originalFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
+    originalFetch = globalThis.fetch;
     initInkadeI18n("zh-CN");
     webExt = installWebExtMock({
       runtimeSendMessage: () => Promise.resolve(undefined),
@@ -17,6 +19,7 @@ describe("@inkade/clipper automatic page lookup privacy", () => {
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     webExt.restore();
     initInkadeI18n("zh-CN");
   });

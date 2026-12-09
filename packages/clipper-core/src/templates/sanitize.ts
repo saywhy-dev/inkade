@@ -164,7 +164,7 @@ const FRONTMATTER_KEY_LINE_RE = /^(\s*(?:-\s+)?[^\s#][^:]*:\s*)([\s\S]*)$/;
 function escapeYamlDoubleQuoted(inner: string): string {
   let out = "";
   for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i]!;
+    const ch = inner.charAt(i);
     if (ch === "\\") {
       const next = inner[i + 1];
       if (next === undefined) {
@@ -206,8 +206,8 @@ function isClosedQuotedScalar(value: string, quote: string): boolean {
 function sanitizeFrontmatterLine(line: string): string {
   const match = FRONTMATTER_KEY_LINE_RE.exec(line);
   if (!match) return line;
-  const prefix = match[1]!;
-  const value = match[2]!.trim();
+  const prefix = match[1] ?? "";
+  const value = (match[2] ?? "").trim();
   if (!value) return line;
 
   if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
@@ -228,25 +228,25 @@ function sanitizeFrontmatterLine(line: string): string {
 export function sanitizeLeadingFrontmatter(markdown: string): string {
   const match = FRONTMATTER_BLOCK_RE.exec(markdown);
   if (!match) return markdown;
-  const body = match[2]!;
+  const body = match[2] ?? "";
   const lines = body.split(/\r?\n/);
   const out: string[] = [];
   let keyLines = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines[i] ?? "";
     const keyMatch = FRONTMATTER_KEY_LINE_RE.exec(line);
     if (!keyMatch) {
       out.push(line);
       continue;
     }
     keyLines += 1;
-    let value = keyMatch[2]!;
+    let value = keyMatch[2] ?? "";
     const firstChar = value.trimStart()[0];
     if (firstChar === '"' || firstChar === "'") {
       while (!isClosedQuotedScalar(value, firstChar) && i + 1 < lines.length) {
         i += 1;
-        value += `\n${lines[i]!}`;
+        value += `\n${lines[i] ?? ""}`;
       }
     }
     out.push(sanitizeFrontmatterLine(`${keyMatch[1]}${value}`));

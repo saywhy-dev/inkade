@@ -50,8 +50,7 @@ async function sendBackgroundMessage<Res>(message: unknown): Promise<Res | null>
   try {
     return (await ext.runtime.sendMessage<Res>(message)) ?? null;
   } catch {
-    // Background unreachable (worker asleep/destroyed): the caller falls back to a local write,
-    // which is safe because no background writer is running in that case.
+    // intentional-fallback: background worker asleep/unreachable; caller falls back to local write
     return null;
   }
 }

@@ -10,7 +10,7 @@
  * Folding per code point while recording the original index of every produced code unit lets us
  * translate a folded match range back to exact original ranges.
  */
-export interface FoldedText {
+interface FoldedText {
   /** Case-folded search text. */
   readonly folded: string;
   /** `originStart[i]`: original index of the code point that produced folded code unit `i`. */

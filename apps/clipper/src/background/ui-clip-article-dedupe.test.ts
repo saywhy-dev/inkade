@@ -19,8 +19,10 @@ const SAMPLE_ARTICLE = makeSampleArticle({
 
 describe("@inkade/clipper uiClipArticle URL dedupe", () => {
   let webExt: InstalledWebExtMock;
+  let originalFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
+    originalFetch = globalThis.fetch;
     initInkadeI18n("zh-CN");
     webExt = installWebExtMock({
       runtimeSendMessage: () => Promise.resolve(undefined),
@@ -29,6 +31,7 @@ describe("@inkade/clipper uiClipArticle URL dedupe", () => {
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     webExt.restore();
     initInkadeI18n("zh-CN");
   });

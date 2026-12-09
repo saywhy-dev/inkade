@@ -11,7 +11,7 @@ export interface LibraryInlineSnapshot {
   readonly tags: readonly string[];
 }
 
-export type LibraryPagePayload =
+type LibraryPagePayload =
   | { readonly documents: readonly DocumentSummary[] }
   | readonly DocumentSummary[];
 

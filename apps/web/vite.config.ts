@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { Scanner } from "@tailwindcss/oxide";
 import react from "@vitejs/plugin-react";
 import { compile } from "tailwindcss";
@@ -23,7 +24,7 @@ function devCspRelaxPlugin(): PluginOption {
 const CORE_PREWARM_CHUNK_RE =
   /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker)/;
+  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker|locale-en-us-)/;
 
 function prewarmManifestPlugin(): PluginOption {
   return {
@@ -158,6 +159,7 @@ const plugins: PluginOption[] = [
         "**/vendor-katex*",
         "**/vendor-shiki-*",
         "**/icon-pack-*",
+        "**/locale-en-us*",
         "**/pdf.worker*",
         "**/KaTeX_*.woff2",
         "**/icon-512*.png",
@@ -271,6 +273,9 @@ function resolveManualChunk(id: string): string | undefined {
     /\/(?:@shikijs|shiki)\/(?:langs|themes)\/(?:dist\/)?([^/.]+)\./,
   );
   if (shikiMatch?.[1]) return `vendor-shiki-${shikiMatch[1]}`;
+  if (normalized.includes("/packages/i18n/src/locales/en-US")) {
+    return "locale-en-us";
+  }
   const iconChunk = resolveIconManualChunk(normalized);
   if (iconChunk) return iconChunk;
   for (const [chunkName, patterns] of VENDOR_CHUNK_RULES) {
@@ -285,6 +290,12 @@ export default defineConfig({
   base: "./",
   plugins,
   resolve: {
+    alias: [
+      {
+        find: /^@inkade\/i18n$/,
+        replacement: fileURLToPath(new URL("../../packages/i18n/src/lazy.ts", import.meta.url)),
+      },
+    ],
     dedupe: ["react", "react-dom"],
   },
   server: {
