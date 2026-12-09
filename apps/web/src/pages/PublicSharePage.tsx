@@ -19,6 +19,10 @@ import {
 } from "../features/shell/preferences-store.ts";
 import { useKatexStylesheet } from "../lib/katex-css.ts";
 import {
+  formatPublicDocumentTitle,
+  usePublicDocumentTitle,
+} from "../router/public-document-title.ts";
+import {
   PublicShareErrorView,
   PublicShareHeader,
   PublicShareLoadingSkeleton,
@@ -34,7 +38,7 @@ const TYPESET_LABEL_KEYS: Readonly<Record<(typeof TYPESET_PRESETS)[number], stri
   relaxed: "settings.typesetRelaxed",
 };
 
-function usePublicShareScrollTracker(
+export function usePublicShareScrollTracker(
   docId: string | undefined,
   contentMarkdown: string | undefined,
   toc: ReturnType<typeof extractToc>,
@@ -45,7 +49,10 @@ function usePublicShareScrollTracker(
   const updateScrollProgress = useCallback((): void => {
     if (typeof window === "undefined") return;
     const max = document.documentElement.scrollHeight - window.innerHeight;
-    setScrollProgress(max <= 0 ? 0 : Math.min(100, Math.max(0, (window.scrollY / max) * 100)));
+    const next = max <= 0 ? 0 : Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+    // The header only renders whole percents: bailing on an unchanged rounded value keeps every
+    // scroll tick from re-rendering (and re-parsing) the article body.
+    setScrollProgress((prev) => (Math.round(prev) === Math.round(next) ? prev : next));
   }, []);
 
   useEffect(() => {
@@ -79,6 +86,18 @@ function usePublicShareScrollTracker(
   return { scrollProgress, activeSlug, setActiveSlug };
 }
 
+function PublicShareFooter({ createdAt }: { readonly createdAt: string }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <footer className="border-t py-6 text-center text-xs text-muted-foreground">
+      {t("publicShare.readOnlyNote")} · {t("document.sharePoweredBy")} ·{" "}
+      {t("document.shareCreatedAt", {
+        time: formatTimestamp(createdAt, { variant: "local-date" }),
+      })}
+    </footer>
+  );
+}
+
 export function PublicSharePage({ token }: { readonly token: string }): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
@@ -101,10 +120,29 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
     return extractToc(stripLeadingDuplicateTitle(shared.document.contentMarkdown, shared.document.title));
   }, [shared]);
 
+  const navigationActions = useMemo(
+    () => ({
+      onOpenDocument: (_docId: string, shareToken?: string | null) => {
+        if (shareToken) void navigate({ to: "/share/$token", params: { token: shareToken } });
+      },
+    }),
+    [navigate],
+  );
+
   const { scrollProgress, activeSlug, setActiveSlug } = usePublicShareScrollTracker(
     shared?.document.id,
     shared?.document.contentMarkdown,
     toc,
+  );
+
+  // Client-side navigation between share links must refresh the tab/history title too.
+  usePublicDocumentTitle(
+    shared
+      ? formatPublicDocumentTitle(
+          [shared.document.title || t("tabs.untitled")],
+          t("common.appName"),
+        )
+      : null,
   );
 
   if (shareQuery.isPending) return <PublicShareLoadingSkeleton />;
@@ -163,11 +201,7 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
             document={docRecord}
             embeddedViewSnapshots={shared.embeddedViews}
             enableKeyboardNav={false}
-            navigationActions={{
-              onOpenDocument: (_docId, shareToken) => {
-                if (shareToken) void navigate({ to: "/share/$token", params: { token: shareToken } });
-              },
-            }}
+            navigationActions={navigationActions}
             onChangeTypographyPrefs={setTypography}
             showToc
             theme={effectiveTheme}
@@ -177,12 +211,7 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
         )}
       </main>
 
-      <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        {t("publicShare.readOnlyNote")} · {t("document.sharePoweredBy")} ·{" "}
-        {t("document.shareCreatedAt", {
-          time: formatTimestamp(shared.shareLink.createdAt, { variant: "iso-date" }),
-        })}
-      </footer>
+      <PublicShareFooter createdAt={shared.shareLink.createdAt} />
     </div>
   );
 }

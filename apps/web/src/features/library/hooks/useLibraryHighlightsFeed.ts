@@ -6,6 +6,7 @@ import {
   useResolveHighlightMutation,
 } from "@inkade/sdk/react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { useDebouncedSearchText } from "./useDebouncedSearchText.ts";
 
 export function useLibraryHighlightsFeed({
   activeSpaceId,
@@ -21,13 +22,15 @@ export function useLibraryHighlightsFeed({
   readonly searchText: string;
 }) {
   const { t } = useInkadeTranslation();
+  // One server search per keystroke would return up to 100 unvirtualized cards each time.
+  const debouncedSearchText = useDebouncedSearchText(searchText);
 
   const highlightsQuery = useInkadeWorkspaceHighlights({
     spaceId: activeSpaceId,
     tag: tagFilter,
     color: colorFilter,
     status: statusFilter,
-    query: searchText,
+    query: debouncedSearchText,
     limit: 100,
   });
 
