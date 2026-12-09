@@ -71,7 +71,8 @@ describe("useVoiceRecorder re-entrancy", () => {
 
   afterEach(() => {
     harness.cleanup();
-    Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, writable: true, value: undefined });
+    // Leave no own `MediaRecorder` behind for the next suite in this process.
+    Reflect.deleteProperty(globalThis, "MediaRecorder");
   });
 
   test("a second start while the microphone prompt is pending is ignored and never leaks a stream", async () => {

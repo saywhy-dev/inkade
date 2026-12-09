@@ -47,13 +47,23 @@ async function renderIndexAtRoot(): Promise<{
 describe("index route redirect", () => {
   let harness: WebDomHarness;
 
+  let previousScrollTo: PropertyDescriptor | undefined;
+
   beforeEach(() => {
     harness = installWebDomHarness();
-    // jsdom has no scroll restoration plumbing.
-    Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: () => undefined });
+    // jsdom has no scroll-restoration plumbing; restore the descriptor so later suites can still
+    // assign `globalThis.scrollTo` themselves.
+    previousScrollTo = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: () => undefined,
+    });
   });
 
   afterEach(() => {
+    if (previousScrollTo) Object.defineProperty(globalThis, "scrollTo", previousScrollTo);
+    else Reflect.deleteProperty(globalThis, "scrollTo");
     harness.cleanup();
   });
 
