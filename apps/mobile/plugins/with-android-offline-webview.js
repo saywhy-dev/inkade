@@ -10,6 +10,8 @@ const OFFLINE_WEBVIEW_MARKER = "// @generated inkade-offline-webview";
 const NETWORK_SECURITY_CONFIG_MARKER = "@generated inkade-android-network-security";
 const NETWORK_SECURITY_CONFIG_ATTR = "android:networkSecurityConfig";
 const NETWORK_SECURITY_CONFIG_REF = "@xml/network_security_config";
+const ALLOW_BACKUP_ATTR = "android:allowBackup";
+const TOOLS_REPLACE_ATTR = "tools:replace";
 const NETWORK_SECURITY_CONFIG_RELATIVE_PATH = ["app", "src", "main", "res", "xml", "network_security_config.xml"];
 
 /**
@@ -71,14 +73,23 @@ ${[...loopbackEntries, ...extraEntries].join("\n")}
 }
 
 /**
- * Pins the Android manifest to the network security config and removes the blanket
- * `android:usesCleartextTraffic="true"` opt-out (which allowed plaintext to any host).
+ * Pins the Android manifest to the network security config, removes the blanket
+ * `android:usesCleartextTraffic="true"` opt-out, and disables Android Auto Backup so the local
+ * SQLite offline database can never be extracted through ADB or cloud backup.
  */
 function applyAndroidNetworkSecurityManifest(application) {
   if (!application) return application;
   application.$ = application.$ || {};
   delete application.$["android:usesCleartextTraffic"];
   application.$[NETWORK_SECURITY_CONFIG_ATTR] = NETWORK_SECURITY_CONFIG_REF;
+  application.$[ALLOW_BACKUP_ATTR] = "false";
+  const toolsReplace = application.$[TOOLS_REPLACE_ATTR];
+  if (
+    typeof toolsReplace === "string" &&
+    !toolsReplace.split(",").some((entry) => entry.trim() === ALLOW_BACKUP_ATTR)
+  ) {
+    application.$[TOOLS_REPLACE_ATTR] = `${toolsReplace},${ALLOW_BACKUP_ATTR}`;
+  }
   return application;
 }
 
@@ -239,4 +250,6 @@ module.exports.applyAndroidNetworkSecurityManifest = applyAndroidNetworkSecurity
 module.exports.normalizeCleartextDomains = normalizeCleartextDomains;
 module.exports.DEFAULT_CLEARTEXT_DOMAINS = DEFAULT_CLEARTEXT_DOMAINS;
 module.exports.NETWORK_SECURITY_CONFIG_REF = NETWORK_SECURITY_CONFIG_REF;
+module.exports.ALLOW_BACKUP_ATTR = ALLOW_BACKUP_ATTR;
+module.exports.TOOLS_REPLACE_ATTR = TOOLS_REPLACE_ATTR;
 module.exports.applyOfflineWebViewMainApplication = applyOfflineWebViewMainApplication;

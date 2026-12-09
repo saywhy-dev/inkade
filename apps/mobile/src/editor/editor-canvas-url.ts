@@ -1,4 +1,6 @@
 import {
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   parseMobileCanvasMessage,
   type MobileCanvasSelectionState,
   type MobileCanvasThemePayload,
@@ -78,6 +80,9 @@ export interface MobileCanvasHostEventHandlers {
         readonly query?: string | undefined;
       }) => void)
     | undefined;
+  readonly onFlushAck?:
+    | ((ack: Extract<MobileCanvasToHostMessage, { kind: "flush_ack" }>) => void)
+    | undefined;
 }
 
 export function escapeBridgeInlineJson(value: unknown): string {
@@ -86,6 +91,38 @@ export function escapeBridgeInlineJson(value: unknown): string {
     .replace(/>/g, "\\u003e")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Generates a 32-byte hex session token for one WebView mount. Native uses OS-backed
+ * `crypto.getRandomValues` when available (Hermes polyfill) and degrades to Math.random.
+ */
+export function createMobileBridgeSessionToken(): string {
+  const bytes = new Uint8Array(32);
+  const cryptoSource = (
+    globalThis as {
+      crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array };
+    }
+  ).crypto;
+  if (typeof cryptoSource?.getRandomValues === "function") {
+    cryptoSource.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Appends the Bridge v2 session token query parameter used by the Web canvas to authenticate
+ * native `injectJavaScript` calls.
+ */
+export function appendMobileBridgeSessionToken(uri: string, sessionToken: string | null | undefined): string {
+  const token = sessionToken?.trim();
+  if (!token) return uri;
+  const separator = uri.includes("?") ? "&" : "?";
+  return `${uri}${separator}${MOBILE_BRIDGE_SESSION_TOKEN_PARAM}=${encodeURIComponent(token)}`;
 }
 
 function isPreloadTargetDocId(docId: string): boolean {
@@ -101,6 +138,7 @@ export function buildMobileEditorUrl(
   origin: string,
   docId: string,
   theme: MobileCanvasThemePayload,
+  options?: { readonly sessionToken?: string | null | undefined },
 ): string {
   const cleanOrigin = origin.trim().replace(/\/+$/, "");
   const routeSegment = isPreloadTargetDocId(docId)
@@ -120,16 +158,30 @@ export function buildMobileEditorUrl(
     params.set("scale", String(Math.min(1.6, Math.max(0.8, theme.fontScale))));
   }
 
-  return `${cleanOrigin}/mobile-editor/${routeSegment}?${params.toString()}`;
+  return appendMobileBridgeSessionToken(
+    `${cleanOrigin}/mobile-editor/${routeSegment}?${params.toString()}`,
+    options?.sessionToken,
+  );
 }
 
 /**
  * Serializes a Bridge v2 `MobileHostToCanvasMessage` into a safe `injectJavaScript` snippet
- * calling `window.__INKADE_MOBILE_CANVAS_RECEIVE__` with a `window.postMessage` fallback.
+ * calling `window.__INKADE_MOBILE_CANVAS_RECEIVE__` with the per-mount session token and a
+ * token-bearing `window.postMessage` fallback.
  */
-export function buildInjectHostMessageScript(message: MobileHostToCanvasMessage): string {
+export function buildInjectHostMessageScript(
+  message: MobileHostToCanvasMessage,
+  options?: { readonly sessionToken?: string | null | undefined },
+): string {
   const safePayload = escapeBridgeInlineJson(message);
-  return `(function(){try{var msg=${safePayload};if(typeof window.__INKADE_MOBILE_CANVAS_RECEIVE__==="function"){window.__INKADE_MOBILE_CANVAS_RECEIVE__(msg);}else if(typeof window.postMessage==="function"){window.postMessage(JSON.stringify(msg),"*");}}catch(_err){}})(); true;`;
+  const token = options?.sessionToken?.trim();
+  const receiveCall = token
+    ? `window.__INKADE_MOBILE_CANVAS_RECEIVE__(msg,${escapeBridgeInlineJson(token)})`
+    : "window.__INKADE_MOBILE_CANVAS_RECEIVE__(msg)";
+  const fallbackCall = token
+    ? `window.postMessage(JSON.stringify({${escapeBridgeInlineJson(MOBILE_BRIDGE_SESSION_TOKEN_FIELD)}:${escapeBridgeInlineJson(token)},message:msg}),"*")`
+    : `window.postMessage(JSON.stringify(msg),"*")`;
+  return `(function(){try{var msg=${safePayload};if(typeof window.__INKADE_MOBILE_CANVAS_RECEIVE__==="function"){${receiveCall};}else if(typeof window.postMessage==="function"){${fallbackCall};}}catch(_err){}})(); true;`;
 }
 
 /**
@@ -161,6 +213,9 @@ export function dispatchMobileCanvasToHostMessage(
   switch (message.kind) {
     case "ready":
       handlers.onReady?.(message.documentId);
+      break;
+    case "flush_ack":
+      handlers.onFlushAck?.(message);
       break;
     case "save_markdown":
       handlers.onSaveMarkdown?.({

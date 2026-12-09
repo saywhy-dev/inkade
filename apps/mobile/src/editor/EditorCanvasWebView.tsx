@@ -1,12 +1,13 @@
-import type {
-  AdeThreadBinding,
-  DocumentHighlight,
-  DocumentRecord,
-  MobileCanvasMode,
-  MobileCanvasThemePayload,
-  MobileEditorCommand,
-  MobileHostToCanvasMessage,
-  OutlineNode,
+import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  type AdeThreadBinding,
+  type DocumentHighlight,
+  type DocumentRecord,
+  type MobileCanvasMode,
+  type MobileCanvasThemePayload,
+  type MobileEditorCommand,
+  type MobileHostToCanvasMessage,
+  type OutlineNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -28,10 +29,12 @@ import {
   toMobileCanvasInitMessage,
 } from "./editor-canvas-mappers.ts";
 import {
+  appendMobileBridgeSessionToken,
   buildInjectHostMessageScript,
+  createMobileBridgeSessionToken,
   dispatchMobileCanvasToHostMessage,
   type MobileCanvasHostEventHandlers,
-} from "./editor-canvas-protocol.ts";
+} from "./editor-canvas-url.ts";
 import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
 import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
 
@@ -135,8 +138,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const { theme } = useMobileTheme();
     const pool = useEditorCanvasPool();
     const [mountDocId] = useState(document.id);
+    const [bridgeSessionToken] = useState(createMobileBridgeSessionToken);
     const entry = useEditorCanvasEntry(mountDocId);
-
     const webViewRef = useRef<WebView<object> | null>(null);
     const canvasReadyRef = useRef(false);
     const initializedDocIdRef = useRef<string | null>(null);
@@ -145,6 +148,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const lastUpdateSigRef = useRef("");
     const isDirtyRef = useRef(isDirty);
     const flushSeqRef = useRef(0);
+    const pendingFlushIdsRef = useRef(new Set<string>());
     const [canvasReady, setCanvasReady] = useState(false);
 
     const latestPropsRef = useRef({
@@ -174,9 +178,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       });
     });
 
-    const injectMessageNow = useCallback((message: MobileHostToCanvasMessage): void => {
-      webViewRef.current?.injectJavaScript(buildInjectHostMessageScript(message));
-    }, []);
+    const injectMessageNow = useCallback(
+      (message: MobileHostToCanvasMessage): void => {
+        webViewRef.current?.injectJavaScript(
+          buildInjectHostMessageScript(message, { sessionToken: bridgeSessionToken }),
+        );
+      },
+      [bridgeSessionToken],
+    );
 
     const sendMessage = useCallback(
       (message: MobileHostToCanvasMessage): void => {
@@ -196,7 +205,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       (requestId?: string): void => {
         if (!canvasReadyRef.current || !webViewRef.current) return;
         flushSeqRef.current += 1;
-        injectMessageNow({ kind: "flush_now", requestId: requestId ?? `flush_${flushSeqRef.current}` });
+        const nextRequestId = requestId ?? `flush_${flushSeqRef.current}`;
+        pendingFlushIdsRef.current.add(nextRequestId);
+        injectMessageNow({ kind: "flush_now", requestId: nextRequestId });
       },
       [injectMessageNow],
     );
@@ -261,6 +272,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         try {
           dispatchMobileCanvasToHostMessage(event.nativeEvent.data, {
             ...handlersRef.current,
+            onFlushAck: (ack) => {
+              pendingFlushIdsRef.current.delete(ack.requestId);
+              handlersRef.current.onFlushAck?.(ack);
+            },
             onReady: (readyDocId) => {
               canvasReadyRef.current = true;
               setCanvasReady(true);
@@ -269,6 +284,11 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               initializedDocIdRef.current = snap.document.id;
               lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
               lastUpdateSigRef.current = buildUpdateSignature(snap);
+              injectMessageNow({
+                kind: "hello",
+                protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+                sessionToken: bridgeSessionToken,
+              });
               injectMessageNow(
                 toMobileCanvasInitMessage({
                   document: snap.document,
@@ -289,7 +309,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
         }
       },
-      [injectMessageNow, pool],
+      [bridgeSessionToken, injectMessageNow, pool],
     );
 
     const canvasBg =
@@ -304,14 +324,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     }
 
     const baseUrl = entry.connectedBaseUrl;
-
+    const canvasUri = appendMobileBridgeSessionToken(entry.entryUri, bridgeSessionToken);
     return (
       <View testID={testID} style={[styles.container, { backgroundColor: canvasBg }]}>
         <WebView<object>
           key={entry.activeOrigin ?? baseUrl}
           ref={webViewRef}
           source={{
-            uri: entry.entryUri,
+            uri: canvasUri,
             ...(entry.authHeaders ? { headers: entry.authHeaders } : {}),
           }}
           originWhitelist={["*"]}

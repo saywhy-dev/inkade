@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { asOutlineNodeId } from "./ids.ts";
 import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_EDITOR_COMMANDS,
   MOBILE_SELECTION_INTENTS,
   parseMobileCanvasMessage,
@@ -10,6 +11,65 @@ import {
 } from "./mobile-bridge.ts";
 
 describe("packages/core mobile-bridge", () => {
+  test("enforces Bridge v2 handshake, flush_ack parity, and a 5 MiB markdown ceiling", () => {
+    const handshake: MobileHostToCanvasMessage = {
+      kind: "hello",
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+      sessionToken: "session_token_1234",
+    };
+    expect(parseMobileHostMessage(handshake)).toEqual(handshake);
+    expect(parseMobileHostMessage({ kind: "hello", protocolVersion: 999 })).toBeNull();
+    expect(parseMobileHostMessage({ kind: "hello" })).toBeNull();
+    expect(parseMobileHostMessage({ kind: "hello", protocolVersion: "2" })).toBeNull();
+
+    const ready: MobileCanvasToHostMessage = {
+      kind: "ready",
+      documentId: "doc_1",
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+    };
+    expect(parseMobileCanvasMessage(ready)).toEqual(ready);
+    expect(parseMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toEqual({
+      kind: "ready",
+      documentId: "doc_1",
+    });
+
+    const ack: MobileCanvasToHostMessage = {
+      kind: "flush_ack",
+      requestId: "req_1",
+      ok: true,
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(ack))).toEqual(ack);
+    expect(
+      parseMobileCanvasMessage({
+        kind: "flush_ack",
+        requestId: "req_2",
+        ok: false,
+        error: "flush failed",
+      }),
+    ).toEqual({ kind: "flush_ack", requestId: "req_2", ok: false, error: "flush failed" });
+    expect(parseMobileCanvasMessage({ kind: "flush_ack", requestId: "req_3" })).toBeNull();
+    expect(parseMobileCanvasMessage({ kind: "flush_ack", requestId: "req_3", ok: "true" })).toBeNull();
+
+    const underLimit = "a".repeat(1024 * 1024);
+    expect(
+      parseMobileCanvasMessage({
+        kind: "save_markdown",
+        documentId: "doc_1",
+        markdown: underLimit,
+        expectedVersion: 1,
+      }),
+    ).not.toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "save_markdown",
+        documentId: "doc_1",
+        markdown: "a".repeat(5 * 1024 * 1024 + 1),
+        expectedVersion: 1,
+      }),
+    ).toBeNull();
+  });
+
   test("parses valid host-to-canvas init, theme v2 (uiSkinId + fontScale), and outlineNodes", () => {
     const initMsg: MobileHostToCanvasMessage = {
       kind: "init",

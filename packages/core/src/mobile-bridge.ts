@@ -35,6 +35,26 @@ import {
   outlineBatchOperationSchema,
 } from "./types/index.ts";
 
+/**
+ * Bridge v2 protocol version negotiated through the `hello` / `ready` handshake. Both the native
+ * host and the WebView canvas must advertise this version before any document payload is accepted.
+ */
+export const MOBILE_BRIDGE_PROTOCOL_VERSION = 2 as const;
+export const MOBILE_BRIDGE_SESSION_TOKEN_PARAM = "bridgeToken" as const;
+export const MOBILE_BRIDGE_SESSION_TOKEN_FIELD = "__inkade_mobile_bridge_token" as const;
+export const MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH = 5 * 1024 * 1024;
+
+const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
+
+const mobileBridgeHandshakeFields = {
+  protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION),
+  sessionToken: mobileBridgeSessionTokenSchema.optional(),
+  bridgeToken: mobileBridgeSessionTokenSchema.optional(),
+} as const;
+
+export const mobileBridgeHandshakeSchema = z.object(mobileBridgeHandshakeFields);
+export type MobileBridgeHandshake = z.infer<typeof mobileBridgeHandshakeSchema>;
+
 export const MOBILE_SURFACE_THEMES = SURFACE_THEMES;
 export type MobileSurfaceTheme = SurfaceTheme;
 export const mobileSurfaceThemeSchema = surfaceThemeSchema;
@@ -215,11 +235,15 @@ export type MobileCanvasTrigger = z.infer<typeof mobileCanvasTriggerSchema>;
 
 export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({
+    kind: z.literal("hello"),
+    ...mobileBridgeHandshakeFields,
+  }),
+  z.object({
     kind: z.literal("init"),
     documentId: z.string().min(1),
     title: z.string(),
     documentKind: documentKindSchema,
-    markdown: z.string(),
+    markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     version: z.number().int().positive(),
     sourceUrl: z.string().nullable().optional(),
     theme: mobileCanvasThemePayloadSchema,
@@ -237,7 +261,7 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     documentId: z.string().min(1),
     title: z.string(),
     documentKind: documentKindSchema.optional(),
-    markdown: z.string(),
+    markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     version: z.number().int().positive(),
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).optional(),
     highlights: z.array(mobileCanvasHighlightSummarySchema).optional(),
@@ -288,6 +312,15 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ready"),
     documentId: z.string().min(1),
+    protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),
+    sessionToken: mobileBridgeSessionTokenSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("flush_ack"),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    error: z.string().max(2000).optional(),
+    protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),
   }),
   z.object({
     kind: z.literal("navigate_wikilink"),
@@ -301,7 +334,7 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("save_markdown"),
     documentId: z.string().min(1),
-    markdown: z.string(),
+    markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     expectedVersion: z.number().int().positive(),
   }),
   z.object({

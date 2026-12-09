@@ -168,7 +168,9 @@ describe("with-android-offline-webview network security config", () => {
     const application: { $: Record<string, string> } = {
       $: {
         "android:name": ".MainApplication",
+        "android:allowBackup": "true",
         "android:usesCleartextTraffic": "true",
+        "tools:replace": "android:maxSdkVersion",
       },
     };
 
@@ -176,8 +178,20 @@ describe("with-android-offline-webview network security config", () => {
 
     expect(patchedApplication?.$?.["android:usesCleartextTraffic"]).toBeUndefined();
     expect(patchedApplication?.$?.["android:networkSecurityConfig"]).toBe(NETWORK_SECURITY_CONFIG_REF);
+    expect(patchedApplication?.$?.["android:allowBackup"]).toBe("false");
+    expect(patchedApplication?.$?.["tools:replace"]).toBe(
+      "android:maxSdkVersion,android:allowBackup",
+    );
     expect(NETWORK_SECURITY_CONFIG_REF).toBe("@xml/network_security_config");
     expect(applyAndroidNetworkSecurityManifest(undefined)).toBeUndefined();
+  });
+
+  test("forces allowBackup=false when Expo's default manifest omits the attribute", () => {
+    const application: { $: Record<string, string> } = {
+      $: { "android:name": ".MainApplication" },
+    };
+    const patchedApplication = applyAndroidNetworkSecurityManifest(application);
+    expect(patchedApplication?.$?.["android:allowBackup"]).toBe("false");
   });
 });
 
