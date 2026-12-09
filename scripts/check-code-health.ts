@@ -71,12 +71,12 @@ export interface HealthRatchetCeilings {
 }
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
-  oversizedFiles: 95,
-  oversizedFunctions: 198,
-  oversizedHooks: 10,
-  silentCatches: 361,
+  oversizedFiles: 94,
+  oversizedFunctions: 195,
+  oversizedHooks: 9,
+  silentCatches: 214,
   hardcodedCjkStrings: 68,
-  typeAssertionEscapes: 407,
+  typeAssertionEscapes: 303,
 } as const;
 
 export interface Finding {

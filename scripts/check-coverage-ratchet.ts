@@ -54,10 +54,10 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/web/src/lib/", minLinePct: 66, minTrueSourceLinePct: 62, minInstrumentedFilePct: 90 },
   { prefix: "apps/web/src/features/mobile-editor/", minLinePct: 74, minTrueSourceLinePct: 79, minInstrumentedFilePct: 100 },
   { prefix: "apps/web/src/features/tasks/", minLinePct: 55, minTrueSourceLinePct: 58, minInstrumentedFilePct: 97 },
-  { prefix: "apps/web/src/features/shell/", minLinePct: 65, minTrueSourceLinePct: 59, minInstrumentedFilePct: 89 },
+  { prefix: "apps/web/src/features/shell/", minLinePct: 67, minTrueSourceLinePct: 63, minInstrumentedFilePct: 94 },
   { prefix: "packages/editor/src/", minLinePct: 57, minTrueSourceLinePct: 54, minInstrumentedFilePct: 95 },
   { prefix: "apps/web/src/features/", minLinePct: 59, minTrueSourceLinePct: 54, minInstrumentedFilePct: 92 },
-  { prefix: "apps/web/src/components/", minLinePct: 54, minTrueSourceLinePct: 22, minInstrumentedFilePct: 52 },
+  { prefix: "apps/web/src/components/", minLinePct: 78, minTrueSourceLinePct: 72, minInstrumentedFilePct: 92 },
 ] as const;
 
 function normalizeSfPath(raw: string): string {
