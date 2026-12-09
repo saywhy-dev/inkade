@@ -313,6 +313,9 @@ export function listDocumentTasksSync(
   if (filter?.sourceEngine) {
     conds.push(eq(documentTasks.sourceEngine, filter.sourceEngine));
   }
+  if (filter?.documentId) {
+    conds.push(eq(documentTasks.docId, filter.documentId));
+  }
   if (filter?.priority) {
     conds.push(eq(documentTasks.priority, filter.priority));
   }

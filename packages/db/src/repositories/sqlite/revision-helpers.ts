@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
@@ -11,7 +11,43 @@ import {
 } from "@inkade/core";
 import type { InkadeSqliteDb } from "../../client.ts";
 import { documentRevisions, documents, outlineNodes } from "../../schema/sqlite.ts";
+import { MAX_RETAINED_REVISIONS_PER_DOCUMENT } from "../ports/revision-link.port.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
+
+/**
+ * Bounded revision retention.
+ *
+ * Every outline mutation stores a full rendered Markdown body **and** the complete node array, and
+ * nothing ever deleted a row: a 1 000-node daily outline edited 20×/day grew ~2.4 GB of SQLite text
+ * per document per year. Keep the newest {@link MAX_RETAINED_REVISIONS_PER_DOCUMENT} snapshots per
+ * document; the list API is bounded separately and `getRevision(version)` only ever reads one row.
+ */
+export function pruneDocumentRevisionsSync(
+  db: InkadeSqliteDb,
+  documentId: string,
+  keep = MAX_RETAINED_REVISIONS_PER_DOCUMENT,
+): number {
+  const cutoff = db
+    .select({ version: documentRevisions.version })
+    .from(documentRevisions)
+    .where(eq(documentRevisions.documentId, documentId))
+    .orderBy(desc(documentRevisions.version))
+    .limit(1)
+    .offset(keep)
+    .get();
+  if (!cutoff) return 0;
+  const result = db
+    .delete(documentRevisions)
+    .where(
+      and(
+        eq(documentRevisions.documentId, documentId),
+        lte(documentRevisions.version, cutoff.version),
+      ),
+    )
+    .returning({ id: documentRevisions.id })
+    .all();
+  return result.length;
+}
 
 function loadActiveOutlineNodesSync(
   db: InkadeSqliteDb,
@@ -135,6 +171,7 @@ export function recordOutlinePostMutationRevisionSync(
     createdAt: params.ts,
   };
   db.insert(documentRevisions).values(row).run();
+  pruneDocumentRevisionsSync(db, params.documentId);
 
   const inserted = db
     .select()

@@ -15,7 +15,10 @@ import type {
 } from "../ports/outline.port.ts";
 import { chunkIdsForInArray, type SqliteRepoContext } from "./helpers.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
-import { buildDrizzleDocumentScopeConditions } from "./scope-pushdown.ts";
+import {
+  buildDrizzleDocumentScopeConditions,
+  toSqlLikePattern,
+} from "./scope-pushdown.ts";
 
 function toWorkspaceMatch(row: {
   readonly node: typeof outlineNodes.$inferSelect;
@@ -156,6 +159,18 @@ export function searchOutlineNodesSync(
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
   const cleanQ = query.trim().toLowerCase();
 
+  // Push the text predicate and the row bound into SQL. Previously the query materialised every
+  // active node of the workspace (all text columns, no LIMIT) and only then filtered in JS: a
+  // 20 000-node workspace paid ~40 ms even for a query with zero matches, and the caller then
+  // N+1-loaded up to 100 documents. SQLite `LIKE` folds ASCII case exactly like the JS
+  // `toLowerCase().includes()` path for the titles/queries this surface searches.
+  if (cleanQ) {
+    const pattern = toSqlLikePattern(query.trim());
+    conds.push(
+      sql`(${outlineNodes.contentText} LIKE ${pattern} ESCAPE '\\' OR ${outlineNodes.contentMarkdown} LIKE ${pattern} ESCAPE '\\' OR ${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${outlineNodes.id} LIKE ${pattern} ESCAPE '\\')`,
+    );
+  }
+
   const rows = ctx.db
     .select({
       node: outlineNodes,
@@ -167,6 +182,7 @@ export function searchOutlineNodesSync(
     .from(outlineNodes)
     .innerJoin(documents, eq(outlineNodes.documentId, documents.id))
     .where(and(...conds))
+    .limit(limit)
     .all();
 
   const matches: WorkspaceOutlineNodeMatch[] = [];
