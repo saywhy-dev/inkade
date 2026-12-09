@@ -1913,3 +1913,53 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     expect(pokeCount).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("useInkadeRealtimeSync lastEventId preservation", () => {
+  test("token rotation resubscribes with the last applied event id", async () => {
+    const queryClient = new QueryClient();
+    const seenLastEventIds: Array<string | null> = [];
+    const receivedSeqs: number[] = [];
+    const rotatedEvent = {
+      ...makeTestEventBase({ seq: 7 }),
+      type: "entity.changed" as const,
+      payload: { entity: "document" as const, action: "updated" as const, entityId: "doc_1" },
+    };
+    const encoder = new TextEncoder();
+    const fetchFn = (_input: string | URL | Request, init?: RequestInit) => {
+      seenLastEventIds.push(new Headers(init?.headers).get("last-event-id"));
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`id: 7\ndata: ${JSON.stringify(rotatedEvent)}\n\n`),
+          );
+        },
+      });
+      return Promise.resolve(
+        new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+    };
+
+    function RealtimeResumeHarness({ token }: { readonly token: string }): null {
+      useInkadeRealtimeSync(queryClient, {
+        enabled: true,
+        baseUrl: "http://127.0.0.1:3456",
+        token,
+        fetch: fetchFn,
+        onEvent: (event) => receivedSeqs.push(event.seq),
+      });
+      return null;
+    }
+
+    const mount = await mountInDom(<RealtimeResumeHarness token="tok_embed_a" />);
+    await waitForCondition(() => receivedSeqs.length === 1, { label: "initial realtime event" });
+    expect(seenLastEventIds).toEqual([null]);
+
+    await mount.rerender(<RealtimeResumeHarness token="tok_embed_b" />);
+    await waitForCondition(() => seenLastEventIds.length === 2, {
+      label: "realtime resubscription after token rotation",
+    });
+    await mount.unmount();
+
+    expect(seenLastEventIds).toEqual([null, "7"]);
+  });
+});
