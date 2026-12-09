@@ -13,6 +13,7 @@ import {
 import { planArtifactChecks, runArtifactChecks } from "./check-artifacts.ts";
 import {
   auditCoverageRatchet,
+  countEffectiveSourceLines,
   DEFAULT_COVERAGE_THRESHOLDS,
   type CoverageThreshold,
 } from "./check-coverage-ratchet.ts";
@@ -430,6 +431,20 @@ export const docStrings = [
     ]);
   });
 
+  test("check-coverage-ratchet ignores pure type/interface files in the denominator", () => {
+    expect(
+      countEffectiveSourceLines(
+        `import type { WorkspaceId } from "@inkade/core";\n` +
+          `export type ScopeKey = string;\n` +
+          `export interface ScopeRow { readonly id: WorkspaceId; }\n` +
+          `export { type ScopeRow as Alias };\n`,
+      ),
+    ).toBe(0);
+    expect(
+      countEffectiveSourceLines(`export type ScopeKey = string;\nexport const scope = 1;\n`),
+    ).toBeGreaterThan(0);
+  });
+
   test("check-coverage-ratchet counts real source files and proves 1/17 instrumented files is not 100%", () => {
     const repo = createTempRepo();
     for (let index = 0; index < 17; index += 1) {
@@ -496,7 +511,9 @@ export const docStrings = [
       "hardcodedCjkStrings",
       "typeAssertionEscapes",
     ] as const) {
-      expect(live[metric].length).toBe(HEALTH_RATCHET_CEILINGS[metric]);
+      // One-way ratchet: paying down debt must never turn green builds red, while any new
+      // violation above the locked ceiling still fails immediately.
+      expect(live[metric].length).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS[metric]);
     }
     expect(auditHealthRatchet(live).passed).toBe(true);
   });

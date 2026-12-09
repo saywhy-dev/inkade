@@ -35,6 +35,8 @@ export interface SyncChangelogRow {
   readonly entityId: string;
   readonly syncSeq: number;
   readonly spaceId: string | null;
+  /** Previous entity space, used to avoid leaking never-owned document ids as tombstones. */
+  readonly prevSpaceId: string | null;
   readonly op: SyncChangelogOp;
   readonly occurredAt: string;
 }

@@ -7,6 +7,8 @@ export type IdempotencyKeyStatus = (typeof IDEMPOTENCY_KEY_STATUSES)[number];
 
 export interface IdempotencyKeyRecord {
   readonly id: string;
+  /** Deterministic hash of the canonical request payload claimed by this key. */
+  readonly requestHash: string | null;
   readonly workspaceId: WorkspaceId;
   readonly principalId: string;
   readonly scope: string;
@@ -26,6 +28,7 @@ export interface IdempotencyScope {
 }
 
 export interface ClaimIdempotencyKeyInput extends IdempotencyScope {
+  readonly requestHash: string;
   readonly id: string;
   readonly createdAt: string;
   readonly expiresAt: string;
@@ -39,6 +42,7 @@ export interface ClaimIdempotencyKeyResult {
 }
 
 export interface CompleteIdempotencyKeyInput extends IdempotencyScope {
+  readonly requestHash: string;
   readonly resourceId: string;
   readonly responseJson: string;
 }

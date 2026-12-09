@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { asUserId, type WorkspaceId } from "@inkade/core";
+import { createSqliteDatabase, createSqliteRepositories } from "@inkade/db";
 import type {
   ClaimIdempotencyKeyInput,
   ClaimIdempotencyKeyResult,
@@ -10,6 +11,7 @@ import type {
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import {
+  computeRequestHash,
   DEFAULT_IDEMPOTENCY_TTL_MS,
   IdempotencyService,
   readIdempotencyKey,
@@ -50,6 +52,7 @@ class MemoryIdempotencyRepo implements IdempotencyRepo {
       principalId: input.principalId,
       resourceId: null,
       responseJson: null,
+      requestHash: input.requestHash,
       status: "pending",
     };
     this.rows.set(key, record);
@@ -60,7 +63,13 @@ class MemoryIdempotencyRepo implements IdempotencyRepo {
     const key = scopeKey(input);
     const existing = this.rows.get(key);
     if (!existing) return Promise.resolve();
-    this.rows.set(key, { ...existing, status: "completed", resourceId: input.resourceId, responseJson: input.responseJson });
+    this.rows.set(key, {
+      ...existing,
+      status: "completed",
+      resourceId: input.resourceId,
+      responseJson: input.responseJson,
+      requestHash: input.requestHash,
+    });
     return Promise.resolve();
   }
 
@@ -80,6 +89,7 @@ function makeRequest(repo: MemoryIdempotencyRepo, key: string, createCalls: { co
     scope: "create_document",
     key,
     ttlMs: DEFAULT_IDEMPOTENCY_TTL_MS,
+    requestHash: computeRequestHash({ title: "same", tags: ["a", "b"] }),
     serializeResponse: (value: { document: { id: string } }) => value,
     replay: () => Promise.resolve(null),
     create: async () => {
@@ -167,5 +177,112 @@ describe("IdempotencyService", () => {
       readIdempotencyKey(new Headers({ "Idempotency-Key": "has spaces here" })),
     ).toThrow();
     expect(resolvePrincipalId(principal)).toBe("usr_test");
+  });
+
+  test("request hash is deterministic across object key order and sensitive to payload", () => {
+    const first = computeRequestHash({ title: "A", tags: ["x", "y"], nested: { a: 1, b: 2 } });
+    const reordered = computeRequestHash({ nested: { b: 2, a: 1 }, tags: ["x", "y"], title: "A" });
+    const changed = computeRequestHash({ title: "B", tags: ["x", "y"], nested: { a: 1, b: 2 } });
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(reordered).toBe(first);
+    expect(changed).not.toBe(first);
+  });
+
+  test("reusing a completed key with a different payload fails closed with CONFLICT", async () => {
+    const repo = new MemoryIdempotencyRepo();
+    const service = new IdempotencyService(repo);
+    const createCalls = { count: 0 };
+    const first = makeRequest(repo, "draft_conflict_key_1", createCalls);
+    await service.run(first);
+
+    let caught: unknown = null;
+    try {
+      await service.run({
+        ...makeRequest(repo, "draft_conflict_key_1", createCalls),
+        requestHash: computeRequestHash({ title: "different payload" }),
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      code: "CONFLICT",
+      message: "Idempotency-Key reused with different request payload",
+    });
+    expect(createCalls.count).toBe(1);
+  });
+
+  test("two independent services sharing one SQLite never double-create a pending key", async () => {
+    const bundle = createSqliteDatabase(":memory:");
+    try {
+      const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
+      const firstService = new IdempotencyService(repos.idempotency);
+      const secondService = new IdempotencyService(
+        createSqliteRepositories(bundle.sqlite, bundle.db).idempotency,
+      );
+      const requestHash = computeRequestHash({ title: "cross instance", tags: ["a"] });
+      const createCalls = { count: 0 };
+      const makeSqliteRequest = (delayMs: number) => ({
+        principal,
+        scope: "create_document",
+        key: "cross_instance_key_123",
+        requestHash,
+        serializeResponse: (value: { document: { id: string } }) => value,
+        replay: () => Promise.resolve(null),
+        create: async () => {
+          createCalls.count += 1;
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          const value = { document: { id: `doc_${createCalls.count}` } };
+          return { value, resourceId: value.document.id };
+        },
+      });
+
+      const [first, second] = await Promise.all([
+        firstService.run(makeSqliteRequest(220)),
+        secondService.run(makeSqliteRequest(0)),
+      ]);
+
+      expect(createCalls.count).toBe(1);
+      expect(first.value?.document.id).toBe("doc_1");
+      expect(second.replayed).toBe(true);
+      expect(second.replayResponse).toEqual(first.value);
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("a pending row that never completes fails closed with CONFLICT instead of creating", async () => {
+    const repo = new MemoryIdempotencyRepo();
+    const service = new IdempotencyService(repo);
+    await repo.claim({
+      workspaceId: principal.workspaceId,
+      principalId: resolvePrincipalId(principal),
+      scope: "create_document",
+      key: "draft_stuck_key_123",
+      id: "idem_stuck",
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      requestHash: computeRequestHash({ title: "stuck" }),
+    });
+    let attempts = 0;
+    let caught: unknown = null;
+    try {
+      await service.run({
+        principal,
+        scope: "create_document",
+        key: "draft_stuck_key_123",
+        requestHash: computeRequestHash({ title: "stuck" }),
+        create: () => {
+          attempts += 1;
+          return Promise.resolve({ value: 1, resourceId: "doc_should_not_exist" });
+        },
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      code: "CONFLICT",
+      message: "Idempotency request is already in progress",
+    });
+    expect(attempts).toBe(0);
   });
 });

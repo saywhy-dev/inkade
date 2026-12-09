@@ -34,6 +34,7 @@ import {
   DEFAULT_AUTH_BRUTE_FORCE_WINDOW_MS,
   isCredentialAuthPath,
   isRateLimitDisabled,
+  recordRequestPeerIp,
   resolveRateLimitClientKey,
   resolveRateLimitEnvOverride,
   SlidingWindowRateLimiter,
@@ -231,6 +232,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     allowHeaders: [
       "Content-Type",
       "Authorization",
+      "Idempotency-Key",
+      "X-Inkade-Idempotency-Key",
       "Last-Event-ID",
       "Mcp-Session-Id",
       "Mcp-Protocol-Version",
@@ -395,9 +398,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     message: "Too many authentication attempts. Please wait before retrying.",
   });
   const authBruteForceDisabled = isRateLimitDisabled();
+  const trustProxy = options.trustProxy ?? process.env.INKADE_TRUST_PROXY === "true";
   app.use("/api/auth/*", async (c, next) => {
     if (!authBruteForceDisabled && isCredentialAuthPath(c.req.path)) {
-      authBruteForceLimiter.consume(`auth:${resolveRateLimitClientKey(c.req.raw)}`);
+      authBruteForceLimiter.consume(
+        `auth:${resolveRateLimitClientKey(c.req.raw, "anonymous", trustProxy)}`,
+      );
     }
     await next();
   });
@@ -492,8 +498,15 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   function fetchHandler(req: Request): Promise<Response>;
-  function fetchHandler(req: Request, _server?: unknown): Promise<Response>;
-  async function fetchHandler(req: Request): Promise<Response> {
+  function fetchHandler(req: Request, server?: unknown): Promise<Response>;
+  async function fetchHandler(req: Request, server?: unknown): Promise<Response> {
+    // Bun.serve passes the server instance as the second fetch argument; record the real socket
+    // address so untrusted forwarded headers can never split a rate-limit bucket.
+    const requestServer = server as
+      | { readonly requestIP?: ((req: Request) => { readonly address?: string | null } | null) | undefined }
+      | undefined;
+    const peer = requestServer?.requestIP?.(req);
+    if (peer?.address) recordRequestPeerIp(req, peer.address);
     await ready;
     return app.fetch(req);
   }
