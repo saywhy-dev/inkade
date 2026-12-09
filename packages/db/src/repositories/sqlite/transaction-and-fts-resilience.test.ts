@@ -385,6 +385,73 @@ describe("SQLite repository and FTS resilience invariants", () => {
     );
   });
 
+  test("softDeleteOutlineNode unbinds thread bindings pointing into the deleted subtree", async () => {
+    await withTestDb(
+      async (ctx) => {
+        const doc = await seedTestDocument(ctx, {
+          kind: "outline",
+          title: "Binding host",
+          contentMarkdown: "",
+        });
+        const root = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
+          documentId: doc.id,
+          contentMarkdown: "Root",
+          checked: false,
+        });
+        const child = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
+          documentId: doc.id,
+          parentNodeId: root.id,
+          contentMarkdown: "Child",
+          checked: false,
+        });
+        const binding = await ctx.repos.threadBinding.upsertThreadBinding(ctx.workspace.id, {
+          documentId: doc.id,
+          nodeId: child.id,
+          adeKind: "bb",
+          externalThreadId: "thr_binding_soft_delete_1",
+          title: "bound",
+          status: "running",
+          unreadResult: false,
+        });
+
+        await ctx.repos.outline.softDeleteOutlineNode(ctx.workspace.id, doc.id, root.id);
+
+        const after = await ctx.repos.threadBinding.listThreadBindings(ctx.workspace.id, {
+          documentId: doc.id,
+        });
+        expect(after).toHaveLength(1);
+        expect(after[0]?.id).toBe(binding.id);
+        expect(after[0]?.nodeId).toBeNull();
+
+        // The unbound binding is synced so replicas observe the detach.
+        const changelog = ctx.sqlite
+          .query<{ op: string }, [string]>(
+            `SELECT op FROM sync_changelog WHERE entity_type = 'thread_binding' AND entity_id = ?`,
+          )
+          .get(binding.id);
+        expect(changelog?.op).toBe("put");
+
+        // Binding onto a soft-deleted node must fail closed instead of dangling again.
+        let danglingError: unknown = null;
+        try {
+          await ctx.repos.threadBinding.upsertThreadBinding(ctx.workspace.id, {
+            documentId: doc.id,
+            nodeId: child.id,
+            adeKind: "bb",
+            externalThreadId: "thr_binding_soft_delete_2",
+            title: "dangling",
+            status: "queued",
+            unreadResult: false,
+          });
+        } catch (error) {
+          danglingError = error;
+        }
+        expect(danglingError).toMatchObject({ code: "NOT_FOUND" });
+      },
+      { dailyDate: "2026-12-04" },
+    );
+  });
+
   test("markdown task sync consumes duplicate lineIndex rows at most once instead of recreating ids", async () => {
     await withTestDb(
       async (ctx) => {

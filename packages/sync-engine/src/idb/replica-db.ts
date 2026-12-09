@@ -6,6 +6,11 @@ import type {
   SearchIndexChunkRecord,
   StoredSyncEntity,
 } from "../types/index.ts";
+import {
+  collectCascadeDeleteKeys,
+  resolveAppliedReplicaSyncSeq,
+  shouldApplyIncomingReplicaEntity,
+} from "../core/replica-consistency.ts";
 import { deleteIndexedDbDatabase, type DexieStoreOptions } from "./dexie-options.ts";
 import {
   accumulateReplicaChecksumBucket,
@@ -13,7 +18,6 @@ import {
   makeReplicaEntityKey,
   mergeReplicaSyncMeta,
   ReplicaDexieDb,
-  shouldApplyIncomingEntry,
   sortChecksumBuckets,
   type MutableChecksumBucket,
 } from "./replica-helpers.ts";
@@ -109,9 +113,11 @@ export class DexieReplicaStore implements LocalReplicaStore {
           const loaded = await this.db.entities.get(entry.key);
           existing = loaded ?? null;
         }
-        if (shouldApplyIncomingEntry(existing ?? undefined, entry)) {
-          await this.db.entities.put(entry);
-          inTxCache.set(entry.key, entry);
+        if (shouldApplyIncomingReplicaEntity(existing, entry)) {
+          const appliedSeq = resolveAppliedReplicaSyncSeq(entry, existing);
+          const normalizedEntry = appliedSeq === entry.syncSeq ? entry : { ...entry, syncSeq: appliedSeq };
+          await this.db.entities.put(normalizedEntry);
+          inTxCache.set(entry.key, normalizedEntry);
           appliedCount += 1;
         } else {
           inTxCache.set(entry.key, existing);
@@ -125,7 +131,7 @@ export class DexieReplicaStore implements LocalReplicaStore {
         // (outline_node / document_highlight / highlight_comment / attachment_meta / ...).
         const keysToDelete = new Set<string>();
         for (const del of deletes) {
-          for (const key of await this.collectCascadeDeleteKeys(del)) {
+          for (const key of await this.resolveCascadeDeleteKeys(del)) {
             keysToDelete.add(key);
           }
         }
@@ -143,7 +149,7 @@ export class DexieReplicaStore implements LocalReplicaStore {
 
   async deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number> {
     return this.db.transaction("rw", [this.db.entities], async () => {
-      const keysToDelete = await this.collectCascadeDeleteKeys({ entityType, entityId });
+      const keysToDelete = await this.resolveCascadeDeleteKeys({ entityType, entityId });
       if (keysToDelete.size > 0) {
         await this.db.entities.bulkDelete([...keysToDelete]);
       }
@@ -152,79 +158,18 @@ export class DexieReplicaStore implements LocalReplicaStore {
   }
 
   /**
-   * Resolves the full cascade key set for one tombstone inside the caller's transaction.
-   * Mirrors `MemoryReplicaStore.deleteByRootSync` / `deleteHighlightAndCommentsSync`:
-   * - `document` -> document row + every entity carrying `documentId`
-   * - `space` -> space row + every entity in that space + children of its documents
-   * - `document_highlight` -> highlight row + its highlight comments
-   * - anything else -> the exact key only
+   * Resolves the full cascade key set for one tombstone inside the caller's transaction using the
+   * shared pure resolver, so Web (IndexedDB) behaves byte-for-byte like Mobile (SQLite) and the
+   * in-memory store. The full entity set is only materialised for the cascade hop itself.
    */
-  private async collectCascadeDeleteKeys(del: EntityDeleteRef): Promise<Set<string>> {
-    const keysToDelete = new Set<string>();
-    const rootKey = makeReplicaEntityKey(del.entityType, del.entityId);
-    const rootRow = await this.db.entities.get(rootKey);
-    if (rootRow !== undefined) {
-      keysToDelete.add(rootKey);
-    }
-
-    if (del.entityType === "document") {
-      const docChildKeys = await this.db.entities
-        .where("documentId")
-        .equals(del.entityId)
-        .primaryKeys();
-      for (const key of docChildKeys) {
-        keysToDelete.add(key);
-      }
-      return keysToDelete;
-    }
-
-    if (del.entityType === "space") {
-      const spaceChildren = await this.db.entities.where("spaceId").equals(del.entityId).toArray();
-      const docIds: string[] = [];
-      for (const row of spaceChildren) {
-        keysToDelete.add(row.key);
-        if (row.entityType === "document") {
-          docIds.push(row.entityId);
-        }
-      }
-      for (const docId of docIds) {
-        const docChildKeys = await this.db.entities
-          .where("documentId")
-          .equals(docId)
-          .primaryKeys();
-        for (const key of docChildKeys) {
-          keysToDelete.add(key);
-        }
-      }
-      return keysToDelete;
-    }
-
-    if (del.entityType === "document_highlight") {
-      const documentId = rootRow?.documentId;
-      if (documentId !== null && documentId !== undefined) {
-        const commentRows = await this.db.entities
-          .where("[entityType+documentId]")
-          .equals(["highlight_comment", documentId])
-          .toArray();
-        for (const row of commentRows) {
-          if (
-            typeof row.data === "object" &&
-            row.data !== null &&
-            (row.data as { highlightId?: unknown }).highlightId === del.entityId
-          ) {
-            keysToDelete.add(row.key);
-          }
-        }
-      }
-      return keysToDelete;
-    }
-
-    return keysToDelete;
+  private async resolveCascadeDeleteKeys(del: EntityDeleteRef): Promise<Set<string>> {
+    return collectCascadeDeleteKeys(del, await this.db.entities.toArray());
   }
 
   async deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void> {
     await this.db.transaction("rw", [this.db.entities], async () => {
-      await this.db.entities.delete(makeReplicaEntityKey(entityType, entityId));
+      const keysToDelete = await this.resolveCascadeDeleteKeys({ entityType, entityId });
+      await this.db.entities.bulkDelete([...keysToDelete]);
     });
   }
 

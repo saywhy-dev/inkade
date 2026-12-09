@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { InkadeError, slotForScheduledStartMin, type OutlineNode, type UpdateOutlineNodeInput } from "@inkade/core";
-import { documentLinks, documents, outlineNodes } from "../../schema/sqlite.ts";
+import { adeThreadBindings, documentLinks, documents, outlineNodes } from "../../schema/sqlite.ts";
 import type { OutlineNodeMutationOptions } from "../ports/outline.port.ts";
 import { chunkIdsForInArray, nowIso, type SqliteRepoContext } from "./helpers.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
@@ -132,6 +132,35 @@ export function softDeleteOutlineNodeSync(
   for (const entry of pendingUnbinds) {
     mirrors.remember(entry.sourceNodeId, entry.mirrorNodeId);
   }
+  // `ade_thread_bindings.node_id` has ON DELETE SET NULL, but soft delete never fires it. Unbind
+  // every binding that pointed into the deleted subtree inside this same transaction so clients
+  // never observe a dangling node reference, and sync the unbound bindings to replicas.
+  const unboundBindingIds: string[] = [];
+  for (const chunk of chunkIdsForInArray(subtreeIds)) {
+    const affected = ctx.db
+      .select({ id: adeThreadBindings.id })
+      .from(adeThreadBindings)
+      .where(
+        and(
+          eq(adeThreadBindings.workspaceId, workspaceId),
+          inArray(adeThreadBindings.nodeId, chunk),
+        ),
+      )
+      .all();
+    if (affected.length === 0) continue;
+    for (const row of affected) unboundBindingIds.push(row.id);
+    ctx.db
+      .update(adeThreadBindings)
+      .set({ nodeId: null, lastSyncedAt: ts })
+      .where(
+        and(
+          eq(adeThreadBindings.workspaceId, workspaceId),
+          inArray(adeThreadBindings.nodeId, chunk),
+        ),
+      )
+      .run();
+  }
+
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
@@ -146,6 +175,22 @@ export function softDeleteOutlineNodeSync(
       occurredAt: ts,
     })),
   );
+  if (unboundBindingIds.length > 0) {
+    recordSyncChangeSync(
+      ctx.sqlite,
+      workspaceId,
+      unboundBindingIds.map((id) => ({
+        entityType: "thread_binding" as const,
+        entityId: id,
+        op: "put" as const,
+        documentId: doc.id,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        visibility: doc.visibility,
+        occurredAt: ts,
+      })),
+    );
+  }
   return subtreeIds
     .map((id) => nodeMap.get(id))
     .filter((n): n is typeof outlineNodes.$inferSelect => n !== undefined)

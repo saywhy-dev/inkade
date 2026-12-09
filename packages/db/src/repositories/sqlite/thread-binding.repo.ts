@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import {
   createId,
   DEFAULT_HOST_KIND,
@@ -126,7 +126,11 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
           .select({ id: outlineNodes.id })
           .from(outlineNodes)
           .where(
-            and(eq(outlineNodes.documentId, input.documentId), eq(outlineNodes.id, nodeId)),
+            and(
+              eq(outlineNodes.documentId, input.documentId),
+              eq(outlineNodes.id, nodeId),
+              isNull(outlineNodes.deletedAt),
+            ),
           )
           .get();
         if (!node) {

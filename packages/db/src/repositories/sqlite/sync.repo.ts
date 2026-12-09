@@ -29,6 +29,19 @@ import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { hydrateEntitiesForSyncSync } from "./sync-hydrate.ts";
 import { ensureSyncWorkspaceStateSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
+function parseChangelogStringArray(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is string => typeof value === "string");
+  } catch {
+    // intentional-fallback: corrupt historical snapshot degrades to empty, and callers treat a
+    // null snapshot column as "unknown" so scoped pulls still fail closed.
+    return [];
+  }
+}
+
 function buildScopeWhereSql(
   scope: SyncScopeFilter,
   tableAlias = "c",
@@ -349,12 +362,16 @@ export class SqliteSyncRepo implements SyncRepo {
             sync_seq: number;
             space_id: string | null;
             prev_space_id: string | null;
+            prev_space_ids_json: string | null;
+            prev_kind: string | null;
+            prev_tags_json: string | null;
             op: SyncChangelogOp;
             occurred_at: string;
           },
           (string | number)[]
         >(
-          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id, op, occurred_at
+          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id,
+                  prev_space_ids_json, prev_kind, prev_tags_json, op, occurred_at
            FROM sync_changelog
            WHERE workspace_id = ? AND sync_seq > ? ${typeClause}
            ORDER BY sync_seq ASC
@@ -369,6 +386,10 @@ export class SqliteSyncRepo implements SyncRepo {
         syncSeq: Number(r.sync_seq),
         spaceId: r.space_id,
         prevSpaceId: r.prev_space_id,
+        prevSpaceIds: parseChangelogStringArray(r.prev_space_ids_json),
+        prevKind: r.prev_kind,
+        prevTags:
+          r.prev_tags_json === null ? null : parseChangelogStringArray(r.prev_tags_json),
         op: r.op,
         occurredAt: r.occurred_at,
       }));

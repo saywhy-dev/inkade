@@ -17,6 +17,7 @@ import {
   isChangelogDeleteVisible,
   isScopeRevokedDocumentPut,
   measureRecordBytes,
+  needsScopedDeleteRebootstrap,
   toHydratedPullRecord,
 } from "./scope.ts";
 import { buildRebootstrapResponse, indexHydratedPuts, packPlanItems } from "./helpers.ts";
@@ -112,6 +113,11 @@ export async function pullDeltaCore(
     const hydratedMap = await indexHydratedPuts(deps, wsId, ctx.scopeFilter, putItems);
 
     for (const row of rows) {
+      if (needsScopedDeleteRebootstrap(row, ctx.scopeFilter)) {
+        // The row predates the metadata snapshot migration: fail closed and let the client
+        // rebuild through CVR rather than retaining an entity we cannot prove is out of scope.
+        return buildRebootstrapResponse(ctx, state, "seq_pruned");
+      }
       let record: SyncPullEntityRecord | null = null;
       if (row.op === "del") {
         if (isChangelogDeleteVisible(row, ctx.scopeFilter)) {

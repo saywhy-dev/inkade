@@ -37,6 +37,16 @@ export interface SyncChangelogRow {
   readonly spaceId: string | null;
   /** Previous entity space, used to avoid leaking never-owned document ids as tombstones. */
   readonly prevSpaceId: string | null;
+  /**
+   * Cumulative set of every space this entity has ever occupied. A token scoped to any historical
+   * space must still receive a revocation tombstone after a chained A->B->C move.
+   * Optional for backwards compatibility with older callers/tests; falls back to `prevSpaceId`.
+   */
+  readonly prevSpaceIds?: readonly string[] | undefined;
+  /** Document kind visible before the latest change (scoped `allowedKinds` tombstone safety). */
+  readonly prevKind?: string | null | undefined;
+  /** Cumulative tags the document ever carried (scoped `tagAllowlist` tombstone safety). */
+  readonly prevTags?: readonly string[] | null | undefined;
   readonly op: SyncChangelogOp;
   readonly occurredAt: string;
 }

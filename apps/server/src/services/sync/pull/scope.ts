@@ -153,6 +153,71 @@ export function measureRecordBytes(record: SyncPullEntityRecord): number {
   return Buffer.byteLength(JSON.stringify(record), "utf8");
 }
 
+/**
+ * Spaces this entity has ever occupied. Falls back to the single legacy `prevSpaceId` column so
+ * rows written before the cumulative migration keep their original tombstones.
+ */
+function historicalSpaceIds(row: SyncChangelogRow): readonly string[] {
+  if (row.prevSpaceIds !== undefined && row.prevSpaceIds.length > 0) {
+    return row.prevSpaceIds;
+  }
+  return row.prevSpaceId !== null ? [row.prevSpaceId] : [];
+}
+
+/**
+ * A restricted token (`allowedKinds` / `tagAllowlist`) must still receive a content-free `del`
+ * tombstone for a document it could previously observe: a trash, a kind change or a tag removal
+ * leaves `scopeHash` untouched, so CVR never runs and the stale document would survive forever.
+ *
+ * Safety: only the document root tombstone is emitted (children cascade locally), and it carries
+ * no body/metadata. `prev_kind` / `prev_tags_json` are cumulative snapshots of what the token could
+ * have seen, so a document that was never inside the token's filter never produces an oracle.
+ */
+function isScopedDocumentTombstoneVisible(
+  row: SyncChangelogRow,
+  scope: SyncScopeFilter,
+): boolean {
+  const allowedKinds = scope.allowedKinds;
+  const allowedTags = scope.tagAllowlist;
+  if (allowedKinds === undefined && allowedTags === undefined) return true;
+
+  const kindMatches =
+    allowedKinds === undefined ||
+    (row.prevKind !== null &&
+      row.prevKind !== undefined &&
+      allowedKinds.some((kind) => kind === row.prevKind));
+  const tagsMatch =
+    allowedTags === undefined ||
+    (row.prevTags !== null &&
+      row.prevTags !== undefined &&
+      row.prevTags.some((tag) => allowedTags.includes(tag)));
+  return kindMatches && tagsMatch;
+}
+
+/**
+ * True when a `del` row cannot be classified because its historical metadata snapshot is missing
+ * (rows written before the hardening migration). The caller must fail closed and force a
+ * rebootstrap so the client converges via CVR instead of retaining an unprovable entity.
+ */
+export function needsScopedDeleteRebootstrap(
+  row: SyncChangelogRow,
+  scope: SyncScopeFilter,
+): boolean {
+  if (row.op !== "del" || row.entityType !== "document") {
+    return false;
+  }
+  if (scope.allowedKinds === undefined && scope.tagAllowlist === undefined) {
+    return false;
+  }
+  if (scope.allowedKinds !== undefined && (row.prevKind === null || row.prevKind === undefined)) {
+    return true;
+  }
+  if (scope.tagAllowlist !== undefined && (row.prevTags === null || row.prevTags === undefined)) {
+    return true;
+  }
+  return false;
+}
+
 export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (isZeroSpaceScope(scope)) {
     return false;
@@ -172,9 +237,11 @@ export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScope
     row.entityType !== "space" &&
     (scope.allowedKinds !== undefined || scope.tagAllowlist !== undefined)
   ) {
-    // SyncChangelogRow has no document kind or tags (and hard-deleted rows cannot be loaded);
-    // fail closed on delta tombstones and let Mode C cvr_reconcile prune client roots safely.
-    return false;
+    // Child rows are cascaded locally by the document tombstone; only document roots are judged.
+    if (row.entityType !== "document") {
+      return false;
+    }
+    return isScopedDocumentTombstoneVisible(row, scope);
   }
   return true;
 }
@@ -191,9 +258,10 @@ export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScope
  * Safety: the emitted tombstone carries only `entityType + entityId + syncSeq` (no title, body,
  * space, kind or tag metadata), is restricted to `document` roots (children are cascaded locally by
  * `LocalReplicaStore` tombstone semantics), and is only produced for rows inside the same workspace.
- * `prev_space_id` records the entity space before the latest checksum overwrite, so a document that
- * moved out of an allowed space can be removed immediately, while a document that was created and
- * edited exclusively outside the token's spaces never produces a tombstone (no existence oracle).
+ * `prev_space_ids_json` records the cumulative set of spaces the entity ever occupied, so a
+ * document that moves A->B->C->D is still revoked from an A-scoped replica on the next pull. A
+ * document that was created and edited exclusively outside the token's spaces never produces a
+ * tombstone (no existence oracle).
  */
 export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (row.op !== "put" || row.entityType !== "document") {
@@ -202,10 +270,13 @@ export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScop
   if (isZeroSpaceScope(scope) || scope.allowedSpaceIds === "*") {
     return false;
   }
-  if (row.prevSpaceId === null) {
+  // Still visible in its current space: never revoke.
+  if (row.spaceId !== null && scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
     return false;
   }
-  return scope.allowedSpaceIds.includes(asSpaceId(row.prevSpaceId));
+  return historicalSpaceIds(row).some((spaceId) =>
+    scope.allowedSpaceIds.includes(asSpaceId(spaceId)),
+  );
 }
 
 export function cvrPutTierRank(entityType: SyncEntityType): number {

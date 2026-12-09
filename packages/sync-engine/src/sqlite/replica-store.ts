@@ -6,6 +6,11 @@ import type {
   SqliteExecutor,
   StoredSyncEntity,
 } from "../types/index.ts";
+import {
+  collectCascadeDeleteKeys,
+  resolveAppliedReplicaSyncSeq,
+  shouldApplyIncomingReplicaEntity,
+} from "../core/replica-consistency.ts";
 import { deleteSqliteFtsDocumentRows, upsertSqliteFtsDocumentRow } from "./fts-search.ts";
 import {
   aggregateSqliteChecksumBuckets,
@@ -14,7 +19,6 @@ import {
   DEFAULT_REPLICA_META,
   DELETE_SPACE_FTS_SQL,
   extractDocumentFtsPayload,
-  isStaleIncomingEntity,
   makeReplicaEntityKey,
   mapReplicaEntityRow,
   SELECT_REPLICA_ENTITY_COLUMNS,
@@ -133,32 +137,32 @@ export class SqliteReplicaStore implements LocalReplicaStore {
           "SELECT sync_seq, version FROM local_replica_entities WHERE entity_key = ?",
           [entityKey],
         );
-
-        if (
-          existingRow &&
-          isStaleIncomingEntity(
-            {
+        const existingSnapshot = existingRow
+          ? {
               version: existingRow.version !== null ? Number(existingRow.version) : null,
               syncSeq: Number(existingRow.sync_seq),
-            },
-            entry,
-          )
-        ) {
+            }
+          : null;
+
+        if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
           skippedStaleCount += 1;
           continue;
         }
 
+        const appliedSeq = resolveAppliedReplicaSyncSeq(entry, existingSnapshot);
+        const normalizedEntry = appliedSeq === entry.syncSeq ? entry : { ...entry, syncSeq: appliedSeq };
+
         await this.executor.run(
           UPSERT_REPLICA_ENTITY_SQL,
-          buildReplicaEntityUpsertParams(entityKey, entry),
+          buildReplicaEntityUpsertParams(entityKey, normalizedEntry),
         );
 
-        if (entry.entityType === "document") {
-          const ftsDoc = extractDocumentFtsPayload(entry);
+        if (normalizedEntry.entityType === "document") {
+          const ftsDoc = extractDocumentFtsPayload(normalizedEntry);
           if (ftsDoc) {
             await upsertSqliteFtsDocumentRow(this.executor, ftsDoc);
           } else {
-            await deleteSqliteFtsDocumentRows(this.executor, [entry.entityId]);
+            await deleteSqliteFtsDocumentRows(this.executor, [normalizedEntry.entityId]);
           }
         }
 
@@ -195,69 +199,60 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     });
   }
 
+  /** Loads the full replica entity set so the shared pure cascade resolver can run unchanged. */
+  private async collectDeleteKeysInTx(del: EntityDeleteRef): Promise<Set<string>> {
+    const rows = await this.executor.all<ReplicaEntityRow>(
+      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities`,
+    );
+    return collectCascadeDeleteKeys(del, rows.map((row) => mapReplicaEntityRow(row)));
+  }
+
+  private async deleteKeysInTx(keys: ReadonlySet<string>): Promise<number> {
+    const keyList = [...keys];
+    let deleted = 0;
+    for (let offset = 0; offset < keyList.length; offset += 400) {
+      const chunk = keyList.slice(offset, offset + 400);
+      if (chunk.length === 0) continue;
+      const placeholders = chunk.map(() => "?").join(", ");
+      const res = await this.executor.run(
+        `DELETE FROM local_replica_entities WHERE entity_key IN (${placeholders})`,
+        chunk,
+      );
+      deleted += Number(res.changes ?? 0);
+    }
+    return deleted;
+  }
+
   private async deleteEntityInTx(
     entityType: SyncEntityType,
     entityId: string,
   ): Promise<void> {
+    const keysToDelete = await this.collectDeleteKeysInTx({ entityType, entityId });
     if (entityType === "document") {
       await deleteSqliteFtsDocumentRows(this.executor, [entityId]);
-      await this.executor.run(
-        "DELETE FROM local_replica_entities WHERE entity_key = ? OR document_id = ?",
-        [makeReplicaEntityKey("document", entityId), entityId],
-      );
-      return;
-    }
-
-    if (entityType === "space") {
+    } else if (entityType === "space") {
       await this.executor.run(DELETE_SPACE_FTS_SQL, [entityId, entityId]);
-      await this.executor.run(
-        "DELETE FROM local_replica_entities WHERE entity_key = ? OR space_id = ?",
-        [makeReplicaEntityKey("space", entityId), entityId],
-      );
-      return;
     }
-
-    await this.executor.run(
-      "DELETE FROM local_replica_entities WHERE entity_key = ?",
-      [makeReplicaEntityKey(entityType, entityId)],
-    );
+    await this.deleteKeysInTx(keysToDelete);
   }
 
   async deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number> {
     await ensureSqliteSyncSchema(this.executor);
     return runInSqliteTransaction(this.executor, async () => {
+      const keysToDelete = await this.collectDeleteKeysInTx({ entityType, entityId });
       if (entityType === "document") {
         await deleteSqliteFtsDocumentRows(this.executor, [entityId]);
-        const res = await this.executor.run(
-          `DELETE FROM local_replica_entities
-           WHERE (entity_type = 'document' AND entity_id = ?)
-              OR document_id = ?`,
-          [entityId, entityId],
-        );
-        return Number(res.changes ?? 0);
+      } else {
+        await this.executor.run(DELETE_SPACE_FTS_SQL, [entityId, entityId]);
       }
-
-      await this.executor.run(DELETE_SPACE_FTS_SQL, [entityId, entityId]);
-      const res = await this.executor.run(
-        `DELETE FROM local_replica_entities
-         WHERE (entity_type = 'space' AND entity_id = ?)
-            OR space_id = ?`,
-        [entityId, entityId],
-      );
-      return Number(res.changes ?? 0);
+      return this.deleteKeysInTx(keysToDelete);
     });
   }
 
   async deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
     await runInSqliteTransaction(this.executor, async () => {
-      if (entityType === "document") {
-        await deleteSqliteFtsDocumentRows(this.executor, [entityId]);
-      }
-      await this.executor.run(
-        "DELETE FROM local_replica_entities WHERE entity_key = ?",
-        [makeReplicaEntityKey(entityType, entityId)],
-      );
+      await this.deleteEntityInTx(entityType, entityId);
     });
   }
 
