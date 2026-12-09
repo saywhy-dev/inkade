@@ -1,4 +1,5 @@
 import { safeDomain, type ExtractedArticle } from "@inkade/clipper-core/extractor";
+import { validateLiquidTemplateSyntax } from "@inkade/clipper-core/templates";
 import {
   clipperTemplateSchema,
   type ClipperTemplate,
@@ -28,6 +29,20 @@ export interface TemplateEditorFormValues {
 }
 
 export function createTemplateEditorSchema(t: ClipperTranslateFn) {
+  /** Rejects a template that LiquidJS cannot parse, so it can never wedge a later clip. */
+  const liquidTemplate = (): z.ZodString =>
+    z.string().superRefine((value, ctx) => {
+      const syntaxError = validateLiquidTemplateSyntax(value);
+      if (!syntaxError) return;
+      const pos = /line:\s*(\d+)(?:,\s*col:\s*(\d+))?/i.exec(syntaxError);
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: pos
+          ? t("clipper.templateDryRunSyntaxErrorAtLine", { line: pos[1]!, col: pos[2] ?? "1" })
+          : t("clipper.templateDryRunSyntaxError"),
+      });
+    });
+
   return z.object({
     name: z.string().trim().min(1, t("validation.required")),
     description: z.string(),
@@ -43,9 +58,9 @@ export function createTemplateEditorSchema(t: ClipperTranslateFn) {
     targetSpaceId: z.string(),
     mirrorImages: z.boolean(),
     saveHtmlSnapshot: z.boolean(),
-    titleTemplate: z.string().trim().min(1, t("validation.required")),
+    titleTemplate: liquidTemplate().trim().min(1, t("validation.required")),
     tagsTemplate: z.string(),
-    contentTemplate: z.string(),
+    contentTemplate: liquidTemplate(),
     propertiesJson: z.string().superRefine((val, ctx) => {
       try {
         const parsed = JSON.parse(val || "[]") as unknown;

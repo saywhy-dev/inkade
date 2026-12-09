@@ -151,6 +151,21 @@ export function createInkadeLiquidEngine(): Liquid {
 const sharedLiquidEngine = createInkadeLiquidEngine();
 
 /**
+ * Parses a template after Inkade shorthand rewriting and reports the Liquid syntax error, so a
+ * malformed template can be rejected at save time instead of throwing during a clip.
+ * Returns `null` for a syntactically valid (possibly empty) template.
+ */
+export function validateLiquidTemplateSyntax(template: string): string | null {
+  if (!template.trim()) return null;
+  try {
+    sharedLiquidEngine.parse(prepareLiquidTemplate(template).source);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
  * Renders a Liquid template string against a flat variable dictionary (used by both server and clipper).
  * Every interpolated value is sanitized so page- or user-derived data can never inject raw
  * HTML tags or break a leading YAML frontmatter block in the produced Markdown.
