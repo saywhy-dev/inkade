@@ -1,4 +1,5 @@
 import {
+  InkadeError,
   slugifyTitle,
   type PropertyFieldDefinition,
   type Space,
@@ -6,6 +7,7 @@ import {
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
 import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
+import { assertScope } from "../../scope-guard.ts";
 
 /**
  * Builds (and caches) the nested Space tree an import targets: every folder path of the bundle is
@@ -32,6 +34,26 @@ export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportS
   }
 
   return { ensureFolderSpace, createdSpaceIds, schemaUpdatedSpaceIds };
+}
+
+/**
+ * Creating a descendant Space is a scope-increasing write: with `includeDescendants: false` the new
+ * child is outside the token's whitelist, so the import must fail instead of planting data the
+ * caller can neither read nor clean up.
+ */
+function assertCanCreateChildSpace(ctx: ImportCommitContext, parent: Space): void {
+  assertScope(
+    ctx.principal.scope,
+    "write",
+    { spaceId: parent.id, resourceType: "space" },
+    ctx.allSpaces,
+  );
+  if (ctx.principal.scope.spaceIds !== "*" && !ctx.principal.scope.includeDescendants) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Import cannot create child spaces with a scope that excludes descendants (parent space "${parent.id}")`,
+    );
+  }
 }
 
 /** Resolves `/a/b/c` to nested Spaces, creating missing children level by level. */
@@ -65,6 +87,7 @@ function buildFolderSpaceEnsurer(
         continue;
       }
 
+      assertCanCreateChildSpace(ctx, parent);
       const created = await ctx.deps.spaceRepo.createSpace(ctx.principal.workspaceId, {
         parentId: parent.id,
         name: seg,

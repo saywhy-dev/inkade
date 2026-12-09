@@ -121,10 +121,12 @@ export async function syncMirrorClusterForNode(
         allSpaces,
       );
       if (!perm.allowed) {
-        throw new InkadeError(
-          "FORBIDDEN",
-          perm.reason ?? "Write permission is required on mirrored sibling document",
+        // Parity with the sync-push mirror path: an out-of-scope sibling is skipped, never allowed
+        // to abort an authorized edit of the source node.
+        console.warn(
+          `Skipped outline mirror propagation to unauthorized document ${siblingDoc.id} (node ${sibling.id}): ${perm.reason ?? "write permission required"}`,
         );
+        continue;
       }
     }
 

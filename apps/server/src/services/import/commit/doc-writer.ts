@@ -11,6 +11,7 @@ import { createFingerprintMatcher, findExistingMatch } from "../matching.ts";
 import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
 import { rewriteDocxMediaReferences } from "./attachments.ts";
 import type { ImportCommitContext } from "./context.ts";
+import { assertScope } from "../../scope-guard.ts";
 
 const IMPORT_DOC_BATCH_SIZE = 50;
 
@@ -200,6 +201,15 @@ async function createImportedDocument(
     properties: sanitizedProps ?? null,
     lastEditedByType: ctx.principal.actorType,
   });
+
+  // Import writes bypass DocumentService, so the same scope contract is enforced here: the target
+  // space, document kind, and tags must all be inside the caller's token scope.
+  assertScope(
+    ctx.principal.scope,
+    "write",
+    { spaceId: targetSpace.id, kind: candidate.kind, tags: [...candidate.tags] },
+    ctx.allSpaces,
+  );
 
   const created = await ctx.deps.documentRepo.createDocument(
     ctx.principal.workspaceId,

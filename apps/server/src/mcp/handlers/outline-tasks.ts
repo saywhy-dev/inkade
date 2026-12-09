@@ -24,6 +24,7 @@ export function createOutlineTaskHandlers(
       const daily = await services.outline.getOrCreateDailyOutline(
         principal,
         args.date ?? todayLocalDateString(),
+        ctx,
       );
       stampAuditSinkDocument(ctx, daily.document);
       return {
