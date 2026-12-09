@@ -89,6 +89,32 @@ describe("packages/core inline-tokenizer & syntax-wikilink", () => {
     expect(tokens).toContainEqual({ kind: "bold", inner: "bold" });
   });
 
+  it("keeps unclosed delimiter runs as plain text without quadratic rescans", () => {
+    // Regression: a 64KB bullet of `**a ` used to rescan to end-of-line per opener (~10s freeze).
+    const unclosedBold = "**a ".repeat(4_000);
+    expect(tokenizeInlineMarkdown(unclosedBold)).toEqual([{ kind: "text", value: unclosedBold }]);
+    expect(tokenizeInlineMarkdown("==a ".repeat(2_000))).toEqual([
+      { kind: "text", value: "==a ".repeat(2_000) },
+    ]);
+    expect(tokenizeInlineMarkdown("[a ".repeat(2_000) + "]")).toEqual([
+      { kind: "text", value: "[a ".repeat(2_000) + "]" },
+    ]);
+    expect(tokenizeInlineMarkdown("[a](b".repeat(2_000))).toEqual([
+      { kind: "text", value: "[a](b".repeat(2_000) },
+    ]);
+
+    // Successful pairs after long runs of dead openers resolve exactly as they did before the rewrite
+    // (first acceptable closer wins, no trimming or re-pairing).
+    expect(tokenizeInlineMarkdown("**a **ok**")).toEqual([{ kind: "bold", inner: "a **ok" }]);
+    expect(tokenizeInlineMarkdown("ok **bold** tail")).toContainEqual({ kind: "bold", inner: "bold" });
+    expect(tokenizeInlineMarkdown("[a ".repeat(3) + "[b](https://x.y)")).toContainEqual({
+      kind: "link",
+      label: "b",
+      url: "https://x.y",
+      safe: true,
+    });
+  });
+
   it("blocks unsafe link href schemes while allowing safe external/internal targets", () => {
     expect(isSafeInlineMarkdownHref("https://inkade.app/docs")).toBe(true);
     expect(isSafeInlineMarkdownHref("mailto:team@inkade.app")).toBe(true);
