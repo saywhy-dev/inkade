@@ -83,7 +83,7 @@ export interface MobileCanvasHostEventHandlers {
     | undefined;
 }
 
-export function escapeBridgeInlineJson(value: unknown): string {
+function escapeBridgeInlineJson(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")

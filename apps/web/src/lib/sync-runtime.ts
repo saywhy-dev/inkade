@@ -6,7 +6,6 @@ import {
   createSearchIndexAdapter,
   createWebNamespaceStorage,
   detectSafariItpRisk,
-  getPersistentStorageStatus,
   resolveRuntimeNamespace,
   resolveServerOrigin,
 } from "./sync-runtime/env-and-namespace.ts";
@@ -34,7 +33,6 @@ import type {
 
 export {
   detectSafariItpRisk,
-  getPersistentStorageStatus,
   purgeActiveWebSyncSessions,
   type CreateWebSyncRuntimeOptions,
   type DomainMigrationCandidate,

@@ -10,7 +10,7 @@ import {
   wrapUntrustedDataBlock,
 } from "./trust.ts";
 
-export function formatUnownedWakeTransferHeader(
+function formatUnownedWakeTransferHeader(
   reason: WakeReason,
   createdAt: string,
   now: Date = new Date(),

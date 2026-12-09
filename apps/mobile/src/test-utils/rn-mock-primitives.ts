@@ -269,7 +269,7 @@ function renderListSlot(slot: unknown): React.ReactNode {
   return slot as React.ReactNode;
 }
 
-export function createMockListComponent(endTestId: string): React.ComponentType<AnyProps> {
+function createMockListComponent(endTestId: string): React.ComponentType<AnyProps> {
   return function MockList(props: AnyProps): React.ReactElement {
     const attrs = resolveCommonAttrs(props);
     const data = Array.isArray(props.data) ? props.data : [];

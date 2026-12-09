@@ -34,7 +34,7 @@ export const QUICK_CAPTURE_STORAGE_KEYS = {
   draft: "inkade:quick-capture-draft:v1",
 } as const;
 
-export const QUICK_CAPTURE_DRAFT_SCHEMA = z
+const QUICK_CAPTURE_DRAFT_SCHEMA = z
   .object({
     target: z.enum(["daily", "inbox", "space"]),
     spaceId: z.string(),

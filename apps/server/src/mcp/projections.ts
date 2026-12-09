@@ -727,7 +727,7 @@ export function projectSchemaValidationForMcp(
   };
 }
 
-export function projectHighlightCommentForMcp(comment: HighlightComment): Record<string, unknown> {
+function projectHighlightCommentForMcp(comment: HighlightComment): Record<string, unknown> {
   return {
     id: comment.id,
     highlightId: comment.highlightId,

@@ -66,7 +66,7 @@ export function withDailyReviewedAt(
 /**
  * Formats an ISO timestamp into the caller's local `YYYY-MM-DD` calendar date.
  */
-export function toLocalDailyDate(isoTimestamp: string): string | null {
+function toLocalDailyDate(isoTimestamp: string): string | null {
   const parsed = new Date(isoTimestamp);
   if (Number.isNaN(parsed.getTime())) return null;
   return formatLocalIsoDate(parsed);

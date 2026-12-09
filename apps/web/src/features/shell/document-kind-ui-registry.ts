@@ -67,7 +67,7 @@ export type TokenPermissionLabelKey =
   | "common.permissionWrite"
   | "common.permissionAdmin";
 
-export const TOKEN_PERMISSION_LABEL_KEYS: Readonly<Record<TokenPermission, TokenPermissionLabelKey>> = {
+const TOKEN_PERMISSION_LABEL_KEYS: Readonly<Record<TokenPermission, TokenPermissionLabelKey>> = {
   read: "common.permissionRead",
   append: "common.permissionAppend",
   write: "common.permissionWrite",

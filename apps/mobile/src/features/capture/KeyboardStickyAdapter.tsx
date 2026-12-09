@@ -8,7 +8,6 @@ import {
 import { useActiveKeyboardHeight } from "../../editor/useActiveKeyboardHeight.ts";
 
 export {
-  resolveKeyboardStickyView,
   type KeyboardStickyOffset,
   type NativeKeyboardStickyViewComponent,
 };

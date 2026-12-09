@@ -18,7 +18,7 @@ import {
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import type { AgendaEventExt } from "./agenda-projection-helpers.ts";
 
-export function extractPatchFromEvent(
+function extractPatchFromEvent(
   eventStart: Date | null,
   eventEnd: Date | null,
   allDay: boolean,

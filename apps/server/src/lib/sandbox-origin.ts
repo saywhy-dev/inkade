@@ -122,7 +122,7 @@ export function isLoopbackHostname(hostname: string): boolean {
 /**
  * Converts an artifact ID (e.g. `art_01JXYZ`) into an RFC-1123 lowercase DNS label (`art-01jxyz`).
  */
-export function normalizeArtifactSubdomainLabel(artifactId: string): string {
+function normalizeArtifactSubdomainLabel(artifactId: string): string {
   const cleaned = artifactId
     .trim()
     .toLowerCase()

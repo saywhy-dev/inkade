@@ -26,7 +26,7 @@ export interface TaskOptimisticPatchState {
   readonly patch: UpdateTaskInput;
 }
 
-export function resolveInitialTitleMarkdown(item: WorkspaceTaskItem): string {
+function resolveInitialTitleMarkdown(item: WorkspaceTaskItem): string {
   return item.node.contentMarkdown || item.node.contentText || "";
 }
 

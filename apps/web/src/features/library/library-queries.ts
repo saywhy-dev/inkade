@@ -27,9 +27,6 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 import { LIBRARY_PAGE_SIZE } from "./types.ts";
-
-export { buildMatchingSpaceIds };
-
 function isDocSummaryArray(
   page: PaginatedDocumentListResponse | readonly DocumentSummary[],
 ): page is readonly DocumentSummary[] {

@@ -24,7 +24,7 @@ export interface ScopeSentenceProps {
   readonly spaces: readonly Space[];
 }
 
-export function formatScopeSentence(
+function formatScopeSentence(
   scope: ScopeSentenceInput,
   spaces: readonly Space[],
   t: SharedI18nTranslateFn,

@@ -17,7 +17,7 @@ import {
 } from "../../lib/session-snapshot.ts";
 import { isAuthRejection, isUnreachableServerError } from "./AuthGateSupport.tsx";
 
-export function purgeWebSyncSessionsLazy(): void {
+function purgeWebSyncSessionsLazy(): void {
   void import("../../lib/sync-runtime.ts")
     .then((mod) => mod.purgeActiveWebSyncSessions())
     .catch(() => undefined);

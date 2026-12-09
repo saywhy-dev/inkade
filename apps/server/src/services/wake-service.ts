@@ -27,7 +27,6 @@ import {
 import { heartbeatBridgeSessionOp } from "./wake/sessions.ts";
 import {
   readHeaderValue,
-  WAKE_COALESCE_WINDOW_MS,
   WAKE_RATE_LIMIT_MAX_PER_MIN,
   WAKE_RATE_LIMIT_WINDOW_MS,
   type EnqueueWakeInput,
@@ -35,9 +34,6 @@ import {
 } from "./wake/types.ts";
 
 export {
-  WAKE_COALESCE_WINDOW_MS,
-  WAKE_RATE_LIMIT_MAX_PER_MIN,
-  WAKE_RATE_LIMIT_WINDOW_MS,
   type EnqueueWakeInput,
   type WakeServiceRepos,
 };

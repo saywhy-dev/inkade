@@ -28,7 +28,7 @@ interface CitationAccumulator {
   }): void;
 }
 
-export function resolveEffectiveSourceSpaces(
+function resolveEffectiveSourceSpaces(
   principal: Principal,
   job: AgentBriefingJobRecord,
   allSpaces: readonly Space[],
@@ -242,7 +242,7 @@ async function collectHybridSearchEvidence(
   }
 }
 
-export function formatEvidencePrompt(
+function formatEvidencePrompt(
   citations: readonly BriefingCitation[],
   openTasks: readonly OpenTaskSummary[],
 ): string {

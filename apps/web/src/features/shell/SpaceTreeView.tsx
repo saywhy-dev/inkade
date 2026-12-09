@@ -8,7 +8,7 @@ import { buildSpaceHierarchy, type SpaceTreeItem } from "./space-hierarchy.ts";
 import { SpaceTreeBranch } from "./space-tree/SpaceTreeBranch.tsx";
 import { useSpaceTreeInteraction } from "./space-tree/useSpaceTreeInteraction.ts";
 
-export { buildSpaceHierarchy, type SpaceTreeItem };
+export { type SpaceTreeItem };
 
 export interface SpaceTreeViewProps {
   readonly spaces?: readonly Space[] | undefined;

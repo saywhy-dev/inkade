@@ -16,7 +16,7 @@ import type {
 } from "../shared/storage/types.ts";
 import { getWebExt } from "../shared/webext.ts";
 
-export const MAX_OFFLINE_QUEUE_ITEMS = 100;
+const MAX_OFFLINE_QUEUE_ITEMS = 100;
 export const MAX_DEAD_LETTER_ITEMS = DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
 
 export interface OfflineFlushOptions {
@@ -40,7 +40,7 @@ export interface OfflineRetryItemResult {
   readonly error?: string | undefined;
 }
 
-export class OfflineQueueStorageError extends Error {
+class OfflineQueueStorageError extends Error {
   readonly code: SaveOfflineQueueError;
 
   constructor(code: SaveOfflineQueueError) {

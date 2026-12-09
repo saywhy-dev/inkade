@@ -1,6 +1,6 @@
 import { isPreloadDocId } from "./mobile-editor-protocol.ts";
 
-export const SCROLL_DIRECTION_THRESHOLD_PX = 12;
+const SCROLL_DIRECTION_THRESHOLD_PX = 12;
 
 export interface ScrollDirectionSample {
   readonly direction: "up" | "down" | null;

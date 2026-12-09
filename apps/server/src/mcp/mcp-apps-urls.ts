@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const MCP_APPS_READY_TIMEOUT_MS = 10_000;
 
-export const SHOW_INKADE_VIEW_TARGETS = [
+const SHOW_INKADE_VIEW_TARGETS = [
   "daily",
   "document",
   "tasks",
@@ -28,7 +28,7 @@ export type ShowInkadeViewInput = z.infer<typeof showInkadeViewInputSchema>;
  * Builds the CSP `frameDomains` allowlist for MCP Apps hosts, including loopback siblings
  * (`127.0.0.1` <-> `localhost`) when running locally.
  */
-export function buildMcpAppsFrameDomains(baseUrl: string): readonly string[] {
+function buildMcpAppsFrameDomains(baseUrl: string): readonly string[] {
   const domains = new Set<string>();
   try {
     const parsed = new URL(baseUrl);

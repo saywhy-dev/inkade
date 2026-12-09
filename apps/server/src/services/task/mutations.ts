@@ -37,7 +37,7 @@ import type {
   TaskServiceRepos,
 } from "./types.ts";
 
-export function resolveTaskMutationFields(input: CreateTaskInput): ResolvedTaskFields {
+function resolveTaskMutationFields(input: CreateTaskInput): ResolvedTaskFields {
   const rawText = (input.title ?? input.contentMarkdown ?? "").trim();
   if (!rawText) {
     throw new InkadeError("VALIDATION_ERROR", "Task title or contentMarkdown is required");

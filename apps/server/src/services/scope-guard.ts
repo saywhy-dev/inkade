@@ -73,7 +73,7 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   );
 }
 
-export function hasEmptyWriteScope(principal: Principal): boolean {
+function hasEmptyWriteScope(principal: Principal): boolean {
   return (
     (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
     (principal.scope.allowedKinds !== undefined && principal.scope.allowedKinds.length === 0)

@@ -52,7 +52,7 @@ export function validateScheduleConfig(cronExpr: string, timezone: string): stri
   }
 }
 
-export function computeNextRunAt(
+function computeNextRunAt(
   cronExpr: string,
   timezone: string,
   enabled: boolean,

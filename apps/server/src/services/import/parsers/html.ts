@@ -83,7 +83,7 @@ function extractCharsetFromMetaAttrs(attrs: string): string | null {
  * Sniffs HTML character encoding from BOM, `<meta charset>`, `<meta http-equiv="Content-Type">`,
  * or leading `<?xml encoding="...">` on raw bytes before decoding.
  */
-export function sniffHtmlCharset(bytes: Uint8Array): string {
+function sniffHtmlCharset(bytes: Uint8Array): string {
   const bomCharset = sniffBomCharset(bytes);
   if (bomCharset) return bomCharset;
 
@@ -115,7 +115,7 @@ export function sniffHtmlCharset(bytes: Uint8Array): string {
 }
 
 /** Decodes raw HTML bytes using the sniffed charset, falling back safely to UTF-8 on `RangeError`. */
-export function decodeHtmlBytes(bytes: Uint8Array): string {
+function decodeHtmlBytes(bytes: Uint8Array): string {
   const charset = sniffHtmlCharset(bytes);
   try {
     return new TextDecoder(charset).decode(bytes);

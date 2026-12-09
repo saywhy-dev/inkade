@@ -13,15 +13,15 @@ import type { TasksViewUrlState } from "../features/tasks/TasksView.tsx";
 import type { ThreadsViewUrlState } from "../features/threads/ThreadsView.tsx";
 import { lazyNamed } from "./lazy-named.ts";
 
-export const LazyDailyOutlineView = lazyNamed(
+const LazyDailyOutlineView = lazyNamed(
   () => import("../features/daily/DailyOutlineView.tsx"),
   "DailyOutlineView",
 );
-export const LazyTasksView = lazyNamed(
+const LazyTasksView = lazyNamed(
   () => import("../features/tasks/TasksView.tsx"),
   "TasksView",
 );
-export const LazyDocumentListView = lazyNamed(
+const LazyDocumentListView = lazyNamed(
   () => import("../features/library/DocumentListView.tsx"),
   "DocumentListView",
 );
@@ -29,7 +29,7 @@ export const LazyDocumentWorkspaceHost = lazyNamed(
   () => import("../features/docs/DocumentWorkspaceHost.tsx"),
   "DocumentWorkspaceHost",
 );
-export const LazyThreadsView = lazyNamed(
+const LazyThreadsView = lazyNamed(
   () => import("../features/threads/ThreadsView.tsx"),
   "ThreadsView",
 );
@@ -38,7 +38,7 @@ export const LazyConnectAiPage = lazyNamed(
   () => import("../pages/ConnectAiPage.tsx"),
   "ConnectAiPage",
 );
-export const LazyInboxView = lazyNamed(
+const LazyInboxView = lazyNamed(
   () => import("../features/inbox/InboxView.tsx"),
   "InboxView",
 );
@@ -69,7 +69,7 @@ export const LazyQuickCapturePage = lazyNamed(
   "QuickCapturePage",
 );
 
-export function buildPatchedSearch<
+function buildPatchedSearch<
   TUrlState extends object,
   TPatch extends object,
 >(urlState: TUrlState | undefined, patch: TPatch): TUrlState & TPatch {

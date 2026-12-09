@@ -11,7 +11,6 @@ export {
   buildMobileEditorUrl,
   buildThemePayloadFromMobileTheme,
   dispatchMobileCanvasToHostMessage,
-  escapeBridgeInlineJson,
   MOBILE_EDITOR_PRELOAD_DOC_ID,
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-url.ts";

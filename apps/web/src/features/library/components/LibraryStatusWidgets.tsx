@@ -107,7 +107,7 @@ export function LibraryEmptyState({
   );
 }
 
-export function LibraryEmptyDailiesToggle({
+function LibraryEmptyDailiesToggle({
   show,
   showEmptyDailies,
   hiddenCount,

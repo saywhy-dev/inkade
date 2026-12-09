@@ -9,7 +9,7 @@ export const TRUSTED_NATIVE_SHELL_ORIGINS = [
 
 const TRUSTED_NATIVE_SHELL_ORIGIN_SET = new Set<string>(TRUSTED_NATIVE_SHELL_ORIGINS);
 
-export const DEFAULT_LOOPBACK_CORS_ORIGINS: readonly string[] = [
+const DEFAULT_LOOPBACK_CORS_ORIGINS: readonly string[] = [
   "http://localhost",
   "http://localhost:*",
   "https://localhost",

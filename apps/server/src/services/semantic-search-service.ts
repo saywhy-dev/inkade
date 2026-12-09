@@ -69,10 +69,7 @@ import type {
   SemanticRuntimeTransport,
   SemanticSearchRepos,
   SemanticSearchServiceOptions,
-} from "./semantic/types.ts";
-
-export { createEmbeddingProviderFromEnv };
-export type {
+} from "./semantic/types.ts";export type {
   ChunkSearchHit,
   EmbeddingFetchFn,
   EmbeddingProvider,

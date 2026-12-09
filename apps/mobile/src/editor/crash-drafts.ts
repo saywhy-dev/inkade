@@ -13,7 +13,7 @@ import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import { toMobileCanvasDocumentUpdateMessage } from "./editor-canvas-mappers.ts";
 
 export const CRASH_DRAFT_KEY_PREFIX = "inkade.mobile.crashDraft:" as const;
-export const DEFAULT_CRASH_DRAFT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7;
+const DEFAULT_CRASH_DRAFT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7;
 
 export interface MobileCrashDraft {
   readonly docId: string;

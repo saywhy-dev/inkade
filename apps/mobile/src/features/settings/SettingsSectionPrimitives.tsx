@@ -10,7 +10,7 @@ export interface SettingsSectionProps {
   readonly children: React.ReactNode;
 }
 
-export function SettingsSectionHeader({
+function SettingsSectionHeader({
   icon,
   title,
 }: {

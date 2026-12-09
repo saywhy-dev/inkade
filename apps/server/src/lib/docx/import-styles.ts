@@ -207,7 +207,7 @@ export function isBooleanPropOn(el: XmlElementView | null): boolean {
 }
 
 /** Renders one run token as Markdown, keeping surrounding whitespace outside the emphasis markers. */
-export function formatRunTextToken(text: string, fmt: DocxRunFormatting): string {
+function formatRunTextToken(text: string, fmt: DocxRunFormatting): string {
   if (!text) return "";
   if (fmt.code) {
     const maxTicks = Math.max(0, ...(text.match(/`+/g) ?? []).map((s) => s.length));

@@ -43,7 +43,6 @@ import { resolveKeyboardStickyView } from "./keyboard-sticky-adapter.ts";
 import { useActiveKeyboardHeight } from "./useActiveKeyboardHeight.ts";
 
 export {
-  resolveKeyboardStickyView,
   type KeyboardStickyViewProps,
   type NativeKeyboardStickyViewComponent,
 } from "./keyboard-sticky-adapter.ts";

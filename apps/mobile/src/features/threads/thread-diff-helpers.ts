@@ -162,7 +162,7 @@ export function buildUnifiedDiffLinesFromTokens(
 }
 
 /** Extracts a diff pair from either `binding.pendingApproval.diffPreview` or an embedded diff fence. */
-export function extractDiffPairFromBinding(binding: AdeThreadBinding): ThreadDiffPair | null {
+function extractDiffPairFromBinding(binding: AdeThreadBinding): ThreadDiffPair | null {
   const preview = binding.pendingApproval?.diffPreview;
   if (preview && (preview.oldSnippet.length > 0 || preview.newSnippet.length > 0)) {
     return { oldText: preview.oldSnippet, newText: preview.newSnippet };

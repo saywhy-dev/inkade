@@ -32,7 +32,6 @@ import {
 export {
   extractAttachmentIdFromDownloadUrl,
   notifyAttachmentMetaReady,
-  subscribeAttachmentMetaReady,
   useResolvedAttachmentUrl,
   useResolveDomAttachmentImages,
   type AttachmentReadyListener,

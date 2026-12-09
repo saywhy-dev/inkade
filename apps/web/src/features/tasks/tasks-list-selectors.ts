@@ -18,7 +18,7 @@ import type {
   TasksWorkspaceMode,
 } from "./types.ts";
 
-export function isOverdueTaskItem(item: WorkspaceTaskItem, todayStr: string): boolean {
+function isOverdueTaskItem(item: WorkspaceTaskItem, todayStr: string): boolean {
   return (
     item.node.checked === false &&
     !item.node.rolledOverToDocId &&

@@ -43,13 +43,6 @@ function resolveRemoteSurfacePreference(record: UserPreferencesRecord): SurfaceP
   return null;
 }
 
-function readOptionalExtendedAppearanceField(
-  appearance: UserPreferencesRecord["preferences"]["appearance"],
-  field: "typesetPreset" | "motionProfile",
-): unknown {
-  return (appearance as Readonly<Record<string, unknown>>)[field];
-}
-
 /**
  * Pure reconciler translating a server `UserPreferencesRecord` into a minimal `ThemePrefsState`
  * patch without clobbering local overrides during offline cold start or re-renders.
@@ -135,7 +128,7 @@ export function computeRemoteThemePrefPatch(
     patch.paper = reader.paper;
   }
 
-  const remoteTypeset = readOptionalExtendedAppearanceField(appearance, "typesetPreset");
+  const remoteTypeset: unknown = Reflect.get(appearance, "typesetPreset");
   if (
     isEnumValue(MOBILE_TYPESET_PRESETS, remoteTypeset) &&
     !skipLocalOverride("typeset") &&
@@ -144,7 +137,7 @@ export function computeRemoteThemePrefPatch(
     patch.typeset = remoteTypeset;
   }
 
-  const remoteMotion = readOptionalExtendedAppearanceField(appearance, "motionProfile");
+  const remoteMotion: unknown = Reflect.get(appearance, "motionProfile");
   if (
     isEnumValue(MOBILE_MOTION_PROFILES, remoteMotion) &&
     !skipLocalOverride("motionProfile") &&

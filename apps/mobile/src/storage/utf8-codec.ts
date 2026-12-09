@@ -24,7 +24,7 @@ function writeUtf8CodePoint(out: number[], cp: number): void {
   }
 }
 
-export function encodeUtf8Bytes(input: string): Uint8Array {
+function encodeUtf8Bytes(input: string): Uint8Array {
   const bytes: number[] = [];
   for (let i = 0; i < input.length; i += 1) {
     const unit = input.charCodeAt(i);

@@ -49,7 +49,6 @@ import {
 } from "./artifact/types.ts";
 
 export {
-  DEFAULT_SANDBOX_TICKET_TTL_MS,
   resolveSandboxRuntimeConfig,
   type ArtifactCreationResult,
   type ArtifactServiceDeps,

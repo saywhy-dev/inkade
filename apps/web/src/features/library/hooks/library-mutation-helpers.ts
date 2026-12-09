@@ -2,7 +2,7 @@ import { normalizeTagKey } from "@inkade/core";
 import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
 
-export function isLibrarySyncOffline(engine: SyncEngine | null | undefined): boolean {
+function isLibrarySyncOffline(engine: SyncEngine | null | undefined): boolean {
   return (
     Boolean(engine && engine.getState().online === false) ||
     (typeof navigator !== "undefined" && navigator.onLine === false)

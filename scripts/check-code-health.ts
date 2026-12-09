@@ -98,7 +98,7 @@ export interface HealthRatchetCeilings {
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   oversizedFiles: 93,
-  oversizedFunctions: 192,
+  oversizedFunctions: 189,
   oversizedHooks: 9,
   silentCatches: 213,
   // 97 = 68 pre-existing `.ts` literals + 29 `.tsx` UI literals that the old `.ts`-only CJK
@@ -106,10 +106,10 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // at the newly measured value and may only ever decrease.
   hardcodedCjkStrings: 97,
   typeAssertionEscapes: 297,
-  // OPT-02: functions scoring > 35 and the repo-wide worst score, both measured after the honest
-  // per-function scope fix and the R2-2 complexity paydown.
-  highComplexityFunctions: 35,
-  maxCyclomaticComplexity: 66,
+  // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
+  // outline-diff-ops (66), deep-link (63), and inline-tokenizer (59).
+  highComplexityFunctions: 32,
+  maxCyclomaticComplexity: 54,
 } as const;
 
 export interface Finding {

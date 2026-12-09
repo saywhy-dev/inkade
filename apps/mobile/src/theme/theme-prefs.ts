@@ -81,7 +81,7 @@ export interface ThemePrefsState {
   readonly motionProfile: MobileMotionProfile;
 }
 
-export function readValidatedPref<T extends string>(spec: ThemePrefSpec<T>): T {
+function readValidatedPref<T extends string>(spec: ThemePrefSpec<T>): T {
   const raw = readKvString(spec.key);
   return isEnumValue(spec.allowed, raw) ? raw : spec.fallback;
 }

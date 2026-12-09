@@ -77,7 +77,7 @@ export function computeExpiryIso(preset: ShareExpiryPreset): string | null {
   return new Date(Date.now() + hours * 3600_000).toISOString();
 }
 
-export function escapeRegExp(input: string): string {
+function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

@@ -1,8 +1,6 @@
 import {
   computeTomorrowMorningIso,
   getDocumentInboxSnoozedUntil,
-  isDocumentInboxUnread,
-  isInboxArchivedDocument,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
   projectInboxDocuments,
@@ -18,11 +16,8 @@ export {
   computeTomorrowMorningIso,
   formatDocumentExcerptPreview as formatInboxExcerptPreview,
   getDocumentInboxSnoozedUntil,
-  isDocumentInboxUnread,
-  isInboxArchivedDocument,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
-  projectInboxDocuments,
   resolveInboxSpaceId,
 };
 

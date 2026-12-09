@@ -17,7 +17,6 @@ import {
 } from "./workspace-tabs-reducers.ts";
 
 export {
-  MAX_CLOSED_TABS,
   matchWorkspaceTab,
   shouldShowWorkspaceTabStrip,
   type SplitPaneMode,

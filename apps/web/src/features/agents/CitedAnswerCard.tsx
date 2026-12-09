@@ -15,7 +15,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 
-export function formatCitationHeading(headingPath: string, t: SharedI18nTranslateFn): string {
+function formatCitationHeading(headingPath: string, t: SharedI18nTranslateFn): string {
   const rawHeading = headingPath.trim();
   const pageMatch = /^Page\s+(\d+)$/i.exec(rawHeading);
   if (pageMatch) {

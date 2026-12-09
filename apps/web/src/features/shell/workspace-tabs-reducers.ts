@@ -37,7 +37,7 @@ export interface WorkspaceTabsSlice {
 
 let tabCounter = 0;
 
-export function createTabId(): string {
+function createTabId(): string {
   tabCounter += 1;
   return `tab_${Date.now().toString(36)}_${tabCounter.toString(36)}`;
 }

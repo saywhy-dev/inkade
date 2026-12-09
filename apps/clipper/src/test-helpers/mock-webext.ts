@@ -6,7 +6,7 @@ export interface MemoryStorageArea {
   clear: () => Promise<void>;
 }
 
-export function createMemoryStorageArea(
+function createMemoryStorageArea(
   initial: Record<string, unknown> = {},
 ): MemoryStorageArea {
   const store: Record<string, unknown> = { ...initial };

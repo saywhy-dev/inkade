@@ -2,9 +2,6 @@ import { useEffect, useState } from "react";
 import { Dimensions, Keyboard, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveAndroidKeyboardInset } from "./keyboard-inset.ts";
-
-export { resolveAndroidKeyboardInset };
-
 /**
  * Tracks the active Android software keyboard height for screens running under
  * Android 15 enforced edge-to-edge, where `KeyboardAvoidingView` alone does not

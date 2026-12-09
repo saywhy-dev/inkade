@@ -267,7 +267,7 @@ function transformColumnsNodeAt(
   };
 }
 
-export function transformContainerChildren(children: readonly RootContent[]): RootContent[] {
+function transformContainerChildren(children: readonly RootContent[]): RootContent[] {
   const out: RootContent[] = [];
   let i = 0;
   while (i < children.length) {

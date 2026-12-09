@@ -111,7 +111,7 @@ function isSafeMirrorRelativePath(raw: string): boolean {
  * Resolves a manifest-relative path strictly inside `targetDir`, returning `null` if it
  * contains traversal segments, absolute prefixes, backslashes, NUL bytes, or escapes `targetDir`.
  */
-export function resolveContainedMirrorPath(targetDir: string, relativePath: string): string | null {
+function resolveContainedMirrorPath(targetDir: string, relativePath: string): string | null {
   const cleanRoot = trimTrailingSlashes(targetDir.replace(/\\/g, "/"));
   if (!cleanRoot || !isSafeMirrorRelativePath(relativePath)) {
     return null;

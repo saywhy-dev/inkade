@@ -4,16 +4,16 @@ import type { IdempotencyRepo, IdempotencyScope } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
 /** Canonical request header carrying a client-generated idempotency key. */
-export const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
+const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
 /** Tolerated alias used by clients that prefix their own headers. */
-export const IDEMPOTENCY_KEY_ALIAS_HEADER = "x-inkade-idempotency-key";
+const IDEMPOTENCY_KEY_ALIAS_HEADER = "x-inkade-idempotency-key";
 /** Dedupe window for a replayed create. Long enough to cover refresh/retry storms and offline replay. */
 export const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 /**
  * Short lease owned by an in-flight claim. A crashed process that leaves a `pending` row behind is
  * reclaimed after this window instead of blocking the key for the full 24h dedupe TTL.
  */
-export const DEFAULT_IDEMPOTENCY_PENDING_LEASE_MS = 45 * 1_000;
+const DEFAULT_IDEMPOTENCY_PENDING_LEASE_MS = 45 * 1_000;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 const MIN_IDEMPOTENCY_KEY_LENGTH = 8;
 const SAFE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_:.~-]+$/;

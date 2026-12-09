@@ -27,7 +27,7 @@ import type {
   SandboxTicketEntry,
 } from "./types.ts";
 
-export function resolveArtifactTicketOrigins(
+function resolveArtifactTicketOrigins(
   cfg: SandboxRuntimeConfig,
   artifactId: DocumentArtifactId,
   requestContext?: {

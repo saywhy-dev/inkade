@@ -3,7 +3,7 @@ import { normalizeServerBaseUrl } from "../lib/url.ts";
 import { MOBILE_KV_KEYS } from "./keys.ts";
 import { readKvString, removeKvKey, writeKvString, type KvDriver } from "./kv.ts";
 
-export const MOBILE_AUTH_MODES = ["token", "local-auto"] as const;
+const MOBILE_AUTH_MODES = ["token", "local-auto"] as const;
 export type MobileAuthMode = (typeof MOBILE_AUTH_MODES)[number];
 
 export function isMobileAuthMode(value: unknown): value is MobileAuthMode {

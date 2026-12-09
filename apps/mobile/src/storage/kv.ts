@@ -77,7 +77,7 @@ export function writeKvBoolean(key: string, value: boolean): void {
   writeKvString(key, value ? "true" : "false");
 }
 
-export function listKvKeys(): string[] {
+function listKvKeys(): string[] {
   const keys = new Set<string>(memoryFallback.getAllKeysSync());
   try {
     const driver = resolveDriver();

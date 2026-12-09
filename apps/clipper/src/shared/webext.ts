@@ -208,7 +208,7 @@ export function isRestrictedTabUrl(rawUrl: string | undefined): boolean {
   return !(rawUrl.startsWith("http://") || rawUrl.startsWith("https://"));
 }
 
-export function originPatternForUrl(rawUrl: string): string | null {
+function originPatternForUrl(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {

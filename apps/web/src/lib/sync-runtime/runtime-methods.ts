@@ -107,7 +107,7 @@ export async function reopenDexieStores(
   if (outboxStore instanceof DexieOutboxStore) await outboxStore.open();
 }
 
-export async function runNamespaceOutboxMigration(args: {
+async function runNamespaceOutboxMigration(args: {
   readonly state: RuntimeMutableState;
   readonly registry: SyncNamespaceRegistry | null;
   readonly options: CreateWebSyncRuntimeOptions;
@@ -137,7 +137,7 @@ export async function runNamespaceOutboxMigration(args: {
   }
 }
 
-export async function exportEscapeZipArchive(
+async function exportEscapeZipArchive(
   engine: SyncEngine,
   exportOpts?: ExportEscapeOptions,
 ): Promise<Uint8Array> {
@@ -153,7 +153,7 @@ export async function exportEscapeZipArchive(
   return bytes;
 }
 
-export async function exportEscapeMarkdownFile(
+async function exportEscapeMarkdownFile(
   engine: SyncEngine,
   exportOpts?: ExportEscapeOptions,
 ): Promise<string> {

@@ -40,7 +40,7 @@ export function extractPersistedPreferencesSlice(
   };
 }
 
-export function parsePersistedPaneWidths(
+function parsePersistedPaneWidths(
   raw: unknown,
 ): Readonly<Partial<Record<PersistedPaneId, number>>> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};

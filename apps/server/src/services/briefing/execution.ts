@@ -20,7 +20,7 @@ import { resolveExecutionScope } from "./schedule.ts";
 import type { BriefingRuntimeTransport, BriefingServiceDeps } from "./types.ts";
 import { publishSpaceEntityChanged } from "../../realtime/entity-events.ts";
 
-export async function recordFailedBriefingRun(params: {
+async function recordFailedBriefingRun(params: {
   readonly deps: BriefingServiceDeps;
   readonly callerPrincipal: Principal;
   readonly executionPrincipal: Principal;

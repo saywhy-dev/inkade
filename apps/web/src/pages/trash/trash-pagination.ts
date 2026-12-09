@@ -6,9 +6,9 @@ import type {
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import type { InfiniteData } from "@tanstack/react-query";
 
-export const TRASH_PAGE_SIZE = 50;
+const TRASH_PAGE_SIZE = 50;
 const MAX_REWIND_ATTEMPTS = 8;
-export const TRASH_QUERY_FILTER: ListDocumentsParams = { trashedOnly: true };
+const TRASH_QUERY_FILTER: ListDocumentsParams = { trashedOnly: true };
 export const TRASH_QUERY_KEY = [...inkadeQueryKeys.documents(TRASH_QUERY_FILTER), "infinite"] as const;
 
 export interface TrashPageChunk {

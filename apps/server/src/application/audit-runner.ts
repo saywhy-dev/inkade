@@ -71,7 +71,7 @@ export function resolveDynamicMutatingOp(
   return baseMutating;
 }
 
-export function resolveDefaultAuditResource(op: string, targetIds: AuditTargetIds): string {
+function resolveDefaultAuditResource(op: string, targetIds: AuditTargetIds): string {
   if (targetIds.documentId) {
     return `document:${targetIds.documentId}`;
   }

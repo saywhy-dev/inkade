@@ -74,7 +74,7 @@ export function resetSharedMobileHttpTransport(): void {
   cachedSharedTransportKey = null;
 }
 
-export function resolveActiveMobileWorkspaceId(explicitWorkspaceId?: string | null): string | null {
+function resolveActiveMobileWorkspaceId(explicitWorkspaceId?: string | null): string | null {
   if (explicitWorkspaceId !== undefined) {
     const clean = typeof explicitWorkspaceId === "string" ? explicitWorkspaceId.trim() : "";
     return clean.length > 0 ? clean : null;

@@ -40,7 +40,7 @@ const IRREVERSIBLE_REASON_KEY_MAP: Readonly<Record<string, IrreversibleReasonI18
   "tool invocation failed": "settings.ledgerReasonToolFailed",
 };
 
-export function resolveIrreversibleReasonKey(
+function resolveIrreversibleReasonKey(
   reason: string | null | undefined,
 ): IrreversibleReasonI18nKey | null {
   if (!reason) return null;
@@ -68,7 +68,7 @@ function resolveLedgerDotClass(options: {
   return "bg-muted-foreground/50";
 }
 
-export function formatLedgerTimestamp(iso: string): string {
+function formatLedgerTimestamp(iso: string): string {
   if (!iso) return "—";
   return formatIsoFullTimestamp(iso);
 }

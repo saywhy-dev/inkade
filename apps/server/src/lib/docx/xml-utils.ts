@@ -15,7 +15,7 @@ export interface XmlElementView {
  * Wraps one `preserveOrder` entry as an element view: `fast-xml-parser` puts the tag in a single
  * key, `:@` holds attributes and the value is the child list.
  */
-export function toXmlElementView(entry: OrderedXmlEntry): XmlElementView | null {
+function toXmlElementView(entry: OrderedXmlEntry): XmlElementView | null {
   for (const key of Object.keys(entry)) {
     if (key === ":@" || key === "#text" || key.startsWith("?")) continue;
     const rawChildren = entry[key];

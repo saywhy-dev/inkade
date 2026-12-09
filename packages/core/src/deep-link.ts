@@ -82,6 +82,141 @@ function parseFragmentNodeId(hash: string): string | undefined {
   return nodeId || undefined;
 }
 
+function parseDailyDeepLink(
+  segments: readonly string[],
+  parsed: URL,
+): InkadeDeepLinkRoute | null {
+  const rawDate = segments[0];
+  const date = rawDate && isValidDailyDate(rawDate) ? rawDate : undefined;
+  if (rawDate && !date) {
+    return null;
+  }
+  const nodeId = parsed.searchParams.get("nodeId")?.trim() || undefined;
+  const base = date ? `/daily/${encodeURIComponent(date)}` : "/daily";
+  const webPath = nodeId ? `${base}?nodeId=${encodeURIComponent(nodeId)}` : base;
+  return {
+    kind: "daily",
+    ...(date ? { date } : {}),
+    ...(nodeId ? { nodeId } : {}),
+    webPath,
+  };
+}
+
+function parseDocumentDeepLink(
+  segments: readonly string[],
+  parsed: URL,
+): InkadeDeepLinkRoute | null {
+  const documentId = segments[0]?.trim();
+  if (!documentId) return null;
+  const nodeId = parseFragmentNodeId(parsed.hash);
+  const base = `/docs/${encodeURIComponent(documentId)}`;
+  const webPath = nodeId ? `${base}?nodeId=${encodeURIComponent(nodeId)}` : base;
+  return {
+    kind: "document",
+    documentId,
+    ...(nodeId ? { nodeId } : {}),
+    webPath,
+  };
+}
+
+function parsePdfDeepLink(
+  segments: readonly string[],
+  trimmed: string,
+): InkadeDeepLinkRoute | null {
+  const documentId = segments[0]?.trim();
+  if (!documentId) return null;
+  const parsedPdf = parsePdfCitationUri(trimmed);
+  const page = parsedPdf?.page;
+  const rect = parsedPdf?.rect ?? undefined;
+  const base = `/docs/${encodeURIComponent(documentId)}`;
+  const webPath = page ? `${base}?page=${page}` : base;
+  return {
+    kind: "pdf",
+    documentId,
+    ...(page ? { page } : {}),
+    ...(rect ? { rect } : {}),
+    webPath,
+  };
+}
+
+function parseThreadDeepLink(
+  host: "thread" | "threads",
+  segments: readonly string[],
+): InkadeDeepLinkRoute | null {
+  if (host === "threads" && segments.length === 0) {
+    return { kind: "threads", webPath: "/threads" };
+  }
+  const rawAde = segments[0]?.trim() ?? "";
+  const parsedAde = adeKindSchema.safeParse(rawAde);
+  const externalThreadId = segments.slice(1).join("/").trim();
+  if (!parsedAde.success || !externalThreadId) {
+    return null;
+  }
+  const adeKind: AdeKind = parsedAde.data;
+  const qs = new URLSearchParams({
+    ade: adeKind,
+    threadId: externalThreadId,
+  });
+  return {
+    kind: "thread",
+    adeKind,
+    externalThreadId,
+    webPath: `/threads?${qs.toString()}`,
+  };
+}
+
+function parseCaptureOrInboxDeepLink(
+  host: "capture" | "inbox",
+  parsed: URL,
+): InkadeDeepLinkRoute {
+  const title = parsed.searchParams.get("title")?.trim() || undefined;
+  const text = parsed.searchParams.get("text")?.trim() || undefined;
+  const url = parsed.searchParams.get("url")?.trim() || undefined;
+  const spaceId = parsed.searchParams.get("spaceId")?.trim() || undefined;
+  const rawTarget = parsed.searchParams.get("target")?.trim();
+  const target =
+    rawTarget === "daily" || rawTarget === "inbox" || rawTarget === "clip"
+      ? rawTarget
+      : undefined;
+  const qs = new URLSearchParams();
+  if (title) qs.set("title", title);
+  if (text) qs.set("text", text);
+  if (url) qs.set("url", url);
+  if (spaceId && host === "capture") qs.set("spaceId", spaceId);
+  if (target && host === "capture") qs.set("target", target);
+  const queryStr = qs.toString();
+  const webPath = queryStr ? `/inbox?${queryStr}` : "/inbox";
+
+  if (host === "capture") {
+    return {
+      kind: "capture",
+      ...(target ? { target } : {}),
+      ...(title ? { title } : {}),
+      ...(text ? { text } : {}),
+      ...(url ? { url } : {}),
+      ...(spaceId ? { spaceId } : {}),
+      webPath,
+    };
+  }
+  return {
+    kind: "inbox",
+    ...(title ? { title } : {}),
+    ...(text ? { text } : {}),
+    ...(url ? { url } : {}),
+    webPath,
+  };
+}
+
+function parseSettingsDeepLink(segments: readonly string[]): InkadeDeepLinkRoute {
+  const section = segments[0]?.trim() || undefined;
+  const webPath = section ? `/settings/${encodeURIComponent(section)}` : "/settings";
+  return {
+    kind: "settings",
+    ...(section ? { section } : {}),
+    webPath,
+  };
+}
+
 /**
  * Parses an `inkade://` deep link across Desktop and Mobile routes into a typed route
  * and matching `apps/web` path. Returns `null` for non-`inkade:` URLs or invalid routes.
@@ -108,129 +243,15 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
     .filter(Boolean)
     .map((segment) => safeDecodeUriComponent(segment));
 
-  if (host === "daily") {
-    const rawDate = segments[0];
-    const date = rawDate && isValidDailyDate(rawDate) ? rawDate : undefined;
-    if (rawDate && !date) {
-      return null;
-    }
-    const nodeId = parsed.searchParams.get("nodeId")?.trim() || undefined;
-    const base = date ? `/daily/${encodeURIComponent(date)}` : "/daily";
-    const webPath = nodeId ? `${base}?nodeId=${encodeURIComponent(nodeId)}` : base;
-    return {
-      kind: "daily",
-      ...(date ? { date } : {}),
-      ...(nodeId ? { nodeId } : {}),
-      webPath,
-    };
-  }
-
-  if (host === "doc" || host === "docs") {
-    const documentId = segments[0]?.trim();
-    if (!documentId) return null;
-    const nodeId = parseFragmentNodeId(parsed.hash);
-    const base = `/docs/${encodeURIComponent(documentId)}`;
-    const webPath = nodeId ? `${base}?nodeId=${encodeURIComponent(nodeId)}` : base;
-    return {
-      kind: "document",
-      documentId,
-      ...(nodeId ? { nodeId } : {}),
-      webPath,
-    };
-  }
-
-  if (host === "pdf") {
-    const documentId = segments[0]?.trim();
-    if (!documentId) return null;
-    const parsedPdf = parsePdfCitationUri(trimmed);
-    const page = parsedPdf?.page;
-    const rect = parsedPdf?.rect ?? undefined;
-    const base = `/docs/${encodeURIComponent(documentId)}`;
-    const webPath = page ? `${base}?page=${page}` : base;
-    return {
-      kind: "pdf",
-      documentId,
-      ...(page ? { page } : {}),
-      ...(rect ? { rect } : {}),
-      webPath,
-    };
-  }
-
-  if (host === "thread" || host === "threads") {
-    if (host === "threads" && segments.length === 0) {
-      return { kind: "threads", webPath: "/threads" };
-    }
-    const rawAde = segments[0]?.trim() ?? "";
-    const parsedAde = adeKindSchema.safeParse(rawAde);
-    const externalThreadId = segments.slice(1).join("/").trim();
-    if (!parsedAde.success || !externalThreadId) {
-      return null;
-    }
-    const adeKind: AdeKind = parsedAde.data;
-    const qs = new URLSearchParams({
-      ade: adeKind,
-      threadId: externalThreadId,
-    });
-    return {
-      kind: "thread",
-      adeKind,
-      externalThreadId,
-      webPath: `/threads?${qs.toString()}`,
-    };
-  }
-
-  if (host === "capture" || host === "inbox") {
-    const title = parsed.searchParams.get("title")?.trim() || undefined;
-    const text = parsed.searchParams.get("text")?.trim() || undefined;
-    const url = parsed.searchParams.get("url")?.trim() || undefined;
-    const spaceId = parsed.searchParams.get("spaceId")?.trim() || undefined;
-    const rawTarget = parsed.searchParams.get("target")?.trim();
-    const target =
-      rawTarget === "daily" || rawTarget === "inbox" || rawTarget === "clip"
-        ? rawTarget
-        : undefined;
-    const qs = new URLSearchParams();
-    if (title) qs.set("title", title);
-    if (text) qs.set("text", text);
-    if (url) qs.set("url", url);
-    if (spaceId && host === "capture") qs.set("spaceId", spaceId);
-    if (target && host === "capture") qs.set("target", target);
-    const queryStr = qs.toString();
-    const webPath = queryStr ? `/inbox?${queryStr}` : "/inbox";
-
-    if (host === "capture") {
-      return {
-        kind: "capture",
-        ...(target ? { target } : {}),
-        ...(title ? { title } : {}),
-        ...(text ? { text } : {}),
-        ...(url ? { url } : {}),
-        ...(spaceId ? { spaceId } : {}),
-        webPath,
-      };
-    }
-    return {
-      kind: "inbox",
-      ...(title ? { title } : {}),
-      ...(text ? { text } : {}),
-      ...(url ? { url } : {}),
-      webPath,
-    };
-  }
-
+  if (host === "daily") return parseDailyDeepLink(segments, parsed);
+  if (host === "doc" || host === "docs") return parseDocumentDeepLink(segments, parsed);
+  if (host === "pdf") return parsePdfDeepLink(segments, trimmed);
+  if (host === "thread" || host === "threads") return parseThreadDeepLink(host, segments);
+  if (host === "capture" || host === "inbox") return parseCaptureOrInboxDeepLink(host, parsed);
   if (host in STATIC_HOST_ROUTES) {
     return STATIC_HOST_ROUTES[host as keyof typeof STATIC_HOST_ROUTES];
   }
-
-  if (host === "settings") {
-    const section = segments[0]?.trim() || undefined;
-    const webPath = section ? `/settings/${encodeURIComponent(section)}` : "/settings";
-    return {
-      kind: "settings",
-      ...(section ? { section } : {}),
-      webPath,
-    };
-  }
+  if (host === "settings") return parseSettingsDeepLink(segments);
 
   return null;
 }

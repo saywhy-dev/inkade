@@ -139,36 +139,14 @@ export function longestIncreasingSubsequenceIds(
   return keep;
 }
 
-/**
- * Compiles structural and content differences between `prevNodes` and a ProseMirror
- * `nextDoc` into minimal, ordered `OutlineBatchOperation[]` (`create` / `move` / `update` / `delete`).
- * Never drops existing `nodeId`s on mid-line splits or unaffected nodes.
- */
-export function prosemirrorToOutlineBatchOps(
-  prevNodes: readonly OutlineNode[],
+function extractPMOutlineItems(
   nextDoc: PMNode,
-  focusRootId: OutlineNodeId | null = null,
-): OutlineBatchOperation[] {
-  const allActive = prevNodes.filter((n) => n.deletedAt === null);
-  const allActiveById = new Map(allActive.map((n) => [n.id, n]));
-  if (focusRootId !== null && !allActiveById.has(focusRootId)) {
-    // Missing or transitioning focusRootId must never fall back to root-level diffing,
-    // which would treat the zoomed subtree as the entire document and delete sibling/parent nodes.
-    return [];
-  }
-  const scopedRootId = focusRootId;
-
-  let prevScoped: OutlineNode[];
-  if (scopedRootId) {
-    const subtreeSet = new Set(collectSubtreeIds(allActive, scopedRootId, { activeOnly: true }));
-    prevScoped = allActive.filter((n) => subtreeSet.has(n.id));
-  } else {
-    prevScoped = allActive;
-  }
-  const prevById = new Map<OutlineNodeId, OutlineNode>(prevScoped.map((n) => [n.id, n]));
-  const prevByRawId = new Map<string, OutlineNode>(prevScoped.map((n) => [n.id, n]));
-
-  // Walk nextDoc in pre-order DFS to extract items with unique refs
+  scopedRootId: OutlineNodeId | null,
+  prevByRawId: ReadonlyMap<string, OutlineNode>,
+): {
+  readonly extracted: readonly ExtractedPMItem[];
+  readonly usedPersistedIds: ReadonlySet<OutlineNodeId>;
+} {
   const extracted: ExtractedPMItem[] = [];
   const usedPersistedIds = new Set<OutlineNodeId>();
   const usedTempIds = new Set<string>();
@@ -195,21 +173,15 @@ export function prosemirrorToOutlineBatchOps(
 
     for (let i = 0; i < pmItem.childCount; i++) {
       const child = pmItem.child(i);
-      if (child.type.name === "outlineParagraph") {
-        contentMarkdown = child.textContent;
-      } else if (child.type.name === "outlineNote") {
-        noteMarkdown = child.textContent;
-      } else if (child.type.name === "outlineItem") {
-        childItems.push(child);
-      }
+      if (child.type.name === "outlineParagraph") contentMarkdown = child.textContent;
+      else if (child.type.name === "outlineNote") noteMarkdown = child.textContent;
+      else if (child.type.name === "outlineItem") childItems.push(child);
     }
 
     const persistedNode = attrs.nodeId ? prevByRawId.get(attrs.nodeId) : undefined;
     const persistedId =
       persistedNode && !usedPersistedIds.has(persistedNode.id) ? persistedNode.id : null;
-    if (persistedId) {
-      usedPersistedIds.add(persistedId);
-    }
+    if (persistedId) usedPersistedIds.add(persistedId);
     const refId = persistedId ?? allocateTempId(attrs.nodeId);
 
     extracted.push({
@@ -237,175 +209,152 @@ export function prosemirrorToOutlineBatchOps(
       walkPMItem(topChild, scopedRootId);
     }
   }
+  return { extracted, usedPersistedIds };
+}
 
-  // Empty placeholder check: when prev had 0 nodes and PM only has a single untouched blank row
-  if (
+function isEmptyUntouchedOutlinePlaceholder(
+  prevScoped: readonly OutlineNode[],
+  extracted: readonly ExtractedPMItem[],
+): boolean {
+  const first = extracted[0];
+  return (
     prevScoped.length === 0 &&
     extracted.length === 1 &&
-    extracted[0] &&
-    extracted[0].persistedId === null &&
-    extracted[0].contentMarkdown === "" &&
-    extracted[0].noteMarkdown === "" &&
-    extracted[0].checked === null
-  ) {
-    return [];
-  }
+    Boolean(first) &&
+    first?.persistedId === null &&
+    first.contentMarkdown === "" &&
+    first.noteMarkdown === "" &&
+    first.checked === null
+  );
+}
 
-  // Group extracted items by parentRefId in exact target visual order
-  const nextChildrenByParent = new Map<string | null, ExtractedPMItem[]>();
-  for (const item of extracted) {
-    const list = nextChildrenByParent.get(item.parentRefId);
-    if (list) list.push(item);
-    else nextChildrenByParent.set(item.parentRefId, [item]);
-  }
+function assignOrderKeysForSiblingGroup(
+  parentRefId: string | null,
+  targetSiblings: readonly ExtractedPMItem[],
+  scopedRootId: OutlineNodeId | null,
+  prevById: ReadonlyMap<OutlineNodeId, OutlineNode>,
+  prevByRawId: ReadonlyMap<string, OutlineNode>,
+  prevChildrenMap: ReadonlyMap<OutlineNodeId | null, readonly OutlineNode[]>,
+  computedOrderKeyByRef: Map<string, string>,
+  needsMoveRefs: Set<string>,
+): void {
+  const resolvedPrevParentId: OutlineNodeId | null =
+    parentRefId === null
+      ? null
+      : parentRefId === scopedRootId
+        ? scopedRootId
+        : (prevByRawId.get(parentRefId)?.id ?? null);
+  const prevSiblings =
+    parentRefId === null || resolvedPrevParentId !== null
+      ? (prevChildrenMap.get(resolvedPrevParentId) ?? [])
+      : [];
+  const prevRank = new Map<OutlineNodeId, number>();
+  prevSiblings.forEach((s, idx) => prevRank.set(s.id, idx));
 
-  // Build previous sorted sibling lists to compute minimal orderKey moves via LIS
-  const prevChildrenMap = buildOutlineChildrenMap(allActive);
-  const computedOrderKeyByRef = new Map<string, string>();
-  const needsMoveRefs = new Set<string>();
+  const stayingIds = targetSiblings
+    .filter((item) => item.persistedId !== null && prevRank.has(item.persistedId))
+    .map((item) => item.persistedId!);
+  const anchorSet = longestIncreasingSubsequenceIds(stayingIds, prevRank);
 
-  for (const [parentRefId, targetSiblings] of nextChildrenByParent.entries()) {
-    const resolvedPrevParentId: OutlineNodeId | null =
-      parentRefId === null
-        ? null
-        : parentRefId === scopedRootId
-          ? scopedRootId
-          : (prevByRawId.get(parentRefId)?.id ?? null);
-    const prevSiblings =
-      parentRefId === null || resolvedPrevParentId !== null
-        ? (prevChildrenMap.get(resolvedPrevParentId) ?? [])
-        : [];
-    const prevRank = new Map<OutlineNodeId, number>();
-    prevSiblings.forEach((s, idx) => prevRank.set(s.id, idx));
-
-    const stayingIds = targetSiblings
-      .filter((item) => item.persistedId !== null && prevRank.has(item.persistedId))
-      .map((item) => item.persistedId!);
-    const anchorSet = longestIncreasingSubsequenceIds(stayingIds, prevRank);
-
-    // Collect anchor positions in targetSiblings
-    const anchorIndices: number[] = [];
-    targetSiblings.forEach((item, idx) => {
-      if (item.persistedId && anchorSet.has(item.persistedId)) {
-        anchorIndices.push(idx);
-        const orig = prevById.get(item.persistedId);
-        if (orig) {
-          computedOrderKeyByRef.set(item.refId, orig.orderKey);
-        }
-      }
-    });
-
-    // Assign fractional keys for every gap between anchors
-    let cursor = 0;
-    for (let aIdx = 0; aIdx <= anchorIndices.length; aIdx++) {
-      const nextAnchorTargetIdx =
-        aIdx < anchorIndices.length ? anchorIndices[aIdx]! : targetSiblings.length;
-      const gapCount = nextAnchorTargetIdx - cursor;
-      if (gapCount > 0) {
-        const prevAnchorIdx = aIdx > 0 ? anchorIndices[aIdx - 1]! : -1;
-        const prevKey =
-          prevAnchorIdx >= 0
-            ? (computedOrderKeyByRef.get(targetSiblings[prevAnchorIdx]!.refId) ?? null)
-            : null;
-        const nextKey =
-          nextAnchorTargetIdx < targetSiblings.length
-            ? (computedOrderKeyByRef.get(targetSiblings[nextAnchorTargetIdx]!.refId) ?? null)
-            : null;
-
-        // Guard against duplicate orderKeys on legacy anchors
-        const safeKeys =
-          prevKey !== null && nextKey !== null && compareOrderKeys(prevKey, nextKey) >= 0
-            ? createOrderKeysBetween(prevKey, null, gapCount)
-            : createOrderKeysBetween(prevKey, nextKey, gapCount);
-
-        for (let g = 0; g < gapCount; g++) {
-          const item = targetSiblings[cursor + g]!;
-          computedOrderKeyByRef.set(item.refId, safeKeys[g]!);
-          if (item.persistedId !== null) {
-            needsMoveRefs.add(item.refId);
-          }
-        }
-      }
-      cursor = nextAnchorTargetIdx + 1;
+  const anchorIndices: number[] = [];
+  targetSiblings.forEach((item, idx) => {
+    if (item.persistedId && anchorSet.has(item.persistedId)) {
+      anchorIndices.push(idx);
+      const orig = prevById.get(item.persistedId);
+      if (orig) computedOrderKeyByRef.set(item.refId, orig.orderKey);
     }
+  });
 
-    // Also mark any persisted node whose parentNodeId changed
-    for (const item of targetSiblings) {
-      if (item.persistedId) {
-        const orig = prevById.get(item.persistedId);
-        if (orig && orig.parentNodeId !== item.parentRefId) {
-          needsMoveRefs.add(item.refId);
-        }
+  let cursor = 0;
+  for (let aIdx = 0; aIdx <= anchorIndices.length; aIdx++) {
+    const nextAnchorTargetIdx =
+      aIdx < anchorIndices.length ? anchorIndices[aIdx]! : targetSiblings.length;
+    const gapCount = nextAnchorTargetIdx - cursor;
+    if (gapCount > 0) {
+      const prevAnchorIdx = aIdx > 0 ? anchorIndices[aIdx - 1]! : -1;
+      const prevKey =
+        prevAnchorIdx >= 0
+          ? (computedOrderKeyByRef.get(targetSiblings[prevAnchorIdx]!.refId) ?? null)
+          : null;
+      const nextKey =
+        nextAnchorTargetIdx < targetSiblings.length
+          ? (computedOrderKeyByRef.get(targetSiblings[nextAnchorTargetIdx]!.refId) ?? null)
+          : null;
+      const safeKeys =
+        prevKey !== null && nextKey !== null && compareOrderKeys(prevKey, nextKey) >= 0
+          ? createOrderKeysBetween(prevKey, null, gapCount)
+          : createOrderKeysBetween(prevKey, nextKey, gapCount);
+
+      for (let g = 0; g < gapCount; g++) {
+        const item = targetSiblings[cursor + g]!;
+        computedOrderKeyByRef.set(item.refId, safeKeys[g]!);
+        if (item.persistedId !== null) needsMoveRefs.add(item.refId);
       }
     }
+    cursor = nextAnchorTargetIdx + 1;
   }
 
-  const createOps: OutlineBatchOperation[] = [];
-  const moveOps: OutlineBatchOperation[] = [];
-  const updateOps: OutlineBatchOperation[] = [];
-  const deleteOps: OutlineBatchOperation[] = [];
-
-  // 1 & 2 & 3. Walk extracted in pre-order (parents always precede children)
-  for (const item of extracted) {
-    const orderKey = computedOrderKeyByRef.get(item.refId);
-
-    if (item.persistedId === null) {
-      createOps.push({
-        op: "create",
-        tempId: item.refId,
-        parentNodeId: item.parentRefId,
-        ...(orderKey ? { orderKey } : {}),
-        contentMarkdown: item.contentMarkdown,
-        ...(item.noteMarkdown ? { noteMarkdown: item.noteMarkdown } : {}),
-        checked: item.checked,
-        collapsed: item.collapsed,
-        authorType: item.authorType,
-        ...(item.sourceBindingId ? { sourceBindingId: item.sourceBindingId } : {}),
-        ...(item.mirrorOfNodeId ? { mirrorOfNodeId: item.mirrorOfNodeId } : {}),
-      });
-      continue;
-    }
-
+  for (const item of targetSiblings) {
+    if (!item.persistedId) continue;
     const orig = prevById.get(item.persistedId);
-    if (!orig) continue;
-
-    if (needsMoveRefs.has(item.refId)) {
-      moveOps.push({
-        op: "move",
-        nodeId: item.persistedId,
-        parentNodeId: item.parentRefId,
-        ...(orderKey ? { orderKey } : {}),
-      });
-    }
-
-    const origNote = orig.noteMarkdown ?? "";
-    const origMirror = orig.mirrorOfNodeId ?? null;
-    const contentChanged = item.contentMarkdown !== orig.contentMarkdown;
-    const noteChanged = item.noteMarkdown !== origNote;
-    const checkedChanged = item.checked !== orig.checked;
-    const collapsedChanged = item.collapsed !== orig.collapsed;
-    const mirrorChanged = item.mirrorOfNodeId !== origMirror;
-
-    if (contentChanged || noteChanged || checkedChanged || collapsedChanged || mirrorChanged) {
-      updateOps.push({
-        op: "update",
-        nodeId: item.persistedId,
-        ...(contentChanged ? { contentMarkdown: item.contentMarkdown } : {}),
-        ...(noteChanged ? { noteMarkdown: item.noteMarkdown } : {}),
-        ...(checkedChanged ? { checked: item.checked } : {}),
-        ...(collapsedChanged ? { collapsed: item.collapsed } : {}),
-        ...(mirrorChanged ? { mirrorOfNodeId: item.mirrorOfNodeId } : {}),
-      });
+    if (orig && orig.parentNodeId !== item.parentRefId) {
+      needsMoveRefs.add(item.refId);
     }
   }
+}
 
-  // 4. Delete ops: only top-most deleted nodes (children are deleted with parent's subtree)
+function buildCreateOutlineOp(
+  item: ExtractedPMItem,
+  orderKey: string | undefined,
+): OutlineBatchOperation {
+  return {
+    op: "create",
+    tempId: item.refId,
+    parentNodeId: item.parentRefId,
+    ...(orderKey ? { orderKey } : {}),
+    contentMarkdown: item.contentMarkdown,
+    ...(item.noteMarkdown ? { noteMarkdown: item.noteMarkdown } : {}),
+    checked: item.checked,
+    collapsed: item.collapsed,
+    authorType: item.authorType,
+    ...(item.sourceBindingId ? { sourceBindingId: item.sourceBindingId } : {}),
+    ...(item.mirrorOfNodeId ? { mirrorOfNodeId: item.mirrorOfNodeId } : {}),
+  };
+}
+
+function buildUpdateOutlineOp(
+  item: ExtractedPMItem,
+  orig: OutlineNode,
+): OutlineBatchOperation | null {
+  const contentChanged = item.contentMarkdown !== orig.contentMarkdown;
+  const noteChanged = item.noteMarkdown !== (orig.noteMarkdown ?? "");
+  const checkedChanged = item.checked !== orig.checked;
+  const collapsedChanged = item.collapsed !== orig.collapsed;
+  const mirrorChanged = item.mirrorOfNodeId !== (orig.mirrorOfNodeId ?? null);
+
+  if (!contentChanged && !noteChanged && !checkedChanged && !collapsedChanged && !mirrorChanged) {
+    return null;
+  }
+  return {
+    op: "update",
+    nodeId: orig.id,
+    ...(contentChanged ? { contentMarkdown: item.contentMarkdown } : {}),
+    ...(noteChanged ? { noteMarkdown: item.noteMarkdown } : {}),
+    ...(checkedChanged ? { checked: item.checked } : {}),
+    ...(collapsedChanged ? { collapsed: item.collapsed } : {}),
+    ...(mirrorChanged ? { mirrorOfNodeId: item.mirrorOfNodeId } : {}),
+  };
+}
+
+function buildTopLevelOutlineDeleteOps(
+  prevScoped: readonly OutlineNode[],
+  usedPersistedIds: ReadonlySet<OutlineNodeId>,
+): OutlineBatchOperation[] {
   const deletedSet = new Set<OutlineNodeId>();
   for (const prevNode of prevScoped) {
-    if (!usedPersistedIds.has(prevNode.id)) {
-      deletedSet.add(prevNode.id);
-    }
+    if (!usedPersistedIds.has(prevNode.id)) deletedSet.add(prevNode.id);
   }
+  const deleteOps: OutlineBatchOperation[] = [];
   for (const prevNode of prevScoped) {
     if (!deletedSet.has(prevNode.id)) continue;
     // Only skip deleting when the immediate parent is also deleted: a surviving
@@ -414,13 +363,90 @@ export function prosemirrorToOutlineBatchOps(
     const hasDeletedDirectParent =
       prevNode.parentNodeId !== null && deletedSet.has(prevNode.parentNodeId);
     if (!hasDeletedDirectParent) {
-      deleteOps.push({
-        op: "delete",
-        nodeId: prevNode.id,
-      });
+      deleteOps.push({ op: "delete", nodeId: prevNode.id });
     }
   }
+  return deleteOps;
+}
 
+/**
+ * Compiles structural and content differences between `prevNodes` and a ProseMirror
+ * `nextDoc` into minimal, ordered `OutlineBatchOperation[]` (`create` / `move` / `update` / `delete`).
+ * Never drops existing `nodeId`s on mid-line splits or unaffected nodes.
+ */
+export function prosemirrorToOutlineBatchOps(
+  prevNodes: readonly OutlineNode[],
+  nextDoc: PMNode,
+  focusRootId: OutlineNodeId | null = null,
+): OutlineBatchOperation[] {
+  const allActive = prevNodes.filter((n) => n.deletedAt === null);
+  const allActiveById = new Map(allActive.map((n) => [n.id, n]));
+  if (focusRootId !== null && !allActiveById.has(focusRootId)) {
+    // Missing or transitioning focusRootId must never fall back to root-level diffing,
+    // which would treat the zoomed subtree as the entire document and delete sibling/parent nodes.
+    return [];
+  }
+  const scopedRootId = focusRootId;
+  const prevScoped = scopedRootId
+    ? allActive.filter((n) =>
+        new Set(collectSubtreeIds(allActive, scopedRootId, { activeOnly: true })).has(n.id),
+      )
+    : allActive;
+  const prevById = new Map<OutlineNodeId, OutlineNode>(prevScoped.map((n) => [n.id, n]));
+  const prevByRawId = new Map<string, OutlineNode>(prevScoped.map((n) => [n.id, n]));
+
+  const { extracted, usedPersistedIds } = extractPMOutlineItems(nextDoc, scopedRootId, prevByRawId);
+  if (isEmptyUntouchedOutlinePlaceholder(prevScoped, extracted)) {
+    return [];
+  }
+
+  const nextChildrenByParent = new Map<string | null, ExtractedPMItem[]>();
+  for (const item of extracted) {
+    const list = nextChildrenByParent.get(item.parentRefId);
+    if (list) list.push(item);
+    else nextChildrenByParent.set(item.parentRefId, [item]);
+  }
+
+  const prevChildrenMap = buildOutlineChildrenMap(allActive);
+  const computedOrderKeyByRef = new Map<string, string>();
+  const needsMoveRefs = new Set<string>();
+  for (const [parentRefId, targetSiblings] of nextChildrenByParent.entries()) {
+    assignOrderKeysForSiblingGroup(
+      parentRefId,
+      targetSiblings,
+      scopedRootId,
+      prevById,
+      prevByRawId,
+      prevChildrenMap,
+      computedOrderKeyByRef,
+      needsMoveRefs,
+    );
+  }
+
+  const createOps: OutlineBatchOperation[] = [];
+  const moveOps: OutlineBatchOperation[] = [];
+  const updateOps: OutlineBatchOperation[] = [];
+  for (const item of extracted) {
+    const orderKey = computedOrderKeyByRef.get(item.refId);
+    if (item.persistedId === null) {
+      createOps.push(buildCreateOutlineOp(item, orderKey));
+      continue;
+    }
+    const orig = prevById.get(item.persistedId);
+    if (!orig) continue;
+    if (needsMoveRefs.has(item.refId)) {
+      moveOps.push({
+        op: "move",
+        nodeId: item.persistedId,
+        parentNodeId: item.parentRefId,
+        ...(orderKey ? { orderKey } : {}),
+      });
+    }
+    const updateOp = buildUpdateOutlineOp(item, orig);
+    if (updateOp) updateOps.push(updateOp);
+  }
+
+  const deleteOps = buildTopLevelOutlineDeleteOps(prevScoped, usedPersistedIds);
   return [...createOps, ...moveOps, ...updateOps, ...deleteOps];
 }
 

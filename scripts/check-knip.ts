@@ -11,7 +11,7 @@ export const KNIP_BASELINE = {
   unlisted: 0,
   unresolved: 0,
   binaries: 0,
-  deadExports: 369,
+  deadExports: 75,
 } as const;
 
 export type KnipStrictKind = "files" | "dependencies" | "unlisted" | "unresolved" | "binaries";

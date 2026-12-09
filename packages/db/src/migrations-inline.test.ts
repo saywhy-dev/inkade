@@ -138,6 +138,17 @@ describe("Compile-Time Inline Drizzle Migrations & Safe Backup/Rollback", () => 
     }
   });
 
+  test("applyInlineSqliteMigrations finalizes all statements so sqlite.close(true) succeeds", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-inline-finalize-"));
+    try {
+      const dbPath = join(dir, "finalize.db");
+      const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+      expect(() => bundle.sqlite.close(true)).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("createSqliteHotBackup rotates retaining newest N backups via VACUUM INTO", () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-hot-backup-"));
     try {

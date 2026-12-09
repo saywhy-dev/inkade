@@ -37,7 +37,7 @@ import { useState } from "react";
 import type { useQuickCaptureIngest } from "./useQuickCaptureIngest.ts";
 import { VoiceCaptureBar } from "./VoiceCaptureBar.tsx";
 
-export function QuickCaptureUrlBanner({
+function QuickCaptureUrlBanner({
   ingest,
   onNavigateDoc,
 }: {

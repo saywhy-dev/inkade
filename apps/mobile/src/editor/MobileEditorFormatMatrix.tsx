@@ -11,9 +11,7 @@ import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
-  FORMAT_MATRIX_HIGHLIGHT_COLORS,
   resolveActiveHighlightColor,
-  resolveFormatMatrixKeycapAppearance,
   type FormatMatrixKeycapAppearance,
   type FormatMatrixTileZone,
 } from "./FormatMatrixKeycap.tsx";
@@ -26,9 +24,6 @@ import {
 } from "./FormatMatrixRows.tsx";
 
 export {
-  FORMAT_MATRIX_HIGHLIGHT_COLORS,
-  resolveActiveHighlightColor,
-  resolveFormatMatrixKeycapAppearance,
   type FormatMatrixKeycapAppearance,
   type FormatMatrixTileZone,
 };

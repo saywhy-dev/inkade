@@ -14,7 +14,7 @@ const SENSITIVE_QUERY_PARAM_RE = /([?&](?:token|ticket)=)([^&#\s]*)/gi;
 /**
  * Redacts sensitive `token` and `ticket` query parameter values from logged URLs.
  */
-export function sanitizeLogUrl(rawUrl: string): string {
+function sanitizeLogUrl(rawUrl: string): string {
   return rawUrl.replace(SENSITIVE_QUERY_PARAM_RE, "$1[REDACTED]");
 }
 

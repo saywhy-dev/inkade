@@ -96,7 +96,7 @@ export function isHttpOrigin(raw: string | undefined): raw is string {
   }
 }
 
-export function applyHostCssVars(
+function applyHostCssVars(
   hostId: string,
   cssVars?: Readonly<Record<string, string>>,
 ): void {
@@ -111,7 +111,7 @@ export function applyHostCssVars(
   }
 }
 
-export function stripBasePathPrefix(rawPath: string): string {
+function stripBasePathPrefix(rawPath: string): string {
   const base = getAppBasePath();
   const normalized = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
   if (base && (normalized === base || normalized.startsWith(`${base}/`))) {

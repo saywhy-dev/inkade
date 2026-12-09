@@ -20,7 +20,7 @@ export interface ReaderLightboxState {
   readonly caption: string;
 }
 
-export function normalizeHeadingCompare(text: string): string {
+function normalizeHeadingCompare(text: string): string {
   return text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "").trim();
 }
 

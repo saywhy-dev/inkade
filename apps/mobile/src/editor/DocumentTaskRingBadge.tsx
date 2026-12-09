@@ -6,7 +6,6 @@ import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 
 export {
-  countDocumentChecklistTasks,
   type DocumentTaskCounts,
 } from "./document-inspector-helpers.ts";
 

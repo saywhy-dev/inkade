@@ -23,7 +23,7 @@ export interface DocxBuildState {
 }
 
 /** Attachment URLs are stored with query strings/signatures; match them on the stable path only. */
-export function normalizeMediaLookupKey(url: string): string {
+function normalizeMediaLookupKey(url: string): string {
   const trimmed = url.trim();
   const attId = parseAttachmentDownloadUrl(trimmed);
   return attId ? buildAttachmentDownloadUrl(attId) : trimmed;

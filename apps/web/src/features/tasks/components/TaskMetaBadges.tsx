@@ -39,7 +39,7 @@ const DEADLINE_TEXT_CLASS: Readonly<Record<TaskTimingSummary["deadlineStatus"], 
   none: "text-muted-foreground",
 };
 
-export const DEADLINE_BADGE_VARIANT: Readonly<
+const DEADLINE_BADGE_VARIANT: Readonly<
   Record<Exclude<TaskTimingSummary["deadlineStatus"], "none">, "destructive" | "warning" | "outline">
 > = {
   overdue: "destructive",
@@ -48,7 +48,7 @@ export const DEADLINE_BADGE_VARIANT: Readonly<
   upcoming: "outline",
 };
 
-export function formatTaskDeadlineText(
+function formatTaskDeadlineText(
   timing: TaskTimingSummary,
   dueDate: string,
   t: ReturnType<typeof useInkadeTranslation>["t"],

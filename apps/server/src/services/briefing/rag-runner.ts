@@ -43,7 +43,7 @@ interface TargetWriteResult {
   readonly tags: readonly string[];
 }
 
-export async function synthesizeBriefingMarkdown(
+async function synthesizeBriefingMarkdown(
   deps: BriefingServiceDeps,
   transport: BriefingRuntimeTransport,
   workspaceId: WorkspaceId,

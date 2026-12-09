@@ -19,7 +19,7 @@ import {
  * `<NativeGlassCanvasHost overlay={...}>`. Always `null` inside the target subtree itself so
  * Dimezis BlurView v3 never enters self-containment recursion.
  */
-export const BlurTargetContext = createContext<NativeBlurTargetRef | null>(null);
+const BlurTargetContext = createContext<NativeBlurTargetRef | null>(null);
 
 export function useNativeBlurTarget(): NativeBlurTargetRef | null {
   return useContext(BlurTargetContext);

@@ -14,7 +14,7 @@ import type { AuditRepo } from "@inkade/db";
  * rolled back) by paging `listLaterExternalAuditLogs`, so the conflict radar is not capped by
  * the 500-row `listAuditLogs` window. Returns `null` when the repository lacks the port method.
  */
-export async function listAllLaterAuditLogs(
+async function listAllLaterAuditLogs(
   auditRepo: AuditRepo,
   workspaceId: WorkspaceId,
   documentId: DocumentId,

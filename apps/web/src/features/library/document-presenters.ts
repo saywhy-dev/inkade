@@ -1,6 +1,5 @@
 import {
   formatPropertyScalar,
-  isEmptyDailyDocument,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type DocumentRecord,
@@ -52,9 +51,6 @@ export function formatDocumentPriorityLabel(
   if (priority === "none") return "—";
   return t(getTaskPriorityLabelKey(priority, true));
 }
-
-export { isEmptyDailyDocument };
-
 export interface AdeSummary {
   readonly total: number;
   readonly waitingCount: number;
@@ -84,7 +80,7 @@ export function summarizeDocAde(
 export type LibraryListRowTone = "bulk" | "split" | "unread" | "default";
 export type LibraryGridCardTone = "bulk" | "cursor" | "unread" | "default";
 
-export function resolveListRowTone({
+function resolveListRowTone({
   isBulkSelected,
   isSplitActive,
   unreadAgentUpdate,
@@ -99,7 +95,7 @@ export function resolveListRowTone({
   return "default";
 }
 
-export function resolveGridCardTone({
+function resolveGridCardTone({
   isBulkSelected,
   isActiveCursor,
   unreadAgentUpdate,

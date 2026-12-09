@@ -2,7 +2,7 @@ import type { DocumentSummary } from "@inkade/core";
 import { useInkadeDocuments } from "@inkade/sdk/react";
 import { useMemo } from "react";
 
-export const WORKSPACE_ACTIVE_DOCS_LIMIT = 300;
+const WORKSPACE_ACTIVE_DOCS_LIMIT = 300;
 
 export interface TagCountSummary {
   readonly tag: string;

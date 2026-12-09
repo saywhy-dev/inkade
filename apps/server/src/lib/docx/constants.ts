@@ -5,7 +5,7 @@ import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 
 export const textDecoder = new TextDecoder("utf-8", { fatal: false });
-export const EMU_PER_PX = 9525;
+const EMU_PER_PX = 9525;
 export const MAX_IMAGE_WIDTH_PX = Math.floor(5_715_000 / EMU_PER_PX);
 export const MAX_IMAGE_HEIGHT_PX = Math.floor(7_200_000 / EMU_PER_PX);
 export const MONOSPACE_FONT_PATTERN =

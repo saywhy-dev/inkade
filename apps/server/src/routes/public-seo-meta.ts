@@ -14,7 +14,7 @@ const SHARE_ROUTE_RE = /^\/share\/([^/]+)$/;
 const SITE_ROOT_ROUTE_RE = /^\/site\/([^/]+)$/;
 const SITE_DOC_ROUTE_RE = /^\/site\/([^/]+)\/([^/]+)$/;
 
-export function escapeHtmlText(value: string): string {
+function escapeHtmlText(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

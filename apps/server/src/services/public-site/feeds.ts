@@ -27,7 +27,7 @@ import {
   type ResolvedGardenContext,
 } from "./types.ts";
 
-export async function requireEnabledSiteBySlugOp(
+async function requireEnabledSiteBySlugOp(
   repos: PublicSiteServiceRepos,
   slug: string,
 ): Promise<PublicSite> {
@@ -125,7 +125,7 @@ export async function getPublicSiteDocumentCachedOp(
   };
 }
 
-export async function buildFeedXmlFromContextOp(
+async function buildFeedXmlFromContextOp(
   repos: PublicSiteServiceRepos,
   ctx: ResolvedGardenContext,
   origin: string,

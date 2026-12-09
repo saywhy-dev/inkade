@@ -1,6 +1,5 @@
 import {
   buildDailyActivityGrid,
-  extractLocalIsoDate,
   selectResurfacingCandidates,
   type DailyActivityCell,
   type DailyActivityFallbackDoc,
@@ -11,9 +10,6 @@ import {
   type DocumentSummary,
   type RelatedDocumentHit,
 } from "@inkade/core";
-
-export { buildDailyActivityGrid, extractLocalIsoDate, selectResurfacingCandidates };
-
 export type HeatmapIntensityLevel = DailyHeatmapIntensityLevel;
 export type DailyHeatmapDocInput = DailyActivityFallbackDoc;
 export type HeatmapDayCell = DailyActivityCell;

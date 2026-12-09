@@ -26,10 +26,7 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../theme/tokens.ts";
 
 export {
-  computeDocumentInspectorStats,
   DocumentRelationsSheet,
-  filterRelatedByHideSameTag,
-  MAX_RELATED_RESURFACING_ITEMS,
   type DocumentInspectorStats,
   type DocumentRelationsSheetProps,
   type DocumentRelationsTab,

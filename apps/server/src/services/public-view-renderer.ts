@@ -111,7 +111,7 @@ export function extractValidInkadeViewBlocks(markdown: string): ValidInkadeViewB
  * Allowlist-projects an embedded view document item for unauthenticated Public Share and
  * Public Site responses, stripping internal workspace/trust/visibility/sourceMeta/triage fields.
  */
-export function sanitizePublicViewDocumentItem(
+function sanitizePublicViewDocumentItem(
   item: ViewQueryDocumentItem,
   options?: { readonly includeSpaceId?: boolean | undefined },
 ): ViewQueryDocumentItem {

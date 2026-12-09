@@ -16,7 +16,7 @@ function blurDocumentActiveElement(): void {
   }
 }
 
-export function createEmptyArticleSelectionState(isDirty: boolean): MobileCanvasSelectionState {
+function createEmptyArticleSelectionState(isDirty: boolean): MobileCanvasSelectionState {
   return {
     activeMarks: [],
     activeBlock: null,

@@ -5,7 +5,7 @@ import type { BucketMeterSegment } from "./BucketMeter.tsx";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
-export function buildStorageBucketSegments(
+function buildStorageBucketSegments(
   data: StorageBucketsResponse | null | undefined,
   t: TranslateFn,
   fallbackSegments: readonly BucketMeterSegment[] = [],

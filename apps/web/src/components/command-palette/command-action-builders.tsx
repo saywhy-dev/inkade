@@ -39,7 +39,7 @@ interface NavCommandDescriptor {
   readonly keywords: readonly string[];
 }
 
-export const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescriptor>> = {
+const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescriptor>> = {
   daily: {
     labelKey: "command.goDailyLabel",
     descriptionKey: "command.goDailyDesc",

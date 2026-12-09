@@ -42,7 +42,7 @@ export interface TriageHelpers {
   readonly setSelectedItemId: (itemId: string | null) => void;
 }
 
-export function useDocWrapMutation<TData, TDoc extends DocumentSummary>(
+function useDocWrapMutation<TData, TDoc extends DocumentSummary>(
   base: UseMutationResult<TData, Error, { readonly doc: TDoc; readonly itemId: string }>,
   resolveDocItemId: (docId: DocumentId, prefix?: "clip" | "rev") => string,
 ) {

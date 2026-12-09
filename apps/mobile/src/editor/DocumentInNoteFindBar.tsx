@@ -18,7 +18,7 @@ import {
   type InNoteFindCounterState,
 } from "./document-inspector-helpers.ts";
 
-export { formatInNoteFindCounter, type InNoteFindCounterState };
+export { type InNoteFindCounterState };
 
 export interface DocumentInNoteFindBarProps {
   readonly query: string;

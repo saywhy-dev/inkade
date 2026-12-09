@@ -38,7 +38,7 @@ export interface DocxImportContext {
  * (allowlisted targets only), and revision/field wrappers. `preserveRawText` is used for code
  * paragraphs, where formatting is literal.
  */
-export function collectRunTokens(
+function collectRunTokens(
   ctx: DocxImportContext,
   container: XmlElementView,
   optionsRun: { readonly preserveRawText: boolean },

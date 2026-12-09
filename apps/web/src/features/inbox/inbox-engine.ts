@@ -14,17 +14,13 @@ import {
   type ThreadConflictItem,
 } from "@inkade/core";
 import {
-  ATTENTION_QUIET_MS,
-  ATTENTION_STALLED_MS,
-  ATTENTION_STUCK_MS,
   collectBindingExceptions,
   collectBriefingRuns,
   collectInboxDocumentEntries,
   deriveBindingAttention,
 } from "./inbox-engine-collectors.ts";
 
-export const UNIFIED_INBOX_BUCKETS = ["exceptions", "digest", "clips", "snoozed"] as const;
-export type UnifiedInboxBucket = (typeof UNIFIED_INBOX_BUCKETS)[number];
+export type UnifiedInboxBucket = "exceptions" | "digest" | "clips" | "snoozed";
 export type UnifiedInboxActiveBucket = Exclude<UnifiedInboxBucket, "snoozed">;
 
 export type UnifiedInboxKind =
@@ -50,7 +46,7 @@ export interface BindingAttentionItem {
   readonly reason: BindingAttentionReason;
 }
 
-export { ATTENTION_QUIET_MS, ATTENTION_STALLED_MS, ATTENTION_STUCK_MS, deriveBindingAttention };
+export { deriveBindingAttention };
 
 export interface UnifiedInboxCounts {
   readonly all: number;

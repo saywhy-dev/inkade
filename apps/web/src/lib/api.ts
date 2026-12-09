@@ -102,7 +102,7 @@ export function setActiveWorkspaceId(workspaceId: WorkspaceId | null): void {
   }
 }
 
-export function clearAllUserScopedLocalStorage(): void {
+function clearAllUserScopedLocalStorage(): void {
   if (typeof window === "undefined") return;
   removeStorageKeysByPrefix(window.localStorage, USER_SCOPED_LOCAL_STORAGE_PREFIXES);
   for (const key of USER_SCOPED_LOCAL_STORAGE_KEYS) {
@@ -263,7 +263,6 @@ export function setStoredBearerToken(token: string | null): void {
 export {
   dispatchKeepaliveDocumentUpdate,
   dispatchKeepaliveOutlineBatch,
-  KEEPALIVE_MAX_BYTES,
   type KeepaliveDispatchResult,
 } from "./api-keepalive.ts";
 

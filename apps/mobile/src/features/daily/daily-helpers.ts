@@ -11,11 +11,8 @@ import type { MobileHeaderSyncStatus } from "../../components/native/index.ts";
 
 export {
   build12WeekHeatmapGrid,
-  buildDailyActivityGrid,
   buildResurfacingCandidates,
-  extractLocalIsoDate,
   selectResurfacingBatch,
-  selectResurfacingCandidates,
   type DailyHeatmapDocInput,
   type DailyHeatmapGrid,
   type HeatmapDayCell,

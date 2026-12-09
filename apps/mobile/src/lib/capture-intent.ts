@@ -25,7 +25,7 @@ export interface ParsedCaptureParams {
   readonly detectedUrl: string | null;
 }
 
-export function extractFirstHttpUrl(raw: string): string | null {
+function extractFirstHttpUrl(raw: string): string | null {
   const match = raw.match(/https?:\/\/[^\s<>"'`]+/i);
   if (!match?.[0]) return null;
   return match[0].replace(/[),.;!?]+$/, "");

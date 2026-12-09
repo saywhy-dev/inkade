@@ -3,9 +3,6 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import { format } from "date-fns";
 
 export type SharedI18nTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
-
-export { formatClockSeconds, formatDurationMs };
-
 /**
  * Formats estimated task duration for compact badges and popovers
  * (`1h` / `1.5h` on 30-minute multiples >= 60m, otherwise minutes).

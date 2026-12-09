@@ -1,24 +1,16 @@
 export { MOBILE_NATIVE_I18N_KEYS } from "./i18n-keys.ts";
 export {
-  classifyNativeMarkdownLink,
-  parseNativeInlineMarkdown,
-  splitMarkdownBlocks,
   type NativeInlineNode,
   type NativeMarkdownBlock,
   type NativeMarkdownLinkTarget,
   type NativeMarkdownListItem,
 } from "./markdown-blocks.ts";
 export {
-  buildEnrichedMarkdownStyle,
-  preprocessInkadeMarkdownForEnriched,
-  resolveEnrichedMarkdownText,
   resolveReaderProseMetrics,
   type NativeEnrichedMarkdownComponent,
   type ReaderProseMetrics,
 } from "./enriched-markdown-adapter.ts";
 export {
-  resolveNativeGlassAdapter,
-  resolveNativeGlassBackend,
   type NativeBlurMethod,
   type NativeBlurTargetRef,
   type NativeBlurTargetViewProps,
@@ -32,7 +24,6 @@ export {
   type NativeGlassViewProps,
 } from "./glass-surface-adapter.ts";
 export {
-  resolveReanimatedSwipeable,
   type MobileSwipeAction,
   type MobileSwipeActionTone,
   type NativeSwipeableComponent,
@@ -55,7 +46,6 @@ export {
   type MobileEmptyStateVariant,
 } from "./MobileEmptyState.tsx";
 export {
-  MobileFloatingFab,
   type MobileFloatingFabProps,
 } from "./MobileFloatingFab.tsx";
 export {
@@ -90,11 +80,9 @@ export {
   type MobileUndoToastTone,
 } from "./MobileUndoToast.tsx";
 export {
-  BlurTargetContext,
   NativeGlassCanvasHost,
   NativeGlassGroup,
   NativeGlassSurface,
-  useNativeBlurTarget,
   type NativeGlassCanvasHostProps,
   type NativeGlassGroupProps,
   type NativeGlassSurfaceProps,
@@ -114,31 +102,10 @@ export {
   type TopSafeAreaConsumedProviderProps,
 } from "./TopSafeAreaContext.tsx";
 export {
-  createUndoToastTimerController,
   formatDocumentExcerptPreview,
-  formatMobileHeaderMetaText,
-  resolveBlockquoteTextColor,
-  resolveBottomSheetOuterBottomPadding,
-  resolveBottomSheetScrollBottomPadding,
-  resolveBottomSheetSurfaceColor,
-  resolveChipColors,
   resolveChipDotStyle,
-  resolveInlineMarkdownSpanPalette,
-  resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
-  resolvePillSegmentRadii,
-  resolveRowBackground,
-  resolveRowReadingProgressBar,
-  resolveRowReadingProgressTrackInsets,
-  resolveRowSurfaceColor,
-  resolveRowUnreadDotLayout,
-  resolveSegmentedIndicatorMetrics,
-  resolveSwipeCircleColors,
-  resolveSwipeTileMetrics,
-  resolveUnderlineIndicatorWidth,
-  resolveUndoToastRadii,
   resolveVisibleHeaderSyncStatus,
-  shouldRenderRowDivider,
   type ChipColors,
   type ChipDotStyle,
   type InlineMarkdownSpanPalette,

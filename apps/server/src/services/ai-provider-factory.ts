@@ -47,7 +47,7 @@ function normalizeEndpointOrigin(raw: string): string | null {
  * Operator-controlled private AI egress policy. Tenant-writable AI settings can never opt
  * themselves into loopback/RFC1918 access; only environment configuration can.
  */
-export function readPrivateAiEndpointPolicy(): PrivateAiEndpointPolicy {
+function readPrivateAiEndpointPolicy(): PrivateAiEndpointPolicy {
   const allowAll = TRUE_ENV_VALUES.has(
     (process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS ?? "").trim().toLowerCase(),
   );
@@ -146,7 +146,7 @@ export async function validateAiEndpointUrl(
   return parsed.toString().replace(/\/+$/, "");
 }
 
-export function normalizeOpenAiV1BaseUrl(baseUrl: string): string {
+function normalizeOpenAiV1BaseUrl(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, "");
   return clean.endsWith("/chat/completions")
     ? clean.slice(0, -"/chat/completions".length)

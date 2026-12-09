@@ -39,7 +39,7 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
-export class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
+class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
   readonly providerName: "ollama" | "openai" | "openai-compatible";
   readonly model: string;
   private readonly sdkModel: EmbeddingModel;

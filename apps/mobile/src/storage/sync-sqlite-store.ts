@@ -237,7 +237,7 @@ async function clearPersistedKnownMobileSyncDbs(): Promise<void> {
  * Opens (and caches per database filename) the shared `expo-sqlite` Dual-Zone database
  * with WAL & busy-timeout pragmas and initializes the Outbox + Replica + FTS5 schemas.
  */
-export async function openDefaultMobileSqliteExecutor(
+async function openDefaultMobileSqliteExecutor(
   dbName = "inkade-mobile-sync.db",
 ): Promise<SqliteExecutor> {
   const existing = openedExecutors.get(dbName);

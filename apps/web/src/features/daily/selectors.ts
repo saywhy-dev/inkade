@@ -14,7 +14,7 @@ export type DailyScheduleSlotLabelKey =
   | "daily.scheduleSlotEvening"
   | "daily.scheduleSlotToday";
 
-export const DAILY_SCHEDULE_SLOT_LABEL_KEYS: Readonly<Record<TaskScheduleSlot, DailyScheduleSlotLabelKey>> = {
+const DAILY_SCHEDULE_SLOT_LABEL_KEYS: Readonly<Record<TaskScheduleSlot, DailyScheduleSlotLabelKey>> = {
   morning: "daily.scheduleSlotMorning",
   afternoon: "daily.scheduleSlotAfternoon",
   evening: "daily.scheduleSlotEvening",

@@ -9,8 +9,8 @@ import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import { averageVectors, cosineSimilarity } from "../../lib/rag.ts";
 import type { CachedDocCentroid } from "./types.ts";
 
-export const MAX_CENTROID_BUCKETS = 32;
-export const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
+const MAX_CENTROID_BUCKETS = 32;
+const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
 export const MAX_RELATED_CANDIDATES = 1500;
 const DOC_VECTOR_QUERY_BATCH_SIZE = 500;
 

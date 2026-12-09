@@ -35,8 +35,8 @@ import {
   resolvePrincipalActorKey,
 } from "./scope-guard.ts";
 
-export const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
-export const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
+const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
+const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface AiRewritePreparedContext {
   readonly provider: AiProviderPreset;

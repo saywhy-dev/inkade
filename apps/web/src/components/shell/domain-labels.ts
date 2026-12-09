@@ -2,7 +2,6 @@ import { ACCENT_PRESETS, type AccentPreset, DOCUMENT_KINDS, type DocumentKind } 
 import { SPACE_COLOR_NAMES, type SpaceColorName } from "@inkade/ui";
 import {
   getDocumentKindLabels,
-  getPermissionLabels,
   type ShellTranslateFn,
 } from "../../features/shell/document-kind-ui-registry.ts";
 
@@ -73,4 +72,4 @@ export function getDocumentKindOptions(
   return DOCUMENT_KINDS.map((kind) => ({ value: kind, label: labels[kind] }));
 }
 
-export { getDocumentKindLabels, getPermissionLabels };
+export { getDocumentKindLabels };

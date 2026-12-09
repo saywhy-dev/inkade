@@ -225,7 +225,7 @@ const AUDIO_FILE_EXT_PATTERN = /\.(mp3|wav|m4a|webm|ogg)$/i;
 const IMAGE_FILE_EXT_PATTERN = /\.(png|jpe?g|gif|webp|avif)$/i;
 const TEXT_FILE_EXT_PATTERN = /\.(md|markdown|txt)$/i;
 
-export const DROP_INGEST_HANDLERS: readonly DropIngestStrategy[] = [
+const DROP_INGEST_HANDLERS: readonly DropIngestStrategy[] = [
   {
     id: "pdf",
     matches: (_file, lower, mime) => mime === "application/pdf" || lower.endsWith(".pdf"),

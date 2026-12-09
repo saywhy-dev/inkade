@@ -42,7 +42,7 @@ const NEW_WORKSPACE_DEFAULT_SPACES = [
   },
 ] as const;
 
-export function normalizeWorkspaceSlugBase(raw: string): string {
+function normalizeWorkspaceSlugBase(raw: string): string {
   const normalized = raw
     .trim()
     .toLowerCase()

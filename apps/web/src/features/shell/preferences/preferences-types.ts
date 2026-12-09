@@ -28,13 +28,11 @@ export type PersistedPaneId =
   | "inboxList"
   | "threadsList";
 
-export const APPEARANCE_FIELD_KEYS = [
-  "shellStyle",
-  "accentPreset",
-  "typesetPreset",
-  "motionProfile",
-] as const;
-export type AppearanceSyncFieldKey = (typeof APPEARANCE_FIELD_KEYS)[number];
+export type AppearanceSyncFieldKey =
+  | "shellStyle"
+  | "accentPreset"
+  | "typesetPreset"
+  | "motionProfile";
 
 export interface InkadePersistedPreferencesState {
   readonly preferences: UserPreferences;

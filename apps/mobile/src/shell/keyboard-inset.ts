@@ -1,4 +1,4 @@
-export const ANDROID_EDGE_TO_EDGE_IME_SAFETY_DP = 4;
+const ANDROID_EDGE_TO_EDGE_IME_SAFETY_DP = 4;
 
 /**
  * Pure calculation for Android 15 edge-to-edge IME bottom inset.

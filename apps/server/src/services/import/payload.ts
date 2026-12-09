@@ -22,7 +22,7 @@ interface ZipExtractionBudget {
   readonly maxNestingDepth: number;
 }
 
-export function isZipBytes(bytes: Uint8Array, filename?: string): boolean {
+function isZipBytes(bytes: Uint8Array, filename?: string): boolean {
   if (bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
     return true;
   }

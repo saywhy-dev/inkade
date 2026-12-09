@@ -42,8 +42,8 @@ import {
 import type { WakeService } from "./wake-service.ts";
 import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
-export const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
-export const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
+const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
+const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface ThreadBindingServiceRepos {
   readonly tx: TransactionRunner;

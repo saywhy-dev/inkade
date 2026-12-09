@@ -18,7 +18,7 @@ interface PdfLoadState {
   readonly errorMsg: string | null;
 }
 
-export function coalesceNormalizedRects(rawRects: DOMRectList, containerRect: DOMRect): PdfRect[] {
+function coalesceNormalizedRects(rawRects: DOMRectList, containerRect: DOMRect): PdfRect[] {
   if (containerRect.width <= 0 || containerRect.height <= 0) return [];
   const normalized: PdfRect[] = [];
   for (const r of Array.from(rawRects)) {
@@ -72,7 +72,7 @@ export function extractPendingPdfSelection(): PendingPdfSelection | null {
   };
 }
 
-export function resolveMostVisiblePdfPage(container: HTMLDivElement): number | null {
+function resolveMostVisiblePdfPage(container: HTMLDivElement): number | null {
   const pageEls = container.querySelectorAll<HTMLElement>("[data-pdf-page]");
   if (pageEls.length === 0) return null;
   const containerRect = container.getBoundingClientRect();

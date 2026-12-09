@@ -52,7 +52,7 @@ export function resolveThreadScopePosture(options: {
   return "writable";
 }
 
-export function matchesAskView(
+function matchesAskView(
   binding: AdeThreadBinding,
   view: ThreadsAskView,
   stalledIds: ReadonlySet<string>,

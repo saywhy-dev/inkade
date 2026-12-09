@@ -30,19 +30,15 @@ import {
 } from "./DocumentRelationsTabs.tsx";
 import {
   DocumentStatsTabView,
-  splitLocalizedMetricNumeral,
   type SplitMetricNumeral,
 } from "./DocumentStatsTabView.tsx";
 
 export {
-  computeDocumentInspectorStats,
-  filterRelatedByHideSameTag,
-  splitLocalizedMetricNumeral,
   type DocumentInspectorStats,
   type SplitMetricNumeral,
 };
 
-export const MAX_RELATED_RESURFACING_ITEMS = 3 as const;
+const MAX_RELATED_RESURFACING_ITEMS = 3 as const;
 
 export type DocumentRelationsTab = "annotations" | "backlinks" | "related" | "stats";
 

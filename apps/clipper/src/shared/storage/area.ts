@@ -33,7 +33,7 @@ export function asRecord<T>(raw: unknown): T | null {
  * True inside an arbitrary host page (content scripts): `window.localStorage` is that page's
  * storage, readable and writable by the page itself, so the clipper must never use it there.
  */
-export function isHostedWebpageContext(): boolean {
+function isHostedWebpageContext(): boolean {
   if (typeof window === "undefined") return false;
   return /^https?:$/i.test(window.location?.protocol ?? "");
 }

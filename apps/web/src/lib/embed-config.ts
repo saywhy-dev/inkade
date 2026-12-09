@@ -238,7 +238,7 @@ function readStoredEmbedConfig(): Omit<EmbedConfig, "embedTicket"> | null {
   };
 }
 
-export function clearEmbedConfigStorage(): void {
+function clearEmbedConfigStorage(): void {
   if (typeof window === "undefined") return;
   removeStorageKey(window.sessionStorage, EMBED_CONFIG_STORAGE_KEY);
 }

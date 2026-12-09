@@ -9,7 +9,7 @@ import {
 import { join, resolve } from "node:path";
 import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
 
-export const SERVER_INSTANCE_ID_FILENAME = "server-instance-id" as const;
+const SERVER_INSTANCE_ID_FILENAME = "server-instance-id" as const;
 
 const SERVER_INSTANCE_ID_RE = /^srv_[0-9A-Za-z_-]{10,128}$/;
 const MEMORY_CACHE_KEY = ":memory:";

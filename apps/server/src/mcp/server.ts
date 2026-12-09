@@ -39,7 +39,6 @@ import type { InkadeServices } from "../services/index.ts";
 import { getAllWorkspaceSpaces } from "../services/scope-guard.ts";
 import type { Principal } from "../types.ts";
 import {
-  formatMcpErrorPayload,
   mcpFailure,
   resolveMcpConflictContext,
   type McpExecutionStatus,
@@ -61,7 +60,6 @@ import {
 import { registerInkadeMcpPrompts } from "./prompts.ts";
 
 export {
-  formatMcpErrorPayload,
   mcpFailure,
   type McpExecutionStatus,
   type McpFailureExtra,

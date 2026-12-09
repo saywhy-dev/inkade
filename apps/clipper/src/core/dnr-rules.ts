@@ -3,9 +3,6 @@ import {
   INKADE_DNR_RULE_BASE_ID,
 } from "../shared/extension-manifest-meta.ts";
 import { getWebExt, type WebExtDnrRule } from "../shared/webext.ts";
-
-export { INKADE_DNR_RULE_BASE_ID };
-
 const INKADE_SESSION_DNR_RULE_BASE_ID = 42_500;
 let sessionDnrBatchCounter = 0;
 

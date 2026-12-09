@@ -1,4 +1,4 @@
-export const MOBILE_FIND_MARK_ATTR = "data-inkade-mobile-find";
+const MOBILE_FIND_MARK_ATTR = "data-inkade-mobile-find";
 export const MOBILE_FIND_ACTIVE_ATTR = "data-inkade-mobile-find-active";
 const OUTLINE_FIND_MATCH_ATTR = "data-mobile-find-match";
 const OUTLINE_FIND_ACTIVE_ATTR = "data-mobile-find-active";

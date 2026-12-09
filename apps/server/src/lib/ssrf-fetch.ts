@@ -55,7 +55,7 @@ export function hasCustomFetchTransport(transport: SafeFetchTransport): boolean 
   return customFetchTransports.get(transport) === true;
 }
 
-export const CLOUD_METADATA_HOSTNAMES = new Set([
+const CLOUD_METADATA_HOSTNAMES = new Set([
   "metadata.google.internal",
   "metadata.azure.internal",
   "metadata",
@@ -71,7 +71,7 @@ const BLOCKED_HOSTNAMES = new Set([
 
 const NAT64_WELL_KNOWN_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b::/96");
 const NAT64_LOCAL_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b:1::/48");
-export const BLOCKED_CLOUD_METADATA_RANGES = new Set([
+const BLOCKED_CLOUD_METADATA_RANGES = new Set([
   "linkLocal",
   "unspecified",
   "multicast",

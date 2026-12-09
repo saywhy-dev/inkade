@@ -11,7 +11,7 @@ import {
   writeStored,
 } from "./area.ts";
 
-export function normalizeClipperScopeServerUrl(raw: string): string {
+function normalizeClipperScopeServerUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
   try {

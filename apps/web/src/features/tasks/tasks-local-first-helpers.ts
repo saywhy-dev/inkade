@@ -18,7 +18,7 @@ import type { SyncEngine } from "@inkade/sync-engine";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
 
-export function isTasksSyncOfflineNow(engine: SyncEngine | null | undefined): boolean {
+function isTasksSyncOfflineNow(engine: SyncEngine | null | undefined): boolean {
   return (
     Boolean(engine && engine.getState().online === false) ||
     (typeof navigator !== "undefined" && navigator.onLine === false)

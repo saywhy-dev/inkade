@@ -26,19 +26,13 @@ export {
   type WorkspaceSyncOverlaysProps,
 } from "./WorkspaceSyncOverlays.tsx";
 export {
-  buildManualMergeTemplate,
   EMPTY_BROWSER_STORAGE_HEALTH,
-  formatConflictReason,
   formatDiagnosticsPlainText,
   formatSyncPhaseLabel,
-  MAX_VISIBLE_DIAGNOSTICS,
   readBrowserStorageHealth,
   rebuildReplicaIndexedDbOnly,
-  resolveSyncPillPresentation,
   runSyncCallback,
   sliceLatestDiagnostics,
-  SYNC_OUTBOX_DB_PREFIX,
-  SYNC_REPLICA_DB_PREFIX,
   type SyncPillPresentation,
 } from "./sync-presenters.ts";
 export type {

@@ -36,7 +36,6 @@ import {
 } from "./tab-fab-visibility.ts";
 
 export {
-  computeFloatingDockBottomOffset,
   computeFloatingDockClearance,
   FLOATING_DOCK_HEIGHT,
   resolveActiveMobileTab,

@@ -127,7 +127,7 @@ export function postMobileCanvasMessage(
  * Resolves the platform transport for canvas-to-host messages: the native WebView bridge when the
  * canvas runs inside the RN host shell, otherwise `null` for desktop/web rendering.
  */
-export function resolveMobileCanvasNativeSink(): MobileCanvasMessageSink | null {
+function resolveMobileCanvasNativeSink(): MobileCanvasMessageSink | null {
   if (typeof window === "undefined") return null;
   const rnWebView = window.ReactNativeWebView;
   if (typeof rnWebView?.postMessage !== "function") return null;

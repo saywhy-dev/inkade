@@ -10,7 +10,6 @@ export {
   buildThreadDiffViewModel,
   buildUnifiedDiffLines,
   buildUnifiedDiffLinesFromTokens,
-  extractDiffPairFromBinding,
   parseUnifiedDiffFence,
   stripDiffCodeFences,
   type ThreadDiffLine,

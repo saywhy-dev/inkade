@@ -16,8 +16,8 @@ import {
 } from "./api.ts";
 import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
 
-export const DESKTOP_MODE_STORAGE_KEY = "inkade:desktop:mode";
-export const DESKTOP_DATA_DIR_STORAGE_KEY = "inkade:desktop:dataDir";
+const DESKTOP_MODE_STORAGE_KEY = "inkade:desktop:mode";
+const DESKTOP_DATA_DIR_STORAGE_KEY = "inkade:desktop:dataDir";
 
 export type DesktopWorkspaceMode = "local" | "remote";
 

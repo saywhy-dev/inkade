@@ -91,7 +91,7 @@ export function getThreadStatusLabel(t: ClipperTranslateFn, status: AdeThreadSta
   return t(THREAD_STATUS_KEYS[status]);
 }
 
-export function openClipperExternalUrl(url: string): void {
+function openClipperExternalUrl(url: string): void {
   const ext = getWebExt();
   if (ext?.tabs?.create) {
     void ext.tabs.create({ url });

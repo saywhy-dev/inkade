@@ -16,7 +16,7 @@ import type {
   TaskOutlinePort,
 } from "./types.ts";
 
-export function toOutlineNodePatch(input: UpdateTaskInput): UpdateOutlineNodeInput {
+function toOutlineNodePatch(input: UpdateTaskInput): UpdateOutlineNodeInput {
   return {
     ...(input.contentMarkdown !== undefined || input.title !== undefined
       ? { contentMarkdown: input.contentMarkdown ?? input.title }

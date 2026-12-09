@@ -6,7 +6,7 @@ import type {
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 
-export const KEEPALIVE_MAX_BYTES = 60_000;
+const KEEPALIVE_MAX_BYTES = 60_000;
 const MAX_KEEPALIVE_OUTLINE_OPS = 450;
 const utf8Encoder = new TextEncoder();
 

@@ -1,6 +1,6 @@
 export const DEFAULT_HOLD_DURATION_MS = 1500;
 export const ALMOST_READY_THRESHOLD = 0.85;
-export const DRAIN_SPEED_MULTIPLIER = 2.6;
+const DRAIN_SPEED_MULTIPLIER = 2.6;
 
 /**
  * Computes the next normalized [0..1] progress for a press-and-hold fill or early-release drain frame.

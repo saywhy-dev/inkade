@@ -27,7 +27,7 @@ import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import type { MutableThemePrefPatch } from "./preferences-sync-logic.ts";
 import { readAllThemePrefs, type ThemePrefKey, type ThemePrefsState } from "./theme-prefs.ts";
 
-export const THEME_PREFS_SYNC_META_KEY = `${MOBILE_KV_KEYS.surface}:sync-meta`;
+const THEME_PREFS_SYNC_META_KEY = `${MOBILE_KV_KEYS.surface}:sync-meta`;
 
 export interface MobilePreferencesSyncMeta {
   readonly principalKey: string | null;
@@ -169,7 +169,7 @@ export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | nul
   }
 }
 
-export function writeMobilePreferencesSyncMeta(meta: MobilePreferencesSyncMeta): void {
+function writeMobilePreferencesSyncMeta(meta: MobilePreferencesSyncMeta): void {
   writeKvString(THEME_PREFS_SYNC_META_KEY, JSON.stringify(meta));
 }
 

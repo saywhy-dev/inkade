@@ -28,7 +28,7 @@ const MIN_TOPIC_CLUSTER_SIZE = 5;
 const MAX_SCAN_DOCS = 500;
 const OUTGOING_LINKS_BATCH_SIZE = 16;
 const ARCHIVED_MARKER = "<!-- inkade:health-archived -->";
-export const HEALTH_SYSTEM_TAGS = new Set(["archived", "merged-duplicate"]);
+const HEALTH_SYSTEM_TAGS = new Set(["archived", "merged-duplicate"]);
 
 function normalizeTitle(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, " ");
@@ -488,7 +488,7 @@ async function applyArchiveStale(
   };
 }
 
-export const HEALTH_ACTION_HANDLERS: Readonly<
+const HEALTH_ACTION_HANDLERS: Readonly<
   Record<ParsedWorkspaceHealthApplyInput["action"], HealthActionHandler>
 > = {
   create_topic_toc: applyCreateTopicToc,

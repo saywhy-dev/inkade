@@ -328,6 +328,123 @@ function isHighlightMarkerAt(src: string, index: number): boolean {
   return src[index] === "=" && src[index + 1] === "=" && src[index + 2] !== "=";
 }
 
+function consumeExcerptHeadingPrefix(src: string): {
+  readonly startIndex: number;
+  readonly hadHeadingPrefix: boolean;
+} {
+  if (src[0] !== "#") return { startIndex: 0, hadHeadingPrefix: false };
+  let hashEnd = 0;
+  while (hashEnd < src.length && hashEnd < 6 && src[hashEnd] === "#") {
+    hashEnd += 1;
+  }
+  if (hashEnd >= src.length || (src[hashEnd] !== " " && src[hashEnd] !== "\t")) {
+    return { startIndex: 0, hadHeadingPrefix: false };
+  }
+  let p = hashEnd;
+  while (p < src.length && (src[p] === " " || src[p] === "\t")) {
+    p += 1;
+  }
+  return { startIndex: p, hadHeadingPrefix: true };
+}
+
+function consumeTrailingHeadingHashes(src: string, startIndex: number): number {
+  let p = startIndex;
+  while (p < src.length && (src[p] === " " || src[p] === "\t")) {
+    p += 1;
+  }
+  if (src[p] !== "#") return startIndex;
+  while (p < src.length && src[p] === "#") {
+    p += 1;
+  }
+  return p;
+}
+
+function matchExcerptTitlePrefix(
+  src: string,
+  startIndex: number,
+  normalizedTitle: string,
+): { readonly nextIndex: number; readonly inHighlight: boolean } | null {
+  let p = startIndex;
+  let inHighlight = false;
+
+  for (let t = 0; t < normalizedTitle.length; t += 1) {
+    const expected = normalizedTitle.charAt(t);
+    if (expected === " ") {
+      let sawSpace = false;
+      while (p < src.length) {
+        if (isHighlightMarkerAt(src, p)) {
+          inHighlight = !inHighlight;
+          p += 2;
+          continue;
+        }
+        if (/\s/.test(src.charAt(p))) {
+          sawSpace = true;
+          p += 1;
+          continue;
+        }
+        break;
+      }
+      if (!sawSpace) return null;
+      continue;
+    }
+
+    while (p < src.length && isHighlightMarkerAt(src, p)) {
+      inHighlight = !inHighlight;
+      p += 2;
+    }
+    if (p >= src.length || src.charAt(p).toLowerCase() !== expected) {
+      return null;
+    }
+    p += 1;
+  }
+
+  if (inHighlight && isHighlightMarkerAt(src, p)) {
+    inHighlight = false;
+    p += 2;
+  }
+  return { nextIndex: p, inHighlight };
+}
+
+function consumeExcerptTitleSeparators(
+  src: string,
+  startIndex: number,
+  initialInHighlight: boolean,
+): { readonly nextIndex: number; readonly inHighlight: boolean } {
+  let p = startIndex;
+  let inHighlight = initialInHighlight;
+  let scan = p;
+  while (scan < src.length && (src[scan] === " " || src[scan] === "\t")) {
+    scan += 1;
+  }
+  if (src[scan] === "\r" || src[scan] === "\n") {
+    p = scan;
+    while (p < src.length && (src[p] === "\r" || src[p] === "\n" || src[p] === " " || src[p] === "\t")) {
+      p += 1;
+    }
+    return { nextIndex: p, inHighlight };
+  }
+
+  while (
+    p < src.length &&
+    (src[p] === " " || src[p] === "\t" || EXCERPT_TITLE_SEPARATOR_RE.test(src.charAt(p)))
+  ) {
+    if (inHighlight && isHighlightMarkerAt(src, p)) {
+      inHighlight = false;
+      p += 2;
+      continue;
+    }
+    p += 1;
+  }
+  if (inHighlight && isHighlightMarkerAt(src, p)) {
+    inHighlight = false;
+    p += 2;
+  }
+  while (p < src.length && /\s/.test(src.charAt(p))) {
+    p += 1;
+  }
+  return { nextIndex: p, inHighlight };
+}
+
 /**
  * Strips a leading duplicate document title from a list/search excerpt preview,
  * tolerating Markdown `#` heading markers, `==match==` highlight wrappers, and
@@ -342,128 +459,29 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
   const normalizedTitle = safeTitle.replace(/\s+/g, " ").toLowerCase();
   if (!normalizedTitle) return safeExcerpt;
 
-  let p = 0;
-  let hadHeadingPrefix = false;
-  if (safeExcerpt[p] === "#") {
-    let hashEnd = p;
-    while (hashEnd < safeExcerpt.length && hashEnd - p < 6 && safeExcerpt[hashEnd] === "#") {
-      hashEnd += 1;
-    }
-    if (hashEnd < safeExcerpt.length && (safeExcerpt[hashEnd] === " " || safeExcerpt[hashEnd] === "\t")) {
-      hadHeadingPrefix = true;
-      p = hashEnd;
-      while (p < safeExcerpt.length && (safeExcerpt[p] === " " || safeExcerpt[p] === "\t")) {
-        p += 1;
-      }
-    }
-  }
+  const { startIndex, hadHeadingPrefix } = consumeExcerptHeadingPrefix(safeExcerpt);
+  const matched = matchExcerptTitlePrefix(safeExcerpt, startIndex, normalizedTitle);
+  if (!matched) return safeExcerpt;
 
-  let inHighlight = false;
-  const skipHighlightMarkers = (): void => {
-    while (p < safeExcerpt.length && isHighlightMarkerAt(safeExcerpt, p)) {
-      inHighlight = !inHighlight;
-      p += 2;
-    }
-  };
-
-  for (let t = 0; t < normalizedTitle.length; t += 1) {
-    const expected = normalizedTitle.charAt(t);
-    if (expected === " ") {
-      let sawSpace = false;
-      while (p < safeExcerpt.length) {
-        if (isHighlightMarkerAt(safeExcerpt, p)) {
-          inHighlight = !inHighlight;
-          p += 2;
-          continue;
-        }
-        if (/\s/.test(safeExcerpt.charAt(p))) {
-          sawSpace = true;
-          p += 1;
-          continue;
-        }
-        break;
-      }
-      if (!sawSpace) return safeExcerpt;
-      continue;
-    }
-
-    skipHighlightMarkers();
-    if (p >= safeExcerpt.length || safeExcerpt.charAt(p).toLowerCase() !== expected) {
-      return safeExcerpt;
-    }
-    p += 1;
-  }
-
-  if (inHighlight && isHighlightMarkerAt(safeExcerpt, p)) {
-    inHighlight = false;
-    p += 2;
-  }
-
-  if (hadHeadingPrefix) {
-    const beforeTrailingHashes = p;
-    while (p < safeExcerpt.length && (safeExcerpt[p] === " " || safeExcerpt[p] === "\t")) {
-      p += 1;
-    }
-    if (safeExcerpt[p] === "#") {
-      while (p < safeExcerpt.length && safeExcerpt[p] === "#") {
-        p += 1;
-      }
-    } else {
-      p = beforeTrailingHashes;
-    }
-  }
-
-  if (p >= safeExcerpt.length) {
+  const afterHashes = hadHeadingPrefix
+    ? consumeTrailingHeadingHashes(safeExcerpt, matched.nextIndex)
+    : matched.nextIndex;
+  if (afterHashes >= safeExcerpt.length) {
     return "";
   }
 
-  const boundaryChar = safeExcerpt.charAt(p);
+  const boundaryChar = safeExcerpt.charAt(afterHashes);
   if (!/\s/.test(boundaryChar) && !EXCERPT_TITLE_SEPARATOR_RE.test(boundaryChar)) {
     return safeExcerpt;
   }
 
-  let scan = p;
-  while (scan < safeExcerpt.length && (safeExcerpt[scan] === " " || safeExcerpt[scan] === "\t")) {
-    scan += 1;
-  }
-  if (safeExcerpt[scan] === "\r" || safeExcerpt[scan] === "\n") {
-    p = scan;
-    while (
-      p < safeExcerpt.length &&
-      (safeExcerpt[p] === "\r" || safeExcerpt[p] === "\n" || safeExcerpt[p] === " " || safeExcerpt[p] === "\t")
-    ) {
-      p += 1;
-    }
-  } else {
-    while (
-      p < safeExcerpt.length &&
-      (safeExcerpt[p] === " " ||
-        safeExcerpt[p] === "\t" ||
-        EXCERPT_TITLE_SEPARATOR_RE.test(safeExcerpt.charAt(p)))
-    ) {
-      if (inHighlight && isHighlightMarkerAt(safeExcerpt, p)) {
-        inHighlight = false;
-        p += 2;
-        continue;
-      }
-      p += 1;
-    }
-    if (inHighlight && isHighlightMarkerAt(safeExcerpt, p)) {
-      inHighlight = false;
-      p += 2;
-    }
-    while (p < safeExcerpt.length && /\s/.test(safeExcerpt.charAt(p))) {
-      p += 1;
-    }
-  }
-
-  const remainder = safeExcerpt.slice(p).trim();
+  const afterSep = consumeExcerptTitleSeparators(safeExcerpt, afterHashes, matched.inHighlight);
+  const remainder = safeExcerpt.slice(afterSep.nextIndex).trim();
   if (!remainder) return "";
-  if (inHighlight) {
-    if (isHighlightMarkerAt(remainder, 0)) {
-      return remainder.slice(2).trimStart();
-    }
-    return `==${remainder}`;
+  if (afterSep.inHighlight) {
+    return isHighlightMarkerAt(remainder, 0)
+      ? remainder.slice(2).trimStart()
+      : `==${remainder}`;
   }
   return remainder;
 }

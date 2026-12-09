@@ -190,7 +190,7 @@ export async function searchKeywordWithFallback(params: {
   return merged.slice(0, input.limit);
 }
 
-export function fuseFtsAndOramaHits(
+function fuseFtsAndOramaHits(
   ftsEntries: readonly FtsChunkEntry[],
   oramaHits: ReadonlyArray<{
     readonly chunkId: DocumentChunkId;

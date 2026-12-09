@@ -1,10 +1,7 @@
 import {
   asSpaceId,
-  buildMatchingSpaceIds,
   formatRelativeTime,
-  isEmptyDailyDocument,
   projectLibraryDocuments,
-  tagMatchesHierarchyFilter,
   type DocumentKind,
   type DocumentSummary,
   type HighlightColor,
@@ -13,14 +10,6 @@ import {
   type SpaceId,
   type WorkspaceHighlightItem,
 } from "@inkade/core";
-
-export {
-  buildMatchingSpaceIds,
-  isEmptyDailyDocument,
-  projectLibraryDocuments,
-  tagMatchesHierarchyFilter,
-};
-
 export type LibraryViewMode = "documents" | "highlights" | "tasks" | "trash";
 export type LibrarySortMode = "updated" | "created" | "title";
 export type LibraryKindFilter = "all" | DocumentKind;

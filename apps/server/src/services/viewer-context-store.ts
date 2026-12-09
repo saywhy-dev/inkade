@@ -15,7 +15,7 @@ import {
 } from "./scope-guard.ts";
 
 export const DEFAULT_VIEWER_CONTEXT_TTL_MS = 30_000;
-export const DEFAULT_MAX_VIEWER_CONTEXT_ENTRIES = 1_000;
+const DEFAULT_MAX_VIEWER_CONTEXT_ENTRIES = 1_000;
 
 interface StoredViewerContextEntry {
   readonly workspaceId: WorkspaceId;

@@ -29,7 +29,7 @@ export function createStyledTextRun(text: string, style: InlineStyle = {}): Text
 }
 
 /** Inline nodes inside a hyperlink keep the `Hyperlink` character style but not the link itself. */
-export function renderLinkTextRuns(
+function renderLinkTextRuns(
   nodes: readonly PhrasingContent[],
   style: InlineStyle,
 ): TextRun[] {

@@ -124,10 +124,14 @@ export const INLINE_MIGRATIONS: readonly InlineSqliteMigration[] = INLINE_MIGRAT
 });
 
 function hasMigrationsTable(sqlite: Database): boolean {
-  const row = sqlite
-    .query<{ name: string }, [string]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(MIGRATIONS_TABLE);
-  return row !== null;
+  const stmt = sqlite.prepare<{ name: string }, [string]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+  );
+  try {
+    return stmt.get(MIGRATIONS_TABLE) !== null;
+  } finally {
+    stmt.finalize();
+  }
 }
 
 function getMigrationState(sqlite: Database): {
@@ -138,11 +142,16 @@ function getMigrationState(sqlite: Database): {
   if (!hasMigrationsTable(sqlite)) {
     return { lastCreatedAt: null, appliedCount: 0, appliedHashes: new Set() };
   }
-  const rows = sqlite
-    .query<{ hash: string; created_at: number | string }, []>(
-      `SELECT hash, created_at FROM "${MIGRATIONS_TABLE}" ORDER BY created_at DESC`,
-    )
-    .all();
+  const stmt = sqlite.prepare<{ hash: string; created_at: number | string }, []>(
+    `SELECT hash, created_at FROM "${MIGRATIONS_TABLE}" ORDER BY created_at DESC`,
+  );
+  const rows = (() => {
+    try {
+      return stmt.all();
+    } finally {
+      stmt.finalize();
+    }
+  })();
   const newest = rows[0];
   return {
     lastCreatedAt: newest !== undefined ? Number(newest.created_at) : null,
@@ -193,26 +202,30 @@ export function applyInlineSqliteMigrations(sqlite: Database): ApplyInlineSqlite
     `INSERT INTO "${MIGRATIONS_TABLE}" ("hash", "created_at") VALUES (?, ?)`,
   );
 
-  sqlite.exec("BEGIN");
   try {
-    for (const migration of pending) {
-      const statements = migration.sql.split(STATEMENT_BREAKPOINT);
-      for (const stmt of statements) {
-        if (stmt.trim().length > 0) {
-          sqlite.exec(stmt);
-        }
-      }
-      insertMigration.run(migration.hash, migration.when);
-      appliedTags.push(migration.tag);
-    }
-    sqlite.exec("COMMIT");
-  } catch (err) {
+    sqlite.exec("BEGIN");
     try {
-      sqlite.exec("ROLLBACK");
-    } catch {
-      /* ignore rollback error after primary migration failure */
+      for (const migration of pending) {
+        const statements = migration.sql.split(STATEMENT_BREAKPOINT);
+        for (const stmt of statements) {
+          if (stmt.trim().length > 0) {
+            sqlite.exec(stmt);
+          }
+        }
+        insertMigration.run(migration.hash, migration.when);
+        appliedTags.push(migration.tag);
+      }
+      sqlite.exec("COMMIT");
+    } catch (err) {
+      try {
+        sqlite.exec("ROLLBACK");
+      } catch {
+        /* ignore rollback error after primary migration failure */
+      }
+      throw err;
     }
-    throw err;
+  } finally {
+    insertMigration.finalize();
   }
 
   return {

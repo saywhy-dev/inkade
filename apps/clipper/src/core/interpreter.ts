@@ -26,7 +26,7 @@ export function isAiProviderReady(config: ClipperAiProviderConfig): boolean {
   return Boolean(config.enabled && config.apiKey.trim() && config.model.trim());
 }
 
-export function hasServerAiConnection(server?: ClipperAiServerConnection): boolean {
+function hasServerAiConnection(server?: ClipperAiServerConnection): boolean {
   return Boolean(
     server?.client || (server?.serverUrl?.trim() && server?.token?.trim()),
   );

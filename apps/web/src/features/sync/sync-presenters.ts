@@ -8,9 +8,9 @@ import { formatTimestamp } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { BrowserStorageHealthSnapshot, SyncStatusPillTone } from "./types.ts";
 
-export const SYNC_REPLICA_DB_PREFIX = "inkade_replica_" as const;
-export const SYNC_OUTBOX_DB_PREFIX = "inkade_outbox_" as const;
-export const MAX_VISIBLE_DIAGNOSTICS = 50 as const;
+const SYNC_REPLICA_DB_PREFIX = "inkade_replica_" as const;
+const SYNC_OUTBOX_DB_PREFIX = "inkade_outbox_" as const;
+const MAX_VISIBLE_DIAGNOSTICS = 50 as const;
 
 export type SyncTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
