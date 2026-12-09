@@ -186,6 +186,16 @@ PushPhaseCommit ==
 
 \* runPullPhase (engine-pull-phase.ts:130-206) + pullDeltaCore (pull/delta.ts:31-189)
 \* receiving a live server response.
+\*
+\* Out-of-model dimension (documented, deliberately not encoded): `pullDeltaCore` also turns an
+\* un-hydratable `put` document row into a content-free `del` tombstone when the token's
+\* `allowedKinds` / `tagAllowlist` no longer matches (scope.ts
+\* `isScopeRestrictedDocumentPutTombstoneVisible`). Tag/kind revocation leaves `scopeHash` unchanged,
+\* so CVR never runs for it; the revocation is carried by the same delta page instead. That table is
+\* orthogonal to the two space scopes this model quantifies over (wide/narrow), and adding it would
+\* need a per-document visibility dimension the verification bounds explicitly exclude. The space
+\* revocation path this model DOES encode (`isScopeRevokedDocumentPut` + CVR) is unchanged, so all
+\* six invariants below remain the ones the code must satisfy.
 PullDeltaLive ==
   /\ pc = "pull_delta"
   /\ IF (cEpoch /= 0 /\ cEpoch /= srvEpoch) \/ (cLastSeq > srvSeq)

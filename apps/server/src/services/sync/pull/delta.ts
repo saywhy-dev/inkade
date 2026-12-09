@@ -15,6 +15,7 @@ import {
   encodeCursor,
   entityLookupKey,
   isChangelogDeleteVisible,
+  isScopeRestrictedDocumentPutTombstoneVisible,
   isScopeRevokedDocumentPut,
   measureRecordBytes,
   needsScopedDeleteRebootstrap,
@@ -134,7 +135,15 @@ export async function pullDeltaCore(
         const item = hydratedMap.get(entityLookupKey(row.entityType, row.entityId));
         if (item) {
           record = toHydratedPullRecord(item);
-        } else if (isScopeRevokedDocumentPut(row, ctx.scopeFilter)) {
+        } else if (
+          isScopeRevokedDocumentPut(row, ctx.scopeFilter) ||
+          isScopeRestrictedDocumentPutTombstoneVisible(row, ctx.scopeFilter)
+        ) {
+          // A `put` that no longer hydrates for this principal is a revocation: either the document
+          // left the token's space scope, or its tags/kind no longer match. Emit the same
+          // content-free `del` tombstone the delete path uses so the device purges it immediately
+          // instead of waiting for a cooldown-gated checksum repair (which is skipped while the
+          // outbox is non-empty).
           record = {
             entityType: row.entityType,
             entityId: row.entityId,

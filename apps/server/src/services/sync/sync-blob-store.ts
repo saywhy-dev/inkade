@@ -157,35 +157,62 @@ export class SyncBlobStore implements SyncBlobStager {
     return target;
   }
 
-  private async measurePrincipalStagingUsage(
+  /**
+   * Per-principal staging usage (`sha256 -> byteSize`), built by ONE directory scan per principal
+   * per process and then maintained incrementally.
+   *
+   * `putChunk` used to `readdir` the whole workspace tree and read every `meta.json` on every
+   * 384 KiB chunk: a 32 MB document (86 chunks) with a few concurrently-staging principals meant
+   * thousands of syscalls per upload. The counters are authoritative for this process; any pruning
+   * pass invalidates them lazily (`pruneExpiredBlobs`), which is the only path that removes dirs
+   * behind the store's back.
+   */
+  private readonly principalUsage = new Map<string, Map<string, number>>();
+
+  private principalUsageKey(workspaceId: string, principalKey: string): string {
+    return `${workspaceId}\0${principalKey}`;
+  }
+
+  private async loadPrincipalUsage(
     workspaceId: string,
     principalKey: string,
-    excludeSha256: string,
-  ): Promise<{ readonly blobCount: number; readonly totalBytes: number }> {
+  ): Promise<Map<string, number>> {
+    const key = this.principalUsageKey(workspaceId, principalKey);
+    const cached = this.principalUsage.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const scanned = await this.scanPrincipalStagingUsage(workspaceId, principalKey);
+    this.principalUsage.set(key, scanned);
+    return scanned;
+  }
+
+  private async scanPrincipalStagingUsage(
+    workspaceId: string,
+    principalKey: string,
+  ): Promise<Map<string, number>> {
+    const usage = new Map<string, number>();
     const wsDir = join(this.blobsRoot, workspaceId);
     let entries;
     try {
       entries = await readdir(wsDir, { withFileTypes: true });
     } catch (err) {
       if (isEnoentError(err)) {
-        return { blobCount: 0, totalBytes: 0 };
+        return usage;
       }
       throw err;
     }
 
-    let blobCount = 0;
-    let totalBytes = 0;
     for (const entry of entries) {
-      if (!entry.isDirectory() || !SHA256_HEX_RE.test(entry.name) || entry.name === excludeSha256) {
+      if (!entry.isDirectory() || !SHA256_HEX_RE.test(entry.name)) {
         continue;
       }
       const meta = await readMetaIfExists(join(wsDir, entry.name, "meta.json")).catch(() => null);
       if (meta && meta.ownerPrincipalKey === principalKey) {
-        blobCount += 1;
-        totalBytes += meta.byteSize;
+        usage.set(entry.name, meta.byteSize);
       }
     }
-    return { blobCount, totalBytes };
+    return usage;
   }
 
   private async runWithBlobLock<T>(
@@ -261,10 +288,16 @@ export class SyncBlobStore implements SyncBlobStager {
           );
         }
 
+        let cachedUsage: Map<string, number> | null = null;
         if (principalKey) {
-          const usage = await this.measurePrincipalStagingUsage(workspaceId, principalKey, sha256);
-          const projectedBlobs = usage.blobCount + 1;
-          const projectedBytes = usage.totalBytes + nextByteSize;
+          cachedUsage = await this.loadPrincipalUsage(workspaceId, principalKey);
+          let projectedBytes = nextByteSize;
+          let projectedBlobs = 1;
+          for (const [entrySha, entryBytes] of cachedUsage) {
+            if (entrySha === sha256) continue;
+            projectedBlobs += 1;
+            projectedBytes += entryBytes;
+          }
           if (
             projectedBlobs > this.maxBlobsPerPrincipal ||
             projectedBytes > this.maxBytesPerPrincipal
@@ -294,6 +327,7 @@ export class SyncBlobStore implements SyncBlobStager {
           updatedAt: now,
         };
         await writeAtomicFile(metaPath, JSON.stringify(updatedMeta));
+        cachedUsage?.set(sha256, nextByteSize);
 
         const receivedChunks = Object.keys(nextChunks).length;
         if (receivedChunks < totalChunks) {
@@ -333,6 +367,7 @@ export class SyncBlobStore implements SyncBlobStager {
         );
         if (actualSha256 !== sha256) {
           await rm(blobDir, { recursive: true, force: true });
+          cachedUsage?.delete(sha256);
           throw new InkadeError("VALIDATION_ERROR", "Assembled blob SHA-256 mismatch");
         }
 
@@ -432,6 +467,8 @@ export class SyncBlobStore implements SyncBlobStager {
 
     const nowMs = Date.now();
     let prunedCount = 0;
+    // Directories disappear behind the incremental counters: drop them and re-scan lazily.
+    this.principalUsage.clear();
 
     for (const wsEntry of workspaceEntries) {
       if (!wsEntry.isDirectory() || !SAFE_WORKSPACE_ID_RE.test(wsEntry.name)) continue;

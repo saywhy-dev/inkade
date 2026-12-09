@@ -263,6 +263,41 @@ export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScope
  * document that was created and edited exclusively outside the token's spaces never produces a
  * tombstone (no existence oracle).
  */
+/**
+ * Decides whether an un-hydratable `put` document row must become a content-free `del` tombstone
+ * because the token's `allowedKinds` / `tagAllowlist` no longer matches it.
+ *
+ * `isScopeRevokedDocumentPut` only inspects spaces and returns immediately for a token without a
+ * space restriction, so a tag- or kind-restricted token never received a revocation tombstone: the
+ * owner removed the `work` tag, the `put` row stopped hydrating, `scopeHash` stayed unchanged (CVR
+ * never runs), and the full document body survived on the device forever. `prev_kind` /
+ * `prev_tags_json` are cumulative snapshots of what the token could observe, so a document that
+ * never matched the filter still produces no existence oracle.
+ */
+export function isScopeRestrictedDocumentPutTombstoneVisible(
+  row: SyncChangelogRow,
+  scope: SyncScopeFilter,
+): boolean {
+  if (row.op !== "put" || row.entityType !== "document") {
+    return false;
+  }
+  if (isZeroSpaceScope(scope)) {
+    return false;
+  }
+  if (scope.allowedKinds === undefined && scope.tagAllowlist === undefined) {
+    return false;
+  }
+  if (scope.allowedSpaceIds !== "*") {
+    if (row.spaceId === null) {
+      return false;
+    }
+    if (!scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
+      return false;
+    }
+  }
+  return isScopedDocumentTombstoneVisible(row, scope);
+}
+
 export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (row.op !== "put" || row.entityType !== "document") {
     return false;
