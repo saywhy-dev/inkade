@@ -39,6 +39,8 @@ export interface WebExtDnrRule {
   readonly condition: {
     readonly urlFilter?: string | undefined;
     readonly requestDomains?: readonly string[] | undefined;
+    readonly initiatorDomains?: readonly string[] | undefined;
+    readonly tabIds?: readonly number[] | undefined;
     readonly resourceTypes?: readonly string[] | undefined;
   };
 }
@@ -177,6 +179,7 @@ export interface WebExtApi {
   } | undefined;
   readonly declarativeNetRequest?: {
     getDynamicRules?(): Promise<WebExtDnrRule[]>;
+    getSessionRules?(): Promise<WebExtDnrRule[]>;
     updateDynamicRules(options: {
       readonly removeRuleIds?: readonly number[] | undefined;
       readonly addRules?: readonly WebExtDnrRule[] | undefined;

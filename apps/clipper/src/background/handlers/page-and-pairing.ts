@@ -4,6 +4,7 @@ import {
   lookupClipState,
   resolveClipperConnection,
 } from "../../core/connection.ts";
+import { stripSensitiveUrlQuery } from "../../core/lookup-url.ts";
 import {
   CLIPPER_MESSAGES,
   type ClipperBackgroundMessage,
@@ -57,32 +58,44 @@ export async function handlePageReady(tabId: number | undefined, pageUrl: string
   if (!settings.serverUrl || !settings.token) return;
 
   const ext = getWebExt();
+
+  // Automatic background lookups are opt-in (highlight auto-restore). Without it there is no
+  // user-visible reason to report every visited page to the server on each navigation; the
+  // popup and side panel look up on demand when the user actually opens them.
+  if (!settings.autoRestoreHighlights) {
+    if (settings.showFloatingToolbar) {
+      await ensureScriptInjected(tabId, "content-page-ui.js");
+    }
+    return;
+  }
+
+  // Never transmit URL fragments or one-time/session secrets (reset tokens, OAuth code/state,
+  // signed-URL signatures, API keys) that pages routinely keep in the query string.
+  const lookupUrl = stripSensitiveUrlQuery(pageUrl);
+  if (!lookupUrl) return;
+
   try {
     const client = createClipperSdkClient(settings);
-    const lookup = await lookupClipState(client, pageUrl);
+    const lookup = await lookupClipState(client, lookupUrl);
     await updateTabClipBadge(tabId, lookup);
 
-    if (settings.autoRestoreHighlights) {
-      if (lookup.highlights.length > 0) {
-        await sendMessageEnsuringScript(tabId, "content-page-ui.js", {
+    if (lookup.highlights.length > 0) {
+      await sendMessageEnsuringScript(tabId, "content-page-ui.js", {
+        type: CLIPPER_MESSAGES.renderHighlights,
+        documentId: lookup.document?.id,
+        highlights: lookup.highlights,
+      });
+    } else {
+      await ext?.tabs
+        ?.sendMessage(tabId, {
           type: CLIPPER_MESSAGES.renderHighlights,
           documentId: lookup.document?.id,
-          highlights: lookup.highlights,
-        });
-      } else {
-        await ext?.tabs
-          ?.sendMessage(tabId, {
-            type: CLIPPER_MESSAGES.renderHighlights,
-            documentId: lookup.document?.id,
-            highlights: [],
-          })
-          .catch(() => { /* tab may have navigated or closed before message landed */ });
-        if (settings.showFloatingToolbar) {
-          await ensureScriptInjected(tabId, "content-page-ui.js");
-        }
+          highlights: [],
+        })
+        .catch(() => { /* tab may have navigated or closed before message landed */ });
+      if (settings.showFloatingToolbar) {
+        await ensureScriptInjected(tabId, "content-page-ui.js");
       }
-    } else if (settings.showFloatingToolbar) {
-      await ensureScriptInjected(tabId, "content-page-ui.js");
     }
   } catch {
     // Silent ignore when server is offline
