@@ -12,7 +12,9 @@ import {
   writeCachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
 import { registerWebSyncSessionPurger } from "../../lib/sync-session-purge.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useAuthOfflineFallback } from "./useAuthOfflineFallback.ts";
+import { useEventDrivenWhoamiRevalidation } from "./useAuthWhoamiRevalidation.ts";
 
 const WORKSPACE_SCOPE = "http://localhost:3456";
 const EMERGENCY_DRAFT_KEY = `inkade:doc-emergency-draft:v1:${WORKSPACE_SCOPE}:doc_revoked`;
@@ -24,6 +26,9 @@ function revokedWhoami() {
     scope: { permission: "write", spaceIds: ["spc_research"] },
   } as never;
 }
+
+const TOKENS_QUERY_KEY = ["tokens"] as const;
+const DOCUMENTS_QUERY_KEY = ["documents"] as const;
 
 describe("useAuthOfflineFallback workspace revocation", () => {
   let harness: WebDomHarness | null = null;
@@ -150,6 +155,131 @@ describe("useAuthOfflineFallback workspace revocation", () => {
           queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined,
         { label: "403 revocation with no active workspace still purges local state" },
       );
+    } finally {
+      await handle.unmount();
+    }
+  });
+});
+
+describe("useEventDrivenWhoamiRevalidation", () => {
+  let harness: WebDomHarness | null = null;
+  const initialRealtimeState = useWorkspaceShellStore.getState().realtimeState;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+    useWorkspaceShellStore.setState({ realtimeState: initialRealtimeState });
+  });
+
+  function seedWhoami(queryClient: ReturnType<typeof createTestQueryClient>) {
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), { userId: "usr_active" });
+    const query = queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() });
+    if (!query) throw new Error("whoami query was not seeded");
+    return query;
+  }
+
+  async function mountRevalidationProbe(
+    queryClient: ReturnType<typeof createTestQueryClient>,
+    activeWorkspaceId: string | null = null,
+    embed = false,
+  ) {
+    function Probe() {
+      useEventDrivenWhoamiRevalidation(queryClient, activeWorkspaceId, embed);
+      return createElement("div", { "data-testid": "revalidation-probe" });
+    }
+    return renderWithApp(createElement(Probe), {
+      client: createTestInkadeClient(),
+      container: harness?.container,
+      queryClient,
+    });
+  }
+
+  async function failQuery(
+    queryClient: ReturnType<typeof createTestQueryClient>,
+    queryKey: readonly unknown[],
+    error: InkadeApiError,
+  ): Promise<void> {
+    await queryClient
+      .fetchQuery({ queryKey, queryFn: () => Promise.reject(error) })
+      .catch(() => undefined);
+  }
+
+  it("does not invalidate whoami for an admin-only tokens query 403", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/settings/account", locale: "en-US" });
+    const queryClient = createTestQueryClient();
+    const whoamiQuery = seedWhoami(queryClient);
+    const handle = await mountRevalidationProbe(queryClient);
+
+    try {
+      await failQuery(
+        queryClient,
+        TOKENS_QUERY_KEY,
+        new InkadeApiError(403, "FORBIDDEN", "Scoped token cannot access tokens"),
+      );
+      expect(whoamiQuery.state.isInvalidated).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("invalidates whoami for a workspace membership revocation 403", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/settings/account", locale: "en-US" });
+    const queryClient = createTestQueryClient();
+    const whoamiQuery = seedWhoami(queryClient);
+    const handle = await mountRevalidationProbe(queryClient);
+
+    try {
+      await failQuery(
+        queryClient,
+        DOCUMENTS_QUERY_KEY,
+        new InkadeApiError(403, "FORBIDDEN", "Access to requested workspace is forbidden"),
+      );
+      await waitForCondition(() => whoamiQuery.state.isInvalidated, {
+        label: "workspace revocation invalidates whoami",
+      });
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("invalidates whoami for fatal realtime state with an active workspace", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/settings/account", locale: "en-US" });
+    useWorkspaceShellStore.setState({ realtimeState: "fatal" });
+    const queryClient = createTestQueryClient();
+    const whoamiQuery = seedWhoami(queryClient);
+    const handle = await mountRevalidationProbe(queryClient, "ws_active", false);
+
+    try {
+      await waitForCondition(() => whoamiQuery.state.isInvalidated, {
+        label: "fatal realtime state invalidates whoami",
+      });
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("invalidates whoami for a mutation write-permission 403", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_active", locale: "en-US" });
+    const queryClient = createTestQueryClient();
+    const whoamiQuery = seedWhoami(queryClient);
+    const handle = await mountRevalidationProbe(queryClient);
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: ["documents", "write"],
+      mutationFn: () =>
+        Promise.reject(
+          new InkadeApiError(
+            403,
+            "FORBIDDEN",
+            'Workspace role "viewer" cannot perform "write" (requires "editor" or higher)',
+          ),
+        ),
+    });
+
+    try {
+      await mutation.execute(undefined).catch(() => undefined);
+      await waitForCondition(() => whoamiQuery.state.isInvalidated, {
+        label: "write-permission denial invalidates whoami",
+      });
     } finally {
       await handle.unmount();
     }
