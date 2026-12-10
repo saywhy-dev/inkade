@@ -21,10 +21,12 @@ import type { DocumentServiceDeps } from "./types.ts";
 /**
  * Lists a document's newest revisions.
  *
- * The repo always applies a SQL LIMIT (`DEFAULT_REVISIONS_LIMIT`, clamped to
- * `MAX_REVISIONS_LIMIT`) and writes prune to `MAX_RETAINED_REVISIONS_PER_DOCUMENT`, so this endpoint
- * can never materialise an unbounded history or an unbounded payload. Clients that need an older
- * snapshot fetch it individually through `getRevision(version)` / the diff endpoint.
+ * The repo always applies a SQL LIMIT (`DEFAULT_REVISIONS_LIMIT` = 50, clamped to
+ * `MAX_REVISIONS_LIMIT` = 200) and writes prune history to the newest
+ * `MAX_RETAINED_REVISIONS_PER_DOCUMENT` (100) revisions per document, bounding both storage and
+ * response payload size. Any retained version outside the default 50-row page can be fetched
+ * individually via `getRevision(version)` / the diff endpoint; pruned versions beyond the 100-row
+ * retention window return `404 NOT_FOUND`.
  */
 export async function listRevisionsOp(
   deps: DocumentServiceDeps,
