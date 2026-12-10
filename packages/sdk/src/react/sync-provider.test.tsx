@@ -1915,6 +1915,10 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
 });
 
 describe("useInkadeRealtimeSync lastEventId preservation", () => {
+  afterEach(() => {
+    teardownJsdom();
+  });
+
   test("token rotation resubscribes with the last applied event id", async () => {
     const queryClient = new QueryClient();
     const seenLastEventIds: Array<string | null> = [];
@@ -1951,14 +1955,18 @@ describe("useInkadeRealtimeSync lastEventId preservation", () => {
     }
 
     const mount = await mountInDom(<RealtimeResumeHarness token="tok_embed_a" />);
-    await waitForCondition(() => receivedSeqs.length === 1, { label: "initial realtime event" });
-    expect(seenLastEventIds).toEqual([null]);
+    try {
+      await waitForCondition(() => receivedSeqs.length === 1, { label: "initial realtime event" });
+      expect(seenLastEventIds).toEqual([null]);
 
-    await mount.rerender(<RealtimeResumeHarness token="tok_embed_b" />);
-    await waitForCondition(() => seenLastEventIds.length === 2, {
-      label: "realtime resubscription after token rotation",
-    });
-    await mount.unmount();
+      await mount.rerender(<RealtimeResumeHarness token="tok_embed_b" />);
+      await waitForCondition(() => seenLastEventIds.length === 2, {
+        label: "realtime resubscription after token rotation",
+      });
+    } finally {
+      queryClient.clear();
+      await mount.unmount();
+    }
 
     expect(seenLastEventIds).toEqual([null, "7"]);
   });
