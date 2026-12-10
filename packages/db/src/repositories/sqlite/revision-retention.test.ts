@@ -3,6 +3,7 @@ import {
   DEFAULT_REVISIONS_LIMIT,
   MAX_RETAINED_REVISIONS_PER_DOCUMENT,
 } from "../../index.ts";
+import { resolveMaxRetainedRevisionsPerDocument } from "./revision-helpers.ts";
 import { seedTestDocument, withTestDb, type TestSqliteContext } from "../../test-helpers/sqlite-harness.ts";
 
 describe("bounded revision history (S02-P1-3)", () => {
@@ -72,6 +73,55 @@ describe("bounded revision history (S02-P1-3)", () => {
       expect(await ctx.repos.revisionLink.getRevision(doc.id, oldestKept)).not.toBeNull();
       expect(await ctx.repos.revisionLink.getRevision(doc.id, oldestKept - 1)).toBeNull();
     });
+  });
+
+  test("INKADE_MAX_RETAINED_REVISIONS configures retention, clamps extremes and supports 0 for unlimited", async () => {
+    expect(resolveMaxRetainedRevisionsPerDocument(undefined)).toBe(MAX_RETAINED_REVISIONS_PER_DOCUMENT);
+    expect(resolveMaxRetainedRevisionsPerDocument("")).toBe(MAX_RETAINED_REVISIONS_PER_DOCUMENT);
+    expect(resolveMaxRetainedRevisionsPerDocument("not-a-number")).toBe(MAX_RETAINED_REVISIONS_PER_DOCUMENT);
+    expect(resolveMaxRetainedRevisionsPerDocument("-5")).toBe(MAX_RETAINED_REVISIONS_PER_DOCUMENT);
+    expect(resolveMaxRetainedRevisionsPerDocument("0")).toBe(0);
+    expect(resolveMaxRetainedRevisionsPerDocument("3")).toBe(10);
+    expect(resolveMaxRetainedRevisionsPerDocument("42")).toBe(42);
+    expect(resolveMaxRetainedRevisionsPerDocument("99999")).toBe(10_000);
+
+    const prevEnv = process.env.INKADE_MAX_RETAINED_REVISIONS;
+    try {
+      process.env.INKADE_MAX_RETAINED_REVISIONS = "12";
+      await withTestDb(async (ctx: TestSqliteContext) => {
+        const doc = await seedTestDocument(ctx);
+        for (let i = 1; i <= 20; i += 1) {
+          await ctx.repos.document.updateDocument(ctx.workspace.id, doc.id, {
+            contentMarkdown: `Configured cap ${i}`,
+          });
+        }
+        const row = ctx.sqlite
+          .query<{ cnt: number }, [string]>(
+            "SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id = ?",
+          )
+          .get(doc.id);
+        expect(Number(row?.cnt ?? 0)).toBe(12);
+      });
+
+      process.env.INKADE_MAX_RETAINED_REVISIONS = "0";
+      await withTestDb(async (ctx: TestSqliteContext) => {
+        const doc = await seedTestDocument(ctx);
+        for (let i = 1; i <= 20; i += 1) {
+          await ctx.repos.document.updateDocument(ctx.workspace.id, doc.id, {
+            contentMarkdown: `Unlimited ${i}`,
+          });
+        }
+        const row = ctx.sqlite
+          .query<{ cnt: number }, [string]>(
+            "SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id = ?",
+          )
+          .get(doc.id);
+        expect(Number(row?.cnt ?? 0)).toBe(21);
+      });
+    } finally {
+      if (prevEnv === undefined) delete process.env.INKADE_MAX_RETAINED_REVISIONS;
+      else process.env.INKADE_MAX_RETAINED_REVISIONS = prevEnv;
+    }
   });
 });
 

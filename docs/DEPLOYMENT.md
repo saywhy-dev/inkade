@@ -160,7 +160,7 @@ Verify these controls before opening your instance to the internet:
 - [ ] `INKADE_ALLOW_SIGNUP=false` (or left unset) and initial owner account has already been registered right after first boot.
 - [ ] MCP integrations use least-privilege scoped tokens (`spaceIds`, `tagAllowlist`, `allowedKinds`, `denyHardDelete: true`).
 - [ ] Untrusted attachment downloads remain safe (`GET /api/v1/attachments/:id/download` forces `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox` for HTML/SVG files).
-- [ ] Document revisions retain the newest 100 snapshots per document on write (bounding SQLite growth and `/revisions` responses); use scheduled SQLite backups below if archival retention beyond 100 edits is needed.
+- [ ] Document revisions retain the newest 200 snapshots per document on write by default (configurable via `INKADE_MAX_RETAINED_REVISIONS`, range `10..10000`, or `0` to disable automatic pruning); use scheduled SQLite backups below for long-term archival.
 
 ---
 

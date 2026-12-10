@@ -23,10 +23,11 @@ import type { DocumentServiceDeps } from "./types.ts";
  *
  * The repo always applies a SQL LIMIT (`DEFAULT_REVISIONS_LIMIT` = 50, clamped to
  * `MAX_REVISIONS_LIMIT` = 200) and writes prune history to the newest
- * `MAX_RETAINED_REVISIONS_PER_DOCUMENT` (100) revisions per document, bounding both storage and
- * response payload size. Any retained version outside the default 50-row page can be fetched
- * individually via `getRevision(version)` / the diff endpoint; pruned versions beyond the 100-row
- * retention window return `404 NOT_FOUND`.
+ * `MAX_RETAINED_REVISIONS_PER_DOCUMENT` (default 200, configurable via
+ * `INKADE_MAX_RETAINED_REVISIONS`, or `0` to disable pruning) revisions per document, bounding both
+ * storage and response payload size. Any retained version outside the default 50-row page can be
+ * fetched individually via `getRevision(version)` / the diff endpoint; pruned versions beyond the
+ * active retention window return `404 NOT_FOUND`.
  */
 export async function listRevisionsOp(
   deps: DocumentServiceDeps,

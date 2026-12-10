@@ -98,7 +98,9 @@ export interface CreateHighlightCommentRecordInput {
  */
 export const DEFAULT_REVISIONS_LIMIT = 50;
 export const MAX_REVISIONS_LIMIT = 200;
-export const MAX_RETAINED_REVISIONS_PER_DOCUMENT = 100;
+export const MAX_RETAINED_REVISIONS_PER_DOCUMENT = 200;
+export const MIN_CONFIGURABLE_RETAINED_REVISIONS = 10;
+export const MAX_CONFIGURABLE_RETAINED_REVISIONS = 10_000;
 
 export interface ListRevisionsOptions {
   readonly limit?: number | undefined;
