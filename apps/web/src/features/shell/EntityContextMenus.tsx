@@ -1,0 +1,298 @@
+import type { DocumentSummary, Space, SpaceId, TaskPriority } from "@inkade/core";
+import type { useInkadeTranslation } from "@inkade/i18n";
+import { SpaceIcon } from "@inkade/ui";
+import {
+  CalendarIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  CodeFileIcon,
+  Columns2Icon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  FlagIcon,
+  FolderMoveIcon,
+  HashtagIcon,
+  Link2Icon,
+  PinIcon,
+  PinOffIcon,
+  PrinterIcon,
+  SendIcon,
+  ShareIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
+import type { EntityContextMenuEntry } from "./EntityContextMenu.tsx";
+
+type ContextMenuTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
+
+export interface DocumentContextMenuHandlers {
+  readonly doc: Pick<DocumentSummary, "id" | "title" | "spaceId" | "pinned">;
+  readonly spaces: readonly Space[];
+  readonly isReadOnly?: boolean | undefined;
+  readonly canSplit?: boolean | undefined;
+  readonly onOpen: () => void;
+  readonly onOpenSplit?: (() => void) | undefined;
+  readonly onMoveSpace?: ((spaceId: SpaceId) => void) | undefined;
+  readonly onManageTags?: (() => void) | undefined;
+  readonly onTogglePin?: (() => void) | undefined;
+  readonly onDispatchAde?: (() => void) | undefined;
+  readonly onCopyLink?: (() => void) | undefined;
+  readonly onCopyTitle?: (() => void) | undefined;
+  readonly onCopyMarkdown?: (() => void) | undefined;
+  readonly onCopyPrompt?: (() => void) | undefined;
+  readonly onExportMd?: (() => void) | undefined;
+  readonly onExportHtml?: (() => void) | undefined;
+  readonly onExportDocx?: (() => void) | undefined;
+  readonly onPrintPdf?: (() => void) | undefined;
+  readonly onShare?: (() => void) | undefined;
+  readonly onTrash?: (() => void) | undefined;
+}
+
+function buildDocCopySubItems(
+  handlers: DocumentContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const items: EntityContextMenuEntry[] = [];
+  if (handlers.onCopyLink) {
+    items.push({ kind: "item", id: "copy-link", label: t("common.contextCopyLink"), icon: <Link2Icon className="size-3.5" />, onSelect: handlers.onCopyLink });
+  }
+  if (handlers.onCopyTitle) {
+    items.push({ kind: "item", id: "copy-title", label: t("common.contextCopyTitle"), icon: <CopyIcon className="size-3.5" />, onSelect: handlers.onCopyTitle });
+  }
+  if (handlers.onCopyMarkdown) {
+    items.push({ kind: "item", id: "copy-md", label: t("common.contextCopyMarkdown"), icon: <CodeFileIcon className="size-3.5" />, onSelect: handlers.onCopyMarkdown });
+  }
+  if (handlers.onCopyPrompt) {
+    items.push({ kind: "item", id: "copy-prompt", label: t("common.contextCopyPrompt"), icon: <SparklesIcon className="size-3.5" />, onSelect: handlers.onCopyPrompt });
+  }
+  return items;
+}
+
+function buildDocExportSubItems(
+  handlers: DocumentContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const items: EntityContextMenuEntry[] = [];
+  if (handlers.onExportMd) {
+    items.push({ kind: "item", id: "export-md", label: t("document.exportMarkdownLabel"), icon: <DownloadIcon className="size-3.5" />, onSelect: handlers.onExportMd });
+  }
+  if (handlers.onExportHtml) {
+    items.push({ kind: "item", id: "export-html", label: t("editor.exportHtmlAction"), icon: <CodeFileIcon className="size-3.5" />, onSelect: handlers.onExportHtml });
+  }
+  if (handlers.onExportDocx) {
+    items.push({ kind: "item", id: "export-docx", label: t("document.exportDocxLabel"), icon: <FileTextIcon className="size-3.5" />, onSelect: handlers.onExportDocx });
+  }
+  if (handlers.onPrintPdf) {
+    items.push({ kind: "item", id: "print-pdf", label: t("editor.exportPdfAction"), icon: <PrinterIcon className="size-3.5" />, onSelect: handlers.onPrintPdf });
+  }
+  return items;
+}
+
+function buildDocMutationItems(
+  handlers: DocumentContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const { doc, spaces, isReadOnly = false } = handlers;
+  if (isReadOnly) return [];
+  const items: EntityContextMenuEntry[] = [];
+  if (handlers.onMoveSpace && spaces.length > 0) {
+    items.push({
+      kind: "sub",
+      id: "move-space",
+      label: t("common.contextMoveToSpace"),
+      icon: <FolderMoveIcon className="size-3.5" />,
+      items: spaces.map((space) => ({
+        kind: "item",
+        id: `move-${space.id}`,
+        label: space.name,
+        icon: <SpaceIcon color={space.color} icon={space.icon} size="xs" tone="mono" />,
+        disabled: space.id === doc.spaceId,
+        onSelect: () => handlers.onMoveSpace?.(space.id),
+      })),
+    });
+  }
+  if (handlers.onManageTags) {
+    items.push({ kind: "item", id: "tags", label: t("common.contextTags"), icon: <HashtagIcon className="size-3.5" />, onSelect: handlers.onManageTags });
+  }
+  if (handlers.onTogglePin) {
+    items.push({
+      kind: "item",
+      id: "toggle-pin",
+      label: doc.pinned ? t("document.unpin") : t("document.pin"),
+      icon: doc.pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />,
+      onSelect: handlers.onTogglePin,
+    });
+  }
+  if (handlers.onDispatchAde) {
+    items.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, onSelect: handlers.onDispatchAde });
+  }
+  return items;
+}
+
+export function buildDocumentContextMenuEntries(
+  handlers: DocumentContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const entries: EntityContextMenuEntry[] = [
+    { kind: "item", id: "open", label: t("common.contextOpen"), icon: <ExternalLinkIcon className="size-3.5" />, shortcut: "⏎", onSelect: handlers.onOpen },
+  ];
+  if (handlers.canSplit && handlers.onOpenSplit) {
+    entries.push({ kind: "item", id: "open-split", label: t("common.contextOpenSplit"), icon: <Columns2Icon className="size-3.5" />, shortcut: "⇧⏎", onSelect: handlers.onOpenSplit });
+  }
+
+  const mutationItems = buildDocMutationItems(handlers, t);
+  if (mutationItems.length > 0) {
+    entries.push({ kind: "separator", id: "sep-primary" }, ...mutationItems);
+  }
+
+  const copyItems = buildDocCopySubItems(handlers, t);
+  const exportItems = buildDocExportSubItems(handlers, t);
+  if (copyItems.length > 0 || exportItems.length > 0 || handlers.onShare) {
+    entries.push({ kind: "separator", id: "sep-share" });
+    if (copyItems.length > 0) {
+      entries.push({ kind: "sub", id: "copy-sub", label: t("common.contextCopy"), icon: <CopyIcon className="size-3.5" />, items: copyItems });
+    }
+    if (exportItems.length > 0) {
+      entries.push({ kind: "sub", id: "export-sub", label: t("common.contextExport"), icon: <DownloadIcon className="size-3.5" />, items: exportItems });
+    }
+    if (handlers.onShare) {
+      entries.push({ kind: "item", id: "share", label: t("document.shareAction"), icon: <ShareIcon className="size-3.5" />, onSelect: handlers.onShare });
+    }
+  }
+
+  if (!handlers.isReadOnly && handlers.onTrash) {
+    entries.push(
+      { kind: "separator", id: "sep-danger" },
+      { kind: "item", id: "trash", label: t("document.trashAria"), icon: <TrashIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onTrash },
+    );
+  }
+  return entries;
+}
+
+export interface TaskContextMenuHandlers {
+  readonly completed: boolean;
+  readonly isReadOnly?: boolean | undefined;
+  readonly onToggleComplete?: (() => void) | undefined;
+  readonly onOpenDetails: () => void;
+  readonly onSchedulePreset?: ((preset: "today" | "tonight" | "tomorrow" | "anytime") => void) | undefined;
+  readonly onSetPriority?: ((priority: TaskPriority | null) => void) | undefined;
+  readonly onDispatchAde?: (() => void) | undefined;
+  readonly onConvertToDoc?: (() => void) | undefined;
+  readonly onDelete?: (() => void) | undefined;
+}
+
+export function buildTaskContextMenuEntries(
+  handlers: TaskContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const { isReadOnly = false } = handlers;
+  const entries: EntityContextMenuEntry[] = [];
+
+  if (!isReadOnly && handlers.onToggleComplete) {
+    entries.push({ kind: "item", id: "toggle-complete", label: t("common.contextToggleComplete"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "Space", onSelect: handlers.onToggleComplete });
+  }
+  entries.push({ kind: "item", id: "open-details", label: t("common.contextOpenDetails"), icon: <ExternalLinkIcon className="size-3.5" />, shortcut: "⏎", onSelect: handlers.onOpenDetails });
+
+  if (!isReadOnly && (handlers.onSchedulePreset || handlers.onSetPriority)) {
+    entries.push({ kind: "separator", id: "sep-props" });
+    if (handlers.onSchedulePreset) {
+      entries.push({
+        kind: "sub",
+        id: "schedule-sub",
+        label: t("common.contextSchedule"),
+        icon: <CalendarIcon className="size-3.5" />,
+        items: [
+          { kind: "item", id: "sched-today", label: t("tasks.whenToday"), onSelect: () => handlers.onSchedulePreset?.("today") },
+          { kind: "item", id: "sched-tonight", label: t("tasks.whenTonight"), onSelect: () => handlers.onSchedulePreset?.("tonight") },
+          { kind: "item", id: "sched-tomorrow", label: t("tasks.whenTomorrow"), onSelect: () => handlers.onSchedulePreset?.("tomorrow") },
+          { kind: "item", id: "sched-anytime", label: t("tasks.whenAnytime"), onSelect: () => handlers.onSchedulePreset?.("anytime") },
+        ],
+      });
+    }
+    if (handlers.onSetPriority) {
+      entries.push({
+        kind: "sub",
+        id: "priority-sub",
+        label: t("common.contextPriority"),
+        icon: <FlagIcon className="size-3.5" />,
+        items: [
+          { kind: "item", id: "prio-p1", label: t("tasks.priorityP1"), onSelect: () => handlers.onSetPriority?.("p1") },
+          { kind: "item", id: "prio-p2", label: t("tasks.priorityP2"), onSelect: () => handlers.onSetPriority?.("p2") },
+          { kind: "item", id: "prio-p3", label: t("tasks.priorityP3"), onSelect: () => handlers.onSetPriority?.("p3") },
+          { kind: "item", id: "prio-p4", label: t("tasks.priorityP4"), onSelect: () => handlers.onSetPriority?.("p4") },
+          { kind: "item", id: "prio-none", label: t("common.none"), onSelect: () => handlers.onSetPriority?.("none") },
+        ],
+      });
+    }
+  }
+
+  if (!isReadOnly && (handlers.onDispatchAde || handlers.onConvertToDoc)) {
+    entries.push({ kind: "separator", id: "sep-actions" });
+    if (handlers.onDispatchAde) {
+      entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, shortcut: "D", onSelect: handlers.onDispatchAde });
+    }
+    if (handlers.onConvertToDoc) {
+      entries.push({ kind: "item", id: "convert-doc", label: t("common.contextConvertToDoc"), icon: <FileTextIcon className="size-3.5" />, onSelect: handlers.onConvertToDoc });
+    }
+  }
+
+  if (!isReadOnly && handlers.onDelete) {
+    entries.push(
+      { kind: "separator", id: "sep-danger" },
+      { kind: "item", id: "delete", label: t("common.delete"), icon: <TrashIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onDelete },
+    );
+  }
+  return entries;
+}
+
+export type InboxSnoozePreset = "1h" | "later_today" | "tomorrow" | "next_week";
+
+export interface InboxContextMenuHandlers {
+  readonly isReadOnly?: boolean | undefined;
+  readonly onToggleUnread?: (() => void) | undefined;
+  readonly onSnooze?: ((preset: InboxSnoozePreset) => void) | undefined;
+  readonly onDismiss?: (() => void) | undefined;
+  readonly onOpenDocument?: (() => void) | undefined;
+  readonly onDispatchAde?: (() => void) | undefined;
+}
+
+export function buildInboxContextMenuEntries(
+  handlers: InboxContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const { isReadOnly = false } = handlers;
+  const entries: EntityContextMenuEntry[] = [];
+
+  if (!isReadOnly && handlers.onToggleUnread) {
+    entries.push({ kind: "item", id: "toggle-unread", label: t("nav.shortcutInboxUnread"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "U", onSelect: handlers.onToggleUnread });
+  }
+  if (!isReadOnly && handlers.onSnooze) {
+    entries.push({
+      kind: "sub",
+      id: "snooze-sub",
+      label: t("common.contextSnooze"),
+      icon: <ClockIcon className="size-3.5" />,
+      items: [
+        { kind: "item", id: "snooze-1h", label: t("common.contextSnooze1h"), onSelect: () => handlers.onSnooze?.("1h") },
+        { kind: "item", id: "snooze-today", label: t("common.contextSnoozeLaterToday"), onSelect: () => handlers.onSnooze?.("later_today") },
+        { kind: "item", id: "snooze-tomorrow", label: t("common.contextSnoozeTomorrow"), onSelect: () => handlers.onSnooze?.("tomorrow") },
+        { kind: "item", id: "snooze-next-week", label: t("common.contextSnoozeNextWeek"), onSelect: () => handlers.onSnooze?.("next_week") },
+      ],
+    });
+  }
+  if (!isReadOnly && handlers.onDismiss) {
+    entries.push({ kind: "item", id: "dismiss", label: t("nav.shortcutInboxDismiss"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "E", onSelect: handlers.onDismiss });
+  }
+  if (handlers.onOpenDocument || (!isReadOnly && handlers.onDispatchAde)) {
+    entries.push({ kind: "separator", id: "sep-nav" });
+    if (handlers.onOpenDocument) {
+      entries.push({ kind: "item", id: "open-doc", label: t("common.contextOpen"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenDocument });
+    }
+    if (!isReadOnly && handlers.onDispatchAde) {
+      entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, onSelect: handlers.onDispatchAde });
+    }
+  }
+  return entries;
+}

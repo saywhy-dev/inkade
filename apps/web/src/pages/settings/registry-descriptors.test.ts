@@ -16,7 +16,7 @@ import {
 import { computeSettingsSearchViewModel } from "./search-view-model.ts";
 import { buildStorageMetricsSummary } from "./storage-metrics.ts";
 import {
-  DEFAULT_SETTINGS_SECTION,
+  DEFAULT_WORKSPACE_SECTION,
   resolveSettingsSection,
   SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
@@ -43,25 +43,31 @@ describe("settings Layer 1 single section registry", () => {
     }
   });
 
-  test("resolveSettingsSection retains active E2E alias 'intelligence' and drops unused 'mcp'/'data'", () => {
-    expect(resolveSettingsSection("intelligence")).toBe("rag");
-    expect(resolveSettingsSection("mcp")).toBe(DEFAULT_SETTINGS_SECTION);
-    expect(resolveSettingsSection("data")).toBe(DEFAULT_SETTINGS_SECTION);
+  test("resolveSettingsSection redirects legacy slugs cleanly to canonical dual-track sections", () => {
+    expect(resolveSettingsSection("intelligence")).toBe("ai");
+    expect(resolveSettingsSection("rag")).toBe("ai");
+    expect(resolveSettingsSection("tokens")).toBe("tokens-scope");
+    expect(resolveSettingsSection("scope-rules")).toBe("tokens-scope");
+    expect(resolveSettingsSection("backup")).toBe("storage-data");
+    expect(resolveSettingsSection("storage")).toBe("storage-data");
+    expect(resolveSettingsSection("security")).toBe("security-audit");
+    expect(resolveSettingsSection("audit-logs")).toBe("security-audit");
+    expect(resolveSettingsSection("shortcuts")).toBe("behavior");
+    expect(resolveSettingsSection("unknown")).toBe(DEFAULT_WORKSPACE_SECTION);
   });
 });
 
 describe("settings Layer 2A homogeneous preference descriptors & item catalog", () => {
-  test("declares all homogeneous appearance and shortcut preferences and auto-derives search catalog", () => {
+  test("declares all homogeneous personal preference descriptors and auto-derives search catalog", () => {
     const descriptorIds = PREFERENCE_SETTING_DESCRIPTORS.map((descriptor) => descriptor.id);
     expect(descriptorIds).toEqual([
-      "follow-system",
       "language",
+      "workspace-tabs",
       "paper-mode",
       "reader-font",
       "reader-font-size",
       "reader-measure",
       "canvas-width",
-      "workspace-tabs",
       "shortcuts-motion",
       "hover-peek",
     ]);
@@ -103,8 +109,8 @@ describe("computeSettingsSearchViewModel", () => {
 
     const vm = computeSettingsSearchViewModel({ query: "api key" });
     expect(vm.matchingItems.some((item) => item.id === "ai-api-key")).toBe(true);
-    expect(vm.filteredSections.map((section) => section.id)).toContain("rag");
-    expect(vm.groupedSections.some((group) => group.group === "intelligence")).toBe(true);
+    expect(vm.filteredSections.map((section) => section.id)).toContain("ai");
+    expect(vm.groupedSections.some((group) => group.group === "aiIntegrations")).toBe(true);
   });
 });
 

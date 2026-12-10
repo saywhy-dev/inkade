@@ -25,6 +25,7 @@ export interface TasksHeaderBarProps {
   readonly groupFilter: TaskGroupFilter;
   readonly isReadOnly: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
+  readonly filterSlot?: React.ReactNode | undefined;
   readonly onBoardGroupByChange: (next: TasksBoardGroupMode) => void;
   readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
@@ -71,10 +72,10 @@ function TasksHeaderKpiTabs({
           <button
             aria-pressed={active}
             className={cn(
-              "-mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-2 text-xs transition-colors duration-[var(--duration-micro)] md:h-11 md:px-1.5",
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs transition-colors duration-[var(--duration-micro)]",
               active
-                ? "border-foreground font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+                ? "bg-secondary font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
             )}
             data-touch-expand="true"
             key={grp.key}
@@ -95,6 +96,7 @@ function TasksHeaderKpiTabs({
 function TasksHeaderActions({
   boardGroupBy,
   canvasWidth,
+  filterSlot,
   isReadOnly,
   onBoardGroupByChange,
   onCanvasWidthChange,
@@ -110,20 +112,7 @@ function TasksHeaderActions({
   const { t } = useInkadeTranslation();
   return (
     <div className="flex items-center gap-1.5">
-      {!isReadOnly && (
-        <Button
-          aria-expanded={quickAddExpanded}
-          aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
-          className="min-w-[4.25rem] justify-center"
-          onClick={onToggleQuickAdd}
-          size="sm"
-          title={t("tasks.quickSyntaxHint")}
-          variant={quickAddExpanded ? "secondary" : "outline"}
-        >
-          {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
-          <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
-        </Button>
-      )}
+      {filterSlot}
 
       <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
         <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange("list")} pressed={viewMode === "list"} title={t("tasks.viewList")}>
@@ -170,6 +159,19 @@ function TasksHeaderActions({
             : { kind: "none" }
         }
       />
+
+      {!isReadOnly && (
+        <Button
+          aria-expanded={quickAddExpanded}
+          aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
+          onClick={onToggleQuickAdd}
+          size="icon-sm"
+          title={t("tasks.quickSyntaxHint")}
+          variant={quickAddExpanded ? "secondary" : "ghost"}
+        >
+          {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
+        </Button>
+      )}
     </div>
   );
 }

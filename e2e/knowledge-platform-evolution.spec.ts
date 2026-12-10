@@ -601,18 +601,30 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const reindexRes = await apiJson(request, "POST", "/api/v1/search/reindex");
     expect(reindexRes.status).toBe(200);
 
-    // /settings/intelligence renders Embedding + Chat AI forms & saves cleanly (keep fallback enabled)
+    // /settings/intelligence redirects into the unified /settings/ai page: Embedding + Chat AI forms
     await page.goto("/settings/intelligence");
+    await expect(page).toHaveURL(/\/settings\/ai$/);
     await expect(page.getByRole("button", { name: "测试 Embedding 连通性" })).toBeVisible();
-    const saveAiBtn = page.getByRole("button", { name: "保存网关配置" });
-    await expect(saveAiBtn).toBeVisible();
-    const [saveAiResp] = await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
-      ),
-      saveAiBtn.click(),
-    ]);
-    expect(saveAiResp.status()).toBe(200);
+    await expect(page.getByRole("button", { name: "保存网关配置" })).toBeVisible();
+
+    // The AI gateway switch persists instantly through PUT /api/v1/ai/settings (keep it enabled)
+    const aiGatewaySwitch = page.getByRole("switch", { name: "启用 AI 改写代理" });
+    await expect(aiGatewaySwitch).toBeVisible();
+    const toggleAiGateway = async (): Promise<number> => {
+      const [resp] = await Promise.all([
+        page.waitForResponse(
+          (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
+        ),
+        aiGatewaySwitch.click(),
+      ]);
+      return resp.status();
+    };
+    const wasAiEnabled = await aiGatewaySwitch.isChecked();
+    expect(await toggleAiGateway()).toBe(200);
+    if (wasAiEnabled) {
+      expect(await toggleAiGateway()).toBe(200);
+    }
+    await expect(aiGatewaySwitch).toBeChecked();
 
     // /ask grounded question -> [1] citation -> jump to source document
     await page.goto("/ask");
@@ -890,8 +902,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       contentMarkdown: `Beta panel content ${suffix}`,
     });
 
-    // Enable Desktop Workspace Multi-Tab Strip
-    await page.goto("/settings/appearance");
+    // Enable Desktop Workspace Multi-Tab Strip (personal preference now lives in 通用)
+    await page.goto("/settings/general");
     const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
     await expect(tabsSwitch).toBeVisible();
     if (!(await tabsSwitch.isChecked())) {
@@ -1059,7 +1071,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     });
 
     await page.goto("/threads");
-    await page.getByRole("button", { name: "简报任务" }).click();
+    // Briefings entry now lives inside the header ⋯ more-actions menu
+    await page.getByTestId("threads-header").getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "简报任务" }).click();
     const briefingsPanel = page.getByTestId("briefings-panel");
     await expect(briefingsPanel).toBeVisible();
 

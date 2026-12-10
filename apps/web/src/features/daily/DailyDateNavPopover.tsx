@@ -10,6 +10,7 @@ import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDailyCompactHeading, formatDailyHeading } from "../shell/dates.ts";
 import { MiniCalendarHeatmap } from "./MiniCalendarHeatmap.tsx";
+import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 export function DailyDateNavPopover({
@@ -56,7 +57,20 @@ export function DailyDateNavPopover({
           </h1>
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-[304px]" viewportClassName="gap-3 p-3.5">
+        <PopoverPopup align="start" className="w-[320px]" viewportClassName="gap-3 p-3.5">
+          <DailyInlineWeekStrip
+            activeDate={activeDate}
+            onSelectDate={(selectedDate) => {
+              setDatePickerOpen(false);
+              goDate(selectedDate);
+            }}
+            onToggleReviewed={
+              dailyDoc ? () => state.toggleReviewedMutation.mutate(!state.reviewedAt) : undefined
+            }
+            reviewedAt={state.reviewedAt}
+            reviewedPending={state.toggleReviewedMutation.isPending}
+            todayStr={todayStr}
+          />
           <div>
             <p className="mb-2 text-xs font-medium text-muted-foreground">
               {t("daily.heatmapTitle")}

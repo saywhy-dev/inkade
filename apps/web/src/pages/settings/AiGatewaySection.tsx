@@ -38,6 +38,7 @@ export interface AiGatewaySectionProps {
   readonly isLlmConfigured: boolean;
   readonly saveAiPending: boolean;
   readonly onProviderChange: (next: AiProviderPreset) => void;
+  readonly onToggleAiEnabled?: ((enabled: boolean) => void) | undefined;
 }
 
 function AiGatewayCredentialsRow({
@@ -97,9 +98,56 @@ function AiGatewayCredentialsRow({
         ) : (
           <p className="text-xs text-muted-foreground">{t("settings.aiSecurityProxyNote")}</p>
         )}
-        <Button disabled={!canReindex} loading={saveAiPending} size="sm" type="submit">
+        <Button disabled={!canReindex || !form.formState.isDirty} loading={saveAiPending} size="sm" type="submit">
           <span>{saveAiPending ? t("settings.aiSavingAction") : t("settings.aiSaveAction")}</span>
         </Button>
+      </div>
+    </SettingRow>
+  );
+}
+
+function AiGatewayEndpointRow({
+  form,
+  canReindex,
+  aiProvider,
+}: Pick<AiGatewaySectionProps, "form" | "canReindex" | "aiProvider">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  return (
+    <SettingRow
+      description={aiProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
+      highlighted={highlightedSettingId === "ai-endpoint"}
+      layout="vertical"
+      settingId="ai-endpoint"
+      title={t("settings.aiEndpointTitle")}
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <FormField
+          control={form.control}
+          name="baseUrl"
+          render={({ field }) => (
+            <FormItem className="gap-1 sm:col-span-2">
+              <span className="text-[11px] font-medium text-muted-foreground">{t("settings.aiBaseUrlLabel")}</span>
+              <FormControl>
+                <Input aria-label={t("settings.aiBaseUrlLabel")} disabled={!canReindex} placeholder={AI_PROVIDER_DEFAULTS.openai.baseUrl} size="sm" {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="model"
+          render={({ field }) => (
+            <FormItem className="gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">{t("settings.aiModelLabel")}</span>
+              <FormControl>
+                <Input aria-label={t("settings.aiModelLabel")} disabled={!canReindex} placeholder={AI_PROVIDER_DEFAULTS.openai.model} size="sm" {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
       </div>
     </SettingRow>
   );
@@ -140,8 +188,15 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
             <Switch
               aria-label={t("settings.aiEnableTitle")}
               checked={field.value}
-              disabled={!canReindex}
-              onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+              disabled={!canReindex || props.saveAiPending}
+              onCheckedChange={(checked) => {
+                const next = Boolean(checked);
+                if (props.onToggleAiEnabled) {
+                  props.onToggleAiEnabled(next);
+                } else {
+                  field.onChange(next);
+                }
+              }}
             />
           )}
         />
@@ -181,42 +236,7 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
         />
       </SettingRow>
 
-      <SettingRow
-        description={aiProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
-        highlighted={highlightedSettingId === "ai-endpoint"}
-        layout="vertical"
-        settingId="ai-endpoint"
-        title={t("settings.aiEndpointTitle")}
-      >
-        <div className="grid gap-3 sm:grid-cols-3">
-          <FormField
-            control={form.control}
-            name="baseUrl"
-            render={({ field }) => (
-              <FormItem className="gap-1 sm:col-span-2">
-                <span className="text-[11px] font-medium text-muted-foreground">{t("settings.aiBaseUrlLabel")}</span>
-                <FormControl>
-                  <Input aria-label={t("settings.aiBaseUrlLabel")} disabled={!canReindex} placeholder={AI_PROVIDER_DEFAULTS.openai.baseUrl} size="sm" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="model"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                <span className="text-[11px] font-medium text-muted-foreground">{t("settings.aiModelLabel")}</span>
-                <FormControl>
-                  <Input aria-label={t("settings.aiModelLabel")} disabled={!canReindex} placeholder={AI_PROVIDER_DEFAULTS.openai.model} size="sm" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-      </SettingRow>
+      <AiGatewayEndpointRow aiProvider={aiProvider} canReindex={canReindex} form={form} />
 
       <AiGatewayCredentialsRow {...props} />
     </SettingsGroup>

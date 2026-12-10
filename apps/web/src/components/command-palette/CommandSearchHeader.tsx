@@ -107,14 +107,16 @@ export function CommandSearchHeader({
   activeFilters,
 }: CommandSearchHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const hasActiveQuickFilter = Boolean(selectedSpaceId || selectedTag);
   const hasQuickFilterBar =
     !isCommandMode &&
+    hasActiveQuickFilter &&
     ((Boolean(onToggleSpace) && spaces.length > 0) ||
       (Boolean(onToggleTag) && availableTags.length > 0));
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-border/70 pr-3">
+      <div className="flex min-w-0 max-w-full items-center gap-2 border-b border-border/70 pr-3">
         {scopeLockChip && (
           <span
             className="ml-3 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 py-0.5 pr-1 pl-2 text-xs font-medium text-primary"

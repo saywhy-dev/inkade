@@ -94,8 +94,9 @@ function SidebarSavedViewsGroup({
 }: Pick<
   SidebarViewsAndTagsSectionProps,
   "savedViews" | "activeSavedViewId" | "viewsExpanded" | "onToggleViewsExpanded" | "onOpenSavedView" | "onOpenSavedViewDialog" | "onPublishSavedView" | "onDeleteSavedView"
-> & { readonly isReadOnly: boolean }): React.ReactElement {
+> & { readonly isReadOnly: boolean }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  if (savedViews.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between px-2.5">

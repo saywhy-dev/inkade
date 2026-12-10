@@ -80,17 +80,6 @@ export function insertSlashLineAdjacent(
     .run();
 }
 
-export function insertBlockBelowTarget(
-  editor: Editor,
-  target: DragBlockTarget,
-  content: Record<string, unknown>,
-): void {
-  const node = editor.state.doc.nodeAt(target.pos);
-  if (!node) return;
-  const { insertPos } = resolveBlockInsertPos(editor, target.pos, node);
-  editor.chain().focus().insertContentAt(insertPos, content).run();
-}
-
 export function buildExtractedBlockPayload(
   editor: Editor,
   target: DragBlockTarget,

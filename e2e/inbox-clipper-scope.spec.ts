@@ -58,9 +58,12 @@ test.describe("Inbox Triage & URL Clipper Ingest", () => {
     const preClipCount = await clipCards.count();
 
     // Test QuickCapture URL ingest against local ephemeral mock HTTP fixture server
-    await page.getByRole("button", { name: "新增快记" }).click();
+    // (Unified creation composer `C`: Inbox no longer renders a duplicate `+ 新增快记` button)
+    await page.locator('[data-testid="sidebar-unified-create-btn"]').click();
     await expect(page.getByText("快记 Capture")).toBeVisible();
+    await page.getByRole("tab", { name: "保存到 Inbox" }).click();
 
+    await page.getByRole("button", { name: "添加链接" }).click();
     await page.getByPlaceholder("https://...").fill(E2E_FIXTURE_URL);
     await expect(page.getByText("检测到网页链接")).toBeVisible();
     await expect(

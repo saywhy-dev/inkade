@@ -129,6 +129,11 @@ function buildShellShortcutKeymap(
   };
   keymap["Shift+?"] = handleOpenShortcuts;
   keymap["?"] = handleOpenShortcuts;
+  keymap["$mod+Slash"] = (event) => {
+    if (isImeEvent(event)) return;
+    event.preventDefault();
+    props.onOpenShortcuts();
+  };
   for (const item of WORKSPACE_NAV_ITEMS) {
     if (item.id === "settings" || !item.tinykeysBinding) continue;
     const targetRoute = WORKSPACE_NAV_ROUTE_MAP[item.id];

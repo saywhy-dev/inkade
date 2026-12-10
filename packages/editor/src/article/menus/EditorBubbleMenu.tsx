@@ -2,7 +2,17 @@
 
 import type { HighlightColor, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Separator, SigmaIcon } from "@inkade/ui";
+import {
+  Button,
+  cn,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  Separator,
+  SigmaIcon,
+} from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import {
@@ -10,8 +20,10 @@ import {
   ExportIcon,
   HighlighterIcon,
   Link2Icon,
+  MoreHorizontalIcon,
   PencilIcon,
   SparklesIcon,
+  TextUnderlineIcon,
   WandIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -55,6 +67,13 @@ const BUBBLE_LABEL_BLOCK_SPECS = ARTICLE_BLOCK_TYPES.filter(
   (spec) => spec.includeInBubbleTurn && spec.target !== "paragraph",
 );
 
+const PRIMARY_BUBBLE_MARKS = INLINE_MARK_ACTIONS.filter((a) => a.id !== "underline");
+
+/**
+ * Streamlined 9-slot floating selection toolbar (Linear-density):
+ * `[Block ▾] | [B] [I] [S] [</>] | [Link] [Highlight/Note] | [AI ▾] [⋯]`
+ * Secondary formatting (Underline, Inline Math, Extract-to-Doc) lives inside `⋯`.
+ */
 export function EditorBubbleMenu({
   editor,
   disabled = false,
@@ -90,6 +109,23 @@ export function EditorBubbleMenu({
   });
 
   const currentBlockLabel = t(editorState.blockLabelKey);
+
+  const handleOpenNoteDrawer = (): void => {
+    if (drawerKind === "note") {
+      setDrawer(CLOSED_BUBBLE_DRAWER);
+      return;
+    }
+    const anchor = extractSelectionAnchorWithContext(editor, " ");
+    if (!anchor) return;
+    setDrawer({
+      kind: "note",
+      quote: anchor.quote,
+      prefixContext: anchor.prefixContext,
+      suffixContext: anchor.suffixContext,
+      color: "amber",
+      draft: "",
+    });
+  };
 
   return (
     <BubbleMenu
@@ -141,7 +177,7 @@ export function EditorBubbleMenu({
 
           <Separator className="mx-0.5 h-4" orientation="vertical" />
 
-          {INLINE_MARK_ACTIONS.map((action) => {
+          {PRIMARY_BUBBLE_MARKS.map((action) => {
             const Icon = action.icon;
             return (
               <Button
@@ -156,105 +192,157 @@ export function EditorBubbleMenu({
               </Button>
             );
           })}
-          <Button
-            aria-label={t("editor.bubbleInlineMathAria")}
-            onClick={() => {
-              const { from, to } = editor.state.selection;
-              const selected = editor.state.doc.textBetween(from, to, " ").trim();
-              if (!selected) return;
-              editor.chain().focus().deleteRange({ from, to }).insertContent({ type: "inkadeInlineMath", attrs: { latex: selected } }).run();
-            }}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <SigmaIcon />
-          </Button>
 
           <Separator className="mx-0.5 h-4" orientation="vertical" />
 
           <Button
             aria-label={t("editor.bubbleApplyLink")}
-            onClick={() => setDrawer((prev) => (prev.kind === "link" ? CLOSED_BUBBLE_DRAWER : { kind: "link", draft: editorState.linkHref, error: null }))}
+            onClick={() =>
+              setDrawer((prev) =>
+                prev.kind === "link"
+                  ? CLOSED_BUBBLE_DRAWER
+                  : { kind: "link", draft: editorState.linkHref, error: null },
+              )
+            }
             size="icon-xs"
             type="button"
             variant={editorState.link || drawerKind === "link" ? "secondary" : "ghost"}
           >
             <Link2Icon />
           </Button>
+
           <Button
             aria-label={t("editor.bubbleHighlight")}
-            onClick={() => setDrawer((prev) => (prev.kind === "highlight" ? CLOSED_BUBBLE_DRAWER : { kind: "highlight" }))}
+            onClick={() =>
+              setDrawer((prev) =>
+                prev.kind === "highlight" ? CLOSED_BUBBLE_DRAWER : { kind: "highlight" },
+              )
+            }
             size="icon-xs"
             type="button"
             variant={editorState.highlight || drawerKind === "highlight" ? "secondary" : "ghost"}
           >
             <HighlighterIcon />
           </Button>
-          {onCreateHighlight && (
+
+          {onCreateHighlight ? (
             <Button
-              onClick={() => {
-                if (drawerKind === "note") {
-                  setDrawer(CLOSED_BUBBLE_DRAWER);
-                  return;
-                }
-                const anchor = extractSelectionAnchorWithContext(editor, " ");
-                if (!anchor) return;
-                setDrawer({ kind: "note", quote: anchor.quote, prefixContext: anchor.prefixContext, suffixContext: anchor.suffixContext, color: "amber", draft: "" });
-              }}
-              size="xs"
+              aria-label={t("reader.addNote")}
+              onClick={handleOpenNoteDrawer}
+              size="icon-xs"
+              title={t("reader.addNote")}
               type="button"
               variant={drawerKind === "note" ? "secondary" : "ghost"}
             >
               <PencilIcon />
-              {t("reader.addNote")}
             </Button>
-          )}
+          ) : null}
 
           <Separator className="mx-0.5 h-4" orientation="vertical" />
 
-          {onAskAgent && (
+          {onAskAgent ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    className="gap-1 bg-primary/12 px-2 font-medium text-foreground hover:bg-primary/20 dark:bg-primary/20 dark:hover:bg-primary/28"
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  />
+                }
+              >
+                <WandIcon className="size-3.5 text-primary" />
+                <span>{t("editor.bubbleAiRewrite")}</span>
+              </MenuTrigger>
+              <MenuPopup align="end" sideOffset={6}>
+                <MenuItem onClick={onOpenAiMenu}>
+                  <WandIcon />
+                  <span>{t("editor.bubbleAiRewrite")}</span>
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    const { from, to } = editor.state.selection;
+                    const quote = editor.state.doc.textBetween(from, to, "\n").trim();
+                    if (quote) onAskAgent({ quote });
+                  }}
+                >
+                  <SparklesIcon />
+                  <span>{t("editor.bubbleAskAde")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : (
             <Button
-              onClick={() => {
-                const { from, to } = editor.state.selection;
-                const quote = editor.state.doc.textBetween(from, to, "\n").trim();
-                if (quote) onAskAgent({ quote });
-              }}
+              className="bg-primary/12 font-medium text-foreground hover:bg-primary/20 dark:bg-primary/20 dark:hover:bg-primary/28"
+              onClick={onOpenAiMenu}
               size="xs"
               type="button"
               variant="ghost"
             >
-              <SparklesIcon />
-              {t("editor.bubbleAskAde")}
-            </Button>
-          )}
-          {onExtractBlockToDocument && (
-            <Button
-              onClick={() => {
-                const { from, to } = editor.state.selection;
-                const quote = editor.state.doc.textBetween(from, to, "\n").trim();
-                if (!quote) return;
-                onExtractBlockToDocument({ markdown: quote, titleHint: deriveExtractedDocTitle(quote), replaceRange: { from, to } });
-              }}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              <ExportIcon />
-              {t("editor.contextExtractSelection")}
+              <WandIcon className="text-primary" />
+              <span>{t("editor.bubbleAiRewrite")}</span>
             </Button>
           )}
 
-          <Button
-            className="bg-primary/14 font-medium text-foreground hover:bg-primary/22 dark:bg-primary/22 dark:hover:bg-primary/30"
-            onClick={onOpenAiMenu}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <WandIcon className="text-primary" />
-            {t("editor.bubbleAiRewrite")}
-          </Button>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("common.moreActions")}
+                  size="icon-xs"
+                  title={t("common.moreActions")}
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end" sideOffset={6}>
+              <MenuItem onClick={() => editor.chain().focus().toggleUnderline().run()}>
+                <TextUnderlineIcon />
+                <span>{t("editor.underline")}</span>
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  const { from, to } = editor.state.selection;
+                  const selected = editor.state.doc.textBetween(from, to, " ").trim();
+                  if (!selected) return;
+                  editor
+                    .chain()
+                    .focus()
+                    .deleteRange({ from, to })
+                    .insertContent({ type: "inkadeInlineMath", attrs: { latex: selected } })
+                    .run();
+                }}
+              >
+                <SigmaIcon />
+                <span>{t("editor.bubbleInlineMathAria")}</span>
+              </MenuItem>
+              {onExtractBlockToDocument ? (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    onClick={() => {
+                      const { from, to } = editor.state.selection;
+                      const quote = editor.state.doc.textBetween(from, to, "\n").trim();
+                      if (quote) {
+                        onExtractBlockToDocument({
+                          markdown: quote,
+                          titleHint: deriveExtractedDocTitle(quote),
+                          replaceRange: { from, to },
+                        });
+                      }
+                    }}
+                  >
+                    <ExportIcon />
+                    <span>{t("editor.contextExtractSelection")}</span>
+                  </MenuItem>
+                </>
+              ) : null}
+            </MenuPopup>
+          </Menu>
         </SelectionActionBar>
       </div>
     </BubbleMenu>

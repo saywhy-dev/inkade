@@ -70,15 +70,19 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.keyboard.press("Escape");
     await expect(quickCaptureDialog).toHaveCount(0);
 
-    // Searchable `?` keyboard shortcuts dialog
+    // `?` opens the right-docked searchable shortcuts drawer (auto-focused search filters all groups)
     await page.keyboard.press("?");
-    const shortcutsDialog = page.getByRole("dialog");
-    await expect(shortcutsDialog).toBeVisible();
-    const shortcutsSearch = shortcutsDialog.getByPlaceholder("搜索快捷键或功能…");
-    await shortcutsSearch.fill("Snooze");
-    await expect(shortcutsDialog.getByText("暂缓当前条目（Snooze）")).toBeVisible();
+    const shortcutsDrawer = page.getByTestId("global-shortcuts-drawer");
+    await expect(shortcutsDrawer).toBeVisible();
+    const shortcutsSearch = shortcutsDrawer.getByPlaceholder("搜索快捷键或功能…");
+    await expect(shortcutsSearch).toBeFocused();
+    await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toBeVisible();
+    await page.keyboard.type("Snooze");
+    await expect(shortcutsSearch).toHaveValue("Snooze");
+    await expect(shortcutsDrawer.getByText("暂缓当前条目（Snooze）")).toBeVisible();
+    await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(shortcutsDialog).toHaveCount(0);
+    await expect(shortcutsDrawer).toHaveCount(0);
 
     // Inline `todo <text>` inside Command Palette -> creates checked=false todo in Today's outline
     await page.keyboard.press(`${MOD_KEY}+k`);

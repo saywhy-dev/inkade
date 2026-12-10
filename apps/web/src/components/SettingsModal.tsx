@@ -4,7 +4,12 @@ import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useState } from "react";
 import { SettingsLayoutAdapter } from "../pages/SettingsPage.tsx";
-import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../pages/settings/types.ts";
+import {
+  DEFAULT_PERSONAL_SECTION,
+  DEFAULT_WORKSPACE_SECTION,
+  isPersonalSettingsSection,
+  type SettingsSectionId,
+} from "../pages/settings/types.ts";
 
 export interface SettingsModalProps {
   readonly open: boolean;
@@ -12,10 +17,15 @@ export interface SettingsModalProps {
   readonly initialSection?: SettingsSectionId | undefined;
 }
 
+/**
+ * Track A — Personal Preferences Modal (`⌘,`):
+ * Houses strictly personal preferences (General / Appearance / Behavior / Account), with a clean
+ * link to full-page Workspace Settings and zero hybrid "open full page" overlap.
+ */
 export function SettingsModal({
   open,
   onOpenChange,
-  initialSection = DEFAULT_SETTINGS_SECTION,
+  initialSection = DEFAULT_PERSONAL_SECTION,
 }: SettingsModalProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
@@ -23,7 +33,10 @@ export function SettingsModal({
   if (!open && selectedSection !== null) {
     setSelectedSection(null);
   }
-  const activeSection = selectedSection ?? initialSection;
+  const normalizedInitial = isPersonalSettingsSection(initialSection)
+    ? initialSection
+    : DEFAULT_PERSONAL_SECTION;
+  const activeSection = selectedSection ?? normalizedInitial;
 
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
@@ -32,29 +45,29 @@ export function SettingsModal({
     onOpenChange(nextOpen);
   };
 
-  const handleOpenFullPage = (): void => {
+  const handleOpenWorkspaceSettings = (): void => {
     handleOpenChange(false);
     void navigate({
       to: "/settings/$section",
-      params: { section: activeSection },
+      params: { section: DEFAULT_WORKSPACE_SECTION },
     });
   };
 
   return (
     <Dialog onOpenChange={handleOpenChange} open={open}>
       <DialogPopup
-        className="top-1/2 -translate-y-1/2 h-[min(764px,calc(100dvh-48px))] max-h-[calc(100dvh-48px)] max-w-[1080px] overflow-hidden p-0 sm:max-w-[1080px] max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-[calc(100dvh-24px)]"
+        className="top-1/2 -translate-y-1/2 h-[min(680px,calc(100dvh-48px))] max-h-[calc(100dvh-48px)] max-w-[920px] overflow-hidden p-0 sm:max-w-[920px] max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-[calc(100dvh-24px)]"
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">{t("common.settings")}</DialogTitle>
+        <DialogTitle className="sr-only">{t("settings.preferencesModalTitle")}</DialogTitle>
         <DialogDescription className="sr-only">
-          {t("settings.sectionAppearanceDesc")}
+          {t("settings.sectionGeneralDesc")}
         </DialogDescription>
         {open ? (
           <SettingsLayoutAdapter
             activeSection={activeSection}
             onClose={() => handleOpenChange(false)}
-            onOpenFullPage={handleOpenFullPage}
+            onOpenWorkspaceSettings={handleOpenWorkspaceSettings}
             onSelectSection={setSelectedSection}
           />
         ) : null}

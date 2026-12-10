@@ -37,7 +37,6 @@ import {
   DailyRouteView,
   InboxRouteView,
   LazyAskPage,
-  LazyConnectAiPage,
   LazyDocumentWorkspaceHost,
   LazyGraphPage,
   LazySettingsPage,
@@ -263,12 +262,8 @@ const askRoute = createRoute({
 const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/connect",
-  staticData: workspaceStaticData("connect-ai", "tabs.connectAi", {
-    hasViewHeader: false,
-    paneManaged: false,
-    rightRailCapabilities: ["ask"],
-  }),
-  component: () => <LazyConnectAiPage />,
+  staticData: SETTINGS_ROUTE_STATIC_DATA,
+  component: () => <Navigate params={{ section: "integrations" }} replace to="/settings/$section" />,
 });
 
 const graphRoute = createRoute({

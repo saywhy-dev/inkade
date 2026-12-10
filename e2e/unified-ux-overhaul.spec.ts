@@ -111,7 +111,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await expect(page.locator(".inkade-pm-outliner")).toContainText(outlineLine);
   });
 
-  test("2. Daily inline 7-day strip sits inside paper container and keeps V8 <=48px topbar clean", async ({
+  test("2. Daily 7-day date strip folds into the header date popover and keeps V8 <=48px topbar clean", async ({
     page,
   }) => {
     const today = getTodayLocalDate();
@@ -127,32 +127,43 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     const topbarBox = await topbar.boundingBox();
     expect(topbarBox).not.toBeNull();
     expect(topbarBox!.height).toBeLessThanOrEqual(48);
-    await expect(topbar.locator('[data-testid="daily-inline-date-strip"]')).toHaveCount(0);
 
-    const inlineStrip = page.locator('main [data-testid="daily-inline-date-strip"]');
+    // Zero permanent strip noise: the 7-day strip is no longer mounted in header or paper body
+    await expect(topbar.locator('[data-testid="daily-inline-date-strip"]')).toHaveCount(0);
+    await expect(page.locator('main [data-testid="daily-inline-date-strip"]')).toHaveCount(0);
+
+    // The header date trigger opens the compact popover that now hosts the strip + reviewed toggle
+    const dateNavTrigger = topbar.getByRole("button", { name: "切换日期与热力图" });
+    await dateNavTrigger.click();
+    const inlineStrip = page.getByTestId("daily-inline-date-strip");
     await expect(inlineStrip).toBeVisible();
     await expect(inlineStrip.locator(`[data-date="${today}"]`)).toHaveAttribute(
       "aria-current",
       "date",
     );
+    await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
 
     await inlineStrip.locator(`[data-date="${yesterday}"]`).click();
-    await expect(inlineStrip.locator(`[data-date="${yesterday}"]`)).toHaveAttribute(
-      "aria-current",
-      "date",
-    );
+    await expect(page).toHaveURL(new RegExp(`/daily/${yesterday}`));
+    await expect(page.getByTestId("daily-inline-date-strip")).toHaveCount(0);
+
+    await dateNavTrigger.click();
     const todayJump = page.getByTestId("daily-inline-today-jump");
     await expect(todayJump).toBeVisible();
 
     await todayJump.click();
-    await expect(inlineStrip.locator(`[data-date="${today}"]`)).toHaveAttribute(
+    await expect(page).toHaveURL(new RegExp(`/daily/${today}`));
+
+    await dateNavTrigger.click();
+    await expect(page.getByTestId("daily-inline-date-strip").locator(`[data-date="${today}"]`)).toHaveAttribute(
       "aria-current",
       "date",
     );
   });
 
-  test("3. Tasks SavedViews persist across reloads, stay isolated from Library SavedViews, and delete cleanly", async ({
+  test("3. Tasks unified filters persist across reloads, Task SavedViews stay isolated from Library, and delete cleanly", async ({
     page,
+    request,
     seeder,
   }) => {
     const suffix = uniqueSuffix("tsv");
@@ -162,51 +173,65 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await page.goto("/tasks");
     await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
 
-    // Switch to Today group filter so saved view captures non-default state
+    // No permanent filter bar: the header trigger is the only entry point and chips only exist when rules are active
+    await expect(page.getByTestId("tasks-filter-trigger")).toBeVisible();
+    await expect(page.getByTestId("tasks-active-filter-chips")).toHaveCount(0);
+
+    // Switch to the Today KPI group and apply a real status filter through the unified builder
     await page.getByRole("button", { name: "今日", exact: true }).click();
-    await expect(page.getByTestId("tasks-active-filter-chips")).toBeVisible();
+    await page.getByTestId("tasks-filter-trigger").click();
+    await page.locator('[data-filter-dimension="status"]').click();
+    await page.locator('[data-filter-value="all"]').click();
 
-    // Save as Task SavedView
-    await page.getByTestId("tasks-save-view-trigger").click();
-    const nameInput = page.getByPlaceholder("为当前 Tasks 视图命名…");
-    await expect(nameInput).toBeVisible();
-    await nameInput.fill(viewName);
+    const activeChips = page.getByTestId("tasks-active-filter-chips");
+    await expect(activeChips).toBeVisible();
+    await expect(activeChips.locator('[data-filter-chip="status"]')).toBeVisible();
+    await expect(page).toHaveURL(/group=today/);
+    await expect(page).toHaveURL(/status=all/);
 
-    const createSvPromise = page.waitForResponse(
-      (res) => res.url().endsWith("/api/v1/saved-views") && res.request().method() === "POST",
-    );
-    await nameInput.press("Enter");
-    const createSvRes = await createSvPromise;
-    expect(createSvRes.status()).toBe(201);
-    const createdSvBody = (await createSvRes.json()) as {
-      savedView: { readonly id: string; readonly filter: { readonly target?: string } };
-    };
-    expect(createdSvBody.savedView.filter.target).toBe("tasks");
-    seeder.trackSavedView(createdSvBody.savedView.id);
-
-    const savedViewsBar = page.getByTestId("tasks-saved-views-bar");
-    await expect(savedViewsBar).toContainText(viewName);
-
-    // Reset to All Tasks saved view pill, verify group returns to All, then click saved view pill again
-    await savedViewsBar.getByRole("button", { name: "默认视图", exact: true }).click();
-    await savedViewsBar.getByRole("button", { name: viewName, exact: true }).click();
-    await expect(page.getByTestId("tasks-active-filter-chips")).toBeVisible();
-
-    // Reload confirms Task SavedView persists and remains absent from Library sidebar
+    // Reload confirms the Task view state is URL-persisted and chips rehydrate from it
     await page.reload();
-    await expect(page.getByTestId("tasks-saved-views-bar")).toContainText(viewName);
+    await expect(page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip="status"]')).toBeVisible();
+    await expect(page.getByRole("button", { name: "今日", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Removing the last rule restores the zero-noise header
+    await page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip-remove="status"]').click();
+    await expect(page.getByTestId("tasks-active-filter-chips")).toHaveCount(0);
+
+    // Task SavedViews remain first-class server records (target=tasks) even though the retired Tasks
+    // saved-views bar no longer renders them; prove persistence, Library isolation, and clean deletion.
+    const createSvRes = await apiJson<{
+      readonly savedView: { readonly id: string; readonly filter: { readonly target?: string } };
+    }>(request, "POST", "/api/v1/saved-views", {
+      data: {
+        name: viewName,
+        filter: { target: "tasks", taskFilter: { group: "today", status: "open" } },
+      },
+    });
+    expect(createSvRes.status).toBe(201);
+    expect(createSvRes.body.savedView.filter.target).toBe("tasks");
+    const createdViewId = createSvRes.body.savedView.id;
+    seeder.trackSavedView(createdViewId);
 
     await page.goto("/library");
-    await expect(
-      page.locator("aside").getByRole("button", { name: viewName }),
-    ).toHaveCount(0);
+    await expect(page.locator("aside").getByRole("button", { name: viewName })).toHaveCount(0);
 
-    // Return to /tasks and delete via UI button
-    await page.goto("/tasks");
-    const deleteBtn = page.getByRole("button", { name: `删除保存视图 ${viewName}` });
-    await expect(deleteBtn).toBeVisible();
-    await deleteBtn.click();
-    await expect(page.getByTestId("tasks-saved-views-bar").getByText(viewName)).toHaveCount(0);
+    const listRes = await apiJson<{
+      readonly savedViews: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+    }>(request, "GET", "/api/v1/saved-views");
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.savedViews.some((view) => view.id === createdViewId)).toBe(true);
+
+    const deleteRes = await apiJson(request, "DELETE", `/api/v1/saved-views/${createdViewId}`);
+    expect(deleteRes.status).toBe(200);
+    const afterDeleteRes = await apiJson<{
+      readonly savedViews: ReadonlyArray<{ readonly id: string }>;
+    }>(request, "GET", "/api/v1/saved-views");
+    expect(afterDeleteRes.status).toBe(200);
+    expect(afterDeleteRes.body.savedViews.some((view) => view.id === createdViewId)).toBe(false);
   });
 
   test("4. Command Palette / slash mode, quick filters, and Settings item search jump & highlight", async ({
@@ -219,7 +244,24 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await page.keyboard.press(`${MOD_KEY}+k`);
     const paletteInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
     await expect(paletteInput).toBeVisible();
-    await expect(page.getByTestId("command-quick-filter-chips")).toBeVisible();
+
+    // Zero-nonsense default: quick-filter chips stay hidden until a scope filter is actually locked
+    await expect(page.getByTestId("command-quick-filter-chips")).toHaveCount(0);
+
+    // Tab on a matching entry locks that Space -> scope pill + quick-filter chips surface
+    await paletteInput.fill("Research");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("command-scope-lock-pill")).toBeVisible();
+    const quickFilterChips = page.getByTestId("command-quick-filter-chips");
+    await expect(quickFilterChips).toBeVisible();
+    await expect(
+      quickFilterChips.getByRole("button", { name: "Research", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // Backspace on the now-empty query releases the scope -> chips disappear back to zero noise
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("command-scope-lock-pill")).toHaveCount(0);
+    await expect(page.getByTestId("command-quick-filter-chips")).toHaveCount(0);
 
     await paletteInput.fill("/");
     await expect(page.getByTestId("command-slash-mode-badge")).toHaveText("仅命令");
@@ -237,7 +279,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await expect(hitBtn).toBeVisible();
     await hitBtn.click();
 
-    await expect(page).toHaveURL(/\/settings\/shortcuts/);
+    await expect(page).toHaveURL(/\/settings\/behavior/);
     const highlightedRow = page.locator('[data-setting-id="hover-peek"]');
     await expect(highlightedRow).toBeVisible();
     await expect(highlightedRow).toHaveAttribute("data-highlighted", "true");
@@ -300,17 +342,18 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
       contentMarkdown: `剪藏正文内容用于验证分拣备注与快速编辑-${suffix}`,
     });
 
-    // 5a. Embedded backlinks appear directly below document content
+    // 5a. Embedded backlinks disclosure sits below the document, collapsed by default to keep the canvas calm
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${targetDoc.id}`);
     const backlinks = page.getByTestId("embedded-document-backlinks");
     await expect(backlinks).toBeVisible();
-    await expect(backlinks).toContainText(sourceTitle);
+    await expect(backlinks.getByText(sourceTitle)).toBeHidden();
+    await backlinks.getByRole("button", { name: /反向链接/ }).click();
+    await expect(backlinks.getByText(sourceTitle)).toBeVisible();
 
     // 5b. Tasks page renders inline **bold** as <strong> without italicizing snake_case underscores
-    await page.goto("/tasks");
-    const taskSearch = page.getByPlaceholder("搜索待办内容、文档标题或 #标签…");
-    await taskSearch.fill(snakeIdent);
+    // (the retired Tasks search bar is replaced by the unified filter builder + `q` deep-link state)
+    await page.goto(`/tasks?q=${encodeURIComponent(snakeIdent)}`);
     const taskCard = page
       .locator('[data-slot="task-item-card"]', { hasText: snakeIdent })
       .first();

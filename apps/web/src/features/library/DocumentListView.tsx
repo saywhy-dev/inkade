@@ -1,10 +1,19 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, DocumentKind } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeDocument } from "@inkade/sdk/react";
 import { FloatingBulkActionBar } from "@inkade/ui";
+import { FileTextIcon, HashtagIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
+import {
+  type ActiveFilterRule,
+  type FilterDimensionDefinition,
+  UnifiedFilterChipsBar,
+  UnifiedFilterTrigger,
+} from "../shell/UnifiedFilterBuilder.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { LibrarySplitMasterDetail } from "./components/LibrarySplitMasterDetail.tsx";
 import { LibraryStudioContentPane } from "./components/LibraryStudioContentPane.tsx";
@@ -17,6 +26,7 @@ import {
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
 import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
+import { LibraryListMode } from "./LibraryListMode.tsx";
 import type { DocumentListViewProps, LibraryViewUrlState } from "./types.ts";
 import { useLibraryWorkspace, type LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
@@ -90,12 +100,14 @@ function LibraryBulkBarOverlay({
 function LibraryMainSurface({
   surfaceTab,
   state,
+  explicitDocParam,
   scrollToDocIdRef,
   studioScrollRef,
   onOpenSchemaDialog,
 }: {
   readonly surfaceTab: "documents" | "highlights";
   readonly state: LibraryWorkspaceState;
+  readonly explicitDocParam: boolean;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
   readonly studioScrollRef: React.RefObject<HTMLDivElement | null>;
   readonly onOpenSchemaDialog: () => void;
@@ -124,6 +136,19 @@ function LibraryMainSurface({
         state={state}
         studioScrollRef={studioScrollRef}
       />
+    );
+  }
+  if (!state.displayOptions.showSplitPreview && !explicitDocParam) {
+    return (
+      <div
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${resolveWidthContainerClass({
+          kind: "single-column",
+          canvasWidth: state.canvasWidth,
+        })}`}
+        data-testid="library-full-width-list"
+      >
+        <LibraryListMode scrollToDocIdRef={scrollToDocIdRef} state={state} />
+      </div>
     );
   }
   return <LibrarySplitMasterDetail scrollToDocIdRef={scrollToDocIdRef} state={state} />;
@@ -167,6 +192,59 @@ function LibraryWorkspaceDialogs({
   );
 }
 
+function useLibraryUnifiedFilterModel(state: LibraryWorkspaceState) {
+  const { t: tr } = useInkadeTranslation();
+
+  const filterDimensions = useMemo<readonly FilterDimensionDefinition[]>(
+    () => [
+      {
+        id: "kind",
+        label: tr("library.kindFilterAria"),
+        icon: <FileTextIcon className="size-3.5" />,
+        multiple: false,
+        allowExclude: false,
+        options: [
+          { value: "article", label: state.kindLabels.article },
+          { value: "clip", label: state.kindLabels.clip },
+          { value: "outline", label: state.kindLabels.outline },
+        ],
+      },
+      {
+        id: "tag",
+        label: tr("common.contextTags"),
+        icon: <HashtagIcon className="size-3.5" />,
+        multiple: false,
+        allowExclude: false,
+        options: state.allWorkspaceTags.map((tag) => ({
+          value: tag,
+          label: `#${tag}`,
+        })),
+      },
+    ],
+    [state.allWorkspaceTags, state.kindLabels, tr],
+  );
+
+  const filterRules = useMemo<readonly ActiveFilterRule[]>(() => {
+    const out: ActiveFilterRule[] = [];
+    if (state.kindFilter !== "all") {
+      out.push({ dimensionId: "kind", operator: "is", values: [state.kindFilter] });
+    }
+    if (state.tagFilter) {
+      out.push({ dimensionId: "tag", operator: "is", values: [state.tagFilter] });
+    }
+    return out;
+  }, [state.kindFilter, state.tagFilter]);
+
+  const handleFilterRulesChange = (next: readonly ActiveFilterRule[]): void => {
+    const byId = new Map(next.map((r) => [r.dimensionId, r.values[0] ?? null]));
+    const nextKind = byId.get("kind");
+    state.setKindFilter((nextKind as DocumentKind | null) ?? "all");
+    state.setTagFilter(byId.get("tag") ?? null);
+  };
+
+  return { filterDimensions, filterRules, handleFilterRulesChange };
+}
+
 export function DocumentListView(props: DocumentListViewProps = {}): React.ReactElement {
   const scrollToDocIdRef = useRef<((docId: DocumentId) => void) | null>(null);
   const studioScrollRef = useRef<HTMLDivElement>(null);
@@ -178,6 +256,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const state = useLibraryWorkspace({ ...props, scrollToDocIdRef });
   const { t, navigation, isReadOnly, viewMode, selectedDocId, setSelectedDocIds, studioDocId,
     handleCloseStudioDoc, spaces, allDocs, activeSpace, selectedDocs, handleViewModeChange } = state;
+  const { filterDimensions, filterRules, handleFilterRulesChange } = useLibraryUnifiedFilterModel(state);
 
   const saveContextPackMutation = useSaveContextPackMutation(() => setSelectedDocIds(new Set()));
   const uploadPdfMutation = useUploadLibraryPdfMutation((docId) => navigation.openDocument(docId));
@@ -205,6 +284,17 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     <WorkspaceLayout
       header={
         <LibraryToolbarHeader
+          filterSlot={
+            surfaceTab === "documents" ? (
+              <UnifiedFilterTrigger
+                compact
+                dimensions={filterDimensions}
+                onChangeRules={handleFilterRulesChange}
+                rules={filterRules}
+                testId="library-filter-trigger"
+              />
+            ) : undefined
+          }
           onOpenHealthAudit={() => setHealthAuditOpen(true)}
           onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
           onSurfaceTabChange={setSurfaceTab}
@@ -218,6 +308,20 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       rightRail={{ inspectorDocument: activeInspectorDoc }}
     >
       <div className="flex h-full min-h-0 flex-col bg-background">
+        {surfaceTab === "documents" ? (
+          <UnifiedFilterChipsBar
+            dimensions={filterDimensions}
+            onChangeRules={handleFilterRulesChange}
+            onClearAll={state.handleResetFilters}
+            onSaveView={
+              !isReadOnly
+                ? () => useWorkspaceShellStore.getState().setSavedViewDialogOpen(true)
+                : undefined
+            }
+            rules={filterRules}
+            testId="library-active-filter-chips"
+          />
+        ) : null}
         {!isReadOnly && (
           <input
             accept=".pdf,application/pdf"
@@ -232,6 +336,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           />
         )}
         <LibraryMainSurface
+          explicitDocParam={Boolean(props.urlState?.doc)}
           onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
           scrollToDocIdRef={scrollToDocIdRef}
           state={state}

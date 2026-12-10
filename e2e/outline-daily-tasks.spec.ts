@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   apiJson,
   expect,
@@ -7,6 +8,26 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+
+/**
+ * The inline tasks status segmented control was replaced by the unified filter popover:
+ * `tasks-filter-trigger` -> `[data-filter-dimension="status"]` -> `[data-filter-value="…"]`.
+ */
+async function setTaskStatusFilter(
+  page: Page,
+  status: "open" | "completed" | "all",
+): Promise<void> {
+  await page.getByTestId("tasks-filter-trigger").click();
+  await page.locator('[data-filter-dimension="status"]').click();
+  await page.locator(`[data-filter-value="${status}"]`).click();
+  await expect(page.getByTestId("unified-filter-dimensions")).toBeHidden();
+  // `open` is the default status filter, so it carries no chip; completed/all surface one
+  if (status === "open") {
+    await expect(page.locator('[data-filter-chip="status"]')).toHaveCount(0);
+  } else {
+    await expect(page.locator('[data-filter-chip="status"]')).toBeVisible();
+  }
+}
 
 test.describe("Outline, Daily & Global Tasks", () => {
   test("CJK IME composition guard, Chinese outline indent/outdent, and checkbox completion", async ({
@@ -228,8 +249,7 @@ test.describe("Outline, Daily & Global Tasks", () => {
     await page.goto("/tasks");
     await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
 
-    const searchInput = page.getByPlaceholder("搜索待办内容、文档标题或 #标签…");
-    await searchInput.fill(taskTitle);
+    // The inline search bar is gone: the unified top-bar filter now drives narrowing (KPI group + status)
     const taskCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
     await expect(taskCard).toBeVisible();
 
@@ -239,7 +259,7 @@ test.describe("Outline, Daily & Global Tasks", () => {
 
     // Complete task in /tasks
     await taskCard.getByRole("checkbox").click();
-    await page.getByRole("button", { name: "已完成", exact: true }).click();
+    await setTaskStatusFilter(page, "completed");
     await expect(page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first()).toBeVisible();
   });
 });

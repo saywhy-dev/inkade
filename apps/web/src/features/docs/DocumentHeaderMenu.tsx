@@ -13,6 +13,7 @@ import {
   SpaceIcon,
 } from "@inkade/ui";
 import {
+  BookOpenIcon,
   CheckIcon,
   Code2Icon,
   CodeFileIcon,
@@ -25,11 +26,13 @@ import {
   GitDiffIcon,
   Link2Icon,
   MoreHorizontalIcon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   PresentationIcon,
   PrinterIcon,
   SearchIcon,
+  SendIcon,
   ShareIcon,
   TextFormatIcon,
   TrashIcon,
@@ -57,6 +60,8 @@ export interface DocumentHeaderMenuProps {
   readonly onToggleShareViewerContext: () => void;
   readonly onToggleFormatBar: () => void;
   readonly onToggleEditorMode: () => void;
+  readonly onToggleReadLock?: (() => void) | undefined;
+  readonly onOpenDispatch?: (() => void) | undefined;
   readonly onToggleSyncBacklinks: () => void;
   readonly onToggleSplitPane: () => void;
   readonly onOpenShare: () => void;
@@ -122,6 +127,18 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             <span>{shareViewerContext ? t("document.shareViewerContextActive") : t("document.shareViewerContext")}</span>
           </MenuItem>
         )}
+        {supportsDirectMarkdown && !isReadOnly && props.onToggleReadLock ? (
+          <MenuItem onClick={props.onToggleReadLock}>
+            {editing ? <BookOpenIcon /> : <PencilIcon />}
+            <span>{editing ? t("editor.readingLockMode") : t("editor.resumeDirectEdit")}</span>
+          </MenuItem>
+        ) : null}
+        {!isReadOnly && props.onOpenDispatch ? (
+          <MenuItem onClick={props.onOpenDispatch}>
+            <SendIcon />
+            <span>{t("document.dispatchAde")}</span>
+          </MenuItem>
+        ) : null}
         {supportsDirectMarkdown && !isReadOnly && editing && (
           <>
             <MenuSeparator />

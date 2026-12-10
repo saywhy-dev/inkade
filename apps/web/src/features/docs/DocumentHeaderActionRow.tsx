@@ -2,13 +2,11 @@ import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
 import {
-  BookOpenIcon,
   Code2Icon,
   GitDiffIcon,
   ListIcon,
   PencilIcon,
-  SaveIcon,
-  SendIcon,
+  ShareIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
@@ -27,6 +25,10 @@ export interface DocumentHeaderActionRowProps {
   readonly anchorRef: React.RefObject<HTMLDivElement | null>;
 }
 
+/**
+ * Calm 3-slot document header actions: Share + conditional Diff/Clip-unlock + overflow `⋯` menu.
+ * Secondary controls (read lock, dispatch ADE, source mode, typography, export) live inside `⋯`.
+ */
 export function DocumentHeaderActionRow({
   doc,
   space,
@@ -60,6 +62,8 @@ export function DocumentHeaderActionRow({
     onToggleShareViewerContext: docActions.onToggleShareViewerContext,
     onToggleFormatBar: docActions.onToggleFormatBar,
     onToggleEditorMode: () => docActions.onSetEditorMode(view.editorMode === "rich" ? "source" : "rich"),
+    onToggleReadLock: view.editing ? docActions.onLockReadMode : docActions.onEnterEditMode,
+    onOpenDispatch: docActions.onOpenDispatch,
     onToggleSyncBacklinks: docActions.onToggleSyncBacklinks,
     onToggleSplitPane: docActions.onToggleSplitPane,
     onOpenShare: docActions.onOpenShare,
@@ -78,32 +82,22 @@ export function DocumentHeaderActionRow({
       data-testid="document-header-actions"
       ref={anchorRef}
     >
-      {doc.version > 1 && (doc.unreadAgentUpdate || view.showAgentDiff) && (
+      {doc.version > 1 && (doc.unreadAgentUpdate || view.showAgentDiff) ? (
         <Button aria-label={t("reader.viewDiff")} aria-pressed={view.showAgentDiff} className="text-muted-foreground hover:text-foreground" data-touch-expand="true" onClick={docActions.onToggleAgentDiff} size="icon-sm" title={t("reader.viewDiff")} type="button" variant={view.showAgentDiff ? "secondary" : "ghost"}>
           <GitDiffIcon />
         </Button>
-      )}
-      {supportsDirectMarkdown && view.tocCount > 0 && (
+      ) : null}
+      {supportsDirectMarkdown && view.tocCount > 0 ? (
         <Button aria-label={t("document.tocAria")} className="text-muted-foreground hover:text-foreground lg:hidden" data-touch-expand="true" onClick={navActions.onOpenMobileToc} size="icon-sm" title={t("document.tocAria")} type="button" variant="ghost">
           <ListIcon />
         </Button>
-      )}
-      {supportsDirectMarkdown && !view.isReadOnly && view.editing && view.editorMode === "source" && (
+      ) : null}
+      {supportsDirectMarkdown && !view.isReadOnly && view.editing && view.editorMode === "source" ? (
         <Button aria-label={t("editor.richModeToggle")} className="text-foreground" data-touch-expand="true" onClick={() => docActions.onSetEditorMode("rich")} size="icon-sm" title={t("editor.richModeToggle")} type="button" variant="secondary">
           <Code2Icon />
         </Button>
-      )}
-      {supportsDirectMarkdown && !view.isReadOnly && view.editing && save.isDirty && !draftIsUnmaterialized && (
-        <Button aria-label={t("common.save")} className="text-foreground" data-touch-expand="true" disabled={save.hasConflict} loading={save.pending} onClick={docActions.onImmediateSave} size="icon-sm" title={t("common.save")} type="button" variant="secondary">
-          <SaveIcon />
-        </Button>
-      )}
-      {supportsDirectMarkdown && !view.isReadOnly && view.editing && !draftIsUnmaterialized && (
-        <Button aria-label={t("editor.readingLockMode")} className="text-muted-foreground hover:text-foreground" data-touch-expand="true" onClick={docActions.onLockReadMode} size="icon-sm" title={t("editor.readingLockMode")} type="button" variant="ghost">
-          <BookOpenIcon />
-        </Button>
-      )}
-      {supportsDirectMarkdown && !view.isReadOnly && !view.editing && (
+      ) : null}
+      {supportsDirectMarkdown && !view.isReadOnly && !view.editing ? (
         <Button
           aria-label={isClip ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
           className="gap-1.5 text-foreground"
@@ -119,14 +113,23 @@ export function DocumentHeaderActionRow({
             {isClip ? t("editor.clipReadModePill") : t("editor.readingModePill")}
           </span>
         </Button>
-      )}
-      {!view.isReadOnly && !draftIsUnmaterialized && (
-        <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" data-touch-expand="true" onClick={docActions.onOpenDispatch} size="sm" title={t("document.dispatchAde")} type="button" variant="ghost">
-          <SendIcon className="size-3.5" />
-          <span className="hidden @[44rem]/header:inline">{t("document.dispatchAde")}</span>
+      ) : null}
+      {!draftIsUnmaterialized ? (
+        <Button
+          aria-label={t("document.shareAction")}
+          className="text-muted-foreground hover:text-foreground"
+          data-touch-expand="true"
+          onClick={docActions.onOpenShare}
+          size="sm"
+          title={t("document.shareAction")}
+          type="button"
+          variant="ghost"
+        >
+          <ShareIcon className="size-3.5" />
+          <span className="hidden @[40rem]/header:inline">{t("document.shareAction")}</span>
         </Button>
-      )}
-      {!draftIsUnmaterialized && <DocumentHeaderMenu {...menuProps} />}
+      ) : null}
+      {!draftIsUnmaterialized ? <DocumentHeaderMenu {...menuProps} /> : null}
     </div>
   );
 }

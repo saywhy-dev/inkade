@@ -577,7 +577,12 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.goto(`/docs/${targetId}`);
 
     // Switch to Reader mode -> verify ==highlight== & both same-paragraph highlights render
-    await page.getByRole("button", { name: "阅读批注" }).click();
+    // (Linear-aligned header keeps only Share / Diff / `⋯`: the reading lock lives in `⋯`)
+    const enterReadingMode = async (): Promise<void> => {
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "阅读批注" }).click();
+    };
+    await enterReadingMode();
     const prose = page.locator(".inkade-prose");
     await expect(prose.locator("mark[data-inkade-mark='true']", { hasText: "源码高亮语法" })).toBeVisible();
     await expect(prose.locator("mark[data-highlight-id]", { hasText: "第一处待高亮短语" })).toBeVisible();
@@ -646,7 +651,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     });
 
     await page.reload();
-    await page.getByRole("button", { name: "阅读批注" }).click();
+    await enterReadingMode();
     await expect(page.getByText(/Agent 已静默更新至/)).toBeVisible();
     await page.getByRole("button", { name: "查看改动" }).click();
 
@@ -703,8 +708,11 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.setViewportSize({ width: 390, height: 844 });
 
     // 4a. Mobile Library multi-select bulk bar placement strictly above MobileNavChrome
-    await page.goto("/library");
-    await page.getByPlaceholder("过滤标题、摘要或标签…").fill(suffix);
+    // (Linear-aligned Library keeps a full-width single-column list: no resident title filter input;
+    //  narrowing is URL-driven via the unified Filter / `q` search param)
+    await page.goto(`/library?q=${suffix}`);
+    await expect(page.getByRole("button", { exact: true, name: doc1Title })).toBeVisible();
+    await expect(page.getByRole("button", { exact: true, name: doc2Title })).toBeVisible();
     await page.getByLabel(`选中「${doc1Title}」`).first().click({ force: true });
     await page.getByLabel(`选中「${doc2Title}」`).first().click({ force: true });
 

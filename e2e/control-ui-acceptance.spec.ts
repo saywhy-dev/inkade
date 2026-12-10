@@ -127,6 +127,24 @@ async function closeCommandPalette(page: import("@playwright/test").Page): Promi
   ).toBeHidden();
 }
 
+/**
+ * Opens Quick Capture from the sidebar unified create button (the top bar duplicate was removed).
+ */
+function quickCaptureTrigger(page: import("@playwright/test").Page) {
+  return page.getByTestId("sidebar-unified-create-btn");
+}
+
+/**
+ * Picks a value from a compact Control UI `Select` (the accent presets are no longer radio cards).
+ */
+async function selectAccentPreset(
+  page: import("@playwright/test").Page,
+  optionName: string,
+): Promise<void> {
+  await page.getByRole("combobox", { name: "品牌强调色" }).click();
+  await page.getByRole("option", { name: optionName, exact: true }).first().click();
+}
+
 test.describe("Control UI real-browser acceptance", () => {
   test("routes render with zero console/asset errors and zero horizontal overflow", async ({
     page,
@@ -457,7 +475,7 @@ test.describe("Control UI real-browser acceptance", () => {
     }
     await closeCommandPalette(page);
 
-    const quickCapture = page.getByRole("button", { name: /^快记/ }).first();
+    const quickCapture = quickCaptureTrigger(page);
     await expect(quickCapture).toBeVisible();
     await quickCapture.click();
     const qcDialog = page.getByTestId("quick-capture-dialog");
@@ -469,9 +487,9 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.keyboard.press("Escape");
     await expect(qcDialog).toBeHidden();
 
-    // Enable multi-tabs via settings, then close with middle click and reopen.
+    // Enable multi-tabs via the personal General section, then close with middle click and reopen.
     const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
-    await gotoAndWaitReady(page, "/settings/appearance", tabsSwitch);
+    await gotoAndWaitReady(page, "/settings/general", tabsSwitch);
     if (!(await tabsSwitch.isChecked())) {
       await Promise.all([
         page.waitForResponse(
@@ -528,8 +546,8 @@ test.describe("Control UI real-browser acceptance", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    const indigoRadio = page.getByRole("radio", { name: /墨靛|Indigo/ });
-    await gotoAndWaitReady(page, "/settings/appearance", indigoRadio);
+    const accentTrigger = page.getByRole("combobox", { name: "品牌强调色" });
+    await gotoAndWaitReady(page, "/settings/appearance", accentTrigger);
 
     const readPrimary = async (): Promise<string> =>
       page.evaluate(() => {
@@ -548,7 +566,7 @@ test.describe("Control UI real-browser acceptance", () => {
         return `${primary}|${inkade}`;
       });
 
-    await indigoRadio.click();
+    await selectAccentPreset(page, "墨靛 Indigo");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "indigo");
     await waitForTwoFrames(page);
     for (const skin of ACCENT_INHERITING_SKINS) {
@@ -563,7 +581,8 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(winPrimary).not.toBe(winInkade);
 
     await selectSkin(page, "inkade");
-    await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
+    await selectAccentPreset(page, "石墨纯素 Mono");
+    await expect(page.locator("html")).toHaveAttribute("data-accent", "mono");
 
     // SettingsGroup is a single rounded card; rows carry no extra item chrome.
     const groupMetrics = await page.evaluate(() => {
@@ -593,10 +612,19 @@ test.describe("Control UI real-browser acceptance", () => {
       const header = inputWrapper?.parentElement?.parentElement ?? null;
       const blur = content?.querySelector('[data-control-family="progressive-blur"]');
       const scrollRoot = content?.querySelector('[data-control-family="scroll-area"][data-slot="root"]');
+      const contentRect = content?.getBoundingClientRect() ?? null;
+      const headerRect = header?.getBoundingClientRect() ?? null;
       return {
         headerBorder: header ? getComputedStyle(header).borderBottomWidth : null,
-        headerWidth: header?.getBoundingClientRect().width ?? 0,
-        contentWidth: content?.getBoundingClientRect().width ?? 0,
+        headerWidth: headerRect?.width ?? 0,
+        contentWidth: contentRect?.width ?? 0,
+        headerCoversContent: Boolean(
+          headerRect &&
+            contentRect &&
+            headerRect.left <= contentRect.left + 1 &&
+            headerRect.right >= contentRect.right - 1,
+        ),
+        headerInsideContent: header?.closest('[data-slot="content"]') === content,
         inputBorder: inputWrapper ? getComputedStyle(inputWrapper).borderBottomWidth : null,
         hasProgressiveBlur: Boolean(blur),
         scrollFadeSize: scrollRoot
@@ -606,7 +634,11 @@ test.describe("Control UI real-browser acceptance", () => {
     });
     // One continuous header divider across the whole palette row, no inner break.
     expect(paletteMetrics.headerBorder).toBe("1px");
-    expect(paletteMetrics.headerWidth).toBe(paletteMetrics.contentWidth);
+    // The header row owns the dialog's full width (single unbroken rule, never an inset one):
+    // the input row lives inside the palette content and never spawns its own underline.
+    expect(paletteMetrics.headerInsideContent).toBe(true);
+    expect(paletteMetrics.headerCoversContent).toBe(true);
+    expect(paletteMetrics.headerWidth).toBeGreaterThanOrEqual(paletteMetrics.contentWidth);
     expect(paletteMetrics.inputBorder).toBe("0px");
     expect(paletteMetrics.hasProgressiveBlur).toBe(false);
     expect(paletteMetrics.scrollFadeSize).toBe("1.75rem");
@@ -772,8 +804,9 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(timelineMetrics.indicatorWidth).toBeGreaterThanOrEqual(12);
     expect(timelineMetrics.hasSvg).toBe(true);
 
-    // 3. MasterListPane single 1px divider on /library?view=list and /threads
-    for (const route of ["/library?view=list", "/threads"] as const) {
+    // 3. MasterListPane single 1px divider on the library split preview and /threads
+    // Full-width list mode owns no master pane; `?doc=` opens the split master-detail shell.
+    for (const route of [`/library?view=list&doc=${docId}`, "/threads"] as const) {
       const pane = page.locator('[data-slot="master-list-pane"]').first();
       await gotoAndWaitReady(page, route, pane);
       const borderRight = await pane.evaluate((el) => getComputedStyle(el).borderRightWidth);
@@ -819,7 +852,7 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.keyboard.press("Escape");
 
     // 5. QuickCapture preserves CU Dialog data-slot="content"
-    await page.getByRole("button", { name: /^快记/ }).first().click();
+    await quickCaptureTrigger(page).click();
     await expect(
       page.locator('[data-testid="quick-capture-dialog"][data-control-ui="dialog"][data-slot="content"]'),
     ).toBeVisible();
@@ -942,9 +975,9 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.getByTestId("presentation-close").click();
 
     // 3. QuickCapture form drawer body/footer separation >= 12px
-    const quickCaptureTrigger = page.getByRole("button", { name: /^快记/ }).first();
-    await gotoAndWaitReady(page, "/library", quickCaptureTrigger);
-    await quickCaptureTrigger.click();
+    const quickCaptureTriggerButton = quickCaptureTrigger(page);
+    await gotoAndWaitReady(page, "/library", quickCaptureTriggerButton);
+    await quickCaptureTriggerButton.click();
     const captureDialog = page.locator('[data-testid="quick-capture-dialog"][data-slot="content"]');
     await expect(captureDialog).toBeVisible();
     const submitBtn = captureDialog.locator('button[type="submit"]');

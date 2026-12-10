@@ -7,14 +7,20 @@ import {
   EmptyMedia,
   EmptyTitle,
   Kbd,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
 } from "@inkade/ui";
-import { AlertTriangleIcon, CalendarIcon, CheckCircleIcon, PlusIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CalendarIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
+import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams } from "./types.ts";
@@ -80,6 +86,71 @@ function InboxEmptyOrErrorState({
   );
 }
 
+function computeSnoozeIso(preset: InboxSnoozePreset): string {
+  const now = new Date();
+  if (preset === "1h") return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  if (preset === "later_today") {
+    const d = new Date(now);
+    d.setHours(Math.max(d.getHours() + 3, 18), 0, 0, 0);
+    return d.toISOString();
+  }
+  if (preset === "tomorrow") {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    return d.toISOString();
+  }
+  const d = new Date(now);
+  const daysToMonday = (8 - d.getDay()) % 7 || 7;
+  d.setDate(d.getDate() + daysToMonday);
+  d.setHours(9, 0, 0, 0);
+  return d.toISOString();
+}
+
+function InboxHeaderActions({
+  triage,
+  hasEmptyQueueError,
+}: {
+  readonly triage: ReturnType<typeof useInboxTriage>;
+  readonly hasEmptyQueueError: boolean;
+}): React.ReactElement | null {
+  const { t } = triage;
+  if (triage.isReadOnly) return null;
+  return (
+    <div className="flex items-center gap-1">
+      <Button
+        aria-pressed={triage.activeTab === "exceptions"}
+        onClick={() =>
+          triage.setActiveTab(triage.activeTab === "exceptions" ? "digest" : "exceptions")
+        }
+        size="xs"
+        title={t("inbox.unreadOnlyToggle")}
+        variant={triage.activeTab === "exceptions" ? "secondary" : "ghost"}
+      >
+        <span>{t("inbox.unreadOnlyToggle")}</span>
+      </Button>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button aria-label={t("common.moreActions")} size="icon-sm" title={t("common.moreActions")} variant="ghost" />
+          }
+        >
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem
+            disabled={triage.isEmptyInboxZero || hasEmptyQueueError || triage.clearReadMutation.isPending}
+            onClick={() => triage.clearReadMutation.mutate()}
+          >
+            <TrashIcon />
+            <span>{t("inbox.clearRead")}</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
+
 export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const triage = useInboxTriage({ ...props, scrollToIndexRef });
@@ -93,25 +164,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
 
   const header = (
     <ViewHeaderBar
-      actions={
-        !triage.isReadOnly ? (
-          <div className="flex items-center gap-1.5">
-            <Button
-              disabled={triage.isEmptyInboxZero || hasEmptyQueueError || triage.clearReadMutation.isPending}
-              onClick={() => triage.clearReadMutation.mutate()}
-              size="xs"
-              title={t("inbox.clearReadConfirmAria")}
-              variant="ghost"
-            >
-              <span className="hidden sm:inline">{t("inbox.clearRead")}</span>
-            </Button>
-            <Button onClick={() => openQuickCapture({ target: "inbox" })} size="xs" variant="outline">
-              <PlusIcon />
-              {t("inbox.addQuickCapture")}
-            </Button>
-          </div>
-        ) : null
-      }
+      actions={<InboxHeaderActions hasEmptyQueueError={hasEmptyQueueError} triage={triage} />}
       testId="inbox-header"
       title={
         <div className="flex min-w-0 items-center gap-2">
@@ -156,8 +209,19 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
               }}
               onChangeFilterText={triage.setFilterText}
               onChangeTab={triage.setActiveTab}
+              onOpenItemDocument={(item) => {
+                if (isDocBackedInboxItem(item)) triage.navigation.openDocument(item.doc.id);
+              }}
               onRetry={triage.retryQueueSources}
               onSelectItem={triage.selectItemAndSyncUrl}
+              onSnoozeItem={(item, preset) => {
+                if (!triage.isReadOnly) {
+                  triage.snoozeItemMutation.mutate({ item, untilIso: computeSnoozeIso(preset) });
+                }
+              }}
+              onToggleUnreadItem={(item) => {
+                if (!triage.isReadOnly) triage.toggleUnreadMutation.mutate(item);
+              }}
               scrollToIndexRef={scrollToIndexRef}
               selectedItemId={triage.selectedItemId}
               snoozedCount={triage.snoozedItems.length}

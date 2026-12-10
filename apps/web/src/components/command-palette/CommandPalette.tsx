@@ -142,9 +142,14 @@ export function CommandPalette({
     else entry.action.onSelect();
   };
 
+  const showPreviewPane =
+    !isCommandMode &&
+    normalizedFilter.length > 0 &&
+    (activeEntry?.entryType === "document" || activeEntry?.entryType === "hit");
+
   return (
     <CommandDialog
-      className={cn("max-w-3xl", className)}
+      className={cn(showPreviewPane ? "max-w-3xl" : "max-w-2xl", className)}
       commandProps={{
         onKeyDownCapture: (event: React.KeyboardEvent<HTMLDivElement>) =>
           handleCommandPaletteKeyDown(event, { query, searchMode, activeEntry, untitledLabel, onOpenChange, onTabAction, onBackspaceEmpty, onSearchModeChange, onOpenInSplit, onDispatchAde }),
@@ -189,7 +194,9 @@ export function CommandPalette({
               </div>
             ))}
           </CommandList>
-          <CommandPreviewPane activeEntry={activeEntry} docById={docById} onSelectEntry={handleSelectEntry} spaceById={spaceById} />
+          {showPreviewPane ? (
+            <CommandPreviewPane activeEntry={activeEntry} docById={docById} onSelectEntry={handleSelectEntry} spaceById={spaceById} />
+          ) : null}
         </div>
       </CommandPanel>
       <CommandPaletteFooter hintText={hintText} searchMode={searchMode} />

@@ -4,7 +4,11 @@ import { Suspense } from "react";
 import { getSettingsSectionEntry } from "./settings/registry.ts";
 import { SettingsLayout } from "./settings/SettingsLayout.tsx";
 import { SettingsGroupSkeleton } from "./settings/SettingsSkeletons.tsx";
-import { resolveSettingsSection, type SettingsSectionId } from "./settings/types.ts";
+import {
+  isPersonalSettingsSection,
+  resolveSettingsSection,
+  type SettingsSectionId,
+} from "./settings/types.ts";
 
 export interface SettingsPageProps {
   readonly section?: string | undefined;
@@ -24,12 +28,12 @@ export function renderSettingsSection(
 export function SettingsLayoutAdapter({
   activeSection,
   onClose,
-  onOpenFullPage,
+  onOpenWorkspaceSettings,
   onSelectSection,
 }: {
   readonly activeSection: SettingsSectionId;
   readonly onClose: () => void;
-  readonly onOpenFullPage: () => void;
+  readonly onOpenWorkspaceSettings: () => void;
   readonly onSelectSection: (nextSection: SettingsSectionId) => void;
 }): React.ReactElement {
   return (
@@ -37,20 +41,26 @@ export function SettingsLayoutAdapter({
       activeSection={activeSection}
       mode="modal"
       onClose={onClose}
-      onOpenFullPage={onOpenFullPage}
+      onOpenWorkspaceSettings={onOpenWorkspaceSettings}
       onSelectSection={onSelectSection}
+      track="personal"
     >
       {renderSettingsSection(activeSection, onSelectSection)}
     </SettingsLayout>
   );
 }
 
+/**
+ * Track B — Full-Page Workspace Settings (`/settings/$section`).
+ * If navigated directly to a personal slug via bookmark, gracefully renders its track.
+ */
 export function SettingsPage({ section }: SettingsPageProps): React.ReactElement {
   const navigate = useNavigate();
   const activeSection = resolveSettingsSection(section);
+  const track = isPersonalSettingsSection(activeSection) ? "personal" : "workspace";
 
   return (
-    <SettingsLayout activeSection={activeSection}>
+    <SettingsLayout activeSection={activeSection} track={track}>
       {renderSettingsSection(activeSection, (next) => {
         void navigate({ to: "/settings/$section", params: { section: next } });
       })}

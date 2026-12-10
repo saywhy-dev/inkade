@@ -15,21 +15,17 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
-import { ContextualRelatedBadge } from "./ContextualRelatedBadge.tsx";
 import { DocumentDetailStage } from "./DocumentDetailStage.tsx";
 import { DocumentHeaderBar, type DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 import { DocumentOutlineSidebarPanel } from "./DocumentOutlineSidebarPanel.tsx";
 import { DocumentReviewPanels, type DocumentReviewPanelsProps } from "./DocumentReviewPanels.tsx";
 import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
-import { DocumentContextualAiButton, DocumentStatusFooter } from "./DocumentStatusFooter.tsx";
 import { EmbeddedDocumentBacklinks } from "./EmbeddedDocumentBacklinks.tsx";
 import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
-import { useContextualResurfacing, type ContextualResurfacingState } from "./useContextualResurfacing.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
-import { insertContextualWikilink } from "./contextual-wikilink-insert.ts";
 
 export type { DocumentDetailViewProps };
 
@@ -134,7 +130,6 @@ function DocumentDetailBodyContent({
   doc,
   headerBarProps,
   supportsDirectMarkdown,
-  contextualResurfacing,
   mergeReviews,
   onDismissMergeReview,
   onRollbackMergeReview,
@@ -147,7 +142,6 @@ function DocumentDetailBodyContent({
   readonly doc: DocumentRecord;
   readonly headerBarProps: DocumentHeaderBarProps;
   readonly supportsDirectMarkdown: boolean;
-  readonly contextualResurfacing: ContextualResurfacingState;
   readonly mergeReviews: ReturnType<typeof useSyncMergeReviews>["mergeReviews"];
   readonly onDismissMergeReview: (reviewId: string) => Promise<void>;
   readonly onRollbackMergeReview: (reviewId: string) => Promise<void>;
@@ -156,7 +150,7 @@ function DocumentDetailBodyContent({
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
   readonly onOpenSecuritySettings: () => void;
 }): React.ReactElement {
-  const { t, navigation, environment, draft, stage, review, dialogs } = state;
+  const { t, navigation, draft, stage, review, dialogs } = state;
   const measureClass = stage.pdfAsset ? "max-w-none" : cn(resolveWidthContainerClass({ kind: "reader", measure: stage.readerMeasure }), stage.readerMeasure === "full" && stage.toc.length >= 2 && "xl:pr-16");
 
   return (
@@ -199,34 +193,7 @@ function DocumentDetailBodyContent({
               <OutlineTickScrubber ariaLabel={t("reader.tickScrubberAria")} isSplitOpen={state.isSplitOpen} onScrollToHeading={stage.scrollToHeading} outlineTitle={t("reader.sidebarOutlineTitle")} store={stage.activeHeadingStore} toc={stage.toc} />
             </div>
           )}
-          {!environment.embed && !state.isReadOnly && supportsDirectMarkdown && Boolean(state.documentId) && (
-            <DocumentContextualAiButton onDispatch={() => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) })} />
-          )}
         </div>
-        {Boolean(state.documentId) && (
-          <DocumentStatusFooter
-            contextualBadge={
-              <ContextualRelatedBadge
-                hits={contextualResurfacing.hits} onDismiss={contextualResurfacing.dismissHit}
-                onInsertWikilink={!state.isReadOnly && supportsDirectMarkdown ? (hit) => {
-                  const { markdown } = insertContextualWikilink({
-                    editing: Boolean(stage.editing),
-                    editor: stage.editorRef.current,
-                    currentMarkdown: (stage.editing ? draft.markdown : doc.contentMarkdown) || "",
-                    title: hit.title,
-                  });
-                  draft.handleDraftMarkdownChange(markdown);
-                  stage.handleImmediateSave(markdown, doc.version);
-                  contextualResurfacing.dismissHit(hit.documentId);
-                } : undefined}
-                onOpenDocument={(targetId) => navigation.openDocument(targetId)}
-                onOpenSplit={(targetId) => useWorkspaceShellStore.getState().openSplitDocument(targetId)}
-              />
-            }
-            doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")}
-            readingStats={stage.readingStats} revisionCount={stage.revisionCount} sepia={stage.typographyPrefs.paper === "sepia"}
-          />
-        )}
       </div>
       <MobileTocDrawer onOpenChange={dialogs.setMobileTocOpen} onScrollToHeading={stage.scrollToHeading} open={dialogs.mobileTocOpen} toc={stage.toc} visible={supportsDirectMarkdown} />
       <DocumentShareDialog activeShareLinks={dialogs.activeShareLinks} buildPublicShareUrl={dialogs.buildPublicShareUrl} creatingLink={dialogs.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={dialogs.shareLinksQuery.isPending} onCreateShareLink={() => dialogs.quickShareMutation.mutate()} onOpenChange={dialogs.setShareOpen} onOpenInspector={() => { dialogs.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => dialogs.revokeShareLinkMutation.mutate(shareLinkId)} open={dialogs.shareOpen} revokingShareLinkId={dialogs.revokeShareLinkMutation.isPending ? (dialogs.revokeShareLinkMutation.variables ?? null) : null} />
@@ -241,7 +208,7 @@ function DocumentDetailBodyContent({
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
   useKatexStylesheet();
   const state = useDocumentDetailState(props);
-  const { t, client, navigation, environment, docQuery, doc, draft, stage, review } = state;
+  const { t, client, navigation, docQuery, doc, stage, review } = state;
   const syncCtx = useOptionalSyncEngine();
   const mergeReviewsState = useSyncMergeReviews(state.documentId);
 
@@ -261,11 +228,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
   const handleOpenSecuritySettings = useCallback(() => navigation.openSettings?.("security"), [navigation]);
 
   const supportsDirectMarkdown = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit : false;
-  const contextualResurfacing = useContextualResurfacing({
-    enabled: Boolean(doc && supportsDirectMarkdown && !stage.pdfAsset && !environment.embed),
-    text: stage.editing ? draft.markdown || doc?.contentMarkdown || "" : doc?.contentMarkdown || "",
-    title: doc?.title, currentDocId: state.documentId, workspaceDocs: state.workspaceDocs,
-  });
 
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement =>
     state.embeddedInList ? content : (
@@ -292,7 +254,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
   const headerBarProps = buildHeaderProps(state, "bar");
   return wrapWorkspace(
     <DocumentDetailBodyContent
-      contextualResurfacing={contextualResurfacing} doc={doc} headerBarProps={headerBarProps}
+      doc={doc} headerBarProps={headerBarProps}
       mergeReviews={mergeReviewsState.mergeReviews} onDismissMergeReview={handleDismissMergeReview}
       onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings}
       onQueryInkadeView={handleQueryInkadeView} onRollbackMergeReview={handleRollbackMergeReview}

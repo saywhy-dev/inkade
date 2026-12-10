@@ -1,5 +1,19 @@
+import type { Page } from "@playwright/test";
 import type { UserPreferencesRecord } from "../packages/core/src/preferences.ts";
 import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+
+/**
+ * Daily Focus Rail moved into the unified Display popover (`view-display-trigger`),
+ * so it is toggled through the `展开 / 收起今日焦点面板` switch instead of a header icon button.
+ */
+async function toggleDailyFocusRail(page: Page): Promise<void> {
+  await page.getByTestId("view-display-trigger").click();
+  const focusRailSwitch = page.getByRole("switch", { name: "展开 / 收起今日焦点面板" });
+  await expect(focusRailSwitch).toBeVisible();
+  await focusRailSwitch.click();
+  await page.keyboard.press("Escape");
+  await expect(focusRailSwitch).toBeHidden();
+}
 
 test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
   test("1. Page headers stay horizontally pinned across view switches and Focus Rail toggles", async ({
@@ -55,7 +69,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     expect(d1HeadingBox).not.toBeNull();
 
     // Open Focus Rail -> mounts inside shared right rail, keeping left edge pinned and Inspector mutually exclusive
-    await dailyHeader.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await toggleDailyFocusRail(page);
     await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
     await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
@@ -71,7 +85,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
 
     // Toggling Focus Rail again switches back cleanly
-    await dailyHeader.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await toggleDailyFocusRail(page);
     await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
     await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
 
@@ -169,7 +183,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     // --- /daily: Focus Rail open + Kanban ---
     await page.goto("/daily");
     const dailyHeader = page.getByTestId("daily-header");
-    await dailyHeader.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await toggleDailyFocusRail(page);
     await dailyHeader.getByRole("button", { name: "看板" }).click();
     await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
     await expect
@@ -274,18 +288,16 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await page.reload();
     await expect(page.locator('[data-measure="full"]').first()).toBeVisible();
 
-    // Check Settings Appearance exposes Full width reader measure + Workspace Canvas Width
+    // Check Settings Appearance exposes Full width reader measure + Workspace Canvas Width (compact Select)
     await page.goto("/settings/appearance");
     await expect(page.getByText("工作台画布宽度")).toBeVisible();
-    await expect(page.getByRole("button", { name: "全宽", exact: true })).toHaveAttribute(
-      "data-pressed",
-      "",
-    );
-    await expect(page.getByRole("button", { name: "全宽", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await page.getByRole("button", { name: "居中宽栏", exact: true }).click();
+    const canvasWidthSelect = page.getByRole("combobox", { name: "工作台画布宽度" });
+    await expect(canvasWidthSelect).toBeVisible();
+    await expect(canvasWidthSelect).toContainText("全宽铺满");
+    await canvasWidthSelect.click();
+    await expect(page.getByRole("option", { name: "全宽铺满", exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "居中宽栏", exact: true }).click();
+    await expect(canvasWidthSelect).toContainText("居中宽栏");
     await expect
       .poll(async () => {
         const res = await apiJson<UserPreferencesRecord>(request, "GET", "/api/v1/preferences");

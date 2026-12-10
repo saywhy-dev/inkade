@@ -34,10 +34,6 @@ const LazyThreadsView = lazyNamed(
   "ThreadsView",
 );
 export const LazyAskPage = lazyNamed(() => import("../pages/AskPage.tsx"), "AskPage");
-export const LazyConnectAiPage = lazyNamed(
-  () => import("../pages/ConnectAiPage.tsx"),
-  "ConnectAiPage",
-);
 const LazyInboxView = lazyNamed(
   () => import("../features/inbox/InboxView.tsx"),
   "InboxView",

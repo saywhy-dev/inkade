@@ -2,14 +2,14 @@ import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
 import { expectZeroHorizontalOverflow } from "./helpers/ui.ts";
 
 test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", () => {
-  test("Settings dual-column appearance presets, locale toggle, tokens & scope-rules live matcher", async ({
+  test("Settings dual-track modal, compact appearance Selects, locale toggle, tokens & scope-rules live matcher", async ({
     page,
     seeder,
   }) => {
     const suffix = uniqueSuffix("set");
     const rulePattern = `inkade-repo-${suffix}`;
 
-    // 1. Open SettingsModal via Cmd+, and navigate to /settings/appearance via Open Full Page
+    // 1. Cmd+, opens the lightweight personal-preferences modal (4 personal sections only)
     await page.goto("/daily");
     await expect(page.getByRole("button", { name: /搜索或运行命令/ })).toBeVisible();
     await page.keyboard.press(`${MOD_KEY}+Comma`);
@@ -18,51 +18,70 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(settingsModal).toBeVisible();
     const modalNav = settingsModal.locator('aside[aria-label="设置导航"]');
     await expect(modalNav).toBeVisible();
-    await expect(modalNav.getByText("个人偏好")).toBeVisible();
-    await expect(modalNav.getByText("智能与离线同步")).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "通用", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "外观与主题", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "行为与侧栏", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "账号与当前权限", exact: true })).toBeVisible();
+    // Workspace governance never leaks into the personal modal
+    await expect(modalNav.getByRole("button", { name: "令牌与作用域" })).toHaveCount(0);
 
-    await settingsModal.getByRole("button", { name: "全页打开" }).click();
-    await expect(page).toHaveURL(/\/settings\/appearance/);
+    // Workspace governance lives on its own full-page track, reached only through the explicit link
+    await settingsModal.getByTestId("preferences-go-workspace-settings").click();
+    await expect(page).toHaveURL(/\/settings\/workspace/);
     await expect(settingsModal).toHaveCount(0);
 
-    // Verify dual-column layout on full page
+    // Verify dual-column layout + grouped workspace sections on the full page
     const settingsNav = page.locator('aside[aria-label="设置导航"]');
     await expect(settingsNav).toBeVisible();
-    await expect(settingsNav.getByText("个人偏好")).toBeVisible();
     await expect(settingsNav.getByText("知识库结构")).toBeVisible();
-    await expect(settingsNav.getByText("智能与离线同步")).toBeVisible();
-    await expect(settingsNav.getByText("Agent 与安全治理")).toBeVisible();
+    await expect(settingsNav.getByText("内容组织")).toBeVisible();
+    await expect(settingsNav.getByText("AI 与接入")).toBeVisible();
+    await expect(settingsNav.getByText("数据与安全")).toBeVisible();
+    await expect(settingsNav.getByRole("link", { name: "令牌与作用域" })).toBeVisible();
+    await expect(settingsNav.getByRole("link", { name: "安全与审计" })).toBeVisible();
+    await expect(settingsNav.locator('[data-slot="settings-workspace-status"]')).toBeVisible();
+
+    // Personal appearance section renders its compact Select controls
+    await page.goto("/settings/appearance");
+    await expect(page.getByRole("heading", { name: "外观与主题" })).toBeVisible();
 
     // Default V8 attributes: Flush shell, crisp light surface, mono accent
     await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "mono");
 
-    // 4-tier Surface Theme cards: dark-dimmed -> dark -> light-dimmed -> light
-    await page.getByRole("radio", { name: "柔雾石板", exact: true }).click();
+    // 4-tier Surface Theme Select: dark-dimmed -> dark -> light-dimmed -> light
+    const surfaceSelect = page.getByRole("combobox", { name: "四阶明暗外观" });
+    const pickOption = async (triggerName: string, optionName: string): Promise<void> => {
+      await page.getByRole("combobox", { name: triggerName }).click();
+      await page.getByRole("option", { name: optionName, exact: true }).first().click();
+    };
+
+    await expect(surfaceSelect).toBeVisible();
+    await pickOption("四阶明暗外观", "柔光深色");
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark-dimmed");
 
-    await page.getByRole("radio", { name: "暗色", exact: true }).click();
+    await pickOption("四阶明暗外观", "深色 Dark");
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
 
-    await page.getByRole("radio", { name: "暖象牙柔光", exact: true }).click();
+    await pickOption("四阶明暗外观", "柔光亮色");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light-dimmed");
 
-    await page.getByRole("radio", { name: "浅色", exact: true }).click();
+    await pickOption("四阶明暗外观", "亮色 Light");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
 
     // Accent presets: sage -> terracotta -> indigo -> mono
-    await page.getByRole("radio", { name: "森绿 Sage" }).click();
+    await pickOption("品牌强调色", "森绿 Sage");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "sage");
-    await page.getByRole("radio", { name: "暖陶 Terracotta" }).click();
+    await pickOption("品牌强调色", "暖陶 Terracotta");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "terracotta");
-    await page.getByRole("radio", { name: "墨靛 Indigo" }).click();
+    await pickOption("品牌强调色", "墨靛 Indigo");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "indigo");
-    await page.getByRole("radio", { name: "石墨纯素 Mono" }).click();
+    await pickOption("品牌强调色", "石墨纯素 Mono");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "mono");
 
     // Warm Paper / Sepia toggle
@@ -71,19 +90,23 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("html")).toHaveAttribute("data-paper", "sepia");
     await expect(page.locator('[data-paper="sepia"]').first()).toBeVisible();
 
-    // Live locale toggle: zh-CN -> en-US -> zh-CN
-    await page.getByRole("button", { name: "English", exact: true }).click();
+    // Live locale Select: zh-CN -> en-US -> zh-CN (language lives in the General section)
+    await page.goto("/settings/general");
+    await pickOption("界面语言", "English");
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+    await page.goto("/settings/appearance");
     await expect(page.getByRole("heading", { name: "Appearance & Theme" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Back to Workspace/i })).toBeVisible();
 
-    await page.getByRole("button", { name: "简体中文", exact: true }).click();
+    await page.goto("/settings/general");
+    await pickOption("Interface Language", "简体中文");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await page.goto("/settings/appearance");
     await expect(page.getByRole("heading", { name: "外观与主题" })).toBeVisible();
 
-    // 2. /settings/tokens creation & one-time reveal
-    await settingsNav.getByRole("link", { name: "API Tokens 与 MCP" }).click();
-    await expect(page).toHaveURL(/\/settings\/tokens/);
+    // 2. Tokens & Scope (merged /settings/tokens-scope) creation & one-time reveal
+    await page.goto("/settings/tokens-scope");
+    await expect(page).toHaveURL(/\/settings\/tokens-scope/);
 
     const tokenName = `e2e-ui-token-${suffix}`;
     await page.getByRole("button", { name: "创建 Token" }).click();
@@ -106,10 +129,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await page.getByRole("button", { name: "我已保存" }).click();
     await expect(page.getByText(tokenName).first()).toBeVisible();
 
-    // 3. /settings/scope-rules & Live Match Tester
-    await settingsNav.getByRole("link", { name: "Project Scope Rules" }).click();
-    await expect(page).toHaveURL(/\/settings\/scope-rules/);
-
+    // 3. Scope rules live on the same page, with the match tester behind its collapsible section
     await page.getByRole("button", { name: "新建规则" }).click();
     await page.getByPlaceholder("例如：inkade 或 **/projects/inkade/**").fill(rulePattern);
     await page
@@ -132,7 +152,9 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     }
     await expect(page.locator("code", { hasText: rulePattern }).first()).toBeVisible();
 
+    await page.getByRole("button", { name: "路径匹配测试器" }).click();
     const liveInput = page.getByLabel("实时匹配测试器（Live Match Tester）");
+    await expect(liveInput).toBeVisible();
     await liveInput.fill(rulePattern);
     await expect(page.getByText("命中 1 条规则")).toBeVisible();
     await expect(page.getByText("最高优先级命中：")).toBeVisible();

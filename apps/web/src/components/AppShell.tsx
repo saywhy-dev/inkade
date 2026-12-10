@@ -196,6 +196,7 @@ function useAppShellSidebarRenderer(params: {
   const setOnboardingOpen = useWorkspaceShellStore((s) => s.setOnboardingOpen);
   const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
   const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
   const openEditSpaceDialog = useWorkspaceShellStore((s) => s.openEditSpaceDialog);
 
@@ -210,6 +211,7 @@ function useAppShellSidebarRenderer(params: {
       onOpenCommandPalette={() => { params.closeDrawers(); setCommandOpen(true); }}
       onOpenNewDoc={(options) => navigation.openNewDocument?.(options)}
       onOpenOnboarding={() => { params.closeDrawers(); setOnboardingOpen(true); }}
+      onOpenQuickCapture={() => { params.closeDrawers(); openQuickCapture(); }}
       onOpenSavedViewDialog={() => setSavedViewDialogOpen(true)}
       onOpenSettingsModal={() => openSettingsModal()}
       onOpenShortcuts={() => setShortcutsOpen(true)}

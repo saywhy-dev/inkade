@@ -1,16 +1,11 @@
 import {
   extractToc,
-  GFM_CALLOUT_SPECS,
   sanitizeSerializedMarkdown,
   type AdeThreadBinding,
-  type CalloutIconId,
-  type GfmCalloutKind,
   type SelectionAnchor,
 } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
   CheckSquareIcon,
   ChevronRightIcon,
   Code2Icon,
@@ -20,13 +15,11 @@ import {
   ImageIcon,
   InfoCircleIcon,
   LayoutFreeformIcon,
-  LightbulbIcon,
   ListIcon,
   ListOrderedIcon,
   MinusIcon,
   ParagraphIcon,
   QuoteIcon,
-  ShieldWarningIcon,
   SparklesIcon,
   TableIcon,
 } from "@inkade/ui/icons";
@@ -36,40 +29,10 @@ import {
   Heading3Icon,
   SigmaIcon,
 } from "@inkade/ui";
-import type React from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import type { SlashCommandItem } from "../types.ts";
 
 export { computeArticleTriggerItems } from "./article-trigger-candidates.ts";
-
-const CALLOUT_SLASH_META: Readonly<
-  Record<
-    GfmCalloutKind,
-    {
-      readonly slashLabelKey:
-        | "editor.slashCalloutNote"
-        | "editor.slashCalloutTip"
-        | "editor.slashCalloutImportant"
-        | "editor.slashCalloutWarning"
-        | "editor.slashCalloutCaution";
-      readonly keywords: string;
-    }
-  >
-> = {
-  note: { slashLabelKey: "editor.slashCalloutNote", keywords: "callout alert note info" },
-  tip: { slashLabelKey: "editor.slashCalloutTip", keywords: "callout alert tip" },
-  important: { slashLabelKey: "editor.slashCalloutImportant", keywords: "callout alert important" },
-  warning: { slashLabelKey: "editor.slashCalloutWarning", keywords: "callout alert warning" },
-  caution: { slashLabelKey: "editor.slashCalloutCaution", keywords: "callout alert caution danger" },
-};
-
-const CALLOUT_SLASH_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
-  info: <InfoCircleIcon className="size-4 text-info-text" />,
-  lightbulb: <LightbulbIcon className="size-4 text-success-text" />,
-  "danger-circle": <AlertCircleIcon className="size-4 text-violet-600 dark:text-violet-400" />,
-  "danger-triangle": <AlertTriangleIcon className="size-4 text-warning-text" />,
-  "shield-warning": <ShieldWarningIcon className="size-4 text-destructive-text" />,
-};
 
 export interface BuildArticleSlashCommandsOptions {
   readonly editor: Editor;
@@ -94,28 +57,6 @@ export function buildArticleSlashCommands({
   onInsertBindingChip,
   onDispatchAde,
 }: BuildArticleSlashCommandsOptions): readonly SlashCommandItem[] {
-  const calloutItems: SlashCommandItem[] = GFM_CALLOUT_SPECS.map((spec) => {
-    const meta = CALLOUT_SLASH_META[spec.kind];
-    return {
-      id: `callout-${spec.kind}`,
-      category: "layout",
-      label: t(meta.slashLabelKey),
-      description: t("editor.slashCalloutDesc"),
-      keywords: meta.keywords,
-      icon: CALLOUT_SLASH_ICONS[spec.iconId],
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeCallout",
-            attrs: { kind: spec.kind },
-            content: [{ type: "paragraph" }],
-          })
-          .run(),
-    };
-  });
-
   return [
     {
       id: "paragraph",
@@ -243,7 +184,24 @@ export function buildArticleSlashCommands({
       run: () =>
         editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
-    ...calloutItems,
+    {
+      id: "callout-note",
+      category: "layout",
+      label: t("editor.slashCalloutNote"),
+      description: t("editor.slashCalloutDesc"),
+      keywords: "callout alert note tip important warning caution info",
+      icon: <InfoCircleIcon className="size-4 text-info-text" />,
+      run: () =>
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: "inkadeCallout",
+            attrs: { kind: "note" },
+            content: [{ type: "paragraph" }],
+          })
+          .run(),
+    },
     {
       id: "toggle",
       category: "layout",

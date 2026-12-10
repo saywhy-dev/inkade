@@ -8,11 +8,15 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { ArrowLeftIcon } from "@inkade/ui/icons";
+import { ArrowLeftIcon, MoreHorizontalIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -41,9 +45,6 @@ function ThreadsViewHeader({
     <ViewHeaderBar
       actions={
         <div className="flex items-center gap-1.5">
-          <Button onClick={onOpenBriefings} size="sm" variant="outline">
-            {t("threads.briefingsButton")}
-          </Button>
           <SegmentedControl size="sm">
             <SegmentedControlItem
               onClick={() => {
@@ -79,6 +80,21 @@ function ThreadsViewHeader({
               }}
             />
           ) : null}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button aria-label={t("common.moreActions")} size="icon-sm" title={t("common.moreActions")} variant="ghost" />
+              }
+            >
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onOpenBriefings}>
+                <SparklesIcon />
+                <span>{t("threads.briefingsButton")}</span>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         </div>
       }
       testId="threads-header"

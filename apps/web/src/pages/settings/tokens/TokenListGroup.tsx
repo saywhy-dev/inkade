@@ -1,7 +1,7 @@
 import type { ApiTokenRecord, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
-import { KeyIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
+import { Badge, Button, Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
+import { KeyIcon, MoreHorizontalIcon, SlidersHorizontalIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ScopeSentence } from "../../../features/agents/ScopeSentence.tsx";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
@@ -13,6 +13,7 @@ export interface TokenListGroupProps {
   readonly tokens: readonly ApiTokenRecord[];
   readonly spaces: readonly Space[];
   readonly onEditScope: (token: ApiTokenRecord) => void;
+  readonly onRequestRevoke?: ((token: ApiTokenRecord) => void) | undefined;
 }
 
 export function TokenListGroup({
@@ -20,6 +21,7 @@ export function TokenListGroup({
   tokens,
   spaces,
   onEditScope,
+  onRequestRevoke,
 }: TokenListGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -79,10 +81,33 @@ export function TokenListGroup({
             </div>
 
             {!isRevoked ? (
-              <Button onClick={() => onEditScope(tok)} size="xs" variant="outline">
-                <SlidersHorizontalIcon />
-                {t("settings.hotEditScope")}
-              </Button>
+              onRequestRevoke ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button aria-label={t("common.moreActions")} size="icon-xs" title={t("common.moreActions")} variant="ghost" />
+                    }
+                  >
+                    <MoreHorizontalIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={() => onEditScope(tok)}>
+                      <SlidersHorizontalIcon />
+                      <span>{t("settings.hotEditScope")}</span>
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem onClick={() => onRequestRevoke(tok)} variant="destructive">
+                      <TrashIcon />
+                      <span>{t("settings.revoke")}</span>
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <Button onClick={() => onEditScope(tok)} size="xs" variant="outline">
+                  <SlidersHorizontalIcon />
+                  {t("settings.hotEditScope")}
+                </Button>
+              )
             ) : null}
           </div>
         );

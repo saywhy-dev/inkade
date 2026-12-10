@@ -17,6 +17,8 @@ import {
 import { Columns2Icon, PinIcon, PinOffIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
+import { buildDocumentContextMenuEntries } from "../../shell/EntityContextMenus.tsx";
+import { EntityContextMenu } from "../../shell/EntityContextMenu.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";
 import type { LibraryCardViewModel } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
@@ -28,6 +30,7 @@ export interface LibraryListRowItemProps {
   readonly virtualStart: number;
   readonly isCompact: boolean;
   readonly isLgUp: boolean;
+  readonly isReadOnly?: boolean | undefined;
   readonly selectedDocId: DocumentId | null;
   readonly isBulkSelected: boolean;
   readonly hasAnyBulkSelected: boolean;
@@ -203,6 +206,7 @@ export function LibraryListRowItem({
   virtualStart,
   isCompact,
   isLgUp,
+  isReadOnly = false,
   selectedDocId,
   isBulkSelected,
   hasAnyBulkSelected,
@@ -220,17 +224,42 @@ export function LibraryListRowItem({
   const { t } = useInkadeTranslation();
   const { doc, excerpt, listRowTone, isListSelected } = card;
 
+  const contextMenuItems = buildDocumentContextMenuEntries(
+    {
+      doc,
+      spaces: activeSpaces,
+      isReadOnly,
+      canSplit: isLgUp && Boolean(selectedDocId) && selectedDocId !== doc.id,
+      onOpen: () => {
+        onSelectRow({ metaKey: false, ctrlKey: false } as React.MouseEvent<HTMLElement>);
+      },
+      onOpenSplit: () => onToggleSplit(isSplitActive ? null : doc.id),
+      onMoveSpace: (spaceId) => onMoveSpace(doc.id, spaceId),
+      onTogglePin: () => onTogglePin(doc.id, !doc.pinned),
+      onCopyTitle: () => {
+        void navigator.clipboard?.writeText(doc.title);
+      },
+      onCopyLink: () => {
+        if (typeof window !== "undefined") {
+          void navigator.clipboard?.writeText(`${window.location.origin}/docs/${doc.id}`);
+        }
+      },
+    },
+    t,
+  );
+
   return (
-    <MasterListRow
-      as="div"
-      className="absolute top-0 left-0"
-      data-index={virtualIndex}
-      density={isCompact ? "compact" : "comfortable"}
-      elementRef={rowRef}
-      selected={isListSelected}
-      style={{ transform: `translateY(${virtualStart}px)` }}
-      tone={listRowTone}
-    >
+    <EntityContextMenu items={contextMenuItems}>
+      <MasterListRow
+        as="div"
+        className="absolute top-0 left-0"
+        data-index={virtualIndex}
+        density={isCompact ? "compact" : "comfortable"}
+        elementRef={rowRef}
+        selected={isListSelected}
+        style={{ transform: `translateY(${virtualStart}px)` }}
+        tone={listRowTone}
+      >
       <div className="flex items-start justify-between gap-2">
         <button
           className="line-clamp-2 min-w-0 flex-1 cursor-pointer text-left text-sm font-semibold leading-snug text-foreground focus-visible:outline-none after:absolute after:inset-0 after:z-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-ring"
@@ -284,6 +313,7 @@ export function LibraryListRowItem({
           selectedDocId={selectedDocId}
         />
       </div>
-    </MasterListRow>
+      </MasterListRow>
+    </EntityContextMenu>
   );
 }

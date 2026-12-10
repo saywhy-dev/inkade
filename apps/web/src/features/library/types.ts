@@ -17,6 +17,7 @@ export interface LibraryDisplayOptions {
   readonly showAdeBadge: boolean;
   readonly showProperties: boolean;
   readonly showEmptyDailies: boolean;
+  readonly showSplitPreview?: boolean | undefined;
   readonly density: "compact" | "comfortable";
 }
 

@@ -264,6 +264,7 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
           showAdeBadge: false,
           showEmptyDailies: false,
           showExcerpt: false,
+          showSplitPreview: false,
           density: "comfortable",
         },
         allWorkspaceTags: [],

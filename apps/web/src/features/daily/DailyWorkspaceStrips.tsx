@@ -1,6 +1,5 @@
-import { InkadeInlineMarkdown } from "@inkade/editor/render";
-import { Button, Checkbox, cn, InlineCallout } from "@inkade/ui";
-import { ArrowRightIcon, CheckSquareIcon, ChevronDownIcon, SparklesIcon } from "@inkade/ui/icons";
+import { Button, InlineCallout } from "@inkade/ui";
+import { ArrowRightIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
@@ -58,14 +57,15 @@ export function DailyQuietTriageStrip({
   const {
     t,
     navigation,
-    quietTriageTotal,
     pendingApprovalBindings,
     unreadAgentDocsCount,
     allConflicts,
     failedBindingsCount,
   } = state;
 
-  if (quietTriageTotal <= 0) return null;
+  if (pendingApprovalBindings.length === 0 && failedBindingsCount === 0 && allConflicts.length === 0) {
+    return null;
+  }
 
   return (
     <div
@@ -106,104 +106,5 @@ export function DailyQuietTriageStrip({
         <ArrowRightIcon className="size-3" />
       </button>
     </div>
-  );
-}
-
-export function DailyTodayTodosStrip({
-  state,
-}: {
-  readonly state: DailyWorkspaceState;
-}): React.ReactElement | null {
-  const {
-    t,
-    dailyQuery,
-    viewMode,
-    focusTasks,
-    openFocusTasks,
-    todosExpanded,
-    setTodosExpanded,
-    dayDoneTasks,
-    dayTotalTasks,
-    updateNodeMutation,
-    setHighlightedNodeId,
-  } = state;
-
-  if (dailyQuery.isPending || viewMode !== "outline" || focusTasks.length === 0) {
-    return null;
-  }
-
-  return (
-    <section
-      className="shrink-0 rounded-lg border border-border/80 bg-muted/30 px-3 py-2"
-      data-testid="daily-today-todos"
-    >
-      <button
-        aria-expanded={todosExpanded}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
-        onClick={() => setTodosExpanded((prev) => !prev)}
-        type="button"
-      >
-        <span className="sr-only">{t("daily.toggleTodosAria")}</span>
-        <span className="inline-flex min-w-0 items-center gap-2 font-medium text-foreground/90">
-          <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="shrink-0">{t("daily.todayTodosStripTitle")}</span>
-          <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-            · {t("daily.completedShort", { done: dayDoneTasks, total: dayTotalTasks })}
-          </span>
-          {dayTotalTasks > 0 && (
-            <span
-              aria-hidden="true"
-              className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted sm:inline-flex"
-            >
-              <span
-                className="h-full rounded-full bg-primary transition-[width] duration-[var(--duration-micro)]"
-                style={{
-                  width: `${Math.min(100, Math.round((dayDoneTasks / dayTotalTasks) * 100))}%`,
-                }}
-              />
-            </span>
-          )}
-        </span>
-        <ChevronDownIcon
-          className={cn(
-            "size-3.5 shrink-0 transition-transform duration-[var(--duration-micro)]",
-            todosExpanded && "rotate-180",
-          )}
-        />
-      </button>
-      {todosExpanded && openFocusTasks.length > 0 && (
-        <div className="mt-1 flex flex-col gap-0.5 pl-0.5">
-          {openFocusTasks.slice(0, 4).map((task) => (
-            <div
-              className="group flex items-center gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/50"
-              key={task.id}
-            >
-              <div className="shrink-0">
-                <Checkbox
-                  checked={false}
-                  onCheckedChange={(checked) =>
-                    updateNodeMutation.mutate({
-                      nodeId: task.id,
-                      patch: { checked: Boolean(checked) },
-                    })
-                  }
-                />
-              </div>
-              <button
-                className="min-w-0 flex-1 cursor-pointer truncate text-left text-foreground/90 hover:text-foreground"
-                onClick={() => setHighlightedNodeId(task.id)}
-                title={t("daily.jumpToNode")}
-                type="button"
-              >
-                <InkadeInlineMarkdown
-                  interactive={false}
-                  text={task.contentMarkdown || task.contentText}
-                />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
   );
 }

@@ -23,7 +23,6 @@ import {
   copyBlockTextAtTarget,
   deleteBlockAtTarget,
   duplicateBlockAtTarget,
-  insertBlockBelowTarget,
   moveBlockDirection,
   turnBlockIntoAtTarget,
   type DragBlockTarget,
@@ -75,20 +74,6 @@ export function DragHandleActionMenu({
         return;
       case "moveDown":
         moveBlockDirection(editor, activeTarget, "down");
-        return;
-      case "calloutBelow":
-        insertBlockBelowTarget(editor, activeTarget, {
-          type: "inkadeCallout",
-          attrs: { kind: "note" },
-          content: [{ type: "paragraph" }],
-        });
-        return;
-      case "toggleBelow":
-        insertBlockBelowTarget(editor, activeTarget, {
-          type: "inkadeToggle",
-          attrs: { summary: "", open: true },
-          content: [{ type: "paragraph" }],
-        });
         return;
       case "duplicate":
         duplicateBlockAtTarget(editor, activeTarget);

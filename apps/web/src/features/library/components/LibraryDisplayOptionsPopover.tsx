@@ -51,6 +51,17 @@ export function LibraryDisplayOptionsPopover({
       onOpenChange={onOpenChange}
       open={open}
       toggles={[
+        ...(viewMode === "list"
+          ? [
+              {
+                key: "showSplitPreview",
+                label: t("library.showSplitPreview"),
+                checked: Boolean(displayOptions.showSplitPreview),
+                onCheckedChange: (checked: boolean) =>
+                  onUpdateDisplayOptions({ showSplitPreview: checked }),
+              },
+            ]
+          : []),
         {
           key: "showExcerpt",
           label: t("library.showExcerpt"),
@@ -85,7 +96,7 @@ export function LibraryDisplayOptionsPopover({
       triggerAriaLabel={t("library.displayOptionsAria")}
       triggerTitle={t("library.displayOptionsAria")}
       widthControl={
-        viewMode === "grid"
+        viewMode === "grid" || (viewMode === "list" && !displayOptions.showSplitPreview)
           ? {
               kind: "canvas",
               value: canvasWidth,

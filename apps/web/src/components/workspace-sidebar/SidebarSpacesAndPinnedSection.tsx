@@ -64,7 +64,7 @@ function SidebarPinnedDocsGroup({
       </button>
       <GridDisclosure open={pinnedExpanded}>
         <GlideHighlight className="flex flex-col gap-0.5" highlightClassName="rounded-md bg-sidebar-accent/75" mode="pointer">
-          {pinnedDocs.slice(0, 8).map((doc) => (
+          {pinnedDocs.slice(0, 5).map((doc) => (
             <Link
               className={cn(
                 "relative z-10 flex items-center gap-2 rounded-md px-2.5 py-1 text-sm transition-colors duration-[var(--duration-micro)]",

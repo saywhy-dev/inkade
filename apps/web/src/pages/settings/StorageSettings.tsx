@@ -5,22 +5,20 @@ import {
   useInkadeAttachments,
   useInkadeMutation,
   useInkadeStorageBuckets,
-  useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import {
+  Button,
+  ConfirmActionDialog,
   CopyButton,
   DangerZone,
-  HoldConfirmButton,
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
   SettingsEmptyCard,
   SettingsGroup,
   SettingsSectionHeader,
-  Skeleton,
-  TagPill,
 } from "@inkade/ui";
-import { Link } from "@tanstack/react-router";
+import { TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -110,72 +108,39 @@ function StorageAttachmentsSection({
   );
 }
 
-const TAG_SKELETON_WIDTHS = ["w-14", "w-20", "w-16", "w-24", "w-12", "w-18", "w-14", "w-20"] as const;
-
 interface StorageOverviewCardsProps {
   readonly bucketsData: ReturnType<typeof useInkadeStorageBuckets>["data"];
   readonly bucketSegments: ReturnType<typeof useStorageBucketSegments>;
-  readonly tagsPending: boolean;
-  readonly tags: readonly { readonly tag: string; readonly count: number }[];
 }
 
 function StorageOverviewCards({
   bucketsData,
   bucketSegments,
-  tagsPending,
-  tags,
-}: StorageOverviewCardsProps): React.ReactElement {
+}: StorageOverviewCardsProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  if (!bucketsData) return null;
   return (
-    <>
-      {bucketsData ? (
-        <SettingsGroup title={t("settings.storageQuotaCardTitle")}>
-          <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">{t("settings.storageQuotaCardDesc")}</p>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {t("common.capacityUsed", {
-                  used: formatBytes(bucketsData.totalUsedBytes),
-                  total: formatBytes(bucketsData.quotaLimitBytes),
-                })}
-              </span>
-            </div>
-            <BucketMeter
-              ariaLabel={t("settings.bucketMeterAria")}
-              capacity={bucketsData.quotaLimitBytes}
-              formatValue={(bytes) => formatBytes(bytes)}
-              highWatermarkRatio={0.85}
-              scaleMode="auto"
-              segments={bucketSegments}
-            />
-          </div>
-        </SettingsGroup>
-      ) : null}
-
-      <SettingsGroup title={t("settings.tagsOverviewTitle", { count: tags.length })}>
-        <div className="px-4 py-3.5 sm:px-5">
-          {tagsPending ? (
-            <div aria-busy="true" className="flex flex-wrap gap-1.5">
-              {TAG_SKELETON_WIDTHS.map((wClass, idx) => (
-                <Skeleton className={`h-5 rounded-full ${wClass}`} key={idx} />
-              ))}
-            </div>
-          ) : null}
-          {!tagsPending && tags.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t("settings.tagsOverviewEmpty")}</p>
-          ) : null}
-          {!tagsPending && tags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {tags.slice(0, 40).map((entry) => (
-                <Link key={entry.tag} search={{ tag: entry.tag }} to="/library">
-                  <TagPill count={entry.count} tag={entry.tag} />
-                </Link>
-              ))}
-            </div>
-          ) : null}
+    <SettingsGroup title={t("settings.storageQuotaCardTitle")}>
+      <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{t("settings.storageQuotaCardDesc")}</p>
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {t("common.capacityUsed", {
+              used: formatBytes(bucketsData.totalUsedBytes),
+              total: formatBytes(bucketsData.quotaLimitBytes),
+            })}
+          </span>
         </div>
-      </SettingsGroup>
-    </>
+        <BucketMeter
+          ariaLabel={t("settings.bucketMeterAria")}
+          capacity={bucketsData.quotaLimitBytes}
+          formatValue={(bytes) => formatBytes(bytes)}
+          highWatermarkRatio={0.85}
+          scaleMode="auto"
+          segments={bucketSegments}
+        />
+      </div>
+    </SettingsGroup>
   );
 }
 
@@ -184,13 +149,13 @@ function StorageCleanupDangerZone({
   orphanBytes,
   highlighted,
   pending,
-  onConfirm,
+  onRequestCleanup,
 }: {
   readonly orphanCount: number;
   readonly orphanBytes: number;
   readonly highlighted: boolean;
   readonly pending: boolean;
-  readonly onConfirm: () => void;
+  readonly onRequestCleanup: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -204,27 +169,25 @@ function StorageCleanupDangerZone({
         settingId="cleanup-orphans"
         title={t("settings.cleanupOrphansTitle")}
       >
-        <HoldConfirmButton
+        <Button
           disabled={orphanCount === 0 || pending}
-          holdingLabel={t("settings.holdingToCleanup")}
-          onConfirm={onConfirm}
+          onClick={onRequestCleanup}
           size="sm"
+          type="button"
+          variant="destructive-outline"
         >
-          {t("settings.holdToCleanupOrphans")}
-        </HoldConfirmButton>
+          <TrashIcon className="size-3.5" />
+          <span>{t("settings.cleanupOrphansTitle")}</span>
+        </Button>
       </SettingRow>
     </DangerZone>
   );
 }
 
-export function StorageSettings(): React.ReactElement {
+function useStorageSettingsData(onCleanupSuccess: () => void) {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
-  const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
-
   const attachmentsQuery = useInkadeAttachments();
   const orphansQuery = useInkadeAttachments({ orphanOnly: true });
-  const summaryQuery = useInkadeWorkspaceSummary();
   const bucketsQuery = useInkadeStorageBuckets();
 
   const allAttachments = useMemo(() => attachmentsQuery.data ?? [], [attachmentsQuery.data]);
@@ -241,7 +204,6 @@ export function StorageSettings(): React.ReactElement {
         : metrics.orphanBytes,
     [metrics.orphanBytes, orphanAttachments, orphansQuery.data],
   );
-
   const cleanupMutation = useInkadeMutation(
     {
       mutationFn: (client) => client.attachments.cleanupOrphans(),
@@ -252,17 +214,14 @@ export function StorageSettings(): React.ReactElement {
     },
     {
       onSuccess: (res) => {
+        onCleanupSuccess();
         inkadeNotifier.success(
-          t("settings.cleanupOrphansSuccess", {
-            count: res.deletedCount,
-            size: formatBytes(res.freedBytes),
-          }),
+          t("settings.cleanupOrphansSuccess", { count: res.deletedCount, size: formatBytes(res.freedBytes) }),
         );
       },
       onError: (err) => inkadeNotifier.error(t("settings.cleanupOrphansFailed"), err),
     },
   );
-
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
   const storageDiagnosticsText = useMemo(
     () =>
@@ -279,51 +238,85 @@ export function StorageSettings(): React.ReactElement {
     [bucketsQuery.data, metrics.totalBytes, metrics.totalCount, orphanAttachments.length],
   );
 
-  const tags = summaryQuery.data?.tags ?? [];
-  const visibleAttachments = filterMode === "orphans" ? orphanAttachments : allAttachments;
+  return {
+    allAttachments,
+    orphanAttachments,
+    orphanIdSet,
+    metrics,
+    orphanBytes,
+    cleanupMutation,
+    bucketsData: bucketsQuery.data,
+    bucketSegments,
+    storageDiagnosticsText,
+    attachmentsPending: attachmentsQuery.isPending,
+  };
+}
+
+export function StorageSettings({
+  embedded = false,
+}: {
+  readonly embedded?: boolean | undefined;
+} = {}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
+  const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
+  const s = useStorageSettingsData(() => setConfirmCleanupOpen(false));
+  const visibleAttachments = filterMode === "orphans" ? s.orphanAttachments : s.allAttachments;
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSectionHeader
-        actions={
-          <CopyButton
-            copiedLabel={t("settings.diagnosticsCopied")}
-            label={t("settings.copyDiagnostics")}
-            showLabel
-            size="sm"
-            value={storageDiagnosticsText}
-            variant="outline"
-          />
-        }
-        description={t("settings.storageDesc")}
-        title={t("settings.storageTitle")}
-      />
+      {!embedded ? (
+        <SettingsSectionHeader
+          actions={
+            <CopyButton
+              copiedLabel={t("settings.diagnosticsCopied")}
+              label={t("settings.copyDiagnostics")}
+              showLabel
+              size="sm"
+              value={s.storageDiagnosticsText}
+              variant="outline"
+            />
+          }
+          description={t("settings.storageDesc")}
+          title={t("settings.storageTitle")}
+        />
+      ) : null}
 
-      <StorageOverviewCards
-        bucketSegments={bucketSegments}
-        bucketsData={bucketsQuery.data}
-        tags={tags}
-        tagsPending={summaryQuery.isPending}
-      />
+      <StorageOverviewCards bucketSegments={s.bucketSegments} bucketsData={s.bucketsData} />
 
       <StorageAttachmentsSection
-        allCount={allAttachments.length}
+        allCount={s.allAttachments.length}
         filterMode={filterMode}
-        isPending={attachmentsQuery.isPending}
-        metrics={metrics}
+        isPending={s.attachmentsPending}
+        metrics={s.metrics}
         onFilterModeChange={setFilterMode}
-        orphanBytes={orphanBytes}
-        orphanCount={orphanAttachments.length}
-        orphanIdSet={orphanIdSet}
+        orphanBytes={s.orphanBytes}
+        orphanCount={s.orphanAttachments.length}
+        orphanIdSet={s.orphanIdSet}
         visibleAttachments={visibleAttachments}
       />
 
       <StorageCleanupDangerZone
         highlighted={highlightedSettingId === "cleanup-orphans"}
-        onConfirm={() => cleanupMutation.mutate(undefined)}
-        orphanBytes={orphanBytes}
-        orphanCount={orphanAttachments.length}
-        pending={cleanupMutation.isPending}
+        onRequestCleanup={() => setConfirmCleanupOpen(true)}
+        orphanBytes={s.orphanBytes}
+        orphanCount={s.orphanAttachments.length}
+        pending={s.cleanupMutation.isPending}
+      />
+
+      <ConfirmActionDialog
+        confirmLabel={t("settings.cleanupOrphansTitle")}
+        description={t("settings.cleanupOrphansDesc", {
+          count: s.orphanAttachments.length,
+          size: formatBytes(s.orphanBytes),
+        })}
+        destructive
+        onConfirm={() => s.cleanupMutation.mutate(undefined)}
+        onOpenChange={setConfirmCleanupOpen}
+        open={confirmCleanupOpen}
+        pending={s.cleanupMutation.isPending}
+        title={t("settings.cleanupOrphansTitle")}
       />
     </div>
   );

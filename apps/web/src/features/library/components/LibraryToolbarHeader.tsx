@@ -15,7 +15,6 @@ import {
 import {
   BookmarkCheckIcon,
   DatabaseIcon,
-  FilePlusIcon,
   FileSendIcon,
   MoreHorizontalIcon,
   ShieldCheckIcon,
@@ -58,6 +57,7 @@ export interface LibraryToolbarHeaderProps {
   readonly state: LibraryWorkspaceState;
   readonly surfaceTab: "documents" | "highlights";
   readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
+  readonly filterSlot?: React.ReactNode | undefined;
   readonly uploadingPdf: boolean;
   readonly onTriggerPdfUpload: () => void;
   readonly onOpenHealthAudit: () => void;
@@ -216,12 +216,12 @@ export function LibraryToolbarHeader({
   state,
   surfaceTab,
   onSurfaceTabChange,
+  filterSlot,
   uploadingPdf,
   onTriggerPdfUpload,
   onOpenHealthAudit,
   onOpenSchemaDialog,
 }: LibraryToolbarHeaderProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const {
     navigation,
     canvasWidth,
@@ -247,6 +247,7 @@ export function LibraryToolbarHeader({
     <ViewHeaderBar
       actions={
         <div className="flex shrink-0 items-center gap-1.5">
+          {filterSlot}
           <LibraryViewSwitcher
             compact
             onViewModeChange={handleViewModeChange}
@@ -272,24 +273,6 @@ export function LibraryToolbarHeader({
               state={state}
               uploadingPdf={uploadingPdf}
             />
-          )}
-          {!isReadOnly && (
-            <Button
-              aria-label={t("library.newDoc")}
-              className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
-              onClick={() =>
-                navigation.openNewDocument?.({
-                  spaceId: activeSpace?.id,
-                  kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
-                })
-              }
-              size="sm"
-              title={t("library.newDoc")}
-              variant="outline"
-            >
-              <FilePlusIcon />
-              <span className="hidden sm:inline">{t("library.newDoc")}</span>
-            </Button>
           )}
         </div>
       }

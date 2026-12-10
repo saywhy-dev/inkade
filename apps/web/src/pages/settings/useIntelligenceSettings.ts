@@ -240,6 +240,15 @@ export function useIntelligenceSettings() {
         ...(embModelVal.trim() ? { embeddingModel: embModelVal.trim() } : {}),
         ...(embKeyDraftVal.trim() ? { embeddingApiKey: embKeyDraftVal.trim() } : {}),
       }),
+    onToggleAiEnabled: (enabled: boolean) => {
+      aiForm.setValue("enabled", enabled, { shouldDirty: false });
+      updateAiMutation.mutate({ enabled }, {
+        onSuccess: (saved) => {
+          aiForm.reset(toAiFormValues(saved));
+          inkadeNotifier.success(t("settings.aiInstantToggleToast"));
+        },
+      });
+    },
     onAiSubmit: aiForm.handleSubmit((values) => updateAiMutation.mutate(buildUpdateAiPayload(values))),
   };
 }

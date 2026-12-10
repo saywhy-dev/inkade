@@ -17,7 +17,7 @@ import {
 import { computeBucketMeterLayout } from "./BucketMeter.tsx";
 import { filterSettingsSections, groupSettingsSections } from "./registry.ts";
 import {
-  DEFAULT_SETTINGS_SECTION,
+  DEFAULT_WORKSPACE_SECTION,
   isSettingsSection,
   resolveSettingsSection,
   SETTINGS_SECTIONS,
@@ -30,15 +30,15 @@ describe("settings/types helpers", () => {
       expect(resolveSettingsSection(section)).toBe(section);
     }
 
-    expect(resolveSettingsSection("  TOKENS  ")).toBe("tokens");
-    expect(resolveSettingsSection("scope-rules")).toBe("scope-rules");
-    expect(resolveSettingsSection("rag")).toBe("rag");
-    expect(resolveSettingsSection("intelligence")).toBe("rag");
+    expect(resolveSettingsSection("  TOKENS  ")).toBe("tokens-scope");
+    expect(resolveSettingsSection("scope-rules")).toBe("tokens-scope");
+    expect(resolveSettingsSection("rag")).toBe("ai");
+    expect(resolveSettingsSection("intelligence")).toBe("ai");
     expect(resolveSettingsSection("sync")).toBe("sync");
-    expect(resolveSettingsSection("unknown-slug")).toBe(DEFAULT_SETTINGS_SECTION);
-    expect(resolveSettingsSection("")).toBe(DEFAULT_SETTINGS_SECTION);
-    expect(resolveSettingsSection(null)).toBe(DEFAULT_SETTINGS_SECTION);
-    expect(resolveSettingsSection(undefined)).toBe(DEFAULT_SETTINGS_SECTION);
+    expect(resolveSettingsSection("unknown-slug")).toBe(DEFAULT_WORKSPACE_SECTION);
+    expect(resolveSettingsSection("")).toBe(DEFAULT_WORKSPACE_SECTION);
+    expect(resolveSettingsSection(null)).toBe(DEFAULT_WORKSPACE_SECTION);
+    expect(resolveSettingsSection(undefined)).toBe(DEFAULT_WORKSPACE_SECTION);
     expect(isSettingsSection("invalid")).toBe(false);
   });
 
@@ -47,11 +47,10 @@ describe("settings/types helpers", () => {
     expect(filterSettingsSections("   ").length).toBe(SETTINGS_SECTIONS.length);
 
     const mcpHits = filterSettingsSections("mcp");
-    expect(mcpHits.some((item) => item.id === "tokens")).toBe(true);
-    expect(mcpHits.some((item) => item.id === "audit-logs")).toBe(true);
+    expect(mcpHits.some((item) => item.id === "integrations")).toBe(true);
 
-    const ragHits = filterSettingsSections("bm25");
-    expect(ragHits.map((item) => item.id)).toEqual(["rag"]);
+    const aiHits = filterSettingsSections("vector");
+    expect(aiHits.map((item) => item.id)).toEqual(["ai"]);
 
     const syncHits = filterSettingsSections("indexeddb");
     expect(syncHits.map((item) => item.id)).toEqual(["sync"]);
@@ -60,9 +59,9 @@ describe("settings/types helpers", () => {
     expect(zhHits.map((item) => item.id)).toEqual(["appearance"]);
 
     const customTextHits = filterSettingsSections("自定义描述", (meta) =>
-      meta.id === "backup" ? "自定义描述 ZIP" : "",
+      meta.id === "storage-data" ? "自定义描述 ZIP" : "",
     );
-    expect(customTextHits.map((item) => item.id)).toEqual(["backup"]);
+    expect(customTextHits.map((item) => item.id)).toEqual(["storage-data"]);
 
     expect(filterSettingsSections("nonexistent_zzz_query")).toEqual([]);
   });
@@ -72,33 +71,36 @@ describe("settings/types helpers", () => {
     expect(allGrouped.map((g) => g.group)).toEqual([
       "personal",
       "workspace",
-      "intelligence",
-      "agentSecurity",
+      "contentOrg",
+      "aiIntegrations",
+      "dataSecurity",
     ]);
     expect(allGrouped[0]?.items.map((i) => i.id)).toEqual([
+      "general",
       "appearance",
-      "shortcuts",
+      "behavior",
       "account",
     ]);
-    expect(allGrouped[1]?.items.map((i) => i.id)).toEqual([
-      "workspace",
+    expect(allGrouped[1]?.items.map((i) => i.id)).toEqual(["workspace"]);
+    expect(allGrouped[2]?.items.map((i) => i.id)).toEqual([
       "spaces",
-      "templates",
-      "storage",
-      "backup",
+      "tags-templates",
+      "publishing",
     ]);
-    expect(allGrouped[2]?.items.map((i) => i.id)).toEqual(["rag", "sync"]);
     expect(allGrouped[3]?.items.map((i) => i.id)).toEqual([
-      "tokens",
-      "scope-rules",
-      "audit-logs",
-      "security",
-      "share-links",
+      "ai",
+      "integrations",
+      "tokens-scope",
+    ]);
+    expect(allGrouped[4]?.items.map((i) => i.id)).toEqual([
+      "sync",
+      "storage-data",
+      "security-audit",
     ]);
 
-    const onlyAudit = groupSettingsSections(filterSettingsSections("audit-logs"));
+    const onlyAudit = groupSettingsSections(filterSettingsSections("security-audit"));
     expect(onlyAudit.length).toBe(1);
-    expect(onlyAudit[0]?.group).toBe("agentSecurity");
+    expect(onlyAudit[0]?.group).toBe("dataSecurity");
   });
 
   test("evaluateProjectScopeRule & matchProjectScopeRules evaluate all matchTypes and sort by priority", () => {

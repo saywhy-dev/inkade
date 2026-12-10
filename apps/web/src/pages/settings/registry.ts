@@ -1,17 +1,16 @@
 import {
   ArchiveRestoreIcon,
+  BoltIcon,
   CodeFileIcon,
-  DocumentTextIcon,
   FolderKanbanIcon,
-  KeyboardIcon,
   KeyIcon,
   Link2Icon,
   PaletteIcon,
   ServerUpdateIcon,
+  SettingsIcon,
   ShieldCheckIcon,
-  ShieldKeyholeIcon,
+  SlidersHorizontalIcon,
   SparklesIcon,
-  SsdIcon,
   UserCheckIcon,
   UsersIcon,
 } from "@inkade/ui/icons";
@@ -22,51 +21,24 @@ import {
   type SettingsGroupId,
   type SettingsSectionId,
   type SettingsSectionMeta,
+  type SettingsTrack,
   type SettingsTranslationKey,
 } from "./types.ts";
 
-const LazyAppearanceSettings = lazyNamed(
-  () => import("./AppearanceSettings.tsx"),
-  "AppearanceSettings",
-);
-const LazyShortcutsSettings = lazyNamed(
-  () => import("./ShortcutsSettings.tsx"),
-  "ShortcutsSettings",
-);
+const LazyPersonalGeneralSettings = lazyNamed(() => import("./PersonalGeneralSettings.tsx"), "PersonalGeneralSettings");
+const LazyAppearanceSettings = lazyNamed(() => import("./AppearanceSettings.tsx"), "AppearanceSettings");
+const LazyPersonalBehaviorSettings = lazyNamed(() => import("./PersonalBehaviorSettings.tsx"), "PersonalBehaviorSettings");
 const LazyAccountSettings = lazyNamed(() => import("./AccountSettings.tsx"), "AccountSettings");
-const LazyWorkspaceSettings = lazyNamed(
-  () => import("./WorkspaceSettings.tsx"),
-  "WorkspaceSettings",
-);
+const LazyWorkspaceSettings = lazyNamed(() => import("./WorkspaceSettings.tsx"), "WorkspaceSettings");
 const LazySpacesSettings = lazyNamed(() => import("./SpacesSettings.tsx"), "SpacesSettings");
-const LazyTemplatesSettings = lazyNamed(
-  () => import("./TemplatesSettings.tsx"),
-  "TemplatesSettings",
-);
-const LazyStorageSettings = lazyNamed(() => import("./StorageSettings.tsx"), "StorageSettings");
-const LazyBackupSettings = lazyNamed(() => import("./BackupSettings.tsx"), "BackupSettings");
-const LazyIntelligenceSettings = lazyNamed(
-  () => import("./IntelligenceSettings.tsx"),
-  "IntelligenceSettings",
-);
-const LazyOfflineSyncSettings = lazyNamed(
-  () => import("./OfflineSyncSettings.tsx"),
-  "OfflineSyncSettings",
-);
-const LazyTokensSettings = lazyNamed(() => import("./TokensSettings.tsx"), "TokensSettings");
-const LazyScopeRulesSettings = lazyNamed(
-  () => import("./ScopeRulesSettings.tsx"),
-  "ScopeRulesSettings",
-);
-const LazyAuditLogsSettings = lazyNamed(
-  () => import("./AuditLogsSettings.tsx"),
-  "AuditLogsSettings",
-);
-const LazySecuritySettings = lazyNamed(() => import("./SecuritySettings.tsx"), "SecuritySettings");
-const LazyShareLinksSettings = lazyNamed(
-  () => import("./ShareLinksSettings.tsx"),
-  "ShareLinksSettings",
-);
+const LazyTagsTemplatesSettings = lazyNamed(() => import("./TagsTemplatesSettings.tsx"), "TagsTemplatesSettings");
+const LazyShareLinksSettings = lazyNamed(() => import("./ShareLinksSettings.tsx"), "ShareLinksSettings");
+const LazyIntelligenceSettings = lazyNamed(() => import("./IntelligenceSettings.tsx"), "IntelligenceSettings");
+const LazyIntegrationsSettings = lazyNamed(() => import("./IntegrationsSettings.tsx"), "IntegrationsSettings");
+const LazyTokensAndScopeSettings = lazyNamed(() => import("./TokensAndScopeSettings.tsx"), "TokensAndScopeSettings");
+const LazySyncAndMirrorSettings = lazyNamed(() => import("./SyncAndMirrorSettings.tsx"), "SyncAndMirrorSettings");
+const LazyStorageAndDataSettings = lazyNamed(() => import("./StorageAndDataSettings.tsx"), "StorageAndDataSettings");
+const LazySecurityAndAuditSettings = lazyNamed(() => import("./SecurityAndAuditSettings.tsx"), "SecurityAndAuditSettings");
 
 export interface SettingsSectionRenderContext {
   readonly onNavigateSection?: ((section: SettingsSectionId) => void) | undefined;
@@ -80,154 +52,163 @@ export interface SettingsSectionEntry extends SettingsSectionMeta {
 export const GROUP_LABEL_KEYS: Readonly<Record<SettingsGroupId, SettingsTranslationKey>> = {
   personal: "settings.groupPersonal",
   workspace: "settings.groupWorkspace",
-  intelligence: "settings.groupIntelligence",
-  agentSecurity: "settings.groupAgentSecurity",
+  contentOrg: "settings.groupContentOrg",
+  aiIntegrations: "settings.groupAiIntegrations",
+  dataSecurity: "settings.groupDataSecurity",
 };
 
 /**
- * Layer 1 Single Section Registry: unifies section metadata, search keywords, navigation icons,
- * and O(1) lazy section rendering (shared with CommandPalette actions).
+ * Dual-track Single Section Registry:
+ * - Track A (`personal`, 4 tabs): lightweight Preferences modal (General / Appearance / Behavior / Account)
+ * - Track B (`workspace`, 10 pages): full-page Workspace Settings (Workspace / Content / AI & Integrations / Data & Security)
  */
 export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
+  // Track A — Personal Preferences (Modal)
+  {
+    id: "general",
+    track: "personal",
+    group: "personal",
+    labelKey: "settings.sectionGeneralLabel",
+    descriptionKey: "settings.sectionGeneralDesc",
+    keywords: ["general", "language", "locale", "home", "startup", "tabs", "week", "send", "通用", "语言", "首页", "标签页"],
+    Icon: SettingsIcon,
+    render: () => createElement(LazyPersonalGeneralSettings),
+  },
   {
     id: "appearance",
+    track: "personal",
     group: "personal",
     labelKey: "settings.sectionAppearanceLabel",
     descriptionKey: "settings.sectionAppearanceDesc",
     keywords: [
       "appearance", "theme", "dark", "light", "dimmed", "inset", "flush", "shell", "surface",
-      "system", "accent", "indigo", "sage", "terracotta", "mono", "sepia", "paper", "font",
-      "serif", "sans", "measure", "language", "locale", "license", "attribution", "solar",
-      "cc by 4.0", "外观", "主题", "壳层", "悬浮", "柔光", "强调色", "暖纸", "字体", "栏宽", "语言", "署名", "开源许可",
+      "system", "accent", "skin", "icon", "sepia", "paper", "font", "serif", "sans", "measure",
+      "外观", "主题", "壳层", "强调色", "皮肤", "图标包", "暖纸", "字体", "栏宽",
     ],
     Icon: PaletteIcon,
     render: () => createElement(LazyAppearanceSettings),
   },
   {
-    id: "shortcuts",
+    id: "behavior",
+    track: "personal",
     group: "personal",
-    labelKey: "settings.sectionShortcutsLabel",
-    descriptionKey: "settings.sectionShortcutsDesc",
-    keywords: ["shortcuts", "keyboard", "hotkeys", "keybindings", "hover", "peek", "sidebar", "behavior", "快捷键", "悬停", "侧栏"],
-    Icon: KeyboardIcon,
-    render: () => createElement(LazyShortcutsSettings),
+    labelKey: "settings.sectionBehaviorLabel",
+    descriptionKey: "settings.sectionBehaviorDesc",
+    keywords: ["behavior", "motion", "reduced", "hover", "peek", "sidebar", "customize", "badges", "行为", "动效", "侧栏", "悬停"],
+    Icon: SlidersHorizontalIcon,
+    render: () => createElement(LazyPersonalBehaviorSettings),
   },
   {
     id: "account",
+    track: "personal",
     group: "personal",
     labelKey: "settings.sectionAccountLabel",
     descriptionKey: "settings.sectionAccountDesc",
-    keywords: ["account", "session", "profile", "whoami", "principal", "permissions", "password", "devices", "sign out", "logout", "账号", "密码", "会话", "设备", "权限", "退出"],
+    keywords: ["account", "session", "profile", "whoami", "permissions", "password", "devices", "sign out", "logout", "账号", "密码", "会话", "设备", "退出"],
     Icon: UserCheckIcon,
     render: () => createElement(LazyAccountSettings),
   },
+
+  // Track B — Workspace Settings (Full Page)
   {
     id: "workspace",
+    track: "workspace",
     group: "workspace",
     labelKey: "settings.sectionWorkspaceLabel",
     descriptionKey: "settings.sectionWorkspaceDesc",
-    keywords: ["workspace", "members", "roles", "owner", "admin", "invite", "invitations", "team", "saas", "工作区", "成员", "角色", "邀请", "团队"],
+    keywords: ["workspace", "members", "roles", "owner", "admin", "invite", "invitations", "team", "工作区", "成员", "角色", "邀请"],
     Icon: UsersIcon,
     render: () => createElement(LazyWorkspaceSettings),
   },
   {
     id: "spaces",
-    group: "workspace",
+    track: "workspace",
+    group: "contentOrg",
     labelKey: "settings.sectionSpacesLabel",
     descriptionKey: "settings.sectionSpacesDesc",
-    keywords: ["spaces", "hierarchy", "folders", "icon", "color", "palette", "archive", "空间", "图标", "配色", "归档"],
+    keywords: ["spaces", "hierarchy", "folders", "icon", "color", "archive", "空间", "图标", "配色", "归档"],
     Icon: FolderKanbanIcon,
     render: () => createElement(LazySpacesSettings),
   },
   {
-    id: "templates",
-    group: "workspace",
-    labelKey: "settings.sectionTemplatesLabel",
-    descriptionKey: "settings.sectionTemplatesDesc",
-    keywords: ["templates", "daily", "markdown", "variables", "default", "模板", "每日"],
+    id: "tags-templates",
+    track: "workspace",
+    group: "contentOrg",
+    labelKey: "settings.sectionTagsTemplatesLabel",
+    descriptionKey: "settings.sectionTagsTemplatesDesc",
+    keywords: ["tags", "templates", "daily", "markdown", "variables", "标签", "模板", "每日"],
     Icon: CodeFileIcon,
-    render: () => createElement(LazyTemplatesSettings),
+    render: () => createElement(LazyTagsTemplatesSettings),
   },
   {
-    id: "storage",
-    group: "workspace",
-    labelKey: "settings.sectionStorageLabel",
-    descriptionKey: "settings.sectionStorageDesc",
-    keywords: ["storage", "attachments", "media", "tags", "orphan", "cleanup", "存储", "附件", "标签", "孤儿", "清理"],
-    Icon: SsdIcon,
-    render: () => createElement(LazyStorageSettings),
+    id: "publishing",
+    track: "workspace",
+    group: "contentOrg",
+    labelKey: "settings.sectionShareLinksLabel",
+    descriptionKey: "settings.sectionShareLinksDesc",
+    keywords: ["share", "links", "public", "garden", "site", "revoke", "分享", "链接", "公开", "数字花园"],
+    Icon: Link2Icon,
+    render: () => createElement(LazyShareLinksSettings),
   },
   {
-    id: "backup",
-    group: "workspace",
-    labelKey: "settings.sectionBackupLabel",
-    descriptionKey: "settings.sectionBackupDesc",
-    keywords: ["backup", "export", "import", "zip", "markdown", "备份", "导出", "导入"],
-    Icon: ArchiveRestoreIcon,
-    render: () => createElement(LazyBackupSettings),
-  },
-  {
-    id: "rag",
-    group: "intelligence",
+    id: "ai",
+    track: "workspace",
+    group: "aiIntegrations",
     labelKey: "settings.sectionRagLabel",
     descriptionKey: "settings.sectionRagDesc",
-    keywords: ["rag", "hybrid", "semantic", "search", "embedding", "vector", "bm25", "rrf", "reindex", "intelligence", "语义", "检索", "索引", "向量", "重建"],
+    keywords: ["ai", "rag", "hybrid", "semantic", "embedding", "vector", "llm", "gateway", "reindex", "智能", "检索", "向量", "模型"],
     Icon: SparklesIcon,
     render: () => createElement(LazyIntelligenceSettings),
   },
   {
+    id: "integrations",
+    track: "workspace",
+    group: "aiIntegrations",
+    labelKey: "settings.sectionIntegrationsLabel",
+    descriptionKey: "settings.sectionIntegrationsDesc",
+    keywords: ["connect", "mcp", "claude", "codex", "cursor", "clipper", "rss", "webhook", "audio", "ingest", "连接", "集成", "采集", "剪藏"],
+    Icon: BoltIcon,
+    render: () => createElement(LazyIntegrationsSettings),
+  },
+  {
+    id: "tokens-scope",
+    track: "workspace",
+    group: "aiIntegrations",
+    labelKey: "settings.sectionTokensScopeLabel",
+    descriptionKey: "settings.sectionTokensScopeDesc",
+    keywords: ["tokens", "api", "bearer", "scope", "rules", "repo", "git", "autonomy", "revoke", "密钥", "令牌", "作用域", "规则"],
+    Icon: KeyIcon,
+    render: () => createElement(LazyTokensAndScopeSettings),
+  },
+  {
     id: "sync",
-    group: "intelligence",
+    track: "workspace",
+    group: "dataSecurity",
     labelKey: "settings.sectionSyncLabel",
     descriptionKey: "settings.sectionSyncDesc",
-    keywords: ["sync", "offline", "indexeddb", "outbox", "replica", "conflict", "cache", "quota", "离线", "同步", "副本", "冲突", "缓存", "配额"],
+    keywords: ["sync", "offline", "indexeddb", "outbox", "replica", "conflict", "mirror", "markdown", "离线", "同步", "镜像"],
     Icon: ServerUpdateIcon,
-    render: () => createElement(LazyOfflineSyncSettings),
+    render: () => createElement(LazySyncAndMirrorSettings),
   },
   {
-    id: "tokens",
-    group: "agentSecurity",
-    labelKey: "settings.sectionTokensLabel",
-    descriptionKey: "settings.sectionTokensDesc",
-    keywords: ["tokens", "api", "mcp", "bearer", "scope", "revoke", "claude", "codex", "cursor", "agent", "密钥", "吊销"],
-    Icon: KeyIcon,
-    render: () => createElement(LazyTokensSettings),
+    id: "storage-data",
+    track: "workspace",
+    group: "dataSecurity",
+    labelKey: "settings.sectionStorageDataLabel",
+    descriptionKey: "settings.sectionStorageDataDesc",
+    keywords: ["storage", "attachments", "orphan", "cleanup", "backup", "export", "import", "zip", "migration", "存储", "附件", "导入", "导出", "备份"],
+    Icon: ArchiveRestoreIcon,
+    render: () => createElement(LazyStorageAndDataSettings),
   },
   {
-    id: "scope-rules",
-    group: "agentSecurity",
-    labelKey: "settings.sectionScopeRulesLabel",
-    descriptionKey: "settings.sectionScopeRulesDesc",
-    keywords: ["scope", "rules", "project", "repo", "git", "remote", "glob", "matcher", "tester", "规则", "仓库", "匹配"],
-    Icon: ShieldKeyholeIcon,
-    render: () => createElement(LazyScopeRulesSettings),
-  },
-  {
-    id: "audit-logs",
-    group: "agentSecurity",
-    labelKey: "settings.sectionAuditLogsLabel",
-    descriptionKey: "settings.sectionAuditLogsDesc",
-    keywords: ["audit", "logs", "security", "allowed", "denied", "mcp", "rest", "审计", "日志", "拦截"],
-    Icon: DocumentTextIcon,
-    render: () => createElement(LazyAuditLogsSettings),
-  },
-  {
-    id: "security",
-    group: "agentSecurity",
-    labelKey: "settings.sectionSecurityLabel",
-    descriptionKey: "settings.sectionSecurityDesc",
-    keywords: ["security", "sandbox", "artifact", "dual-origin", "same-site", "csp", "cookie", "安全", "沙箱", "隔离"],
+    id: "security-audit",
+    track: "workspace",
+    group: "dataSecurity",
+    labelKey: "settings.sectionSecurityAuditLabel",
+    descriptionKey: "settings.sectionSecurityAuditDesc",
+    keywords: ["security", "sandbox", "csp", "audit", "logs", "allowed", "denied", "安全", "沙箱", "审计", "日志"],
     Icon: ShieldCheckIcon,
-    render: () => createElement(LazySecuritySettings),
-  },
-  {
-    id: "share-links",
-    group: "agentSecurity",
-    labelKey: "settings.sectionShareLinksLabel",
-    descriptionKey: "settings.sectionShareLinksDesc",
-    keywords: ["share", "links", "public", "readonly", "revoke", "expires", "分享", "链接", "公开", "吊销"],
-    Icon: Link2Icon,
-    render: () => createElement(LazyShareLinksSettings),
+    render: () => createElement(LazySecurityAndAuditSettings),
   },
 ];
 
@@ -239,14 +220,21 @@ export function getSettingsSectionEntry(section: SettingsSectionId): SettingsSec
   return SETTINGS_SECTION_MAP.get(section) ?? SETTINGS_SECTION_REGISTRY[0]!;
 }
 
+export function getSettingsSectionsForTrack(track?: SettingsTrack): readonly SettingsSectionEntry[] {
+  if (!track) return SETTINGS_SECTION_REGISTRY;
+  return SETTINGS_SECTION_REGISTRY.filter((entry) => entry.track === track);
+}
+
 export function filterSettingsSections(
   query: string,
   getLocalizedText?: (meta: SettingsSectionMeta) => string,
+  track?: SettingsTrack,
 ): readonly SettingsSectionEntry[] {
+  const pool = getSettingsSectionsForTrack(track);
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return SETTINGS_SECTION_REGISTRY;
+  if (!normalized) return pool;
 
-  return SETTINGS_SECTION_REGISTRY.filter((meta) => {
+  return pool.filter((meta) => {
     if (meta.id.toLowerCase().includes(normalized)) return true;
     if (meta.keywords.some((kw) => kw.toLowerCase().includes(normalized))) return true;
     if (getLocalizedText && getLocalizedText(meta).toLowerCase().includes(normalized)) return true;

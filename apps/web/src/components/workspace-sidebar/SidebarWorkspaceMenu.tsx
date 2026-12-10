@@ -5,7 +5,6 @@ import {
   Badge,
   Button,
   Kbd,
-  ListTreeIcon,
   Menu,
   MenuGroup,
   MenuGroupLabel,
@@ -24,19 +23,17 @@ import {
   ChevronDownIcon,
   CloseIcon,
   DownloadIcon,
-  FilePlusIcon,
-  KeyboardIcon,
-  Link2Icon,
   LogoutIcon,
   MoonIcon,
   PaletteIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PaperclipIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
-  SparklesIcon,
+  SlidersHorizontalIcon,
   SunIcon,
+  UsersIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
@@ -63,11 +60,13 @@ export interface SidebarWorkspaceMenuProps {
   readonly workspaceSwitcherSlot?: React.ReactNode | undefined;
   readonly onToggleTheme: () => void;
   readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
+  readonly onOpenQuickCapture?: (() => void) | undefined;
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onOpenCommandPalette: () => void;
   readonly onOpenShortcuts: () => void;
   readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenSettingsModal: () => void;
+  readonly onOpenWorkspaceSettings?: (() => void) | undefined;
   readonly onCloseDrawers: () => void;
   readonly onExportZip: () => Promise<void>;
   readonly onSignOut: () => Promise<void>;
@@ -75,12 +74,12 @@ export interface SidebarWorkspaceMenuProps {
 
 function WorkspaceAccountMenuPopup({
   isDrawer, workspaceName, whoami, permissionLabels, effectiveTheme, workspaceSwitcherSlot,
-  onToggleTheme, onOpenShortcuts, onOpenOnboarding, onOpenSettingsModal, onCloseDrawers, onExportZip, onSignOut,
+  onToggleTheme, onOpenSettingsModal, onOpenWorkspaceSettings, onCloseDrawers, onExportZip, onSignOut,
 }: Pick<
   SidebarWorkspaceMenuProps,
   | "isDrawer" | "workspaceName" | "whoami" | "permissionLabels" | "effectiveTheme"
-  | "workspaceSwitcherSlot" | "onToggleTheme" | "onOpenShortcuts" | "onOpenOnboarding"
-  | "onOpenSettingsModal" | "onCloseDrawers" | "onExportZip" | "onSignOut"
+  | "workspaceSwitcherSlot" | "onToggleTheme" | "onOpenSettingsModal"
+  | "onOpenWorkspaceSettings" | "onCloseDrawers" | "onExportZip" | "onSignOut"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { accent, setAccent } = useAccentPreset();
@@ -103,20 +102,21 @@ function WorkspaceAccountMenuPopup({
       ) : null}
       {workspaceSwitcherSlot}
       <MenuItem onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }}>
-        <SettingsIcon />
-        <span>{t("nav.goToSettings")}</span>
+        <SlidersHorizontalIcon />
+        <span>{t("nav.openPreferencesModal")}</span>
         {!isDrawer ? <MenuShortcut><Kbd>{getWorkspaceShortcutChord("open-settings")}</Kbd></MenuShortcut> : null}
       </MenuItem>
-      <MenuItem onClick={() => { onCloseDrawers(); onOpenShortcuts(); }}>
-        <KeyboardIcon />
-        <span>{t("nav.keyboardShortcuts")}</span>
-      </MenuItem>
-      {onOpenOnboarding ? (
-        <MenuItem onClick={() => { onCloseDrawers(); onOpenOnboarding(); }}>
-          <SparklesIcon />
-          <span>{t("nav.onboardingGuideTrigger")}</span>
+      {onOpenWorkspaceSettings ? (
+        <MenuItem onClick={() => { onCloseDrawers(); onOpenWorkspaceSettings(); }}>
+          <SettingsIcon />
+          <span>{t("nav.openWorkspaceSettings")}</span>
         </MenuItem>
-      ) : null}
+      ) : (
+        <MenuItem onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }}>
+          <UsersIcon />
+          <span>{t("nav.goToSettings")}</span>
+        </MenuItem>
+      )}
       <MenuSeparator />
       <MenuItem onClick={onToggleTheme}>
         {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}
@@ -148,9 +148,13 @@ function WorkspaceAccountMenuPopup({
 function SidebarQuickActionsBar({
   isDrawer,
   onOpenCommandPalette,
+  onOpenQuickCapture,
   onOpenNewDoc,
   onCloseDrawers,
-}: Pick<SidebarWorkspaceMenuProps, "isDrawer" | "onOpenCommandPalette" | "onOpenNewDoc" | "onCloseDrawers">): React.ReactElement {
+}: Pick<
+  SidebarWorkspaceMenuProps,
+  "isDrawer" | "onOpenCommandPalette" | "onOpenQuickCapture" | "onOpenNewDoc" | "onCloseDrawers"
+>): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isReadOnly = useReadOnlyMode();
   return (
@@ -167,38 +171,21 @@ function SidebarQuickActionsBar({
         {!isDrawer ? <Kbd>{getWorkspaceShortcutChord("cmd-k")}</Kbd> : null}
       </button>
       {!isReadOnly ? (
-        <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md border border-border/75 bg-background/75">
-          <Button
-            aria-label={t("nav.newDocument")}
-            className="size-7 rounded-none border-0 bg-transparent text-muted-foreground hover:bg-background hover:text-foreground active:scale-[0.985] sm:size-7"
-            onClick={() => { onCloseDrawers(); onOpenNewDoc(); }}
-            size="icon-sm" title={t("nav.newDocument")} variant="ghost"
-          >
-            <FilePlusIcon />
-          </Button>
-          <span aria-hidden="true" className="h-4 w-px bg-border/75" />
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("nav.newDocMenuAria")}
-                  className="h-7 w-5 rounded-none border-0 bg-transparent px-0 text-muted-foreground hover:bg-background hover:text-foreground sm:h-7 sm:w-5"
-                  size="icon-xs" title={t("nav.newDocMenuAria")} variant="ghost"
-                />
-              }
-            >
-              <ChevronDownIcon className="size-3" />
-            </MenuTrigger>
-            <MenuPopup align="end" sideOffset={4}>
-              <MenuItem onClick={() => { onCloseDrawers(); onOpenNewDoc({ kind: "article" }); }}><FilePlusIcon /><span>{t("nav.newDocument")}</span></MenuItem>
-              <MenuItem onClick={() => { onCloseDrawers(); onOpenNewDoc({ kind: "outline" }); }}><ListTreeIcon /><span>{t("nav.newOutlineDocument")}</span></MenuItem>
-              <MenuItem onClick={() => { onCloseDrawers(); onOpenNewDoc(); }}><SparklesIcon /><span>{t("nav.newFromTemplate")}</span></MenuItem>
-              <MenuSeparator />
-              <MenuItem onClick={() => { onCloseDrawers(); onOpenNewDoc({ starterAction: "clip" }); }}><Link2Icon /><span>{t("nav.newClipUrl")}</span></MenuItem>
-              <MenuItem onClick={() => { onCloseDrawers(); onOpenNewDoc({ starterAction: "import" }); }}><PaperclipIcon /><span>{t("nav.newImportFile")}</span></MenuItem>
-            </MenuPopup>
-          </Menu>
-        </div>
+        <Button
+          aria-label={t("nav.quickCaptureAria")}
+          className="size-7 shrink-0 rounded-md border border-border/75 bg-background/75 text-muted-foreground hover:bg-background hover:text-foreground active:scale-[0.985]"
+          data-testid="sidebar-unified-create-btn"
+          onClick={() => {
+            onCloseDrawers();
+            if (onOpenQuickCapture) onOpenQuickCapture();
+            else onOpenNewDoc();
+          }}
+          size="icon-sm"
+          title={t("nav.quickCaptureAria")}
+          variant="ghost"
+        >
+          <PlusIcon />
+        </Button>
       ) : null}
     </div>
   );
@@ -271,6 +258,7 @@ export function SidebarWorkspaceMenu(props: SidebarWorkspaceMenuProps): React.Re
         onCloseDrawers={onCloseDrawers}
         onOpenCommandPalette={props.onOpenCommandPalette}
         onOpenNewDoc={props.onOpenNewDoc}
+        onOpenQuickCapture={props.onOpenQuickCapture}
       />
     </>
   );

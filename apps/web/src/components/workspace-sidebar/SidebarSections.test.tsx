@@ -119,12 +119,11 @@ describe("workspace sidebar sections", () => {
       void popover;
       const items = harness.document.body.querySelectorAll('[data-testid^="sidebar-customize-item-"]');
       expect(items.length).toBeGreaterThan(0);
-      const firstCheckbox = items[0]?.querySelector<HTMLElement>('[role="checkbox"]');
-      click(firstCheckbox);
-      expect(patches.length).toBe(1);
+      const firstVisibilitySelect = items[0]?.querySelector<HTMLElement>('[role="combobox"]');
+      expect(firstVisibilitySelect).not.toBeNull();
       const moveDown = items[0]?.querySelector<HTMLButtonElement>('button[aria-label*="down"]');
       click(moveDown);
-      expect(patches.length).toBe(2);
+      expect(patches.length).toBe(1);
       const badgeDot = [...harness.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent?.trim() === "Dot",
       );
@@ -133,7 +132,7 @@ describe("workspace sidebar sections", () => {
         (button) => button.textContent?.trim() === "Reset",
       );
       click(reset);
-      expect(patches.length).toBe(4);
+      expect(patches.length).toBe(3);
     } finally {
       await handle.unmount();
     }
@@ -259,12 +258,12 @@ describe("workspace sidebar sections", () => {
     try {
       expect(harness.container.textContent).toContain("Alice Workspace");
       click(harness.container.querySelector("button[aria-label*='Workspace menu']"));
-      const settings = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-        (item) => item.textContent?.includes("Settings"),
+      const prefs = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent?.includes("Preferences"),
       );
-      click(settings);
+      click(prefs);
       expect(calls).toContain("settings");
-      click(harness.container.querySelector('button[aria-label="New Document"]'));
+      click(harness.container.querySelector('[data-testid="sidebar-unified-create-btn"]'));
       expect(calls).toContain("new:default");
       click(
         [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find(

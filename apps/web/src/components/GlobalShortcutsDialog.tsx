@@ -1,11 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Dialog,
-  DialogDescription,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
+  Drawer,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerTitle,
   Input,
   KbdChordGroup,
 } from "@inkade/ui";
@@ -23,61 +23,76 @@ export interface GlobalShortcutsDialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-const SURFACE_GROUP_ORDER: readonly ShortcutSurfaceGroup[] = [
+type DrawerShortcutGroupId = ShortcutSurfaceGroup | "editor" | "review";
+
+const DRAWER_GROUP_ORDER: readonly DrawerShortcutGroupId[] = [
   "global",
   "tabs-split",
   "daily",
-  "inbox",
+  "editor",
   "tasks",
   "library",
+  "inbox",
+  "review",
 ];
 
 type GroupTitleKey =
   | "nav.shortcutsGroupGlobal"
   | "tabs.shortcutsGroupTitle"
   | "nav.shortcutsGroupDaily"
+  | "nav.shortcutsGroupEditor"
   | "nav.shortcutsGroupInbox"
+  | "nav.shortcutsGroupReview"
   | "nav.shortcutsGroupTasks"
   | "nav.shortcutsGroupLibrary";
 
-const SURFACE_GROUP_TITLE_KEYS: Readonly<Record<ShortcutSurfaceGroup, GroupTitleKey>> = {
+const DRAWER_GROUP_TITLE_KEYS: Readonly<Record<DrawerShortcutGroupId, GroupTitleKey>> = {
   global: "nav.shortcutsGroupGlobal",
   "tabs-split": "tabs.shortcutsGroupTitle",
   daily: "nav.shortcutsGroupDaily",
+  editor: "nav.shortcutsGroupEditor",
   inbox: "nav.shortcutsGroupInbox",
+  review: "nav.shortcutsGroupReview",
   tasks: "nav.shortcutsGroupTasks",
   library: "nav.shortcutsGroupLibrary",
 };
 
-const HIDDEN_MODAL_SHORTCUT_IDS = new Set(["esc-settings", "outline-enter", "outline-tab", "outline-shift-tab", "outline-slash", "outline-wikilink", "editor-toggle", "editor-save", "review-next", "review-prev", "review-accept", "review-reject", "review-rollback"]);
+function resolveDrawerGroup(spec: WorkspaceShortcutSpec): DrawerShortcutGroupId {
+  if (spec.settingsCategory === "editor" || spec.settingsCategory === "outliner") return "editor";
+  if (spec.settingsCategory === "review") return "review";
+  return spec.surfaceGroup;
+}
 
 function buildShortcutGroups(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): ReadonlyArray<{
-  readonly id: ShortcutSurfaceGroup;
+  readonly id: DrawerShortcutGroupId;
   readonly title: string;
   readonly items: readonly { readonly id: string; readonly label: string; readonly chord: string }[];
 }> {
-  const byGroup = new Map<ShortcutSurfaceGroup, WorkspaceShortcutSpec[]>();
-  for (const group of SURFACE_GROUP_ORDER) {
+  const byGroup = new Map<DrawerShortcutGroupId, WorkspaceShortcutSpec[]>();
+  for (const group of DRAWER_GROUP_ORDER) {
     byGroup.set(group, []);
   }
   for (const spec of WORKSPACE_SHORTCUT_SPECS) {
-    if (HIDDEN_MODAL_SHORTCUT_IDS.has(spec.id)) continue;
-    byGroup.get(spec.surfaceGroup)?.push(spec);
+    byGroup.get(resolveDrawerGroup(spec))?.push(spec);
   }
-  return SURFACE_GROUP_ORDER.map((groupId) => ({
+  return DRAWER_GROUP_ORDER.map((groupId) => ({
     id: groupId,
-    title: t(SURFACE_GROUP_TITLE_KEYS[groupId]),
+    title: t(DRAWER_GROUP_TITLE_KEYS[groupId]),
     items: (byGroup.get(groupId) ?? []).map((spec) => ({
       id: spec.id,
-      label: t(spec.labelKey),
+      label: t(spec.settingsLabelKey ?? spec.labelKey),
       chord: spec.chord,
     })),
   })).filter((group) => group.items.length > 0);
 }
 
-export function GlobalShortcutsDialog({
+/**
+ * Right-docked searchable keyboard shortcuts drawer (`?` / `⌘/`), consolidating all global,
+ * editor, outliner, and review shortcuts in a single surface without occupying a Settings tab.
+ */
+export function GlobalShortcutsDrawer({
   open,
   onOpenChange,
 }: GlobalShortcutsDialogProps): React.ReactElement {
@@ -103,35 +118,35 @@ export function GlobalShortcutsDialog({
   }, [groups, normalizedQuery]);
 
   const handleOpenChange = (nextOpen: boolean): void => {
-    if (!nextOpen) {
-      setQuery("");
-    }
+    if (!nextOpen) setQuery("");
     onOpenChange(nextOpen);
   };
 
   return (
-    <Dialog onOpenChange={handleOpenChange} open={open}>
-      <DialogPopup className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{t("nav.shortcutsTitle")}</DialogTitle>
-          <DialogDescription>{t("nav.shortcutsDesc")}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          <Input
-            autoFocus
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("nav.shortcutsSearchPlaceholder")}
-            size="sm"
-            startAddon={<SearchIcon />}
-            type="text"
-            value={query}
-          />
+    <Drawer onOpenChange={handleOpenChange} open={open} side="right">
+      <DrawerPopup className="sm:max-w-[360px]" data-testid="global-shortcuts-drawer" showCloseButton side="right">
+        <DrawerHeader>
+          <DrawerTitle>{t("nav.shortcutsTitle")}</DrawerTitle>
+          <DrawerDescription>{t("nav.shortcutsDesc")}</DrawerDescription>
+        </DrawerHeader>
+        <DrawerPanel className="flex flex-col gap-3 pt-2">
+          <div className="shrink-0">
+            <Input
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("nav.shortcutsSearchPlaceholder")}
+              size="sm"
+              startAddon={<SearchIcon />}
+              type="text"
+              value={query}
+            />
+          </div>
           {filteredGroups.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
+            <p className="py-8 text-center text-xs text-muted-foreground">
               {t("nav.shortcutsEmpty")}
             </p>
           ) : (
-            <div className="grid max-h-[60vh] grid-cols-1 gap-4 overflow-y-auto pr-1 [scrollbar-gutter:stable] sm:grid-cols-2">
+            <div className="flex flex-col gap-4 pb-4">
               {filteredGroups.map((group) => (
                 <section className="flex flex-col gap-1.5" key={group.id}>
                   <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -154,8 +169,10 @@ export function GlobalShortcutsDialog({
               ))}
             </div>
           )}
-        </DialogPanel>
-      </DialogPopup>
-    </Dialog>
+        </DrawerPanel>
+      </DrawerPopup>
+    </Drawer>
   );
 }
+
+export const GlobalShortcutsDialog = GlobalShortcutsDrawer;

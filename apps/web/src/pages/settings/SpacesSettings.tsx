@@ -9,38 +9,39 @@ import {
   Badge,
   Button,
   ConfirmActionDialog,
-  DangerZone,
-  OptionalSelect,
-  SettingRow,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
   SettingsGroup,
   SettingsSectionHeader,
   SpaceIcon,
 } from "@inkade/ui";
-import { ArchiveIcon, PencilIcon, PlusIcon } from "@inkade/ui/icons";
+import { ArchiveIcon, MoreHorizontalIcon, PencilIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 type FlattenedSpaceRow = ReturnType<typeof flattenSpaceHierarchy>[number];
-
-interface ActiveSpacesGroupProps {
-  readonly rows: readonly FlattenedSpaceRow[];
-  readonly countBySpaceId: ReadonlyMap<string, number>;
-  readonly spaceNameById: ReadonlyMap<SpaceId, string>;
-  readonly onEdit: (spaceId: SpaceId) => void;
-}
 
 function ActiveSpacesGroup({
   rows,
   countBySpaceId,
   spaceNameById,
   onEdit,
-}: ActiveSpacesGroupProps): React.ReactElement {
+  onRequestArchive,
+}: {
+  readonly rows: readonly FlattenedSpaceRow[];
+  readonly countBySpaceId: ReadonlyMap<string, number>;
+  readonly spaceNameById: ReadonlyMap<SpaceId, string>;
+  readonly onEdit: (spaceId: SpaceId) => void;
+  readonly onRequestArchive: (space: Space) => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
     <SettingsGroup title={t("settings.spacesTitle")}>
@@ -80,10 +81,31 @@ function ActiveSpacesGroup({
                 </div>
               </div>
             </div>
-            <Button onClick={() => onEdit(space.id)} size="xs" variant="outline">
-              <PencilIcon />
-              {t("common.edit")}
-            </Button>
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("nav.spaceActions")}
+                    size="icon-xs"
+                    title={t("nav.spaceActions")}
+                    variant="ghost"
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={() => onEdit(space.id)}>
+                  <PencilIcon />
+                  <span>{t("common.edit")}</span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem onClick={() => onRequestArchive(space)} variant="destructive">
+                  <ArchiveIcon />
+                  <span>{t("nav.archiveSpace")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </div>
         );
       })}
@@ -116,69 +138,18 @@ function ArchivedSpacesGroup({
   );
 }
 
-interface ArchiveSpaceDangerZoneProps {
-  readonly highlighted: boolean;
-  readonly selectedArchiveId: SpaceId | null;
-  readonly archiveOptions: readonly { readonly value: SpaceId; readonly label: string }[];
-  readonly onSelectArchiveId: (id: SpaceId | null) => void;
-  readonly onRequestArchive: () => void;
-}
-
-function ArchiveSpaceDangerZone({
-  highlighted,
-  selectedArchiveId,
-  archiveOptions,
-  onSelectArchiveId,
-  onRequestArchive,
-}: ArchiveSpaceDangerZoneProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <DangerZone>
-      <SettingRow
-        description={t("settings.archiveSpaceRowDesc")}
-        highlighted={highlighted}
-        settingId="archive-space"
-        title={t("settings.archiveSpaceRowTitle")}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <OptionalSelect<SpaceId>
-            className="w-52"
-            emptyLabel={t("settings.selectSpaceToArchive")}
-            onValueChange={onSelectArchiveId}
-            options={archiveOptions}
-            size="sm"
-            value={selectedArchiveId}
-          />
-          <Button
-            disabled={selectedArchiveId === null}
-            onClick={onRequestArchive}
-            size="sm"
-            variant="destructive-outline"
-          >
-            <ArchiveIcon />
-            {t("nav.archiveSpace")}
-          </Button>
-        </div>
-      </SettingRow>
-    </DangerZone>
-  );
-}
-
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
   const summaryQuery = useInkadeWorkspaceSummary();
   const { archive: archiveSpaceMutation } = useLocalFirstSpaceMutations();
 
   const [spaceDialogOpen, setSpaceDialogOpen] = useState(false);
   const [editingSpaceId, setEditingSpaceId] = useState<SpaceId | null>(null);
-  const [selectedArchiveId, setSelectedArchiveId] = useState<SpaceId | null>(null);
   const [confirmArchiveSpace, setConfirmArchiveSpace] = useState<Space | null>(null);
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeRows = useMemo(() => flattenSpaceHierarchy(spaces), [spaces]);
-  const activeSpaces = useMemo(() => activeRows.map((row) => row.space), [activeRows]);
   const archivedSpaces = useMemo(() => spaces.filter((s) => s.archivedAt !== null), [spaces]);
   const spaceNameById = useMemo(() => new Map(spaces.map((s) => [s.id, s.name])), [spaces]);
   const countBySpaceId = useMemo(
@@ -189,10 +160,6 @@ export function SpacesSettings(): React.ReactElement {
     () => spaces.find((s) => s.id === editingSpaceId) ?? null,
     [spaces, editingSpaceId],
   );
-  const archiveOptions = useMemo(
-    () => activeSpaces.map((s) => ({ value: s.id, label: s.name })),
-    [activeSpaces],
-  );
 
   const handleConfirmArchive = (): void => {
     if (!confirmArchiveSpace) return;
@@ -202,7 +169,6 @@ export function SpacesSettings(): React.ReactElement {
       {
         onSuccess: (res) => {
           setConfirmArchiveSpace(null);
-          setSelectedArchiveId(null);
           inkadeNotifier.success(t("nav.spaceArchived"), res.space?.name ?? targetName);
         },
         onError: (err) => inkadeNotifier.error(t("settings.archiveFailed"), err),
@@ -211,7 +177,7 @@ export function SpacesSettings(): React.ReactElement {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" data-setting-id="archive-space">
       <SettingsSectionHeader
         actions={
           <Button
@@ -238,23 +204,13 @@ export function SpacesSettings(): React.ReactElement {
             setEditingSpaceId(spaceId);
             setSpaceDialogOpen(true);
           }}
+          onRequestArchive={setConfirmArchiveSpace}
           rows={activeRows}
           spaceNameById={spaceNameById}
         />
       )}
 
       <ArchivedSpacesGroup archivedSpaces={archivedSpaces} />
-
-      <ArchiveSpaceDangerZone
-        archiveOptions={archiveOptions}
-        highlighted={highlightedSettingId === "archive-space"}
-        onRequestArchive={() => {
-          const target = activeSpaces.find((s) => s.id === selectedArchiveId) ?? null;
-          if (target) setConfirmArchiveSpace(target);
-        }}
-        onSelectArchiveId={setSelectedArchiveId}
-        selectedArchiveId={selectedArchiveId}
-      />
 
       <CreateSpaceDialog editingSpace={editingSpace} onOpenChange={setSpaceDialogOpen} open={spaceDialogOpen} spaces={spaces} />
 

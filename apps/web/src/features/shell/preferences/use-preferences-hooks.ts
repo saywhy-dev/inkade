@@ -17,7 +17,11 @@ type PreferencesStoreHook = UseBoundStore<StoreApi<InkadePreferencesStoreState>>
 
 function createAppearancePreferencesHooks(useStore: PreferencesStoreHook) {
   function useThemePreference() {
-    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY);
+    const canMatchMedia =
+      typeof window !== "undefined" && typeof window.matchMedia === "function";
+    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY, {
+      initializeWithValue: canMatchMedia,
+    });
     const { preference, setPreference } = useStore(
       useShallow((s) => ({
         preference: s.themePreference,
@@ -32,7 +36,11 @@ function createAppearancePreferencesHooks(useStore: PreferencesStoreHook) {
   }
 
   function useSurfaceTheme() {
-    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY);
+    const canMatchMedia =
+      typeof window !== "undefined" && typeof window.matchMedia === "function";
+    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY, {
+      initializeWithValue: canMatchMedia,
+    });
     const { themePreference, storedSurface, preferredLight, preferredDark, setSurfaceTheme } =
       useStore(
         useShallow((s) => ({

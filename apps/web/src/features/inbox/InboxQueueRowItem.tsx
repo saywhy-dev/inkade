@@ -17,6 +17,11 @@ import { AlertTriangleIcon, ClockIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { MasterListRow } from "../shell/MasterListPane.tsx";
+import {
+  buildInboxContextMenuEntries,
+  type InboxSnoozePreset,
+} from "../shell/EntityContextMenus.tsx";
+import { EntityContextMenu } from "../shell/EntityContextMenu.tsx";
 import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
 
@@ -174,6 +179,9 @@ export function InboxQueueRowItem({
   isExiting,
   measureElement,
   onSelectItem,
+  onToggleUnread,
+  onSnooze,
+  onOpenDocument,
 }: {
   readonly item: UnifiedInboxItem;
   readonly index: number;
@@ -182,28 +190,41 @@ export function InboxQueueRowItem({
   readonly isExiting: boolean;
   readonly measureElement: (el: HTMLElement | null) => void;
   readonly onSelectItem: (itemId: string) => void;
+  readonly onToggleUnread?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onSnooze?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
+  readonly onOpenDocument?: ((item: UnifiedInboxItem) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const vm = toInboxQueueRowViewModel(item, t);
 
+  const contextMenuItems = buildInboxContextMenuEntries(
+    {
+      onToggleUnread: onToggleUnread ? () => onToggleUnread(item) : undefined,
+      onSnooze: onSnooze ? (preset) => onSnooze(item, preset) : undefined,
+      onOpenDocument: onOpenDocument ? () => onOpenDocument(item) : undefined,
+    },
+    t,
+  );
+
   return (
-    <MasterListRow
-      as="button"
-      className={cn(
-        "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        isExiting && "pointer-events-none -translate-x-2 opacity-0",
-      )}
-      data-glide-item
-      data-inbox-kind={item.kind}
-      data-index={index}
-      density="comfortable"
-      elementRef={measureElement}
-      glideManaged
-      onClick={() => onSelectItem(item.id)}
-      selected={isSelected && !isExiting}
-      style={{ transform: `translateY(${start}px)` }}
-    >
+    <EntityContextMenu items={contextMenuItems}>
+      <MasterListRow
+        as="button"
+        className={cn(
+          "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+          isExiting && "pointer-events-none -translate-x-2 opacity-0",
+        )}
+        data-glide-item
+        data-inbox-kind={item.kind}
+        data-index={index}
+        density="comfortable"
+        elementRef={measureElement}
+        glideManaged
+        onClick={() => onSelectItem(item.id)}
+        selected={isSelected && !isExiting}
+        style={{ transform: `translateY(${start}px)` }}
+      >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)} />
@@ -255,6 +276,7 @@ export function InboxQueueRowItem({
           />
         </div>
       )}
-    </MasterListRow>
+      </MasterListRow>
+    </EntityContextMenu>
   );
 }

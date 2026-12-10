@@ -211,11 +211,11 @@ describe("workspace navigation & command registry integration", () => {
       for (const section of SETTINGS_SECTION_REGISTRY) {
         expect(capturedActionIds).toContain(`go-settings-${section.id}`);
       }
-      expect(SETTINGS_SECTION_REGISTRY.length).toBe(15);
+      expect(SETTINGS_SECTION_REGISTRY.length).toBe(14);
       expect(capturedActionIds).toContain("go-settings-workspace");
-      expect(capturedActionIds).toContain("go-settings-rag");
+      expect(capturedActionIds).toContain("go-settings-ai");
       expect(capturedActionIds).toContain("go-settings-sync");
-      expect(capturedActionIds).toContain("go-settings-backup");
+      expect(capturedActionIds).toContain("go-settings-storage-data");
       expect(capturedActionIds).toContain("go-settings-account");
       expect(navigateCalls).toBe(0);
     } finally {
@@ -265,20 +265,20 @@ describe("workspace navigation & command registry integration", () => {
         { label: "SettingsModal initial appearance section" },
       );
 
-      // Select another section while open (`shortcuts`: "Interaction & Motion"), verify selection switches inside modal.
-      const shortcutsBtn = await waitForCondition(
+      // Select another section while open (`behavior`: "Behavior & Sidebar"), verify selection switches inside modal.
+      const behaviorBtn = await waitForCondition(
         () =>
           Array.from(dialog.querySelectorAll("button")).find((btn) =>
-            btn.textContent?.includes("Interaction & Motion"),
+            btn.textContent?.includes("Behavior & Sidebar"),
           ) ?? null,
-        { label: "Interaction & Motion section nav button" },
+        { label: "Behavior & Sidebar section nav button" },
       );
       act(() => {
-        shortcutsBtn.click();
+        behaviorBtn.click();
       });
       await waitForCondition(
         () => (dialog.textContent?.includes("Sidebar Edge Hover-Peek") ? true : null),
-        { label: "Interaction & Motion section rendered inside modal" },
+        { label: "Behavior & Sidebar section rendered inside modal" },
       );
 
       // Close via modal close button (triggers handleOpenChange(false) -> resets selectedSection).

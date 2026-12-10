@@ -6,7 +6,6 @@ import {
   Columns3Icon,
   DocumentTextIcon,
   PanelRightOpenIcon,
-  SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { shiftDailyDate } from "../shell/dates.ts";
@@ -75,9 +74,6 @@ export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState 
     setStreamMode,
     focusRailOpen,
     setFocusRailOpen,
-    composerOpen,
-    setComposerOpen,
-    dailyDoc,
     goDate,
   } = state;
 
@@ -123,23 +119,6 @@ export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState 
               <ChevronRightIcon />
             </Button>
           </div>
-          {dailyDoc && (
-            <Button
-              aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
-              aria-pressed={composerOpen}
-              className="hidden @[31rem]/header:inline-flex"
-              data-testid="daily-open-composer-btn"
-              onClick={() => setComposerOpen((prev) => !prev)}
-              size="sm"
-              title={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
-              variant={composerOpen ? "secondary" : "ghost"}
-            >
-              <SparklesIcon className="size-3.5" />
-              <span className="hidden @[62rem]/header:inline">
-                {composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
-              </span>
-            </Button>
-          )}
           <SegmentedControl size="sm">
             {viewModes.map((mode) => (
               <SegmentedControlItem aria-label={mode.label} key={mode.key} onClick={() => setViewMode(mode.key)} pressed={viewMode === mode.key} title={mode.label}>
@@ -149,17 +128,6 @@ export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState 
             ))}
           </SegmentedControl>
           <DailyHeaderDisplayPopover dailyToggleActions={dailyToggleActions} state={state} />
-          <Button
-            aria-label={t("daily.focusRailToggleAria")}
-            aria-pressed={focusRailOpen}
-            className="hidden @[27rem]/header:inline-flex"
-            onClick={() => setFocusRailOpen((prev) => !prev)}
-            size="icon-sm"
-            title={t("daily.focusRailToggleAria")}
-            variant={focusRailOpen ? "secondary" : "ghost"}
-          >
-            <PanelRightOpenIcon />
-          </Button>
           <DailyHeaderMenu dailyToggleActions={dailyToggleActions} state={state} />
         </div>
       }

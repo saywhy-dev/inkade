@@ -270,8 +270,6 @@ export type BlockHandleActionId =
   | "moveUp"
   | "moveDown"
   | "turnInto"
-  | "calloutBelow"
-  | "toggleBelow"
   | "duplicate"
   | "copyText"
   | "extract"
@@ -301,18 +299,6 @@ export const BLOCK_ACTION_DESCRIPTORS: readonly BlockHandleActionDescriptor[] = 
     labelKey: "editor.blockTurnInto",
     keywords: "turn into heading list quote code callout toggle 转换",
     icon: ParagraphIcon,
-  },
-  {
-    id: "calloutBelow",
-    labelKey: "editor.blockInsertCalloutBelow",
-    keywords: "callout alert 提示",
-    icon: InfoCircleIcon,
-  },
-  {
-    id: "toggleBelow",
-    labelKey: "editor.blockInsertToggleBelow",
-    keywords: "toggle collapse 折叠",
-    icon: ChevronRightIcon,
   },
   {
     id: "duplicate",

@@ -82,7 +82,7 @@ describe("QuickCaptureDrawer", () => {
         (button) => button.textContent?.trim() === "Save to Space",
       );
       click(saveToSpace);
-      expect(dialog.querySelector('[role="combobox"]')).not.toBeNull();
+      expect(dialog.querySelector('button[aria-label="Target Space"]')).not.toBeNull();
       expect(dialog.textContent).toContain("Save to Space");
 
       const tagsToggle = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(

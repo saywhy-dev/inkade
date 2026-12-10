@@ -13,7 +13,6 @@ import { EditorBubbleMenu } from "../menus/EditorBubbleMenu.tsx";
 import { EditorContextMenu, type EditorContextMenuState } from "../menus/EditorContextMenu.tsx";
 import { EditorDragHandle } from "../menus/EditorDragHandle.tsx";
 import { LinkBubblePopover } from "../menus/LinkBubblePopover.tsx";
-import { TableFloatingToolbar } from "../menus/TableFloatingToolbar.tsx";
 import { TriggerCommandMenu } from "../menus/TriggerCommandMenu.tsx";
 import type { TriggerCandidate, TriggerMatch } from "../types.ts";
 
@@ -111,7 +110,6 @@ export function ArticleEditorOverlays({
         onOpenAiMenu={onOpenAiMenu}
       />
       <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
-      <TableFloatingToolbar disabled={aiSelectionRange !== null} editor={editor} />
 
       {triggerMatch && (
         <TriggerCommandMenu

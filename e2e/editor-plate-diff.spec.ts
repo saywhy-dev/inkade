@@ -75,7 +75,7 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await page.keyboard.press("End");
     await page.keyboard.type(" /callout");
     await expect(page.getByTestId("editor-trigger-menu")).toBeVisible();
-    await page.getByRole("button", { name: /Callout · 注解/ }).click();
+    await page.getByRole("button", { name: /Callout 提示框/ }).click();
     await expect(pm.locator(".inkade-callout")).toBeVisible();
 
     // Insert Toggle via /toggle
@@ -102,13 +102,19 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await page.getByRole("button", { name: /Mermaid 图表/ }).click();
     await expect(pm.locator('[data-type="inkade-code-block"][data-language="mermaid"]')).toBeVisible();
 
-    // Insert Table via /table -> floating table toolbar appears when cursor is inside cell
+    // Insert Table via /table -> right-clicking a table cell opens the unified editor context menu
+    // (the 16-button TableFloatingToolbar was removed in the Linear-aligned refactor)
     await pm.locator("p", { hasText: "block-slot-5" }).click();
     await page.keyboard.press("End");
     await page.keyboard.type(" /table");
     await page.getByRole("button", { name: /^表格/ }).click();
     await expect(pm.locator("table")).toBeVisible();
-    await expect(page.getByTestId("editor-table-toolbar")).toBeVisible();
+    await pm.locator("table td").first().click({ button: "right" });
+    const tableContextMenu = page.locator('[data-slot="editor-context-menu"]');
+    await expect(tableContextMenu).toBeVisible();
+    await expect(tableContextMenu.getByRole("menuitem", { name: "上方插行" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tableContextMenu).toHaveCount(0);
 
     // 4. Selection Floating BubbleMenu + static toolbar toggle + Cmd+J honest ADE dispatch menu
     const selectTargetPhrase = async () => {

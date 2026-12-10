@@ -1,7 +1,7 @@
 import type { ProjectScopeRule, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
-import { PencilIcon } from "@inkade/ui/icons";
+import { Badge, Button, Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
+import { MoreHorizontalIcon, PencilIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 import { SpaceBadgesPair } from "./SpaceBadgesPair.tsx";
@@ -12,6 +12,7 @@ export interface ScopeRuleRowListProps {
   readonly matchedRuleIds: ReadonlySet<string>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly onEdit: (rule: ProjectScopeRule) => void;
+  readonly onRequestDelete?: ((rule: ProjectScopeRule) => void) | undefined;
 }
 
 export function ScopeRuleRowList({
@@ -20,6 +21,7 @@ export function ScopeRuleRowList({
   matchedRuleIds,
   spaceById,
   onEdit,
+  onRequestDelete,
 }: ScopeRuleRowListProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -55,10 +57,33 @@ export function ScopeRuleRowList({
             />
           </div>
 
-          <Button onClick={() => onEdit(rule)} size="xs" variant="outline">
-            <PencilIcon />
-            {t("common.edit")}
-          </Button>
+          {onRequestDelete ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button aria-label={t("common.moreActions")} size="icon-xs" title={t("common.moreActions")} variant="ghost" />
+                }
+              >
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={() => onEdit(rule)}>
+                  <PencilIcon />
+                  <span>{t("common.edit")}</span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem onClick={() => onRequestDelete(rule)} variant="destructive">
+                  <TrashIcon />
+                  <span>{t("common.delete")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : (
+            <Button onClick={() => onEdit(rule)} size="xs" variant="outline">
+              <PencilIcon />
+              {t("common.edit")}
+            </Button>
+          )}
         </div>
       ))}
     </SettingsGroup>

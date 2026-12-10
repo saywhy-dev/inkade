@@ -6,8 +6,17 @@ import type {
   WorkspaceCanvasWidth,
 } from "@inkade/core";
 import { SUPPORTED_LOCALES, type InkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn, SegmentedControl, SegmentedControlItem, SettingRow, Switch, toastManager } from "@inkade/ui";
-import { BookMarkedIcon } from "@inkade/ui/icons";
+import {
+  Badge,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  SettingRow,
+  Switch,
+  toastManager,
+} from "@inkade/ui";
 import type React from "react";
 import {
   useHoverPeekPreference,
@@ -15,7 +24,6 @@ import {
   usePaperMode,
   useReaderFont,
   useReaderMeasure,
-  useThemePreference,
   useUserPreferences,
 } from "../../features/shell/preferences-store.ts";
 import {
@@ -34,73 +42,53 @@ function isLocaleOption(value: string): value is InkadeLocale {
   return (SUPPORTED_LOCALES as readonly string[]).includes(value);
 }
 
-interface DescriptorControlProps {
-  readonly descriptor: PreferenceSettingDescriptor;
-  readonly binding: PreferenceBinding | undefined;
-  readonly paperMode: ReturnType<typeof usePaperMode>["paperMode"];
-}
-
 function DescriptorControl({
   descriptor,
   binding,
-  paperMode,
-}: DescriptorControlProps): React.ReactElement | null {
+}: {
+  readonly descriptor: PreferenceSettingDescriptor;
+  readonly binding: PreferenceBinding | undefined;
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (!binding) return null;
 
   if (descriptor.control === "switch") {
-    const checked = Boolean(binding.value);
-    const switchControl = (
+    return (
       <Switch
         aria-label={t(descriptor.labelKey)}
-        checked={checked}
+        checked={Boolean(binding.value)}
         onCheckedChange={(nextChecked) => binding.onChange(nextChecked)}
       />
     );
-    if (!descriptor.showPaperPreview) return switchControl;
-
-    return (
-      <>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <BookMarkedIcon className="size-3.5" />
-            <span>{checked ? t("settings.paperSepiaLabel") : t("settings.paperDefaultLabel")}</span>
-          </div>
-          {switchControl}
-        </div>
-        <div
-          className={cn(
-            "rounded-[var(--radius-panel)] border px-4 py-3 text-xs leading-relaxed transition-colors duration-150",
-            checked
-              ? "inkade-paper-sepia border-[var(--paper-sepia-border)]"
-              : "border-border bg-background text-foreground",
-          )}
-          data-paper={paperMode}
-        >
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
-            {t("settings.paperPreviewTitle")}
-          </div>
-          <p className="m-0">{t("settings.paperPreviewSample")}</p>
-        </div>
-      </>
-    );
   }
 
+  const currentVal = String(binding.value);
+  const currentOption = descriptor.options.find((opt) => opt.value === currentVal);
+
   return (
-    <SegmentedControl size="sm">
-      {descriptor.options.map((option) => (
-        <SegmentedControlItem
-          data-motion-profile-option={
-            option.testDataAttr === "data-motion-profile-option" ? option.value : undefined
-          }
-          key={option.value}
-          onClick={() => binding.onChange(option.value)}
-          pressed={binding.value === option.value}
-        >
-          {t(option.labelKey)}
-        </SegmentedControlItem>
-      ))}
-    </SegmentedControl>
+    <Select<string>
+      onValueChange={(next) => {
+        if (next) binding.onChange(next);
+      }}
+      value={currentVal}
+    >
+      <SelectTrigger aria-label={t(descriptor.labelKey)} className="w-44" size="sm">
+        <SelectValue>{currentOption ? t(currentOption.labelKey) : currentVal}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {descriptor.options.map((option) => (
+          <SelectItem
+            data-motion-profile-option={
+              option.testDataAttr === "data-motion-profile-option" ? option.value : undefined
+            }
+            key={option.value}
+            value={option.value}
+          >
+            {t(option.labelKey)}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
   );
 }
 
@@ -114,7 +102,6 @@ export function DescriptorSettingRows({
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const { locale, setLocale } = useInkadeLocale();
-  const { preference, effectiveTheme, setPreference } = useThemePreference();
   const { paperMode, setPaperMode } = usePaperMode();
   const { readerFont, setReaderFont } = useReaderFont();
   const { readerMeasure, setReaderMeasure } = useReaderMeasure();
@@ -123,10 +110,6 @@ export function DescriptorSettingRows({
   const { hoverPeek, setHoverPeek } = useHoverPeekPreference();
 
   const bindings: Readonly<Record<string, PreferenceBinding>> = {
-    "follow-system": {
-      value: preference === "system",
-      onChange: (checked) => setPreference(checked ? "system" : effectiveTheme),
-    },
     language: {
       value: locale,
       onChange: (next) => {
@@ -143,6 +126,10 @@ export function DescriptorSettingRows({
           });
         }
       },
+    },
+    "workspace-tabs": {
+      value: preferences.layout.enableWorkspaceTabs,
+      onChange: (checked) => updatePreferences({ layout: { enableWorkspaceTabs: Boolean(checked) } }),
     },
     "paper-mode": {
       value: paperMode === "sepia",
@@ -174,10 +161,6 @@ export function DescriptorSettingRows({
         }
       },
     },
-    "workspace-tabs": {
-      value: preferences.layout.enableWorkspaceTabs,
-      onChange: (checked) => updatePreferences({ layout: { enableWorkspaceTabs: Boolean(checked) } }),
-    },
     "shortcuts-motion": {
       value: motionProfile,
       onChange: (next) => {
@@ -197,7 +180,7 @@ export function DescriptorSettingRows({
       {rows.map((descriptor) => (
         <SettingRow
           badge={
-            descriptor.control === "segmented" && descriptor.showMotionBadge ? (
+            descriptor.control === "select" && descriptor.showMotionBadge ? (
               <Badge size="sm" variant="secondary">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                 {motionProfile === "reduced-pulse"
@@ -209,11 +192,10 @@ export function DescriptorSettingRows({
           description={descriptor.descriptionKey ? t(descriptor.descriptionKey) : undefined}
           highlighted={highlightedSettingId === descriptor.id}
           key={descriptor.id}
-          layout={descriptor.control === "switch" ? descriptor.layout : undefined}
           settingId={descriptor.id}
           title={t(descriptor.labelKey)}
         >
-          <DescriptorControl binding={bindings[descriptor.id]} descriptor={descriptor} paperMode={paperMode} />
+          <DescriptorControl binding={bindings[descriptor.id]} descriptor={descriptor} />
         </SettingRow>
       ))}
     </>

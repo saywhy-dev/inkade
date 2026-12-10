@@ -10,36 +10,49 @@ export type SettingsCatalogTextKey =
   | "scope.permissionLevel"
   | "scope.tagAllowlistOptional";
 
+export type SettingsTrack = "personal" | "workspace";
+
 export const SETTINGS_GROUPS = [
   "personal",
   "workspace",
-  "intelligence",
-  "agentSecurity",
+  "contentOrg",
+  "aiIntegrations",
+  "dataSecurity",
 ] as const;
 export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number];
 
-export const SETTINGS_SECTIONS = [
+const PERSONAL_SETTINGS_SECTIONS = [
+  "general",
   "appearance",
-  "shortcuts",
+  "behavior",
   "account",
+] as const;
+export type PersonalSettingsSectionId = (typeof PERSONAL_SETTINGS_SECTIONS)[number];
+
+const WORKSPACE_SETTINGS_SECTIONS = [
   "workspace",
   "spaces",
-  "templates",
-  "storage",
-  "backup",
-  "rag",
+  "tags-templates",
+  "publishing",
+  "ai",
+  "integrations",
+  "tokens-scope",
   "sync",
-  "tokens",
-  "scope-rules",
-  "audit-logs",
-  "security",
-  "share-links",
+  "storage-data",
+  "security-audit",
+] as const;
+export type WorkspaceSettingsSectionId = (typeof WORKSPACE_SETTINGS_SECTIONS)[number];
+
+export const SETTINGS_SECTIONS = [
+  ...PERSONAL_SETTINGS_SECTIONS,
+  ...WORKSPACE_SETTINGS_SECTIONS,
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
 export interface SettingsSectionMeta {
   readonly id: SettingsSectionId;
+  readonly track: SettingsTrack;
   readonly group: SettingsGroupId;
   readonly labelKey: SettingsTranslationKey;
   readonly descriptionKey: SettingsTranslationKey;
@@ -54,21 +67,44 @@ export interface SettingsItemMeta {
   readonly keywords: readonly string[];
 }
 
+export const DEFAULT_PERSONAL_SECTION: PersonalSettingsSectionId = "general";
+export const DEFAULT_WORKSPACE_SECTION: WorkspaceSettingsSectionId = "workspace";
 export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "appearance";
 
 const SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTIONS);
+const PERSONAL_SET: ReadonlySet<string> = new Set(PERSONAL_SETTINGS_SECTIONS);
 
 export function isSettingsSection(value: unknown): value is SettingsSectionId {
   return typeof value === "string" && SECTION_SET.has(value);
 }
 
+export function isPersonalSettingsSection(value: unknown): value is PersonalSettingsSectionId {
+  return typeof value === "string" && PERSONAL_SET.has(value);
+}
+
+const LEGACY_SECTION_ALIASES: Readonly<Record<string, SettingsSectionId>> = {
+  intelligence: "ai",
+  rag: "ai",
+  shortcuts: "behavior",
+  templates: "tags-templates",
+  "share-links": "publishing",
+  connect: "integrations",
+  tokens: "tokens-scope",
+  "scope-rules": "tokens-scope",
+  storage: "storage-data",
+  backup: "storage-data",
+  security: "security-audit",
+  "audit-logs": "security-audit",
+};
+
 /**
- * Resolves a URL section slug into a canonical `SettingsSectionId`.
- * Keeps the legacy `intelligence` alias because E2E scenarios still visit `/settings/intelligence`.
+ * Resolves a URL section slug into a canonical `SettingsSectionId` with full backward-compatible
+ * alias redirection from pre-rebuild routes.
  */
 export function resolveSettingsSection(value?: string | null): SettingsSectionId {
-  if (!value) return DEFAULT_SETTINGS_SECTION;
+  if (!value) return DEFAULT_WORKSPACE_SECTION;
   const normalized = value.trim().toLowerCase();
-  if (normalized === "intelligence") return "rag";
-  return isSettingsSection(normalized) ? normalized : DEFAULT_SETTINGS_SECTION;
+  const aliased = LEGACY_SECTION_ALIASES[normalized];
+  if (aliased) return aliased;
+  return isSettingsSection(normalized) ? normalized : DEFAULT_WORKSPACE_SECTION;
 }

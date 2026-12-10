@@ -1,7 +1,7 @@
 import type { SettingsCatalogTextKey, SettingsItemMeta, SettingsSectionId } from "./types.ts";
 
 export type PreferenceDescriptorGroup =
-  | "appearance-device"
+  | "personal-general"
   | "appearance-reading"
   | "shortcuts-behavior";
 
@@ -22,38 +22,28 @@ interface PreferenceDescriptorBase {
 
 export interface SwitchPreferenceDescriptor extends PreferenceDescriptorBase {
   readonly control: "switch";
-  readonly layout?: "vertical" | undefined;
-  readonly showPaperPreview?: boolean | undefined;
 }
 
-export interface SegmentedPreferenceDescriptor extends PreferenceDescriptorBase {
-  readonly control: "segmented";
+export interface SelectPreferenceDescriptor extends PreferenceDescriptorBase {
+  readonly control: "select";
   readonly options: readonly PreferenceOptionDescriptor[];
   readonly showMotionBadge?: boolean | undefined;
 }
 
 export type PreferenceSettingDescriptor =
   | SwitchPreferenceDescriptor
-  | SegmentedPreferenceDescriptor;
+  | SelectPreferenceDescriptor;
 
 /**
- * 80% layer: homogeneous preference rows rendered declaratively and indexed into settings search.
+ * Declarative personal preference rows (single source of truth for rendering + search indexing).
+ * Every control uses compact right-aligned Select/Switch and applies immediately.
  */
 export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescriptor[] = [
   {
-    id: "follow-system",
-    sectionId: "appearance",
-    descriptorGroup: "appearance-device",
-    control: "switch",
-    labelKey: "settings.followSystemTitle",
-    descriptionKey: "settings.followSystemDesc",
-    keywords: ["system", "os", "dark mode", "系统"],
-  },
-  {
     id: "language",
-    sectionId: "appearance",
-    descriptorGroup: "appearance-device",
-    control: "segmented",
+    sectionId: "general",
+    descriptorGroup: "personal-general",
+    control: "select",
     labelKey: "settings.appearanceLanguageTitle",
     descriptionKey: "settings.appearanceLanguageDesc",
     keywords: ["language", "locale", "english", "chinese", "语言"],
@@ -63,12 +53,19 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     ],
   },
   {
+    id: "workspace-tabs",
+    sectionId: "general",
+    descriptorGroup: "personal-general",
+    control: "switch",
+    labelKey: "tabs.enableLabel",
+    descriptionKey: "tabs.enableDesc",
+    keywords: ["tabs", "multi-tab", "标签页"],
+  },
+  {
     id: "paper-mode",
     sectionId: "appearance",
     descriptorGroup: "appearance-reading",
     control: "switch",
-    layout: "vertical",
-    showPaperPreview: true,
     labelKey: "settings.appearancePaperTitle",
     descriptionKey: "settings.appearancePaperDesc",
     keywords: ["sepia", "paper", "warm", "暖纸", "阅读"],
@@ -77,7 +74,7 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     id: "reader-font",
     sectionId: "appearance",
     descriptorGroup: "appearance-reading",
-    control: "segmented",
+    control: "select",
     labelKey: "settings.appearanceReaderFontTitle",
     descriptionKey: "settings.appearanceReaderFontDesc",
     keywords: ["font", "serif", "sans", "mono", "字体"],
@@ -91,7 +88,7 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     id: "reader-font-size",
     sectionId: "appearance",
     descriptorGroup: "appearance-reading",
-    control: "segmented",
+    control: "select",
     labelKey: "settings.appearanceReaderFontSizeTitle",
     descriptionKey: "settings.appearanceReaderFontSizeDesc",
     keywords: ["font size", "text size", "字号"],
@@ -105,7 +102,7 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     id: "reader-measure",
     sectionId: "appearance",
     descriptorGroup: "appearance-reading",
-    control: "segmented",
+    control: "select",
     labelKey: "settings.appearanceReaderMeasureTitle",
     descriptionKey: "settings.appearanceReaderMeasureDesc",
     keywords: ["measure", "width", "columns", "栏宽"],
@@ -120,7 +117,7 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     id: "canvas-width",
     sectionId: "appearance",
     descriptorGroup: "appearance-reading",
-    control: "segmented",
+    control: "select",
     labelKey: "settings.workspaceWidthTitle",
     descriptionKey: "settings.workspaceWidthDesc",
     keywords: ["fluid", "centered", "width", "画布宽度"],
@@ -130,19 +127,10 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     ],
   },
   {
-    id: "workspace-tabs",
-    sectionId: "appearance",
-    descriptorGroup: "appearance-reading",
-    control: "switch",
-    labelKey: "tabs.enableLabel",
-    descriptionKey: "tabs.enableDesc",
-    keywords: ["tabs", "multi-tab", "标签页"],
-  },
-  {
     id: "shortcuts-motion",
-    sectionId: "shortcuts",
+    sectionId: "behavior",
     descriptorGroup: "shortcuts-behavior",
-    control: "segmented",
+    control: "select",
     showMotionBadge: true,
     labelKey: "settings.motionProfileSettingTitle",
     descriptionKey: "settings.motionProfileSettingDesc",
@@ -158,7 +146,7 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
   },
   {
     id: "hover-peek",
-    sectionId: "shortcuts",
+    sectionId: "behavior",
     descriptorGroup: "shortcuts-behavior",
     control: "switch",
     labelKey: "settings.hoverPeekTitle",
@@ -168,34 +156,38 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
 ];
 
 export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [
+  { id: "default-home", sectionId: "general", labelKey: "settings.generalDefaultHomeTitle", descriptionKey: "settings.generalDefaultHomeDesc", keywords: ["home", "startup", "landing", "首页", "启动"] },
+  { id: "week-start", sectionId: "general", labelKey: "settings.generalWeekStartTitle", descriptionKey: "settings.generalWeekStartDesc", keywords: ["week", "monday", "sunday", "calendar", "周一", "周日"] },
+  { id: "send-key", sectionId: "general", labelKey: "settings.generalSendKeyTitle", descriptionKey: "settings.generalSendKeyDesc", keywords: ["enter", "send", "submit", "快捷键", "发送"] },
+  { id: "surface-theme", sectionId: "appearance", labelKey: "settings.appearanceSurfaceTitle", descriptionKey: "settings.appearanceSurfaceDesc", keywords: ["theme", "dark", "light", "dimmed", "system", "主题", "系统"] },
   { id: "shell-style", sectionId: "appearance", labelKey: "settings.appearanceShellTitle", descriptionKey: "settings.appearanceShellDesc", keywords: ["shell", "inset", "flush", "悬浮", "边框"] },
-  { id: "surface-theme", sectionId: "appearance", labelKey: "settings.appearanceSurfaceTitle", descriptionKey: "settings.appearanceSurfaceDesc", keywords: ["theme", "dark", "light", "dimmed", "表面", "主题"] },
   { id: "accent-preset", sectionId: "appearance", labelKey: "settings.appearanceAccentTitle", descriptionKey: "settings.appearanceAccentDesc", keywords: ["accent", "color", "indigo", "sage", "强调色"] },
   { id: "ui-skin", sectionId: "appearance", labelKey: "settings.uiSkinTitle", descriptionKey: "settings.uiSkinDesc", keywords: ["skin", "control ui", "linear", "sketch", "cuicui", "xp", "皮肤"] },
-  { id: "icon-pack", sectionId: "appearance", labelKey: "settings.iconPackTitle", descriptionKey: "settings.iconPackDesc", keywords: ["icon", "pack", "solar", "lucide", "phosphor", "pixel", "pixelart", "图标", "图标包"] },
-  { id: "stream-rhythm", sectionId: "appearance", labelKey: "settings.appearanceStreamRhythmTitle", descriptionKey: "settings.appearanceStreamRhythmDesc", keywords: ["typeset", "motion", "rhythm", "排版", "动效"] },
+  { id: "icon-pack", sectionId: "appearance", labelKey: "settings.iconPackTitle", descriptionKey: "settings.iconPackDesc", keywords: ["icon", "pack", "solar", "lucide", "phosphor", "pixel", "图标包"] },
+  { id: "stream-rhythm", sectionId: "appearance", labelKey: "settings.appearanceTypesetLabel", descriptionKey: "settings.appearanceStreamRhythmDesc", keywords: ["typeset", "rhythm", "density", "排版"] },
   { id: "account-permission", sectionId: "account", labelKey: "scope.permissionLevel", keywords: ["permission", "admin", "write", "read", "权限"] },
-  { id: "account-password", sectionId: "account", labelKey: "settings.accountPasswordTitle", descriptionKey: "settings.accountPasswordDesc", keywords: ["password", "change password", "security", "密码", "修改密码"] },
+  { id: "account-password", sectionId: "account", labelKey: "settings.accountPasswordTitle", descriptionKey: "settings.accountPasswordDesc", keywords: ["password", "change password", "密码", "修改密码"] },
   { id: "account-sessions", sectionId: "account", labelKey: "settings.accountSessionsTitle", descriptionKey: "settings.accountSessionsDesc", keywords: ["sessions", "devices", "revoke", "ip", "会话", "设备"] },
-  { id: "account-sign-out", sectionId: "account", labelKey: "settings.signOut", descriptionKey: "settings.signOutDesc", keywords: ["sign out", "logout", "token", "退出"] },
+  { id: "account-sign-out", sectionId: "account", labelKey: "settings.signOut", descriptionKey: "settings.signOutDesc", keywords: ["sign out", "logout", "退出"] },
   { id: "workspace-rename", sectionId: "workspace", labelKey: "settings.workspaceNameTitle", descriptionKey: "settings.workspaceNameDesc", keywords: ["workspace", "rename", "tenant", "工作区", "重命名"] },
   { id: "workspace-members", sectionId: "workspace", labelKey: "settings.workspaceMembersTitle", descriptionKey: "settings.workspaceMembersDesc", keywords: ["members", "roles", "owner", "admin", "editor", "viewer", "成员", "角色"] },
   { id: "workspace-invitations", sectionId: "workspace", labelKey: "settings.workspaceInvitationsTitle", descriptionKey: "settings.workspaceInvitationsDesc", keywords: ["invite", "invitation", "link", "team", "邀请", "链接"] },
   { id: "archive-space", sectionId: "spaces", labelKey: "settings.archiveSpaceRowTitle", descriptionKey: "settings.archiveSpaceRowDesc", keywords: ["archive", "space", "归档", "空间"] },
-  { id: "delete-template", sectionId: "templates", labelKey: "settings.deleteTemplateTitle", descriptionKey: "settings.deleteTemplateDesc", keywords: ["template", "delete", "daily", "模板"] },
-  { id: "cleanup-orphans", sectionId: "storage", labelKey: "settings.cleanupOrphansTitle", keywords: ["orphan", "cleanup", "attachments", "孤儿", "附件"] },
-  { id: "export-zip", sectionId: "backup", labelKey: "settings.exportZipRowTitle", descriptionKey: "settings.exportZipRowDesc", keywords: ["export", "zip", "backup", "导出", "备份"] },
-  { id: "ai-enable", sectionId: "rag", labelKey: "settings.aiEnableTitle", descriptionKey: "settings.aiEnableDesc", keywords: ["ai", "gateway", "proxy", "rewrite", "开关", "网关"] },
-  { id: "ai-provider", sectionId: "rag", labelKey: "settings.aiProviderTitle", descriptionKey: "settings.aiProviderDesc", keywords: ["provider", "ollama", "gateway", "模型服务"] },
-  { id: "ai-endpoint", sectionId: "rag", labelKey: "settings.aiEndpointTitle", descriptionKey: "settings.aiEndpointDesc", keywords: ["endpoint", "base url", "model", "gateway", "ssrf", "接口"] },
-  { id: "ai-api-key", sectionId: "rag", labelKey: "settings.aiApiKeyTitle", descriptionKey: "settings.aiApiKeyDesc", keywords: ["api key", "openai", "llm", "gateway", "模型"] },
-  { id: "embedding-provider", sectionId: "rag", labelKey: "settings.embProviderLabel", descriptionKey: "settings.embProviderDesc", keywords: ["embedding", "vector", "向量"] },
-  { id: "embedding-endpoint", sectionId: "rag", labelKey: "settings.embBaseUrlLabel", descriptionKey: "settings.embConfigDesc", keywords: ["embedding", "endpoint", "base url", "ollama", "openai", "向量地址"] },
-  { id: "rag-reindex", sectionId: "rag", labelKey: "settings.ragDocCountTitle", descriptionKey: "settings.ragDocCountDesc", keywords: ["rag", "reindex", "search", "索引"] },
-  { id: "sync-quota", sectionId: "sync", labelKey: "settings.syncQuotaTitle", descriptionKey: "settings.syncQuotaDesc", keywords: ["quota", "storage", "indexeddb", "配额"] },
+  { id: "delete-template", sectionId: "tags-templates", labelKey: "settings.deleteTemplateTitle", descriptionKey: "settings.deleteTemplateDesc", keywords: ["template", "tags", "delete", "daily", "模板", "标签"] },
+  { id: "ai-enable", sectionId: "ai", labelKey: "settings.aiEnableTitle", descriptionKey: "settings.aiEnableDesc", keywords: ["ai", "gateway", "proxy", "rewrite", "开关", "网关"] },
+  { id: "ai-provider", sectionId: "ai", labelKey: "settings.aiProviderTitle", descriptionKey: "settings.aiProviderDesc", keywords: ["provider", "ollama", "gateway", "模型服务"] },
+  { id: "ai-endpoint", sectionId: "ai", labelKey: "settings.aiEndpointTitle", descriptionKey: "settings.aiEndpointDesc", keywords: ["endpoint", "base url", "model", "gateway", "ssrf", "接口"] },
+  { id: "ai-api-key", sectionId: "ai", labelKey: "settings.aiApiKeyTitle", descriptionKey: "settings.aiApiKeyDesc", keywords: ["api key", "openai", "llm", "gateway", "模型"] },
+  { id: "embedding-provider", sectionId: "ai", labelKey: "settings.embProviderLabel", descriptionKey: "settings.embProviderDesc", keywords: ["embedding", "vector", "向量"] },
+  { id: "embedding-endpoint", sectionId: "ai", labelKey: "settings.embBaseUrlLabel", descriptionKey: "settings.embConfigDesc", keywords: ["embedding", "endpoint", "base url", "ollama", "openai", "向量地址"] },
+  { id: "rag-reindex", sectionId: "ai", labelKey: "settings.ragDocCountTitle", descriptionKey: "settings.ragDocCountDesc", keywords: ["rag", "reindex", "search", "索引"] },
+  { id: "integrations-mcp", sectionId: "integrations", labelKey: "settings.sectionIntegrationsLabel", descriptionKey: "settings.sectionIntegrationsDesc", keywords: ["mcp", "claude", "codex", "cursor", "clipper", "rss", "webhook", "audio", "采集", "连接"] },
+  { id: "scope-autonomy", sectionId: "tokens-scope", labelKey: "settings.scopePolicyPreviewTitle", descriptionKey: "settings.scopePolicyPreviewDesc", keywords: ["autonomy", "scope", "token", "policy", "rules", "自治", "作用域", "令牌"] },
+  { id: "sync-quota", sectionId: "sync", labelKey: "settings.syncQuotaTitle", descriptionKey: "settings.syncQuotaDesc", keywords: ["quota", "storage", "indexeddb", "mirror", "配额", "镜像"] },
   { id: "sync-clear-cache", sectionId: "sync", labelKey: "settings.syncClearTitle", descriptionKey: "settings.syncClearDesc", keywords: ["cache", "offline", "clear", "离线", "缓存"] },
-  { id: "scope-autonomy", sectionId: "scope-rules", labelKey: "settings.scopePolicyPreviewTitle", descriptionKey: "settings.scopePolicyPreviewDesc", keywords: ["autonomy", "scope", "policy", "自治", "作用域"] },
-  { id: "security-mode", sectionId: "security", labelKey: "settings.securityChecklistHeading", keywords: ["security", "csp", "sandbox", "安全", "沙箱"] },
+  { id: "cleanup-orphans", sectionId: "storage-data", labelKey: "settings.cleanupOrphansTitle", keywords: ["orphan", "cleanup", "attachments", "孤儿", "附件"] },
+  { id: "export-zip", sectionId: "storage-data", labelKey: "settings.exportZipRowTitle", descriptionKey: "settings.exportZipRowDesc", keywords: ["export", "zip", "backup", "import", "migration", "导出", "导入", "备份"] },
+  { id: "security-mode", sectionId: "security-audit", labelKey: "settings.securityChecklistHeading", keywords: ["security", "csp", "sandbox", "audit", "logs", "安全", "沙箱", "审计"] },
 ];
 
 export function deriveSettingsItemCatalog(
@@ -234,11 +226,13 @@ export const SETTINGS_ITEM_CATALOG: readonly SettingsItemMeta[] = deriveSettings
 export function filterSettingsItems(
   query: string,
   getLocalizedText?: (item: SettingsItemMeta) => string,
+  allowedSectionIds?: ReadonlySet<SettingsSectionId>,
 ): readonly SettingsItemMeta[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
 
   return SETTINGS_ITEM_CATALOG.filter((item) => {
+    if (allowedSectionIds && !allowedSectionIds.has(item.sectionId)) return false;
     if (item.id.toLowerCase().includes(normalized)) return true;
     if (item.keywords.some((kw) => kw.toLowerCase().includes(normalized))) return true;
     if (getLocalizedText && getLocalizedText(item).toLowerCase().includes(normalized)) return true;

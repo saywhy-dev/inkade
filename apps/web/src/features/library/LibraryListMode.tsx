@@ -30,6 +30,8 @@ function LibraryListVirtualContent({
   readonly virtualItems: readonly VirtualItem[];
 }): React.ReactElement {
   const {
+    navigation,
+    isReadOnly,
     isLgUp,
     isCompact,
     displayOptions,
@@ -68,7 +70,7 @@ function LibraryListVirtualContent({
             doc,
             space: spaceById.get(doc.spaceId),
             bindings: bindingsByDocId.get(doc.id),
-            isSelected: selectedDocId === doc.id,
+            isSelected: Boolean(displayOptions.showSplitPreview) && selectedDocId === doc.id,
             isBulkSelected,
             isSplitActive,
             excerptMaxLength: 120,
@@ -82,6 +84,7 @@ function LibraryListVirtualContent({
               isBulkSelected={isBulkSelected}
               isCompact={isCompact}
               isLgUp={isLgUp}
+              isReadOnly={isReadOnly}
               isSplitActive={isSplitActive}
               key={doc.id}
               kindLabel={kindLabels[doc.kind]}
@@ -89,6 +92,10 @@ function LibraryListVirtualContent({
               onSelectRow={(event) => {
                 if ((event.metaKey || event.ctrlKey) && selectedDocId && selectedDocId !== doc.id && isLgUp) {
                   setSplitDocId(doc.id);
+                  return;
+                }
+                if (!displayOptions.showSplitPreview && !onSelectDocument) {
+                  navigation.openDocument(doc.id);
                   return;
                 }
                 setSelectedDocId(doc.id);

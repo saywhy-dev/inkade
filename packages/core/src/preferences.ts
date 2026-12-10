@@ -225,12 +225,25 @@ export function normalizePrimaryNavOrder(
   return out;
 }
 
+export const DEFAULT_HOME_VIEWS = ["last", "daily", "tasks", "inbox", "library"] as const;
+export const defaultHomeViewSchema = z.enum(DEFAULT_HOME_VIEWS);
+export type DefaultHomeView = (typeof DEFAULT_HOME_VIEWS)[number];
+
+export const SEND_MESSAGE_KEYS = ["mod-enter", "enter"] as const;
+export const sendMessageKeySchema = z.enum(SEND_MESSAGE_KEYS);
+export type SendMessageKey = (typeof SEND_MESSAGE_KEYS)[number];
+
+export const WEEK_START_DAYS = ["monday", "sunday"] as const;
+export const weekStartDaySchema = z.enum(WEEK_START_DAYS);
+export type WeekStartDay = (typeof WEEK_START_DAYS)[number];
+
 const libraryDisplayOptionsBaseShape = {
   showExcerpt: z.boolean(),
   showTags: z.boolean(),
   showAdeBadge: z.boolean(),
   showProperties: z.boolean(),
   showEmptyDailies: z.boolean(),
+  showSplitPreview: z.boolean(),
   density: uiDensitySchema,
 };
 
@@ -240,6 +253,7 @@ export const libraryDisplayOptionsPrefSchema = z.object({
   showAdeBadge: libraryDisplayOptionsBaseShape.showAdeBadge.default(true),
   showProperties: libraryDisplayOptionsBaseShape.showProperties.default(false),
   showEmptyDailies: libraryDisplayOptionsBaseShape.showEmptyDailies.default(false),
+  showSplitPreview: libraryDisplayOptionsBaseShape.showSplitPreview.default(false),
   density: libraryDisplayOptionsBaseShape.density.default("comfortable"),
 });
 
@@ -305,12 +319,18 @@ const layoutBaseShape = {
   sidebarMode: sidebarModeSchema,
   showFormatBar: z.boolean(),
   enableWorkspaceTabs: z.boolean(),
+  defaultHomeView: defaultHomeViewSchema,
+  sendMessageKey: sendMessageKeySchema,
+  weekStartDay: weekStartDaySchema,
 };
 export const layoutPreferencesSchema = z.object({
   workspaceCanvasWidth: layoutBaseShape.workspaceCanvasWidth.default("fluid"),
   sidebarMode: layoutBaseShape.sidebarMode.default("tree"),
   showFormatBar: layoutBaseShape.showFormatBar.default(false),
   enableWorkspaceTabs: layoutBaseShape.enableWorkspaceTabs.default(false),
+  defaultHomeView: layoutBaseShape.defaultHomeView.default("daily"),
+  sendMessageKey: layoutBaseShape.sendMessageKey.default("mod-enter"),
+  weekStartDay: layoutBaseShape.weekStartDay.default("monday"),
 });
 
 const readerBaseShape = {
@@ -329,12 +349,16 @@ export const readerPreferencesSchema = z.object({
 const sidebarBaseShape = {
   primaryNavOrder: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
   hiddenPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length - 1),
+  badgedPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
   collapsedSections: z.array(sidebarSectionIdSchema).max(SIDEBAR_SECTION_IDS.length),
   badgeStyle: sidebarBadgeStyleSchema,
 };
 export const sidebarPreferencesSchema = z.object({
   primaryNavOrder: sidebarBaseShape.primaryNavOrder.default(() => [...PRIMARY_NAV_ITEM_IDS]),
   hiddenPrimaryNav: sidebarBaseShape.hiddenPrimaryNav.default(() => [] as PrimaryNavItemId[]),
+  badgedPrimaryNav: sidebarBaseShape.badgedPrimaryNav.default(
+    () => ["threads"] as PrimaryNavItemId[],
+  ),
   collapsedSections: sidebarBaseShape.collapsedSections.default(
     () => ["tags"] as SidebarSectionId[],
   ),
@@ -498,6 +522,7 @@ export function mergeUserPreferences(
         patch.sidebar?.primaryNavOrder ?? base.sidebar.primaryNavOrder,
       ),
       hiddenPrimaryNav: [...new Set(patch.sidebar?.hiddenPrimaryNav ?? base.sidebar.hiddenPrimaryNav)],
+      badgedPrimaryNav: [...new Set(patch.sidebar?.badgedPrimaryNav ?? base.sidebar.badgedPrimaryNav)],
       collapsedSections: [
         ...new Set(patch.sidebar?.collapsedSections ?? base.sidebar.collapsedSections),
       ],

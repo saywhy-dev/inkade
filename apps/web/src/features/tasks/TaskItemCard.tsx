@@ -15,6 +15,8 @@ import type React from "react";
 import { useState } from "react";
 import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
+import { buildTaskContextMenuEntries } from "../shell/EntityContextMenus.tsx";
+import { EntityContextMenu } from "../shell/EntityContextMenu.tsx";
 import { TaskItemRowActions } from "./components/TaskItemRowActions.tsx";
 import { TaskMetaBadges } from "./components/TaskMetaBadges.tsx";
 import { TaskSubtasksList } from "./components/TaskSubtasksList.tsx";
@@ -117,6 +119,18 @@ function TaskLeadingBatchToggle({
   );
 }
 
+function buildTaskCardSchedulePatch(
+  preset: "today" | "tonight" | "tomorrow" | "anytime",
+  todayDate: string,
+): TaskSchedulePatch {
+  if (preset === "anytime") return { scheduledDate: null, scheduledSlot: null };
+  if (preset === "tonight") return { scheduledDate: todayDate, scheduledSlot: "evening" };
+  return {
+    scheduledDate: preset === "tomorrow" ? computeDeferTargetDate(todayDate, "tomorrow") : todayDate,
+    scheduledSlot: null,
+  };
+}
+
 export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
   const {
     item, todayDate, space, readonly = false, selected = false, checkedForBatch = false,
@@ -144,12 +158,23 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
   const mergedTags = [...new Set([...inlineTags, ...item.document.tags])].slice(0, compact ? 2 : 3);
   const cleanTitle = resolveTaskDisplayTitle(item.node, t("common.untitled"), { extraTags: mergedTags });
   const cleanMarkdownTitle = resolveTaskDisplayTitle(item.node, "", { preferMarkdown: true, extraTags: mergedTags });
-
   const subtasks = item.subtasks ?? [];
   const subtasksDone = subtasks.filter((sub) => sub.checked).length;
   const showHoverActions = !compact && !(selected || checkedForBatch || schedulePopoverOpen);
   const showLeadingBatch = !readonly && Boolean(onToggleBatchSelect) && !compact && (checkedForBatch || selectionActive);
 
+  const contextMenuItems = buildTaskContextMenuEntries(
+    {
+      completed: isCompleted,
+      isReadOnly: readonly,
+      onToggleComplete: () => onToggleComplete(item, !isCompleted),
+      onOpenDetails: () => onOpenDetail?.(item),
+      onSchedulePreset: (preset) => void onUpdateSchedule(item, buildTaskCardSchedulePatch(preset, todayDate)),
+      onSetPriority: (priority) => void onUpdateSchedule(item, { priority }),
+      onDispatchAde: onDispatchAde ? () => onDispatchAde(item) : undefined,
+    },
+    t,
+  );
   const metadataRow = (
     <TaskMetaBadges
       activeTagFilter={activeTagFilter} compact={compact} isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow}
@@ -159,64 +184,65 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       subtasksCount={subtasks.length} subtasksDone={subtasksDone} subtasksExpanded={subtasksExpanded} timing={timing}
     />
   );
-
   const subtasksList = subtasksExpanded && subtasks.length > 0
     ? <TaskSubtasksList onToggleSubtask={onToggleSubtask} readonly={readonly} subtasks={subtasks} />
     : null;
 
   return (
-    <div
-      className={cn(
-        "group relative flex flex-col gap-1.5 transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
-        compact ? "overflow-hidden rounded-lg border p-2.5" : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2",
-        resolveTaskCardSurfaceClass({ compact, recentlyCompleted, checkedForBatch, selected }),
-        draggable && !readonly && "cursor-grab active:cursor-grabbing",
-        isDragging && "border-primary/60 opacity-45",
-      )}
-      data-batch-selected={checkedForBatch ? "true" : undefined}
-      data-selected={selected ? "true" : undefined}
-      data-slot="task-item-card"
-      onClick={onSelectCard}
-      onDoubleClick={onOpenDetail ? () => onOpenDetail(item) : undefined}
-      ref={cardRef}
-      tabIndex={onSelectCard ? -1 : undefined}
-    >
-      <div className="relative flex items-start gap-2">
-        {showLeadingBatch && onToggleBatchSelect && (
-          <TaskLeadingBatchToggle checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} nodeId={item.node.id} onToggleBatchSelect={onToggleBatchSelect} />
+    <EntityContextMenu items={contextMenuItems}>
+      <div
+        className={cn(
+          "group relative flex flex-col gap-1.5 transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
+          compact ? "overflow-hidden rounded-lg border p-2.5" : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2",
+          resolveTaskCardSurfaceClass({ compact, recentlyCompleted, checkedForBatch, selected }),
+          draggable && !readonly && "cursor-grab active:cursor-grabbing",
+          isDragging && "border-primary/60 opacity-45",
         )}
-        <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <Checkbox
-            aria-label={t("tasks.toggleTaskAria", { title: cleanTitle })}
-            checked={isCompleted}
-            {...(readonly ? { className: "cursor-not-allowed opacity-45" } : {})}
-            disabled={readonly}
-            onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))}
-          />
-        </div>
-        <div className={cn("flex min-w-0 flex-1", compact ? "items-start justify-between gap-1.5" : "flex-col gap-2 sm:flex-row sm:items-start sm:justify-between")}>
-          <div className="min-w-0 flex-1">
-            <p className={cn("break-words text-sm leading-snug", isCompleted ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
-              {cleanMarkdownTitle ? <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} /> : cleanTitle}
-            </p>
-            {item.node.noteMarkdown && (
-              <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground"><InkadeInlineMarkdown text={item.node.noteMarkdown} /></p>
-            )}
-            {!compact && metadataRow}
-            {!compact && subtasksList}
+        data-batch-selected={checkedForBatch ? "true" : undefined}
+        data-selected={selected ? "true" : undefined}
+        data-slot="task-item-card"
+        onClick={onSelectCard}
+        onDoubleClick={onOpenDetail ? () => onOpenDetail(item) : undefined}
+        ref={cardRef}
+        tabIndex={onSelectCard ? -1 : undefined}
+      >
+        <div className="relative flex items-start gap-2">
+          {showLeadingBatch && onToggleBatchSelect && (
+            <TaskLeadingBatchToggle checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} nodeId={item.node.id} onToggleBatchSelect={onToggleBatchSelect} />
+          )}
+          <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              aria-label={t("tasks.toggleTaskAria", { title: cleanTitle })}
+              checked={isCompleted}
+              {...(readonly ? { className: "cursor-not-allowed opacity-45" } : {})}
+              disabled={readonly}
+              onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))}
+            />
           </div>
-          <TaskItemRowActions
-            checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} compact={compact} isCompleted={isCompleted}
-            item={item} onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext} onOpenDetail={onOpenDetail}
-            onSchedulePopoverOpenChange={onSchedulePopoverOpenChange} onToggleBatchSelect={onToggleBatchSelect}
-            onUpdateSchedule={onUpdateSchedule} readonly={readonly} schedulePending={schedulePending}
-            schedulePopoverOpen={schedulePopoverOpen} selectionActive={selectionActive}
-            showHoverActions={showHoverActions} todayDate={todayDate}
-          />
+          <div className={cn("flex min-w-0 flex-1", compact ? "items-start justify-between gap-1.5" : "flex-col gap-2 sm:flex-row sm:items-start sm:justify-between")}>
+            <div className="min-w-0 flex-1">
+              <p className={cn("break-words text-sm leading-snug", isCompleted ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
+                {cleanMarkdownTitle ? <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} /> : cleanTitle}
+              </p>
+              {item.node.noteMarkdown && (
+                <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground"><InkadeInlineMarkdown text={item.node.noteMarkdown} /></p>
+              )}
+              {!compact && metadataRow}
+              {!compact && subtasksList}
+            </div>
+            <TaskItemRowActions
+              checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} compact={compact} isCompleted={isCompleted}
+              item={item} onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext} onOpenDetail={onOpenDetail}
+              onSchedulePopoverOpenChange={onSchedulePopoverOpenChange} onToggleBatchSelect={onToggleBatchSelect}
+              onUpdateSchedule={onUpdateSchedule} readonly={readonly} schedulePending={schedulePending}
+              schedulePopoverOpen={schedulePopoverOpen} selectionActive={selectionActive}
+              showHoverActions={showHoverActions} todayDate={todayDate}
+            />
+          </div>
         </div>
+        {compact && metadataRow}
+        {compact && subtasksList}
       </div>
-      {compact && metadataRow}
-      {compact && subtasksList}
-    </div>
+    </EntityContextMenu>
   );
 }

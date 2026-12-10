@@ -17,13 +17,11 @@ import {
   MenuIcon,
   PanelLeftOpenIcon,
   PanelRightIcon,
-  PlusIcon,
   SearchIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
-import { useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { ConnectedSyncStatusPill } from "../features/sync/index.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
@@ -117,13 +115,11 @@ function TopHeaderTrailingActions({
   hasDocToc,
   activeRightRail,
   inspectorOpen,
-  effectiveHideQuickCapture,
   activeAgentTools,
   activeRunCount,
   headerTooltipHandle,
   onToggleRightRail,
   onOpenSyncSettings,
-  onOpenQuickCapture,
   onToggleInspector,
   onBackToWorkspace,
 }: {
@@ -132,13 +128,11 @@ function TopHeaderTrailingActions({
   readonly hasDocToc: boolean;
   readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
   readonly inspectorOpen: boolean;
-  readonly effectiveHideQuickCapture: boolean;
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
   readonly activeRunCount: number;
   readonly headerTooltipHandle: HeaderTooltipHandle;
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
-  readonly onOpenQuickCapture: () => void;
   readonly onToggleInspector: () => void;
   readonly onBackToWorkspace: () => void;
 }): React.ReactElement {
@@ -178,28 +172,8 @@ function TopHeaderTrailingActions({
           }
         />
       ) : null}
-      {(activeRunCount > 0 || !effectiveHideQuickCapture) && (
-        <span aria-hidden="true" className="mx-1 hidden h-4 w-px shrink-0 bg-border @[36rem]/topbar:inline-block" />
-      )}
       <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
       <ActiveAgentActivityBadge activeAgentTools={activeAgentTools} activeRunCount={activeRunCount} />
-      {!effectiveHideQuickCapture ? (
-        <TooltipTrigger
-          handle={headerTooltipHandle}
-          payload={t("nav.quickCaptureAria")}
-          render={
-            <Button
-              aria-label={t("nav.quickCapture")}
-              className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
-              data-touch-expand="true"
-              onClick={onOpenQuickCapture} size="sm" variant="ghost"
-            >
-              <PlusIcon />
-              <span className="hidden @[36rem]/topbar:inline">{t("nav.quickCapture")}</span>
-            </Button>
-          }
-        />
-      ) : null}
       {!hideInspector ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
@@ -224,16 +198,13 @@ export function TopHeaderBar({
   pathname, searchStr, isSettingsRoute, sidebarCollapsed, inspectorOpen, activeRightRail,
   hasDocToc = false, hasViewHeader = false, viewHeader, scrolled = false, scrollProgress,
   inspectorDoc, realtimeState, reconnectAttempt, activeAgentTools = [], hideSidebarTrigger = false,
-  hideQuickCapture = false, hideInspector = false, onOpenMobileNav, onExpandSidebar,
-  onOpenCommandPalette, onOpenQuickCapture, onToggleInspector, onToggleRightRail,
+  hideInspector = false, onOpenMobileNav, onExpandSidebar,
+  onOpenCommandPalette, onToggleInspector, onToggleRightRail,
   onBackToWorkspace, onOpenSyncSettings,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isReadOnly = useReadOnlyMode();
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
-  const effectiveHideQuickCapture =
-    hideQuickCapture || isReadOnly || pathname === "/inbox" || pathname.startsWith("/inbox/") || pathname.startsWith("/docs/");
 
   useEffect(() => { headerTooltipHandle.close(); }, [headerTooltipHandle, pathname, searchStr]);
 
@@ -295,10 +266,10 @@ export function TopHeaderBar({
         </div>
         <TopHeaderTrailingActions
           activeAgentTools={activeAgentTools} activeRightRail={activeRightRail} activeRunCount={activeRunCount}
-          effectiveHideQuickCapture={effectiveHideQuickCapture} hasDocToc={hasDocToc}
+          hasDocToc={hasDocToc}
           headerTooltipHandle={headerTooltipHandle} hideInspector={hideInspector} inspectorOpen={inspectorOpen}
           isSettingsRoute={isSettingsRoute} onBackToWorkspace={onBackToWorkspace}
-          onOpenQuickCapture={onOpenQuickCapture} onOpenSyncSettings={onOpenSyncSettings}
+          onOpenSyncSettings={onOpenSyncSettings}
           onToggleInspector={onToggleInspector} onToggleRightRail={onToggleRightRail}
         />
         <Tooltip handle={headerTooltipHandle}>

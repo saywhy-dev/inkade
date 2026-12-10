@@ -165,14 +165,16 @@ export function useArticleSurfaceEvents({
       const el = e.target as HTMLElement | null;
       const linkEl = el?.closest<HTMLAnchorElement>("a[href]");
       const wikiEl = el?.closest<HTMLElement>('[data-type="inkade-wikilink"]');
+      const inTable = Boolean(el?.closest("td, th"));
       const hasSelection = !activeEditor.state.selection.empty;
-      if (!linkEl && !wikiEl && !hasSelection) return;
+      if (!linkEl && !wikiEl && !inTable && !hasSelection) return;
       e.preventDefault();
       setContextMenuState({
         x: e.clientX,
         y: e.clientY,
         href: linkEl?.getAttribute("href") ?? null,
         wikilinkTarget: wikiEl?.getAttribute("data-target") ?? null,
+        inTable,
       });
     },
     onMouseLeave: () => {

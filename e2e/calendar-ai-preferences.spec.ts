@@ -11,6 +11,18 @@ import {
 } from "./fixtures.ts";
 import { expectZeroHorizontalOverflow, selectTextRange } from "./helpers/ui.ts";
 
+/**
+ * `⌘,` opens the lightweight personal-preferences modal on the `general` section; the compact
+ * appearance Selects (surface theme / accent / skin) live under the `外观与主题` section.
+ */
+async function openAppearanceSection(modal: import("@playwright/test").Locator): Promise<void> {
+  await modal
+    .locator('aside[aria-label="设置导航"]')
+    .getByRole("button", { name: "外观与主题", exact: true })
+    .click();
+  await expect(modal.getByRole("combobox", { name: "四阶明暗外观" })).toBeVisible();
+}
+
 test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", () => {
   test("1. P0 Visuals: Opaque Cmd+K dialog, 4-theme SegmentedControl contrast, Dark Mermaid readability & ampersand diff integrity", async ({
     page,
@@ -53,11 +65,13 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.keyboard.press("Escape");
     await expect(dialogPopup).toHaveCount(0);
 
-    // 2) Switch to Dark surface via SettingsModal -> check Mermaid SVG uses light readable text & non-transparent backdrop
+    // 2) Switch to Dark surface via the personal Preferences modal -> check Mermaid SVG uses light readable text & non-transparent backdrop
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     const settingsModal = page.getByRole("dialog");
     await expect(settingsModal).toBeVisible();
-    await settingsModal.getByRole("radio", { name: "暗色", exact: true }).click();
+    await openAppearanceSection(settingsModal);
+    await settingsModal.getByRole("combobox", { name: "四阶明暗外观" }).click();
+    await page.getByRole("option", { name: "深色 Dark", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
     await page.keyboard.press("Escape");
 
@@ -93,7 +107,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // Reset back to crisp light surface so remaining suite runs under default theme
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     const resetModal = page.getByRole("dialog");
-    await resetModal.getByRole("radio", { name: "浅色", exact: true }).click();
+    await expect(resetModal).toBeVisible();
+    await openAppearanceSection(resetModal);
+    await resetModal.getByRole("combobox", { name: "四阶明暗外观" }).click();
+    await page.getByRole("option", { name: "亮色 Light", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await page.keyboard.press("Escape");
 
@@ -121,8 +138,8 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     });
 
     await page.goto(`/docs/${docId}`);
-    await page.getByRole("button", { name: "阅读批注" }).click();
-    await page.getByRole("button", { name: "查看改动" }).click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "查看 Diff" }).click();
     const diffViewer = page.locator('[data-slot="inline-track-changes-viewer"]');
     await expect(diffViewer).toBeVisible();
     await diffViewer.getByRole("button", { name: "源码 Diff" }).click();
@@ -552,14 +569,18 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.goto("/library");
     await expect(page.getByText(articleTitle).first()).toBeVisible();
 
-    // Empty past Daily hidden by default -> toggle button reveals & hides cleanly
+    // Empty past Daily hidden by default -> the Display popover switch reveals & hides cleanly
     await expect(page.getByText(emptyDailyDate)).toHaveCount(0);
-    const toggleEmptyBtn = page.getByTestId("library-toggle-empty-dailies");
-    await expect(toggleEmptyBtn).toBeVisible();
-    await toggleEmptyBtn.click();
+    await page.getByRole("button", { name: /显示选项/ }).click();
+    const emptyDailiesPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
+    await expect(emptyDailiesPopover).toBeVisible();
+    const emptyDailiesSwitch = emptyDailiesPopover.getByRole("switch", { name: "显示空白每日大纲" });
+    await expect(emptyDailiesSwitch).toBeVisible();
+    await emptyDailiesSwitch.click();
     await expect(page.getByText(emptyDailyDate).first()).toBeVisible();
-    await page.getByTestId("library-toggle-empty-dailies").click();
+    await emptyDailiesSwitch.click();
     await expect(page.getByText(emptyDailyDate)).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     // Switch to Table view -> inline edit Priority + Tags Popover & verify persistence across reload
     await page.getByRole("button", { name: "属性表" }).click();
@@ -720,8 +741,8 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // Non-empty InlineTrackChangesViewer per-hunk accept/reject + Apply
     await page.goto(`/docs/${docId}`);
-    await page.getByRole("button", { name: "阅读批注" }).click();
-    await page.getByRole("button", { name: "查看改动" }).click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "查看 Diff" }).click();
     const inlineDiff = page.locator('[data-slot="inline-track-changes-viewer"]');
     await expect(inlineDiff).toBeVisible();
     const hunks = inlineDiff.locator('[data-hunk-id]');
@@ -755,7 +776,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const dailyProse = page.locator(".inkade-pm-outliner .ProseMirror");
     await expect(dailyProse).toBeVisible();
 
-    await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    // The Focus Rail toggle moved into the Daily `⋯` header menu (also available as ⌘⇧B)
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "展开 / 收起今日焦点面板" }).click();
     const rail = page.getByTestId("daily-focus-rail");
     await expect(rail).toBeVisible();
     const row = rail.locator("div.group", { hasText: focusTaskTitle }).first();

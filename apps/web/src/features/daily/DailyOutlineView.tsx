@@ -17,12 +17,10 @@ import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { LibraryBoardSkeleton, OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
 import { DailyHeaderBar } from "./DailyHeaderBar.tsx";
-import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 import { DailyMainCanvas } from "./DailyMainCanvas.tsx";
 import {
   DailyQuietTriageStrip,
   DailyTemplateOfferBanner,
-  DailyTodayTodosStrip,
 } from "./DailyWorkspaceStrips.tsx";
 import type {
   DailyOutlineViewProps,
@@ -42,7 +40,6 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     t,
     isCompact,
     activeDate,
-    todayStr,
     readerMeasure,
     viewMode,
     highlightedNodeId,
@@ -50,7 +47,6 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     setDispatchTarget,
     dailyQuery,
     dailyDoc,
-    goDate,
   } = state;
 
   const body = (
@@ -73,22 +69,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         )}
         data-testid="daily-body-container"
       >
-        <DailyInlineWeekStrip
-          activeDate={activeDate}
-          onSelectDate={goDate}
-          onToggleReviewed={
-            dailyDoc ? () => state.toggleReviewedMutation.mutate(!state.reviewedAt) : undefined
-          }
-          reviewedAt={state.reviewedAt}
-          reviewedPending={state.toggleReviewedMutation.isPending}
-          todayStr={todayStr}
-        />
         <DailyTemplateOfferBanner state={state} />
 
         <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
-          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3.5 overflow-hidden">
+          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3 overflow-hidden">
             <DailyQuietTriageStrip state={state} />
-            <DailyTodayTodosStrip state={state} />
 
             {dailyQuery.isPending ? (
               <div className="min-h-0 flex-1 overflow-y-auto pb-4">

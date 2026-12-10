@@ -129,10 +129,9 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(stepsLog).toBeVisible();
     await expect(stepsLog).toContainText("扫描动效 Token 定义");
 
-    // 4) AgentComposerPanel @ mention pill + dispatch (V8: opened on demand via header trigger)
-    const composerTrigger = page.getByTestId("daily-open-composer-btn");
-    await expect(composerTrigger).toBeVisible();
-    await composerTrigger.click();
+    // 4) AgentComposerPanel @ mention pill + dispatch (opened on demand from the Daily `⋯` header menu)
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "唤起 Agent" }).click();
     const composer = page.locator('[data-slot="agent-composer-panel"]').first();
     await expect(composer).toBeVisible();
     const expandBtn = composer.getByRole("button", { name: "展开派发面板" });
@@ -174,7 +173,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(composerInput).toHaveText(/^\s*$/);
 
     // 5) Toggle Focus Rail -> Agent Steering queued submission on running binding + reload persistence
-    await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "展开 / 收起今日焦点面板" }).click();
     const focusRail = page.getByTestId("daily-focus-rail");
     await expect(focusRail).toBeVisible();
     // The rail answers a pending ask in place; the canvas above it stays calm.
@@ -333,7 +333,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.getByRole("button", { name: "标为已阅并继续" }).click();
   });
 
-  test("3. Settings Governance: Typeset & Motion persistence, BucketMeter, AutonomyDial, AgentLedgerRow rollback & HoldConfirmButton", async ({
+  test("3. Settings Governance: Typeset & Motion persistence, BucketMeter, AutonomyDial, AgentLedgerRow rollback & explicit token revoke", async ({
     page,
     request,
     seeder,
@@ -402,30 +402,43 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
 
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto("/settings");
+    await expect(page).toHaveURL(/\/settings\/workspace/);
 
-    // 1) Typeset & Motion persistence in Appearance
+    // 1) Typeset & Motion persistence across the split personal sections
     await expect(page.locator('[data-slot="settings-workspace-status"]')).toBeVisible();
-    await page.locator('[data-typeset-option="relaxed"]').click();
+
+    await page.goto("/settings/appearance");
+    await page.getByRole("combobox", { name: "正文节奏" }).click();
+    await page.getByRole("option", { name: "宽松", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-typeset", "relaxed");
-    await page.locator('[data-motion-option="reduced-pulse"]').click();
+
+    await page.goto("/settings/behavior");
+    await page.getByRole("combobox", { name: "动画节奏与静默微脉冲" }).click();
+    await page.getByRole("option", { name: "减弱动效（保留微脉冲）", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced-pulse");
 
-    await page.reload();
+    await page.goto("/settings/appearance");
     await expect(page.locator("html")).toHaveAttribute("data-typeset", "relaxed");
+    await page.goto("/settings/behavior");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced-pulse");
 
     // Reset motion profile back to comfort
-    await page.locator('[data-motion-option="comfort"]').click();
+    await page.getByRole("combobox", { name: "动画节奏与静默微脉冲" }).click();
+    await page.getByRole("option", { name: "舒适动效", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-motion", "comfort");
 
-    // 2) BucketMeter in Storage & Media
-    await page.getByRole("link", { name: "标签与附件媒体" }).click();
+    // 2) BucketMeter in Storage & Data
+    const settingsNav = page.locator('aside[aria-label="设置导航"]');
+    await page.goto("/settings/workspace");
+    await settingsNav.getByRole("link", { name: "存储与导入导出" }).click();
+    await expect(page).toHaveURL(/\/settings\/storage-data/);
     const bucketMeter = page.locator('[data-slot="bucket-meter"]').first();
     await expect(bucketMeter).toBeVisible();
     await expect(bucketMeter.locator('[data-slot="bucket-meter-track"]')).toBeVisible();
 
-    // 3) AutonomyDial in Scope Rules
-    await page.getByRole("link", { name: "Project Scope Rules" }).click();
+    // 3) AutonomyDial in the merged Tokens & Scope page
+    await settingsNav.getByRole("link", { name: "令牌与作用域" }).click();
+    await expect(page).toHaveURL(/\/settings\/tokens-scope/);
     const autonomyDial = page.locator('[data-slot="autonomy-dial"]').first();
     await expect(autonomyDial).toBeVisible();
     await expect(autonomyDial.locator('[data-slot="autonomy-dial-server-lock"]')).toBeVisible();
@@ -433,7 +446,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(autonomyDial).toHaveAttribute("data-mode", "sandbox_only");
 
     // 4) AgentLedgerRow cascade hover + revision rollback
-    await page.getByRole("link", { name: "Agent 审计日志" }).click();
+    await settingsNav.getByRole("link", { name: "安全与审计" }).click();
+    await expect(page).toHaveURL(/\/settings\/security-audit/);
     const ledgerTimeline = page.locator('[data-slot="audit-ledger-timeline"]');
     await expect(ledgerTimeline).toBeVisible();
     const docRows = ledgerTimeline
@@ -458,54 +472,55 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     );
     expect(restoredDoc.body.document.contentMarkdown).toContain("初始版本 v1");
 
-    // 5) HoldConfirmButton early-release cancel & full-hold execution in TokensSettings DangerZone
-    await page.getByRole("link", { name: "API Tokens 与 MCP" }).click();
-    const targetRow = page
-      .getByText(`Governance Token-${suffix}`)
-      .locator("xpath=ancestor::div[.//button[@data-slot='hold-confirm-button']][1]");
-    const targetHoldBtn = targetRow.locator('[data-slot="hold-confirm-button"]').first();
-    await expect(targetHoldBtn).toBeVisible();
-    // Scroll into vertical center so fixed bottom-right toasts cannot occlude pointer hits
-    await targetHoldBtn.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await page.clock.install();
-    const box = await targetHoldBtn.boundingBox();
-    expect(box).not.toBeNull();
-    if (box) {
-      // Early release after 300ms (<1500ms) must cancel cleanly
-      await targetHoldBtn.focus();
-      await page.keyboard.down("Space");
-      await expect(targetHoldBtn).toHaveAttribute("data-holding", "true");
-      await page.clock.runFor(300);
-      await page.keyboard.up("Space");
-      await page.clock.runFor(400);
-      await expect(targetHoldBtn).not.toHaveAttribute("data-holding", "true");
-      const stillActive = await apiJson<{ tokens: Array<{ id: string; revokedAt: string | null }> }>(
-        request,
-        "GET",
-        "/api/v1/tokens",
-      );
-      const tokenRow = stillActive.body.tokens.find((t) => t.id === tokenId);
-      expect(tokenRow?.revokedAt).toBeNull();
+    // 5) Token revocation in the merged Tokens & Scope page: row `⋯` menu -> explicit confirm dialog
+    await settingsNav.getByRole("link", { name: "令牌与作用域" }).click();
+    await expect(page).toHaveURL(/\/settings\/tokens-scope/);
+    // The innermost container holding both the token name and its inline `⋯` menu is the row itself
+    const tokenRow = page
+      .locator("div")
+      .filter({ has: page.getByText(`Governance Token-${suffix}`, { exact: true }) })
+      .filter({ has: page.locator('button[aria-label="更多操作"]') })
+      .last();
+    await expect(tokenRow).toBeVisible();
+    await tokenRow.locator('button[aria-label="更多操作"]').first().click();
+    await page.getByRole("menuitem", { name: "吊销" }).click();
 
-      // Hold past 1500ms triggers actual revocation
-      await targetHoldBtn.focus();
-      const [revokeRes] = await Promise.all([
-        page.waitForResponse((r) => r.url().includes(`/api/v1/tokens/${tokenId}/revoke`)),
-        (async () => {
-          await page.keyboard.down("Space");
-          await page.clock.runFor(1650);
-          await page.keyboard.up("Space");
-        })(),
-      ]);
-      expect(revokeRes.status()).toBe(200);
-      const afterHold = await apiJson<{ tokens: Array<{ id: string; revokedAt: string | null }> }>(
-        request,
-        "GET",
-        "/api/v1/tokens",
-      );
-      const revokedRow = afterHold.body.tokens.find((t) => t.id === tokenId);
-      expect(revokedRow?.revokedAt).not.toBeNull();
-    }
+    const confirmDialog = page.getByRole("alertdialog");
+    await expect(confirmDialog).toBeVisible();
+    await expect(confirmDialog).toContainText(`确认吊销令牌「Governance Token-${suffix}」？`);
+    // Fail-closed: the token stays usable until the destructive confirmation is accepted
+    const beforeConfirm = await apiJson<{
+      tokens: Array<{ id: string; revokedAt: string | null }>;
+    }>(request, "GET", "/api/v1/tokens");
+    expect(beforeConfirm.body.tokens.find((t) => t.id === tokenId)?.revokedAt).toBeNull();
+    // Cancelling keeps the token alive
+    await confirmDialog.getByRole("button", { name: "取消" }).click();
+    await expect(confirmDialog).toHaveCount(0);
+    const afterCancel = await apiJson<{
+      tokens: Array<{ id: string; revokedAt: string | null }>;
+    }>(request, "GET", "/api/v1/tokens");
+    expect(afterCancel.body.tokens.find((t) => t.id === tokenId)?.revokedAt).toBeNull();
+
+    // Explicit confirmation performs the real server-side revocation
+    await tokenRow.locator('button[aria-label="更多操作"]').first().click();
+    await page.getByRole("menuitem", { name: "吊销" }).click();
+    const [revokeRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes(`/api/v1/tokens/${tokenId}/revoke`)),
+      page.getByRole("alertdialog").getByRole("button", { name: "确认吊销" }).click(),
+    ]);
+    expect(revokeRes.status()).toBe(200);
+    const afterRevoke = await apiJson<{
+      tokens: Array<{ id: string; revokedAt: string | null }>;
+    }>(request, "GET", "/api/v1/tokens");
+    expect(afterRevoke.body.tokens.find((t) => t.id === tokenId)?.revokedAt).not.toBeNull();
+    // The revoked row drops its `⋯` menu and surfaces the revoked badge
+    const revokedRow = page
+      .locator("div")
+      .filter({ has: page.getByText(`Governance Token-${suffix}`, { exact: true }) })
+      .filter({ hasText: "已吊销" })
+      .last();
+    await expect(revokedRow.getByText("已吊销")).toBeVisible();
+    await expect(revokedRow.locator('button[aria-label="更多操作"]')).toHaveCount(0);
   });
 
   test("4. PublicSharePage: reading progress bar and heading TOC navigation", async ({

@@ -1,10 +1,8 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { ChatIcon, SendIcon, SparklesIcon } from "@inkade/ui/icons";
+import { cn } from "@inkade/ui";
 import type React from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export function DocumentStatusFooter({
@@ -56,35 +54,5 @@ export function DocumentStatusFooter({
         </button>
       </div>
     </footer>
-  );
-}
-
-export function DocumentContextualAiButton({ onDispatch }: { readonly onDispatch: () => void }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <div className="pointer-events-auto absolute right-5 bottom-4 z-10 hidden lg:block">
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              aria-label={t("document.contextualAiAria")}
-              className="rounded-full border border-border/60 bg-background/90 text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground"
-              data-testid="document-contextual-ai-btn"
-              size="icon-sm"
-              title={t("document.contextualAiAria")}
-              variant="ghost"
-            />
-          }
-        >
-          <SparklesIcon className="size-3.5" />
-        </MenuTrigger>
-        <MenuPopup align="end" side="top">
-          <MenuItem onClick={() => useWorkspaceShellStore.getState().toggleRightRail("ask")}>
-            <ChatIcon /><span>{t("document.contextualAskAction")}</span>
-          </MenuItem>
-          <MenuItem onClick={onDispatch}><SendIcon /><span>{t("document.contextualDispatchAction")}</span></MenuItem>
-        </MenuPopup>
-      </Menu>
-    </div>
   );
 }

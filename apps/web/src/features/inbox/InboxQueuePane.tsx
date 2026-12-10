@@ -10,6 +10,7 @@ import {
 import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef } from "react";
+import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
@@ -36,6 +37,9 @@ export interface InboxQueuePaneProps {
   readonly isError?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly onSelectItem: (itemId: string) => void;
+  readonly onToggleUnreadItem?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onSnoozeItem?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
+  readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
   readonly onApproveItem?:
     | ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void)
@@ -152,7 +156,10 @@ function InboxQueueScrollContent({
                   item={item}
                   key={item.id}
                   measureElement={virtualizer.measureElement}
+                  onOpenDocument={props.onOpenItemDocument}
                   onSelectItem={onSelectItem}
+                  onSnooze={props.onSnoozeItem}
+                  onToggleUnread={props.onToggleUnreadItem}
                   start={virtualRow.start}
                 />
               );

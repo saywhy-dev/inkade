@@ -211,7 +211,7 @@ function resolveMasterListRowSurfaceClass(
   if (tone !== "default") return ROW_TONE_CLASS[tone];
   return glideManaged
     ? "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent"
-    : "bg-transparent hover:bg-accent";
+    : "bg-transparent hover:bg-muted/55";
 }
 
 /**

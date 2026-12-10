@@ -105,9 +105,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
     // 2. Strict right-rail mutual exclusivity across Focus Rail, TOC, and Inspector
     await page.goto("/daily");
-    const focusToggle = page.getByRole("button", { name: "展开 / 收起今日焦点面板" });
-    await expect(focusToggle).toBeVisible();
-    await focusToggle.click();
+    await page.getByTestId("view-display-trigger").click();
+    const focusSwitch = page.getByRole("switch", { name: "展开 / 收起今日焦点面板" });
+    await expect(focusSwitch).toBeVisible();
+    await focusSwitch.click();
+    await page.keyboard.press("Escape");
     await expect(page.locator('[data-testid="daily-focus-rail"]')).toBeVisible();
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
 
@@ -315,8 +317,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       // Switch back to list so preferences stay tidy
       await tasksHeader.getByRole("button", { name: "清单", exact: true }).click();
 
-      // 3. WorkspaceTabStrip sits cleanly ABOVE TopHeaderBar when >=2 tabs are visible
-      await page.getByRole("button", { name: "打开设置弹窗" }).click();
+      // 3. WorkspaceTabStrip sits cleanly ABOVE TopHeaderBar when >=2 tabs are visible (opt-in via Preferences -> General)
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const prefsModal = page.locator('[role="dialog"]').first();
+      await expect(prefsModal).toBeVisible();
+      await prefsModal.getByRole("button", { name: "通用" }).click();
       const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
       await expect(tabsSwitch).toBeVisible();
       if ((await tabsSwitch.getAttribute("aria-checked")) !== "true") {
@@ -620,28 +625,16 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         expect(btnBox).not.toBeNull();
         expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(vp.width - 1);
 
-        // 2. Library list blocky SegmentedControl always visible & 1-click switchable
+        // 2. Library list defaults to clean full-width single column + unified Filter Builder
         await page.goto("/library?view=list");
-        const listPane = page.getByTestId("library-list-pane");
-        await expect(listPane).toBeVisible();
-        const kindSegmented = page.getByTestId("library-list-kind-segmented");
-        await expect(kindSegmented).toBeVisible();
-        await page.getByTestId("library-kind-tab-article").click();
-        await expect(page.getByTestId("library-kind-tab-article")).toHaveAttribute(
-          "data-pressed",
-          "",
-        );
+        await expect(page.getByTestId("library-full-width-list")).toBeVisible();
+        await page.getByTestId("library-filter-trigger").click();
+        await page.locator('[data-filter-dimension="kind"]').click();
+        await page.locator('[data-filter-value="article"]').click();
         await expect(page).toHaveURL(/kind=article/);
-        await page.getByTestId("library-kind-tab-clip").click();
-        await expect(page.getByTestId("library-kind-tab-clip")).toHaveAttribute(
-          "data-pressed",
-          "",
-        );
-        await page.getByTestId("library-kind-tab-all").click();
-        await expect(page.getByTestId("library-kind-tab-all")).toHaveAttribute(
-          "data-pressed",
-          "",
-        );
+        await expect(page.getByTestId("library-active-filter-chips")).toBeVisible();
+        await page.locator('[data-filter-chip-remove="kind"]').click();
+        await expect(page.getByTestId("library-active-filter-chips")).toHaveCount(0);
 
         // 3. Threads symmetric p-2 margins & zero horizontal shift on row selection
         await page.goto("/threads");
@@ -756,9 +749,12 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     const bindingId = bindingRes.body.binding.id;
 
     try {
-      // Force workspaceCanvasWidth="centered" so split-pane flush-left & WidthScope are actively proven
+      // Force workspaceCanvasWidth="centered" & opt-in split preview so split-pane flush-left & WidthScope are actively proven
       const prefRes = await apiJson(request, "PATCH", "/api/v1/preferences", {
-        data: { layout: { workspaceCanvasWidth: "centered" } },
+        data: {
+          layout: { workspaceCanvasWidth: "centered" },
+          library: { displayOptions: { showSplitPreview: true } },
+        },
       });
       expect(prefRes.status).toBe(200);
 
@@ -927,28 +923,26 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/daily");
 
-      // 1. Sidebar customization: hide Threads -> moves into More menu -> persists across reload
-      const customizeTrigger = page.getByTestId("sidebar-customize-trigger");
-      await expect(customizeTrigger).toBeVisible();
-      await customizeTrigger.click();
-      const popover = page.getByTestId("sidebar-customize-popover");
-      await expect(popover).toBeVisible();
-
-      const prefPatch = page.waitForResponse(
-        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
-      );
-      await popover.getByTestId("sidebar-customize-item-threads").getByRole("checkbox").click();
-      await prefPatch;
+      // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar; More menu persists across reload
+      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const prefsDialog = page.locator('[role="dialog"]').first();
+      await expect(prefsDialog).toBeVisible();
+      await prefsDialog.getByRole("button", { name: "行为与侧栏" }).click();
+      const customizePanel = page.getByTestId("sidebar-customize-popover");
+      await expect(customizePanel).toBeVisible();
+      await expect(customizePanel.getByTestId("sidebar-customize-item-threads")).toBeVisible();
       await page.keyboard.press("Escape");
 
-      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
       await page.reload();
       await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
 
-      // 2. Daily topbar restraint: reviewed toggle moved out of topbar into inline week strip
-      await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
+      // 2. Daily topbar restraint: reviewed toggle folded into date popover, zero header clutter
       const dailyHeader = page.getByTestId("daily-header");
       await expect(dailyHeader.getByTestId("daily-reviewed-toggle")).toHaveCount(0);
+      await dailyHeader.locator("button").first().click();
+      await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
+      await page.keyboard.press("Escape");
 
       // 3. Threads compact filter popover replaces 2-row segmented filter clutter
       await page.goto("/threads");
@@ -1298,42 +1292,17 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await assertZeroNativeFormControls("PresentationModal");
       await page.keyboard.press("Escape");
 
-      // 4d. Floating table toolbar 60/120Hz rAF scroll sync (<= 6px drift after 2 animation frames)
+      // 4d. Table cell right-click context menu replaces giant floating table toolbar
       const firstTableCell = page.locator("main table td, main table th").first();
       await expect(firstTableCell).toBeVisible();
       await firstTableCell.click();
-      const tableToolbar = page.getByTestId("editor-table-toolbar");
-      await expect(tableToolbar).toBeVisible();
-      const scrollDrift = await page.evaluate(async () => {
-        const table = document.querySelector("main table")!;
-        const toolbar = document.querySelector('[data-testid="editor-table-toolbar"]')!;
-        let scroller: HTMLElement | null = table.parentElement;
-        while (scroller && scroller.scrollHeight <= scroller.clientHeight + 20) {
-          scroller = scroller.parentElement;
-        }
-        if (!scroller) return { scrollable: false, tableDelta: 0, toolbarDelta: 0, drift: 0 };
-        const beforeTableTop = table.getBoundingClientRect().top;
-        const beforeBarTop = toolbar.getBoundingClientRect().top;
-        scroller.scrollTop += 160;
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        );
-        const afterTableTop = table.getBoundingClientRect().top;
-        const afterBarTop = toolbar.getBoundingClientRect().top;
-        const tableDelta = Math.round(afterTableTop - beforeTableTop);
-        const toolbarDelta = Math.round(afterBarTop - beforeBarTop);
-        return {
-          scrollable: true,
-          tableDelta,
-          toolbarDelta,
-          drift: Math.abs(toolbarDelta - tableDelta),
-        };
-      });
-      expect(scrollDrift.scrollable).toBe(true);
-      expect(Math.abs(scrollDrift.tableDelta)).toBeGreaterThanOrEqual(80);
-      expect(scrollDrift.drift).toBeLessThanOrEqual(6);
+      await expect(page.getByTestId("editor-table-toolbar")).toHaveCount(0);
+      await firstTableCell.click({ button: "right" });
+      await expect(page.locator('[data-slot="editor-context-menu"]')).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator('[data-slot="editor-context-menu"]')).toHaveCount(0);
 
-      // 4e. Read mode Option A: clear exit pill, no duplicate ReaderHeader, zero double horizontal hairlines in reader chrome
+      // 4e. Read mode Option A (triggered via document `⋯` menu): clear exit pill, no duplicate ReaderHeader
       await page.evaluate(() => {
         for (const el of Array.from(document.querySelectorAll("main, main *"))) {
           if (el instanceof HTMLElement && el.scrollTop > 0) {
@@ -1341,7 +1310,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
           }
         }
       });
-      await page.getByRole("button", { name: "阅读批注" }).click();
+      await docHeader.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "阅读批注" }).click();
       await expect(docHeader.getByRole("button", { name: "返回编辑" })).toBeVisible();
       await expect(page.locator('[data-slot="reader-header"]')).toHaveCount(0);
       const readerChromeLines = await page.evaluate(() => {

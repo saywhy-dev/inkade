@@ -89,41 +89,50 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await assertTopbarAlignment();
 
-    // Open SettingsModal to switch shell, all 4 surface tiers, ReaderFont & ReaderMeasure
+    // `⌘,` opens the personal Preferences modal; Appearance now uses compact Select comboboxes
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
+    const modalNav = modal.locator('aside[aria-label="设置导航"]');
+    await modalNav.getByRole("button", { name: "外观与主题", exact: true }).click();
 
-    await modal.getByRole("radio", { name: /Inset Studio/ }).click();
+    const pickOption = async (triggerName: string, optionName: string): Promise<void> => {
+      await modal.getByRole("combobox", { name: triggerName }).click();
+      await page.getByRole("option", { name: optionName, exact: true }).first().click();
+    };
+
+    // Shell layout: Classic Flush -> Inset Studio
+    await pickOption("工作区外壳布局", "Inset Studio（悬浮纸卡）");
     await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
 
-    await modal.getByRole("radio", { name: "浅色", exact: true }).click();
+    // 4-tier surface: light -> dark -> dark-dimmed -> light-dimmed
+    await pickOption("四阶明暗外观", "亮色 Light");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
 
-    await modal.getByRole("radio", { name: "暗色", exact: true }).click();
+    await pickOption("四阶明暗外观", "深色 Dark");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
     await expect(page.locator("html")).toHaveClass(/dark/);
 
-    await modal.getByRole("radio", { name: "柔雾石板", exact: true }).click();
+    await pickOption("四阶明暗外观", "柔光深色");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark-dimmed");
     await expect(page.locator("html")).toHaveClass(/dark/);
 
-    await modal.getByRole("radio", { name: "暖象牙柔光", exact: true }).click();
+    await pickOption("四阶明暗外观", "柔光亮色");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light-dimmed");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
 
-    // ReaderFont & ReaderMeasure controls
-    await modal.getByRole("button", { name: "衬线 Serif" }).click();
+    // ReaderFont & ReaderMeasure compact Selects
+    await pickOption("默认阅读字体", "衬线 Serif");
     await expect(page.locator("html")).toHaveAttribute("data-reader-font", "serif");
-    await modal.getByRole("button", { name: "无衬线 Sans" }).click();
+    await pickOption("默认阅读字体", "无衬线 Sans");
     await expect(page.locator("html")).toHaveAttribute("data-reader-font", "sans");
 
-    await modal.getByRole("button", { name: "65ch 窄版" }).click();
+    await pickOption("默认阅读栏宽", "65ch 窄版");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "65ch");
-    await modal.getByRole("button", { name: "88ch 宽版" }).click();
+    await pickOption("默认阅读栏宽", "88ch 宽版");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "88ch");
-    await modal.getByRole("button", { name: "72ch 标准" }).click();
+    await pickOption("默认阅读栏宽", "72ch 标准");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "72ch");
 
     // Close modal and check alignment under Classic Flush
@@ -131,10 +140,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(modal).toHaveCount(0);
     await assertTopbarAlignment();
 
-    // Switch back to Classic Flush
+    // Switch back to Classic Flush through the same compact Select
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     await expect(modal).toBeVisible();
-    await modal.getByRole("radio", { name: /Classic Flush/ }).click();
+    await modal.locator('aside[aria-label="设置导航"]').getByRole("button", { name: "外观与主题", exact: true }).click();
+    await pickOption("工作区外壳布局", "Classic Flush（无框平铺）");
     await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
@@ -157,7 +167,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     }
   });
 
-  test("2. Settings Modal: Search Filter, Intelligence Hybrid RAG Reindex & Offline Sync Toggle", async ({
+  test("2. Settings Dual-Track: personal modal search, workspace /settings/ai RAG reindex & /settings/sync offline sync", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -165,47 +175,49 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.getByRole("button", { name: /搜索或运行命令/ })).toBeVisible();
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
 
+    // `⌘,` opens the lightweight personal-preferences modal, which only owns personal sections
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
+    const prefsNav = modal.locator('aside[aria-label="设置导航"]');
+    const filterInput = prefsNav.getByPlaceholder("搜索设置项…");
+    await filterInput.fill("hover");
+    await expect(modal.getByTestId("settings-search-hit-hover-peek")).toBeVisible();
 
-    // Search settings sidebar to filter sections
-    const settingsNav = modal.locator('aside[aria-label="设置导航"]');
-    const filterInput = settingsNav.getByPlaceholder("搜索设置项…");
     await filterInput.fill("rag");
-    await expect(settingsNav.getByRole("button", { name: "语义检索与索引", exact: true })).toBeVisible();
-    await expect(settingsNav.getByRole("button", { name: "外观与主题" })).toHaveCount(0);
+    await expect(prefsNav.getByRole("button", { name: "外观与主题" })).toHaveCount(0);
 
-    // Open Intelligence / Hybrid RAG section
-    await settingsNav.getByRole("button", { name: "语义检索与索引", exact: true }).click();
-    await expect(modal.getByRole("heading", { name: "语义检索与索引" })).toBeVisible();
-    await expect(modal.getByText("Orama 混合检索引擎")).toBeVisible();
-    await expect(modal.getByText(/\d+ 篇文档 · \d+ 个 Space · \d+ 个标签/)).toBeVisible();
+    // Workspace governance never leaks into the personal modal; it is one explicit jump away
+    await expect(modal.getByTestId("preferences-go-workspace-settings")).toBeVisible();
+    await modal.getByTestId("preferences-go-workspace-settings").click();
+    await expect(page).toHaveURL(/\/settings\/workspace/);
+    await expect(modal).toHaveCount(0);
+
+    // Workspace Intelligence / Hybrid RAG is a full-page track; index diagnostics fold into a disclosure
+    await page.goto("/settings/ai");
+    await expect(page.getByRole("heading", { name: "语义检索与索引" })).toBeVisible();
+    await page.getByTestId("rag-diagnostics-toggle").click();
+    await expect(page.getByText("Orama 混合检索引擎")).toBeVisible();
+    await expect(page.getByText(/\d+ 篇文档 · \d+ 个 Space · \d+ 个标签/)).toBeVisible();
 
     // Trigger POST /api/v1/search/reindex
     const reindexPromise = page.waitForResponse(
       (res) => res.url().includes("/api/v1/search/reindex") && res.request().method() === "POST",
     );
-    await modal.getByRole("button", { name: "立即重建索引" }).click();
+    await page.getByRole("button", { name: "立即重建索引" }).click();
     const reindexResponse = await reindexPromise;
     expect(reindexResponse.status()).toBe(200);
-    await expect(modal.locator('[role="status"]', { hasText: "已完成索引：写入" })).toBeVisible();
+    await expect(page.locator('[role="status"]', { hasText: "已完成索引：写入" })).toBeVisible();
 
-    // Clear filter and switch to Offline Sync section
-    await modal.getByRole("button", { name: "清除筛选" }).click();
-    await expect(settingsNav.getByRole("button", { name: "外观与主题" })).toBeVisible();
-    await settingsNav.getByRole("button", { name: "离线缓存与同步" }).click();
-    await expect(modal.getByRole("heading", { name: "离线缓存与同步" })).toBeVisible();
+    // Offline sync + Markdown mirror live on their own /settings/sync full-page track
+    await page.goto("/settings/sync");
+    await expect(page.getByRole("heading", { name: "离线缓存与同步" })).toBeVisible();
 
     // Misleading Yjs offline sync switch & status indicator were removed in Phase 0
-    await expect(modal.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
-    await expect(modal.getByRole("button", { name: "校验并修复副本" })).toBeVisible();
-    await expect(modal.getByRole("button", { name: "复制同步状态" })).toBeVisible();
-    await expect(modal.getByRole("button", { name: "按住 1.5s 重建副本（保留 Outbox）" })).toBeVisible();
-
-    // Esc closes SettingsModal cleanly
-    await page.keyboard.press("Escape");
-    await expect(modal).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "校验并修复副本" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "复制同步状态" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "按住 1.5s 重建副本（保留 Outbox）" })).toBeVisible();
   });
 
   test("3. Super Cmd+K Hybrid Semantic Hub: Mode Toggle, URL Clip Ingest & Shift+Enter Split-Pane", async ({
@@ -295,10 +307,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // Return to docA, open Inspector, then press Cmd+K -> search docB -> Shift+Enter opens Split-Pane and collapses Inspector
     await page.goto(`/docs/${docAId}`);
     await expect(page.getByRole("heading", { name: docATitle })).toBeVisible();
-    await page.keyboard.press(`${MOD_KEY}+.`);
-    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toBeVisible();
-
     const workspaceInspectorBtn = page.getByRole("button", { name: "切换右侧上下文 Inspector" });
+    await workspaceInspectorBtn.click();
+    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toBeVisible();
     await expect(workspaceInspectorBtn).toHaveAttribute("aria-pressed", "true");
 
     await page.keyboard.press(`${MOD_KEY}+k`);
@@ -353,9 +364,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     expect(outlineBox).not.toBeNull();
     expect(outlineBox!.y).toBeLessThan(420);
 
-    // OnboardingGuideCard is no longer pinned to permanent sidebar; opens cleanly from workspace menu
+    // OnboardingGuideCard is no longer pinned to permanent sidebar; opens cleanly from the help menu
     await expect(page.locator('[data-slot="onboarding-guide-card"]')).toHaveCount(0);
-    await page.getByRole("button", { name: "工作区菜单" }).click();
+    await page.getByTestId("sidebar-help-menu-trigger").click();
     await page.getByRole("menuitem", { name: "快速上手引导" }).click();
 
     const onboardingCard = page.locator('[data-slot="onboarding-guide-card"]');
@@ -391,7 +402,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.locator("header").getByRole("button", { name: "今天", exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`/daily/${today}`));
 
-    // Toggle promoted header Reviewed button and verify persistence across reload
+    // Reviewed toggle now folds into the header date popover; verify persistence across reload
+    const dateNavTrigger = page.getByTestId("daily-header").getByRole("button", { name: "切换日期与热力图" });
+    await dateNavTrigger.click();
     const reviewedToggle = page.getByTestId("daily-reviewed-toggle");
     await expect(reviewedToggle).toBeVisible();
     if ((await reviewedToggle.getAttribute("aria-pressed")) !== "true") {
@@ -405,12 +418,17 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
         reviewedToggle.click(),
       ]);
     }
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("daily-inline-date-strip")).toHaveCount(0);
+
     await page.reload();
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
+    await dateNavTrigger.click();
     await expect(page.getByTestId("daily-reviewed-toggle")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+    await page.keyboard.press("Escape");
 
     const dailyApiRes = await apiJson<{ document: { properties: Record<string, unknown> | null } }>(
       request,
@@ -420,9 +438,13 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     expect(dailyApiRes.status).toBe(200);
     expect(typeof dailyApiRes.body.document.properties?.["reviewedAt"]).toBe("string");
 
-    // Focus Rail starts collapsed by default; toggle open -> displays Created Today docs + open tasks
+    // Focus Rail starts collapsed by default; the Display popover switch opens Created Today docs + open tasks
     await expect(page.getByTestId("daily-focus-rail")).toHaveCount(0);
-    await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await page.getByTestId("view-display-trigger").click();
+    const focusRailSwitch = page.getByRole("switch", { name: "展开 / 收起今日焦点面板" });
+    await expect(focusRailSwitch).toBeVisible();
+    await focusRailSwitch.click();
+    await page.keyboard.press("Escape");
     const focusRail = page.getByTestId("daily-focus-rail");
     await expect(focusRail).toBeVisible();
     await expect(focusRail).toContainText(createdTodayTitle);
@@ -521,8 +543,12 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.goto("/library");
     await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
 
-    // Filter to isolate our 2 deterministic docs
-    await page.getByPlaceholder("过滤标题、摘要或标签…").fill(suffix);
+    // Filter to isolate our 2 deterministic docs through the unified tag filter (full-width list default)
+    await expect(page.getByTestId("library-full-width-list")).toBeVisible();
+    await page.getByTestId("library-filter-trigger").click();
+    await page.locator('[data-filter-dimension="tag"]').click();
+    await page.locator(`[data-filter-value="studio-${suffix}"]`).click();
+    await expect(page.getByTestId("library-active-filter-chips")).toBeVisible();
     await expect(page.getByText(alphaTitle).first()).toBeVisible();
     await expect(page.getByText(zetaTitle).first()).toBeVisible();
 
@@ -558,8 +584,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await table.locator("thead").getByRole("button", { name: "更新于" }).click();
     await expect(table.locator("tbody tr")).toHaveCount(2);
 
-    // Create a SavedView via sidebar + and persist viewMode + sort into SavedView
-    await page.getByRole("button", { name: "新建视图" }).click();
+    // Create a SavedView from the active-filter chips bar ("保存为视图") and persist viewMode + sort into it
+    await page
+      .getByTestId("library-active-filter-chips")
+      .getByRole("button", { name: "保存为视图" })
+      .click();
     const svDialog = page.getByRole("dialog");
     await expect(svDialog).toBeVisible();
     await svDialog.getByPlaceholder("例如：未读调研文章").fill(viewName);
@@ -717,21 +746,27 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(floatingToc).toContainText("第一章 双引擎架构总览");
     await expect(floatingToc).toContainText("第二章 混合检索与图谱验证");
 
-    // Bottom document-status-bar (word/char count, reading time, vN button; misleading Yjs green dot removed in Phase 0)
-    const statusBar = page.getByTestId("document-status-bar");
-    await expect(statusBar).toBeVisible();
-    await expect(statusBar).toContainText(/\d+ 词 · \d+ 字符/);
-    await expect(statusBar).toContainText(/约 \d+ 分钟阅读/);
-    await expect(statusBar).not.toContainText("Yjs/IndexedDB 本地同步");
+    // The bottom document-status-bar is retired; reading stats + revision history now live in the Inspector
+    await expect(page.getByTestId("document-status-bar")).toHaveCount(0);
 
-    await statusBar.getByRole("button", { name: "v1" }).click();
-    const activityTab = page.getByRole("tab", { name: /^动态/ });
-    await expect(activityTab).toBeVisible();
-    await expect(activityTab).toHaveAttribute("aria-selected", "true");
-
+    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
     const inspectorAside = page
       .locator("aside")
       .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+    await expect(inspectorAside).toBeVisible();
+
+    // Properties tab carries the exact word/char count + reading time that used to sit in the status bar
+    await inspectorAside.getByRole("tab", { name: /^属性/ }).click();
+    await expect(inspectorAside.getByText(/\d+ 词 · \d+ 字符/)).toBeVisible();
+    await expect(inspectorAside.getByText(/约 \d+ 分钟阅读/)).toBeVisible();
+
+    // Activity tab exposes the real revision history (v1) with no misleading Yjs/IndexedDB copy
+    const activityTab = inspectorAside.getByRole("tab", { name: /^动态/ });
+    await activityTab.click();
+    await expect(activityTab).toHaveAttribute("aria-selected", "true");
+    await expect(inspectorAside.locator('[data-inspector-section="revisions"]')).toBeVisible();
+    await expect(inspectorAside.locator("[data-revision-version]").first()).toBeVisible();
+    await expect(inspectorAside).not.toContainText("Yjs/IndexedDB 本地同步");
 
     // Switch Inspector to Relations tab -> verify Related via Semantic Embedding
     await inspectorAside.getByRole("tab", { name: /^关联/ }).click();

@@ -15,6 +15,7 @@ import { SidebarNavLink } from "./SidebarNavLink.tsx";
 export interface SidebarPrimaryNavSectionProps {
   readonly orderedNavIds: readonly PrimaryNavItemId[];
   readonly hiddenNavSet: ReadonlySet<PrimaryNavItemId>;
+  readonly badgedNavSet?: ReadonlySet<PrimaryNavItemId> | undefined;
   readonly badgeStyle: SidebarBadgeStyle;
   readonly pathname: string;
   readonly unifiedInboxCount: number;
@@ -27,6 +28,8 @@ const PRIMARY_NAV_SPECS: Readonly<Partial<Record<PrimaryNavItemId, WorkspaceNavI
   Object.fromEntries(
     WORKSPACE_NAV_ITEMS.filter((item) => item.inPrimarySidebar).map((item) => [item.id, item]),
   );
+
+const GRAPH_NAV_SPEC = WORKSPACE_NAV_ITEMS.find((item) => item.id === "graph");
 
 function PrimaryNavEntryIcon({
   spec,
@@ -70,9 +73,89 @@ function PrimaryNavEntryIcon({
   );
 }
 
+function hasActiveNavActivity(
+  id: PrimaryNavItemId,
+  params: {
+    readonly pathname: string;
+    readonly unifiedInboxCount: number;
+    readonly runningThreadsCount: number;
+    readonly hasAttentionThreads: boolean;
+  },
+): boolean {
+  const spec = PRIMARY_NAV_SPECS[id];
+  if (spec && matchesNavRoute(spec, params.pathname, false)) return true;
+  if (id === "inbox") return params.unifiedInboxCount > 0;
+  if (id === "threads") return params.runningThreadsCount > 0 || params.hasAttentionThreads;
+  return false;
+}
+
+function SidebarOverflowNavMenu({
+  overflowNavIds,
+  pathname,
+  showThreadsIndicator,
+  hasAttentionThreads,
+  runningThreadsCount,
+  onCloseDrawers,
+}: {
+  readonly overflowNavIds: readonly PrimaryNavItemId[];
+  readonly pathname: string;
+  readonly showThreadsIndicator: boolean;
+  readonly hasAttentionThreads: boolean;
+  readonly runningThreadsCount: number;
+  readonly onCloseDrawers: () => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
+  if (overflowNavIds.length === 0 && !GRAPH_NAV_SPEC) return null;
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+            data-testid="sidebar-more-nav-trigger"
+            type="button"
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4 shrink-0" />
+        <span className="truncate">{t("nav.moreNavLabel")}</span>
+      </MenuTrigger>
+      <MenuPopup align="start" side="right">
+        {overflowNavIds.map((id) => {
+          const spec = PRIMARY_NAV_SPECS[id];
+          if (!spec) return null;
+          const active = matchesNavRoute(spec, pathname, false);
+          const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
+          return (
+            <MenuItem key={id} onClick={() => { onCloseDrawers(); void navigate({ to }); }}>
+              <PrimaryNavEntryIcon
+                active={active}
+                hasAttentionThreads={hasAttentionThreads}
+                runningThreadsCount={runningThreadsCount}
+                showThreadsIndicator={showThreadsIndicator}
+                spec={spec}
+              />
+              <span>{t(spec.labelKey)}</span>
+            </MenuItem>
+          );
+        })}
+        {GRAPH_NAV_SPEC ? (
+          <MenuItem key="graph" onClick={() => { onCloseDrawers(); void navigate({ to: "/graph" }); }}>
+            <WorkspaceNavIcon className="size-4 shrink-0 text-muted-foreground" iconKey={GRAPH_NAV_SPEC.iconKey} variant="duotone" />
+            <span>{t(GRAPH_NAV_SPEC.labelKey)}</span>
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function SidebarPrimaryNavSection({
   orderedNavIds,
   hiddenNavSet,
+  badgedNavSet,
   badgeStyle,
   pathname,
   unifiedInboxCount,
@@ -81,29 +164,33 @@ export function SidebarPrimaryNavSection({
   onCloseDrawers,
 }: SidebarPrimaryNavSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigate = useNavigate();
-
   const inboxBadgeCount =
     badgeStyle === "count" && unifiedInboxCount > 0 ? String(unifiedInboxCount) : undefined;
   const inboxBadgeDot = badgeStyle === "dot" && unifiedInboxCount > 0;
   const showThreadsIndicator = badgeStyle !== "hidden" && (hasAttentionThreads || runningThreadsCount > 0);
 
-  const visibleNavIds = orderedNavIds.filter((id) => !hiddenNavSet.has(id));
-  const hiddenNavIds = orderedNavIds.filter((id) => hiddenNavSet.has(id));
+  const visibleNavIds: PrimaryNavItemId[] = [];
+  const overflowNavIds: PrimaryNavItemId[] = [];
+  for (const id of orderedNavIds) {
+    if (
+      hiddenNavSet.has(id) ||
+      (badgedNavSet?.has(id) &&
+        !hasActiveNavActivity(id, { pathname, unifiedInboxCount, runningThreadsCount, hasAttentionThreads }))
+    ) {
+      overflowNavIds.push(id);
+    } else {
+      visibleNavIds.push(id);
+    }
+  }
 
   return (
     <nav aria-label={t("nav.primaryWorkspaces")}>
       <div className="flex flex-col gap-0.5">
-        <GlideHighlight
-          className="flex flex-col gap-0.5"
-          highlightClassName="rounded-md bg-sidebar-accent/75"
-          mode="pointer"
-        >
+        <GlideHighlight className="flex flex-col gap-0.5" highlightClassName="rounded-md bg-sidebar-accent/75" mode="pointer">
           {visibleNavIds.map((id) => {
             const spec = PRIMARY_NAV_SPECS[id];
             if (!spec) return null;
             const active = matchesNavRoute(spec, pathname, false);
-            const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
             return (
               <SidebarNavLink
                 active={active}
@@ -122,56 +209,19 @@ export function SidebarPrimaryNavSection({
                 label={t(spec.labelKey)}
                 onNavigate={onCloseDrawers}
                 shortcut={spec.chord}
-                to={to}
+                to={WORKSPACE_NAV_ROUTE_MAP[spec.id]}
               />
             );
           })}
         </GlideHighlight>
-
-        {hiddenNavIds.length > 0 ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <button
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
-                  data-testid="sidebar-more-nav-trigger"
-                  type="button"
-                />
-              }
-            >
-              <MoreHorizontalIcon className="size-4 shrink-0" />
-              <span className="truncate">
-                {t("nav.moreWorkspaces", { count: hiddenNavIds.length })}
-              </span>
-            </MenuTrigger>
-            <MenuPopup align="start" side="right">
-              {hiddenNavIds.map((id) => {
-                const spec = PRIMARY_NAV_SPECS[id];
-                if (!spec) return null;
-                const active = matchesNavRoute(spec, pathname, false);
-                const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
-                return (
-                  <MenuItem
-                    key={id}
-                    onClick={() => {
-                      onCloseDrawers();
-                      void navigate({ to });
-                    }}
-                  >
-                    <PrimaryNavEntryIcon
-                      active={active}
-                      hasAttentionThreads={hasAttentionThreads}
-                      runningThreadsCount={runningThreadsCount}
-                      showThreadsIndicator={showThreadsIndicator}
-                      spec={spec}
-                    />
-                    <span>{t(spec.labelKey)}</span>
-                  </MenuItem>
-                );
-              })}
-            </MenuPopup>
-          </Menu>
-        ) : null}
+        <SidebarOverflowNavMenu
+          hasAttentionThreads={hasAttentionThreads}
+          onCloseDrawers={onCloseDrawers}
+          overflowNavIds={overflowNavIds}
+          pathname={pathname}
+          runningThreadsCount={runningThreadsCount}
+          showThreadsIndicator={showThreadsIndicator}
+        />
       </div>
     </nav>
   );

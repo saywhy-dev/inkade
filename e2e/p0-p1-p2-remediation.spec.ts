@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   apiJson,
   expect,
@@ -6,6 +7,33 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+
+/** Daily Focus Rail is toggled from the Display popover switch instead of a dedicated header icon. */
+async function toggleDailyFocusRail(page: Page): Promise<void> {
+  await page.getByTestId("view-display-trigger").click();
+  const focusRailSwitch = page.getByRole("switch", { name: "展开 / 收起今日焦点面板" });
+  await expect(focusRailSwitch).toBeVisible();
+  await focusRailSwitch.click();
+  await page.keyboard.press("Escape");
+  await expect(focusRailSwitch).toBeHidden();
+}
+
+/** Tasks status switching moved into the unified filter popover (the inline segmented control is gone). */
+async function setTaskStatusFilter(
+  page: Page,
+  status: "open" | "completed" | "all",
+): Promise<void> {
+  await page.getByTestId("tasks-filter-trigger").click();
+  await page.locator('[data-filter-dimension="status"]').click();
+  await page.locator(`[data-filter-value="${status}"]`).click();
+  await expect(page.getByTestId("unified-filter-dimensions")).toBeHidden();
+  // `open` is the default status filter, so it carries no chip; completed/all surface one
+  if (status === "open") {
+    await expect(page.locator('[data-filter-chip="status"]')).toHaveCount(0);
+  } else {
+    await expect(page.locator('[data-filter-chip="status"]')).toBeVisible();
+  }
+}
 
 interface OutlineNodeDto {
   readonly id: string;
@@ -365,7 +393,8 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await expect(page.getByTestId("document-autosave-status")).toContainText(/已保存|已自动保存/);
 
     // 2a. Switch to Reader mode -> verify .inkade-prose renders interactive <details>, code mask, columns & hr
-    await page.getByRole("button", { name: "阅读批注" }).click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "阅读批注" }).click();
     const prose = page.locator(".inkade-prose");
     await expect(prose).toBeVisible();
     await expect(prose.locator("hr").first()).toBeVisible();
@@ -554,16 +583,13 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
 
     // Assert Daily->Anytime task displays `随时` badge and does NOT display today's date
-    const searchInput = page.getByPlaceholder("搜索待办内容、文档标题或 #标签…");
-    await searchInput.fill(movedAnytimeTitle);
     const movedCard = page.locator('[data-slot="task-item-card"]', { hasText: movedAnytimeTitle }).first();
     await expect(movedCard).toBeVisible();
     await expect(movedCard).toContainText("随时");
     await expect(movedCard).not.toContainText("今日");
     await expect(movedCard).not.toContainText(`${today} ·`);
 
-    // Clear search and check Board mode schedule:overdue column for Anytime overdue dueDate task
-    await searchInput.fill(overdueAnytimeTitle);
+    // Switch to Board mode and check the schedule:overdue column for the Anytime overdue dueDate task
     await page.getByRole("button", { name: "看板", exact: true }).click();
     const overdueColumn = page.locator('[data-board-column="schedule:overdue"]');
     await expect(overdueColumn).toBeVisible();
@@ -571,7 +597,6 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     // Return to List mode and verify recurring task complete -> uncheck -> re-check spawns strictly 1 open successor
     await page.getByRole("button", { name: "清单", exact: true }).click();
-    await searchInput.fill(recurringTitle);
     const recurCard = page.locator('[data-slot="task-item-card"]', { hasText: recurringTitle }).first();
     await expect(recurCard).toBeVisible();
 
@@ -596,7 +621,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     expect(successorsAfterFirst[0]?.node.scheduledDate).toBe(tomorrow);
 
     // Switch to 已完成 to uncheck original task, then switch back to 未完成 / 全部 and re-check
-    await page.getByRole("button", { name: "已完成", exact: true }).click();
+    await setTaskStatusFilter(page, "completed");
     const completedCard = page
       .locator('[data-slot="task-item-card"]', { hasText: recurringTitle })
       .first();
@@ -608,7 +633,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await completedCard.getByRole("checkbox").click();
     expect((await uncheckPromise).status()).toBe(200);
 
-    await page.getByRole("button", { name: "未完成", exact: true }).click();
+    await setTaskStatusFilter(page, "open");
     const reopenedOrigCard = page
       .locator('[data-slot="task-item-card"]', { hasText: recurringTitle })
       .filter({ hasText: today })
@@ -665,7 +690,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/daily");
-      await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+      await toggleDailyFocusRail(page);
 
       const focusRail = page.getByTestId("daily-focus-rail");
       await expect(focusRail).toBeVisible();

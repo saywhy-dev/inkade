@@ -104,14 +104,21 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await page.keyboard.press("Escape");
     await expect(batchSendMenu).toBeHidden();
 
-    // G4 quiet badge in status bar (zero extra bottom bar)
-    const contextualBadge = page.locator('[data-testid="doc-contextual-related-badge"]');
-    await expect(contextualBadge).toBeVisible({ timeout: 10_000 });
-    await contextualBadge.click();
-    const contextualPopover = page.locator('[data-testid="doc-contextual-related-popover"]');
-    await expect(contextualPopover).toBeVisible();
-    await expect(contextualPopover).toContainText(doc2Title);
-    await page.keyboard.press("Escape");
+    // G4 quiet contextual resurfacing: the noisy bottom status bar, contextual badge and floating AI
+    // ball are retired; semantic related documents now live in the Inspector Relations tab only.
+    await expect(page.getByTestId("document-status-bar")).toHaveCount(0);
+    await expect(page.locator('[data-testid="doc-contextual-related-badge"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="document-contextual-ai-btn"]')).toHaveCount(0);
+
+    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    const inspectorAside = page
+      .locator("aside")
+      .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+    await expect(inspectorAside).toBeVisible();
+    await inspectorAside.getByRole("tab", { name: /^关联/ }).click();
+    await expect(inspectorAside.getByText("相关语义推荐")).toBeVisible();
+    await expect(inspectorAside.getByText(doc2Title).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "关闭 Inspector" }).click();
 
     // 2. G2B Global Highlights Feed + G2A Strict-Grounded Ask Prefill & Real Submission
     await page.goto("/library");

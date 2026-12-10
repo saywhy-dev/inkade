@@ -423,8 +423,10 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
           )
           .toEqual({ dark: true, hostAttr: "acme-ide" });
 
-        // Trigger spawn_thread via button click inside iframe -> routed to host postMessage instead of modal
-        await frame.getByRole("button", { name: "派发 ADE" }).click();
+        // Trigger spawn_thread via the document `⋯` menu inside iframe -> routed to host postMessage instead of modal
+        // (the standalone `派发 ADE` header button was absorbed into the overflow menu)
+        await frame.getByRole("button", { name: "更多文档操作" }).click();
+        await frame.getByRole("menuitem", { name: "派发 ADE" }).click();
         await expect
           .poll(async () =>
             page.evaluate(() =>
