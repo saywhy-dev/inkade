@@ -1,0 +1,117 @@
+import {
+  stripLeadingDuplicateTitle,
+  type DocumentId,
+  type DocumentRecord,
+} from "@inkade/core";
+import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
+import type { SyncEngine } from "@inkade/sync-engine";
+import type { QueryClient } from "@tanstack/react-query";
+import type React from "react";
+import { dispatchKeepaliveDocumentUpdate } from "../../lib/api.ts";
+import {
+  clearStoredEmergencyArticleDraft,
+  writeStoredEmergencyArticleDraft,
+  type StoredEmergencyArticleDraft,
+} from "../shell/unload-draft-persistence.ts";
+import { isSyncOfflineNow } from "./document-mutation-helpers.ts";
+import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+
+export function replayEmergencyDraftOnline(args: {
+  readonly client: InkadeClient;
+  readonly queryClient: QueryClient;
+  readonly workspaceScope: string;
+  readonly documentId: DocumentId;
+  readonly doc: DocumentRecord;
+  readonly emergency: StoredEmergencyArticleDraft;
+  readonly saveMutateAsync: ReturnType<typeof useDocumentDetailMutations>["saveMutation"]["mutateAsync"];
+  readonly onMarkSynced: (body: string) => void;
+}): Promise<void> {
+  const { client, queryClient, workspaceScope, documentId, doc, emergency, saveMutateAsync, onMarkSynced } = args;
+  return client.documents
+    .get(documentId)
+    .catch(() => doc)
+    .then(async (latest) => {
+      const latestBody = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
+      if (latestBody === emergency.contentMarkdown || latest.contentMarkdown === emergency.contentMarkdown) {
+        clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+        queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
+        onMarkSynced(latestBody);
+        return;
+      }
+      const expectedVersion = latestBody === emergency.cleanMarkdown ? latest.version : emergency.baseVersion;
+      await saveMutateAsync({
+        targetDocId: documentId,
+        markdown: emergency.contentMarkdown,
+        expectedVersion,
+        silent: true,
+      });
+      clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+      onMarkSynced(emergency.contentMarkdown);
+    });
+}
+
+export function dispatchArticleUnloadBackup(args: {
+  readonly client: InkadeClient;
+  readonly engine: SyncEngine | null | undefined;
+  readonly queryClient: QueryClient;
+  readonly workspaceScope: string;
+  readonly currentDoc: DocumentRecord;
+  readonly currentDocId: DocumentId;
+  readonly cleanBody: string;
+  readonly flushedMarkdown: string;
+  readonly latestDraftRef: React.MutableRefObject<string>;
+  readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setAutosaveStatus: React.Dispatch<
+    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+  >;
+}): void {
+  const {
+    client, engine, queryClient, workspaceScope, currentDoc, currentDocId,
+    cleanBody, flushedMarkdown, latestDraftRef, lastCleanServerBodyRef, setIsDirty, setAutosaveStatus,
+  } = args;
+
+  writeStoredEmergencyArticleDraft(workspaceScope, {
+    documentId: currentDocId,
+    baseVersion: currentDoc.version,
+    cleanMarkdown: cleanBody,
+    contentMarkdown: flushedMarkdown,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const enqueueToSyncEngine = (): void => {
+    if (!engine) return;
+    engine.enqueueDraftContent({
+      documentId: currentDocId,
+      baseVersion: currentDoc.version,
+      contentMarkdown: flushedMarkdown,
+    });
+    void engine.flushLocalDraftsNow().catch(() => undefined);
+  };
+
+  if (!isSyncOfflineNow(engine)) {
+    const keepaliveResult = dispatchKeepaliveDocumentUpdate(client, {
+      documentId: currentDocId,
+      contentMarkdown: flushedMarkdown,
+      expectedVersion: currentDoc.version,
+    });
+    if (keepaliveResult.dispatched) {
+      void keepaliveResult.promise
+        .then((updated) => {
+          clearStoredEmergencyArticleDraft(workspaceScope, currentDocId);
+          queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+          if (latestDraftRef.current === flushedMarkdown) {
+            lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
+            setIsDirty(false);
+            setAutosaveStatus("saved");
+          }
+        })
+        .catch((err) => {
+          if (engine && isOfflineOrNetworkFailure(err, engine)) enqueueToSyncEngine();
+        });
+      return;
+    }
+  }
+  enqueueToSyncEngine();
+}

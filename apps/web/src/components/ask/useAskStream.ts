@@ -165,6 +165,29 @@ export interface AskScopeInput {
   readonly depth?: AskSynthesisDepth | undefined;
 }
 
+function resolveAskRequestScope(scope: AskScopeInput) {
+  const resolvedSpaceId =
+    scope.contextMode === "space" && scope.selectedSpaceId
+      ? asSpaceId(scope.selectedSpaceId)
+      : undefined;
+  const resolvedViewId =
+    scope.contextMode === "savedView" && scope.selectedViewId
+      ? asSavedViewId(scope.selectedViewId)
+      : undefined;
+  const resolvedTag =
+    scope.contextMode === "tag" && scope.selectedTag.trim() ? scope.selectedTag.trim() : undefined;
+  const resolvedDocs =
+    scope.contextMode === "documents" && scope.selectedDocIds.length > 0
+      ? [...scope.selectedDocIds]
+      : undefined;
+  const resolvedHighlightIds =
+    scope.highlightIds && scope.highlightIds.length > 0
+      ? [...scope.highlightIds]
+      : undefined;
+  const depth = scope.depth ?? "concise";
+  return { resolvedSpaceId, resolvedViewId, resolvedTag, resolvedDocs, resolvedHighlightIds, depth };
+}
+
 export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -204,26 +227,9 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
       let succeeded = false;
       dispatch({ type: "start", question: clean });
 
-      const resolvedSpaceId =
-        scope.contextMode === "space" && scope.selectedSpaceId
-          ? asSpaceId(scope.selectedSpaceId)
-          : undefined;
-      const resolvedViewId =
-        scope.contextMode === "savedView" && scope.selectedViewId
-          ? asSavedViewId(scope.selectedViewId)
-          : undefined;
-      const resolvedTag =
-        scope.contextMode === "tag" && scope.selectedTag.trim() ? scope.selectedTag.trim() : undefined;
-      const resolvedDocs =
-        scope.contextMode === "documents" && scope.selectedDocIds.length > 0
-          ? [...scope.selectedDocIds]
-          : undefined;
-
-      const resolvedHighlightIds =
-        scope.highlightIds && scope.highlightIds.length > 0
-          ? [...scope.highlightIds]
-          : undefined;
-      const depth = scope.depth ?? "concise";
+      const {
+        resolvedSpaceId, resolvedViewId, resolvedTag, resolvedDocs, resolvedHighlightIds, depth,
+      } = resolveAskRequestScope(scope);
 
       try {
         const result = await client.ai.askStream(

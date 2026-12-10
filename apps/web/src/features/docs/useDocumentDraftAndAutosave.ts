@@ -26,6 +26,67 @@ import { useEditorMarginaliaAnchors } from "./useEditorMarginaliaAnchors.ts";
 
 export type { AutosaveFlightState };
 
+interface ConflictRestoreInput {
+  readonly documentId?: DocumentId | undefined;
+  readonly workspaceScope: string;
+  readonly canonicalEditorBody: string;
+}
+
+type DraftSessionResetArgs = Pick<
+  UseDocumentDraftAndAutosaveOptions,
+  | "mode"
+  | "latestDraftRef"
+  | "primaryScrollRef"
+  | "tocJumpLockUntilRef"
+  | "activeHeadingStore"
+  | "setViewModeOverride"
+  | "setEditorMode"
+  | "setFindOpen"
+  | "setSelectedReaderQuote"
+  | "setShowAgentDiff"
+  | "setConflict"
+  | "setDraftMarkdown"
+  | "setIsDirty"
+  | "setAutosaveStatus"
+> & {
+  readonly restoreInput: ConflictRestoreInput;
+  readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+};
+
+function resetDraftSessionState(args: DraftSessionResetArgs): void {
+  const {
+    restoreInput, mode, latestDraftRef, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
+    setViewModeOverride, setEditorMode, setFindOpen, setSelectedReaderQuote, setShowAgentDiff,
+    setConflict, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
+  } = args;
+  const restorableConflict = restoreInput.documentId
+    ? readRestorableConflictEmergencyDraft(restoreInput.workspaceScope, restoreInput.documentId)
+    : null;
+  setViewModeOverride(mode ?? null);
+  setEditorMode("rich");
+  setFindOpen(false);
+  setSelectedReaderQuote(null);
+  setShowAgentDiff(false);
+  tocJumpLockUntilRef.current = 0;
+  activeHeadingStore.set(null);
+  primaryScrollRef.current?.scrollTo({ top: 0 });
+  if (restorableConflict) {
+    setConflict({ serverDoc: restorableConflict.serverDoc });
+    lastCleanServerBodyRef.current = restoreInput.canonicalEditorBody;
+    latestDraftRef.current = restorableConflict.contentMarkdown;
+    setDraftMarkdown(restorableConflict.contentMarkdown);
+    setIsDirty(true);
+    setAutosaveStatus("unsaved");
+    return;
+  }
+  setConflict(null);
+  lastCleanServerBodyRef.current = null;
+  latestDraftRef.current = "";
+  setDraftMarkdown("");
+  setIsDirty(false);
+  setAutosaveStatus("idle");
+}
+
 export interface UseDocumentDraftAndAutosaveOptions {
   readonly documentId?: DocumentId | undefined;
   readonly editorSessionKey?: string | undefined;
@@ -117,7 +178,7 @@ export function useDocumentDraftAndAutosave({
     doc?.id === documentId ? canonicalEditorBody : null,
   );
 
-  const conflictRestoreInputRef = useRef({
+  const conflictRestoreInputRef = useRef<ConflictRestoreInput>({
     documentId,
     workspaceScope,
     canonicalEditorBody,
@@ -127,33 +188,12 @@ export function useDocumentDraftAndAutosave({
   }, [canonicalEditorBody, documentId, workspaceScope]);
 
   useEffect(() => {
-    const restoreInput = conflictRestoreInputRef.current;
-    const restorableConflict = restoreInput.documentId
-      ? readRestorableConflictEmergencyDraft(restoreInput.workspaceScope, restoreInput.documentId)
-      : null;
-    setViewModeOverride(mode ?? null);
-    setEditorMode("rich");
-    setFindOpen(false);
-    setSelectedReaderQuote(null);
-    setShowAgentDiff(false);
-    tocJumpLockUntilRef.current = 0;
-    activeHeadingStore.set(null);
-    primaryScrollRef.current?.scrollTo({ top: 0 });
-    if (restorableConflict) {
-      setConflict({ serverDoc: restorableConflict.serverDoc });
-      lastCleanServerBodyRef.current = restoreInput.canonicalEditorBody;
-      latestDraftRef.current = restorableConflict.contentMarkdown;
-      setDraftMarkdown(restorableConflict.contentMarkdown);
-      setIsDirty(true);
-      setAutosaveStatus("unsaved");
-      return;
-    }
-    setConflict(null);
-    lastCleanServerBodyRef.current = null;
-    latestDraftRef.current = "";
-    setDraftMarkdown("");
-    setIsDirty(false);
-    setAutosaveStatus("idle");
+    resetDraftSessionState({
+      restoreInput: conflictRestoreInputRef.current,
+      mode, latestDraftRef, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
+      setViewModeOverride, setEditorMode, setFindOpen, setSelectedReaderQuote, setShowAgentDiff,
+      setConflict, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
+    });
   }, [
     activeHeadingStore, effectiveSessionKey, latestDraftRef, mode, primaryScrollRef,
     setAutosaveStatus, setConflict, setDraftMarkdown, setEditorMode, setFindOpen,
