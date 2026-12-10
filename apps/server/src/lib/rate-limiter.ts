@@ -1,4 +1,5 @@
 import { InkadeError, type InkadeErrorCode } from "@inkade/core";
+import { resolveProxyTrustFromEnv } from "./forwarded-origin.ts";
 
 export interface SlidingWindowRateLimiterOptions {
   readonly maxRequests: number;
@@ -62,7 +63,6 @@ const requestPeerIps = new WeakMap<Request, string>();
 
 /** Number of reverse proxies in front of the server that append to `X-Forwarded-For`. */
 export const DEFAULT_TRUSTED_PROXY_HOPS = 1;
-const MAX_TRUSTED_PROXY_HOPS = 16;
 
 /** Records the authenticated socket/peer address supplied by the HTTP runtime for a request. */
 export function recordRequestPeerIp(req: Request, ip: string): void {
@@ -77,11 +77,7 @@ export function recordRequestPeerIp(req: Request, ip: string): void {
 export function resolveTrustedProxyHops(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): number {
-  const raw = env.INKADE_TRUSTED_PROXY_HOPS;
-  if (raw === undefined) return DEFAULT_TRUSTED_PROXY_HOPS;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_TRUSTED_PROXY_HOPS;
-  return Math.min(parsed, MAX_TRUSTED_PROXY_HOPS);
+  return resolveProxyTrustFromEnv(env).trustedProxyHops;
 }
 
 /**

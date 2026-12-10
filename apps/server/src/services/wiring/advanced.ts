@@ -56,10 +56,12 @@ function createPipelineServices(
     spaceRepo: deps.repos.space,
     propertySchemaRepo: deps.repos.propertySchema,
     documentService: document,
+    outlineRepo: deps.repos.outline,
     attachmentService: attachment,
     auditService: audit,
     sseHub: deps.sseHub,
     onDocumentChanged: notifyDocumentChanged,
+    restoreImportedDocumentCreatedAt: deps.restoreImportedDocumentCreatedAt,
   });
   const pdf = new PdfService(
     {

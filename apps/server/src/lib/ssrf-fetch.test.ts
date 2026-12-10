@@ -568,3 +568,93 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
     expect(await (await loopFetch(new URL("http://localhost:11434/api/tags"))).text()).toBe("ok");
   });
 });
+
+describe("ssrf-fetch: abort propagation through response bodies", () => {
+  async function startHeadersThenStallServer(): Promise<{
+    readonly url: URL;
+    readonly close: () => Promise<void>;
+  }> {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write(" ");
+      // Intentionally never end the response: only a client abort may release this socket.
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("stalling test server did not bind a TCP port");
+    }
+    return {
+      url: new URL(`http://127.0.0.1:${address.port}/stall`),
+      close: () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections?.();
+        }),
+    };
+  }
+
+  test("pinnedNodeFetch keeps the abort listener alive and rejects a stalled body", async () => {
+    const server = await startHeadersThenStallServer();
+    try {
+      const startedAt = Date.now();
+      const response = await pinnedNodeFetch(server.url, ["127.0.0.1"], {
+        signal: AbortSignal.timeout(180),
+      });
+      expect(response.status).toBe(200);
+
+      const outcome = await Promise.race([
+        readBytesWithLimit(response, 1024).then(
+          () => ({ kind: "resolved" as const }),
+          (err: unknown) => ({ kind: "rejected" as const, err }),
+        ),
+        Bun.sleep(1_500).then(() => ({ kind: "timeout" as const })),
+      ]);
+      expect(outcome.kind).toBe("rejected");
+      if (outcome.kind !== "rejected") return;
+      expect((outcome.err as Error).name).toBe("TimeoutError");
+      expect(Date.now() - startedAt).toBeLessThan(1_200);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("readBytesWithLimit rejects immediately for an aborted signal and cancels the reader", async () => {
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort(new DOMException("already aborted", "AbortError"));
+    let alreadyAbortedError: unknown;
+    try {
+      await readBytesWithLimit(new Response("abc"), 1024, { signal: alreadyAborted.signal });
+    } catch (err) {
+      alreadyAbortedError = err;
+    }
+    expect((alreadyAbortedError as Error | undefined)?.name).toBe("AbortError");
+
+    let cancelled = false;
+    const stalled = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise<void>(() => {
+          // Never resolve: keep the consumer's read pending until abort.
+        });
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const controller = new AbortController();
+    const reading = readBytesWithLimit(new Response(stalled), 1024, { signal: controller.signal });
+    await Bun.sleep(20);
+    controller.abort(new DOMException("client aborted", "AbortError"));
+    let readingError: unknown;
+    try {
+      await reading;
+    } catch (err) {
+      readingError = err;
+    }
+    expect((readingError as Error | undefined)?.name).toBe("AbortError");
+    expect(cancelled).toBe(true);
+  });
+});

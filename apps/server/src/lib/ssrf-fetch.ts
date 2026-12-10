@@ -290,6 +290,13 @@ function toPinnedLookupEntries(resolvedIps: readonly string[]): readonly PinnedL
   return entries;
 }
 
+function abortReasonFromSignal(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error
+    ? reason
+    : new DOMException("The operation was aborted.", "AbortError");
+}
+
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 /**
@@ -370,16 +377,43 @@ export async function pinnedNodeFetch(
 
   return new Promise<Response>((resolve, reject) => {
     let settled = false;
+    let bodySettled = false;
+    let signalCleaned = false;
+    let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let incoming: http.IncomingMessage | null = null;
     const cleanupSignal = () => {
-      if (signal) {
-        signal.removeEventListener("abort", onAbort);
-      }
+      if (!signal || signalCleaned) return;
+      signalCleaned = true;
+      signal.removeEventListener("abort", onAbort);
     };
-    const fail = (err: unknown) => {
+    const failRequest = (err: unknown) => {
       if (settled) return;
       settled = true;
       cleanupSignal();
       reject(err instanceof Error ? err : new Error(String(err)));
+    };
+    const failBody = (err: unknown) => {
+      if (bodySettled || !bodyController) return;
+      bodySettled = true;
+      cleanupSignal();
+      const reason = err instanceof Error ? err : new Error(String(err));
+      try {
+        bodyController.error(reason);
+      } catch {
+        // intentional-fallback: the stream may already be closed by a concurrent cancel/end event.
+      }
+    };
+    const destroyUpstream = (reason: Error) => {
+      try {
+        incoming?.destroy(reason);
+      } catch {
+        // intentional-fallback: best-effort socket teardown after the stream is already gone
+      }
+      try {
+        req.destroy(reason);
+      } catch {
+        // intentional-fallback: best-effort socket teardown after the request completed
+      }
     };
 
     const requestFn = url.protocol === "https:" ? https.request : http.request;
@@ -404,7 +438,7 @@ export async function pinnedNodeFetch(
           return;
         }
         settled = true;
-        cleanupSignal();
+        incoming = inc;
 
         const resHeaders = new Headers();
         for (const [key, val] of Object.entries(inc.headers)) {
@@ -418,6 +452,7 @@ export async function pinnedNodeFetch(
         const status = inc.statusCode ?? 200;
         const isNullBody = NULL_BODY_STATUSES.has(status) || method === "HEAD";
         if (isNullBody) {
+          cleanupSignal();
           inc.resume();
           resolve(
             new Response(null, {
@@ -431,22 +466,47 @@ export async function pinnedNodeFetch(
 
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
+            bodyController = controller;
             inc.on("data", (chunk: Buffer | Uint8Array | string) => {
+              if (bodySettled || signal?.aborted) return;
               const bytes =
                 typeof chunk === "string"
                   ? new TextEncoder().encode(chunk)
                   : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-              controller.enqueue(bytes);
+              try {
+                controller.enqueue(bytes);
+              } catch {
+                bodySettled = true;
+                cleanupSignal();
+                inc.destroy();
+              }
             });
             inc.on("end", () => {
-              controller.close();
+              if (bodySettled) return;
+              bodySettled = true;
+              cleanupSignal();
+              try {
+                controller.close();
+              } catch {
+                // intentional-fallback: concurrent cancel already closed the stream
+              }
             });
             inc.on("error", (err) => {
-              controller.error(err);
+              failBody(err);
+            });
+            inc.on("close", () => {
+              failBody(new Error("Upstream response closed before the body completed"));
             });
           },
-          cancel() {
-            inc.destroy();
+          cancel(reason) {
+            if (bodySettled) return;
+            bodySettled = true;
+            cleanupSignal();
+            try {
+              inc.destroy(reason instanceof Error ? reason : undefined);
+            } catch {
+              // intentional-fallback: best-effort response drain after consumer cancellation
+            }
           },
         });
         resolve(
@@ -460,19 +520,21 @@ export async function pinnedNodeFetch(
     );
 
     const onAbort = () => {
-      const abortReason: unknown = signal?.reason;
-      const reason =
-        abortReason instanceof Error
-          ? abortReason
-          : new DOMException("The operation was aborted.", "AbortError");
-      req.destroy(reason);
-      fail(reason);
+      if (!signal) return;
+      const reason = abortReasonFromSignal(signal);
+      if (!settled) {
+        destroyUpstream(reason);
+        failRequest(reason);
+        return;
+      }
+      destroyUpstream(reason);
+      failBody(reason);
     };
     if (signal) {
       signal.addEventListener("abort", onAbort, { once: true });
     }
 
-    req.on("error", fail);
+    req.on("error", failRequest);
     if (bodyBuffer && bodyBuffer.byteLength > 0) {
       req.write(bodyBuffer);
     }
@@ -625,7 +687,18 @@ export function createPinnedFetchForTransport(
   };
 }
 
-export async function readBytesWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+export interface ReadBytesWithLimitOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
+export async function readBytesWithLimit(
+  response: Response,
+  maxBytes: number,
+  options: ReadBytesWithLimitOptions = {},
+): Promise<Uint8Array> {
+  const { signal } = options;
+  if (signal?.aborted) throw abortReasonFromSignal(signal);
+
   const contentLength = response.headers.get("content-length");
   if (contentLength) {
     const declared = Number(contentLength);
@@ -640,6 +713,7 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
   const reader = response.body?.getReader();
   if (!reader) {
     const buf = new Uint8Array(await response.arrayBuffer());
+    if (signal?.aborted) throw abortReasonFromSignal(signal);
     if (buf.byteLength > maxBytes) {
       throw new InkadeError(
         "VALIDATION_ERROR",
@@ -652,7 +726,8 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
   const chunks: Uint8Array[] = [];
   let total = 0;
   while (true) {
-    const { done, value } = await reader.read();
+    if (signal?.aborted) throw abortReasonFromSignal(signal);
+    const { done, value } = await readChunkWithSignal(reader, signal);
     if (done) break;
     if (value) {
       total += value.byteLength;
@@ -674,4 +749,27 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
     offset += chunk.byteLength;
   }
   return out;
+}
+
+async function readChunkWithSignal(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal | undefined,
+): Promise<Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>>> {
+  if (!signal) return reader.read();
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          const reason = abortReasonFromSignal(signal);
+          reject(reason);
+          void reader.cancel(reason).catch(() => { /* best-effort cancel after abort */ });
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }

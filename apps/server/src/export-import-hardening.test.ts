@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { strFromU8, unzipSync, zipSync } from "fflate";
 import { parseHTML } from "linkedom";
 import {
@@ -10,7 +11,7 @@ import {
   type PublicSiteDocDetail,
   type PublicSiteMeta,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   buildGardenFilenameMap,
@@ -75,6 +76,205 @@ function concatBytes(...chunks: Uint8Array[]): Uint8Array {
   }
   return out;
 }
+
+describe("Workspace ZIP attachment round-trip", () => {
+  test("ships attachment binaries and rebinds their URLs to the importing instance", async () => {
+    const source = await startTestServer({ prefix: "inkade-export-attachments-source-" });
+    const target = await startTestServer({ prefix: "inkade-export-attachments-target-" });
+
+    const spaces = (await (
+      await fetch(`${source.baseUrl}/api/v1/spaces`, {
+        headers: { "x-inkade-workspace": DEFAULT_WORKSPACE_ID },
+      })
+    ).json()) as { spaces?: { id?: string }[] };
+    const spaceId = spaces.spaces?.[0]?.id ?? DEFAULT_SPACE_IDS.research;
+
+    const form = new FormData();
+    form.set("file", new Blob([TINY_PNG_BYTES], { type: "image/png" }), "diagram.png");
+    const uploaded = (await (
+      await fetch(`${source.baseUrl}/api/v1/attachments`, { method: "POST", body: form })
+    ).json()) as { attachment?: { id?: string }; downloadUrl?: string };
+    const oldId = uploaded.attachment?.id;
+    const oldUrl = uploaded.downloadUrl;
+    expect(oldId).toBeTruthy();
+    expect(oldUrl).toBeTruthy();
+
+    await fetch(`${source.baseUrl}/api/v1/documents`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-inkade-workspace": DEFAULT_WORKSPACE_ID,
+      },
+      body: JSON.stringify({
+        spaceId,
+        kind: "article",
+        title: "带图片的文章",
+        contentMarkdown: `# 带图片的文章\n\n![架构图](${oldUrl})\n`,
+      }),
+    });
+
+    const zipBytes = new Uint8Array(
+      await (await fetch(`${source.baseUrl}/api/v1/export/zip`)).arrayBuffer(),
+    );
+    const entries = unzipSync(zipBytes);
+    const mediaName = Object.keys(entries).find((name) => name.endsWith(`-${oldId}-diagram.png`) || name.includes(`_attachments/${oldId}-`));
+    expect(mediaName).toBeTruthy();
+    expect(new Uint8Array(entries[mediaName!]!)).toEqual(TINY_PNG_BYTES);
+    const markdownName = Object.keys(entries).find(
+      (name) => name.endsWith(".md") && strFromU8(entries[name]!).includes("带图片的文章"),
+    );
+    expect(markdownName).toBeTruthy();
+    const exportedMarkdown = strFromU8(entries[markdownName!]!);
+    expect(exportedMarkdown).not.toContain(oldUrl!);
+    expect(exportedMarkdown).toContain(`_attachments/${oldId}-diagram.png`);
+
+    const importRes = await fetch(`${target.baseUrl}/api/v1/import/commit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        format: "obsidian",
+        filename: "export.zip",
+        payloadBase64: Buffer.from(zipBytes).toString("base64"),
+        conflictPolicy: "rename",
+      }),
+    });
+    expect(importRes.status).toBe(201);
+    const imported = (await importRes.json()) as { attachmentIds?: string[] };
+    expect(imported.attachmentIds?.length ?? 0).toBeGreaterThan(0);
+
+    const list = (await (
+      await fetch(`${target.baseUrl}/api/v1/documents?limit=50`, {
+        headers: { "x-inkade-workspace": DEFAULT_WORKSPACE_ID },
+      })
+    ).json()) as { documents?: { id?: string; title?: string }[] };
+    const importedSummary = list.documents?.find((doc) => doc.title === "带图片的文章");
+    expect(importedSummary?.id).toBeTruthy();
+    const detail = (await (
+      await fetch(`${target.baseUrl}/api/v1/documents/${importedSummary!.id}`, {
+        headers: { "x-inkade-workspace": DEFAULT_WORKSPACE_ID },
+      })
+    ).json()) as { document?: { contentMarkdown?: string } };
+    const newUrl = /\/api\/v1\/attachments\/([^/)\s]+)\/download/.exec(
+      detail.document?.contentMarkdown ?? "",
+    )?.[0];
+    expect(newUrl).toBeTruthy();
+    expect(newUrl).not.toBe(oldUrl);
+    expect(detail.document?.contentMarkdown).not.toContain("_attachments/");
+
+    const download = await fetch(`${target.baseUrl}${newUrl!}`);
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(TINY_PNG_BYTES);
+  });
+});
+
+describe("Workspace ZIP outline shape round-trip", () => {
+  test("preserves kind, createdAt, hierarchy, and checked task state", async () => {
+    const source = await startTestServer({ prefix: "inkade-export-shape-source-" });
+    const target = await startTestServer({ prefix: "inkade-export-shape-target-" });
+    const createdAt = "2024-01-02T03:04:05.000Z";
+    const jsonHeaders = {
+      "content-type": "application/json",
+      "x-inkade-workspace": DEFAULT_WORKSPACE_ID,
+    };
+
+    const spaces = (await (
+      await fetch(`${source.baseUrl}/api/v1/spaces`, { headers: jsonHeaders })
+    ).json()) as { spaces?: { id?: string; slug?: string }[] };
+    const dailySpaceId = spaces.spaces?.find((space) => space.slug === "daily")?.id;
+    expect(dailySpaceId).toBeTruthy();
+
+    const created = (await (
+      await fetch(`${source.baseUrl}/api/v1/documents`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          spaceId: dailySpaceId,
+          kind: "outline",
+          title: "Outline · 结构测试",
+          contentMarkdown: "",
+        }),
+      })
+    ).json()) as { document?: { id?: string; kind?: string } };
+    const documentId = created.document?.id;
+    expect(documentId).toBeTruthy();
+    expect(created.document?.kind).toBe("outline");
+
+    const rootNode = (await (
+      await fetch(`${source.baseUrl}/api/v1/outline-nodes`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          documentId,
+          parentNodeId: null,
+          contentMarkdown: "顶层任务",
+          checked: false,
+        }),
+      })
+    ).json()) as { node?: { id?: string } };
+    expect(rootNode.node?.id).toBeTruthy();
+    await fetch(`${source.baseUrl}/api/v1/outline-nodes`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        documentId,
+        parentNodeId: rootNode.node!.id,
+        contentMarkdown: "子任务",
+        checked: true,
+        scheduledDate: "2026-05-01",
+      }),
+    });
+
+    const db = new Database(source.dbPath);
+    db.query("UPDATE documents SET created_at = ? WHERE id = ?").run(createdAt, documentId!);
+    db.close();
+
+    const zipBytes = new Uint8Array(
+      await (await fetch(`${source.baseUrl}/api/v1/export/zip`)).arrayBuffer(),
+    );
+    const imported = await fetch(`${target.baseUrl}/api/v1/import/commit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        format: "obsidian",
+        filename: "export.zip",
+        payloadBase64: Buffer.from(zipBytes).toString("base64"),
+        conflictPolicy: "rename",
+      }),
+    });
+    expect(imported.status).toBe(201);
+
+    const list = (await (
+      await fetch(`${target.baseUrl}/api/v1/documents?limit=50`, { headers: jsonHeaders })
+    ).json()) as { documents?: { id?: string; title?: string }[] };
+    const summary = list.documents?.find((doc) => doc.title === "Outline · 结构测试");
+    expect(summary?.id).toBeTruthy();
+    const detail = (await (
+      await fetch(`${target.baseUrl}/api/v1/documents/${summary!.id}`, { headers: jsonHeaders })
+    ).json()) as {
+      document?: { kind?: string; createdAt?: string; contentMarkdown?: string };
+      nodes?: {
+        id?: string;
+        parentNodeId?: string | null;
+        contentMarkdown?: string;
+        checked?: boolean | null;
+        scheduledDate?: string | null;
+      }[];
+    };
+
+    expect(detail.document?.kind).toBe("outline");
+    expect(detail.document?.createdAt).toBe(createdAt);
+    const nodes = detail.nodes ?? [];
+    expect(nodes.length).toBe(2);
+    const root = nodes.find((node) => node.contentMarkdown === "顶层任务");
+    const child = nodes.find((node) => node.contentMarkdown === "子任务");
+    expect(root?.checked).toBe(false);
+    expect(child?.parentNodeId).toBe(root?.id);
+    expect(child?.checked).toBe(true);
+    expect(child?.scheduledDate).toBe("2026-05-01");
+    expect(detail.document?.contentMarkdown).not.toContain("kind: outline");
+    expect(detail.document?.contentMarkdown).not.toContain("createdAt:");
+  });
+});
 
 describe("Export & Import Hardening: Lossless --- dividers, CJK garden slugs, nested Notion ZIPs & HTML charsets", () => {
   test("preserves leading --- dividers and paragraphs in both Markdown and DOCX exports", async () => {

@@ -45,3 +45,22 @@ export function rewriteDocxMediaReferences(
   }
   return next;
 }
+
+/** Binds relative Markdown media links from an exported workspace ZIP to newly uploaded attachments. */
+export function rewriteRelativeAttachmentReferences(
+  markdown: string,
+  candidate: ParsedImportDocCandidate,
+  attachmentDownloadByKey: ReadonlyMap<string, AttachmentDownload>,
+): string {
+  const targets = candidate.relativeAttachmentRefs ?? [];
+  if (targets.length === 0) return markdown;
+  let next = markdown;
+  for (const target of targets) {
+    const uploaded =
+      attachmentDownloadByKey.get(target.toLowerCase()) ??
+      attachmentDownloadByKey.get(target.split("/").pop()?.toLowerCase() ?? "");
+    if (!uploaded) continue;
+    next = next.replaceAll(`](${target})`, `](${uploaded.url})`);
+  }
+  return next;
+}

@@ -117,4 +117,11 @@ export interface CreateInkadeServicesDeps {
   readonly ingestTransport?: IngestServiceTransport | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
+  readonly restoreImportedDocumentCreatedAt?:
+    | ((input: {
+        readonly workspaceId: WorkspaceId;
+        readonly documentId: DocumentId;
+        readonly createdAt: string;
+      }) => Promise<void> | void)
+    | undefined;
 }

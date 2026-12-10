@@ -65,15 +65,19 @@ INKADE_SANDBOX_ORIGIN=https://{id}.inkade-sandbox.example
 # Or enable degraded single-domain sandbox mode if you only own one hostname:
 # INKADE_SANDBOX_SAME_SITE=true
 # Reverse-proxy hop count used to resolve the client IP for rate limiting
-# (`X-Forwarded-For` is read from the right, default 1, clamped to 0..16):
+# (`X-Forwarded-For` is read from the right, default 1, clamped to 1..16):
 # INKADE_TRUSTED_PROXY_HOPS=1
 ```
 
+> **`INKADE_TRUST_PROXY`** (`apps/server/src/lib/forwarded-origin.ts`): set to `true` to trust
+> `X-Forwarded-For` / `X-Forwarded-Host` / `X-Forwarded-Proto`, or directly to a positive hop count
+> (e.g. `1` behind Nginx/Caddy, clamped to `1..16`) as shorthand. `false`, `0`, empty, and invalid
+> values fail closed. `INKADE_TRUSTED_PROXY_HOPS`, when set, always overrides the hop count.
+>
 > **`INKADE_TRUSTED_PROXY_HOPS`** (`apps/server/src/lib/rate-limiter.ts`): the number of reverse
 > proxies in front of Inkade. With the default `1` a single Nginx/Caddy/Tunnel hop is trusted and
-> the *right-most* `X-Forwarded-For` entry becomes the rate-limit identity; `0` disables
-> `X-Forwarded-For` entirely (direct connections only); invalid/out-of-range values fall back to
-> the clamped default rather than trusting a client-supplied header chain.
+> the *right-most* `X-Forwarded-For` entry becomes the rate-limit identity; invalid/out-of-range
+> values fall back to the clamped default rather than trusting a client-supplied header chain.
 
 ### Step 2: Start the Container
 
@@ -156,7 +160,7 @@ Verify these controls before opening your instance to the internet:
 - [ ] `INKADE_LOCAL_AUTO_AUTH=false` (never expose passwordless local auto-auth publicly; production refuses non-loopback `HOST` unless `INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH=true` is explicitly set).
 - [ ] `INKADE_AUTH_SECRET` is a unique 32+ character random value.
 - [ ] `INKADE_BASE_URL` matches your HTTPS public origin (`https://notes.example.com`) so Better Auth `trustedOrigins` validates proxy `Origin` headers cleanly, and your reverse proxy forwards `X-Forwarded-Host` and `X-Forwarded-Proto` (or `INKADE_CORS_ORIGINS` includes the public origin) so cookie-authenticated mutations pass CSRF origin validation.
-- [ ] Set `INKADE_TRUST_PROXY=<hops>` (e.g. `1` behind Nginx/Caddy/Cloudflare) when running behind a reverse proxy so `/api/auth/*` rate limiting buckets per real client IP instead of the proxy address.
+- [ ] Set `INKADE_TRUST_PROXY=1` (positive hop count) behind one reverse proxy, or `INKADE_TRUST_PROXY=true` with `INKADE_TRUSTED_PROXY_HOPS=1`, so `/api/auth/*` rate limiting buckets per real client IP instead of the proxy address.
 - [ ] `INKADE_ALLOW_SIGNUP=false` (or left unset) and initial owner account has already been registered right after first boot.
 - [ ] MCP integrations use least-privilege scoped tokens (`spaceIds`, `tagAllowlist`, `allowedKinds`, `denyHardDelete: true`).
 - [ ] Untrusted attachment downloads remain safe (`GET /api/v1/attachments/:id/download` forces `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox` for HTML/SVG files).

@@ -30,7 +30,10 @@ import {
   parseBearerHeader,
   resolvePrincipalContextFromRequest,
 } from "./auth/principal.ts";
-import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
+import {
+  resolveProxyTrustFromEnv,
+  sanitizeForwardedPrefix,
+} from "./lib/forwarded-origin.ts";
 import {
   DEFAULT_AUTH_BRUTE_FORCE_MAX_REQUESTS,
   DEFAULT_AUTH_BRUTE_FORCE_WINDOW_MS,
@@ -39,7 +42,6 @@ import {
   recordRequestPeerIp,
   resolveRateLimitClientKey,
   resolveRateLimitEnvOverride,
-  resolveTrustedProxyHops,
   SlidingWindowRateLimiter,
 } from "./lib/rate-limiter.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
@@ -270,11 +272,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     options.localAutoAuth ?? process.env.INKADE_LOCAL_AUTO_AUTH === "true";
   // Reverse-proxy trust is a single deployment switch: when it is off, every `X-Forwarded-*`
   // header (host/proto/port/for) is ignored for origin resolution and rate-limit keying.
-  const trustProxy = options.trustProxy ?? process.env.INKADE_TRUST_PROXY === "true";
+  const proxyTrust = resolveProxyTrustFromEnv();
+  const trustProxy = options.trustProxy ?? proxyTrust.trustProxy;
   // With a trusted proxy the real client address is read from the right-hand side of the
   // X-Forwarded-For chain (the segment appended by our own proxy). The left-most segment is
   // client-controlled under append-mode proxies and must never key a rate-limit bucket.
-  const trustedProxyHops = resolveTrustedProxyHops();
+  const trustedProxyHops = proxyTrust.trustedProxyHops;
   const allowSignup =
     options.allowSignup ?? process.env.INKADE_ALLOW_SIGNUP === "true";
   const configuredBasePath = sanitizeForwardedPrefix(
@@ -325,6 +328,18 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       backupBeforeMigration: options.backupBeforeMigration,
     });
   const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
+  const restoreImportedDocumentCreatedAt = (input: {
+    readonly workspaceId: string;
+    readonly documentId: string;
+    readonly createdAt: string;
+  }): void => {
+    const result = bundle.sqlite
+      .query("UPDATE documents SET created_at = ? WHERE id = ? AND workspace_id = ?")
+      .run(input.createdAt, input.documentId, input.workspaceId);
+    if (result.changes !== 1) {
+      throw new Error(`Imported document "${input.documentId}" was not found`);
+    }
+  };
 
   const auth = createInkadeAuth({
     db: bundle.db,
@@ -355,6 +370,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     embeddingProvider: options.embeddingProvider,
     embeddingFetch: options.embeddingFetch,
     briefingTransport: options.briefingTransport,
+    restoreImportedDocumentCreatedAt,
   });
 
   let closed = false;

@@ -22,15 +22,51 @@ export interface ForwardedTrust {
   readonly trustProxy?: boolean | undefined;
 }
 
+/** Deployment-level reverse-proxy trust policy derived from one shared env contract. */
+export interface ProxyTrustPolicy {
+  readonly trustProxy: boolean;
+  readonly trustedProxyHops: number;
+}
+
+const DEFAULT_TRUSTED_PROXY_HOPS = 1;
+const MAX_TRUSTED_PROXY_HOPS = 16;
+
+function parsePositiveHopCount(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return null;
+  return Math.min(parsed, MAX_TRUSTED_PROXY_HOPS);
+}
+
 /**
- * Reads the deployment-level `INKADE_TRUST_PROXY` flag. When it is not exactly `"true"` every
- * `X-Forwarded-*` header is ignored, so a directly exposed server can never be poisoned by a
- * client-supplied forwarding header.
+ * Resolves the deployment-level reverse-proxy policy used by origin resolution, CSRF checks,
+ * and rate-limit client keying. `INKADE_TRUST_PROXY=true` trusts forwarding headers, and a
+ * positive integer is shorthand for that value plus the hop count. An explicit
+ * `INKADE_TRUSTED_PROXY_HOPS` always overrides the hop count. All other values fail closed.
+ */
+export function resolveProxyTrustFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ProxyTrustPolicy {
+  const rawTrust = (env.INKADE_TRUST_PROXY ?? "").trim().toLowerCase();
+  const explicitHops = parsePositiveHopCount(env.INKADE_TRUSTED_PROXY_HOPS);
+  const trustHops = parsePositiveHopCount(rawTrust);
+  const trustProxy = rawTrust === "true" || trustHops !== null;
+  return {
+    trustProxy,
+    trustedProxyHops: explicitHops ?? trustHops ?? DEFAULT_TRUSTED_PROXY_HOPS,
+  };
+}
+
+/**
+ * Reads the deployment-level `INKADE_TRUST_PROXY` flag. Positive integer hop counts are trusted
+ * shorthand; any other value except `true` fails closed.
  */
 export function resolveTrustProxyFromEnv(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return env.INKADE_TRUST_PROXY === "true";
+  return resolveProxyTrustFromEnv(env).trustProxy;
 }
 
 function hasValidHostname(host: string): boolean {

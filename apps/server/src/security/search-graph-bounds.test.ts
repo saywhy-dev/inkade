@@ -153,7 +153,7 @@ describe("W1 S07-P2-9: embedding provider calls carry an explicit timeout", () =
     try {
       const vector = await provider.embed("hello world");
       expect(vector.length).toBeGreaterThan(0);
-      expect(recordedBudgets).toContain(60_000);
+      expect(recordedBudgets).toContain(30_000);
     } finally {
       AbortSignal.timeout = originalTimeout;
       for (const [key, value] of [

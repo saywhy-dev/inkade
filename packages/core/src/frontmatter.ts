@@ -328,6 +328,8 @@ export interface ImportedMarkdownDocumentData {
   readonly space?: string | undefined;
   readonly slug?: string | undefined;
   readonly dailyDate?: string | undefined;
+  readonly createdAt?: string | undefined;
+  readonly updatedAt?: string | undefined;
   readonly tags: readonly string[];
   readonly sourceUrl?: string | undefined;
   readonly properties: Record<string, unknown>;
@@ -337,6 +339,16 @@ export interface ImportedMarkdownDocumentData {
 }
 
 const SYSTEM_META_SET = new Set<string>(SYSTEM_FRONTMATTER_KEYS);
+
+function normalizeImportedIsoTimestamp(value: unknown): string | undefined {
+  const raw = value instanceof Date ? value.toISOString() : typeof value === "string" ? value.trim() : "";
+  if (!raw) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) {
+    return undefined;
+  }
+  const parsed = new Date(raw);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
+}
 
 /**
  * Extracts document metadata, custom structured properties, and clean body from raw Markdown + YAML Frontmatter.
@@ -374,6 +386,8 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
   return {
     title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : undefined,
     kind,
+    createdAt: normalizeImportedIsoTimestamp(fm.createdAt),
+    updatedAt: normalizeImportedIsoTimestamp(fm.updatedAt),
     space: typeof fm.space === "string" && fm.space.trim() ? fm.space.trim() : undefined,
     slug: typeof fm.slug === "string" && fm.slug.trim() ? fm.slug.trim() : undefined,
     dailyDate:
