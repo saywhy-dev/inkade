@@ -6,7 +6,7 @@ import type {
   WorkspaceCanvasWidth,
 } from "@inkade/core";
 import { SUPPORTED_LOCALES, type InkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn, SegmentedControl, SegmentedControlItem, SettingRow, Switch } from "@inkade/ui";
+import { Badge, cn, SegmentedControl, SegmentedControlItem, SettingRow, Switch, toastManager } from "@inkade/ui";
 import { BookMarkedIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
@@ -130,7 +130,18 @@ export function DescriptorSettingRows({
     language: {
       value: locale,
       onChange: (next) => {
-        if (typeof next === "string" && isLocaleOption(next)) void setLocale(next);
+        if (typeof next === "string" && isLocaleOption(next)) {
+          const showFailure = (): void => {
+            toastManager.add({
+              title: t("settings.languageLoadFailed"),
+              type: "error",
+              timeout: 4500,
+            });
+          };
+          setLocale(next, (result) => {
+            if (!result.ok && !result.stale) showFailure();
+          });
+        }
       },
     },
     "paper-mode": {

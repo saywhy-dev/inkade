@@ -38,6 +38,7 @@ export const enUSSettings = {
     appearanceAndAccount: "Appearance, Language & Session",
     themeLabel: "Theme",
     languageLabel: "Language",
+    languageLoadFailed: "Could not load this language. Check your connection and try again.",
     themeLight: "Light",
     themeDark: "Dark",
     themeSystem: "System",

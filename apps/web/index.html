@@ -21,9 +21,53 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <title>Inkade — ADE-Native Knowledge Hub</title>
     <script src="./theme-init.js"></script>
+    <style>
+      /* Critical boot shell: paints before the lazy locale chunk and React. No copy, so it can
+         never flash a raw i18n key or the fallback language. React replaces it on first commit. */
+      #root .inkade-boot-shell {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #ffffff;
+        color: #9ca3af;
+      }
+      #root .inkade-boot-mark {
+        width: 18px;
+        height: 18px;
+        border: 2px solid currentColor;
+        border-radius: 5px;
+        transform: rotate(45deg);
+        opacity: 0.7;
+      }
+      #root .inkade-boot-lines {
+        display: grid;
+        gap: 6px;
+        width: 96px;
+      }
+      #root .inkade-boot-lines span {
+        height: 6px;
+        border-radius: 999px;
+        background: currentColor;
+        opacity: 0.4;
+      }
+      #root .inkade-boot-lines span:nth-child(2) { width: 72%; }
+      #root .inkade-boot-lines span:nth-child(3) { width: 48%; }
+      @media (prefers-color-scheme: dark) {
+        #root .inkade-boot-shell { background: #141414; color: #6b7280; }
+      }
+      html.dark #root .inkade-boot-shell { background: #141414; color: #6b7280; }
+    </style>
   </head>
   <body class="bg-background text-foreground antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div class="inkade-boot-shell" aria-hidden="true">
+        <div class="inkade-boot-mark"></div>
+        <div class="inkade-boot-lines"><span></span><span></span><span></span></div>
+      </div>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
