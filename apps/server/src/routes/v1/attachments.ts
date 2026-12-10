@@ -78,6 +78,59 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
   };
 }
 
+export function buildAttachmentStreamResponse(
+  rangeHeader: string | undefined,
+  resolved: { readonly attachment: { readonly filename: string; readonly mimeType: string }; readonly blobPath: string },
+  options?: { readonly cacheControl?: string | undefined },
+): Response {
+  const { attachment, blobPath } = resolved;
+  const file = Bun.file(blobPath);
+  const totalBytes = file.size;
+  const normalizedMime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const isSafeInline =
+    SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) ||
+    normalizedMime.startsWith("audio/") ||
+    normalizedMime.startsWith("video/");
+  const disposition = isSafeInline ? "inline" : "attachment";
+  const sharedHeaders: Record<string, string> = {
+    "accept-ranges": "bytes",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+    ...(options?.cacheControl ? { "cache-control": options.cacheControl } : {}),
+  };
+  const range = parseByteRangeHeader(rangeHeader, totalBytes);
+  if (range) {
+    const sliceLength = range.end - range.start + 1;
+    // `.stream()` keeps Bun from re-applying the request Range to a file-backed body; the
+    // slice itself is lazy, so only the requested bytes are ever read.
+    return new Response(file.slice(range.start, range.end + 1).stream(), {
+      status: 206,
+      headers: buildDownloadHeaders({
+        filename: attachment.filename,
+        mimeType: attachment.mimeType || "application/octet-stream",
+        byteLength: sliceLength,
+        disposition,
+        fallbackFilename: "attachment.bin",
+        extraHeaders: {
+          ...sharedHeaders,
+          "content-range": `bytes ${range.start}-${range.end}/${totalBytes}`,
+        },
+      }),
+    });
+  }
+  return new Response(file.stream(), {
+    status: 200,
+    headers: buildDownloadHeaders({
+      filename: attachment.filename,
+      mimeType: attachment.mimeType || "application/octet-stream",
+      byteLength: totalBytes,
+      disposition,
+      fallbackFilename: "attachment.bin",
+      extraHeaders: sharedHeaders,
+    }),
+  });
+}
+
 export function registerAttachmentRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
@@ -217,51 +270,6 @@ export function registerAttachmentRoutes(
       }
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
-    const { attachment, blobPath } = resolved;
-    const file = Bun.file(blobPath);
-    const totalBytes = file.size;
-    const normalizedMime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-    const isSafeInline =
-      SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) ||
-      normalizedMime.startsWith("audio/") ||
-      normalizedMime.startsWith("video/");
-    const disposition = isSafeInline ? "inline" : "attachment";
-    const range = parseByteRangeHeader(c.req.header("range"), totalBytes);
-    if (range) {
-      const sliceLength = range.end - range.start + 1;
-      // `.stream()` keeps Bun from re-applying the request Range to a file-backed body; the
-      // slice itself is lazy, so only the requested bytes are ever read.
-      return new Response(file.slice(range.start, range.end + 1).stream(), {
-        status: 206,
-        headers: buildDownloadHeaders({
-          filename: attachment.filename,
-          mimeType: attachment.mimeType || "application/octet-stream",
-          byteLength: sliceLength,
-          disposition,
-          fallbackFilename: "attachment.bin",
-          extraHeaders: {
-            "accept-ranges": "bytes",
-            "content-range": `bytes ${range.start}-${range.end}/${totalBytes}`,
-            "x-content-type-options": "nosniff",
-            "content-security-policy": "default-src 'none'; sandbox",
-          },
-        }),
-      });
-    }
-    return new Response(file.stream(), {
-      status: 200,
-      headers: buildDownloadHeaders({
-        filename: attachment.filename,
-        mimeType: attachment.mimeType || "application/octet-stream",
-        byteLength: totalBytes,
-        disposition,
-        fallbackFilename: "attachment.bin",
-        extraHeaders: {
-          "accept-ranges": "bytes",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-        },
-      }),
-    });
+    return buildAttachmentStreamResponse(c.req.header("range"), resolved);
   });
 }

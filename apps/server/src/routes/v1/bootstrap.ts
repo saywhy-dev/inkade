@@ -2,7 +2,9 @@ import type { Hono } from "hono";
 import {
   embedTicketExchangeInputSchema,
   InkadeError,
+  publicShareAttachmentParamSchema,
   publicShareTokenParamSchema,
+  publicSiteAttachmentParamSchema,
   publicSiteDocSlugParamSchema,
   publicSiteSlugParamSchema,
   setupOwnerBodySchema,
@@ -16,6 +18,7 @@ import { resolveForwardedOrigin, type ForwardedTrust } from "../../lib/forwarded
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+import { buildAttachmentStreamResponse } from "./attachments.ts";
 
 export interface BootstrapRouteDeps {
   readonly dialect: StorageDialect;
@@ -123,6 +126,22 @@ export function registerPublicBootstrapRoutes(
     return c.json(shared);
   });
 
+  router.get(
+    "/public/shares/:token/attachments/:id",
+    zValidate("param", publicShareAttachmentParamSchema),
+    async (c) => {
+      const { token, id } = c.req.valid("param");
+      const resolved = await deps.services.share.resolvePublicShareAttachment(
+        token,
+        id,
+        (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
+      );
+      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+        cacheControl: "private, no-store",
+      });
+    },
+  );
+
   router.get("/public/sites/:slug", zValidate("param", publicSiteSlugParamSchema), async (c) => {
     const cached = await deps.services.publicSite.getPublicSiteCached(c.req.valid("param").slug);
     return buildPublicCachedResponse(
@@ -139,13 +158,31 @@ export function registerPublicBootstrapRoutes(
     async (c) => {
       const { slug, docSlug } = c.req.valid("param");
       const cached = await deps.services.publicSite.getPublicSiteDocumentCached(slug, docSlug);
-    return buildPublicCachedResponse(
-      cached.jsonBody,
-      "application/json; charset=utf-8",
-      cached.etag,
-      c.req.header("if-none-match"),
-    );
-  });
+      return buildPublicCachedResponse(
+        cached.jsonBody,
+        "application/json; charset=utf-8",
+        cached.etag,
+        c.req.header("if-none-match"),
+      );
+    },
+  );
+
+  router.get(
+    "/public/sites/:slug/docs/:docSlug/attachments/:id",
+    zValidate("param", publicSiteAttachmentParamSchema),
+    async (c) => {
+      const { slug, docSlug, id } = c.req.valid("param");
+      const resolved = await deps.services.publicSite.resolvePublicSiteAttachment(
+        slug,
+        docSlug,
+        id,
+        (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
+      );
+      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+        cacheControl: "public, max-age=60",
+      });
+    },
+  );
 
   router.post(
     "/auth/embed-ticket/exchange",

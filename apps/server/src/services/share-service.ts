@@ -4,6 +4,8 @@ import {
   InkadeError,
   isSystemInternalDocument,
   resolveDocumentDisplayTitle,
+  type AttachmentId,
+  type AttachmentRecord,
   type CreateShareLinkInput,
   type DocumentId,
   type DocumentRecord,
@@ -13,6 +15,7 @@ import {
   type ShareLinkId,
   type ViewQueryDocumentItem,
   type ViewQueryResponse,
+  type WorkspaceId,
 } from "@inkade/core";
 import type {
   AttachmentRepo,
@@ -27,9 +30,11 @@ import type { Principal } from "../types.ts";
 import {
   degradeArtifactBlocksInMarkdown,
   evaluateEmbeddedInkadeViews,
+  extractReferencedAttachmentIdsFromTexts,
   extractValidInkadeViewBlocks,
   indexSpaceSchemaFields,
   mergeSpacePropertySchemaFields,
+  rewritePublicAttachmentUrls,
   sanitizePublicDocumentProperties,
 } from "./public-view-renderer.ts";
 import {
@@ -156,7 +161,10 @@ export class ShareService {
     return revoked;
   }
 
-  async getPublicShare(token: string): Promise<PublicSharedDocument> {
+  private async loadActivePublicShareDoc(token: string): Promise<{
+    readonly shareLink: ShareLink;
+    readonly doc: DocumentRecord;
+  }> {
     const shareLink = await this.shareRepo.getShareLinkByToken(token);
     if (!shareLink || shareLink.revokedAt !== null) {
       throw new InkadeError("NOT_FOUND", "Share link not found or revoked");
@@ -172,6 +180,37 @@ export class ShareService {
     if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) {
       throw new InkadeError("NOT_FOUND", "Shared document is no longer available");
     }
+    return { shareLink, doc };
+  }
+
+  async resolvePublicShareAttachment(
+    token: string,
+    attachmentId: AttachmentId,
+    resolveBlob: (
+      workspaceId: WorkspaceId,
+      id: AttachmentId,
+    ) => Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }>,
+  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+    const { shareLink, doc } = await this.loadActivePublicShareDoc(token);
+    const texts: string[] = [doc.contentMarkdown];
+    if (doc.kind === "outline") {
+      const outlineNodes = await this.outlineRepo.listOutlineNodes(doc.id);
+      for (const node of outlineNodes) {
+        texts.push(node.contentMarkdown);
+        if (node.noteMarkdown) texts.push(node.noteMarkdown);
+      }
+    }
+    const referenced = extractReferencedAttachmentIdsFromTexts(texts);
+    if (!referenced.has(attachmentId)) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    return resolveBlob(shareLink.workspaceId, attachmentId);
+  }
+
+  async getPublicShare(token: string): Promise<PublicSharedDocument> {
+    const { shareLink, doc } = await this.loadActivePublicShareDoc(token);
+    const buildPublicAttachmentUrl = (attachmentId: string): string =>
+      `/api/v1/public/shares/${encodeURIComponent(token)}/attachments/${encodeURIComponent(attachmentId)}`;
 
     const nodes =
       doc.kind === "outline"
@@ -179,9 +218,12 @@ export class ShareService {
             id: n.id,
             parentNodeId: n.parentNodeId,
             orderKey: n.orderKey,
-            contentMarkdown: n.contentMarkdown,
+            contentMarkdown: rewritePublicAttachmentUrls(n.contentMarkdown, buildPublicAttachmentUrl),
             contentText: n.contentText,
-            noteMarkdown: n.noteMarkdown,
+            noteMarkdown:
+              n.noteMarkdown !== undefined
+                ? rewritePublicAttachmentUrls(n.noteMarkdown, buildPublicAttachmentUrl)
+                : undefined,
             noteText: n.noteText,
             checked: n.checked,
             collapsed: n.collapsed,
@@ -190,7 +232,7 @@ export class ShareService {
           }))
         : undefined;
 
-    const [embeddedViews, safeContentMarkdown] = await Promise.all([
+    const [embeddedViews, degradedMarkdown] = await Promise.all([
       this.resolvePublicEmbeddedViews(shareLink.workspaceId, doc),
       degradeArtifactBlocksInMarkdown(
         this.attachmentRepo,
@@ -199,6 +241,10 @@ export class ShareService {
         doc.contentMarkdown,
       ),
     ]);
+    const safeContentMarkdown = rewritePublicAttachmentUrls(
+      degradedMarkdown,
+      buildPublicAttachmentUrl,
+    );
 
     return {
       document: {

@@ -3,6 +3,8 @@ import {
   isDocumentSavedView,
   publicSiteSlugSchema,
   slugifyTitle,
+  type AttachmentId,
+  type AttachmentRecord,
   type CreatePublicSiteInput,
   type PublicSite,
   type PublicSiteDocumentPayload,
@@ -19,6 +21,8 @@ import {
   assertPrincipalGovernanceAllowed,
   getAllWorkspaceSpaces,
 } from "./scope-guard.ts";
+import { extractReferencedAttachmentIdsFromTexts } from "./public-view-renderer.ts";
+import { selectGardenDocsCachedOp } from "./public-site/selection.ts";
 import {
   exportPublicSiteZipOp,
   generatePublicFeedXmlCachedOp,
@@ -181,6 +185,42 @@ export class PublicSiteService {
 
   async getPublicSiteDocument(slug: string, docSlug: string): Promise<PublicSiteDocumentPayload> {
     return (await this.getPublicSiteDocumentCached(slug, docSlug)).payload;
+  }
+
+  async resolvePublicSiteAttachment(
+    slug: string,
+    docSlug: string,
+    attachmentId: AttachmentId,
+    resolveBlob: (
+      workspaceId: WorkspaceId,
+      id: AttachmentId,
+    ) => Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }>,
+  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+    const site = await this.repos.publicSiteRepo.getPublicSiteBySlug(slug);
+    if (!site || !site.enabled) {
+      throw new InkadeError("NOT_FOUND", `Public garden "${slug}" not found`);
+    }
+    const selection = await selectGardenDocsCachedOp(this.repos, this.caches, site);
+    const matchedSummary = selection.matchingDocs.find((d) => d.slug === docSlug || d.id === docSlug);
+    if (!matchedSummary) {
+      throw new InkadeError("NOT_FOUND", `Document "${docSlug}" not found in garden "${slug}"`);
+    }
+    const doc = await this.repos.documentRepo.getDocumentById(site.workspaceId, matchedSummary.id);
+    if (!doc || doc.trashedAt !== null) {
+      throw new InkadeError("NOT_FOUND", `Document "${docSlug}" not found in garden "${slug}"`);
+    }
+    const texts: string[] = [doc.contentMarkdown];
+    if (doc.kind === "outline") {
+      const nodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
+      for (const node of nodes) {
+        texts.push(node.contentMarkdown);
+        if (node.noteMarkdown) texts.push(node.noteMarkdown);
+      }
+    }
+    if (!extractReferencedAttachmentIdsFromTexts(texts).has(attachmentId)) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    return resolveBlob(site.workspaceId, attachmentId);
   }
 
   generatePublicFeedXmlCached(

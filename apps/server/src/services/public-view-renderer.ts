@@ -71,6 +71,42 @@ export function mergeSpacePropertySchemaFields(
   return merged;
 }
 
+const PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE =
+  /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download(?=[)\s"'<>?#]|$)/g;
+
+/**
+ * Extracts canonical attachment IDs explicitly referenced via `/api/v1/attachments/<id>/download`
+ * inside Markdown or outline node text so public attachment downloads stay strictly scoped to
+ * media embedded in the shared document.
+ */
+export function extractReferencedAttachmentIdsFromTexts(texts: readonly string[]): Set<string> {
+  const ids = new Set<string>();
+  for (const text of texts) {
+    if (!text.includes("/api/v1/attachments/")) continue;
+    PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE.exec(text)) !== null) {
+      if (match[1]) ids.add(match[1]);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Rewrites authenticated `/api/v1/attachments/<id>/download` references inside public-rendered
+ * Markdown into a scoped public share or digital-garden attachment endpoint.
+ */
+export function rewritePublicAttachmentUrls(
+  markdown: string,
+  buildPublicUrl: (attachmentId: string) => string,
+): string {
+  if (!markdown.includes("/api/v1/attachments/")) return markdown;
+  PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE.lastIndex = 0;
+  return markdown.replace(PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE, (_full, id: string) =>
+    buildPublicUrl(id),
+  );
+}
+
 /**
  * Degrades ```inkade-artifact``` blocks into static fallback Markdown when rendering public share
  * pages or Digital Garden HTML/JSON exports.

@@ -30,7 +30,7 @@ import {
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
 import { InboxView } from "./InboxView.tsx";
 import { useBriefingJobs } from "./useBriefingJobs.ts";
-import { useInboxTriage } from "./useInboxTriage.ts";
+import { resolveDefaultInboxTab, useInboxTriage } from "./useInboxTriage.ts";
 
 function makeClip(id: string, title: string, snoozedUntil: string | null = null): DocumentRecord {
   return makeTestDoc({
@@ -684,5 +684,23 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       await queryClient.cancelQueries();
       await handle.unmount();
     }
+  });
+
+  it("lands on the first non-empty actionable bucket when exceptions are empty", () => {
+    expect(
+      resolveDefaultInboxTab("exceptions", { all: 1, exceptions: 0, digest: 0, clips: 1, snoozed: 0 }),
+    ).toBe("clips");
+    expect(
+      resolveDefaultInboxTab("exceptions", { all: 1, exceptions: 0, digest: 1, clips: 0, snoozed: 0 }),
+    ).toBe("digest");
+    expect(
+      resolveDefaultInboxTab("exceptions", { all: 2, exceptions: 1, digest: 0, clips: 1, snoozed: 0 }),
+    ).toBe("exceptions");
+    expect(
+      resolveDefaultInboxTab("digest", { all: 2, exceptions: 0, digest: 1, clips: 1, snoozed: 0 }),
+    ).toBe("digest");
+    expect(
+      resolveDefaultInboxTab("exceptions", { all: 0, exceptions: 0, digest: 0, clips: 0, snoozed: 0 }),
+    ).toBe("exceptions");
   });
 });

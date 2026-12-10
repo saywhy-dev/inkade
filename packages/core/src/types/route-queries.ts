@@ -221,8 +221,17 @@ export const publicSiteIdParamSchema = singleIdParamSchema(publicSiteIdSchema);
 export const threadBindingIdParamSchema = singleIdParamSchema(threadBindingIdSchema);
 export const wakeEventIdParamSchema = singleIdParamSchema(wakeEventIdSchema);
 export const publicShareTokenParamSchema = z.object({ token: z.string().trim().min(1) });
+export const publicShareAttachmentParamSchema = z.object({
+  token: z.string().trim().min(1),
+  id: attachmentIdSchema,
+});
 export const publicSiteSlugParamSchema = z.object({ slug: z.string().trim().min(1) });
 export const publicSiteDocSlugParamSchema = z.object({
   slug: z.string().trim().min(1),
   docSlug: z.string().trim().min(1),
+});
+export const publicSiteAttachmentParamSchema = z.object({
+  slug: z.string().trim().min(1),
+  docSlug: z.string().trim().min(1),
+  id: attachmentIdSchema,
 });

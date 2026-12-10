@@ -25,6 +25,30 @@ import { useInboxSelectedDocReview, useInboxSources } from "./useInboxSources.ts
 import { useInboxTriageMutations } from "./useInboxTriageMutations.ts";
 import { filterInboxEntries, useInboxUrlState } from "./useInboxUrlState.ts";
 
+function countForInboxTab(tab: InboxFilterTab, tabCounts: UnifiedInboxCounts): number {
+  if (tab === "exceptions") return tabCounts.exceptions;
+  if (tab === "digest") return tabCounts.digest;
+  if (tab === "clips") return tabCounts.clips;
+  return tabCounts.snoozed;
+}
+
+/**
+ * Picks the landing inbox bucket when neither the URL nor a session tab click overrides it:
+ * urgent exceptions always surface first, otherwise prefer the configured default if non-empty,
+ * else fall through to the first actionable bucket (`clips` -> `digest`) so fresh captures never
+ * hide behind an empty exceptions screen.
+ */
+export function resolveDefaultInboxTab(
+  defaultTab: InboxFilterTab,
+  tabCounts: UnifiedInboxCounts,
+): InboxFilterTab {
+  if (tabCounts.exceptions > 0) return "exceptions";
+  if (countForInboxTab(defaultTab, tabCounts) > 0) return defaultTab;
+  if (tabCounts.clips > 0) return "clips";
+  if (tabCounts.digest > 0) return "digest";
+  return defaultTab;
+}
+
 function adjustTabCountsWithServerDigest(
   rawTabCounts: UnifiedInboxCounts,
   snoozedItems: readonly UnifiedInboxEntry[],
@@ -120,7 +144,9 @@ function useInboxDerivedQueue(params: {
     [params.sources.summaryQuery.data?.unreadDigestDocsCount, rawTabCounts, snoozedItems],
   );
   const activeTab: InboxFilterTab =
-    params.url.explicitRequestedTab ?? params.url.sessionSelectedTab ?? (tabCounts.exceptions > 0 ? "exceptions" : params.defaultTab);
+    params.url.explicitRequestedTab ??
+    params.url.sessionSelectedTab ??
+    resolveDefaultInboxTab(params.defaultTab, tabCounts);
   const filteredItems = useMemo(
     () => filterInboxEntries(activeTab, params.url.filterText, unifiedItems, snoozedItems, params.t),
     [activeTab, params.t, params.url.filterText, snoozedItems, unifiedItems],

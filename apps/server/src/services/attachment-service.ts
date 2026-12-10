@@ -520,6 +520,28 @@ export class AttachmentService {
     return { attachment, blobPath };
   }
 
+  /**
+   * Resolves a verified attachment blob inside an already-authorized workspace for public share
+   * or public garden endpoints. Callers MUST verify the share/site token and confirm the
+   * attachment is explicitly referenced by the published document before calling this helper.
+   */
+  async resolvePublicBlobById(
+    workspaceId: Principal["workspaceId"],
+    attachmentId: AttachmentId,
+  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+    const attachment = await this.attachmentRepo.getAttachmentById(workspaceId, attachmentId);
+    if (!attachment || attachment.workspaceId !== workspaceId) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
+    try {
+      await access(blobPath);
+    } catch {
+      throw new InkadeError("NOT_FOUND", `Attachment blob "${attachmentId}" is missing on disk`);
+    }
+    return { attachment, blobPath };
+  }
+
   async listAttachments(
     principal: Principal,
     options?: ListAttachmentsOptions,

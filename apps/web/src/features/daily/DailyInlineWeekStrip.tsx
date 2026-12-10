@@ -62,7 +62,7 @@ export function DailyInlineWeekStrip({
             aria-current={day.isActive ? "date" : undefined}
             aria-pressed={day.isActive}
             className={cn(
-              "relative flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors duration-[var(--duration-micro)]",
+              "relative flex min-w-fit flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs transition-colors duration-[var(--duration-micro)]",
               day.isActive
                 ? "bg-background font-semibold text-foreground shadow-2xs ring-1 ring-border/70"
                 : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
@@ -72,8 +72,8 @@ export function DailyInlineWeekStrip({
             onClick={() => onSelectDate(day.dateStr)}
             type="button"
           >
-            <span className="hidden text-[11px] sm:inline">{day.weekday}</span>
-            <span className="font-mono text-xs tabular-nums">{day.dayNumber}</span>
+            <span className="hidden whitespace-nowrap text-[11px] sm:inline">{day.weekday}</span>
+            <span className="whitespace-nowrap font-mono text-xs tabular-nums">{day.dayNumber}</span>
             {day.isToday && (
               <span
                 aria-hidden="true"

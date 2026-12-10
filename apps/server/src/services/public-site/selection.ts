@@ -27,6 +27,7 @@ import {
   extractValidInkadeViewBlocks,
   indexSpaceSchemaFields,
   mergeSpacePropertySchemaFields,
+  rewritePublicAttachmentUrls,
   sanitizePublicDocumentProperties,
 } from "../public-view-renderer.ts";
 import {
@@ -320,17 +321,31 @@ export async function resolvePublicDocDetailOp(
   const visibleById = new Map(ctx.visibleSummaries.map((d) => [d.id, d]));
   const allowedFieldSet = new Set(ctx.meta.exposedFields);
   const { bodyMarkdown: rawBodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
-  const bodyMarkdown = await degradeArtifactBlocksInMarkdown(
+  const buildPublicSiteAttachmentUrl = (attachmentId: string): string =>
+    `/api/v1/public/sites/${encodeURIComponent(ctx.meta.slug)}/docs/${encodeURIComponent(doc.slug)}/attachments/${encodeURIComponent(attachmentId)}`;
+  const degradedBodyMarkdown = await degradeArtifactBlocksInMarkdown(
     repos.attachmentRepo,
     ctx.site.workspaceId,
     doc.id,
     rawBodyMarkdown,
   );
+  const bodyMarkdown = rewritePublicAttachmentUrls(
+    degradedBodyMarkdown,
+    buildPublicSiteAttachmentUrl,
+  );
 
-  const [outlineNodes, rawBacklinks] = await Promise.all([
+  const [rawOutlineNodes, rawBacklinks] = await Promise.all([
     doc.kind === "outline" ? repos.outlineRepo.listOutlineNodes(doc.id) : Promise.resolve(undefined),
     repos.revisionLinkRepo.listBacklinks(ctx.site.workspaceId, doc.id),
   ]);
+  const outlineNodes = rawOutlineNodes?.map((node) => ({
+    ...node,
+    contentMarkdown: rewritePublicAttachmentUrls(node.contentMarkdown, buildPublicSiteAttachmentUrl),
+    noteMarkdown:
+      node.noteMarkdown !== undefined
+        ? rewritePublicAttachmentUrls(node.noteMarkdown, buildPublicSiteAttachmentUrl)
+        : undefined,
+  }));
 
   const backlinkSeen = new Set<DocumentId>();
   const backlinks: PublicSiteBacklinkRef[] = [];
