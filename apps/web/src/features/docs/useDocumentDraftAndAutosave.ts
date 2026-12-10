@@ -8,14 +8,16 @@ import {
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type React from "react";
-import { useEffect, useMemo, useRef } from "react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { ActiveHeadingStore } from "./active-heading-store.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import type {
   DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
-import { useDocumentEmergencyDraftLifecycle } from "./useDocumentEmergencyDraftLifecycle.ts";
+import { useDocumentEmergencyDraftLifecycle, readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import {
   type AutosaveFlightState,
   useDocumentSingleFlightAutosave,
@@ -101,6 +103,8 @@ export function useDocumentDraftAndAutosave({
     readerMeasure,
   });
 
+  const client = useInkadeClient();
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
   const effectiveSessionKey = editorSessionKey ?? documentId ?? "__draft__";
   const hasConflict = Boolean(conflict);
   const conflictServerDoc = conflict?.serverDoc ?? null;
@@ -113,21 +117,43 @@ export function useDocumentDraftAndAutosave({
     doc?.id === documentId ? canonicalEditorBody : null,
   );
 
+  const conflictRestoreInputRef = useRef({
+    documentId,
+    workspaceScope,
+    canonicalEditorBody,
+  });
+  useLayoutEffect(() => {
+    conflictRestoreInputRef.current = { documentId, workspaceScope, canonicalEditorBody };
+  }, [canonicalEditorBody, documentId, workspaceScope]);
+
   useEffect(() => {
+    const restoreInput = conflictRestoreInputRef.current;
+    const restorableConflict = restoreInput.documentId
+      ? readRestorableConflictEmergencyDraft(restoreInput.workspaceScope, restoreInput.documentId)
+      : null;
     setViewModeOverride(mode ?? null);
     setEditorMode("rich");
     setFindOpen(false);
     setSelectedReaderQuote(null);
     setShowAgentDiff(false);
+    tocJumpLockUntilRef.current = 0;
+    activeHeadingStore.set(null);
+    primaryScrollRef.current?.scrollTo({ top: 0 });
+    if (restorableConflict) {
+      setConflict({ serverDoc: restorableConflict.serverDoc });
+      lastCleanServerBodyRef.current = restoreInput.canonicalEditorBody;
+      latestDraftRef.current = restorableConflict.contentMarkdown;
+      setDraftMarkdown(restorableConflict.contentMarkdown);
+      setIsDirty(true);
+      setAutosaveStatus("unsaved");
+      return;
+    }
     setConflict(null);
     lastCleanServerBodyRef.current = null;
     latestDraftRef.current = "";
     setDraftMarkdown("");
     setIsDirty(false);
     setAutosaveStatus("idle");
-    tocJumpLockUntilRef.current = 0;
-    activeHeadingStore.set(null);
-    primaryScrollRef.current?.scrollTo({ top: 0 });
   }, [
     activeHeadingStore, effectiveSessionKey, latestDraftRef, mode, primaryScrollRef,
     setAutosaveStatus, setConflict, setDraftMarkdown, setEditorMode, setFindOpen,
@@ -141,9 +167,9 @@ export function useDocumentDraftAndAutosave({
   });
 
   useDocumentEmergencyDraftLifecycle({
-    documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
+    documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody,
     latestDraftRef, lastCleanServerBodyRef, editorRef, setDraftMarkdown,
-    setIsDirty, setAutosaveStatus, saveMutation, cancelDebouncedAutosave,
+    setIsDirty, setConflict, setAutosaveStatus, saveMutation, cancelDebouncedAutosave,
   });
 
   useEventListener("beforeunload", (event: BeforeUnloadEvent) => {

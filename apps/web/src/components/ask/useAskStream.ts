@@ -201,6 +201,7 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      let succeeded = false;
       dispatch({ type: "start", question: clean });
 
       const resolvedSpaceId =
@@ -265,6 +266,7 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
           provider: result.provider,
           model: result.model,
         });
+        succeeded = true;
       } catch (err) {
         if (!controller.signal.aborted) {
           dispatch({
@@ -277,7 +279,7 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
           abortRef.current = null;
         }
       }
-      return true;
+      return succeeded;
     },
     [client.ai, t, targetLanguage],
   );

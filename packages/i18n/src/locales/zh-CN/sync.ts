@@ -76,6 +76,9 @@ export const zhCNSync = {
     authRevokedTitle: "访问凭证已被吊销",
     authRevokedDesc:
       "出于安全原因，本地只读副本与附件缓存已清空；未推送草稿已隔离保存，可立即导出逃生包。",
+    writePermissionRevokedTitle: "写入权限已被撤销",
+    writePermissionRevokedDesc:
+      "你的编辑已被拒绝且未上传；当前文档已切换为只读。请联系工作区管理员恢复权限。",
     pwaUpdateTitle: "发现新版本可用",
     pwaUpdateCleanDesc: "可在当前工作结束后安全刷新并切换到最新版本。",
     pwaUpdateDirtyDesc:

@@ -1,9 +1,14 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId, type AskCitation } from "@inkade/core";
 import {
   askStreamReducer,
   INITIAL_ASK_STREAM_STATE,
+  useAskStream,
 } from "./useAskStream.ts";
+import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { createTestInkadeClient } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { act, createElement } from "react";
 
 function makeCitation(index: number): AskCitation {
   return {
@@ -111,5 +116,62 @@ describe("useAskStream askStreamReducer", () => {
         model: "none",
       }),
     ).toBe(errored);
+  });
+});
+
+describe("useAskStream.runAsk", () => {
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("returns false on provider failure so the caller keeps the composer prompt", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.ai.askStream = () => Promise.reject(new Error("provider 500"));
+
+    const resolved: { value: boolean | null } = { value: null };
+    function AskProbe() {
+      const { runAsk } = useAskStream("en-US");
+      return createElement(
+        "button",
+        {
+          "data-testid": "ask-run",
+          onClick: () => {
+            void runAsk("provider question", {
+              contextMode: "all",
+              selectedSpaceId: "",
+              selectedViewId: "",
+              selectedTag: "",
+              selectedDocIds: [],
+              searchMode: "hybrid",
+            }).then((success) => {
+              resolved.value = success;
+            });
+          },
+          type: "button",
+        },
+        "run",
+      );
+    }
+
+    const handle = await renderWithApp(createElement(AskProbe), {
+      client,
+      container: harness.container,
+    });
+    try {
+      await act(async () => {
+        (harness!.container.querySelector('[data-testid="ask-run"]') as HTMLButtonElement).click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => resolved.value !== null, {
+        label: "runAsk resolved after provider error",
+      });
+      expect(resolved.value).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
   });
 });

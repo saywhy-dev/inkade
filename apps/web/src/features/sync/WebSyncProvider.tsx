@@ -32,6 +32,7 @@ import {
 } from "../../lib/pwa-update.ts";
 import { createWebSyncRuntime, type WebSyncRuntime } from "../../lib/sync-runtime.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
+import { useSyncPermissionRevocationSignal } from "./useSyncPermissionRevocation.ts";
 import {
   useOptionalWebSyncContext,
   WebSyncContext,
@@ -190,6 +191,17 @@ function useWebSyncActions(runtime: WebSyncRuntime, queryClient: QueryClient) {
   };
 }
 
+function SyncPermissionRevocationWatcher({ queryClient }: { readonly queryClient: QueryClient }): null {
+  const deadLettersState = useSyncDeadLetters();
+  const diagnosticsState = useSyncDiagnostics();
+  useSyncPermissionRevocationSignal({
+    deadLetters: deadLettersState.deadLetters,
+    diagnostics: diagnosticsState.diagnostics,
+    queryClient,
+  });
+  return null;
+}
+
 export function WebSyncProvider({
   client,
   queryClient,
@@ -257,6 +269,7 @@ export function WebSyncProvider({
       rebaseRegistry={rebaseRegistry}
       replicaStore={runtime.replicaStore}
     >
+      <SyncPermissionRevocationWatcher queryClient={queryClient} />
       <WebSyncContext.Provider value={contextValue}>{children}</WebSyncContext.Provider>
     </SyncEngineProvider>
   );
