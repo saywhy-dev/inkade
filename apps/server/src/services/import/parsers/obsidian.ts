@@ -2,7 +2,9 @@ import { basename, extname } from "node:path";
 import {
   extractInlineTags,
   hashTextForEmbedding,
+  importMarkdownWithFrontmatter,
   parseMarkdownWithFrontmatter,
+  SYSTEM_FRONTMATTER_KEYS,
 } from "@inkade/core";
 import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
 import { parseObsidianWikiLinks } from "../../../lib/wikilink-ast.ts";
@@ -51,6 +53,7 @@ function toObsidianDoc(
 ): ParsedImportDocCandidate {
   const rawMarkdown = new TextDecoder().decode(entry.bytes);
   const parsedFm = parseMarkdownWithFrontmatter(rawMarkdown);
+  const imported = importMarkdownWithFrontmatter(rawMarkdown);
   const fileStem = basename(entry.path, ext).trim() || "Untitled";
   const fmTitle =
     typeof parsedFm.frontmatter.title === "string" && parsedFm.frontmatter.title.trim()
@@ -67,7 +70,7 @@ function toObsidianDoc(
 
   const cleanProps: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(parsedFm.frontmatter)) {
-    if (k === "title" || k === "tags" || k === "aliases" || k === "id") continue;
+    if (k === "aliases" || SYSTEM_FRONTMATTER_KEYS.includes(k as (typeof SYSTEM_FRONTMATTER_KEYS)[number])) continue;
     cleanProps[k] = v;
   }
 
@@ -76,18 +79,27 @@ function toObsidianDoc(
     .filter((link) => link.isEmbed)
     .map((link) => link.target.trim())
     .filter(Boolean);
+  const relativeAttachmentRefs = [
+    ...new Set(
+      [...parsedFm.bodyMarkdown.matchAll(/(?:!?\[[^\]]*\]\()([^)\s]+)\)/g)]
+        .map((match) => match[1] ?? "")
+        .filter((target) => isObsidianAttachment(target) && !/^[a-z][a-z0-9+.-]*:/i.test(target)),
+    ),
+  ];
 
   return {
     sourcePath: entry.path,
     folderSegments: folderSegmentsOf(entry.path),
     title: fmTitle,
-    kind: "article",
-    markdownBody: parsedFm.bodyMarkdown.trim(),
+    kind: imported.kind ?? "article",
+    createdAt: imported.createdAt,
+    markdownBody: imported.bodyMarkdown.trim(),
     tags,
     aliases,
     properties: cleanProps,
     contentFingerprint: hashTextForEmbedding(`${fmTitle}\n${parsedFm.bodyMarkdown}`),
     rawWikilinksCount: wikiLinks.length,
     localAttachmentRefs,
+    relativeAttachmentRefs,
   };
 }

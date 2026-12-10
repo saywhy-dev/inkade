@@ -17,7 +17,7 @@ import {
 } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
-import { createChatLanguageModel, validateAiEndpointUrl } from "../ai-provider-factory.ts";
+import { createChatLanguageModel, isPrivateAiEndpointExplicitlyAllowed, validateAiEndpointUrl } from "../ai-provider-factory.ts";
 import { assertScope } from "../scope-guard.ts";
 import {
   BRIEFING_GENERATION_TIMEOUT_MS,
@@ -84,7 +84,7 @@ async function synthesizeBriefingMarkdown(
   }
 
   const validatedBaseUrl = await validateAiEndpointUrl(settings.baseUrl, {
-    allowPrivateLoopback: settings.provider === "ollama",
+    allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(settings.baseUrl),
     resolveDns: transport.resolveDns,
     allowLocalForTest: transport.allowLocalForTest,
   });
@@ -95,7 +95,7 @@ async function synthesizeBriefingMarkdown(
     model: settings.model,
     apiKey: settings.apiKey,
     fetchFn: createPinnedFetchForTransport(transport, {
-      allowPrivateLoopback: settings.provider === "ollama",
+      allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(validatedBaseUrl),
     }),
   });
 

@@ -22,7 +22,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, RevisionLinkRepo, SpaceRepo } from "@inkade/db";
-import { streamAiModelText } from "../lib/ai-stream.ts";
+import { createAiSseTerminalTracker, streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
 import {
   createChatLanguageModel,
@@ -827,15 +827,18 @@ export class AskService {
       return;
     }
 
+    const sseTerminalTracker = createAiSseTerminalTracker();
     const model = createChatLanguageModel({
       provider: prepared.settings.provider,
       baseUrl: prepared.settings.baseUrl,
       model: prepared.settings.model,
       apiKey: prepared.settings.apiKey,
-      fetchFn: createPinnedFetchForTransport(this.transport, {
-        allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(prepared.settings.baseUrl),
-        rejectRedirects: true,
-      }),
+      fetchFn: sseTerminalTracker.wrapFetch(
+        createPinnedFetchForTransport(this.transport, {
+          allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(prepared.settings.baseUrl),
+          rejectRedirects: true,
+        }),
+      ),
     });
 
     let fullText = "";
@@ -848,6 +851,7 @@ export class AskService {
       prompt: prepared.evidencePrompt,
       temperature: prepared.settings.temperature,
       signal,
+      sseTerminalTracker,
       fallbackStreamErrorMessage: "AI provider stream error",
       fallbackFetchErrorMessage: "Failed to stream Ask response",
     })) {

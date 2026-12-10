@@ -3,6 +3,7 @@ import {
   resolveForwardedBaseUrl,
   resolveForwardedHost,
   resolveForwardedOrigin,
+  resolveProxyTrustFromEnv,
   resolveTrustProxyFromEnv,
   sanitizeForwardedHostValue,
   sanitizeForwardedPrefix,
@@ -35,7 +36,8 @@ describe("forwarded origin trust boundary", () => {
   test("trustProxy defaults to INKADE_TRUST_PROXY, so an unset flag never trusts headers", () => {
     expect(resolveTrustProxyFromEnv({})).toBe(false);
     expect(resolveTrustProxyFromEnv({ INKADE_TRUST_PROXY: "false" })).toBe(false);
-    expect(resolveTrustProxyFromEnv({ INKADE_TRUST_PROXY: "1" })).toBe(false);
+    expect(resolveTrustProxyFromEnv({ INKADE_TRUST_PROXY: "0" })).toBe(false);
+    expect(resolveTrustProxyFromEnv({ INKADE_TRUST_PROXY: "yes" })).toBe(false);
     expect(resolveTrustProxyFromEnv({ INKADE_TRUST_PROXY: "true" })).toBe(true);
 
     const previous = process.env.INKADE_TRUST_PROXY;
@@ -46,6 +48,37 @@ describe("forwarded origin trust boundary", () => {
     } finally {
       if (previous === undefined) delete process.env.INKADE_TRUST_PROXY;
       else process.env.INKADE_TRUST_PROXY = previous;
+    }
+  });
+
+  test("documented INKADE_TRUST_PROXY=<hops> enables forwarding trust and selects the hop count", () => {
+    expect(resolveProxyTrustFromEnv({ INKADE_TRUST_PROXY: "1" })).toEqual({
+      trustProxy: true,
+      trustedProxyHops: 1,
+    });
+    expect(resolveProxyTrustFromEnv({ INKADE_TRUST_PROXY: " 3 " })).toEqual({
+      trustProxy: true,
+      trustedProxyHops: 3,
+    });
+    expect(resolveProxyTrustFromEnv({ INKADE_TRUST_PROXY: "true" })).toEqual({
+      trustProxy: true,
+      trustedProxyHops: 1,
+    });
+    expect(
+      resolveProxyTrustFromEnv({
+        INKADE_TRUST_PROXY: "true",
+        INKADE_TRUSTED_PROXY_HOPS: "4",
+      }),
+    ).toEqual({ trustProxy: true, trustedProxyHops: 4 });
+    expect(
+      resolveProxyTrustFromEnv({
+        INKADE_TRUST_PROXY: "2",
+        INKADE_TRUSTED_PROXY_HOPS: "4",
+      }),
+    ).toEqual({ trustProxy: true, trustedProxyHops: 4 });
+    expect(resolveProxyTrustFromEnv({ INKADE_TRUST_PROXY: "999" }).trustedProxyHops).toBe(16);
+    for (const raw of ["", "0", "false", "-1", "abc", "1.5"]) {
+      expect(resolveProxyTrustFromEnv({ INKADE_TRUST_PROXY: raw }).trustProxy).toBe(false);
     }
   });
 

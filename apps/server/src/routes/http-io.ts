@@ -235,12 +235,16 @@ export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
   c: Context<InkadeAppEnv>,
   createStream: (signal: AbortSignal) => AsyncIterable<TEvent>,
   fallbackErrorMessage: string,
+  options?: { readonly initialComment?: string | undefined },
 ): Response {
   return streamSSE(c, async (stream) => {
     const controller = new AbortController();
     const abortHandler = () => controller.abort();
     c.req.raw.signal.addEventListener("abort", abortHandler, { once: true });
     try {
+      if (options?.initialComment) {
+        await stream.write(options.initialComment);
+      }
       for await (const event of createStream(controller.signal)) {
         if (controller.signal.aborted) {
           break;

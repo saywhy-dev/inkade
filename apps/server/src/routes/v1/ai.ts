@@ -46,6 +46,7 @@ export function registerAiRoutes(
       c,
       (signal) => services.aiRewrite.streamPreparedRewrite(prepared, signal),
       "AI stream error",
+      { initialComment: ": connected\n\n" },
     );
   });
 
@@ -56,6 +57,7 @@ export function registerAiRoutes(
       c,
       (signal) => services.ask.streamValidatedAsk(validated, signal),
       "Ask stream error",
+      { initialComment: ": connected\n\n" },
     );
   });
 }

@@ -69,6 +69,18 @@ describe("rate limit client key resolution", () => {
     );
   });
 
+  test("hop count follows the documented INKADE_TRUST_PROXY=<hops> value", () => {
+    expect(resolveTrustedProxyHops({ INKADE_TRUST_PROXY: "3" })).toBe(3);
+    expect(resolveTrustedProxyHops({ INKADE_TRUST_PROXY: "true" })).toBe(1);
+    expect(resolveTrustedProxyHops({ INKADE_TRUST_PROXY: "false" })).toBe(1);
+    expect(
+      resolveTrustedProxyHops({
+        INKADE_TRUST_PROXY: "3",
+        INKADE_TRUSTED_PROXY_HOPS: "2",
+      }),
+    ).toBe(2);
+  });
+
   test("the real socket peer IP is preferred over the shared fallback", () => {
     const req = new Request("http://localhost/api/auth/sign-in/email", {
       headers: { "x-forwarded-for": "203.0.113.42" },

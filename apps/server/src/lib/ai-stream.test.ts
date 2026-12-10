@@ -1,0 +1,239 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { cleanupAllTestServers, startTestServer } from "../test/harness.ts";
+
+afterEach(cleanupAllTestServers);
+
+interface StreamEvent {
+  readonly event: string;
+  readonly data: string;
+}
+
+async function readSseUntilTerminal(
+  res: Response,
+  timeoutMs: number,
+): Promise<{ readonly events: StreamEvent[] }> {
+  const events: StreamEvent[] = [];
+  if (!res.body) return { events };
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const timer = setTimeout(() => {
+    void reader.cancel().catch(() => undefined);
+  }, timeoutMs);
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let sep = buffer.indexOf("\n\n");
+      while (sep >= 0) {
+        const frame = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        sep = buffer.indexOf("\n\n");
+        let event = "message";
+        const dataLines: string[] = [];
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+        }
+        if (dataLines.length > 0) events.push({ event, data: dataLines.join("\n") });
+        if (event === "error" || event === "done") return { events };
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    await reader.cancel().catch(() => undefined);
+  }
+  return { events };
+}
+
+async function jsonRequest<T>(
+  baseUrl: string,
+  method: "POST" | "PUT",
+  path: string,
+  body: unknown,
+): Promise<T> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      "x-inkade-workspace": DEFAULT_WORKSPACE_ID,
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${path} -> ${res.status}: ${text.slice(0, 300)}`);
+  return JSON.parse(text) as T;
+}
+
+type MockMode = "half-cut" | "clean-done" | "stall";
+
+function startAiMock(mode: MockMode): {
+  readonly baseUrl: string;
+  readonly stop: () => Promise<void>;
+} {
+  const encoder = new TextEncoder();
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req) {
+      if (!req.url.endsWith("/chat/completions")) return Response.json({ ok: true });
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            const delta = (content: string) =>
+              `data: ${JSON.stringify({
+                id: "chatcmpl-test",
+                object: "chat.completion.chunk",
+                created: Math.floor(Date.now() / 1000),
+                model: "mock-model",
+                choices: [{ index: 0, delta: { content }, finish_reason: null }],
+              })}\n\n`;
+            controller.enqueue(encoder.encode(delta("Partial ")));
+            if (mode === "half-cut") {
+              // Premature EOF without a terminal sentinel: no DONE, no finish_reason.
+              controller.close();
+              return;
+            }
+            controller.enqueue(encoder.encode(delta("answer.")));
+            if (mode === "stall") return;
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  return {
+    baseUrl: `http://127.0.0.1:${server.port}/v1`,
+    stop: async () => {
+      await server.stop(true);
+    },
+  };
+}
+
+async function configureMockAi(baseUrl: string, gatewayUrl: string): Promise<void> {
+  await jsonRequest(baseUrl, "PUT", "/api/v1/ai/settings", {
+    enabled: true,
+    provider: "custom",
+    baseUrl: gatewayUrl,
+    model: "mock-model",
+    apiKey: "test-key",
+  });
+}
+
+async function ask(baseUrl: string): Promise<Response> {
+  return fetch(`${baseUrl}/api/v1/ask`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-inkade-workspace": DEFAULT_WORKSPACE_ID,
+    },
+    body: JSON.stringify({ question: "What shipped?", mode: "hybrid" }),
+  });
+}
+
+async function createRewriteDocument(baseUrl: string): Promise<string> {
+  const spaces = (await (
+    await fetch(`${baseUrl}/api/v1/spaces`, {
+      headers: { "x-inkade-workspace": DEFAULT_WORKSPACE_ID },
+    })
+  ).json()) as { spaces?: { id?: string }[] };
+  const spaceId = spaces.spaces?.[0]?.id ?? "spc_inbox";
+  const created = await jsonRequest<{ document?: { id?: string } }>(
+    baseUrl,
+    "POST",
+    "/api/v1/documents",
+    {
+      spaceId,
+      kind: "article",
+      title: "SSE fixture",
+      contentMarkdown: "# SSE fixture\n\nOffline sync shipped.",
+    },
+  );
+  const id = created.document?.id;
+  if (!id) throw new Error("rewrite fixture document was not created");
+  return id;
+}
+
+function restoreEnv(name: string, previous: string | undefined): void {
+  if (previous === undefined) delete process.env[name];
+  else process.env[name] = previous;
+}
+
+describe("AI stream terminal contracts", () => {
+  test("reports a half-cut upstream SSE stream as an error, but keeps clean [DONE] compatibility", async () => {
+    const halfCutMock = startAiMock("half-cut");
+    const cleanMock = startAiMock("clean-done");
+    const previousAllowPrivate = process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+    process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS = "true";
+    try {
+      const { baseUrl } = await startTestServer({
+        prefix: "inkade-ai-stream-test-",
+        enableBriefingScheduler: false,
+      });
+
+      await configureMockAi(baseUrl, halfCutMock.baseUrl);
+      const halfCutAskEvents = (await readSseUntilTerminal(await ask(baseUrl), 10_000)).events;
+      expect(halfCutAskEvents.some((e) => e.event === "error")).toBe(true);
+      expect(halfCutAskEvents.some((e) => e.event === "done")).toBe(false);
+
+      const documentId = await createRewriteDocument(baseUrl);
+      const halfCutRewrite = await fetch(`${baseUrl}/api/v1/ai/rewrite/stream`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-inkade-workspace": DEFAULT_WORKSPACE_ID,
+        },
+        body: JSON.stringify({
+          documentId,
+          action: "polish",
+          selectedText: "Offline sync shipped.",
+        }),
+      });
+      const halfCutRewriteEvents = (await readSseUntilTerminal(halfCutRewrite, 10_000)).events;
+      expect(halfCutRewriteEvents.some((e) => e.event === "error")).toBe(true);
+      expect(halfCutRewriteEvents.some((e) => e.event === "done")).toBe(false);
+
+      await configureMockAi(baseUrl, cleanMock.baseUrl);
+      const cleanEvents = (await readSseUntilTerminal(await ask(baseUrl), 10_000)).events;
+      expect(cleanEvents.some((e) => e.event === "done")).toBe(true);
+      expect(cleanEvents.some((e) => e.event === "error")).toBe(false);
+    } finally {
+      await halfCutMock.stop();
+      await cleanMock.stop();
+      restoreEnv("INKADE_ALLOW_PRIVATE_AI_ENDPOINTS", previousAllowPrivate);
+    }
+  });
+
+  test("enforces a generation timeout and flushes SSE headers before the first model delta", async () => {
+    const mock = startAiMock("stall");
+    const previousAllowPrivate = process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+    const previousTimeout = process.env.INKADE_AI_STREAM_GENERATION_TIMEOUT_MS;
+    process.env.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS = "true";
+    process.env.INKADE_AI_STREAM_GENERATION_TIMEOUT_MS = "900";
+    try {
+      const { baseUrl } = await startTestServer({
+        prefix: "inkade-ai-timeout-test-",
+        enableBriefingScheduler: false,
+      });
+      await configureMockAi(baseUrl, mock.baseUrl);
+
+      const startedAt = Date.now();
+      const response = await ask(baseUrl);
+      const headersMs = Date.now() - startedAt;
+      expect(headersMs).toBeLessThan(700);
+
+      const { events } = await readSseUntilTerminal(response, 5_000);
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      expect(events.some((e) => e.event === "error")).toBe(true);
+      expect(events.some((e) => e.event === "done")).toBe(false);
+    } finally {
+      await mock.stop();
+      restoreEnv("INKADE_ALLOW_PRIVATE_AI_ENDPOINTS", previousAllowPrivate);
+      restoreEnv("INKADE_AI_STREAM_GENERATION_TIMEOUT_MS", previousTimeout);
+    }
+  });
+});

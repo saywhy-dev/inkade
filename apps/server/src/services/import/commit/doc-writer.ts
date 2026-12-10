@@ -2,14 +2,16 @@ import { basename, extname } from "node:path";
 import {
   serializeMarkdownWithFrontmatter,
   stripControlPlaneProperties,
+  asOutlineNodeId,
   type DocumentId,
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
+import { buildImportedOutlineCreateOps } from "../../../lib/outline-markdown.ts";
 import { deriveDocumentTrustTier } from "../../../lib/trust.ts";
 import { createFingerprintMatcher, findExistingMatch } from "../matching.ts";
 import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
-import { rewriteDocxMediaReferences } from "./attachments.ts";
+import { rewriteDocxMediaReferences, rewriteRelativeAttachmentReferences } from "./attachments.ts";
 import type { ImportCommitContext } from "./context.ts";
 import { assertScope } from "../../scope-guard.ts";
 
@@ -19,6 +21,54 @@ function yieldEventLoop(): Promise<void> {
   return new Promise((resolve) => {
     setImmediate(resolve);
   });
+}
+
+/** Rebuilds outline nodes from imported Markdown while preserving hierarchy, check state, and task metadata. */
+async function materializeImportedOutline(
+  ctx: ImportCommitContext,
+  documentId: DocumentId,
+  markdown: string,
+): Promise<void> {
+  const actorType: "human" | "agent" = ctx.principal.actorType === "agent" ? "agent" : "human";
+  const ops = buildImportedOutlineCreateOps(
+    documentId,
+    markdown,
+    actorType,
+    ctx.principal.actorId,
+  );
+  const realIdByTempId = new Map<string, string>();
+  const resolveRef = (ref: unknown): string | null => {
+    if (typeof ref !== "string") return null;
+    return realIdByTempId.get(ref) ?? ref;
+  };
+
+  for (const op of ops) {
+    if (op.op !== "create") continue;
+    const parentNodeId = resolveRef(op.parentNodeId);
+    const afterNodeId = resolveRef(op.afterNodeId);
+    const node = await ctx.deps.outlineRepo.createOutlineNode(
+      ctx.principal.workspaceId,
+      {
+        documentId,
+        parentNodeId: parentNodeId ? asOutlineNodeId(parentNodeId) : null,
+        ...(afterNodeId ? { afterNodeId: asOutlineNodeId(afterNodeId) } : {}),
+        contentMarkdown: op.contentMarkdown,
+        checked: op.checked ?? null,
+        ...(op.scheduledDate ? { scheduledDate: op.scheduledDate } : {}),
+        ...(op.dueDate ? { dueDate: op.dueDate } : {}),
+        ...(op.priority ? { priority: op.priority } : {}),
+        ...(op.recurrenceRule ? { recurrenceRule: op.recurrenceRule } : {}),
+        ...(op.durationMin !== undefined ? { durationMin: op.durationMin } : {}),
+      },
+      {
+        actorType,
+        actorId: ctx.principal.actorId,
+        batchId: ctx.batchId,
+        executionMode: "autonomous",
+      },
+    );
+    if (op.tempId) realIdByTempId.set(op.tempId, node.id);
+  }
 }
 
 type EnsureFolderSpace = (segments: readonly string[]) => Promise<Space>;
@@ -64,8 +114,12 @@ export async function writeImportedDocuments(
         ctx.titleOverride && ctx.bundle.docs.length === 1
           ? { ...candidate, title: ctx.titleOverride }
           : candidate;
-      const resolvedBody = rewriteDocxMediaReferences(
-        effectiveCandidate.markdownBody,
+      const resolvedBody = rewriteRelativeAttachmentReferences(
+        rewriteDocxMediaReferences(
+          effectiveCandidate.markdownBody,
+          effectiveCandidate,
+          ctx.attachmentDownloadByKey,
+        ),
         effectiveCandidate,
         ctx.attachmentDownloadByKey,
       );
@@ -171,6 +225,24 @@ async function overwriteExistingDocument(
   );
   state.updatedDocumentIds.push(updated.id);
   state.importedDocMap.set(updated.id, { doc: updated, candidate });
+  if (candidate.kind === "outline") {
+    const existingNodes = await ctx.deps.outlineRepo.listOutlineNodes(existing.id);
+    for (const node of existingNodes) {
+      if (node.deletedAt !== null) continue;
+      await ctx.deps.outlineRepo.softDeleteOutlineNode(
+        ctx.principal.workspaceId,
+        existing.id,
+        node.id,
+        {
+          actorType: ctx.principal.actorType,
+          actorId: ctx.principal.actorId,
+          batchId: ctx.batchId,
+          executionMode: "autonomous",
+        },
+      );
+    }
+    await materializeImportedOutline(ctx, existing.id, resolvedBody);
+  }
   registerTitlesForLookup(ctx, candidate, updated.title, false);
 }
 
@@ -234,6 +306,16 @@ async function createImportedDocument(
       changeSummary: `Imported (${ctx.format})`,
     },
   );
+  if (candidate.createdAt) {
+    await ctx.deps.restoreImportedDocumentCreatedAt?.({
+      workspaceId: ctx.principal.workspaceId,
+      documentId: created.id,
+      createdAt: candidate.createdAt,
+    });
+  }
+  if (candidate.kind === "outline") {
+    await materializeImportedOutline(ctx, created.id, resolvedBody);
+  }
   const afterRev = await ctx.deps.revisionLinkRepo.getRevision(created.id, created.version);
   await ctx.deps.auditService.recordPrincipalEvent(
     ctx.principal,

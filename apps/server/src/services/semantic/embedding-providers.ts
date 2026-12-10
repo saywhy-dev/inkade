@@ -25,7 +25,16 @@ import type {
 } from "./types.ts";
 
 /** Provider budget for a single embedding round-trip (remote providers can stall). */
-const EMBEDDING_REQUEST_TIMEOUT_MS = 60_000;
+const DEFAULT_EMBEDDING_REQUEST_TIMEOUT_MS = 30_000;
+
+function resolveEmbeddingRequestTimeoutMs(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const parsed = Number((env.INKADE_EMBEDDING_REQUEST_TIMEOUT_MS ?? "").trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_EMBEDDING_REQUEST_TIMEOUT_MS;
+  return Math.floor(parsed);
+}
+
 /** Connectivity probes fail fast so the settings dialog never hangs. */
 const EMBEDDING_CONNECTIVITY_TIMEOUT_MS = 20_000;
 
@@ -65,7 +74,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
       value: text,
       maxRetries: 0,
       // A stalled provider must never hang a request or a background indexing job forever.
-      abortSignal: AbortSignal.timeout(EMBEDDING_REQUEST_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(resolveEmbeddingRequestTimeoutMs()),
     });
     if (!Array.isArray(res.embedding) || res.embedding.length === 0) {
       throw new Error(`${this.providerName} embedding response missing vector`);
@@ -79,7 +88,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
       model: this.sdkModel,
       values: [...texts],
       maxRetries: 0,
-      abortSignal: AbortSignal.timeout(EMBEDDING_REQUEST_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(resolveEmbeddingRequestTimeoutMs()),
     });
     return res.embeddings;
   }

@@ -6,6 +6,7 @@ import type {
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  OutlineRepo,
   PropertySchemaRepo,
   RevisionLinkRepo,
   SpaceRepo,
@@ -23,10 +24,18 @@ export interface ImportServiceDeps {
   readonly spaceRepo: SpaceRepo;
   readonly propertySchemaRepo: PropertySchemaRepo;
   readonly documentService: DocumentService;
+  readonly outlineRepo: OutlineRepo;
   readonly attachmentService: AttachmentService;
   readonly auditService: AuditService;
   readonly sseHub: SseHub;
   readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
+  readonly restoreImportedDocumentCreatedAt?:
+    | ((input: {
+        readonly workspaceId: Principal["workspaceId"];
+        readonly documentId: DocumentId;
+        readonly createdAt: string;
+      }) => Promise<void> | void)
+    | undefined;
 }
 
 /** Where an imported attachment ended up, so Markdown/embeds can be pointed at it. */
@@ -47,6 +56,7 @@ export interface ParsedImportDocCandidate {
   readonly folderSegments: readonly string[];
   readonly title: string;
   readonly kind: DocumentKind;
+  readonly createdAt?: string | undefined;
   readonly markdownBody: string;
   readonly tags: readonly string[];
   readonly aliases: readonly string[];
@@ -56,6 +66,7 @@ export interface ParsedImportDocCandidate {
   readonly contentFingerprint: string;
   readonly rawWikilinksCount: number;
   readonly localAttachmentRefs: readonly string[];
+  readonly relativeAttachmentRefs?: readonly string[] | undefined;
   readonly notionLinkTargets?:
     | readonly {
         readonly rawHref: string;

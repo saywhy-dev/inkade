@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
@@ -17,7 +18,8 @@ import {
 import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { extractAttachmentDownloadRefsFromMarkdown } from "../lib/internal-asset-urls.ts";
-import { buildOutlineDocumentMarkdown } from "../lib/outline-markdown.ts";
+import type { ExtractedAttachmentUrlRef } from "../lib/internal-asset-urls.ts";
+import { buildOutlineDocumentMarkdownForExport } from "../lib/outline-markdown.ts";
 import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
@@ -48,7 +50,7 @@ function formatDocumentWithFrontmatter(
 
   const body =
     doc.kind === "outline"
-      ? buildOutlineDocumentMarkdown(parsedExisting.bodyMarkdown, outlineNodes)
+      ? buildOutlineDocumentMarkdownForExport(parsedExisting.bodyMarkdown, outlineNodes)
       : parsedExisting.bodyMarkdown.trimEnd();
 
   return serializeMarkdownWithFrontmatter({
@@ -60,6 +62,42 @@ function formatDocumentWithFrontmatter(
         : undefined,
     keyOrder,
   });
+}
+
+/**
+ * Builds a collision-free ZIP path for an attachment binary. `basename` plus the restrictive
+ * allowlist keeps `..`, absolute paths, and driver separators out of the archive entry name.
+ */
+function attachmentEntryPath(attachmentId: string, rawFilename: string): string {
+  const safeName =
+    rawFilename
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/[^A-Za-z0-9._-]+/g, "_")
+      .replace(/^[._-]+|[^A-Za-z0-9._-]$/g, "")
+      .slice(0, 80) || "attachment.bin";
+  return `_attachments/${attachmentId}-${safeName}`;
+}
+
+/** Resolves a ZIP-relative link from a document entry to a bundled attachment entry. */
+function attachmentRelativeLink(documentPath: string, entryPath: string): string {
+  const link = posix.relative(posix.dirname(documentPath), entryPath);
+  return link.startsWith(".") ? link : `./${link}`;
+}
+
+function rewriteExportedAttachmentUrls(
+  markdown: string,
+  refs: readonly ExtractedAttachmentUrlRef[],
+  entryByAttachmentId: ReadonlyMap<string, string>,
+  documentPath: string,
+): string {
+  let next = markdown;
+  for (const ref of refs) {
+    const entryPath = entryByAttachmentId.get(ref.attachmentId);
+    if (!entryPath) continue;
+    next = next.replaceAll(ref.rawUrl, attachmentRelativeLink(documentPath, entryPath));
+  }
+  return next;
 }
 
 export class ExportService {
@@ -112,7 +150,7 @@ export class ExportService {
     const parsedBody = parseMarkdownWithFrontmatter(doc.contentMarkdown).bodyMarkdown.trimEnd();
     const body =
       doc.kind === "outline"
-        ? buildOutlineDocumentMarkdown(parsedBody, outlineNodes)
+        ? buildOutlineDocumentMarkdownForExport(parsedBody, outlineNodes)
         : parsedBody;
     const docxMarkdown = prepareMarkdownForDocx(body);
 
@@ -226,6 +264,11 @@ export class ExportService {
     const encoder = new TextEncoder();
     const files: Zippable = {};
     const usedPaths = new Set<string>();
+    const plannedDocs: Array<{
+      readonly candidatePath: string;
+      readonly content: string;
+      readonly refs: readonly ExtractedAttachmentUrlRef[];
+    }> = [];
     let exportedCount = 0;
 
     for (const summary of authorizedSummaries) {
@@ -250,7 +293,44 @@ export class ExportService {
         outlineNodes,
         schemaBySpaceId.get(doc.spaceId) ?? [],
       );
-      files[candidatePath] = encoder.encode(content);
+      plannedDocs.push({
+        candidatePath,
+        content,
+        refs: extractAttachmentDownloadRefsFromMarkdown(content),
+      });
+    }
+
+    const entryByAttachmentId = new Map<string, string>();
+    if (this.attachmentService) {
+      const seenAttachmentIds = new Set<string>();
+      for (const planned of plannedDocs) {
+        for (const ref of planned.refs) {
+          if (seenAttachmentIds.has(ref.attachmentId)) continue;
+          seenAttachmentIds.add(ref.attachmentId);
+          try {
+            const { attachment, bytes } = await this.attachmentService.downloadAttachment(
+              principal,
+              asAttachmentId(ref.attachmentId),
+            );
+            const entryPath = attachmentEntryPath(attachment.id, attachment.filename);
+            entryByAttachmentId.set(attachment.id, entryPath);
+            files[entryPath] = bytes;
+          } catch {
+            // intentional-fallback: referenced media outside the caller's scope, already deleted,
+            // or missing on disk is omitted; the document itself still exports fail-closed.
+          }
+        }
+      }
+    }
+    for (const planned of plannedDocs) {
+      files[planned.candidatePath] = encoder.encode(
+        rewriteExportedAttachmentUrls(
+          planned.content,
+          planned.refs,
+          entryByAttachmentId,
+          planned.candidatePath,
+        ),
+      );
     }
 
     const zipBytes = zipSync(files);

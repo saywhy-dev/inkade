@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { streamAiModelText } from "../lib/ai-stream.ts";
+import { createAiSseTerminalTracker, streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
 import {
   createChatLanguageModel,
@@ -292,15 +292,18 @@ export class AiRewriteService {
     prepared: AiRewritePreparedContext,
     signal?: AbortSignal,
   ): AsyncGenerator<AiRewriteStreamEvent, void, void> {
+    const sseTerminalTracker = createAiSseTerminalTracker();
     const model = createChatLanguageModel({
       provider: prepared.provider,
       baseUrl: prepared.baseUrl,
       model: prepared.model,
       apiKey: prepared.apiKey,
-      fetchFn: createPinnedFetchForTransport(this.transport, {
-        allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(prepared.baseUrl),
-        rejectRedirects: true,
-      }),
+      fetchFn: sseTerminalTracker.wrapFetch(
+        createPinnedFetchForTransport(this.transport, {
+          allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(prepared.baseUrl),
+          rejectRedirects: true,
+        }),
+      ),
     });
 
     for await (const event of streamAiModelText({
@@ -309,6 +312,7 @@ export class AiRewriteService {
       prompt: prepared.userPrompt,
       temperature: prepared.temperature,
       signal,
+      sseTerminalTracker,
     })) {
       if (event.type === "aborted") {
         return;
