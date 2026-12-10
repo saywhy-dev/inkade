@@ -317,4 +317,17 @@
     transform: translate(-50%, -50%);
     pointer-events: auto;
   }
+
+  /* Isolated corner close buttons inside Dialog/Sheet/Drawer popups are already position:absolute
+     with no adjacent siblings; expand their 24px icon hit area up to 44px without moving them. */
+  [data-skin] [data-control-family="popup"] > [data-popup-part="close"]::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: min(44px, calc(100% + 20px));
+    block-size: min(44px, calc(100% + 20px));
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
 }

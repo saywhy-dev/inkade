@@ -100,6 +100,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
           <Button
             aria-label={t("document.moreActionsAria")}
             className="text-muted-foreground hover:text-foreground"
+            data-touch-expand="true"
             size="icon-sm"
             title={t("document.moreActionsAria")}
             variant="ghost"

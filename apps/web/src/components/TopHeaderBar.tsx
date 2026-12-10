@@ -90,21 +90,21 @@ function TopHeaderLeadingTriggers({
         <TooltipTrigger
           handle={headerTooltipHandle}
           payload={t("nav.openMenu")}
-          render={<Button aria-label={t("nav.openMenu")} className="shrink-0 lg:hidden" onClick={onOpenMobileNav} size="icon-sm" variant="ghost"><MenuIcon /></Button>}
+          render={<Button aria-label={t("nav.openMenu")} className="shrink-0 lg:hidden" data-touch-expand="true" onClick={onOpenMobileNav} size="icon-sm" variant="ghost"><MenuIcon /></Button>}
         />
       ) : null}
       {!isSettingsRoute && !hideSidebarTrigger && sidebarCollapsed ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
           payload={t("nav.expandSidebar")}
-          render={<Button aria-label={t("nav.expandSidebar")} className="hidden shrink-0 lg:inline-flex" onClick={onExpandSidebar} size="icon-sm" variant="ghost"><PanelLeftOpenIcon /></Button>}
+          render={<Button aria-label={t("nav.expandSidebar")} className="hidden shrink-0 lg:inline-flex" data-touch-expand="true" onClick={onExpandSidebar} size="icon-sm" variant="ghost"><PanelLeftOpenIcon /></Button>}
         />
       ) : null}
       {!isSettingsRoute ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
           payload={t("nav.searchOrCommand")}
-          render={<Button aria-label={t("nav.searchOrCommand")} className="shrink-0 md:hidden" onClick={onOpenCommandPalette} size="icon-sm" variant="ghost"><SearchIcon /></Button>}
+          render={<Button aria-label={t("nav.searchOrCommand")} className="shrink-0 md:hidden" data-touch-expand="true" onClick={onOpenCommandPalette} size="icon-sm" variant="ghost"><SearchIcon /></Button>}
         />
       ) : null}
     </>
@@ -145,11 +145,12 @@ function TopHeaderTrailingActions({
   const { t } = useInkadeTranslation();
   if (isSettingsRoute) {
     return (
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px]">
         <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
         <ActiveAgentActivityBadge activeAgentTools={activeAgentTools} activeRunCount={activeRunCount} />
         <Button
           className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
+          data-touch-expand="true"
           onClick={onBackToWorkspace}
           size="sm"
           variant="outline"
@@ -161,7 +162,7 @@ function TopHeaderTrailingActions({
     );
   }
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px]">
       {!hideInspector && hasDocToc && onToggleRightRail ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
@@ -169,7 +170,7 @@ function TopHeaderTrailingActions({
           render={
             <Button
               aria-label={t("nav.sidebarModeDoc")} aria-pressed={activeRightRail === "toc"}
-              className="hidden lg:inline-flex" onClick={() => onToggleRightRail("toc")}
+              className="hidden lg:inline-flex" data-touch-expand="true" onClick={() => onToggleRightRail("toc")}
               size="icon-sm" variant={activeRightRail === "toc" ? "secondary" : "ghost"}
             >
               <ListTreeIcon />
@@ -190,6 +191,7 @@ function TopHeaderTrailingActions({
             <Button
               aria-label={t("nav.quickCapture")}
               className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
+              data-touch-expand="true"
               onClick={onOpenQuickCapture} size="sm" variant="ghost"
             >
               <PlusIcon />
@@ -206,6 +208,7 @@ function TopHeaderTrailingActions({
             <Button
               aria-label={t("nav.toggleInspector")} aria-pressed={inspectorOpen}
               className="transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985]"
+              data-touch-expand="true"
               onClick={onToggleInspector} size="icon-sm" variant={inspectorOpen ? "secondary" : "ghost"}
             >
               <PanelRightIcon />
@@ -256,7 +259,7 @@ export function TopHeaderBar({
         )}
         data-slot="app-topbar"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:1px] sm:gap-1.5 sm:[--inkade-touch-expand-inline-pad:3px]">
           <TopHeaderLeadingTriggers
             headerTooltipHandle={headerTooltipHandle} hideSidebarTrigger={hideSidebarTrigger}
             isSettingsRoute={isSettingsRoute} onExpandSidebar={onExpandSidebar}
@@ -274,7 +277,7 @@ export function TopHeaderBar({
             ) : null}
             <button
               className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent sm:gap-1.5 sm:px-2 md:hidden"
-              data-slot="mobile-view-switcher-trigger" onClick={() => setMobileSwitcherOpen(true)} type="button"
+              data-slot="mobile-view-switcher-trigger" data-touch-expand="true" onClick={() => setMobileSwitcherOpen(true)} type="button"
             >
               <span className="sr-only">{t("nav.mobileViewSwitcherAria")}</span>
               {mobileCurrentRoute.icon}

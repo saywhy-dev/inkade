@@ -43,7 +43,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/60 bg-muted/85 p-px dark:border-white/[0.07] dark:bg-black/28",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/60 bg-muted/85 p-px [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:1px] dark:border-white/[0.07] dark:bg-black/28",
       className,
     ),
     "data-size": size,
@@ -103,6 +103,7 @@ export function SegmentedControlItem({
     ),
     "data-size": resolvedSize,
     "data-slot": "segmented-control-item",
+    "data-touch-expand": "true",
     ...(shouldSyncAriaPressed ? { "aria-pressed": inferredPressed } : {}),
     ...(hasExplicitPressed ? { "data-pressed": pressed ? "" : undefined } : {}),
     ...(render ? {} : { type: "button" as const }),

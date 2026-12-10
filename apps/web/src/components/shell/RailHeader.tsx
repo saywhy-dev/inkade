@@ -36,11 +36,12 @@ export function RailHeader({
       <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </p>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:10px] [--inkade-touch-expand-inline-pad:2px]">
         {trailing}
         {onClose ? (
           <Button
             aria-label={closeAriaLabel}
+            data-touch-expand="true"
             onClick={onClose}
             size="icon-xs"
             variant="ghost"

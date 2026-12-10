@@ -40,7 +40,10 @@ export function TabsList({
   return (
     <CuTabsList
       {...props}
-      className={className}
+      className={cn(
+        "[--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:0px]",
+        className,
+      )}
       data-inkade-tabs-variant={isInkadeVariant ? variant : undefined}
       size={size === "sm" ? "sm" : "md"}
       variant={resolvedVariant}
@@ -48,8 +51,10 @@ export function TabsList({
   );
 }
 
-export const TabsTab = CuTabsTab;
+export function TabsTab(props: CuTabsTabProps): React.ReactElement {
+  return <CuTabsTab data-touch-expand="true" {...props} />;
+}
 export const TabsPanel = CuTabsPanel;
-export const TabsTrigger = CuTabsTab;
+export const TabsTrigger = TabsTab;
 export const TabsContent = CuTabsPanel;
 export type { CuTabsTabProps as TabsTabProps };

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import type { ControlUiSkin } from "@ctrl-ui/react/skin";
 import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { createRoot as CreateRootFn } from "react-dom/client";
 import {
   createInkadeSkin,
@@ -20,6 +21,9 @@ import {
   preloadControlUiSkinCss,
 } from "./skin-loader.ts";
 import { INKADE_FIXED_LIGHT_SKIN_IDS, isFixedLightInkadeSkin } from "./skin-ids.ts";
+import { Tabs, TabsList, TabsTab } from "./adapters/inkade-tabs.tsx";
+import { CopyButton } from "../primitives/copy-button.tsx";
+import { SegmentedControl, SegmentedControlItem } from "../primitives/segmented-control.tsx";
 import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticPaletteEntry } from "../theme/semantic-palette.ts";
 
 const controlUiDir = resolve(import.meta.dir);
@@ -471,6 +475,42 @@ describe("Control UI touch targets", () => {
     // Gutter controls are 16px wide with a 2px gap, so each may only grow by 1px horizontally.
     expect(gutterBlock).toContain("--inkade-touch-expand-inline-pad: 1px;");
     expect(gutterBlock).toContain("--inkade-touch-expand-block-pad: 4px;");
+  });
+
+  it("expands isolated popup corner close buttons without overriding absolute positioning", () => {
+    const block = readTouchDensityBlock();
+    expect(block).toContain(
+      '[data-skin] [data-control-family="popup"] > [data-popup-part="close"]::after',
+    );
+    expect(block).toContain("inline-size: min(44px, calc(100% + 20px));");
+    expect(block).toContain("block-size: min(44px, calc(100% + 20px));");
+    expect(block).not.toMatch(/\[data-popup-part="close"\]\s*\{[^}]*position:\s*relative/);
+  });
+
+  it("wires gap-bounded opt-in touch expansion on SegmentedControl, Tabs and CopyButton", () => {
+    const segHtml = renderToStaticMarkup(
+      <SegmentedControl>
+        <SegmentedControlItem pressed>One</SegmentedControlItem>
+        <SegmentedControlItem>Two</SegmentedControlItem>
+      </SegmentedControl>,
+    );
+    expect(segHtml).toContain("[--inkade-touch-expand-inline-pad:1px]");
+    expect(segHtml).toContain("[--inkade-touch-expand-block-pad:8px]");
+    expect(segHtml).toContain('data-touch-expand="true"');
+
+    const tabsHtml = renderToStaticMarkup(
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTab value="a">Tab A</TabsTab>
+        </TabsList>
+      </Tabs>,
+    );
+    expect(tabsHtml).toContain("[--inkade-touch-expand-inline-pad:0px]");
+    expect(tabsHtml).toContain("[--inkade-touch-expand-block-pad:6px]");
+    expect(tabsHtml).toContain('data-touch-expand="true"');
+
+    const copyHtml = renderToStaticMarkup(<CopyButton value="hello" />);
+    expect(copyHtml).toContain('data-touch-expand="true"');
   });
 });
 

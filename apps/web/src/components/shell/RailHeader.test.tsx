@@ -38,6 +38,7 @@ describe("RailHeader", () => {
       const close = harness.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Close drawer"]',
       );
+      expect(close?.getAttribute("data-touch-expand")).toBe("true");
       act(() => {
         close?.click();
       });

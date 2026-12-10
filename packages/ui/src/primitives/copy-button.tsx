@@ -72,12 +72,13 @@ export function CopyButton({
     <Button
       aria-label={currentLabel}
       className={cn(
-        "transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+        "transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] [--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:2px]",
         copied && "text-success-text",
         className,
       )}
       data-copied={copied ? "true" : undefined}
       data-slot="copy-button"
+      data-touch-expand="true"
       onClick={(e) => void handleClick(e)}
       size={resolvedSize}
       title={currentLabel}
