@@ -75,6 +75,18 @@ export function readFreshestLibrarySnapshot(
   return toLibraryInlineSnapshot(readCachedLibraryDoc(queryClient, docId) ?? fallback);
 }
 
+/**
+ * Freshest known document version (the optimistic-lock token for whole-array/whole-map writes),
+ * preferring the detail record and falling back to the rendered row.
+ */
+export function readFreshestLibraryVersion(
+  queryClient: QueryClient,
+  docId: DocumentId,
+  fallbackVersion?: number,
+): number | undefined {
+  return readCachedLibraryDoc(queryClient, docId)?.version ?? fallbackVersion;
+}
+
 /** Applies a key-scoped property change; `null`/`undefined` values remove the key. */
 export function applyPropertyChanges(
   base: Readonly<Record<string, unknown>>,

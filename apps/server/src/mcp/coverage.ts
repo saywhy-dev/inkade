@@ -73,6 +73,10 @@ export const REST_OP_MCP_COVERAGE = {
     note: "Consolidated into inspect_document_revisions (pass fromVersion/toVersion)",
   },
   get_daily_outline: { status: "exposed", mcpTool: "get_daily_outline" },
+  ensure_daily_outline: {
+    status: "rest_only",
+    reason: "Idempotent Daily creation is a UI deep-link write; MCP agents create via outline writes.",
+  },
   append_outline_node: { status: "exposed", mcpTool: "append_outline_node" },
   update_outline_node: {
     status: "exposed",
@@ -208,6 +212,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/documents": REST_OP_MCP_COVERAGE.create_document,
   "POST /api/v1/documents/scaffold": REST_OP_MCP_COVERAGE.scaffold_document,
   "GET /api/v1/documents/daily/:date": REST_OP_MCP_COVERAGE.get_daily_outline,
+  "POST /api/v1/documents/daily/:date": REST_OP_MCP_COVERAGE.ensure_daily_outline,
   "GET /api/v1/documents/:id": REST_OP_MCP_COVERAGE.get_document,
   "PATCH /api/v1/documents/:id": REST_OP_MCP_COVERAGE.update_document,
   "DELETE /api/v1/documents/:id": { status: "exposed", mcpTool: "trash_document", note: "Soft trash via trash_document; hard delete blocked/UI-only" },

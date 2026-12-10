@@ -263,6 +263,26 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     }
   });
 
+  test("stopping the stdin watchdog detaches listeners and pauses the resumed stream", () => {
+    const stream = new PassThrough();
+    let eofCalls = 0;
+    const stop = startStdinEofWatchdog(() => {
+      eofCalls += 1;
+    }, stream);
+    expect(stream.isPaused()).toBe(false);
+
+    stop();
+    stop();
+    expect(stream.isPaused()).toBe(true);
+    expect(stream.listenerCount("end")).toBe(0);
+    expect(stream.listenerCount("close")).toBe(0);
+    expect(stream.listenerCount("data")).toBe(0);
+    expect(stream.listenerCount("error")).toBe(0);
+
+    stream.end();
+    expect(eofCalls).toBe(0);
+  });
+
   test("enforces X-Inkade-Sidecar-Secret CSRF defense while preserving /health, scoped Bearer tokens, and /internal/shutdown", async () => {
     const secret = "f".repeat(64);
     let shutdownRequested = 0;
@@ -597,6 +617,7 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         localAutoAuth: true,
         webDistDir: distDir,
         enableBriefingScheduler: false,
+        trustProxy: true,
       });
       await app.ready;
       try {
@@ -611,6 +632,28 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         expect(html.match(/<base\b/gi)).toHaveLength(1);
         expect(html).toContain('<meta name="inkade-base-path" content="/inkade" />');
         expect(html).not.toContain("window.__INKADE_BASE_PATH__");
+
+        const untrustedApp = createInkadeApp({
+          dbPath: join(dir, "untrusted.db"),
+          dataDir: dir,
+          localAutoAuth: true,
+          webDistDir: distDir,
+          enableBriefingScheduler: false,
+          trustProxy: false,
+        });
+        try {
+          await untrustedApp.ready;
+          const spoofed = await untrustedApp.fetch(
+            new Request("http://127.0.0.1/", {
+              headers: { "x-forwarded-prefix": "/evil" },
+            }),
+          );
+          const spoofedHtml = await spoofed.text();
+          expect(spoofedHtml).toContain('<base href="/" />');
+          expect(spoofedHtml).not.toContain("/evil");
+        } finally {
+          untrustedApp.close();
+        }
       } finally {
         app.close();
       }

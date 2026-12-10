@@ -357,6 +357,7 @@ describe("@inkade/desktop bridge", () => {
       };
       const internalsBridge = detectTauriRuntime();
       expect(internalsBridge).not.toBeNull();
+      // Without `transformCallback` the shell can invoke but cannot subscribe to events.
       expect(typeof internalsBridge?.listen).toBe("undefined");
       expect(await internalsBridge?.invoke("ping", { a: 1 })).toBe("from-internals");
       expect(internalCalls).toEqual([{ cmd: "ping", args: { a: 1 } }]);
@@ -389,6 +390,88 @@ describe("@inkade/desktop bridge", () => {
       else delete g["__TAURI__"];
       if (prevInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", prevInternals);
       else delete g["__TAURI_INTERNALS__"];
+    }
+  });
+
+  test("detectTauriRuntime registers real Tauri v2 internal event listeners when __TAURI__ is absent", async () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+    const prevInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
+    const prevEventInternals = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "__TAURI_EVENT_PLUGIN_INTERNALS__",
+    );
+    const invokes: Array<{ cmd: string; args?: Record<string, unknown> | undefined }> = [];
+    const callbacks = new Map<number, (eventData: unknown) => void>();
+    const unregistered: number[] = [];
+    const unregisteredListeners: Array<{ event: string; eventId: number }> = [];
+    let nextCallbackId = 700;
+    let nextEventId = 40;
+    const receivedPayloads: unknown[] = [];
+    try {
+      delete g["__TAURI__"];
+      delete g["__TAURI_EVENT_PLUGIN_INTERNALS__"];
+      g["__TAURI_INTERNALS__"] = {
+        invoke: (cmd: string, args?: Record<string, unknown>) => {
+          invokes.push({ cmd, args });
+          if (cmd === "plugin:event|listen") return Promise.resolve(++nextEventId);
+          return Promise.resolve(null);
+        },
+        transformCallback: (cb: (eventData: unknown) => void) => {
+          const id = nextCallbackId;
+          nextCallbackId += 1;
+          callbacks.set(id, cb);
+          return id;
+        },
+        unregisterCallback: (id: number) => {
+          unregistered.push(id);
+          callbacks.delete(id);
+        },
+      };
+      g["__TAURI_EVENT_PLUGIN_INTERNALS__"] = {
+        unregisterListener: (event: string, eventId: number) => {
+          unregisteredListeners.push({ event, eventId });
+        },
+      };
+
+      const bridge = detectTauriRuntime();
+      expect(bridge).not.toBeNull();
+      expect(typeof bridge?.listen).toBe("function");
+
+      const unlisten = await bridge!.listen!("inkade://deep-link", (payload) =>
+        receivedPayloads.push(payload),
+      );
+      const listenCall = invokes.find((call) => call.cmd === "plugin:event|listen");
+      expect(listenCall?.args).toEqual({
+        event: "inkade://deep-link",
+        target: { kind: "Any" },
+        handler: 700,
+      });
+      expect(invokes.some((call) => call.cmd === "plugin:event|unlisten")).toBe(false);
+
+      // Tauri v2 delivers `{ event, id, payload }`; only the payload reaches the handler.
+      callbacks.get(700)?.({ event: "inkade://deep-link", id: 41, payload: "inkade://doc/doc_1" });
+      expect(receivedPayloads).toEqual(["inkade://doc/doc_1"]);
+
+      unlisten();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(invokes.find((call) => call.cmd === "plugin:event|unlisten")?.args).toEqual({
+        event: "inkade://deep-link",
+        eventId: 41,
+      });
+      expect(unregisteredListeners).toEqual([{ event: "inkade://deep-link", eventId: 41 }]);
+      expect(unregistered).toEqual([700]);
+      expect(callbacks.has(700)).toBe(false);
+    } finally {
+      if (prevTauri) Object.defineProperty(globalThis, "__TAURI__", prevTauri);
+      else delete g["__TAURI__"];
+      if (prevInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", prevInternals);
+      else delete g["__TAURI_INTERNALS__"];
+      if (prevEventInternals) {
+        Object.defineProperty(globalThis, "__TAURI_EVENT_PLUGIN_INTERNALS__", prevEventInternals);
+      } else {
+        delete g["__TAURI_EVENT_PLUGIN_INTERNALS__"];
+      }
     }
   });
 

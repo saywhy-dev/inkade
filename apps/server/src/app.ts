@@ -48,7 +48,11 @@ import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } 
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
-import { shouldCloseConnectionAfterError } from "./routes/http-body-limit.ts";
+import {
+  MCP_JSON_BODY_MAX_BYTES,
+  readRequestBytesWithLimit,
+  shouldCloseConnectionAfterError,
+} from "./routes/http-body-limit.ts";
 import {
   constantTimeSecretMatch,
   registerInternalShutdownRoutes,
@@ -672,7 +676,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       const headers = new Headers(response.headers);
       const isHttps =
         c.req.url.startsWith("https://") ||
-        c.req.header("x-forwarded-proto")?.toLowerCase() === "https";
+        (trustProxy && c.req.header("x-forwarded-proto")?.toLowerCase() === "https");
       headers.append(
         "Set-Cookie",
         `inkade_session_hint=; Path=/; SameSite=Lax; Max-Age=0${isHttps ? "; Secure" : ""}`,
@@ -715,6 +719,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     embedTickets,
     configuredBasePath,
     logger,
+    readRequestBody: readRequestBytesWithLimit,
+    maxJsonBodyBytes: MCP_JSON_BODY_MAX_BYTES,
     trustProxy,
   });
   app.all("/mcp", principalMiddleware, handleMcpRequest);
@@ -735,6 +741,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     webDistDir: options.webDistDir,
     configuredBasePath,
     logger,
+    trustProxy,
     publicSeoServices: {
       share: services.share,
       publicSite: services.publicSite,

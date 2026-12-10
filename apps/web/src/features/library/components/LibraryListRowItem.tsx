@@ -60,13 +60,14 @@ function LibraryListRowMetaCluster({
   const { doc, space, adeSummary, propsInfo, firstListProperty } = card;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 [--inkade-touch-expand-block-pad:2px] [--inkade-touch-expand-inline-pad:2px]">
       <Menu>
         <MenuTrigger
           render={
             <button
               aria-label={`${space?.name ?? kindLabel} — ${t("library.quickMoveSpaceAria")}`}
-              className="inline-flex max-w-28 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted"
+              className="inline-flex max-w-28 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted max-md:min-h-6 pointer-coarse:min-h-6"
+              data-touch-expand="true"
               title={t("library.quickMoveSpaceAria")}
               type="button"
             />

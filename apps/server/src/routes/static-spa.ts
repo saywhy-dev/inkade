@@ -86,6 +86,8 @@ export interface RegisterStaticSpaOptions {
   readonly configuredBasePath: string;
   readonly logger: ServerLogger;
   readonly publicSeoServices?: PublicSeoServices | undefined;
+  /** Honour `X-Forwarded-Prefix` only when the deployment trusts a reverse proxy. */
+  readonly trustProxy?: boolean | undefined;
 }
 
 /**
@@ -111,7 +113,9 @@ export function registerStaticSpaRoutes(
     }
     app.get("*", async (c) => {
       const reqPrefix = sanitizeForwardedPrefix(
-        c.req.header("x-forwarded-prefix") ?? options.configuredBasePath,
+        options.trustProxy === true
+          ? (c.req.header("x-forwarded-prefix") ?? options.configuredBasePath)
+          : options.configuredBasePath,
       );
       const reqPath = resolveRequestSubpath(c.req.path, reqPrefix);
       if (isNonSpaEndpoint(reqPath) || extname(reqPath) !== "") {
@@ -136,7 +140,9 @@ export function registerStaticSpaRoutes(
   const webRoot = resolve(webDistRaw);
   app.get("*", async (c) => {
     const reqPrefix = sanitizeForwardedPrefix(
-      c.req.header("x-forwarded-prefix") ?? options.configuredBasePath,
+      options.trustProxy === true
+        ? (c.req.header("x-forwarded-prefix") ?? options.configuredBasePath)
+        : options.configuredBasePath,
     );
     const reqPath = resolveRequestSubpath(c.req.path, reqPrefix);
     if (isNonSpaEndpoint(reqPath)) {

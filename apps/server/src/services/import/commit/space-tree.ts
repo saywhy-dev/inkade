@@ -15,7 +15,7 @@ import { assertScope } from "../../scope-guard.ts";
  * merged into its target Space's property schema. Every mutation is audited and published.
  */
 export interface ImportSpaceTree {
-  readonly ensureFolderSpace: (segments: readonly string[]) => Promise<Space>;
+  readonly ensureFolderSpace: (segments: readonly string[], rootSlug?: string) => Promise<Space>;
   readonly createdSpaceIds: readonly SpaceId[];
   readonly schemaUpdatedSpaceIds: readonly SpaceId[];
 }
@@ -36,12 +36,36 @@ export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportS
   return { ensureFolderSpace, createdSpaceIds, schemaUpdatedSpaceIds };
 }
 
+/** Maps a workspace-export root slug back onto the matching root Space in the target workspace. */
+export function resolveImportRootSpace(
+  ctx: ImportCommitContext,
+  rootSlug: string | undefined,
+): Space {
+  const normalized = rootSlug?.trim().toLowerCase();
+  if (!normalized) return ctx.rootSpace;
+  return (
+    ctx.allSpaces.find(
+      (space) =>
+        space.parentId === null &&
+        space.archivedAt === null &&
+        space.slug.trim().toLowerCase() === normalized,
+    ) ??
+    ctx.allSpaces.find(
+      (space) =>
+        space.parentId === null &&
+        space.archivedAt === null &&
+        space.name.trim().toLowerCase() === normalized,
+    ) ??
+    ctx.rootSpace
+  );
+}
+
 /**
  * Creating a descendant Space is a scope-increasing write: with `includeDescendants: false` the new
  * child is outside the token's whitelist, so the import must fail instead of planting data the
  * caller can neither read nor clean up.
  */
-function assertCanCreateChildSpace(ctx: ImportCommitContext, parent: Space): void {
+export function assertCanCreateChildSpace(ctx: ImportCommitContext, parent: Space): void {
   assertScope(
     ctx.principal.scope,
     "write",
@@ -62,14 +86,15 @@ function buildFolderSpaceEnsurer(
   spaceByFolderPath: Map<string, Space>,
   createdSpaceIds: SpaceId[],
 ): (segments: readonly string[]) => Promise<Space> {
-  return async (segments: readonly string[]): Promise<Space> => {
-    if (segments.length === 0) return ctx.rootSpace;
-    let parent = ctx.rootSpace;
+  return async (segments: readonly string[], rootSlug?: string): Promise<Space> => {
+    const rootSpace = resolveImportRootSpace(ctx, rootSlug);
+    if (segments.length === 0) return rootSpace;
+    let parent = rootSpace;
     const prefix: string[] = [];
     for (const rawSeg of segments) {
       const seg = rawSeg.trim() || "Imported";
       prefix.push(seg);
-      const key = prefix.join("/");
+      const key = `${rootSpace.id}:${prefix.join("/")}`;
       const cached = spaceByFolderPath.get(key);
       if (cached) {
         parent = cached;

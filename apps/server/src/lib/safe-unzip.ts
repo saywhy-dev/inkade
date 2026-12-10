@@ -34,6 +34,9 @@ const IMPOSSIBLE_RATIO_DIVISOR = 2048;
 // Compressed input is fed to the inflater in small slices so one inflate call can emit at
 // most ~1 MB, which lets the real-byte accounting below abort a forged header early.
 const INPUT_SLICE_BYTES = 1024;
+const ZIP_EOCD_SIGNATURE = 0x06054b50;
+const ZIP_EOCD_MIN_BYTES = 22;
+const ZIP_MAX_COMMENT_BYTES = 0xffff;
 
 function invalid(message: string): InkadeError {
   return new InkadeError("VALIDATION_ERROR", message);
@@ -86,13 +89,35 @@ interface ExtractionState {
   chunks: Uint8Array[];
 }
 
-/** Rejects empty input and archives larger than the compressed-size ceiling before parsing. */
+/** Verifies the ZIP end-of-central-directory record so a truncated header cannot parse as empty. */
+function hasValidZipEndOfCentralDirectory(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < ZIP_EOCD_MIN_BYTES) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const searchStart = Math.max(
+    0,
+    bytes.byteLength - (ZIP_EOCD_MIN_BYTES + ZIP_MAX_COMMENT_BYTES),
+  );
+  for (let offset = bytes.byteLength - ZIP_EOCD_MIN_BYTES; offset >= searchStart; offset--) {
+    if (view.getUint32(offset, true) !== ZIP_EOCD_SIGNATURE) continue;
+    const commentLength = view.getUint16(offset + 20, true);
+    if (offset + ZIP_EOCD_MIN_BYTES + commentLength !== bytes.byteLength) continue;
+    const centralDirectorySize = view.getUint32(offset + 12, true);
+    const centralDirectoryOffset = view.getUint32(offset + 16, true);
+    if (centralDirectoryOffset + centralDirectorySize <= offset) return true;
+  }
+  return false;
+}
+
+/** Rejects empty input, truncated archives, and archives larger than the compressed-size ceiling. */
 function assertArchiveEnvelope(bytes: Uint8Array, maxCompressed: number, label: string): void {
   if (bytes.byteLength === 0) {
     throw invalid(`${label} is empty`);
   }
   if (bytes.byteLength > maxCompressed) {
     throw invalid(`${label} compressed size exceeds ${maxCompressed} bytes`);
+  }
+  if (!hasValidZipEndOfCentralDirectory(bytes)) {
+    throw invalid(`${label} archive is corrupt`);
   }
 }
 

@@ -10,6 +10,7 @@ import type {
   PropertySchemaRepo,
   RevisionLinkRepo,
   SpaceRepo,
+  TransactionRunner,
 } from "@inkade/db";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
@@ -28,6 +29,7 @@ export interface ImportServiceDeps {
   readonly attachmentService: AttachmentService;
   readonly auditService: AuditService;
   readonly sseHub: SseHub;
+  readonly tx: TransactionRunner;
   readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
   readonly restoreImportedDocumentCreatedAt?:
     | ((input: {
@@ -54,6 +56,8 @@ export interface ZipEntryFile {
 export interface ParsedImportDocCandidate {
   readonly sourcePath: string;
   readonly folderSegments: readonly string[];
+  /** Root Space slug from an Inkade workspace export; the folder path is relative to that Space. */
+  readonly workspaceRootSlug?: string | undefined;
   readonly title: string;
   readonly kind: DocumentKind;
   readonly createdAt?: string | undefined;
@@ -94,6 +98,15 @@ export interface ParsedSchemaFieldPlan {
 }
 
 /** Output of the per-format parsers; the only input the commit stage reads. */
+export interface InkadeWorkspaceSpaceManifestEntry {
+  readonly slugPath: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly icon?: string | undefined;
+  readonly color?: string | undefined;
+  readonly defaultKind?: DocumentKind | undefined;
+}
+
 export interface ParsedImportBundle {
   readonly docs: readonly ParsedImportDocCandidate[];
   readonly attachments: readonly ParsedImportAttachmentCandidate[];

@@ -1231,6 +1231,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
+        name: "POST /documents/daily/:date (daily space outside spcAllowed)",
+        method: "POST",
+        path: `/api/v1/documents/daily/${todayLocalDateString()}`,
+        actors: ALL_ACTORS,
+      },
+      {
         name: "GET /documents/:id/comment-threads on secret article",
         method: "GET",
         path: `/api/v1/documents/${secretArticle.id}/comment-threads`,
@@ -1740,6 +1746,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["DELETE /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["DELETE secret outline node", RESTRICTED_SCOPE_ACTORS],
       ["GET /documents/daily/:date (daily space outside spcAllowed)", RESTRICTED_SCOPE_ACTORS],
+      ["POST /documents/daily/:date (daily space outside spcAllowed)", RESTRICTED_SCOPE_ACTORS],
       ["GET /pdf-assets/:assetId for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["GET /pdf-assets/:assetId/file for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["GET secret briefing job", RESTRICTED_SCOPE_ACTORS],

@@ -12,6 +12,7 @@ import {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { extractUpstreamErrorMessage } from "../ai-provider-factory.ts";
+import { redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
 import { assertScope } from "../scope-guard.ts";
 import { gatherBriefingEvidence } from "./evidence.ts";
 import { dispatchExternalWakeup } from "./external-wakeup.ts";
@@ -46,7 +47,8 @@ async function recordFailedBriefingRun(params: {
   } = params;
   const finishedAt = new Date().toISOString();
   const durationMs = Math.max(0, Date.now() - startedMs);
-  const errorMessage = rawMessage.trim() || "Briefing execution failed";
+  const errorMessage =
+    redactSensitiveSecrets(rawMessage.trim()) || "Briefing execution failed";
 
   const failedRun = await deps.briefingRepo.updateBriefingRun(
     callerPrincipal.workspaceId,
@@ -87,7 +89,7 @@ async function recordFailedBriefingRun(params: {
       .catch((err: unknown) => {
         deps.logger?.warn?.("Briefing failure audit event failed", {
           jobId: job.id,
-          error: err instanceof Error ? err.message : String(err),
+          error: redactSensitiveSecrets(err instanceof Error ? err.message : String(err)),
         });
       });
   }

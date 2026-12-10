@@ -2,7 +2,6 @@ import {
   deduplicateTags,
   extractExcerpt,
   isPlainRecord,
-  markdownToPlainText,
   normalizeTagKey,
   type DocumentHighlight,
   type DocumentId,
@@ -10,12 +9,28 @@ import {
   type DocumentRecord,
   type DocumentSummary,
   type DocumentTemplate,
-  type OutlineNode,
   type SavedView,
   type Space,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
+import {
+  compareLexicalAsc,
+  compareLexicalDesc,
+  isStoredDocumentRecord,
+} from "./replica-reader-primitives.ts";
+import {
+  readReplicaDocument,
+  readReplicaOutlineNodes,
+} from "./replica-document-readers.ts";
+
+export { readReplicaDocument, readReplicaOutlineNodes } from "./replica-document-readers.ts";
+export {
+  compareLexicalAsc,
+  compareLexicalDesc,
+  isStoredDocumentRecord,
+  isStoredOutlineNode,
+} from "./replica-reader-primitives.ts";
 
 export interface ReadReplicaDocumentsParams extends ListDocumentsParams {
   readonly dailyDate?: string | undefined;
@@ -25,37 +40,6 @@ export interface ReadReplicaDocumentsParams extends ListDocumentsParams {
 
 export interface ReadReplicaSpacesOptions {
   readonly includeArchived?: boolean | undefined;
-}
-
-export function compareLexicalAsc(a: string, b: string): number {
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
-}
-
-export function compareLexicalDesc(a: string, b: string): number {
-  if (a > b) return -1;
-  if (a < b) return 1;
-  return 0;
-}
-
-export function isStoredDocumentRecord(data: unknown): data is DocumentRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.spaceId === "string" &&
-    typeof data.kind === "string" &&
-    typeof data.title === "string"
-  );
-}
-
-export function isStoredOutlineNode(data: unknown): data is OutlineNode {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.documentId === "string" &&
-    typeof data.orderKey === "string"
-  );
 }
 
 function isStoredSpace(data: unknown): data is Space {
@@ -191,25 +175,6 @@ export async function readReplicaDocuments(
   return sorted.slice(offset, end).map(buildDocumentSummary);
 }
 
-/** Reads a full `DocumentRecord` from `LocalReplicaStore` by `documentId`. */
-export async function readReplicaDocument(
-  replicaStore: LocalReplicaStore,
-  documentId: DocumentId,
-): Promise<DocumentRecord | null> {
-  const entity = await replicaStore.getEntity("document", documentId);
-  if (!entity || !isStoredDocumentRecord(entity.data)) return null;
-  const doc = entity.data;
-  const contentMarkdown = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
-  const contentText =
-    typeof doc.contentText === "string" ? doc.contentText : markdownToPlainText(contentMarkdown);
-  const excerpt =
-    typeof doc.excerpt === "string" && doc.excerpt.length > 0
-      ? doc.excerpt
-      : extractExcerpt(contentMarkdown);
-  return { ...doc, contentMarkdown, contentText, excerpt };
-}
-
-/** Reads spaces from `LocalReplicaStore`, optionally including archived spaces. */
 export async function readReplicaSpaces(
   replicaStore: LocalReplicaStore,
   options: ReadReplicaSpacesOptions = {},
@@ -230,25 +195,6 @@ export async function readReplicaSpaces(
   });
 }
 
-/** Reads active outline nodes for a document sorted by `(orderKey ASC, id ASC)`. */
-export async function readReplicaOutlineNodes(
-  replicaStore: LocalReplicaStore,
-  documentId: DocumentId,
-): Promise<OutlineNode[]> {
-  const entities = await replicaStore.listEntities("outline_node", { documentId });
-  const nodes: OutlineNode[] = [];
-  for (const entity of entities) {
-    if (isStoredOutlineNode(entity.data) && entity.data.deletedAt === null) {
-      nodes.push(entity.data);
-    }
-  }
-  return [...nodes].sort((a, b) => {
-    const orderCmp = compareLexicalAsc(a.orderKey, b.orderKey);
-    return orderCmp !== 0 ? orderCmp : compareLexicalAsc(a.id, b.id);
-  });
-}
-
-/** Reads document highlights from `LocalReplicaStore` (optionally scoped to `documentId`). */
 export async function readReplicaHighlights(
   replicaStore: LocalReplicaStore,
   documentId?: DocumentId,

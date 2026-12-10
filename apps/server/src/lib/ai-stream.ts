@@ -48,7 +48,8 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
       if (!response.body || !contentType.toLowerCase().includes("event-stream")) {
         return response;
       }
-      const transform = new TransformStream<Uint8Array, Uint8Array>({
+      const reader = response.body.getReader();
+      const scanner = new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           scan(chunk);
           controller.enqueue(chunk);
@@ -57,10 +58,39 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
           scan(new Uint8Array(0), true);
         },
       });
-      void response.body.pipeTo(transform.writable).catch(() => {
-        // The AI SDK owns the consumer side; a cancelled reader is expected on abort.
-      });
-      return new Response(transform.readable, {
+      const writer = scanner.writable.getWriter();
+      let aborted = false;
+      const signal = init?.signal;
+      const cancelUpstream = (reason?: unknown): void => {
+        if (aborted) return;
+        aborted = true;
+        void reader.cancel(reason).catch(() => {
+          // The source may already be errored by the transport's own abort listener.
+        });
+        void writer.abort(reason).catch(() => {
+          // The consumer may already have abandoned the writable side.
+        });
+      };
+      if (signal?.aborted) cancelUpstream(signal.reason);
+      else signal?.addEventListener("abort", () => cancelUpstream(signal.reason), { once: true });
+      void (async () => {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (aborted) return;
+            await writer.write(value);
+          }
+          if (!aborted) {
+            scan(new Uint8Array(0), true);
+            await writer.close();
+          }
+        } catch {
+          // The AI SDK owns the consumer side; a cancelled reader is expected on abort.
+          cancelUpstream();
+        }
+      })();
+      return new Response(scanner.readable, {
         status: response.status,
         statusText: response.statusText,
         headers: response.headers,
@@ -100,6 +130,8 @@ export async function* streamAiModelText(params: {
   readonly sseTerminalTracker?: AiSseTerminalTracker | undefined;
   readonly fallbackStreamErrorMessage?: string | undefined;
   readonly fallbackFetchErrorMessage?: string | undefined;
+  /** Workspace credentials passed so exact keys are scrubbed even if an upstream echoes them. */
+  readonly knownSecrets?: readonly string[] | undefined;
 }): AsyncGenerator<AiTextStreamOutcome, void, void> {
   const { signal } = params;
   const timeoutMs = resolveGenerationTimeoutMs(params.generationTimeoutMs);
@@ -115,6 +147,11 @@ export async function* streamAiModelText(params: {
       temperature: params.temperature,
       maxRetries: 0,
       abortSignal: combinedSignal,
+      // The AI SDK defaults to console.error(error), which would print upstream responseBody
+      // holding reflected credentials. Our error parts below are redacted before surfacing.
+      onError: () => {
+        // intentional-noop: sanitized errors are yielded to the caller instead.
+      },
     });
 
     let fullText = "";
@@ -152,7 +189,11 @@ export async function* streamAiModelText(params: {
           isStreamEndedWithoutFinishReason(part.error) &&
           params.sseTerminalTracker?.sawDone() === true;
         if (cleanDoneWithoutFinishReason) break;
-        const message = extractUpstreamErrorMessage(part.error, params.fallbackStreamErrorMessage);
+        const message = extractUpstreamErrorMessage(
+          part.error,
+          params.fallbackStreamErrorMessage,
+          params.knownSecrets,
+        );
         yield { type: "error", message, code: "UPSTREAM_ERROR" };
         return;
       }
@@ -180,7 +221,11 @@ export async function* streamAiModelText(params: {
       };
       return;
     }
-    const message = extractUpstreamErrorMessage(err, params.fallbackFetchErrorMessage);
+    const message = extractUpstreamErrorMessage(
+      err,
+      params.fallbackFetchErrorMessage,
+      params.knownSecrets,
+    );
     yield { type: "error", message, code: "UPSTREAM_FETCH_ERROR" };
   }
 }

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { cleanupAllTestServers, startTestServer } from "../test/harness.ts";
-import { createAiSseTerminalTracker } from "./ai-stream.ts";
+import { createAiSseTerminalTracker, streamAiModelText } from "./ai-stream.ts";
+import { createChatLanguageModel } from "../services/ai-provider-factory.ts";
+import type { FetchFn } from "./ssrf-fetch.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -251,5 +253,54 @@ describe("AI stream terminal contracts", () => {
       restoreEnv("INKADE_ALLOW_PRIVATE_AI_ENDPOINTS", previousAllowPrivate);
       restoreEnv("INKADE_AI_STREAM_GENERATION_TIMEOUT_MS", previousTimeout);
     }
+  });
+});
+
+describe("AI stream abort teardown", () => {
+  test("generation timeout cancels the upstream SSE body and releases the reader", async () => {
+    let cancelled = false;
+    const encoder = new TextEncoder();
+    const fetchFn: FetchFn = () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ id: "c1", choices: [{ index: 0, delta: { content: "stalled" } }] })}\n\n`,
+                ),
+              );
+              // Never finish: only the generation timeout can end this stream.
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    const tracker = createAiSseTerminalTracker();
+    const model = createChatLanguageModel({
+      provider: "openai",
+      baseUrl: "https://ai.example.test/v1",
+      model: "mock-model",
+      apiKey: "sk-test",
+      fetchFn: tracker.wrapFetch(fetchFn),
+    });
+
+    const events: string[] = [];
+    for await (const event of streamAiModelText({
+      model,
+      system: "",
+      prompt: "hello",
+      temperature: 0.2,
+      generationTimeoutMs: 80,
+      sseTerminalTracker: tracker,
+    })) {
+      events.push(event.type);
+    }
+
+    expect(events).toContain("error");
+    expect(cancelled).toBe(true);
   });
 });

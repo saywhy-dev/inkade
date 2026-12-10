@@ -59,12 +59,12 @@ function createRoundtripManager(): MarkdownManager {
 }
 
 describe("ArticleEditor Markdown roundtrip extensions", () => {
-  it("degrades a ragged table with a # cell to one intact paragraph and saves it verbatim", () => {
+  it("degrades a ragged table with a # cell to one intact verbatim block and saves it verbatim", () => {
     const manager = createRoundtripManager();
     const input = "| # | Alpha | Bravo |\n| --- | --- | --- | --- |\n| 1 | a | b |";
 
     const parsed = manager.parse(input);
-    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["inkadeRaggedTable"]);
     expect(JSON.stringify(parsed)).not.toContain('"heading"');
     expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
 
@@ -78,7 +78,7 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     const input = "| Row | Alpha | Bravo |\n| --- | --- | --- | --- |\n| 1 | a | b |";
 
     const parsed = manager.parse(input);
-    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["inkadeRaggedTable"]);
     expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
 
     const saved = manager.serialize(parsed);
@@ -91,9 +91,44 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     const input = "| Row | Alpha |\n| --- |\n| 1 | a |";
 
     const parsed = manager.parse(input);
-    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["inkadeRaggedTable"]);
     expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
     expect(manager.serialize(parsed)).toBe(input);
+  });
+
+  it("keeps escaped pipes and HTML entities inside a ragged table verbatim on save", () => {
+    const manager = createRoundtripManager();
+    const input = [
+      "| a\\|b | c &amp; d |",
+      "| --- |",
+      "| R&amp;D [x] | snake_case |",
+    ].join("\n");
+
+    const parsed = manager.parse(input);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["inkadeRaggedTable"]);
+    // The escaped pipe and the entity stay literal: no inline Markdown pipeline may decode them.
+    expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
+
+    const saved = manager.serialize(parsed);
+    expect(saved).toBe(input);
+    expect(saved).toContain("a\\|b");
+    expect(saved).toContain("&amp;");
+  });
+
+  it("keeps a ragged table byte-identical through the serializer sanitiser", () => {
+    const manager = createRoundtripManager();
+    const input = [
+      "| Q&amp;A | c |",
+      "| --- |",
+      "| a\\|b | 2 |",
+      "",
+      "Prose Q&amp;A unescapes.",
+    ].join("\n");
+
+    const roundtripped = sanitizeSerializedMarkdown(manager.serialize(manager.parse(input)));
+    expect(roundtripped).toContain("| Q&amp;A | c |");
+    expect(roundtripped).toContain("| a\\|b | 2 |");
+    expect(roundtripped).toContain("Prose Q&A unescapes.");
   });
 
   it("still renders a well-formed GFM table as a real ProseMirror table", () => {

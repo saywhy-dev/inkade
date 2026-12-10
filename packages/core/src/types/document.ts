@@ -249,13 +249,19 @@ const safeSourceUrlSchema = z.string().url().refine(isSafeExternalUrl, {
   message: "sourceUrl must use http:// or https://",
 });
 
+/**
+ * Hard request-bound for document Markdown. Larger payloads belong in the chunked sync blob API
+ * (`/api/v1/sync/blobs`) so the ordinary JSON write path cannot buffer/parse unbounded content.
+ */
+export const DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH = 2 * 1024 * 1024;
+
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
   title: z.string().trim().max(300).default(""),
   slug: z.string().trim().min(1).max(160).optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
-  contentMarkdown: z.string().default(""),
+  contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).default(""),
   tags: z.array(z.string().trim().min(1)).default([]),
   sourceUrl: safeSourceUrlSchema.optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -269,7 +275,7 @@ export const updateDocumentInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
   title: z.string().trim().max(300).optional(),
   slug: z.string().trim().min(1).max(160).optional(),
-  contentMarkdown: z.string().optional(),
+  contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
   tags: z.array(z.string().trim().min(1)).optional(),
   sourceUrl: safeSourceUrlSchema.nullable().optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),

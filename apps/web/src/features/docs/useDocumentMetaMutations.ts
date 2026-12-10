@@ -3,6 +3,7 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useCreateShareLinkMutation,
+  useInkadeClient,
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
@@ -10,6 +11,11 @@ import {
 } from "@inkade/sdk/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  isDocumentVersionConflict,
+  readCachedDocumentVersion,
+  recoverFromDocumentVersionConflict,
+} from "../shell/document-version-guard.ts";
 import {
   buildPropertiesPatch,
   buildTagsDiffPatch,
@@ -100,69 +106,15 @@ function useDocumentShareMutations(
   };
 }
 
-export function useDocumentMetaMutations({
+function useDocumentMoveSpaceMutation({
   t,
   documentId,
   onUpdateDraftMeta,
-  shareExpiry,
-}: UseDocumentMetaMutationsOptions) {
+}: Pick<UseDocumentMetaMutationsOptions, "t" | "documentId" | "onUpdateDraftMeta">) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
-  const queryClient = useQueryClient();
 
-  const updatePropsMutation = useInkadeMutation<DocumentRecord | null, Record<string, unknown> | null>(
-    {
-      mutationFn: async (client, properties) => {
-        if (!documentId) {
-          if (!onUpdateDraftMeta) throw new Error("Missing documentId");
-          onUpdateDraftMeta({ properties });
-          return null;
-        }
-        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(documentId, { properties }),
-          runLocalFirst: async () => {
-            const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
-            const propertiesPatch = buildPropertiesPatch(existing?.properties, properties);
-            return (await localPatchMeta.mutateAsync({ documentId, propertiesPatch })).document;
-          },
-        });
-      },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
-    },
-    { networkMode: "always", onError: (err) => inkadeNotifier.error(t("document.saveFailed"), err) },
-  );
-
-  const updateTagsMutation = useInkadeMutation<DocumentRecord | null, readonly string[]>(
-    {
-      mutationFn: async (client, tags) => {
-        if (!documentId) {
-          if (!onUpdateDraftMeta) throw new Error("Missing documentId");
-          onUpdateDraftMeta({ tags: [...tags] });
-          return null;
-        }
-        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(documentId, { tags: [...tags] }),
-          runLocalFirst: async () => {
-            const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
-            const diff = buildTagsDiffPatch(existing?.tags ?? [], tags);
-            return (await localPatchMeta.mutateAsync({ documentId, ...diff })).document;
-          },
-        });
-      },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
-    },
-    {
-      networkMode: "always",
-      onSuccess: (updated) => {
-        if (updated) inkadeNotifier.success(t("document.tagsUpdated"));
-      },
-      onError: (err) => inkadeNotifier.error(t("document.tagsUpdateFailed"), err),
-    },
-  );
-
-  const moveSpaceMutation = useInkadeMutation<DocumentRecord | null, SpaceId>(
+  return useInkadeMutation<DocumentRecord | null, SpaceId>(
     {
       mutationFn: async (client, spaceId) => {
         if (!documentId) {
@@ -186,6 +138,117 @@ export function useDocumentMetaMutations({
       onError: (err) => inkadeNotifier.error(t("document.moveSpaceFailed"), err),
     },
   );
+}
+
+export function useDocumentMetaMutations({
+  t,
+  documentId,
+  onUpdateDraftMeta,
+  shareExpiry,
+}: UseDocumentMetaMutationsOptions) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const sdkClient = useInkadeClient();
+  const queryClient = useQueryClient();
+
+  const expectedVersion = (): number | undefined =>
+    documentId ? readCachedDocumentVersion(queryClient, documentId) : undefined;
+
+  const recoverMetaConflict = async (err: unknown): Promise<boolean> => {
+    if (!documentId || !isDocumentVersionConflict(err)) return false;
+    await recoverFromDocumentVersionConflict({
+      queryClient,
+      documentId,
+      t,
+      fetchLatest: () => sdkClient.documents.get(documentId),
+    });
+    return true;
+  };
+
+  const updatePropsMutation = useInkadeMutation<DocumentRecord | null, Record<string, unknown> | null>(
+    {
+      mutationFn: async (client, properties) => {
+        if (!documentId) {
+          if (!onUpdateDraftMeta) throw new Error("Missing documentId");
+          onUpdateDraftMeta({ properties });
+          return null;
+        }
+        const version = expectedVersion();
+        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () =>
+            client.documents.update(documentId, {
+              properties,
+              ...(version !== undefined ? { expectedVersion: version } : {}),
+            }),
+          runLocalFirst: async () => {
+            const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
+            const propertiesPatch = buildPropertiesPatch(existing?.properties, properties);
+            return (
+              await localPatchMeta.mutateAsync({
+                documentId,
+                propertiesPatch,
+                ...(version !== undefined ? { expectedVersion: version } : {}),
+              })
+            ).document;
+          },
+        });
+      },
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+    },
+    {
+      networkMode: "always",
+      onError: async (err) => {
+        if (await recoverMetaConflict(err)) return;
+        inkadeNotifier.error(t("document.saveFailed"), err);
+      },
+    },
+  );
+
+  const updateTagsMutation = useInkadeMutation<DocumentRecord | null, readonly string[]>(
+    {
+      mutationFn: async (client, tags) => {
+        if (!documentId) {
+          if (!onUpdateDraftMeta) throw new Error("Missing documentId");
+          onUpdateDraftMeta({ tags: [...tags] });
+          return null;
+        }
+        const version = expectedVersion();
+        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () =>
+            client.documents.update(documentId, {
+              tags: [...tags],
+              ...(version !== undefined ? { expectedVersion: version } : {}),
+            }),
+          runLocalFirst: async () => {
+            const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
+            const diff = buildTagsDiffPatch(existing?.tags ?? [], tags);
+            return (
+              await localPatchMeta.mutateAsync({
+                documentId,
+                ...diff,
+                ...(version !== undefined ? { expectedVersion: version } : {}),
+              })
+            ).document;
+          },
+        });
+      },
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+    },
+    {
+      networkMode: "always",
+      onSuccess: (updated) => {
+        if (updated) inkadeNotifier.success(t("document.tagsUpdated"));
+      },
+      onError: async (err) => {
+        if (await recoverMetaConflict(err)) return;
+        inkadeNotifier.error(t("document.tagsUpdateFailed"), err);
+      },
+    },
+  );
+
+  const moveSpaceMutation = useDocumentMoveSpaceMutation({ t, documentId, onUpdateDraftMeta });
 
   return {
     updatePropsMutation,

@@ -1,9 +1,19 @@
 import { asSpaceId, DEFAULT_SERVER_URL, normalizeBaseUrl, type Space, type SpaceId } from "@inkade/core";
-import { toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
+import {
+  detectTauriRuntime,
+  getLocalSidecarStatus,
+  toggleQuickCaptureWindow,
+} from "@inkade/desktop/bridge";
 import { createInkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getStoredBearerToken, TOKEN_STORAGE_KEY } from "../../lib/api.ts";
+import {
+  createSidecarAwareFetch,
+  getStoredBearerToken,
+  setSidecarSecret,
+  TOKEN_STORAGE_KEY,
+} from "../../lib/api.ts";
+import { readDesktopModePreference } from "../../lib/desktop-runtime.ts";
 import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import { readStorageString } from "../../lib/storage.ts";
 import { normalizeCaptureServerUrl, resolveDefaultInboxSpaceId } from "./quick-capture-core.ts";
@@ -26,6 +36,35 @@ export interface QuickCaptureConnectionState {
   readonly showSettings: boolean;
 }
 
+/**
+ * Cache identity for a Local Standalone Sidecar session. The Sidecar authenticates through
+ * `X-Inkade-Sidecar-Secret` instead of a Bearer token, and the secret must never reach storage,
+ * so the (non-secret) sentinel keeps the whoami cache keyed without hashing the secret.
+ */
+const LOCAL_SIDECAR_CACHE_IDENTITY = "local-sidecar";
+
+interface SidecarSession {
+  readonly active: boolean;
+  readonly secret: string | null;
+}
+
+const NO_SIDECAR_SESSION: SidecarSession = { active: false, secret: null };
+
+function readDesktopMode(): ReturnType<typeof readDesktopModePreference> {
+  try {
+    return readDesktopModePreference();
+  } catch {
+    // intentional-fallback: unreadable desktop preferences must not break quick capture
+    return null;
+  }
+}
+
+/** True when the Sidecar probe still has to settle before the token panel is shown or hidden. */
+function shouldDeferSettingsUntilSidecarProbe(): boolean {
+  if (detectTauriRuntime() === null) return false;
+  return readDesktopMode() !== "remote";
+}
+
 function applyQuickCaptureStorageEvent(
   event: StorageEvent,
   setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
@@ -42,6 +81,15 @@ function applyQuickCaptureStorageEvent(
     setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
     setSessionData({ spaces: [], whoami: null });
     return;
+  }
+  if (event.key === QUICK_CAPTURE_STORAGE_KEYS.serverUrl) {
+    // Local Standalone Sidecar restarts can pick a new port; mirror the new URL across windows.
+    const nextServerUrl = (
+      event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl) ?? ""
+    ).trim();
+    if (nextServerUrl) {
+      setConnState((prev) => (prev.serverUrl === nextServerUrl ? prev : { ...prev, serverUrl: nextServerUrl }));
+    }
   }
   if (event.key === QUICK_CAPTURE_STORAGE_KEYS.token || event.key === TOKEN_STORAGE_KEY) {
     const desktopToken = (
@@ -71,39 +119,111 @@ function applyQuickCaptureStorageEvent(
   }
 }
 
-export function useQuickCapturePageSession() {
-  const [connState, setConnState] = useState<QuickCaptureConnectionState>(() => {
-    const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
-    return { ...initial, showSettings: !initial.token };
-  });
-  const spaceIdRef = useRef(connState.spaceId);
-  useLayoutEffect(() => {
-    spaceIdRef.current = connState.spaceId;
-  });
-
-  const [sessionData, setSessionData] = useState<{
-    readonly spaces: readonly Space[];
-    readonly whoami: WhoAmIScopeResponse | null;
-  }>(() => {
-    const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
-    if (!initial.token) return { spaces: [], whoami: null };
-    return {
-      spaces: readCachedCaptureSpaces(),
-      whoami: readCachedCaptureWhoami(initial.serverUrl, initial.token),
-    };
-  });
-
-  const client = useMemo(
-    () =>
-      createInkadeClient({
-        baseUrl: normalizeCaptureServerUrl(connState.serverUrl, DEFAULT_SERVER_URL),
-        token: connState.token.trim(),
-      }),
-    [connState.serverUrl, connState.token],
-  );
+function useQuickCaptureSidecarProbe(
+  setSidecarSession: React.Dispatch<React.SetStateAction<SidecarSession>>,
+  setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
+  settingsTouchedByUserRef: React.MutableRefObject<boolean>,
+): () => Promise<void> {
+  // Inside the Tauri shell the local Standalone Sidecar authenticates with a per-launch secret
+  // instead of a Bearer token. The secret only ever lives in React state (never in storage), and
+  // the URL is re-read on focus so a restarted Sidecar with a new port keeps working.
+  const probeLocalSidecar = useCallback(async (): Promise<void> => {
+    if (detectTauriRuntime() === null) return;
+    // An explicit Remote self-hosted config is authoritative; never hijack it with a stale Sidecar.
+    if (readDesktopMode() === "remote") return;
+    try {
+      const status = await getLocalSidecarStatus();
+      const sidecarUrl = status.url;
+      if (!status.running || !sidecarUrl) {
+        setSidecarSecret(null);
+        setSidecarSession(NO_SIDECAR_SESSION);
+        setConnState((prev) =>
+          prev.token.trim() || prev.showSettings ? prev : { ...prev, showSettings: true },
+        );
+        return;
+      }
+      // Keep the shared in-memory Sidecar secret in sync so WebSyncProvider does not defer startup
+      // in this standalone window (still never persisted to localStorage).
+      setSidecarSecret(status.secret);
+      setSidecarSession({ active: true, secret: status.secret });
+      setConnState((prev) => {
+        if (settingsTouchedByUserRef.current) {
+          return prev.serverUrl === sidecarUrl ? prev : { ...prev, serverUrl: sidecarUrl };
+        }
+        return prev.serverUrl === sidecarUrl && !prev.showSettings
+          ? prev
+          : { ...prev, serverUrl: sidecarUrl, showSettings: false };
+      });
+    } catch (err) {
+      console.warn("[quick-capture] local sidecar probe skipped", err);
+    }
+  }, [setConnState, setSidecarSession, settingsTouchedByUserRef]);
 
   useEffect(() => {
-    if (!connState.serverUrl.trim() || !connState.token.trim()) {
+    void probeLocalSidecar();
+    const onFocus = (): void => {
+      void probeLocalSidecar();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [probeLocalSidecar]);
+
+  return probeLocalSidecar;
+}
+
+function useQuickCaptureWindowSync(params: {
+  readonly showSettings: boolean;
+  readonly probeLocalSidecar: () => Promise<void>;
+  readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
+  readonly setSessionData: React.Dispatch<
+    React.SetStateAction<{
+      readonly spaces: readonly Space[];
+      readonly whoami: WhoAmIScopeResponse | null;
+    }>
+  >;
+}): void {
+  const { showSettings, probeLocalSidecar, setConnState, setSessionData } = params;
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      applyQuickCaptureStorageEvent(event, setConnState, setSessionData);
+      if (event.key === QUICK_CAPTURE_STORAGE_KEYS.serverUrl || event.key === null) {
+        void probeLocalSidecar();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeEvent(event) || hasActiveOverlayInDom()) return;
+      event.preventDefault();
+      if (showSettings) setConnState((prev) => ({ ...prev, showSettings: false }));
+      else void toggleQuickCaptureWindow(false);
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showSettings, probeLocalSidecar, setConnState, setSessionData]);
+}
+
+function useQuickCaptureWhoamiSync(params: {
+  readonly client: ReturnType<typeof createInkadeClient>;
+  readonly serverUrl: string;
+  readonly cacheCredential: string;
+  readonly hasConnectionCreds: boolean;
+  readonly spaceIdRef: React.MutableRefObject<SpaceId | "">;
+  readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
+  readonly setSessionData: React.Dispatch<
+    React.SetStateAction<{
+      readonly spaces: readonly Space[];
+      readonly whoami: WhoAmIScopeResponse | null;
+    }>
+  >;
+}): void {
+  const { client, serverUrl, cacheCredential, hasConnectionCreds, spaceIdRef, setConnState, setSessionData } = params;
+  useEffect(() => {
+    if (!hasConnectionCreds) {
       setSessionData({ spaces: [], whoami: null });
       return;
     }
@@ -115,7 +235,7 @@ export function useQuickCapturePageSession() {
         const visible = whoami.visibleSpaces.filter((s) => s.archivedAt === null);
         setSessionData({ spaces: visible, whoami });
         writeCachedCaptureSpaces(visible);
-        writeCachedCaptureWhoami(connState.serverUrl, connState.token, whoami);
+        writeCachedCaptureWhoami(serverUrl, cacheCredential, whoami);
         if (!spaceIdRef.current && visible[0]) {
           const defaultId = resolveDefaultInboxSpaceId(visible) ?? visible[0].id;
           setConnState((prev) => ({ ...prev, spaceId: defaultId }));
@@ -128,27 +248,96 @@ export function useQuickCapturePageSession() {
     return () => {
       cancelled = true;
     };
-  }, [client, connState.serverUrl, connState.token]);
+  }, [client, serverUrl, cacheCredential, hasConnectionCreds, spaceIdRef, setConnState, setSessionData]);
+}
 
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      applyQuickCaptureStorageEvent(event, setConnState, setSessionData);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isImeEvent(event) || hasActiveOverlayInDom()) return;
-      event.preventDefault();
-      if (connState.showSettings) setConnState((prev) => ({ ...prev, showSettings: false }));
-      else void toggleQuickCaptureWindow(false);
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [connState.showSettings]);
+function readInitialQuickCaptureConnectionState(): QuickCaptureConnectionState {
+  const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
+  return {
+    ...initial,
+    showSettings: !initial.token && !shouldDeferSettingsUntilSidecarProbe(),
+  };
+}
+
+function readInitialQuickCaptureSessionData(): {
+  readonly spaces: readonly Space[];
+  readonly whoami: WhoAmIScopeResponse | null;
+} {
+  const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
+  if (!initial.token) return { spaces: [], whoami: null };
+  return {
+    spaces: readCachedCaptureSpaces(),
+    whoami: readCachedCaptureWhoami(initial.serverUrl, initial.token),
+  };
+}
+
+export function useQuickCapturePageSession() {
+  const [connState, setConnState] = useState<QuickCaptureConnectionState>(
+    readInitialQuickCaptureConnectionState,
+  );
+  const spaceIdRef = useRef(connState.spaceId);
+  useLayoutEffect(() => {
+    spaceIdRef.current = connState.spaceId;
+  });
+
+  const [sidecarSession, setSidecarSession] = useState<SidecarSession>(NO_SIDECAR_SESSION);
+  // A panel the user opened or closed explicitly must never be toggled behind their back by the
+  // window focus / storage-event Sidecar probe.
+  const settingsTouchedByUserRef = useRef(false);
+
+  const [sessionData, setSessionData] = useState(readInitialQuickCaptureSessionData);
+
+  const probeLocalSidecar = useQuickCaptureSidecarProbe(
+    setSidecarSession,
+    setConnState,
+    settingsTouchedByUserRef,
+  );
+
+  const sidecarFetch = useMemo(
+    () => (sidecarSession.secret ? createSidecarAwareFetch(sidecarSession.secret) : undefined),
+    [sidecarSession.secret],
+  );
+
+  const hasConnectionCreds = Boolean(
+    connState.serverUrl.trim() && (connState.token.trim() || sidecarSession.active),
+  );
+
+  const client = useMemo(
+    () =>
+      createInkadeClient({
+        baseUrl: normalizeCaptureServerUrl(connState.serverUrl, DEFAULT_SERVER_URL),
+        token: connState.token.trim(),
+        credentials: "include",
+        ...(sidecarFetch ? { fetch: sidecarFetch } : {}),
+      }),
+    [connState.serverUrl, connState.token, sidecarFetch],
+  );
+
+  const cacheCredential = useMemo(
+    () =>
+      connState.token.trim() || (sidecarSession.active ? LOCAL_SIDECAR_CACHE_IDENTITY : ""),
+    [connState.token, sidecarSession.active],
+  );
+
+  useQuickCaptureWhoamiSync({
+    client,
+    serverUrl: connState.serverUrl,
+    cacheCredential,
+    hasConnectionCreds,
+    spaceIdRef,
+    setConnState,
+    setSessionData,
+  });
+
+  useQuickCaptureWindowSync({
+    showSettings: connState.showSettings,
+    probeLocalSidecar,
+    setConnState,
+    setSessionData,
+  });
 
   const persistConnection = useCallback((): void => {
+    settingsTouchedByUserRef.current = true;
     saveQuickCaptureConnection({
       serverUrl: normalizeBaseUrl(connState.serverUrl),
       token: connState.token.trim(),
@@ -156,6 +345,11 @@ export function useQuickCapturePageSession() {
     });
     setConnState((prev) => ({ ...prev, showSettings: false }));
   }, [connState]);
+
+  const toggleSettings = useCallback((): void => {
+    settingsTouchedByUserRef.current = true;
+    setConnState((prev) => ({ ...prev, showSettings: !prev.showSettings }));
+  }, []);
 
   const selectSpaceId = useCallback(
     (nextSpaceId: SpaceId | ""): void => {
@@ -176,7 +370,21 @@ export function useQuickCapturePageSession() {
       client,
       persistConnection,
       selectSpaceId,
+      toggleSettings,
+      hasConnectionCreds,
+      isLocalSidecar: sidecarSession.active,
     }),
-    [connState, setConnState, sessionData.spaces, sessionData.whoami, client, persistConnection, selectSpaceId],
+    [
+      connState,
+      setConnState,
+      sessionData.spaces,
+      sessionData.whoami,
+      client,
+      persistConnection,
+      selectSpaceId,
+      toggleSettings,
+      hasConnectionCreds,
+      sidecarSession.active,
+    ],
   );
 }

@@ -8,6 +8,12 @@ export type TauriListenFn = (
   handler: (event: { readonly payload: unknown }) => void,
 ) => Promise<() => void>;
 
+/** Payload-level subscription used by `TauriRuntimeBridge.listen` (Tauri v2 unwraps `payload`). */
+type TauriPayloadListenFn = (
+  event: string,
+  handler: (payload: unknown) => void,
+) => Promise<() => void>;
+
 export interface TauriRuntimeBridge {
   invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
   listen?(
@@ -66,6 +72,16 @@ function isTauriListenFn(value: unknown): value is TauriListenFn {
   return typeof value === "function";
 }
 
+function isTauriTransformCallbackFn(
+  value: unknown,
+): value is (callback: (payload: unknown) => void) => number {
+  return typeof value === "function";
+}
+
+function isTauriUnregisterCallbackFn(value: unknown): value is (id: number) => void {
+  return typeof value === "function";
+}
+
 function asNullableString(value: unknown, field: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
@@ -118,12 +134,66 @@ function normalizeCloudSyncCheckResult(raw: unknown): CloudSyncCheckResult {
 }
 
 /**
+ * Builds a real Tauri v2 event listener from the always-injected `__TAURI_INTERNALS__` globals.
+ *
+ * `window.__TAURI__.event.listen` only exists when `withGlobalTauri` is enabled, while
+ * `__TAURI_INTERNALS__` (`invoke` / `transformCallback` / `unregisterCallback`) exists in every
+ * Tauri v2 webview. This mirrors `@tauri-apps/api` exactly: register the handler callback slot,
+ * subscribe with `plugin:event|listen` for `{ kind: "Any" }` targets, and tear down with
+ * `plugin:event|unlisten` plus the callback slot release so no listener leaks across navigation.
+ */
+function createInternalsEventListen(internals: unknown): TauriPayloadListenFn | null {
+  const internalsInvoke = readProp(internals, "invoke");
+  const transformCallback = readProp(internals, "transformCallback");
+  if (!isTauriInvokeFn(internalsInvoke) || !isTauriTransformCallbackFn(transformCallback)) {
+    return null;
+  }
+  const invokeFn = internalsInvoke;
+  const unregisterCallback = readProp(internals, "unregisterCallback");
+
+  return async (event, handler) => {
+    const callbackId = transformCallback((eventData: unknown) => {
+      // Tauri v2 hands every JS listener `{ event, id, payload }`.
+      handler(hasProp(eventData, "payload") ? eventData["payload"] : eventData);
+    });
+    let eventId: number;
+    try {
+      eventId = await invokeFn<number>("plugin:event|listen", {
+        event,
+        target: { kind: "Any" },
+        handler: callbackId,
+      });
+    } catch (error) {
+      if (isTauriUnregisterCallbackFn(unregisterCallback)) unregisterCallback(callbackId);
+      throw error;
+    }
+
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      void invokeFn("plugin:event|unlisten", { event, eventId })
+        .catch(() => undefined)
+        .then(() => {
+          const eventInternals = readProp(globalThis, "__TAURI_EVENT_PLUGIN_INTERNALS__");
+          const unregisterListener = readProp(eventInternals, "unregisterListener");
+          if (typeof unregisterListener === "function") {
+            (unregisterListener as (eventName: string, id: number) => void)(event, eventId);
+          }
+          if (isTauriUnregisterCallbackFn(unregisterCallback)) unregisterCallback(callbackId);
+        });
+    };
+  };
+}
+
+/**
  * Detects an active Tauri v2 webview bridge, returning `null` safely in plain browser or test contexts.
  */
 export function detectTauriRuntime(): TauriRuntimeBridge | null {
   const tauriGlobal = readProp(globalThis, "__TAURI__");
+  const internals = readProp(globalThis, "__TAURI_INTERNALS__");
   const coreInvoke = readProp(readProp(tauriGlobal, "core"), "invoke");
-  const internalsInvoke = readProp(readProp(globalThis, "__TAURI_INTERNALS__"), "invoke");
+  const internalsInvoke = readProp(internals, "invoke");
 
   let resolvedInvoke: TauriInvokeFn | null = null;
   if (isTauriInvokeFn(coreInvoke)) {
@@ -136,17 +206,18 @@ export function detectTauriRuntime(): TauriRuntimeBridge | null {
   }
 
   const rawListen = readProp(readProp(tauriGlobal, "event"), "listen");
-  const resolvedListen = isTauriListenFn(rawListen) ? rawListen : null;
+  let resolvedListen: TauriPayloadListenFn | null = null;
+  if (isTauriListenFn(rawListen)) {
+    resolvedListen = (event: string, handler: (payload: unknown) => void) =>
+      rawListen(event, (ev) => handler(ev.payload));
+  } else {
+    resolvedListen = createInternalsEventListen(internals);
+  }
 
   return {
     invoke: <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> =>
       resolvedInvoke<T>(command, args),
-    ...(resolvedListen
-      ? {
-          listen: (event: string, handler: (payload: unknown) => void) =>
-            resolvedListen(event, (ev) => handler(ev.payload)),
-        }
-      : {}),
+    ...(resolvedListen ? { listen: resolvedListen } : {}),
   };
 }
 

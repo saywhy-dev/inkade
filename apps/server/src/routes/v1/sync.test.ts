@@ -329,4 +329,26 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       errorCode: "VALIDATION_ERROR",
     });
   });
+
+  test("oversized sync blob Content-Length is rejected with Connection: close", async () => {
+    const { instance } = startInProcessApp();
+    await instance.ready;
+
+    const res = await instance.app.request(
+      `http://inkade.test/api/v1/sync/blobs/${`f`.repeat(64)}/chunks/0?totalChunks=1`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/octet-stream",
+          "content-length": String(SYNC_BLOB_CHUNK_MAX_BYTES + 1),
+        },
+      },
+    );
+
+    expect(res.status).toBe(400);
+    expect(res.headers.get("connection")?.toLowerCase()).toBe("close");
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("VALIDATION_ERROR");
+    expect(body.error.message).toContain("exceeds maximum");
+  });
 });

@@ -17,6 +17,67 @@ import {
   snapshotPmOutlineDoc,
 } from "./outline-reconcile-helpers.ts";
 
+function collectServerDeletedIds(params: {
+  readonly scopedBaseIds: ReadonlySet<OutlineNodeId>;
+  readonly scopedServerIds: ReadonlySet<OutlineNodeId>;
+  readonly baseById: ReadonlyMap<OutlineNodeId, OutlineNode>;
+  readonly pmById: ReadonlyMap<string, { readonly childIds: readonly (string | null)[] }>;
+  readonly fieldsDirtySet: ReadonlySet<string>;
+  readonly isComposing: boolean;
+  readonly activeFocusSet: ReadonlySet<string>;
+}): {
+  readonly deletedIds: OutlineNodeId[];
+  readonly deferredDeletedIds: Set<OutlineNodeId>;
+} {
+  const {
+    scopedBaseIds,
+    scopedServerIds,
+    baseById,
+    pmById,
+    fieldsDirtySet,
+    isComposing,
+    activeFocusSet,
+  } = params;
+  // Protect unsaved local edits, unsaved locally-created children, and active IME composition
+  // from silent destruction, while NEVER letting an idle clean caret turn deleted nodes into ghosts.
+  const isDeletionProtected = (id: string): boolean =>
+    fieldsDirtySet.has(id) || (isComposing && activeFocusSet.has(id));
+  const protectedDescendantCache = new Map<string, boolean>();
+  const hasProtectedDescendant = (id: string): boolean => {
+    const cached = protectedDescendantCache.get(id);
+    if (cached !== undefined) return cached;
+    const pm = pmById.get(id);
+    if (!pm) {
+      protectedDescendantCache.set(id, false);
+      return false;
+    }
+    for (const childId of pm.childIds) {
+      if (
+        childId === null ||
+        !baseById.has(asOutlineNodeId(childId)) ||
+        isDeletionProtected(childId) ||
+        hasProtectedDescendant(childId)
+      ) {
+        protectedDescendantCache.set(id, true);
+        return true;
+      }
+    }
+    protectedDescendantCache.set(id, false);
+    return false;
+  };
+  const deletedIds: OutlineNodeId[] = [];
+  const deferredDeletedIds = new Set<OutlineNodeId>();
+  for (const id of scopedBaseIds) {
+    if (scopedServerIds.has(id) || !pmById.has(id)) continue;
+    if (isDeletionProtected(id) || hasProtectedDescendant(id)) {
+      deferredDeletedIds.add(id);
+    } else {
+      deletedIds.push(id);
+    }
+  }
+  return { deletedIds, deferredDeletedIds };
+}
+
 export function reconcileExternalNodesIntoDoc(params: {
   readonly state: EditorState;
   readonly schema: Schema;
@@ -87,39 +148,18 @@ export function reconcileExternalNodesIntoDoc(params: {
   const isDirectlyProtected = (id: string): boolean =>
     fieldsDirtySet.has(id) || activeFocusSet.has(id);
 
-  const protectedDescendantCache = new Map<string, boolean>();
-  const hasProtectedDescendant = (id: string): boolean => {
-    const cached = protectedDescendantCache.get(id);
-    if (cached !== undefined) return cached;
-    const pm = pmById.get(id);
-    if (!pm) {
-      protectedDescendantCache.set(id, false);
-      return false;
-    }
-    for (const childId of pm.childIds) {
-      if (
-        childId === null ||
-        isDirectlyProtected(childId) ||
-        !baseById.has(asOutlineNodeId(childId)) ||
-        hasProtectedDescendant(childId)
-      ) {
-        protectedDescendantCache.set(id, true);
-        return true;
-      }
-    }
-    protectedDescendantCache.set(id, false);
-    return false;
-  };
-
   const locallyReorderedIds = computeLocallyReorderedIds(baseChildrenMap, pmChildrenByParent);
 
   // 4. Compute server deltas inside scopedRootId
-  const deletedIds: OutlineNodeId[] = [];
-  for (const id of scopedBaseIds) {
-    if (!scopedServerIds.has(id) && pmById.has(id) && !isDirectlyProtected(id) && !hasProtectedDescendant(id)) {
-      deletedIds.push(id);
-    }
-  }
+  const { deletedIds, deferredDeletedIds } = collectServerDeletedIds({
+    scopedBaseIds,
+    scopedServerIds,
+    baseById,
+    pmById,
+    fieldsDirtySet,
+    isComposing,
+    activeFocusSet,
+  });
 
   const updatedIds: OutlineNodeId[] = [];
   const skippedFocusCleanUpdates = new Map<OutlineNodeId, OutlineNode>();
@@ -222,6 +262,10 @@ export function reconcileExternalNodesIntoDoc(params: {
     }
     return srv;
   });
+  for (const deferredId of deferredDeletedIds) {
+    const deferredBase = baseById.get(deferredId);
+    if (deferredBase) nextLastSyncedNodes.push(deferredBase);
+  }
 
   if (
     deletedIds.length === 0 &&

@@ -59,6 +59,8 @@ INKADE_ALLOW_SIGNUP=false
 
 INKADE_AUTH_SECRET=<your-64-char-hex-secret>
 INKADE_BASE_URL=https://notes.example.com
+# Optional: serve the whole app under a sub-path such as /notes (leading slash, no trailing slash).
+# INKADE_BASE_PATH=/notes
 INKADE_APP_ORIGIN=https://notes.example.com
 # Dual-origin sandbox pattern (recommended for strict cookie isolation):
 INKADE_SANDBOX_ORIGIN=https://{id}.inkade-sandbox.example
@@ -78,6 +80,13 @@ INKADE_SANDBOX_ORIGIN=https://{id}.inkade-sandbox.example
 > proxies in front of Inkade. With the default `1` a single Nginx/Caddy/Tunnel hop is trusted and
 > the *right-most* `X-Forwarded-For` entry becomes the rate-limit identity; invalid/out-of-range
 > values fall back to the clamped default rather than trusting a client-supplied header chain.
+>
+> **`INKADE_BASE_PATH`** (`apps/server/src/app.ts`): optional sub-path served directly by Inkade,
+> for example `/notes`. It must start with `/`, must not end with `/`, and is injected into SPA HTML
+> as `<base href="/notes/">` plus `<meta name="inkade-base-path" content="/notes">`; the Web app
+> mounts its router and production service worker under that prefix. When a reverse proxy already
+> strips the external prefix, leave `INKADE_BASE_PATH` unset and (only with
+> `INKADE_TRUST_PROXY` enabled) forward `X-Forwarded-Prefix: /notes` instead.
 
 ### Step 2: Start the Container
 
@@ -160,6 +169,7 @@ Verify these controls before opening your instance to the internet:
 - [ ] `INKADE_LOCAL_AUTO_AUTH=false` (never expose passwordless local auto-auth publicly; production refuses non-loopback `HOST` unless `INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH=true` is explicitly set).
 - [ ] `INKADE_AUTH_SECRET` is a unique 32+ character random value.
 - [ ] `INKADE_BASE_URL` matches your HTTPS public origin (`https://notes.example.com`) so Better Auth `trustedOrigins` validates proxy `Origin` headers cleanly, and your reverse proxy forwards `X-Forwarded-Host` and `X-Forwarded-Proto` (or `INKADE_CORS_ORIGINS` includes the public origin) so cookie-authenticated mutations pass CSRF origin validation.
+- [ ] If serving under a sub-path, set `INKADE_BASE_PATH=/notes` (or forward `X-Forwarded-Prefix` with `INKADE_TRUST_PROXY` enabled) and verify the SPA HTML contains `<base href="/notes/">` plus `<meta name="inkade-base-path" content="/notes">`.
 - [ ] Set `INKADE_TRUST_PROXY=1` (positive hop count) behind one reverse proxy, or `INKADE_TRUST_PROXY=true` with `INKADE_TRUSTED_PROXY_HOPS=1`, so `/api/auth/*` rate limiting buckets per real client IP instead of the proxy address.
 - [ ] `INKADE_ALLOW_SIGNUP=false` (or left unset) and initial owner account has already been registered right after first boot.
 - [ ] MCP integrations use least-privilege scoped tokens (`spaceIds`, `tagAllowlist`, `allowedKinds`, `denyHardDelete: true`).

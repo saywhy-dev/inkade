@@ -5,6 +5,7 @@ import {
   buildDocumentExportFrontmatter,
   formatUtcIsoDate,
   parseMarkdownWithFrontmatter,
+  resolveAllowedSpaceIds,
   resolveDocumentDisplayTitle,
   serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes,
@@ -13,6 +14,7 @@ import {
   type DocumentRecord,
   type OutlineNode,
   type PropertyFieldDefinition,
+  type Space,
   type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
@@ -27,6 +29,7 @@ import type { AuditService } from "./audit-service.ts";
 import { buildDocxBytesFromMarkdown } from "../lib/docx/index.ts";
 import type { DocumentService } from "./document-service.ts";
 import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import type { InkadeWorkspaceSpaceManifestEntry } from "./import/types.ts";
 
 /**
  * DOCX parsing uses `remark-frontmatter`, so a leading `---` thematic break
@@ -69,14 +72,18 @@ function formatDocumentWithFrontmatter(
  * allowlist keeps `..`, absolute paths, and driver separators out of the archive entry name.
  */
 function attachmentEntryPath(attachmentId: string, rawFilename: string): string {
-  const safeName =
-    rawFilename
-      .split(/[\\/]/)
-      .pop()
-      ?.replace(/[^A-Za-z0-9._-]+/g, "_")
-      .replace(/^[._-]+|[^A-Za-z0-9._-]$/g, "")
-      .slice(0, 80) || "attachment.bin";
-  return `_attachments/${attachmentId}-${safeName}`;
+  const basename = rawFilename.split(/[\\/]/).pop() ?? "";
+  const extname = posix.extname(basename);
+  const safeStem =
+    basename
+      .slice(0, basename.length - extname.length)
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .replace(/^[._-]+|[._-]+$/g, "")
+      .slice(0, 80) || "file";
+  const safeExt = extname
+    ? `.${extname.slice(1).replace(/[^A-Za-z0-9]+/g, "").slice(0, 12)}`
+    : "";
+  return `_attachments/${attachmentId}-${safeStem}${safeExt === "." ? "" : safeExt}`;
 }
 
 /** Resolves a ZIP-relative link from a document entry to a bundled attachment entry. */
@@ -98,6 +105,29 @@ function rewriteExportedAttachmentUrls(
     next = next.replaceAll(ref.rawUrl, attachmentRelativeLink(documentPath, entryPath));
   }
   return next;
+}
+
+function buildAuthorizedSpaceManifest(
+  principal: Principal,
+  allSpaces: readonly Space[],
+  spacePaths: ReadonlyMap<SpaceId, string>,
+  exportedSpaceIds: ReadonlySet<SpaceId>,
+): readonly InkadeWorkspaceSpaceManifestEntry[] {
+  const isUnrestrictedScope =
+    principal.scope.spaceIds === "*" &&
+    principal.scope.tagAllowlist === undefined &&
+    principal.scope.allowedKinds === undefined;
+  const allowedSpaceIds = isUnrestrictedScope ? "*" : resolveAllowedSpaceIds(principal.scope, allSpaces);
+  return allSpaces
+    .filter((s) => isUnrestrictedScope || (exportedSpaceIds.has(s.id) && (allowedSpaceIds === "*" || allowedSpaceIds.has(s.id))))
+    .map((space) => ({
+      slugPath: spacePaths.get(space.id) ?? space.slug,
+      name: space.name,
+      slug: space.slug,
+      ...(space.icon ? { icon: space.icon } : {}),
+      ...(space.color ? { color: space.color } : {}),
+      ...(space.defaultKind ? { defaultKind: space.defaultKind } : {}),
+    }));
 }
 
 export class ExportService {
@@ -264,6 +294,7 @@ export class ExportService {
     const encoder = new TextEncoder();
     const files: Zippable = {};
     const usedPaths = new Set<string>();
+    const exportedSpaceIds = new Set<SpaceId>();
     const plannedDocs: Array<{
       readonly candidatePath: string;
       readonly content: string;
@@ -275,6 +306,7 @@ export class ExportService {
       const doc = await this.documentRepo.getDocumentById(principal.workspaceId, summary.id);
       if (!doc || doc.trashedAt !== null) continue;
       exportedCount++;
+      exportedSpaceIds.add(doc.spaceId);
       const spacePath = spacePaths.get(doc.spaceId) ?? "uncategorized";
       const baseName = doc.slug || doc.id;
       let candidatePath = `${spacePath}/${baseName}.md`;
@@ -331,6 +363,16 @@ export class ExportService {
           planned.candidatePath,
         ),
       );
+    }
+
+    const spaceManifest = buildAuthorizedSpaceManifest(
+      principal,
+      allSpaces,
+      spacePaths,
+      exportedSpaceIds,
+    );
+    if (spaceManifest.length > 0) {
+      files["_inkade/spaces.json"] = encoder.encode(JSON.stringify(spaceManifest, null, 2));
     }
 
     const zipBytes = zipSync(files);

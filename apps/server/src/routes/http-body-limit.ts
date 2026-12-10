@@ -1,5 +1,12 @@
 import { InkadeError } from "@inkade/core";
 
+/** Default hard cap for ordinary JSON endpoints (documents, sync, bootstrap, ...). */
+export const DEFAULT_JSON_BODY_MAX_BYTES = 3 * 1024 * 1024;
+/** `/mcp` uses the same ordinary JSON budget; oversize blobs go through `/sync/blobs`. */
+export const MCP_JSON_BODY_MAX_BYTES = DEFAULT_JSON_BODY_MAX_BYTES;
+/** Multipart/base64 uploads must fit the largest legitimate service cap (100 MiB attachments). */
+export const UPLOAD_BODY_MAX_BYTES = 128 * 1024 * 1024;
+
 const CLOSE_CONNECTION_ERRORS = new WeakSet<InkadeError>();
 const MAX_ABORT_DRAIN_BYTES = 512 * 1024;
 const MAX_ABORT_DRAIN_MS = 50;

@@ -321,10 +321,13 @@ export interface CalendarServiceOptions {
   readonly fetchFn?: FetchFn | undefined;
   readonly resolveDns?: DnsResolver | undefined;
   readonly allowLocalForTest?: boolean | undefined;
+  /** Shortens the ICS fetch deadline in tests; production uses ICS_FETCH_TIMEOUT_MS. */
+  readonly icsFetchTimeoutMs?: number | undefined;
 }
 
 export class CalendarService {
   private readonly transport: SafeFetchTransport;
+  private readonly icsFetchTimeoutMs: number;
 
   constructor(
     private readonly repos: CalendarServiceRepos,
@@ -332,6 +335,7 @@ export class CalendarService {
     options?: CalendarServiceOptions,
   ) {
     this.transport = createSafeFetchTransport(options);
+    this.icsFetchTimeoutMs = options?.icsFetchTimeoutMs ?? ICS_FETCH_TIMEOUT_MS;
   }
 
   private async assertSubscriptionPermission(
@@ -443,6 +447,10 @@ export class CalendarService {
   ): Promise<{ readonly subscription: CalendarSubscription; readonly syncedCount: number }> {
     const normalizedUrl = normalizeCalendarFeedUrl(sub.url);
     const ts = new Date().toISOString();
+    // One deadline covers the whole ICS fetch: headers AND body. Clearing it after headers
+    // lets an upstream that stalls mid-body park this route indefinitely.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.icsFetchTimeoutMs);
     try {
       const headers: Record<string, string> = {
         Accept: "text/calendar, text/plain;q=0.9, */*;q=0.8",
@@ -450,22 +458,15 @@ export class CalendarService {
       if (sub.etag) headers["If-None-Match"] = sub.etag;
       if (sub.lastModified) headers["If-Modified-Since"] = sub.lastModified;
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), ICS_FETCH_TIMEOUT_MS);
-      let response: Response;
-      try {
-        ({ response } = await safeFetchExternal(normalizedUrl, {
-          transport: this.transport,
-          maxRedirects: 5,
-          init: {
-            method: "GET",
-            headers,
-            signal: controller.signal,
-          },
-        }));
-      } finally {
-        clearTimeout(timeoutId);
-      }
+      const { response } = await safeFetchExternal(normalizedUrl, {
+        transport: this.transport,
+        maxRedirects: 5,
+        init: {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+        },
+      });
 
       if (response.status === 304) {
         await response.body?.cancel().catch(() => { /* best-effort response drain on 304 Not Modified */ });
@@ -486,7 +487,9 @@ export class CalendarService {
         throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       }
 
-      const bytes = await readBytesWithLimit(response, MAX_ICS_BYTES);
+      const bytes = await readBytesWithLimit(response, MAX_ICS_BYTES, {
+        signal: controller.signal,
+      });
       const rawText = new TextDecoder().decode(bytes);
 
       const parsed = convertIcsCalendar(undefined, rawText);
@@ -527,6 +530,8 @@ export class CalendarService {
         { lastError: message.slice(0, 500) },
       );
       return { subscription: failed, syncedCount: 0 };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 

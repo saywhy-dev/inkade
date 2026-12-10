@@ -133,7 +133,13 @@ function createDocumentHandlers({ services, documentRepo, logger, serverInstance
 
 function createOutlineHandlers({ services }: HandlerDeps): Partial<RestUseCaseHandlerMap> {
   return {
-    get_daily_outline: async (principal, args, ctx) => ({
+    get_daily_outline: async (principal, args) => ({
+      ...(await services.outline.getDailyOutline(
+        principal,
+        args.date ?? todayLocalDateString(),
+      )),
+    }),
+    ensure_daily_outline: async (principal, args, ctx) => ({
       ...(await services.outline.getOrCreateDailyOutline(
         principal,
         args.date ?? todayLocalDateString(),

@@ -12,7 +12,42 @@ import { useCallback } from "react";
 import { withDailyReviewedAt } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
+import {
+  isDocumentVersionConflict,
+  recoverFromDocumentVersionConflict,
+} from "../shell/document-version-guard.ts";
 import { markDailyTemplateApplied } from "./daily-storage.ts";
+
+function useDailyApplyTemplateMutation(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  bound: { readonly activeDate: string; readonly dailyDocId: DocumentId | null },
+) {
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  return useBoundMutation<
+    Awaited<ReturnType<typeof client.templates.apply>>,
+    Error,
+    TemplateId,
+    typeof bound
+  >({
+    bound,
+    mutationFn: (templateId, currentBound) =>
+      client.templates.apply(templateId, { dailyDate: currentBound.activeDate }),
+    successTitle: () => t("daily.templateApplied"),
+    errorTitle: () => t("daily.templateApplyFailed"),
+    onSuccess: (res, _templateId, _ctx, currentBound) => {
+      if (currentBound.dailyDocId) markDailyTemplateApplied(currentBound.dailyDocId);
+      const queryKey = inkadeQueryKeys.dailyOutline(currentBound.activeDate);
+      if (res.nodes) {
+        queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
+          prev ? { ...prev, nodes: res.nodes ?? prev.nodes } : prev,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    },
+  });
+}
 
 /**
  * Daily review status, template application, and Serendipity quote-to-today actions.
@@ -51,18 +86,35 @@ export function useDailyReviewAndTemplateMutations({
       if (!currentBound.dailyDoc) return null;
       const nextValue = nextReviewed ? new Date().toISOString() : null;
       const nextProps = withDailyReviewedAt(currentBound.dailyDoc.properties, nextValue);
+      const expectedVersion = currentBound.dailyDoc.version;
       if (syncCtx?.engine) {
         const res = await patchDocMeta.mutateAsync({
           documentId: currentBound.dailyDoc.id,
           propertiesPatch: nextProps,
+          expectedVersion,
         });
         return res.document ?? { ...currentBound.dailyDoc, properties: nextProps };
       }
-      return client.documents.update(currentBound.dailyDoc.id, { properties: nextProps });
+      return client.documents.update(currentBound.dailyDoc.id, {
+        properties: nextProps,
+        expectedVersion,
+      });
     },
     successTitle: (_data, nextReviewed) =>
       nextReviewed ? t("daily.reviewedToast") : t("daily.unreviewedToast"),
-    errorTitle: () => t("daily.reviewedUpdateFailed"),
+    // A version conflict shows the shared conflict toast instead of the generic failure copy.
+    errorTitle: (error) =>
+      isDocumentVersionConflict(error) ? null : t("daily.reviewedUpdateFailed"),
+    onError: async (error, _input, _ctx, currentBound) => {
+      const dailyDocId = currentBound.dailyDoc?.id;
+      if (!dailyDocId || !isDocumentVersionConflict(error)) return;
+      await recoverFromDocumentVersionConflict({
+        queryClient,
+        documentId: dailyDocId,
+        t,
+        fetchLatest: () => client.documents.get(dailyDocId),
+      });
+    },
     onSuccess: (updated, _input, _ctx, currentBound) => {
       if (!updated) return;
       queryClient.setQueryData<DailyOutlineResponse>(
@@ -74,29 +126,7 @@ export function useDailyReviewAndTemplateMutations({
     },
   });
 
-  const applyTemplateMutation = useBoundMutation<
-    Awaited<ReturnType<typeof client.templates.apply>>,
-    Error,
-    TemplateId,
-    typeof bound
-  >({
-    bound,
-    mutationFn: (templateId, currentBound) =>
-      client.templates.apply(templateId, { dailyDate: currentBound.activeDate }),
-    successTitle: () => t("daily.templateApplied"),
-    errorTitle: () => t("daily.templateApplyFailed"),
-    onSuccess: (res, _templateId, _ctx, currentBound) => {
-      if (currentBound.dailyDocId) markDailyTemplateApplied(currentBound.dailyDocId);
-      const queryKey = inkadeQueryKeys.dailyOutline(currentBound.activeDate);
-      if (res.nodes) {
-        queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
-          prev ? { ...prev, nodes: res.nodes ?? prev.nodes } : prev,
-        );
-      }
-      void queryClient.invalidateQueries({ queryKey });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-    },
-  });
+  const applyTemplateMutation = useDailyApplyTemplateMutation(t, bound);
 
   const handleQuoteToToday = useCallback(
     async (doc: { readonly id: DocumentId; readonly title: string }): Promise<void> => {

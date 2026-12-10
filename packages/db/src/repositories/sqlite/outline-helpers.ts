@@ -80,6 +80,7 @@ import {
 } from "./helpers.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
 import { recordOutlinePostMutationRevisionSync } from "./revision-helpers.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 import {
   updateDocumentTasksMetadataSync,
   upsertOutlineNodeTaskSync,
@@ -405,4 +406,18 @@ export function recordOutlineOrTouchDocSync(
   } else {
     ctx.db.update(documents).set({ updatedAt: ts }).where(eq(documents.id, doc.id)).run();
   }
+  // Keep syncing replicas' document row version aligned with SQLite when outline node writes
+  // advance `documents.version`, so pull hydration never lags behind REST document reads.
+  recordSyncChangeSync(ctx.sqlite, doc.workspaceId, [
+    {
+      entityType: "document",
+      entityId: doc.id,
+      op: "put",
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      visibility: doc.visibility,
+      occurredAt: ts,
+    },
+  ]);
 }

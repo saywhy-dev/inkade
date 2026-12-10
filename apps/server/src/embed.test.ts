@@ -49,6 +49,7 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
       inMemory: true,
       localAutoAuth: true,
       webDistDir: webDir,
+      trustProxy: true,
       frameAncestors: "'self' https://*.inkade.example http://localhost:*",
     });
 
@@ -77,6 +78,23 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
     expect(unsafeHtml).toContain('<base href="/" />');
     expect(unsafeHtml).toContain('<meta name="inkade-base-path" content="" />');
     expect(unsafeHtml).not.toContain("alert(1)");
+
+    // Without trustProxy, client-supplied X-Forwarded-Prefix must be ignored.
+    const { instance: untrusted } = await createTestApp({
+      prefix: "inkade-embed-html-untrusted-",
+      inMemory: true,
+      localAutoAuth: true,
+      webDistDir: webDir,
+      trustProxy: false,
+    });
+    const spoofedRes = await untrusted.app.request("http://localhost/daily", {
+      headers: {
+        "x-forwarded-prefix": "/evil/",
+      },
+    });
+    const spoofedHtml = await spoofedRes.text();
+    expect(spoofedHtml).toContain('<base href="/" />');
+    expect(spoofedHtml).toContain('<meta name="inkade-base-path" content="" />');
   });
 
   it("enforces single-use and deterministic TTL expiry in EmbedTicketManager", async () => {

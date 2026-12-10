@@ -239,3 +239,50 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     await screen.waitFor(() => useAppStore.getState().hapticsEnabled === false);
   });
 });
+
+describe("Mobile standalone screens — connection guard & Android bottom safe-area shield", () => {
+  afterEach(async () => {
+    if (activeScreen) {
+      await activeScreen.unmount();
+      activeScreen = null;
+    }
+  });
+
+  test("12. tasks, doc detail, search and settings redirect to /connect when unconfigured", async () => {
+    const screens: ReadonlyArray<{ readonly name: string; readonly element: React.ReactElement }> = [
+      { name: "tasks", element: <MobileTasksScreen /> },
+      { name: "doc", element: <NativeDocumentDetailScreen /> },
+      { name: "search", element: <MobileSearchScreen /> },
+      { name: "settings", element: <NativeSettingsScreen /> },
+    ];
+
+    for (const entry of screens) {
+      const screen = await renderMobileScreen(entry.element, { connected: false });
+      activeScreen = screen;
+
+      const redirect = screen.queryByTestId("expo-router-redirect");
+      expect(redirect).not.toBeNull();
+      expect(redirect!.getAttribute("data-href")).toBe("/connect");
+      // The screen body must never be rendered while unconfigured.
+      expect(screen.queryByTestId("tasks-header")).toBeNull();
+      expect(screen.queryByTestId("settings-font-specimen-card")).toBeNull();
+      expect(screen.queryByTestId("search-text-input")).toBeNull();
+
+      await screen.unmount();
+      activeScreen = null;
+    }
+  });
+
+  test("13. settings keeps a connected screen and renders a smooth-dissolve bottom safe-area shield", async () => {
+    const screen = await renderMobileScreen(<NativeSettingsScreen />);
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("expo-router-redirect")).toBeNull();
+    expect(screen.getByTestId("settings-font-specimen-card")).toBeTruthy();
+    // react-native-safe-area-context mock reports bottom inset 34 (Android gesture nav pill).
+    const shield = screen.getByTestId("settings-bottom-safe-shield");
+    expect(shield).toBeTruthy();
+    expect(shield.querySelector("linearGradient")).not.toBeNull();
+    expect(shield.querySelectorAll("stop").length).toBeGreaterThanOrEqual(4);
+  });
+});

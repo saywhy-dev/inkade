@@ -17,12 +17,14 @@ import {
 } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
-import { createChatLanguageModel, isPrivateAiEndpointExplicitlyAllowed, validateAiEndpointUrl } from "../ai-provider-factory.ts";
-import { assertScope } from "../scope-guard.ts";
 import {
-  BRIEFING_GENERATION_TIMEOUT_MS,
-  buildBriefingPrompts,
-} from "./prompts.ts";
+  createChatLanguageModel,
+  extractUpstreamErrorMessage,
+  isPrivateAiEndpointExplicitlyAllowed,
+  validateAiEndpointUrl,
+} from "../ai-provider-factory.ts";
+import { assertScope } from "../scope-guard.ts";
+import { BRIEFING_GENERATION_TIMEOUT_MS, buildBriefingPrompts } from "./prompts.ts";
 import {
   appendReferencesFooter,
   buildOfflineBriefingMarkdown,
@@ -30,15 +32,8 @@ import {
   parseMarkdownLinesToOutlineNodes,
   renderTemplateTokens,
 } from "./render.ts";
-import type {
-  BriefingRuntimeTransport,
-  BriefingServiceDeps,
-  GatheredBriefingEvidence,
-} from "./types.ts";
-import {
-  publishDocumentEntityChanged,
-  publishSpaceEntityChanged,
-} from "../../realtime/entity-events.ts";
+import type { BriefingRuntimeTransport, BriefingServiceDeps, GatheredBriefingEvidence } from "./types.ts";
+import { publishDocumentEntityChanged, publishSpaceEntityChanged } from "../../realtime/entity-events.ts";
 
 interface TargetWriteResult {
   readonly documentId: DocumentId;
@@ -107,6 +102,12 @@ async function synthesizeBriefingMarkdown(
     temperature: settings.temperature,
     // A stalled provider must not block the per-job briefing queue forever.
     abortSignal: AbortSignal.timeout(BRIEFING_GENERATION_TIMEOUT_MS),
+  }).catch((err: unknown) => {
+    // The executeBriefingJob failure path persists this message, so scrub the workspace key
+    // before the error can reach durable run state or the audit summary.
+    throw new Error(
+      extractUpstreamErrorMessage(err, "Briefing generation failed", [settings.apiKey]),
+    );
   });
 
   const text = result.text.trim();

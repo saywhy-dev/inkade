@@ -304,11 +304,20 @@ describe("Inkade Server & SDK Integration", () => {
     const adminBacklinks = await adminSdk.documents.listBacklinks(publicDoc.id);
     expect(adminBacklinks.length).toBeGreaterThanOrEqual(1);
 
-    // ZIP export only packages authorized documents.
+    // ZIP export only packages authorized documents and never leaks unauthorized spaces in its manifest.
     const zipBytes = await agentSdk.workspace.exportZip();
     const unzipped = unzipSync(zipBytes);
-    const zipPaths = Object.keys(unzipped);
-    expect(zipPaths).toEqual([`projects/alpha/alpha-specs/${publicDoc.slug}.md`]);
+    const zipPaths = Object.keys(unzipped).sort();
+    expect(zipPaths).toEqual([
+      "_inkade/spaces.json",
+      `projects/alpha/alpha-specs/${publicDoc.slug}.md`,
+    ]);
+    const manifestJson = new TextDecoder().decode(unzipped["_inkade/spaces.json"]);
+    const manifestEntries = JSON.parse(manifestJson) as Array<{ slug: string; name: string }>;
+    expect(manifestEntries.map((entry) => entry.slug)).toEqual([alphaSubSpace.slug]);
+    expect(manifestJson).not.toContain(secretSpace.slug);
+    expect(manifestJson).not.toContain(secretSpace.name);
+    expect(manifestJson).not.toContain('"slug": "projects"');
 
     // Hard delete is blocked by denyHardDelete: true.
     await expectRejectsMatch(agentSdk.documents.delete(publicDoc.id, { hard: true }), {
@@ -657,7 +666,8 @@ describe("Inkade Server & SDK Integration", () => {
       });
       expect(diffRes.isError).not.toBe(true);
 
-      // Daily outline + node append + reply + thread binding via MCP.
+      // Daily reads are pure: seed the Daily through the idempotent REST ensure path first.
+      const seededDaily = await adminSdk.documents.getDaily("2026-11-24");
       const dailyRes = await mcpClient.callTool({
         name: "get_daily_outline",
         arguments: { date: "2026-11-24" },
@@ -665,6 +675,7 @@ describe("Inkade Server & SDK Integration", () => {
       const dailyPayload = JSON.parse(readToolText(dailyRes)) as {
         document: { id: string };
       };
+      expect(dailyPayload.document.id).toBe(seededDaily.document.id);
 
       const nodeRes = await mcpClient.callTool({
         name: "append_outline_node",

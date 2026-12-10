@@ -277,32 +277,44 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
   test("2. Reverse proxy /proxy/inkade subpath, X-Forwarded-Prefix, zero SW registration, and embedTicket single-use exchange", async ({
     page,
     request,
-    seeder,
-    baseURL,
   }) => {
     const suffix = uniqueSuffix("proxy");
-    const targetOrigin = baseURL ?? "http://127.0.0.1:3457";
-    const proxy = await startSubpathReverseProxy(targetOrigin, "/proxy/inkade");
+    // Production defaults to `trustProxy: false` to prevent spoofed X-Forwarded-Prefix headers;
+    // reverse-proxy subpath deployments explicitly opt in via `INKADE_TRUST_PROXY=true`.
+    const trustedServer = await startE2eWorkerServer({
+      ignoreExternalBaseUrl: true,
+      env: {
+        INKADE_TRUST_PROXY: "true",
+      },
+    });
+    const proxy = await startSubpathReverseProxy(trustedServer.baseUrl, "/proxy/inkade");
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
     try {
-      const tokenCreated = await seeder.createToken({
-        name: `Proxy Embed ${suffix}`,
-        scope: {
-          permission: "write",
-          spaceIds: "*",
-          includeDescendants: true,
-          denyHardDelete: true,
+      const tokenCreatedRes = await apiJson<{
+        readonly token: { readonly id: string };
+        readonly rawToken: string;
+      }>(request, "POST", `${trustedServer.baseUrl}/api/v1/tokens`, {
+        data: {
+          name: `Proxy Embed ${suffix}`,
+          scope: {
+            permission: "write",
+            spaceIds: "*",
+            includeDescendants: true,
+            denyHardDelete: true,
+          },
         },
       });
+      expect(tokenCreatedRes.status).toBe(201);
+      const tokenCreated = tokenCreatedRes.body;
 
       const ticketRes = await apiJson<{ ticket: string }>(
         request,
         "POST",
-        "/api/v1/auth/embed-ticket",
+        `${trustedServer.baseUrl}/api/v1/auth/embed-ticket`,
         {
           token: tokenCreated.rawToken,
         },
@@ -346,6 +358,7 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
       expect(consoleErrors).toEqual([]);
     } finally {
       await proxy.close();
+      await trustedServer.stop();
     }
   });
 

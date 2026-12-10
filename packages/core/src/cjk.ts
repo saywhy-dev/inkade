@@ -3,6 +3,12 @@ import { CJK_CHAR_REGEX } from "./text.ts";
 const CJK_RUN_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/g;
 const LATIN_WORD_REGEX = /[a-zA-Z0-9_]+/g;
 
+/**
+ * Search indexing only needs a bounded prefix: beyond this window the marginal recall gain is
+ * negligible, while unbounded tokenization of a multi-MiB document can block the event loop.
+ */
+export const MAX_INDEXED_TEXT_CHARS = 200_000;
+
 const zhWordSegmenter =
   typeof Intl !== "undefined" && "Segmenter" in Intl
     ? new Intl.Segmenter("zh-CN", { granularity: "word" })
@@ -20,7 +26,7 @@ function pushUnique(target: string[], seen: Set<string>, token: string): void {
  * as well as English prefix queries match reliably.
  */
 export function tokenizeForSearch(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = text.trim().slice(0, MAX_INDEXED_TEXT_CHARS);
   if (!trimmed) return "";
 
   const tokens: string[] = [];

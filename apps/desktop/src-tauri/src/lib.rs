@@ -24,6 +24,11 @@ pub struct DesktopShellState {
     pub active_shortcut: Mutex<String>,
     pub waiting_count: Mutex<u32>,
     pub waiting_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    /// Deep links that arrived before the WebView had a chance to subscribe to
+    /// `inkade://deep-link` (cold start via `.setup()` or single-instance argv).
+    /// `Some(..)` while the WebView has not drained it yet; `None` once drained, so
+    /// later links are delivered purely through the live event emitter.
+    pub pending_deep_links: Mutex<Option<Vec<String>>>,
 }
 
 impl Default for DesktopShellState {
@@ -32,7 +37,39 @@ impl Default for DesktopShellState {
             active_shortcut: Mutex::new(String::new()),
             waiting_count: Mutex::new(0),
             waiting_item: Mutex::new(None),
+            pending_deep_links: Mutex::new(Some(Vec::new())),
         }
+    }
+}
+
+/// Queues a validated deep link for the cold-start drain. Returns `true` when the link
+/// was accepted into the pending queue; after the WebView drained the queue the caller
+/// relies on the live event alone, so stale links are never replayed on the next reload.
+fn push_pending_deep_link(pending: &mut Option<Vec<String>>, raw_url: &str) -> bool {
+    let Some(pending) = pending.as_mut() else {
+        return false;
+    };
+    if ipc_allowlist::validate_deep_link(raw_url).is_err() {
+        return false;
+    }
+    pending.push(raw_url.to_string());
+    true
+}
+
+/// Drains the cold-start deep-link queue exactly once and closes it for future dispatches.
+fn drain_pending_deep_links(pending: &mut Option<Vec<String>>) -> Vec<String> {
+    pending.take().unwrap_or_default()
+}
+
+fn queue_pending_deep_link<R: Runtime>(app: &AppHandle<R>, raw_url: &str) {
+    let Some(state) = app.try_state::<DesktopShellState>() else {
+        return;
+    };
+    {
+        let Ok(mut guard) = state.pending_deep_links.lock() else {
+            return;
+        };
+        push_pending_deep_link(&mut guard, raw_url);
     }
 }
 
@@ -63,7 +100,19 @@ fn toggle_quick_capture_inner<R: Runtime>(app: &AppHandle<R>, forced: Option<boo
 
 fn dispatch_deep_link<R: Runtime>(app: &AppHandle<R>, raw_url: &str) {
     focus_main_window(app);
+    // Cold-start links are emitted before the WebView JS exists, so also queue them for the
+    // one-shot `take_pending_deep_links` drain the shell runs when it mounts.
+    queue_pending_deep_link(app, raw_url);
     let _ = app.emit("inkade://deep-link", raw_url.to_string());
+}
+
+/// Returns the deep links received before the WebView subscribed, and stops queueing new ones.
+#[tauri::command]
+fn take_pending_deep_links(state: State<'_, DesktopShellState>) -> Vec<String> {
+    match state.pending_deep_links.lock() {
+        Ok(mut guard) => drain_pending_deep_links(&mut guard),
+        Err(_) => Vec::new(),
+    }
 }
 
 #[tauri::command]
@@ -319,6 +368,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             toggle_quick_capture,
             navigate_main_window,
+            take_pending_deep_links,
             update_tray_attention,
             send_desktop_notification,
             register_quick_capture_shortcut,
@@ -335,4 +385,65 @@ pub fn run() {
             sidecar::shutdown_on_exit(app_handle);
         }
     });
+}
+
+#[cfg(test)]
+mod pending_deep_link_tests {
+    use super::{drain_pending_deep_links, push_pending_deep_link, DesktopShellState};
+
+    #[test]
+    fn default_shell_state_starts_with_an_open_empty_queue() {
+        let state = DesktopShellState::default();
+        let mut guard = state
+            .pending_deep_links
+            .lock()
+            .expect("pending deep link queue must be lockable");
+        assert_eq!(guard.as_deref(), Some(&[][..]));
+        assert_eq!(drain_pending_deep_links(&mut guard), Vec::<String>::new());
+        assert!(guard.is_none());
+    }
+
+    #[test]
+    fn cold_start_queue_keeps_valid_links_in_order_and_drains_once() {
+        let mut pending: Option<Vec<String>> = Some(Vec::new());
+
+        assert!(push_pending_deep_link(&mut pending, "inkade://doc/doc_cold_start"));
+        assert!(push_pending_deep_link(&mut pending, "/daily/2026-12-10"));
+        assert_eq!(
+            drain_pending_deep_links(&mut pending),
+            vec![
+                "inkade://doc/doc_cold_start".to_string(),
+                "/daily/2026-12-10".to_string(),
+            ]
+        );
+
+        // A second drain must not replay stale navigations.
+        assert_eq!(drain_pending_deep_links(&mut pending), Vec::<String>::new());
+    }
+
+    #[test]
+    fn cold_start_queue_rejects_invalid_links_and_closes_after_drain() {
+        let mut pending: Option<Vec<String>> = Some(Vec::new());
+
+        for invalid in [
+            "https://evil.example/doc",
+            "javascript:alert(1)",
+            "//evil.example/path",
+            "inkade://",
+        ] {
+            assert!(
+                !push_pending_deep_link(&mut pending, invalid),
+                "invalid deep link must not be queued: {invalid:?}"
+            );
+        }
+        assert_eq!(pending.as_deref(), Some(&[][..]));
+
+        // Before the shell drains, a valid link is still queued.
+        assert!(push_pending_deep_link(&mut pending, "inkade://doc/doc_before_drain"));
+        let _ = drain_pending_deep_links(&mut pending);
+
+        // After the WebView consumed the queue, live emissions alone drive navigation.
+        assert!(!push_pending_deep_link(&mut pending, "inkade://doc/doc_after_drain"));
+        assert!(pending.is_none());
+    }
 }

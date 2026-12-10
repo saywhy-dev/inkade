@@ -3,6 +3,7 @@
  * streaming code stabilization, serialized Markdown entity unescaping, and mustache restoration.
  */
 
+import { findRaggedTableLineIndexes } from "./gfm-table.ts";
 import { parseBlockRefId } from "./syntax-wikilink.ts";
 
 const INKADE_BLOCK_REF_INLINE_RE = /\(\(([^()\n]*)\)\)/g;
@@ -316,8 +317,9 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
   let prevBqDepth = 0;
   let listContentIndent = 0;
   let prevLineKind: "blank" | "paragraph" | "list" | "indentedCode" | "other" = "blank";
+  const raggedTableLines = findRaggedTableLineIndexes(lines);
 
-  const processed = lines.map((rawLine) => {
+  const processed = lines.map((rawLine, lineIndex) => {
     const lineNoCr = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const { bqDepth, rest } = splitBlockquotePrefix(lineNoCr);
 
@@ -395,6 +397,13 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
       prevLineKind = "other";
     } else {
       prevLineKind = "paragraph";
+    }
+
+    // A ragged GFM table is a verbatim line block (the serializer writes it from its raw source),
+    // so its `&amp;`/`\|` cells must not be rewritten here.
+    if (raggedTableLines.has(lineIndex)) {
+      prevLineKind = "other";
+      return rawLine;
     }
 
     return mapMarkdownOutsideCode(

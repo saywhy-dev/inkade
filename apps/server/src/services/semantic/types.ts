@@ -23,6 +23,7 @@ import type { OramaIndexService } from "../orama-index-service.ts";
 export interface EmbeddingProvider {
   readonly providerName: "local" | "ollama" | "openai" | "openai-compatible";
   readonly model: string;
+  readonly knownSecrets?: readonly string[] | undefined;
   embed(text: string): Promise<readonly number[]>;
   embedMany?(texts: readonly string[]): Promise<readonly (readonly number[])[]>;
 }

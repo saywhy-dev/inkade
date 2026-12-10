@@ -82,6 +82,9 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly embedTickets: EmbedTicketManager;
   readonly configuredBasePath: string;
   readonly logger?: ServerLogger | undefined;
+  /** Reads a request stream under a hard byte budget and marks early-abort errors for `Connection: close`. */
+  readonly readRequestBody: (req: Request, maxBytes: number) => Promise<Uint8Array>;
+  readonly maxJsonBodyBytes: number;
   /** Honour `X-Forwarded-*` for card base URLs only when the deployment trusts a proxy. */
   readonly trustProxy?: boolean | undefined;
 }
@@ -127,14 +130,26 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
 
     let parsedBody: unknown;
     let hasParsedBody = false;
+    let transportRequest: Request = c.req.raw;
     if (c.req.method === "POST") {
       try {
-        const rawText = await c.req.raw.clone().text();
+        // Read the original stream once under a hard budget. Replaying the budgeted bytes to the
+        // MCP transport avoids both an unbounded `text()` buffer and a cloned stream whose unused
+        // branch can keep buffering after an early rejection.
+        const bytes = await deps.readRequestBody(c.req.raw, deps.maxJsonBodyBytes);
+        transportRequest = new Request(c.req.raw.url, {
+          method: c.req.method,
+          headers: c.req.raw.headers,
+          body: bytes.slice(),
+          signal: c.req.raw.signal,
+        });
+        const rawText = new TextDecoder().decode(bytes);
         if (rawText.trim().length > 0) {
           parsedBody = JSON.parse(rawText) as unknown;
           hasParsedBody = true;
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof InkadeError) throw err;
         // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
         hasParsedBody = false;
       }
@@ -382,7 +397,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
     });
     await mcpServer.connect(transport);
     const response = await transport.handleRequest(
-      c.req.raw,
+      transportRequest,
       hasParsedBody ? { parsedBody: effectiveParsedBody } : undefined,
     );
 

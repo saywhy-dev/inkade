@@ -405,13 +405,8 @@ export function createInkadeMcpServer(
     },
     async (uri) => {
       const today = todayLocalDateString();
-      const outlineAllowed =
-        principal.scope.allowedKinds === undefined ||
-        principal.scope.allowedKinds.includes("outline");
-      const daily =
-        principal.scope.permission === "read" || !outlineAllowed
-          ? await services.outline.getDailyOutline(principal, today)
-          : await services.outline.getOrCreateDailyOutline(principal, today);
+      // Resource reads are pure: never materialize a Daily as a side effect of `readResource`.
+      const daily = await services.outline.getDailyOutline(principal, today);
       const projectedDaily = {
         document: projectDocumentReadForMcp(daily.document, {
           format: "detailed",

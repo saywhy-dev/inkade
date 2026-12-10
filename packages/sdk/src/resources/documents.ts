@@ -23,6 +23,7 @@ import type {
   UpdateViewerContextInput,
   ViewerContextSnapshot,
 } from "@inkade/core";
+import { isInkadeApiError } from "../errors.ts";
 import { buildMultipartBody, buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 import type { DocumentListFilter } from "../query-keys.ts";
 
@@ -147,6 +148,26 @@ function buildDocumentsQuery(params: ListDocumentsParams = {}): string {
   });
 }
 
+async function fetchOrEnsureDailyDocument(
+  transport: InkadeHttpTransport,
+  date: string,
+): Promise<DailyOutlineResponse> {
+  const path = `/api/v1/documents/daily/${encodeURIComponent(date)}`;
+  try {
+    return await transport.requestJson<DailyOutlineResponse>(path);
+  } catch (err) {
+    if (!isInkadeApiError(err) || err.status !== 404) throw err;
+    try {
+      return await transport.requestJson<DailyOutlineResponse>(path, { method: "POST" });
+    } catch (ensureErr) {
+      // Read-only callers keep the original anti-existence-oracle 404 instead of a 403 that
+      // would reveal that the Daily space exists but requires append permission.
+      if (isInkadeApiError(ensureErr) && ensureErr.status === 403) throw err;
+      throw ensureErr;
+    }
+  }
+}
+
 function createDocumentCrudMethods(
   transport: InkadeHttpTransport,
 ): Pick<
@@ -185,10 +206,7 @@ function createDocumentCrudMethods(
       );
       return res.document;
     },
-    getDaily: (date) =>
-      transport.requestJson<DailyOutlineResponse>(
-        `/api/v1/documents/daily/${encodeURIComponent(date)}`,
-      ),
+    getDaily: (date) => fetchOrEnsureDailyDocument(transport, date),
     async create(input, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         "/api/v1/documents",

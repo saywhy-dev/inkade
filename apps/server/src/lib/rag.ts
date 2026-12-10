@@ -1,5 +1,8 @@
 import { DEFAULT_LOCAL_EMBEDDING_DIMENSIONS, fnv1a32, tokenizeForSearch } from "@inkade/core";
 
+/** Bounded prefix for the offline hashed embedding; indexing the whole document is unnecessary. */
+const MAX_LOCAL_EMBEDDING_TEXT_CHARS = 20_000;
+
 export interface RrfEntry<T> {
   readonly key: string;
   readonly item: T;
@@ -79,7 +82,7 @@ export function computeLocalTextEmbedding(
 ): number[] {
   const dim = Math.max(1, Math.floor(dimensions));
   const vec = new Array<number>(dim).fill(0);
-  const features = extractWeightedFeatures(text);
+  const features = extractWeightedFeatures(text.slice(0, MAX_LOCAL_EMBEDDING_TEXT_CHARS));
   if (features.size === 0) {
     return vec;
   }

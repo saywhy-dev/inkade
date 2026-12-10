@@ -395,3 +395,177 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and Local-F
     expect(host.querySelector('[data-testid="qc-offline-queued-badge"]')).toBeNull();
   });
 });
+
+describe("QuickCapturePage — Desktop Local Standalone Sidecar (no Bearer token)", () => {
+  const originalFetch = globalThis.fetch;
+  const SIDECAR_URL = "http://127.0.0.1:4599";
+  const SIDECAR_SECRET = "sidecar_secret_local_42";
+  let harness: WebDomHarness | null = null;
+  let root: Root | null = null;
+
+  const inboxSpace: Space = makeTestSpace({
+    id: asSpaceId("spc_inbox"),
+    name: "Inbox",
+    slug: "inbox",
+  });
+
+  function installSidecarRuntime(invokes: string[]): void {
+    (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
+      invoke: (command: string): Promise<unknown> => {
+        invokes.push(command);
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: true,
+            url: SIDECAR_URL,
+            port: 4599,
+            pid: 4242,
+            secret: SIDECAR_SECRET,
+            dataDir: "/tmp/inkade-sidecar-data",
+            serverInstanceId: "srv_local_sidecar",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.resolve(null);
+      },
+      transformCallback: () => 1,
+    };
+  }
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    window.localStorage.setItem("inkade:desktop:mode", "local");
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, SIDECAR_URL);
+    window.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem("inkade:auth-token");
+    window.localStorage.removeItem(DESKTOP_SPACE_ID_KEY);
+    setNavigatorOnline(true);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+        await Promise.resolve();
+      });
+      root = null;
+    }
+    globalThis.fetch = originalFetch;
+    delete (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"];
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("binds the running sidecar secret, auto-closes token settings, and submits a note cleanly", async () => {
+    const invokes: string[] = [];
+    installSidecarRuntime(invokes);
+
+    const requests: RecordedRequest[] = [];
+    const pushedOps: RecordedPushOp[] = [];
+    const sidecarSecrets: Array<string | null> = [];
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      const headers = new Headers(init?.headers);
+      requests.push({ method, url, body });
+      sidecarSecrets.push(headers.get("x-inkade-sidecar-secret"));
+
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "token",
+            tokenId: "tok_sidecar",
+            workspaceId: "ws_default",
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+            visibleSpaces: [inboxSpace],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      if (url.includes("/api/v1/clips/ingest-url")) {
+        return Promise.resolve(
+          jsonResponse({
+            document: makeTestDoc({
+              id: asDocumentId("doc_sidecar_clip_1"),
+              kind: "clip",
+              title: "Sidecar Clipped Article",
+            }),
+            mirroredImages: 0,
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/push")) {
+        const muts = (body as { readonly mutations?: readonly { readonly op: RecordedPushOp }[] }).mutations ?? [];
+        pushedOps.push(...muts.map((m) => m.op));
+        return Promise.resolve(jsonResponse(buildSyncPushAck(body)));
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }) as unknown as typeof fetch;
+
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    const host = harness!.container;
+
+    // 1. The Tauri runtime was probed instead of trusting an absent Bearer token.
+    expect(invokes).toContain("get_sidecar_status");
+    // 2. Local Standalone mode never forces the token panel open.
+    expect(host.querySelector('input[type="password"]')).toBeNull();
+    // 3. Spaces are listed through the secret-authenticated sidecar request.
+    await waitForCondition(() => requests.some((r) => r.url.includes("/api/v1/whoami")));
+    expect(sidecarSecrets.filter((s) => s !== null)).toContain(SIDECAR_SECRET);
+    const whoamiIndex = requests.findIndex((r) => r.url.includes("/api/v1/whoami"));
+    expect(whoamiIndex).toBeGreaterThanOrEqual(0);
+    expect(sidecarSecrets[whoamiIndex]).toBe(SIDECAR_SECRET);
+
+    // 4. A note capture succeeds against the sidecar without any Bearer token.
+    const pm = await waitForProseMirror(host);
+    await act(async () => {
+      replaceProseMirrorText(pm, "Desktop local standalone quick capture note");
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    const submitBtn = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
+    expect(submitBtn).not.toBeNull();
+    await act(async () => {
+      submitBtn!.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(() => (host.querySelector('[role="status"]')?.textContent ?? "").length > 0);
+    const noteStatusText = host.querySelector('[role="status"]')?.textContent ?? "";
+    expect(noteStatusText).toContain("Desktop local standalone quick capture note");
+
+    // 5. A networked mutation really reaches the sidecar, signed with the secret header.
+    await act(async () => {
+      replaceProseMirrorText(pm, "https://example.com/sidecar-clip");
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(() =>
+      requests.some((r) => r.method === "POST" && r.url.includes("/api/v1/clips/ingest-url")),
+    );
+    const ingestIndex = requests.findIndex(
+      (r) => r.method === "POST" && r.url.includes("/api/v1/clips/ingest-url"),
+    );
+    expect(ingestIndex).toBeGreaterThanOrEqual(0);
+    expect(sidecarSecrets[ingestIndex]).toBe(SIDECAR_SECRET);
+
+    // 6. The secret never leaks into Web Storage.
+    const storedValues = [DESKTOP_TOKEN_STORAGE_KEY, "inkade:auth-token", DESKTOP_SERVER_URL_KEY]
+      .map((key) => window.localStorage.getItem(key) ?? "");
+    for (const stored of storedValues) {
+      expect(stored).not.toContain(SIDECAR_SECRET);
+    }
+  });
+});

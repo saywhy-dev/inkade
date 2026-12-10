@@ -135,7 +135,11 @@ function readConfiguredRemoteServerUrl(): string | null {
   return null;
 }
 
-function createSidecarAwareFetch(secret: string): FetchLike {
+/**
+ * Wraps `fetch` so every request carries the local desktop Sidecar shared secret.
+ * The secret stays in memory: it is never written to `localStorage`.
+ */
+export function createSidecarAwareFetch(secret: string): FetchLike {
   return (input, init) => {
     const baseHeaders = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(baseHeaders);

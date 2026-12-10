@@ -83,7 +83,11 @@ export class OutlineItemNodeView implements NodeView {
     this.gripBtn.setAttribute("data-outline-handle", "true");
     this.gripBtn.setAttribute("aria-haspopup", "menu");
     this.gripBtn.className =
-      "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/55 opacity-0 transition-[opacity,background-color,color] duration-[var(--duration-quick)] hover:bg-accent hover:text-foreground active:cursor-grabbing";
+      // Touch/mobile only: the 16px drag handle is below the 24px minimum target size, so on
+      // narrow or coarse-pointer viewports it takes a real 24x24 layout box (the icon stays
+      // 14px). Growing the box instead of an `::after` halo keeps the handle 1:1: the chevron
+      // sits in the next flex slot, so nothing overlaps and no neighbour loses its taps.
+      "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/55 opacity-0 transition-[opacity,background-color,color] duration-[var(--duration-quick)] hover:bg-accent hover:text-foreground active:cursor-grabbing max-md:min-h-6 max-md:min-w-6 pointer-coarse:min-h-6 pointer-coarse:min-w-6";
     this.gripBtn.innerHTML =
       '<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>';
     const openNodeMenuForTarget = (anchor: Element) => (e: MouseEvent): void => {

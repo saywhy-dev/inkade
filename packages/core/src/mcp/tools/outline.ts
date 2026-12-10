@@ -36,8 +36,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
     title: "Get Daily Outline",
     toolset: "outline",
     description:
-      "Get or idempotently create the Daily outline and nodes for `YYYY-MM-DD` (defaults to today).",
-    whenToUse: "Read Daily outline node IDs before appending bullets or mutating tasks.",
+      "Read the Daily outline and nodes for `YYYY-MM-DD` (defaults to today); never creates a document.",
+    whenToUse:
+      "Read Daily outline node IDs before appending bullets or mutating tasks. `document` is null when the date has no Daily yet.",
     requiredPermission: "read",
     requiredKinds: ["outline"],
     actionCategory: "read",
@@ -48,8 +49,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
       responseFormat: mcpResponseFormatSchema,
     },
     outputShape: {
-      document: mcpGenericRecordSchema,
+      document: mcpGenericRecordSchema.nullable(),
       nodes: z.array(mcpGenericRecordSchema),
+      created: z.boolean(),
     },
   }),
 

@@ -16,6 +16,7 @@ import {
   useActiveKeyboardHeight,
   useDocumentDetailController,
 } from "../../src/editor/index.ts";
+import { useRequireMobileConnection } from "../../src/shell/useRequireMobileConnection.tsx";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
 function firstSearchParam(raw: string | string[] | undefined): string | undefined {
@@ -26,6 +27,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const connectionGate = useRequireMobileConnection();
 
   const params = useLocalSearchParams<{
     readonly docId?: string | string[];
@@ -57,6 +59,8 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       ctrl.handleCloseFormatMatrix();
     }
   }, [ctrl, keyboardHeight]);
+
+  if (connectionGate) return connectionGate;
 
   if (!documentId) {
     return (

@@ -33,6 +33,7 @@ import type {
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
+import { redactErrorForLogging } from "../lib/redact-secrets.ts";
 import { buildPdfAssetFileUrl, normalizeAttachmentFilename } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -610,7 +611,10 @@ export class PdfService {
           usedFallback = false;
         }
       } catch (err) {
-        console.warn("PDF page AI distillation failed, falling back to local summary:", err);
+        console.warn(
+          "PDF page AI distillation failed, falling back to local summary:",
+          redactErrorForLogging(err, [settings.apiKey]),
+        );
         usedFallback = true;
       }
     }

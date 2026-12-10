@@ -132,7 +132,7 @@ function useQuickCapturePageSubmit(
   const localFirstDailyAppend = useLocalFirstDailyAppend();
   const localFirstOutlineBatch = useLocalFirstOutlineBatch();
   const isOffline = isCaptureCurrentlyOffline(syncState?.online);
-  const hasConnectionCreds = Boolean(session.connState.serverUrl.trim() && session.connState.token.trim());
+  const hasConnectionCreds = session.hasConnectionCreds;
 
   const clipUrlMutation = useInkadeMutation({
     mutationFn: (
@@ -245,7 +245,7 @@ export function QuickCapturePageContent({
   return (
     <div className={cn("min-h-screen w-full bg-background text-foreground", chromeless ? "p-3.5" : "flex items-center justify-center p-4 sm:p-6")} data-slot="quick-capture-page">
       <div className={cn("flex flex-col gap-2.5", chromeless ? "min-h-[calc(100vh-1.75rem)] w-full" : "w-full max-w-xl rounded-xl border border-border bg-card p-4 shadow-sm")}>
-        <QuickCapturePageHeader onToggleSettings={() => setConnState((prev) => ({ ...prev, showSettings: !prev.showSettings }))} />
+        <QuickCapturePageHeader onToggleSettings={session.toggleSettings} />
         {connState.showSettings ? (
           <QuickCaptureConnectionPanel
             onSave={() => { session.persistConnection(); setStatus({ kind: "success", text: t("desktop.connectionSaved") }); }}

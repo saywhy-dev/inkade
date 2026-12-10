@@ -3,6 +3,12 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { deduplicateTags, InkadeError, parseTagListInput } from "@inkade/core";
 import type { InkadeAppEnv } from "../types.ts";
+import {
+  DEFAULT_JSON_BODY_MAX_BYTES,
+  readRequestBytesWithLimit,
+  readRequestTextWithLimit,
+  UPLOAD_BODY_MAX_BYTES,
+} from "./http-body-limit.ts";
 
 /**
  * Decodes a raw or `data:<mime>;base64,<payload>` string into a `Uint8Array`.
@@ -17,10 +23,28 @@ export function decodeBase64Payload(raw: string): Uint8Array {
 /**
  * Reads a request body as text, converting transport/decoding failures into client errors.
  */
-async function readBodyTextOrThrow(req: { readonly text: () => Promise<string> }): Promise<string> {
+interface LimitedBodySource {
+  readonly body?: ReadableStream<Uint8Array> | null;
+  readonly headers?: Headers;
+  readonly text: () => Promise<string>;
+}
+
+async function readBodyTextOrThrow(
+  req: LimitedBodySource,
+  maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
+): Promise<string> {
   try {
+    // Real Requests enforce the byte budget while streaming; lightweight test doubles fall back
+    // to their `text()` implementation.
+    if (req.headers instanceof Headers && req.body !== undefined) {
+      return await readRequestTextWithLimit(
+        { body: req.body ?? null, headers: req.headers },
+        maxBytes,
+      );
+    }
     return await req.text();
-  } catch {
+  } catch (err) {
+    if (err instanceof InkadeError) throw err;
     throw new InkadeError("VALIDATION_ERROR", "Unable to read request body");
   }
 }
@@ -29,9 +53,10 @@ async function readBodyTextOrThrow(req: { readonly text: () => Promise<string> }
  * Parses a required JSON request body, throwing `400 VALIDATION_ERROR` on empty or malformed JSON.
  */
 export async function parseJsonBodyOrThrow<T = unknown>(
-  req: { readonly text: () => Promise<string> },
+  req: LimitedBodySource,
+  maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
 ): Promise<T> {
-  const text = await readBodyTextOrThrow(req);
+  const text = await readBodyTextOrThrow(req, maxBytes);
   if (text.trim().length === 0) {
     throw new InkadeError("VALIDATION_ERROR", "JSON request body is required");
   }
@@ -47,9 +72,10 @@ export async function parseJsonBodyOrThrow<T = unknown>(
  * when non-empty JSON is syntactically malformed.
  */
 export async function parseOptionalJsonBody<T = Record<string, unknown>>(
-  req: { readonly text: () => Promise<string> },
+  req: LimitedBodySource,
+  maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
 ): Promise<T> {
-  const text = await readBodyTextOrThrow(req);
+  const text = await readBodyTextOrThrow(req, maxBytes);
   if (text.trim().length === 0) {
     return {} as T;
   }
@@ -136,30 +162,40 @@ export type MultipartOrBase64Result =
       readonly bytes: Uint8Array;
     };
 
+/** Reads multipart form data under a hard streaming byte budget. */
+export async function readCappedFormData(
+  c: Context<InkadeAppEnv>,
+  maxBytes: number = UPLOAD_BODY_MAX_BYTES,
+): Promise<FormData> {
+  const bytes = await readRequestBytesWithLimit(c.req.raw, maxBytes);
+  const contentType = c.req.header("content-type");
+  return new Response(
+    bytes.slice(),
+    contentType ? { headers: { "Content-Type": contentType } } : undefined,
+  ).formData();
+}
+
 /**
  * Reads either a `multipart/form-data` file upload or a JSON request containing a Base64 field.
  */
 export async function readMultipartFileOrBase64(
-  c: {
-    readonly req: {
-      readonly header: (name: string) => string | undefined;
-      readonly formData: () => Promise<FormData>;
-      readonly text: () => Promise<string>;
-    };
-  },
+  c: Context<InkadeAppEnv>,
   options: {
     readonly defaultFilename: string;
     readonly defaultMimeType: string;
     readonly base64FieldNames?: readonly string[] | undefined;
     readonly missingBase64Message?: string | undefined;
+    readonly maxBytes?: number | undefined;
   },
 ): Promise<MultipartOrBase64Result> {
   const contentType = c.req.header("content-type") ?? "";
+  const maxBytes = options.maxBytes ?? UPLOAD_BODY_MAX_BYTES;
   if (contentType.includes("multipart/form-data")) {
     let formData: FormData;
     try {
-      formData = await c.req.formData();
-    } catch {
+      formData = await readCappedFormData(c, maxBytes);
+    } catch (err) {
+      if (err instanceof InkadeError) throw err;
       // Malformed multipart bodies throw native parser errors; report them as client errors and
       // never leak parser internals through the 500 fallback.
       throw new InkadeError("VALIDATION_ERROR", "Malformed multipart/form-data request body");
@@ -171,7 +207,7 @@ export async function readMultipartFileOrBase64(
     return { kind: "multipart", formData, file };
   }
 
-  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req);
+  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req.raw, maxBytes);
   if (!rawJson || typeof rawJson !== "object" || Array.isArray(rawJson)) {
     throw new InkadeError("VALIDATION_ERROR", "JSON object body is required");
   }
@@ -240,7 +276,12 @@ export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
   return streamSSE(c, async (stream) => {
     const controller = new AbortController();
     const abortHandler = () => controller.abort();
-    c.req.raw.signal.addEventListener("abort", abortHandler, { once: true });
+    stream.onAbort(abortHandler);
+    if (c.req.raw.signal.aborted) {
+      controller.abort();
+    } else {
+      c.req.raw.signal.addEventListener("abort", abortHandler, { once: true });
+    }
     try {
       if (options?.initialComment) {
         await stream.write(options.initialComment);

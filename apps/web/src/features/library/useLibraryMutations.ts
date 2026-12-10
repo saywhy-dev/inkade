@@ -12,12 +12,18 @@ import type {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useInkadeClient,
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  isDocumentVersionConflict,
+  readCachedDocumentVersion,
+  recoverFromDocumentVersionConflict,
+} from "../shell/document-version-guard.ts";
 import { enqueueLibraryDocumentWrite } from "./hooks/library-doc-write-queue.ts";
 import {
   applyTagChanges,
@@ -193,7 +199,19 @@ function useLibraryQuickTagAndPriorityMutations(
 ) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const sdkClient = useInkadeClient();
   const queryClient = useQueryClient();
+
+  const recoverLibraryConflict = async (docId: DocumentId, err: unknown): Promise<boolean> => {
+    if (!isDocumentVersionConflict(err)) return false;
+    await recoverFromDocumentVersionConflict({
+      queryClient,
+      documentId: docId,
+      t,
+      fetchLatest: () => sdkClient.documents.get(docId),
+    });
+    return true;
+  };
 
   const quickUpdateTagsMutation = useInkadeMutation<
     DocumentRecord | null,
@@ -219,12 +237,24 @@ function useLibraryQuickTagAndPriorityMutations(
         return enqueueLibraryDocumentWrite(docId, () => {
           const fresh = readFreshestLibrarySnapshot(queryClient, docId, base);
           const tags = applyTagChanges(fresh.tags, tagChange);
+          const expectedVersion =
+            readCachedDocumentVersion(queryClient, docId) ?? fallbackDoc?.version;
           return runLibraryWriteWithLocalFallback<DocumentRecord | null>({
             engine: syncCtx?.engine,
-            runOnline: () => client.documents.update(docId, { tags }),
+            runOnline: () =>
+              client.documents.update(docId, {
+                tags,
+                ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+              }),
             runLocalFirst: async () => {
               const diff = buildLibraryTagsDiffPatch(fresh.tags, tags);
-              return (await localPatchMeta.mutateAsync({ documentId: docId, ...diff })).document;
+              return (
+                await localPatchMeta.mutateAsync({
+                  documentId: docId,
+                  ...diff,
+                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+                })
+              ).document;
             },
           });
         });
@@ -235,8 +265,9 @@ function useLibraryQuickTagAndPriorityMutations(
     {
       networkMode: "always",
       onSuccess: () => inkadeNotifier.success(t("library.tagsUpdatedToast")),
-      onError: (err, variables) => {
+      onError: async (err, variables) => {
         void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        if (await recoverLibraryConflict(variables.docId, err)) return;
         inkadeNotifier.error(t("library.tagsUpdateFailed"), err);
       },
     },
@@ -255,7 +286,7 @@ function useLibraryQuickTagAndPriorityMutations(
           queryClient,
           engine: syncCtx?.engine,
           localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
-          fallback: { properties: doc.properties ?? {}, tags: doc.tags },
+          fallback: { properties: doc.properties ?? {}, tags: doc.tags, version: doc.version },
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.documentChanged(queryClient, { documentId: variables.doc.id }),
@@ -266,7 +297,10 @@ function useLibraryQuickTagAndPriorityMutations(
         onClearPriorityEditor();
         inkadeNotifier.success(t("library.priorityUpdatedToast"));
       },
-      onError: (err) => inkadeNotifier.error(t("library.priorityUpdateFailed"), err),
+      onError: async (err, variables) => {
+        if (await recoverLibraryConflict(variables.doc.id, err)) return;
+        inkadeNotifier.error(t("library.priorityUpdateFailed"), err);
+      },
     },
   );
 

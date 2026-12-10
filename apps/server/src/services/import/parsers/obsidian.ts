@@ -9,12 +9,63 @@ import {
 import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
 import { parseObsidianWikiLinks } from "../../../lib/wikilink-ast.ts";
 import type {
+  InkadeWorkspaceSpaceManifestEntry,
   ParsedImportAttachmentCandidate,
   ParsedImportBundle,
   ParsedImportDocCandidate,
   ZipEntryFile,
 } from "../types.ts";
 import { folderSegmentsOf, isObsidianAttachment, normalizeFrontmatterTags } from "./common.ts";
+
+const INKADE_SPACE_MANIFEST_PATH = "_inkade/spaces.json";
+
+interface InkadeSpaceManifestIndex {
+  readonly bySlugPath: ReadonlyMap<string, InkadeWorkspaceSpaceManifestEntry>;
+}
+
+/** Reads the optional manifest emitted by Inkade's own full-workspace ZIP exports. */
+function readInkadeSpaceManifest(
+  entries: readonly ZipEntryFile[],
+  warnings: string[],
+): InkadeSpaceManifestIndex | null {
+  const manifestBytes = entries.find((entry) => entry.path === INKADE_SPACE_MANIFEST_PATH)?.bytes;
+  if (!manifestBytes) return null;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
+    if (!Array.isArray(parsed)) throw new Error("expected an array");
+    const bySlugPath = new Map<string, InkadeWorkspaceSpaceManifestEntry>();
+    for (const value of parsed) {
+      if (!value || typeof value !== "object") continue;
+      const item = value as Record<string, unknown>;
+      if (
+        typeof item.slugPath !== "string" ||
+        !item.slugPath.trim() ||
+        typeof item.name !== "string" ||
+        !item.name.trim()
+      ) {
+        continue;
+      }
+      const entry: InkadeWorkspaceSpaceManifestEntry = {
+        slugPath: item.slugPath.trim(),
+        name: item.name.trim(),
+        slug: typeof item.slug === "string" && item.slug.trim() ? item.slug.trim() : "",
+        ...(typeof item.icon === "string" ? { icon: item.icon } : {}),
+        ...(typeof item.color === "string" ? { color: item.color } : {}),
+        ...(typeof item.defaultKind === "string"
+          ? { defaultKind: item.defaultKind as InkadeWorkspaceSpaceManifestEntry["defaultKind"] }
+          : {}),
+      };
+      bySlugPath.set(entry.slugPath.toLowerCase(), entry);
+    }
+    if (bySlugPath.size === 0) throw new Error("no valid space entries");
+    return { bySlugPath };
+  } catch (err) {
+    warnings.push(
+      `Ignored malformed Inkade space manifest: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+}
 
 /**
  * Obsidian vault export: every `.md` becomes an article (frontmatter title/tags/aliases preserved,
@@ -28,11 +79,12 @@ export function parseObsidianBundle(
   const docs: ParsedImportDocCandidate[] = [];
   const attachments: ParsedImportAttachmentCandidate[] = [];
   const warnings: string[] = [];
+  const manifest = readInkadeSpaceManifest(entries, warnings);
 
   for (const entry of entries) {
     const ext = extname(entry.path).toLowerCase();
     if (ext === ".md" || ext === ".markdown") {
-      docs.push(toObsidianDoc(entry, ext, defaultTags));
+      docs.push(toObsidianDoc(entry, ext, defaultTags, manifest));
     } else if (isObsidianAttachment(entry.path)) {
       attachments.push({
         sourcePath: entry.path,
@@ -50,6 +102,7 @@ function toObsidianDoc(
   entry: ZipEntryFile,
   ext: string,
   defaultTags: readonly string[],
+  manifest: InkadeSpaceManifestIndex | null,
 ): ParsedImportDocCandidate {
   const rawMarkdown = new TextDecoder().decode(entry.bytes);
   const parsedFm = parseMarkdownWithFrontmatter(rawMarkdown);
@@ -88,9 +141,18 @@ function toObsidianDoc(
     ),
   ];
 
+  const rawSegments = folderSegmentsOf(entry.path);
+  const [rootSlug, ...childSlugs] = rawSegments;
+  const manifestChildSegments = childSlugs.map((slug, index) => {
+    const slugPath = `${rootSlug}/${childSlugs.slice(0, index + 1).join("/")}`;
+    return manifest?.bySlugPath.get(slugPath.toLowerCase())?.name ?? slug;
+  });
+  const hasWorkspaceManifest = Boolean(manifest && rootSlug);
+
   return {
     sourcePath: entry.path,
-    folderSegments: folderSegmentsOf(entry.path),
+    folderSegments: hasWorkspaceManifest ? manifestChildSegments : rawSegments,
+    ...(hasWorkspaceManifest && rootSlug ? { workspaceRootSlug: rootSlug } : {}),
     title: fmTitle,
     kind: imported.kind ?? "article",
     ...(imported.sourceUrl ? { sourceUrl: imported.sourceUrl } : {}),

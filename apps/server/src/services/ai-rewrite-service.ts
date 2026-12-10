@@ -313,6 +313,7 @@ export class AiRewriteService {
       temperature: prepared.temperature,
       signal,
       sseTerminalTracker,
+      knownSecrets: [prepared.apiKey],
     })) {
       if (event.type === "aborted") {
         return;

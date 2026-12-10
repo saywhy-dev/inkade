@@ -27,7 +27,7 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
       }),
   );
   const effectiveQueryClient = parentQueryClient ?? fallbackQueryClient;
-  const hasConnectionCreds = Boolean(session.connState.serverUrl.trim() && session.connState.token.trim());
+  const hasConnectionCreds = session.hasConnectionCreds;
 
   useLayoutEffect(() => {
     if (session.whoami) {

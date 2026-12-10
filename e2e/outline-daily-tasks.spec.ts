@@ -148,10 +148,10 @@ test.describe("Outline, Daily & Global Tasks", () => {
     // Seed today's todo and a prior day's outline via API
     const todayDaily = await apiJson<{ document: { id: string } }>(
       request,
-      "GET",
+      "POST",
       `/api/v1/documents/daily/${today}`,
     );
-    expect(todayDaily.status).toBe(200);
+    expect([200, 201]).toContain(todayDaily.status);
 
     const createdTodo = await apiJson<{ node: { id: string } }>(
       request,
@@ -172,10 +172,10 @@ test.describe("Outline, Daily & Global Tasks", () => {
     const prevDate = shiftDateString(today, -2);
     const prevDaily = await apiJson<{ document: { id: string } }>(
       request,
-      "GET",
+      "POST",
       `/api/v1/documents/daily/${prevDate}`,
     );
-    expect(prevDaily.status).toBe(200);
+    expect([200, 201]).toContain(prevDaily.status);
     const prevNodeRes = await apiJson<{ node: { id: string } }>(
       request,
       "POST",

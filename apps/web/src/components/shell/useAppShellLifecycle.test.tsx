@@ -87,7 +87,12 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       path: "/daily",
       component: () => <div data-page="daily">Daily</div>,
     });
-    const routeTree = rootRoute.addChildren([docsRoute, dailyRoute]);
+    const docDetailRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: () => <div data-page="doc-detail">Doc</div>,
+    });
+    const routeTree = rootRoute.addChildren([docsRoute, dailyRoute, docDetailRoute]);
     return createRouter({
       routeTree,
       history: createMemoryHistory({ initialEntries: [initialEntry] }),
@@ -273,6 +278,137 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       expect(router.state.location.pathname).toBe("/daily");
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("subscribes through Tauri v2 internals-only globals and drains cold-start deep links once", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    Object.defineProperty(globalThis, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+    window.scrollTo = () => {};
+
+    const prevTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+    const prevInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
+    const invokes: Array<{ cmd: string; args?: Record<string, unknown> | undefined }> = [];
+    const callbacks = new Map<number, (eventData: unknown) => void>();
+    const handlerIdByEvent = new Map<string, number>();
+    const coldStartQueue = ["inkade://doc/doc_cold_start"];
+    let nextCallbackId = 900;
+    let nextEventId = 5;
+
+    const createClient = () =>
+      createTestInkadeClient((input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        if (url.includes("/api/v1/events")) {
+          return Promise.resolve(
+            new Response(new ReadableStream(), {
+              status: 200,
+              headers: { "content-type": "text/event-stream" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      });
+
+    try {
+      // Tauri v2 default without `withGlobalTauri`: only `__TAURI_INTERNALS__` is injected.
+      delete (globalThis as Record<string, unknown>).__TAURI__;
+      Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
+        configurable: true,
+        writable: true,
+        value: {
+          invoke: (cmd: string, args?: Record<string, unknown>) => {
+            invokes.push({ cmd, args });
+            if (cmd === "plugin:event|listen") {
+              const listenArgs = args as
+                | { readonly event?: unknown; readonly handler?: unknown }
+                | undefined;
+              const event = typeof listenArgs?.event === "string" ? listenArgs.event : "";
+              const handler = typeof listenArgs?.handler === "number" ? listenArgs.handler : -1;
+              handlerIdByEvent.set(event, handler);
+              return Promise.resolve((nextEventId += 1));
+            }
+            if (cmd === "take_pending_deep_links") return Promise.resolve([...coldStartQueue]);
+            return Promise.resolve(null);
+          },
+          transformCallback: (cb: (eventData: unknown) => void) => {
+            const id = nextCallbackId;
+            nextCallbackId += 1;
+            callbacks.set(id, cb);
+            return id;
+          },
+          unregisterCallback: (id: number) => {
+            callbacks.delete(id);
+          },
+        },
+      });
+
+      let lifecycleApi!: ReturnType<typeof useAppShellLifecycle>;
+      const router = createTestShellRouter("/docs", (api) => {
+        lifecycleApi = api;
+      });
+      const handle = await renderWithApp(<RouterProvider router={router} />, {
+        container: harness.container,
+        client: createClient(),
+        queryClient: createTestQueryClient(),
+      });
+
+      try {
+        await waitForCondition(() => Boolean(lifecycleApi), {
+          label: "shell lifecycle mounted under Tauri v2 internals-only globals",
+        });
+
+        const listenCalls = invokes.filter((call) => call.cmd === "plugin:event|listen");
+        await waitForCondition(() => listenCalls.length >= 2, {
+          label: "both deep-link listeners subscribed via plugin:event|listen",
+        });
+        const listenedEvents = listenCalls.map((call) => (call.args as { readonly event: string }).event);
+        expect(listenedEvents).toContain("inkade://navigate");
+        expect(listenedEvents).toContain("inkade://deep-link");
+        for (const call of listenCalls) {
+          expect((call.args as { readonly target: unknown }).target).toEqual({ kind: "Any" });
+          expect(typeof (call.args as { readonly handler: unknown }).handler).toBe("number");
+        }
+
+        // Cold-start deep links queued by the Rust shell navigate once the listeners are live.
+        await waitForCondition(() => router.state.location.pathname === "/docs/doc_cold_start", {
+          label: "cold-start deep link drained into the router",
+        });
+        const drainCalls = invokes.filter((call) => call.cmd === "take_pending_deep_links");
+        expect(drainCalls).toHaveLength(1);
+
+        // A live emit on the internals-subscribed channel still navigates.
+        clearUnsavedNavigationBlocker();
+        const navigateHandlerId = handlerIdByEvent.get("inkade://navigate");
+        expect(navigateHandlerId).toBeDefined();
+        await act(async () => {
+          callbacks.get(navigateHandlerId!)?.({
+            event: "inkade://navigate",
+            id: 99,
+            payload: "/daily",
+          });
+          await Promise.resolve();
+        });
+        await waitForCondition(() => router.state.location.pathname === "/daily", {
+          label: "live internals event navigated to /daily",
+        });
+      } finally {
+        await handle.unmount();
+      }
+    } finally {
+      if (prevTauri) Object.defineProperty(globalThis, "__TAURI__", prevTauri);
+      else delete (globalThis as Record<string, unknown>).__TAURI__;
+      if (prevInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", prevInternals);
+      else delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
     }
   });
 });

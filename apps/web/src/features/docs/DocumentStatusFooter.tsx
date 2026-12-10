@@ -43,10 +43,11 @@ export function DocumentStatusFooter({
           </>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 [--inkade-touch-expand-block-pad:2px] [--inkade-touch-expand-inline-pad:2px]">
         {contextualBadge}
         <button
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground max-md:min-h-6 pointer-coarse:min-h-6"
+          data-touch-expand="true"
           onClick={onOpenRevisions}
           title={t("document.statusRevisionsCount", { count: revisionCount })}
           type="button"

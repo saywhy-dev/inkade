@@ -341,6 +341,17 @@ export function useInkadeRealtimeSync(
     }
     const resumeFromSeq = lastEventSeqRef.current;
 
+    // A single REST write emits both `entity.changed` and `sync.poke` within a few milliseconds;
+    // coalesce them so SyncEngine runs one pull cycle instead of two back-to-back pulls.
+    let pokeTimer: ReturnType<typeof setTimeout> | null = null;
+    const schedulePoke = (): void => {
+      if (pokeTimer !== null) return;
+      pokeTimer = setTimeout(() => {
+        pokeTimer = null;
+        syncEngineRef.current?.triggerPoke();
+      }, 50);
+    };
+
     const sub = startInkadeRealtimeSyncSubscription({
       queryClient,
       baseUrl,
@@ -359,18 +370,16 @@ export function useInkadeRealtimeSync(
         lastEventSeqRef.current = event.seq;
         onEventRef.current?.(event);
       },
-      onSyncPoke: () => {
-        syncEngineRef.current?.triggerPoke();
-      },
-      onSyncGap: () => {
-        syncEngineRef.current?.triggerPoke();
-      },
-      onDomainMutation: () => {
-        syncEngineRef.current?.triggerPoke();
-      },
+      onSyncPoke: schedulePoke,
+      onSyncGap: schedulePoke,
+      onDomainMutation: schedulePoke,
     });
 
     return () => {
+      if (pokeTimer !== null) {
+        clearTimeout(pokeTimer);
+        pokeTimer = null;
+      }
       sub.unsubscribe();
     };
   }, [

@@ -22,6 +22,14 @@ import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { normalizePropertiesInput } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
 
+const LARGE_DOCUMENT_YIELD_THRESHOLD = 256 * 1024;
+
+async function yieldForLargeDocument(contentMarkdown: string | undefined): Promise<void> {
+  if ((contentMarkdown?.length ?? 0) >= LARGE_DOCUMENT_YIELD_THRESHOLD) {
+    await Bun.sleep(0);
+  }
+}
+
 export interface CreateDocumentAuditMeta {
   readonly changeSummary?: string | undefined;
   readonly auditSummary?: string | undefined;
@@ -37,6 +45,7 @@ export async function createDocumentInternalOp(
   auditMeta?: CreateDocumentAuditMeta,
   ctx?: ExecutionContext,
 ): Promise<DocumentRecord> {
+  await yieldForLargeDocument(input.contentMarkdown);
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
   const inlineTags = parseDocumentOnceCached(input.contentMarkdown ?? "").inlineTags;
   const effectiveTags = [...new Set([...(input.tags ?? []), ...inlineTags])];
@@ -64,6 +73,7 @@ export async function createDocumentInternalOp(
   });
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+  await yieldForLargeDocument(input.contentMarkdown);
   const created = await deps.repos.documentRepo.createDocument(principal.workspaceId, createPayload, {
     actorType: principal.actorType,
     actorId: principal.actorId,
@@ -75,6 +85,7 @@ export async function createDocumentInternalOp(
     executionMode: batchCtx?.executionMode,
   });
 
+  await yieldForLargeDocument(created.contentMarkdown);
   const afterRev = await deps.repos.revisionLinkRepo.getRevision(created.id, created.version);
   await deps.auditService?.captureOrRecord(
     principal,

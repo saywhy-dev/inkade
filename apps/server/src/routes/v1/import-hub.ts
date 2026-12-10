@@ -9,12 +9,18 @@ import {
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { multipartTagsFieldSchema, parseJsonBodyOrThrow, readMultipartFile } from "../http-io.ts";
+import {
+  multipartTagsFieldSchema,
+  parseJsonBodyOrThrow,
+  readCappedFormData,
+  readMultipartFile,
+} from "../http-io.ts";
+import { UPLOAD_BODY_MAX_BYTES } from "../http-body-limit.ts";
 
 async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
   const contentType = c.req.header("content-type") ?? "";
   if (contentType.includes("multipart/form-data")) {
-    const fd = await c.req.formData();
+    const fd = await readCappedFormData(c, UPLOAD_BODY_MAX_BYTES);
     const rawFormat = fd.get("format") ?? fd.get("sourceType");
     const formatParsed = importFormatSchema.safeParse(rawFormat);
     if (!formatParsed.success) {
@@ -61,7 +67,7 @@ async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
     });
   }
 
-  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req);
+  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req.raw, UPLOAD_BODY_MAX_BYTES);
   const normalizedJson =
     rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
       ? {

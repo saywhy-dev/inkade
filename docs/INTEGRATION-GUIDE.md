@@ -110,10 +110,10 @@ Parameters persist in window-level `sessionStorage` (`inkade:embed:config:v1`) a
 
 When mounting Inkade under a host subpath (e.g. `https://host.example/proxy/inkade/...`) so remote HTTPS hosts avoid mixed-content or cross-origin blocks:
 
-- Strip `/proxy/inkade` before forwarding to Inkade and set `X-Forwarded-Prefix: /proxy/inkade` (validated against `/^\/[a-zA-Z0-9/_-]+$/`).
-- Inkade server automatically rewrites SPA HTML to inject `<base href="/proxy/inkade/">` and `window.__INKADE_BASE_PATH__ = "/proxy/inkade"`, while `apps/web` builds with `base: "./"` and mounts TanStack Router at `getAppBasePath()`.
+- Strip `/proxy/inkade` before forwarding to Inkade and set `X-Forwarded-Prefix: /proxy/inkade` (validated against `/^\/[a-zA-Z0-9/_-]+$/`). The server only honours this header when `INKADE_TRUST_PROXY` enables proxy trust; otherwise use the server-side `INKADE_BASE_PATH` setting.
+- Inkade server rewrites SPA HTML to inject `<base href="/proxy/inkade/">` and `<meta name="inkade-base-path" content="/proxy/inkade">` (no inline script, so strict `script-src 'self'` CSP stays valid). `apps/web` builds with `base: "./"`, reads the meta tag through `getAppBasePath()`, and mounts TanStack Router at that prefix.
 - Set `INKADE_FRAME_ANCESTORS` (e.g. `'self' https://your-ade-host.example`) on the Inkade server when restricting who can frame Inkade via `Content-Security-Policy`.
-- **Service Worker Guarantee**: `main.tsx` only registers `./sw.js` when `import.meta.env.PROD && !embed && getAppBasePath() === ""`, so embedded/proxied mounts never hijack the host's origin scope.
+- **Service Worker Guarantee**: production non-embed builds register `<base>/sw.js` with `scope: <base>/` via `withBasePath()` (for a `/proxy/inkade` mount: `/proxy/inkade/sw.js` scoped to `/proxy/inkade/`; at the root: `/sw.js` scoped to `/`). Embedded sessions (`?embed=1`) and native offline shells skip registration entirely, so Inkade never hijacks the host's origin root.
 
 #### Reverse Proxy Streaming Checklist (Critical for SSE & Pointer Resize)
 

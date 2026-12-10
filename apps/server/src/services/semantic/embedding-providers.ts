@@ -12,9 +12,11 @@ import type { AiConfigRepo } from "@inkade/db";
 import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
 import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
+import { redactErrorForLogging, redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
 import type { ServerLogger } from "../../logger.ts";
 import {
   createAiSdkEmbeddingModel,
+  createDefaultAiFetch,
   isPrivateAiEndpointExplicitlyAllowed,
   validateAiEndpointUrl,
 } from "../ai-provider-factory.ts";
@@ -56,16 +58,19 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
 class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
   readonly providerName: "ollama" | "openai" | "openai-compatible";
   readonly model: string;
+  readonly knownSecrets: readonly string[];
   private readonly sdkModel: EmbeddingModel;
 
   constructor(options: {
     readonly providerName: "ollama" | "openai" | "openai-compatible";
     readonly model: string;
     readonly sdkModel: EmbeddingModel;
+    readonly knownSecrets?: readonly string[] | undefined;
   }) {
     this.providerName = options.providerName;
     this.model = options.model;
     this.sdkModel = options.sdkModel;
+    this.knownSecrets = options.knownSecrets ?? [];
   }
 
   async embed(text: string): Promise<readonly number[]> {
@@ -95,7 +100,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
 }
 
 export function createEmbeddingProviderFromEnv(
-  fetchFn: EmbeddingFetchFn = (input, init) => globalThis.fetch(input, init),
+  fetchFn?: EmbeddingFetchFn,
 ): EmbeddingProvider {
   const providerRaw = (process.env.INKADE_EMBEDDING_PROVIDER ?? "local").trim().toLowerCase();
 
@@ -110,12 +115,13 @@ export function createEmbeddingProviderFromEnv(
       return new VercelAiSdkEmbeddingProvider({
         providerName: preset,
         model,
+        knownSecrets: apiKey ? [apiKey] : [],
         sdkModel: createAiSdkEmbeddingModel({
           provider: preset,
           baseUrl,
           model,
           apiKey,
-          fetchFn,
+          fetchFn: fetchFn ?? createDefaultAiFetch(baseUrl),
         }),
       });
     }
@@ -132,7 +138,7 @@ export function createEmbeddingProviderFromEnv(
         baseUrl,
         model,
         apiKey: "",
-        fetchFn,
+        fetchFn: fetchFn ?? createDefaultAiFetch(baseUrl),
       }),
     });
   }
@@ -183,6 +189,7 @@ export async function resolveActiveEmbedder(params: {
     return new VercelAiSdkEmbeddingProvider({
       providerName: preset,
       model,
+      knownSecrets: apiKey ? [apiKey] : [],
       sdkModel: createAiSdkEmbeddingModel({
         provider: preset,
         baseUrl: validated,
@@ -196,7 +203,11 @@ export async function resolveActiveEmbedder(params: {
     });
   } catch (err) {
     params.logger?.warn(
-      { err, workspaceId: params.workspaceId, preset },
+      {
+        error: redactErrorForLogging(err, [apiKey]),
+        workspaceId: params.workspaceId,
+        preset,
+      },
       "Invalid embedding endpoint; falling back to local",
     );
     return params.fallbackProvider;
@@ -241,7 +252,7 @@ export async function embedTextsWithFallback(params: {
   } catch (err) {
     if (embedder.providerName !== "local") {
       logger?.warn(
-        { err, model: embedder.model },
+        { error: redactErrorForLogging(err, embedder.knownSecrets), model: embedder.model },
         "Embedding provider failed, falling back to local-ngram-128",
       );
     }
@@ -336,7 +347,10 @@ export async function testEmbeddingConnectionConfig(params: {
       modelKey,
       dimensions: 0,
       latencyMs: Math.max(1, Math.round(performance.now() - start)),
-      message: err instanceof Error ? err.message : "Embedding connection failed",
+      message: redactSensitiveSecrets(
+        err instanceof Error ? err.message : "Embedding connection failed",
+        [apiKey],
+      ),
     };
   }
 }

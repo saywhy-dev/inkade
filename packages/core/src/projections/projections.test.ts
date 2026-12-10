@@ -632,4 +632,49 @@ describe("projections/search-merge", () => {
     expect(merged[1]?.id).toBe(asDocumentId("doc_local_only"));
     expect(merged[1]?.source).toBe("local");
   });
+
+  test("strips server SQLite FTS5 <mark> tags so excerpts and highlight segments stay pure data", () => {
+    const merged = mergeUnifiedSearchHits({
+      query: "architecture",
+      localHits: [],
+      remoteHits: [
+        {
+          documentId: asDocumentId("doc_fts_mark"),
+          title: "Sync Engine Notes",
+          kind: "article",
+          snippet: "<mark>Architecture</mark> decisions across the offline sync engine",
+          spaceId: SPC_ROOT,
+          score: 1,
+        },
+        {
+          documentId: asDocumentId("doc_fts_mark_title"),
+          title: "Architecture Decisions",
+          kind: "article",
+          // FTS5 also marks the duplicated leading title, including a stray closing tag.
+          snippet: "<mark>Architecture Decisions</mark>: causal ordering</mark> review",
+          spaceId: SPC_ROOT,
+          score: 0.5,
+        },
+      ],
+    });
+
+    expect(merged).toHaveLength(2);
+    const plain = merged.find((item) => item.id === asDocumentId("doc_fts_mark"));
+    expect(plain?.excerpt).toBe("Architecture decisions across the offline sync engine");
+    expect(formatHighlightSegmentsAsMarkdown(plain?.snippetSegments ?? [])).toBe(
+      "==Architecture== decisions across the offline sync engine",
+    );
+
+    const deduped = merged.find((item) => item.id === asDocumentId("doc_fts_mark_title"));
+    expect(deduped?.excerpt).toBe("causal ordering review");
+    expect(formatHighlightSegmentsAsMarkdown(deduped?.snippetSegments ?? [])).toBe(
+      "causal ordering review",
+    );
+
+    for (const item of merged) {
+      expect(item.excerpt).not.toContain("<mark>");
+      expect(item.excerpt).not.toContain("</mark>");
+      expect(formatHighlightSegmentsAsMarkdown(item.snippetSegments)).not.toContain("mark");
+    }
+  });
 });

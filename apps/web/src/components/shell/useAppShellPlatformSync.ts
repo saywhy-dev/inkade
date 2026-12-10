@@ -15,6 +15,45 @@ import {
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { navigateWorkspacePath } from "./route-meta-resolver.ts";
 
+type TauriRuntime = NonNullable<ReturnType<typeof detectTauriRuntime>>;
+
+/**
+ * Resolves a queued cold-start deep link to a router path. The Rust shell queues both
+ * `inkade://` URLs and validated internal route paths, so both shapes are accepted.
+ */
+function resolveDeepLinkNavigationTarget(raw: string): string | null {
+  const parsed = parseInkadeDeepLink(raw);
+  if (parsed) return parsed.webPath;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  return null;
+}
+
+/**
+ * Drains the shell's cold-start deep-link queue once the event listeners are live. The queue is
+ * consumed on the Rust side, so a reload never replays a stale navigation.
+ */
+async function drainPendingColdStartDeepLinks(params: {
+  readonly runtime: TauriRuntime;
+  readonly router: AnyRouter;
+  readonly isDisposed: () => boolean;
+}): Promise<void> {
+  const { router, runtime, isDisposed } = params;
+  let pending: unknown;
+  try {
+    pending = await runtime.invoke<unknown>("take_pending_deep_links");
+  } catch {
+    // intentional-fallback: shells built before the cold-start queue existed only use live events
+    return;
+  }
+  if (!Array.isArray(pending)) return;
+  for (const raw of pending) {
+    if (typeof raw !== "string" || isDisposed()) continue;
+    const target = resolveDeepLinkNavigationTarget(raw);
+    if (target) navigateWorkspacePath(router, target);
+  }
+}
+
 export function useAppShellPlatformSync(params: {
   readonly embedConfig: EmbedConfig;
   readonly router: AnyRouter;
@@ -82,13 +121,16 @@ export function useAppShellPlatformSync(params: {
     if (!tauriRuntime?.listen) return;
     let disposed = false;
     const unlisteners: Array<() => void> = [];
+    const registrations: Array<Promise<void>> = [];
     const register = (maybePromise: Promise<() => void> | (() => void)) => {
-      void Promise.resolve(maybePromise)
-        .then((unlisten) => {
-          if (disposed) unlisten();
-          else unlisteners.push(unlisten);
-        })
-        .catch(() => undefined);
+      registrations.push(
+        Promise.resolve(maybePromise)
+          .then((unlisten) => {
+            if (disposed) unlisten();
+            else unlisteners.push(unlisten);
+          })
+          .catch(() => undefined),
+      );
     };
 
     register(
@@ -108,6 +150,13 @@ export function useAppShellPlatformSync(params: {
         navigateWorkspacePath(router, parsed.webPath);
       }),
     );
+
+    // Cold-start links land before the listeners exist; drain them only after registration.
+    void Promise.all(registrations)
+      .then(() =>
+        drainPendingColdStartDeepLinks({ runtime: tauriRuntime, router, isDisposed: () => disposed }),
+      )
+      .catch(() => undefined);
 
     return () => {
       disposed = true;

@@ -1,4 +1,4 @@
-import { todayLocalDateString, type CreateOutlineNodeInput } from "@inkade/core";
+import { InkadeError, todayLocalDateString, type CreateOutlineNodeInput } from "@inkade/core";
 import {
   projectDocumentReceiptForMcp,
   projectOutlineNodeForMcp,
@@ -6,6 +6,30 @@ import {
 } from "../projections.ts";
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
 import { stampAuditSinkDocument, type McpToolExecutionDeps, type McpToolHandlerMap } from "./types.ts";
+
+async function handleGetDailyOutlineForMcp(
+  services: McpToolExecutionDeps["services"],
+  principal: Parameters<McpToolHandlerMap["get_daily_outline"]>[0],
+  args: Parameters<McpToolHandlerMap["get_daily_outline"]>[1],
+) {
+  let daily;
+  try {
+    daily = await services.outline.getDailyOutline(
+      principal,
+      args.date ?? todayLocalDateString(),
+    );
+  } catch (err) {
+    if (err instanceof InkadeError && err.code === "NOT_FOUND") {
+      return { document: null, nodes: [], created: false };
+    }
+    throw err;
+  }
+  return {
+    document: projectDocumentReceiptForMcp(daily.document),
+    nodes: daily.nodes.map((n) => projectOutlineNodeForMcp(n, args.responseFormat)),
+    created: daily.created,
+  };
+}
 
 export function createOutlineTaskHandlers(
   deps: McpToolExecutionDeps,
@@ -20,18 +44,7 @@ export function createOutlineTaskHandlers(
   const { services } = deps;
 
   return {
-    get_daily_outline: async (principal, args, ctx) => {
-      const daily = await services.outline.getOrCreateDailyOutline(
-        principal,
-        args.date ?? todayLocalDateString(),
-        ctx,
-      );
-      stampAuditSinkDocument(ctx, daily.document);
-      return {
-        document: projectDocumentReceiptForMcp(daily.document),
-        nodes: daily.nodes.map((n) => projectOutlineNodeForMcp(n, args.responseFormat)),
-      };
-    },
+    get_daily_outline: (principal, args) => handleGetDailyOutlineForMcp(services, principal, args),
 
     append_outline_node: async (principal, args, ctx) => {
       const input: CreateOutlineNodeInput = {

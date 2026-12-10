@@ -1354,4 +1354,72 @@ describe("Outline single-writer sync, zoom scope & SSE reconciliation", () => {
       });
     }
   });
+
+  it("removes a remotely deleted parent+child subtree even when the clean caret rests on the child", () => {
+    const env = useTestDom();
+    const mount = getMountDiv(env.document);
+    const survivor = makeNode({ id: "survivor", orderKey: "a0", contentMarkdown: "Survivor" });
+    const parent = makeNode({ id: "parent_del", orderKey: "a1", contentMarkdown: "Parent" });
+    const child = makeNode({
+      id: "child_del",
+      parentNodeId: "parent_del",
+      orderKey: "a0",
+      contentMarkdown: "Child",
+    });
+
+    const harness = createSyncHarness(mount, [survivor, parent, child], null, {
+      syncDebounceMs: 60_000,
+    });
+    try {
+      const { view } = harness.getHandle();
+      const childPos = findItemPosByNodeId(view.state.doc, "child_del")!;
+      view.focus();
+      act(() => {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, childPos + 2)));
+      });
+
+      // Remote tab deletes parent + child while caret sits cleanly inside child.
+      harness.rerender([survivor], null, false);
+
+      expect(findItemPosByNodeId(view.state.doc, "parent_del")).toBeNull();
+      expect(findItemPosByNodeId(view.state.doc, "child_del")).toBeNull();
+      expect(findItemPosByNodeId(view.state.doc, "survivor")).not.toBeNull();
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  it("protects unsaved local edits from silent wipe on remote delete, then removes once clean", () => {
+    const env = useTestDom();
+    const mount = getMountDiv(env.document);
+    const survivor = makeNode({ id: "survivor", orderKey: "a0", contentMarkdown: "Survivor" });
+    const parent = makeNode({ id: "parent_dirty", orderKey: "a1", contentMarkdown: "Parent" });
+    const child = makeNode({
+      id: "child_dirty",
+      parentNodeId: "parent_dirty",
+      orderKey: "a0",
+      contentMarkdown: "Child",
+    });
+
+    const harness = createSyncHarness(mount, [survivor, parent, child], null, {
+      syncDebounceMs: 60_000,
+    });
+    try {
+      const { view } = harness.getHandle();
+      const childPos = findItemPosByNodeId(view.state.doc, "child_dirty")!;
+      act(() => {
+        view.dispatch(view.state.tr.insertText(" unsaved", childPos + 2 + 5));
+      });
+
+      // Remote tab deletes parent + child while child still has unsaved local edits.
+      harness.rerender([survivor], null, false);
+      expect(findItemPosByNodeId(view.state.doc, "parent_dirty")).not.toBeNull();
+      expect(findItemPosByNodeId(view.state.doc, "child_dirty")).not.toBeNull();
+      expect(view.state.doc.nodeAt(findItemPosByNodeId(view.state.doc, "child_dirty")!)!.child(0).textContent).toBe(
+        "Child unsaved",
+      );
+    } finally {
+      harness.unmount();
+    }
+  });
 });

@@ -37,22 +37,23 @@ function parsePreferredSidecarPort(raw: string | undefined): number {
 export const SHUTDOWN_GRACE_MS = 400;
 
 /**
- * Stops a listening server without hanging on open SSE / long-poll connections: `stop(false)` waits
- * for every connection to close on its own, so it is raced against a short grace window and then
- * hard-closed. Keeping this in one place lets the WAL checkpoint + `close()` always run.
+ * Stops a listening server without hanging on open SSE / long-poll connections. `stop(true)`
+ * force-closes active connections immediately; racing it against the grace window bounds even a
+ * stuck Bun shutdown so WAL checkpoint + `close()` always run. Never leave a pending `stop(false)`:
+ * Bun can deadlock a subsequent `stop(true)` behind it.
  */
 export async function stopListeningServer(server: {
   stop(closeActiveConnections?: boolean): Promise<void> | void;
 }): Promise<void> {
-  await Promise.race([server.stop(false), Bun.sleep(SHUTDOWN_GRACE_MS)]);
-  await server.stop(true);
+  await Promise.race([server.stop(true), Bun.sleep(SHUTDOWN_GRACE_MS)]);
 }
 
 async function runStandardServer(): Promise<void> {
   const port = Number(process.env.PORT ?? 3456);
   const host = process.env.HOST ?? "0.0.0.0";
+  const dbPath = process.env.INKADE_DB_PATH ?? "./data/inkade.db";
   const instance = createInkadeApp({
-    dbPath: process.env.INKADE_DB_PATH ?? "./data/inkade.db",
+    dbPath,
     dataDir: process.env.INKADE_DATA_DIR ?? "./data",
     localAutoAuth: process.env.INKADE_LOCAL_AUTO_AUTH === "true",
     webDistDir: process.env.INKADE_WEB_DIST_DIR,
@@ -83,8 +84,9 @@ async function runStandardServer(): Promise<void> {
       await stopListeningServer(server);
     } catch {
       // Ignore server stop errors during teardown
+    } finally {
+      instance.close();
     }
-    instance.close();
     process.exit(0);
   };
 
@@ -96,7 +98,15 @@ async function runStandardServer(): Promise<void> {
   });
 }
 
-async function runSidecarServer(): Promise<void> {
+interface SidecarBootstrapConfig {
+  readonly dataDir: string;
+  readonly dbPath: string;
+  readonly sidecarSecret: string;
+  readonly configDir: string | undefined;
+  readonly sidecarLock: SidecarLockHandle;
+}
+
+function prepareSidecarBootstrap(): SidecarBootstrapConfig {
   const dataDir = resolve(process.env.INKADE_DATA_DIR ?? "./data");
   const dbPath = process.env.INKADE_DB_PATH ?? join(dataDir, "inkade.db");
   const sidecarSecret = process.env.INKADE_SIDECAR_SECRET?.trim() ?? "";
@@ -114,7 +124,7 @@ async function runSidecarServer(): Promise<void> {
     process.exit(22);
   }
 
-  let sidecarLock: SidecarLockHandle | null = null;
+  let sidecarLock: SidecarLockHandle;
   try {
     sidecarLock = acquireSidecarLock(dataDir);
   } catch (err) {
@@ -126,8 +136,17 @@ async function runSidecarServer(): Promise<void> {
 
   // Avoid macOS WKWebView *.sandbox.localhost DNS CFNetwork -1003 failure in local desktop mode.
   process.env.INKADE_SANDBOX_SAME_SITE = "true";
+  return {
+    dataDir,
+    dbPath,
+    sidecarSecret,
+    configDir: process.env.INKADE_CONFIG_DIR?.trim() || undefined,
+    sidecarLock,
+  };
+}
 
-  const configDir = process.env.INKADE_CONFIG_DIR?.trim() || undefined;
+async function runSidecarServer(): Promise<void> {
+  const { dataDir, dbPath, sidecarSecret, configDir, sidecarLock } = prepareSidecarBootstrap();
   let instance: InkadeAppInstance | null = null;
   let server: ReturnType<typeof bindSidecarServer> | null = null;
   let stopStdinWatchdog: (() => void) | null = null;
@@ -139,17 +158,17 @@ async function runSidecarServer(): Promise<void> {
     stopStdinWatchdog?.();
     instance?.logger.info({ signal }, "Shutting down Inkade sidecar");
 
-    if (server) {
-      try {
-        await Promise.race([server.stop(false), Bun.sleep(400)]);
-        await server.stop(true);
-      } catch {
-        /* ignore server stop errors during sidecar shutdown */
+    try {
+      if (server) {
+        await stopListeningServer(server);
       }
+    } catch {
+      /* ignore server stop errors during sidecar shutdown */
+    } finally {
+      removeLocalServerDiscoveryFile(process.pid, configDir);
+      instance?.close();
+      sidecarLock?.release();
     }
-    removeLocalServerDiscoveryFile(process.pid, configDir);
-    instance?.close();
-    sidecarLock?.release();
     process.exit(0);
   };
 
@@ -181,7 +200,7 @@ async function runSidecarServer(): Promise<void> {
     );
     const activeInstance = instance;
     server = bindSidecarServer(
-      (req) => activeInstance.fetch(req),
+      (req, srv) => activeInstance.fetch(req, srv),
       undefined,
       preferredPort,
     );

@@ -512,6 +512,7 @@ export interface StdinWatchdogStream {
     event: "end" | "close" | "data" | "error",
     listener: (...args: unknown[]) => void,
   ): unknown;
+  pause?(): unknown;
   resume?(): unknown;
 }
 
@@ -540,6 +541,9 @@ export function startStdinEofWatchdog(
   const cleanup = () => {
     if (stopped) return;
     stopped = true;
+    // `resume()` keeps the piped parent stdin flowing to EOF; undo it on shutdown so an
+    // owned stream cannot hold the process open after the watchdog is detached.
+    stream.pause?.();
     detach("end", handleEof);
     detach("close", handleEof);
     detach("data", drainData);

@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import {
   createId,
   ID_PREFIXES,
@@ -23,6 +24,7 @@ import { parseImportBundle } from "./import/bundle.ts";
 import { uploadImportedAttachments } from "./import/commit/attachments.ts";
 import { createImportCommitContext } from "./import/commit/context.ts";
 import { writeImportedDocuments } from "./import/commit/doc-writer.ts";
+import { assertImportCommitScope } from "./import/commit/scope-preflight.ts";
 import { createSpaceTree } from "./import/commit/space-tree.ts";
 import { rebindImportedLinks } from "./import/commit/wikilink-rebind.ts";
 import { planImportPreview } from "./import/preview.ts";
@@ -31,6 +33,18 @@ import type { ImportServiceDeps } from "./import/types.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export type { ImportServiceDeps } from "./import/types.ts";
+
+async function cleanupImportedBlobFiles(paths: readonly string[]): Promise<void> {
+  await Promise.all(
+    paths.map(async (blobPath) => {
+      try {
+        await rm(blobPath, { force: true });
+      } catch (err) {
+        console.warn("Imported attachment blob rollback failed:", blobPath, err);
+      }
+    }),
+  );
+}
 
 /**
  * Import pipeline entry point. Parsing lives in `./import/parsers/*` (one module per format) and
@@ -142,26 +156,37 @@ export class ImportService {
       }),
     });
 
-    const spaceTree = await createSpaceTree(commitCtx);
-    const { attachmentIds } = await uploadImportedAttachments(commitCtx);
-    const docs = await writeImportedDocuments(commitCtx, spaceTree.ensureFolderSpace);
-    const wikilinksReboundCount = await rebindImportedLinks(commitCtx, docs.importedDocMap);
+    assertImportCommitScope(commitCtx);
+
+    const writtenBlobPaths: string[] = [];
+    const committed = await this.deps.tx
+      .runInTx(async () => {
+        const spaceTree = await createSpaceTree(commitCtx);
+        const { attachmentIds } = await uploadImportedAttachments(commitCtx, writtenBlobPaths);
+        const docs = await writeImportedDocuments(commitCtx, spaceTree.ensureFolderSpace);
+        const wikilinksReboundCount = await rebindImportedLinks(commitCtx, docs.importedDocMap);
+        return { spaceTree, attachmentIds, docs, wikilinksReboundCount };
+      })
+      .catch(async (err: unknown) => {
+        await cleanupImportedBlobFiles(writtenBlobPaths);
+        throw err;
+      });
 
     if (ctx?.auditSink) {
       ctx.auditSink.recorded = true;
     }
-    this.publishCommitted(principal, rootSpace, batchId, docs);
+    this.publishCommitted(principal, rootSpace, batchId, committed.docs);
 
     return {
       batchId,
       format: input.format,
-      createdDocumentIds: [...docs.createdDocumentIds],
-      updatedDocumentIds: [...docs.updatedDocumentIds],
-      skippedCount: docs.skippedCount,
-      createdSpaceIds: [...spaceTree.createdSpaceIds],
-      attachmentIds: [...attachmentIds],
-      schemaUpdatedSpaceIds: [...spaceTree.schemaUpdatedSpaceIds],
-      wikilinksReboundCount,
+      createdDocumentIds: [...committed.docs.createdDocumentIds],
+      updatedDocumentIds: [...committed.docs.updatedDocumentIds],
+      skippedCount: committed.docs.skippedCount,
+      createdSpaceIds: [...committed.spaceTree.createdSpaceIds],
+      attachmentIds: [...committed.attachmentIds],
+      schemaUpdatedSpaceIds: [...committed.spaceTree.schemaUpdatedSpaceIds],
+      wikilinksReboundCount: committed.wikilinksReboundCount,
       warnings: bundle.warnings,
     };
   }

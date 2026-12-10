@@ -161,6 +161,21 @@ function registerDocumentCrudRoutes(
     },
   );
 
+  router.post(
+    "/documents/daily/:date",
+    zValidate("param", z.object({ date: dailyDateSchema })),
+    async (c) => {
+      const { date } = c.req.valid("param");
+      const result = await dispatcher.dispatch({
+        op: "ensure_daily_outline",
+        principal: c.get("principal"),
+        input: { date },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result, result.created === true ? 201 : 200);
+    },
+  );
+
   router.get("/documents/:id", zValidate("param", documentIdParamSchema), async (c) => {
     const result = await dispatcher.dispatch({
       op: "get_document",

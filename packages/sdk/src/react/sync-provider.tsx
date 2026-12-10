@@ -53,37 +53,37 @@ function purgeNonBootstrapQueries(queryClient: QueryClient): void {
 }
 
 /**
- * Provides reactive `SyncEngine` state, `LocalReplicaStore` / `LocalOutboxStore` bindings,
- * active editor non-destructive rebase registration, and automatic TanStack `QueryClient`
- * hydration when sync cycles progress.
+ * Trailing coalescing window for hydration triggers.
+ *
+ * A single bootstrap/pull advances several engine counters (seq, phase, pending/in-flight counts)
+ * in quick succession; each transition used to re-run a full replica hydration and, with it, the
+ * derived refetches behind `workspace-summary`. A short window collapses those bursts into one
+ * run without delaying the first hydration after mount (which stays immediate).
  */
-export function SyncEngineProvider({
-  engine,
-  replicaStore = null,
-  outboxStore = null,
-  rebaseRegistry,
-  queryClient,
-  children,
-}: SyncEngineProviderProps): React.ReactElement {
-  const contextQueryClient = useContext(QueryClientContext);
-  const resolvedQueryClient = queryClient ?? contextQueryClient;
-  const [fallbackRegistry] = useState<ActiveEditorRebaseRegistry>(() =>
-    createActiveEditorRebaseRegistry(),
-  );
-  const resolvedRegistry = rebaseRegistry ?? fallbackRegistry;
-  const syncState = useEngineStateSubscription(engine);
+const HYDRATION_COALESCE_MS = 50;
 
+function useReplicaHydrationSubscription(
+  engine: SyncEngine | null,
+  replicaStore: LocalReplicaStore | null,
+  resolvedQueryClient: QueryClient | null | undefined,
+): void {
   useEffect(() => {
     if (!replicaStore || !resolvedQueryClient) return;
 
     let disposed = false;
     let inFlight = false;
     let rerunPending = false;
+    let scheduledHydration: ReturnType<typeof setTimeout> | null = null;
     let pendingOnline = engine ? engine.getState().online : true;
     let prevState: SyncEngineState | null = engine ? engine.getState() : null;
 
-    const triggerHydration = (online: boolean): void => {
-      pendingOnline = online;
+    const cancelScheduledHydration = (): void => {
+      if (scheduledHydration === null) return;
+      clearTimeout(scheduledHydration);
+      scheduledHydration = null;
+    };
+
+    const runHydration = (): void => {
       if (inFlight) {
         rerunPending = true;
         return;
@@ -105,12 +105,31 @@ export function SyncEngineProvider({
       })();
     };
 
+    const triggerHydration = (online: boolean, options?: { readonly immediate?: boolean | undefined }): void => {
+      pendingOnline = online;
+      if (inFlight) {
+        rerunPending = true;
+        return;
+      }
+      if (options?.immediate) {
+        cancelScheduledHydration();
+        runHydration();
+        return;
+      }
+      if (scheduledHydration !== null) return;
+      scheduledHydration = setTimeout(() => {
+        scheduledHydration = null;
+        if (!disposed) runHydration();
+      }, HYDRATION_COALESCE_MS);
+    };
+
     if (!engine || !pendingOnline) {
-      triggerHydration(pendingOnline);
+      triggerHydration(pendingOnline, { immediate: true });
     }
     if (!engine) {
       return () => {
         disposed = true;
+        cancelScheduledHydration();
       };
     }
 
@@ -130,9 +149,34 @@ export function SyncEngineProvider({
 
     return () => {
       disposed = true;
+      cancelScheduledHydration();
       unsubscribe();
     };
   }, [engine, replicaStore, resolvedQueryClient]);
+}
+
+/**
+ * Provides reactive `SyncEngine` state, `LocalReplicaStore` / `LocalOutboxStore` bindings,
+ * active editor non-destructive rebase registration, and automatic TanStack `QueryClient`
+ * hydration when sync cycles progress.
+ */
+export function SyncEngineProvider({
+  engine,
+  replicaStore = null,
+  outboxStore = null,
+  rebaseRegistry,
+  queryClient,
+  children,
+}: SyncEngineProviderProps): React.ReactElement {
+  const contextQueryClient = useContext(QueryClientContext);
+  const resolvedQueryClient = queryClient ?? contextQueryClient;
+  const [fallbackRegistry] = useState<ActiveEditorRebaseRegistry>(() =>
+    createActiveEditorRebaseRegistry(),
+  );
+  const resolvedRegistry = rebaseRegistry ?? fallbackRegistry;
+  const syncState = useEngineStateSubscription(engine);
+
+  useReplicaHydrationSubscription(engine, replicaStore, resolvedQueryClient);
 
   const contextValue = useMemo<SyncEngineContextValue>(
     () => ({

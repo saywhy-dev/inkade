@@ -511,10 +511,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // Ensure an empty past Daily exists to prove /library hides empty Dailies by default
     const emptyDailyRes = await apiJson<{ document: { id: string } }>(
       request,
-      "GET",
+      "POST",
       `/api/v1/documents/daily/${emptyDailyDate}`,
     );
-    expect(emptyDailyRes.status).toBe(200);
+    expect([200, 201]).toContain(emptyDailyRes.status);
     seeder.trackDocument(emptyDailyRes.body.document.id);
 
     const article = await seeder.createDocument({

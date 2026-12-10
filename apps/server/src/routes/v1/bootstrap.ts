@@ -165,6 +165,8 @@ export function registerAuthenticatedWorkspaceRoutes(
   router: Hono<InkadeAppEnv>,
   deps: Pick<BootstrapRouteDeps, "services" | "embedTickets"> & {
     readonly dispatcher: UseCaseDispatcher;
+    /** Honour `X-Forwarded-Proto` only when the deployment trusts a reverse proxy. */
+    readonly trustProxy?: boolean | undefined;
   },
 ): void {
   router.get("/whoami", async (c) => {
@@ -185,7 +187,8 @@ export function registerAuthenticatedWorkspaceRoutes(
       const hint = sha256Hex(`${principal.workspaceId}:${principal.userId}`).slice(0, 16);
       const isHttps =
         c.req.url.startsWith("https://") ||
-        c.req.header("x-forwarded-proto")?.toLowerCase() === "https";
+        (deps.trustProxy === true &&
+          c.req.header("x-forwarded-proto")?.toLowerCase() === "https");
       c.header(
         "Set-Cookie",
         `inkade_session_hint=${hint}; Path=/; SameSite=Lax; Max-Age=604800${isHttps ? "; Secure" : ""}`,

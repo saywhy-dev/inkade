@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import { describe, expect, test } from "bun:test";
 import {
   applySafeFetchTransport,
@@ -656,5 +657,57 @@ describe("ssrf-fetch: abort propagation through response bodies", () => {
     }
     expect((readingError as Error | undefined)?.name).toBe("AbortError");
     expect(cancelled).toBe(true);
+  });
+});
+
+describe("ssrf-fetch: abort teardown after headers", () => {
+  test("pinnedNodeFetch closes the upstream TCP socket when a POST body read is aborted", async () => {
+    let upstreamClosed = false;
+    const server = net.createServer((socket) => {
+      socket.on("close", () => {
+        upstreamClosed = true;
+      });
+      socket.on("data", () => {
+        socket.write("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n");
+        socket.write("data: first\n\n");
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("stalling net server did not bind a TCP port");
+    }
+    try {
+      const controller = new AbortController();
+      const response = await pinnedNodeFetch(
+        new URL(`http://127.0.0.1:${address.port}/stall`),
+        ["127.0.0.1"],
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ query: "abort teardown" }),
+          signal: controller.signal,
+        },
+      );
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      await reader!.read();
+      controller.abort(new DOMException("client aborted", "AbortError"));
+      await reader!.read().catch(() => undefined);
+
+      const deadline = Date.now() + 2_000;
+      while (!upstreamClosed && Date.now() < deadline) {
+        await Bun.sleep(20);
+      }
+      expect(upstreamClosed).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        (server as { closeAllConnections?: () => void }).closeAllConnections?.();
+      });
+    }
   });
 });

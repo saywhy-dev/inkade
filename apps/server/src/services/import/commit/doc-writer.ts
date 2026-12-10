@@ -53,12 +53,20 @@ async function materializeImportedOutline(
         parentNodeId: parentNodeId ? asOutlineNodeId(parentNodeId) : null,
         ...(afterNodeId ? { afterNodeId: asOutlineNodeId(afterNodeId) } : {}),
         contentMarkdown: op.contentMarkdown,
+        ...(op.noteMarkdown ? { noteMarkdown: op.noteMarkdown } : {}),
         checked: op.checked ?? null,
+        collapsed: op.collapsed ?? false,
         ...(op.scheduledDate ? { scheduledDate: op.scheduledDate } : {}),
         ...(op.dueDate ? { dueDate: op.dueDate } : {}),
         ...(op.priority ? { priority: op.priority } : {}),
         ...(op.recurrenceRule ? { recurrenceRule: op.recurrenceRule } : {}),
-        ...(op.durationMin !== undefined ? { durationMin: op.durationMin } : {}),
+        ...(op.scheduledSlot ? { scheduledSlot: op.scheduledSlot } : {}),
+        ...(op.scheduledStartMin !== undefined && op.scheduledStartMin !== null
+          ? { scheduledStartMin: op.scheduledStartMin }
+          : {}),
+        ...(op.durationMin !== undefined && op.durationMin !== null
+          ? { durationMin: op.durationMin }
+          : {}),
       },
       {
         actorType,
@@ -71,7 +79,7 @@ async function materializeImportedOutline(
   }
 }
 
-type EnsureFolderSpace = (segments: readonly string[]) => Promise<Space>;
+type EnsureFolderSpace = (segments: readonly string[], rootSlug?: string) => Promise<Space>;
 type FingerprintMatcher = ReturnType<typeof createFingerprintMatcher>;
 
 interface DocWriterState {
@@ -123,7 +131,10 @@ export async function writeImportedDocuments(
         effectiveCandidate,
         ctx.attachmentDownloadByKey,
       );
-      const targetSpace = await ensureFolderSpace(effectiveCandidate.folderSegments);
+      const targetSpace = await ensureFolderSpace(
+        effectiveCandidate.folderSegments,
+        effectiveCandidate.workspaceRootSlug,
+      );
       const existing = await findExistingMatch(
         effectiveCandidate,
         ctx.existingDocs,
@@ -349,7 +360,8 @@ function resolveCreateTitle(
   existing: DocumentSummary | null,
 ): string {
   let finalTitle = candidate.title;
-  if (existing && ctx.policy === "rename") {
+  const titleTaken = ctx.activeTitleSet.has(candidate.title.trim().toLowerCase());
+  if ((existing || titleTaken) && ctx.policy === "rename") {
     let counter = 2;
     while (ctx.activeTitleSet.has(`${candidate.title} (${counter})`.toLowerCase())) {
       counter += 1;

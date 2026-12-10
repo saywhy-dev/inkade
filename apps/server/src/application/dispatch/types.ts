@@ -84,6 +84,7 @@ export interface RestUseCaseArgsMap {
     readonly toVersion: number;
   };
   readonly get_daily_outline: { readonly date?: string | undefined };
+  readonly ensure_daily_outline: { readonly date?: string | undefined };
   readonly append_outline_node: CreateOutlineNodeInput;
   readonly update_outline_node: {
     readonly nodeId: OutlineNodeId;
@@ -152,6 +153,7 @@ export const MUTATING_REST_OPS = new Set<RestUseCaseOp>([
   "patch_document_section",
   "update_document",
   "trash_document",
+  "ensure_daily_outline",
   "append_outline_node",
   "update_outline_node",
   "batch_mutate_outline",

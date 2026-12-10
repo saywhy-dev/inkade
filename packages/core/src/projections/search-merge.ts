@@ -169,8 +169,18 @@ function computeFusedScore(localScore: number, remoteScore: number): number {
   return high + overlapBoost;
 }
 
+const FTS5_MARK_TAG_PATTERN = /<\/?mark>/gi;
+
+/**
+ * Strips the `<mark>` wrappers SQLite FTS5 `snippet()` returns. Inkade highlights are pure data
+ * segments, so leaking raw tags would render literally on mobile and double-wrap on web.
+ */
+function stripFts5HighlightTags(raw: string): string {
+  return raw.replace(FTS5_MARK_TAG_PATTERN, "");
+}
+
 function normalizeSnippetText(raw: string, title: string): string {
-  const stripped = stripLeadingDuplicateExcerptTitle(raw.trim(), title);
+  const stripped = stripLeadingDuplicateExcerptTitle(stripFts5HighlightTags(raw.trim()), title);
   return stripped.replace(/\s+/g, " ").trim();
 }
 

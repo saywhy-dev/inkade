@@ -60,6 +60,7 @@ function createPipelineServices(
     attachmentService: attachment,
     auditService: audit,
     sseHub: deps.sseHub,
+    tx: deps.repos.tx,
     onDocumentChanged: notifyDocumentChanged,
     restoreImportedDocumentCreatedAt: deps.restoreImportedDocumentCreatedAt,
   });

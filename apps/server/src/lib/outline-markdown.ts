@@ -1,13 +1,42 @@
 import {
   buildOutlineBatchOpsFromMarkdown,
   extractMarkdownTasks,
+  formatScheduledStartMin,
+  parseIndentedMarkdownToOutlineEntries,
   renderOutlineNodesToMarkdown,
+  TASK_SCHEDULE_SLOTS,
   type ApiTokenId,
   type DocumentId,
   type OutlineBatchOperation,
   type OutlineNode,
+  type ParsedMarkdownOutlineEntry,
+  type TaskPriority,
+  type TaskScheduleSlot,
   type UserId,
 } from "@inkade/core";
+
+const OUTLINE_COLLAPSED_TOKEN_RE = /\s*<!--\s*inkade:collapsed\s*-->/gi;
+const OUTLINE_SCHEDULED_SLOT_TOKEN_RE =
+  /\s*<!--\s*inkade:scheduled-slot:([a-z]+)\s*-->/gi;
+
+interface ImportedOutlineEntry {
+  readonly contentMarkdown: string;
+  readonly checked: boolean | null;
+  readonly noteMarkdown: string | undefined;
+  readonly children: readonly ImportedOutlineEntry[];
+}
+
+interface ImportedOutlineMetadata {
+  readonly contentMarkdown: string;
+  readonly collapsed: boolean;
+  readonly priority: TaskPriority | null;
+  readonly scheduledDate: string | null;
+  readonly scheduledSlot: TaskScheduleSlot | null;
+  readonly scheduledStartMin: number | null;
+  readonly dueDate: string | null;
+  readonly durationMin: number | null;
+  readonly recurrenceRule: string | null;
+}
 
 /**
  * Joins an outline document's optional prose intro with serialized Markdown list lines from
@@ -35,6 +64,16 @@ function taskMetadataSuffix(node: OutlineNode): string {
   if (node.dueDate) tokens.push(`⏳${node.dueDate}`);
   if (node.priority && node.priority !== "none") tokens.push(`!${node.priority}`);
   if (node.recurrenceRule) tokens.push(`🔁${node.recurrenceRule}`);
+  if (node.scheduledStartMin !== undefined && node.scheduledStartMin !== null) {
+    tokens.push(`⏰${formatScheduledStartMin(node.scheduledStartMin)}`);
+  }
+  if (node.durationMin !== undefined && node.durationMin !== null && node.durationMin > 0) {
+    tokens.push(`~${node.durationMin}m`);
+  }
+  if (node.collapsed) tokens.push("<!-- inkade:collapsed -->");
+  if (node.scheduledSlot) {
+    tokens.push(`<!-- inkade:scheduled-slot:${node.scheduledSlot} -->`);
+  }
   return tokens.length > 0 ? ` ${tokens.join(" ")}` : "";
 }
 
@@ -112,30 +151,122 @@ export function buildTemplateOutlineCreateOps(
   });
 }
 
-/** Imported outline ops additionally restore task metadata encoded by the export renderer. */
+function noteFromEntry(entry: ParsedMarkdownOutlineEntry): string | null {
+  if (entry.checked !== null) return null;
+  const match = /^>\s?(.*)$/.exec(entry.contentMarkdown.trimStart());
+  return match ? (match[1] ?? "").trimEnd() : null;
+}
+
+/** Reattaches exported indented blockquote note lines to the bullet directly above them. */
+function withImportedNotes(
+  entries: readonly ParsedMarkdownOutlineEntry[],
+): readonly ImportedOutlineEntry[] {
+  return entries.map((entry) => {
+    const noteLines: string[] = [];
+    const children: ParsedMarkdownOutlineEntry[] = [];
+    for (const child of entry.children) {
+      const note = noteFromEntry(child);
+      if (note !== null) noteLines.push(note);
+      else children.push(child);
+    }
+    return {
+      contentMarkdown: entry.contentMarkdown,
+      checked: entry.checked,
+      noteMarkdown: noteLines.length > 0 ? noteLines.join("\n") : undefined,
+      children: withImportedNotes(children),
+    };
+  });
+}
+
+function parseImportedMetadata(
+  contentMarkdown: string,
+  checked: boolean | null,
+): ImportedOutlineMetadata {
+  let cleanContent = contentMarkdown.trim();
+  let collapsed = false;
+  let scheduledSlot: TaskScheduleSlot | null = null;
+
+  cleanContent = cleanContent.replace(OUTLINE_COLLAPSED_TOKEN_RE, () => {
+    collapsed = true;
+    return "";
+  });
+  cleanContent = cleanContent.replace(OUTLINE_SCHEDULED_SLOT_TOKEN_RE, (_token, rawSlot: string) => {
+    const slot = rawSlot.trim().toLowerCase();
+    if (TASK_SCHEDULE_SLOTS.includes(slot as TaskScheduleSlot)) {
+      scheduledSlot = slot as TaskScheduleSlot;
+    }
+    return "";
+  });
+  cleanContent = cleanContent.trim();
+
+  // Parse metadata from a synthetic task line for every bullet, but keep the original checked
+  // state (including `null` for a plain bullet) and Markdown body from the outline parser.
+  const task = extractMarkdownTasks(
+    `- [${checked === true ? "x" : " "}] ${cleanContent}`,
+  )[0];
+  const bodyMarkdown = task?.bodyMarkdown.trim() || cleanContent;
+
+  return {
+    contentMarkdown: bodyMarkdown,
+    collapsed,
+    priority: task?.priority ?? null,
+    scheduledDate: task?.scheduledDate ?? null,
+    scheduledSlot: scheduledSlot ?? task?.scheduledSlot ?? null,
+    scheduledStartMin: task?.scheduledStartMin ?? null,
+    dueDate: task?.dueDate ?? null,
+    durationMin: task?.durationMin ?? null,
+    recurrenceRule: task?.recurrenceRule ?? null,
+  };
+}
+
+/** Imported outline ops additionally restore all task metadata encoded by the export renderer. */
 export function buildImportedOutlineCreateOps(
   documentId: DocumentId,
   markdown: string,
   actorType: "human" | "agent",
   actorId: UserId | ApiTokenId,
 ): OutlineBatchOperation[] {
-  return buildTemplateOutlineCreateOps(documentId, markdown, actorType, actorId).map((op) => {
-    // A plain bullet is not a task: rewriting it through the task parser turns it into `checked: false`
-    // and strips its inline Markdown. Only real `- [ ]` / `- [x]` lines carry task metadata.
-    if (op.op !== "create" || op.checked === null) return op;
-    const syntheticTaskLine = `- [${op.checked ? "x" : " "}] ${op.contentMarkdown}`;
-    const task = extractMarkdownTasks(syntheticTaskLine)[0];
-    if (!task) return op;
-    return {
-      ...op,
-      // Keep the original Markdown body (bold, code, wikilinks); `title` is a plain-text projection.
-      contentMarkdown: task.bodyMarkdown.trim() || op.contentMarkdown,
-      checked: op.checked ?? task.completed,
-      ...(task.scheduledDate ? { scheduledDate: task.scheduledDate } : {}),
-      ...(task.dueDate ? { dueDate: task.dueDate } : {}),
-      ...(task.priority && task.priority !== "none" ? { priority: task.priority } : {}),
-      ...(task.recurrenceRule ? { recurrenceRule: task.recurrenceRule } : {}),
-      ...(task.durationMin !== null ? { durationMin: task.durationMin } : {}),
-    };
-  });
+  const entries = withImportedNotes(parseIndentedMarkdownToOutlineEntries(markdown));
+  const ops: OutlineBatchOperation[] = [];
+  let nextIndex = 0;
+
+  const visit = (
+    siblings: readonly ImportedOutlineEntry[],
+    parentRef: string | null,
+    initialAfterRef: string | null,
+  ): void => {
+    let prevSiblingRef = initialAfterRef;
+    for (const entry of siblings) {
+      const tempId = `imp_nod_${nextIndex++}`;
+      const metadata = parseImportedMetadata(entry.contentMarkdown, entry.checked);
+      ops.push({
+        op: "create",
+        tempId,
+        documentId,
+        parentNodeId: parentRef,
+        ...(prevSiblingRef !== null ? { afterNodeId: prevSiblingRef } : {}),
+        contentMarkdown: metadata.contentMarkdown,
+        checked: entry.checked,
+        collapsed: metadata.collapsed,
+        authorType: actorType,
+        authorId: actorId,
+        ...(entry.noteMarkdown ? { noteMarkdown: entry.noteMarkdown } : {}),
+        ...(metadata.priority && metadata.priority !== "none"
+          ? { priority: metadata.priority }
+          : {}),
+        ...(metadata.scheduledDate ? { scheduledDate: metadata.scheduledDate } : {}),
+        ...(metadata.scheduledSlot ? { scheduledSlot: metadata.scheduledSlot } : {}),
+        ...(metadata.scheduledStartMin !== null
+          ? { scheduledStartMin: metadata.scheduledStartMin }
+          : {}),
+        ...(metadata.dueDate ? { dueDate: metadata.dueDate } : {}),
+        ...(metadata.durationMin !== null ? { durationMin: metadata.durationMin } : {}),
+        ...(metadata.recurrenceRule ? { recurrenceRule: metadata.recurrenceRule } : {}),
+      });
+      prevSiblingRef = tempId;
+      visit(entry.children, tempId, null);
+    }
+  };
+  visit(entries, null, null);
+  return ops;
 }

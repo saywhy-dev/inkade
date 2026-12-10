@@ -54,18 +54,8 @@ export function registerSyncRoutes(
         throw new InkadeError("VALIDATION_ERROR", "Invalid totalChunks parameter");
       }
 
-      const contentLengthHeader = c.req.header("content-length");
-      if (contentLengthHeader) {
-        const declared = Number.parseInt(contentLengthHeader, 10);
-        if (Number.isFinite(declared) && declared > SYNC_BLOB_CHUNK_MAX_BYTES) {
-          throw new InkadeError(
-            "VALIDATION_ERROR",
-            `Chunk exceeds maximum size of ${SYNC_BLOB_CHUNK_MAX_BYTES} bytes`,
-          );
-        }
-      }
-
-      // Stream with a hard byte budget: a chunked request without Content-Length must not be
+      // Stream with a hard byte budget: declared Content-Length and chunked overflow share the
+      // same error path so `app.onError` always emits `Connection: close` on early aborts.
       // buffered past the chunk limit before `putChunk` validates it.
       const bytes = await readRequestBytesWithLimit(c.req.raw, SYNC_BLOB_CHUNK_MAX_BYTES);
       const result = await services.syncBlobStore.putChunk(

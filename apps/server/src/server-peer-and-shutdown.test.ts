@@ -22,19 +22,28 @@ describe("standard server entry wiring", () => {
     expect(resolveRateLimitClientKey(request, "anonymous", false)).toBe("peer:203.0.113.9");
   });
 
-  test("graceful shutdown force-closes connections that never end on their own", async () => {
+  test("graceful shutdown force-closes connections without leaving a pending soft stop", async () => {
     const stopCalls: Array<boolean | undefined> = [];
-    const hangingServer = {
+    const server = {
       stop(closeActiveConnections?: boolean): Promise<void> {
         stopCalls.push(closeActiveConnections);
-        // `stop(false)` never resolves while an SSE / long-poll connection stays open.
-        return closeActiveConnections === false ? new Promise<void>(() => {}) : Promise.resolve();
+        return Promise.resolve();
+      },
+    };
+
+    await stopListeningServer(server);
+    expect(stopCalls).toEqual([true]);
+  });
+
+  test("graceful shutdown returns after the grace window even when force-stop hangs", async () => {
+    const server = {
+      stop(): Promise<void> {
+        return new Promise<void>(() => {});
       },
     };
 
     const startedAt = Date.now();
-    await stopListeningServer(hangingServer);
-    expect(stopCalls).toEqual([false, true]);
+    await stopListeningServer(server);
     expect(Date.now() - startedAt).toBeLessThan(SHUTDOWN_GRACE_MS + 2_000);
   });
 });

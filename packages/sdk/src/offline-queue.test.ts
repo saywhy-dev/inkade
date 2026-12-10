@@ -210,9 +210,15 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     const seenDeadLetters: string[] = [];
     let callIdx = 0;
     const statuses = [400, 403, 404, 408];
-    const fakeFetch: FetchLike = (input) => {
+    const fakeFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.includes("/documents/daily/")) {
+        // The SDK probes GET first, then falls back to the idempotent POST ensure route only on
+        // 404. Keep this fixture's per-mutation status sequence on the GET call.
+        if (method === "POST") {
+          return Promise.resolve(apiErrorResponse(404, "NOT_FOUND", "Daily not found"));
+        }
         const st = statuses[callIdx++] ?? 503;
         return Promise.resolve(apiErrorResponse(st, `ERR_${st}`, `Failed ${st}`));
       }

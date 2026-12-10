@@ -139,6 +139,77 @@ describe("W1 S06-04: daily outline is audited and read-only principals get 404, 
     expect(existing.created).toBe(false);
     expect(existing.document.id).toBe(created.document.id);
   });
+
+  test("MCP get_daily_outline and REST GET are pure reads; POST ensure creates idempotently", async () => {
+    const { baseUrl } = await startServer();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const token = await ownerSdk.tokens.create({
+      name: "daily-pure-read",
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const date = "2027-04-01";
+    const authHeaders = {
+      authorization: `Bearer ${token.rawToken}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    };
+
+    const listRes = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const listBody = (await listRes.json()) as {
+      result?: { tools?: readonly { name: string; annotations?: { readOnlyHint?: boolean } }[] };
+    };
+    const tool = (listBody.result?.tools ?? []).find((entry) => entry.name === "get_daily_outline");
+    expect(tool?.annotations?.readOnlyHint).toBe(true);
+
+    const mcpRes = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_daily_outline", arguments: { date } },
+      }),
+    });
+    const mcpBody = (await mcpRes.json()) as {
+      result?: { isError?: boolean; content?: readonly { text?: string }[] };
+    };
+    expect(mcpBody.result?.isError).not.toBe(true);
+    const mcpPayload = JSON.parse(
+      (mcpBody.result?.content ?? []).map((part) => part.text ?? "").join(""),
+    ) as { document: unknown; nodes: readonly unknown[]; created: boolean };
+    expect(mcpPayload).toEqual({ document: null, nodes: [], created: false });
+
+    const getRes = await fetch(`${baseUrl}/api/v1/documents/daily/${date}`, {
+      headers: { authorization: `Bearer ${token.rawToken}` },
+    });
+    expect(getRes.status).toBe(404);
+
+    const ensureRes = await fetch(`${baseUrl}/api/v1/documents/daily/${date}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token.rawToken}` },
+    });
+    expect(ensureRes.status).toBe(201);
+    const ensured = (await ensureRes.json()) as { created: boolean; document: { id: string } };
+    expect(ensured.created).toBe(true);
+
+    const readBack = await fetch(`${baseUrl}/api/v1/documents/daily/${date}`, {
+      headers: { authorization: `Bearer ${token.rawToken}` },
+    });
+    expect(readBack.status).toBe(200);
+    const readBackBody = (await readBack.json()) as { created: boolean; document: { id: string } };
+    expect(readBackBody.created).toBe(false);
+    expect(readBackBody.document.id).toBe(ensured.document.id);
+  });
 });
 
 describe("W1 S07-P2-3: an out-of-scope mirrored sibling no longer blocks the source edit", () => {

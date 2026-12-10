@@ -12,9 +12,12 @@ import {
   assertNoCloudMetadataAddress,
   assertSafeExternalUrl,
   cleanIpLiteral,
+  createPinnedFetchForTransport,
+  createSafeFetchTransport,
   type DnsResolver,
   type FetchFn,
 } from "../lib/ssrf-fetch.ts";
+import { redactSensitiveSecrets } from "../lib/redact-secrets.ts";
 
 export interface AiSdkTransportConfig {
   readonly fetchFn: FetchFn;
@@ -153,15 +156,26 @@ function normalizeOpenAiV1BaseUrl(baseUrl: string): string {
     : clean;
 }
 
+/**
+ * Default transport for direct AI SDK factory calls (no service-owned transport). Using the
+ * pinned transport keeps abort teardown on our own socket instead of an opaque global fetch.
+ */
+export function createDefaultAiFetch(baseUrl: string): FetchFn {
+  return createPinnedFetchForTransport(createSafeFetchTransport(), {
+    allowPrivateLoopback: isPrivateAiEndpointExplicitlyAllowed(baseUrl),
+    rejectRedirects: true,
+  });
+}
+
 export function createChatLanguageModel(options: {
   readonly provider: AiProviderPreset;
   readonly baseUrl: string;
   readonly model: string;
   readonly apiKey: string;
-  readonly fetchFn: FetchFn;
+  readonly fetchFn?: FetchFn | undefined;
 }): LanguageModel {
   const cleanBase = normalizeOpenAiV1BaseUrl(options.baseUrl);
-  const customFetch = options.fetchFn as unknown as typeof fetch;
+  const customFetch = (options.fetchFn ?? createDefaultAiFetch(cleanBase)) as unknown as typeof fetch;
 
   if (options.provider === "anthropic") {
     const anthropic = createAnthropic({
@@ -188,10 +202,10 @@ export function createAiSdkEmbeddingModel(options: {
   readonly baseUrl: string;
   readonly model: string;
   readonly apiKey: string;
-  readonly fetchFn: FetchFn;
+  readonly fetchFn?: FetchFn | undefined;
 }): EmbeddingModel {
   const cleanBase = options.baseUrl.replace(/\/+$/, "");
-  const customFetch = options.fetchFn as unknown as typeof fetch;
+  const customFetch = (options.fetchFn ?? createDefaultAiFetch(cleanBase)) as unknown as typeof fetch;
 
   if (options.provider === "openai") {
     const openai = createOpenAI({
@@ -221,7 +235,12 @@ export function createAiSdkEmbeddingModel(options: {
 /**
  * Extracts a concise human-readable error message from Vercel AI SDK / upstream provider errors.
  */
-export function extractUpstreamErrorMessage(err: unknown, fallback = "Failed to reach AI provider"): string {
+export function extractUpstreamErrorMessage(
+  err: unknown,
+  fallback = "Failed to reach AI provider",
+  knownSecrets: readonly string[] = [],
+): string {
+  let message = fallback;
   if (err && typeof err === "object") {
     const rec = err as { responseBody?: string; message?: string };
     if (typeof rec.responseBody === "string" && rec.responseBody.trim()) {
@@ -230,18 +249,22 @@ export function extractUpstreamErrorMessage(err: unknown, fallback = "Failed to 
           error?: { message?: string };
           message?: string;
         };
-        if (parsed.error?.message) return parsed.error.message;
-        if (parsed.message) return parsed.message;
+        if (parsed.error?.message) message = parsed.error.message;
+        else if (parsed.message) message = parsed.message;
       } catch {
         // intentional-fallback: provider error bodies are not guaranteed to be JSON. Keep the
-        // raw `message`/fallback below so diagnostics stay useful without leaking response bytes.
+        // `message`/fallback below so diagnostics stay useful without leaking response bytes.
       }
     }
-    if (typeof rec.message === "string" && rec.message.trim()) {
-      return rec.message;
+    if (message === fallback && typeof rec.message === "string" && rec.message.trim()) {
+      message = rec.message;
     }
+  } else if (err instanceof Error) {
+    message = err.message;
+  } else if (typeof err === "string" && err.trim()) {
+    message = err;
   }
-  return err instanceof Error ? err.message : fallback;
+  return redactSensitiveSecrets(message, knownSecrets);
 }
 
 /**

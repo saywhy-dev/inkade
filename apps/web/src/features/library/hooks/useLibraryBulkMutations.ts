@@ -7,7 +7,13 @@ import {
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import {
+  isDocumentVersionConflict,
+  readCachedDocumentVersion,
+  refreshDocumentsAfterVersionConflict,
+} from "../../shell/document-version-guard.ts";
 import { runLibraryWriteWithLocalFallback } from "./library-mutation-helpers.ts";
 
 export interface UseLibraryBulkMutationsOptions {
@@ -21,6 +27,73 @@ export interface UseLibraryBulkMutationsOptions {
   readonly onBulkTagApplied: () => void;
 }
 
+function useLibraryBulkAddTagMutation({
+  t,
+  selectedDocs,
+  onClearSelection,
+  onBulkTagApplied,
+}: Pick<
+  UseLibraryBulkMutationsOptions,
+  "t" | "selectedDocs" | "onClearSelection" | "onBulkTagApplied"
+>) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const queryClient = useQueryClient();
+
+  return useInkadeMutation<{ readonly cleanTag: string; readonly count: number }, string>(
+    {
+      mutationFn: async (client, rawTag) => {
+        const cleanTag = stripTagPrefix(rawTag);
+        if (!cleanTag) return { cleanTag: "", count: 0 };
+        const targets = selectedDocs;
+        await Promise.all(
+          targets.map((doc) => {
+            if (doc.tags.includes(cleanTag)) return Promise.resolve();
+            const expectedVersion = readCachedDocumentVersion(queryClient, doc.id) ?? doc.version;
+            return runLibraryWriteWithLocalFallback<unknown>({
+              engine: syncCtx?.engine,
+              runOnline: () =>
+                client.documents.update(doc.id, {
+                  tags: [...doc.tags, cleanTag],
+                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+                }),
+              runLocalFirst: () =>
+                localPatchMeta.mutateAsync({
+                  documentId: doc.id,
+                  addTags: [cleanTag],
+                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+                }),
+            });
+          }),
+        );
+        return { cleanTag, count: targets.length };
+      },
+      onSuccessInvalidate: ({ data, queryClient: qc }) =>
+        data.cleanTag ? inkadeInvalidations.documentChanged(qc) : [],
+    },
+    {
+      networkMode: "always",
+      onSuccess: ({ cleanTag, count }) => {
+        if (!cleanTag) return;
+        onBulkTagApplied();
+        onClearSelection();
+        inkadeNotifier.success(t("library.bulkTaggedToast", { tag: cleanTag, count }));
+      },
+      onError: async (err) => {
+        if (isDocumentVersionConflict(err)) {
+          await refreshDocumentsAfterVersionConflict({
+            queryClient,
+            documentIds: selectedDocs.map((doc) => doc.id),
+            t,
+          });
+          return;
+        }
+        inkadeNotifier.error(t("library.bulkActionFailed"), err);
+      },
+    },
+  );
+}
+
 function useLibraryBulkMetaMutations({
   t,
   selectedDocs,
@@ -29,6 +102,12 @@ function useLibraryBulkMetaMutations({
 }: UseLibraryBulkMutationsOptions) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const bulkAddTagMutation = useLibraryBulkAddTagMutation({
+    t,
+    selectedDocs,
+    onClearSelection,
+    onBulkTagApplied,
+  });
 
   const bulkMoveSpaceMutation = useInkadeMutation<number, SpaceId>(
     {
@@ -53,43 +132,6 @@ function useLibraryBulkMetaMutations({
       onSuccess: (count) => {
         onClearSelection();
         inkadeNotifier.success(t("library.bulkMovedToast", { count }));
-      },
-      onError: (err) => inkadeNotifier.error(t("library.bulkActionFailed"), err),
-    },
-  );
-
-  const bulkAddTagMutation = useInkadeMutation<
-    { readonly cleanTag: string; readonly count: number },
-    string
-  >(
-    {
-      mutationFn: async (client, rawTag) => {
-        const cleanTag = stripTagPrefix(rawTag);
-        if (!cleanTag) return { cleanTag: "", count: 0 };
-        const targets = selectedDocs;
-        await Promise.all(
-          targets.map((doc) => {
-            if (doc.tags.includes(cleanTag)) return Promise.resolve();
-            return runLibraryWriteWithLocalFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.update(doc.id, { tags: [...doc.tags, cleanTag] }),
-              runLocalFirst: () =>
-                localPatchMeta.mutateAsync({ documentId: doc.id, addTags: [cleanTag] }),
-            });
-          }),
-        );
-        return { cleanTag, count: targets.length };
-      },
-      onSuccessInvalidate: ({ data, queryClient }) =>
-        data.cleanTag ? inkadeInvalidations.documentChanged(queryClient) : [],
-    },
-    {
-      networkMode: "always",
-      onSuccess: ({ cleanTag, count }) => {
-        if (!cleanTag) return;
-        onBulkTagApplied();
-        onClearSelection();
-        inkadeNotifier.success(t("library.bulkTaggedToast", { tag: cleanTag, count }));
       },
       onError: (err) => inkadeNotifier.error(t("library.bulkActionFailed"), err),
     },

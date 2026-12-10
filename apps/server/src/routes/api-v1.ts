@@ -65,6 +65,24 @@ export interface ApiV1RouterDeps {
   readonly trustProxy?: boolean | undefined;
 }
 
+/**
+ * One `sync.poke` per successful document write request. REST writes already append
+ * `sync_changelog` rows transactionally; without this wake-up other tabs never pull, so their
+ * replica and reload hydration keep the old title/version. Publishing at the request boundary
+ * (not per repository write) keeps bulk operations from storming peers.
+ */
+function createDocumentWriteSyncPokeMiddleware(
+  services: InkadeServices,
+): MiddlewareHandler<InkadeAppEnv> {
+  return async (c, next) => {
+    await next();
+    const method = c.req.method;
+    if (method !== "POST" && method !== "PATCH" && method !== "PUT" && method !== "DELETE") return;
+    if (c.res.status >= 400) return;
+    await services.publishRestSyncPoke(c.get("principal").workspaceId);
+  };
+}
+
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   const router = new Hono<InkadeAppEnv>();
   const { services, dispatcher } = deps;
@@ -80,20 +98,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   router.use("*", deps.principalMiddleware);
   router.use("*", createRestAuditMiddleware(services.audit, services.wake, deps.logger));
 
-  /**
-   * One `sync.poke` per successful document write request. REST writes already append
-   * `sync_changelog` rows transactionally; without this wake-up other tabs never pull, so their
-   * replica and reload hydration keep the old title/version. Publishing at the request boundary
-   * (not per repository write) keeps bulk operations from storming peers.
-   */
-  const publishAfterDocumentWrite: MiddlewareHandler<InkadeAppEnv> = async (c, next) => {
-    await next();
-    const method = c.req.method;
-    if (method !== "POST" && method !== "PATCH" && method !== "PUT" && method !== "DELETE") return;
-    if (c.res.status >= 400) return;
-    await services.publishRestSyncPoke(c.get("principal").workspaceId);
-  };
-  router.use("/documents*", publishAfterDocumentWrite);
+  router.use("/documents*", createDocumentWriteSyncPokeMiddleware(services));
 
   router.post(
     "/embed/command",
@@ -148,6 +153,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
     services,
     dispatcher,
     embedTickets: deps.embedTickets,
+    trustProxy: deps.trustProxy,
   });
   registerWorkspaceSaasRoutes(router, services, deps.auth);
   registerAccountRoutes(router, services, deps.auth);

@@ -231,6 +231,15 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(() => safeUnzipEntries(traversal, LIMITS)).toThrow(/path/i);
   });
 
+  test("rejects truncated ZIP headers while accepting a valid empty ZIP", () => {
+    const archive = zipSync({ "a.md": new TextEncoder().encode("payload") });
+    for (const length of [8, 16, 24, 32, 40, 44, 48, 56, 64]) {
+      const truncated = archive.slice(0, length);
+      expect(() => safeUnzipEntries(truncated, LIMITS)).toThrow(/corrupt/i);
+    }
+    expect(safeUnzipEntries(zipSync({}), LIMITS)).toEqual([]);
+  });
+
   test("reports corrupt deflate streams as VALIDATION_ERROR", () => {
     const corrupt = zipSync({ "a.md": new TextEncoder().encode("# a".repeat(500)) });
     for (let i = 40; i < 120 && i < corrupt.byteLength; i++) corrupt[i] = 0xff;

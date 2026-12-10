@@ -854,6 +854,7 @@ export class AskService {
       sseTerminalTracker,
       fallbackStreamErrorMessage: "AI provider stream error",
       fallbackFetchErrorMessage: "Failed to stream Ask response",
+      knownSecrets: [prepared.settings.apiKey],
     })) {
       if (event.type === "aborted") {
         return;

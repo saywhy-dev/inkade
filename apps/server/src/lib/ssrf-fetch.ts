@@ -404,10 +404,19 @@ export async function pinnedNodeFetch(
       }
     };
     const destroyUpstream = (reason: Error) => {
+      // Capture the socket before destroying the IncomingMessage, which clears its reference.
+      const socket = incoming?.socket ?? req.socket;
       try {
         incoming?.destroy(reason);
       } catch {
         // intentional-fallback: best-effort socket teardown after the stream is already gone
+      }
+      // Destroying the IncomingMessage alone does not always release the TCP socket when a
+      // consumer is streaming the body: explicitly close the underlying socket as well.
+      try {
+        socket?.destroy(reason);
+      } catch {
+        // intentional-fallback: best-effort socket teardown after the socket is already gone
       }
       try {
         req.destroy(reason);

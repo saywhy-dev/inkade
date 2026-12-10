@@ -9,6 +9,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { MobileHeader } from "../src/components/native/index.ts";
 import { AppearanceSettingsSection } from "../src/features/settings/AppearanceSettingsSection.tsx";
 import { ConflictResolutionSheet } from "../src/features/settings/ConflictResolutionSheet.tsx";
@@ -19,16 +20,60 @@ import {
 import { SkinPickerSheet } from "../src/features/settings/SkinPickerSheet.tsx";
 import { SyncSettingsSection } from "../src/features/settings/SyncSettingsSection.tsx";
 import { WorkspaceSwitcherSection } from "../src/features/settings/WorkspaceSwitcherSection.tsx";
+import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnection.tsx";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
+const SETTINGS_BOTTOM_FADE_HEIGHT = 28;
+
+function SettingsBottomSafeShield({
+  bottomInset,
+  canvasColor,
+}: {
+  readonly bottomInset: number;
+  readonly canvasColor: string;
+}): React.ReactElement {
+  const totalHeight = bottomInset + SETTINGS_BOTTOM_FADE_HEIGHT;
+  const fadeEndPct = (SETTINGS_BOTTOM_FADE_HEIGHT / totalHeight) * 100;
+
+  return (
+    <View
+      pointerEvents="none"
+      testID="settings-bottom-safe-shield"
+      style={[styles.bottomSafeShield, { height: totalHeight }]}
+    >
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="inkade-settings-bottom-fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0%" stopColor={canvasColor} stopOpacity="0" />
+            <Stop offset={`${(fadeEndPct * 0.42).toFixed(1)}%`} stopColor={canvasColor} stopOpacity="0.48" />
+            <Stop offset={`${(fadeEndPct * 0.78).toFixed(1)}%`} stopColor={canvasColor} stopOpacity="0.92" />
+            <Stop offset={`${fadeEndPct.toFixed(1)}%`} stopColor={canvasColor} stopOpacity="1" />
+            <Stop offset="100%" stopColor={canvasColor} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-settings-bottom-fade)" />
+      </Svg>
+    </View>
+  );
+}
+
+function handleSettingsBack(): void {
+  if (router.canGoBack()) {
+    router.back();
+  } else {
+    router.replace("/(tabs)/daily");
+  }
+}
+
 export default function NativeSettingsScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme, prefs, setUiSkinId } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const connectionGate = useRequireMobileConnection();
   const params = useLocalSearchParams<{
     readonly section?: string | string[];
     readonly page?: string | string[];
@@ -74,20 +119,18 @@ export default function NativeSettingsScreen(): React.ReactElement {
     setScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
   }, []);
 
-  const handleBack = (): void => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/(tabs)/daily");
-    }
-  };
+  if (connectionGate) return connectionGate;
+
+  // Reserve space below the last card so scrolled-to-end content clears both the dissolve fade
+  // and the solid gesture-navigation safe area shield.
+  const scrollPaddingBottom = insets.bottom > 0 ? insets.bottom + SETTINGS_BOTTOM_FADE_HEIGHT + 16 : 48;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="detail"
         title={t("mobile.settings.title")}
-        onBack={handleBack}
+        onBack={handleSettingsBack}
         bordered={scrolled}
       />
 
@@ -100,7 +143,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: Math.max(insets.bottom, 16) + 32,
+            paddingBottom: scrollPaddingBottom,
           },
         ]}
       >
@@ -117,6 +160,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
         />
         <ConnectionSettingsSection onLayoutY={(y) => recordSectionY("connection", y)} />
       </ScrollView>
+
+      {insets.bottom > 0 ? (
+        <SettingsBottomSafeShield bottomInset={insets.bottom} canvasColor={theme.colors.canvas} />
+      ) : null}
 
       <SkinPickerSheet
         visible={skinSheetOpen}
@@ -137,4 +184,10 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollView: { flex: 1 },
   scrollContent: { paddingTop: 12 },
+  bottomSafeShield: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
 });

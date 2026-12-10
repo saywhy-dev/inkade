@@ -105,6 +105,10 @@ export {
   type ScanMarkdownCodeOptions,
 } from "./markdown/code-mask.ts";
 export {
+  findRaggedTableLineIndexes,
+  matchRaggedTableBlock,
+} from "./markdown/gfm-table.ts";
+export {
   isSafeInlineMarkdownHref,
   stripLeadingDuplicateExcerptTitle,
   tokenizeInlineMarkdown,

@@ -14,6 +14,7 @@ import { useMobileUnifiedSearch } from "../src/features/search/useMobileUnifiedS
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
+import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnection.tsx";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -25,6 +26,7 @@ export default function MobileSearchScreen(): React.ReactElement {
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const connectionGate = useRequireMobileConnection();
 
   const initialQuery = parseSearchQueryParam(params.q);
   const [query, setQuery] = useState(initialQuery);
@@ -67,6 +69,8 @@ export default function MobileSearchScreen(): React.ReactElement {
     setQuery("");
     inputRef.current?.focus();
   }, [hapticsEnabled]);
+
+  if (connectionGate) return connectionGate;
 
   return (
     <KeyboardAvoidingView
