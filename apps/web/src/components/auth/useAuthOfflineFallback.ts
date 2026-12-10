@@ -5,7 +5,7 @@ import {
   type InkadeClient,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "../../lib/api.ts";
 import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
@@ -15,12 +15,89 @@ import {
   writeCachedSessionSnapshot,
   type CachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
+import { removeStorageKeysByPrefix } from "../../lib/storage.ts";
+import { invokeRegisteredWebSyncSessionPurge } from "../../lib/sync-session-purge.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { isAuthRejection, isUnreachableServerError } from "./AuthGateSupport.tsx";
 
 function purgeWebSyncSessionsLazy(): void {
   void import("../../lib/sync-runtime.ts")
     .then((mod) => mod.purgeActiveWebSyncSessions())
     .catch(() => undefined);
+}
+
+const REVOKED_WORKSPACE_LOCAL_STORAGE_PREFIXES = [
+  "inkade:new-doc-draft:v1:",
+  "inkade:doc-emergency-draft:v1:",
+  "inkade:outline-emergency-ops:v1:",
+  "inkade:offline-create-queue:v1:",
+  "inkade:inbox:binding-",
+  "inkade:qc-offline-queue",
+  "inkade:qc-cached-spaces",
+  "inkade:quick-capture-draft",
+] as const;
+
+function purgeRevokedWorkspaceLocalState(snapshotOrigin: string | undefined, queryClient: QueryClient): void {
+  clearCachedSessionSnapshot(snapshotOrigin);
+  clearCachedSessionSnapshot();
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+  if (typeof window !== "undefined") {
+    removeStorageKeysByPrefix(window.localStorage, [...REVOKED_WORKSPACE_LOCAL_STORAGE_PREFIXES]);
+  }
+}
+
+function isWhoamiQueryKey(queryKey: QueryKey): boolean {
+  const whoamiKey = inkadeQueryKeys.whoami();
+  return queryKey.length === whoamiKey.length && queryKey.every((part, index) => part === whoamiKey[index]);
+}
+
+function isForbiddenError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (error instanceof InkadeApiError) return error.status === 403;
+  const candidate = error as { readonly status?: unknown; readonly response?: { readonly status?: unknown } | undefined; readonly error?: { readonly code?: unknown } | undefined };
+  return candidate.status === 403 || candidate.response?.status === 403 || candidate.error?.code === "FORBIDDEN";
+}
+
+function useEventDrivenWhoamiRevalidation(
+  queryClient: QueryClient,
+  activeWorkspaceId: string | null,
+  embed: boolean,
+): void {
+  const realtimeState = useWorkspaceShellStore((state) => state.realtimeState);
+
+  useEffect(() => {
+    const invalidateWhoami = (): void => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+    };
+    const invalidateOnForbidden = (error: unknown, queryKey: QueryKey): void => {
+      if (isWhoamiQueryKey(queryKey) || !isForbiddenError(error)) return;
+      invalidateWhoami();
+    };
+    const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.query.state.status === "error") {
+        invalidateOnForbidden(event.query.state.error, event.query.queryKey as QueryKey);
+      }
+    });
+    const unsubscribeMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.mutation.state.status === "error") {
+        invalidateOnForbidden(
+          event.mutation.state.error,
+          event.mutation.options.mutationKey ?? [],
+        );
+      }
+    });
+    return () => {
+      unsubscribeQueries();
+      unsubscribeMutations();
+    };
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (!embed && activeWorkspaceId && realtimeState === "fatal") {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+    }
+  }, [activeWorkspaceId, embed, queryClient, realtimeState]);
 }
 
 export interface UseAuthOfflineFallbackParams {
@@ -179,6 +256,7 @@ function useSyncAuthSnapshotEffect(options: {
   readonly whoamiError: unknown;
   readonly whoamiIsError: boolean;
   readonly offlineSnapshot: CachedSessionSnapshot | null;
+  readonly queryClient: QueryClient;
   readonly seededOfflineRef: React.RefObject<boolean>;
   readonly setOfflineSnapshot: React.Dispatch<React.SetStateAction<CachedSessionSnapshot | null>>;
 }): void {
@@ -188,6 +266,7 @@ function useSyncAuthSnapshotEffect(options: {
     bootstrapData,
     bootstrapError,
     bootstrapIsError,
+    queryClient,
     whoamiData,
     whoamiError,
     whoamiIsError,
@@ -215,6 +294,11 @@ function useSyncAuthSnapshotEffect(options: {
         whoamiError.status === 403 &&
         getActiveWorkspaceId() !== null
       ) {
+        seededOfflineRef.current = false;
+        setOfflineSnapshot(null);
+        purgeRevokedWorkspaceLocalState(snapshotOrigin, queryClient);
+        void invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+        purgeWebSyncSessionsLazy();
         setActiveWorkspaceId(null);
         return;
       }
@@ -229,6 +313,7 @@ function useSyncAuthSnapshotEffect(options: {
     bootstrapError,
     bootstrapIsError,
     offlineSnapshot,
+    queryClient,
     seededOfflineRef,
     setOfflineSnapshot,
     snapshotOrigin,
@@ -258,6 +343,8 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     onRefetchQueries,
   } = params;
 
+  useEventDrivenWhoamiRevalidation(queryClient, activeWorkspaceId, embed);
+
   const [offlineSnapshot, setOfflineSnapshot] = useState<CachedSessionSnapshot | null>(null);
   const mountedRef = useRef(true);
   const seededOfflineRef = useRef(false);
@@ -285,6 +372,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     whoamiError,
     whoamiIsError,
     offlineSnapshot,
+    queryClient,
     seededOfflineRef,
     setOfflineSnapshot,
   });

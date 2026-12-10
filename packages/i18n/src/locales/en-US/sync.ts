@@ -82,6 +82,9 @@ export const enUSSync: typeof zhCNSync extends infer T
     authRevokedTitle: "Access token revoked",
     authRevokedDesc:
       "For security, local read-only replicas and cached attachments were cleared. Unpushed changes remain isolated for escape export.",
+    writePermissionRevokedTitle: "Write permission revoked",
+    writePermissionRevokedDesc:
+      "Your edit was rejected and was not uploaded. The document is now read-only; contact a workspace admin to restore access.",
     pwaUpdateTitle: "App update ready",
     pwaUpdateCleanDesc: "Safe to apply now when you are ready.",
     pwaUpdateDirtyDesc:

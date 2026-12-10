@@ -9,16 +9,19 @@ import { ArticleReader } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
 import type React from "react";
+import { useMemo } from "react";
 import {
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
   useResolveDomAttachmentImages,
 } from "../../lib/attachment-resolver.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
+import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import { EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
@@ -132,6 +135,14 @@ function DocumentArticleEditBridge({
 }): React.ReactElement {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
   const ctx = buildSharedHighlightContext(state, doc);
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const displayDoc = useMemo<DocumentRecord>(() => {
+    const restored = state.documentId
+      ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
+      : null;
+    if (!restored || doc.kind !== "article") return doc;
+    return { ...doc, contentMarkdown: restored.contentMarkdown };
+  }, [doc, state.documentId, workspaceScope]);
 
   const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
     try {
@@ -159,7 +170,7 @@ function DocumentArticleEditBridge({
       activeHighlightId={stage.activeHighlightId} autosaveStatus={draft.autosaveStatus}
       batchSendingHighlights={review.batchSendHighlightsMutation.isPending} bindings={ctx.sharedBindings}
       bridgeSessions={stage.onlineBridgeSessions} commentsByHighlightId={review.commentsByHighlightId}
-      deliveryReceipts={review.deliveryReceipts} doc={doc} editorAnchorPositions={stage.editorAnchorPositions}
+      deliveryReceipts={review.deliveryReceipts} doc={displayDoc} editorAnchorPositions={stage.editorAnchorPositions}
       editorHostRef={stage.editorHostRef} editorMode={stage.editorMode} editorRef={stage.editorRef}
       editorSessionKey={stage.editorSessionKey} effectiveTheme={stage.effectiveTheme} findOpen={stage.findOpen}
       hasConflict={review.hasConflict} highlights={ctx.sharedHighlights} highlightStatusFilter={stage.highlightStatusFilter}

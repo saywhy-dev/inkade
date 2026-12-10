@@ -1,5 +1,7 @@
+import type { DocumentId } from "@inkade/core";
 import { useCallback, useRef, useState } from "react";
 import { readStoredNewDocDraft } from "../shell/new-doc-draft.ts";
+import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import { usePreferencesStore, useUserPreferences } from "../shell/preferences-store.ts";
 
 export function useDocumentEditorViewState({
@@ -25,12 +27,16 @@ export function useDocumentEditorViewState({
     [updatePreferences],
   );
 
+  const [restorableConflict] = useState(() =>
+    isDraftRoute ? null : readRestorableConflictEmergencyDraft(workspaceScope, activeDraftKey as DocumentId),
+  );
   const [initialMarkdown] = useState(() =>
-    isDraftRoute ? (readStoredNewDocDraft(workspaceScope, activeDraftKey)?.contentMarkdown ?? "") : "",
+    restorableConflict?.contentMarkdown ??
+      (isDraftRoute ? (readStoredNewDocDraft(workspaceScope, activeDraftKey)?.contentMarkdown ?? "") : ""),
   );
   const [draftMarkdown, setDraftMarkdown] = useState(initialMarkdown);
   const latestDraftRef = useRef(initialMarkdown);
-  const [isDirty, setIsDirty] = useState(false);
+  const [isDirty, setIsDirty] = useState(Boolean(restorableConflict));
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
   const [syncBacklinks, setSyncBacklinks] = useState(true);
 

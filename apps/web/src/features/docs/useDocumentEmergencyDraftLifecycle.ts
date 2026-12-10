@@ -15,6 +15,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { dispatchKeepaliveDocumentUpdate } from "../../lib/api.ts";
+import { readLocalStorageJson, removeLocalStorageKey, writeLocalStorageJson } from "../../lib/storage.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import {
   clearStoredEmergencyArticleDraft,
@@ -23,7 +24,76 @@ import {
   type StoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
 import { isSyncOfflineNow } from "./document-mutation-helpers.ts";
+import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
 import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+
+const CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX = "inkade:doc-emergency-conflict:v1:";
+
+interface StoredConflictedEmergencyDraftMarker {
+  readonly documentId: DocumentId;
+  readonly baseVersion: number;
+  readonly serverDoc: DocumentRecord;
+  readonly updatedAt: string;
+}
+
+function conflictedEmergencyDraftMarkerKey(workspaceScope: string, documentId: DocumentId): string {
+  return `${CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX}${workspaceScope}:${documentId}`;
+}
+
+function readConflictedEmergencyDraftMarker(
+  workspaceScope: string,
+  documentId: DocumentId,
+): StoredConflictedEmergencyDraftMarker | null {
+  const key = conflictedEmergencyDraftMarkerKey(workspaceScope, documentId);
+  const parsed = readLocalStorageJson<Partial<StoredConflictedEmergencyDraftMarker>>(key);
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    parsed.documentId !== documentId ||
+    typeof parsed.baseVersion !== "number" ||
+    typeof parsed.updatedAt !== "string" ||
+    !parsed.serverDoc ||
+    typeof parsed.serverDoc !== "object"
+  ) {
+    return null;
+  }
+  return parsed as StoredConflictedEmergencyDraftMarker;
+}
+
+function writeConflictedEmergencyDraftMarker(
+  workspaceScope: string,
+  marker: StoredConflictedEmergencyDraftMarker,
+): void {
+  writeLocalStorageJson(conflictedEmergencyDraftMarkerKey(workspaceScope, marker.documentId), marker);
+}
+
+function clearConflictedEmergencyDraftMarker(workspaceScope: string, documentId: DocumentId): void {
+  removeLocalStorageKey(conflictedEmergencyDraftMarkerKey(workspaceScope, documentId));
+}
+
+function scheduleConflictResolutionUi(
+  setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>,
+  serverDoc: DocumentRecord,
+): void {
+  const show = (): void => setConflict({ serverDoc });
+  if (typeof window === "undefined") show();
+  else window.setTimeout(show, 0);
+}
+
+export interface RestorableConflictEmergencyDraft {
+  readonly contentMarkdown: string;
+  readonly serverDoc: DocumentRecord;
+}
+
+export function readRestorableConflictEmergencyDraft(
+  workspaceScope: string,
+  documentId: DocumentId,
+): RestorableConflictEmergencyDraft | null {
+  const emergency = readStoredEmergencyArticleDraft(workspaceScope, documentId);
+  const marker = readConflictedEmergencyDraftMarker(workspaceScope, documentId);
+  if (!emergency || !marker) return null;
+  return { contentMarkdown: emergency.contentMarkdown, serverDoc: marker.serverDoc };
+}
 
 export interface UseDocumentEmergencyDraftLifecycleOptions {
   readonly documentId?: DocumentId | undefined;
@@ -31,12 +101,14 @@ export interface UseDocumentEmergencyDraftLifecycleOptions {
   readonly isReadOnly: boolean;
   readonly isDirty: boolean;
   readonly hasConflict: boolean;
+  readonly conflictServerDoc?: DocumentRecord | null | undefined;
   readonly canonicalEditorBody: string;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setAutosaveStatus: React.Dispatch<
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
@@ -49,6 +121,7 @@ interface UnloadSnapshotContext {
   readonly documentId?: DocumentId | undefined;
   readonly isReadOnly: boolean;
   readonly hasConflict: boolean;
+  readonly conflictServerDoc: DocumentRecord | null;
   readonly canonicalEditorBody: string;
   readonly isDirty: boolean;
 }
@@ -168,7 +241,7 @@ function useEmergencyDraftRecoveryEffects(args: {
   } = args;
   const {
     documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
-    latestDraftRef, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setAutosaveStatus, saveMutation,
+    latestDraftRef, lastCleanServerBodyRef, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
   } = options;
 
   useEffect(() => {
@@ -177,13 +250,26 @@ function useEmergencyDraftRecoveryEffects(args: {
     }
     if (doc && documentId && doc.kind !== "outline" && !wroteEmergencyThisMountRef.current) {
       const emergency = readStoredEmergencyArticleDraft(workspaceScope, doc.id);
+      const conflictMarker = readConflictedEmergencyDraftMarker(workspaceScope, doc.id);
       if (emergency && emergency.contentMarkdown === canonicalEditorBody) {
         clearStoredEmergencyArticleDraft(workspaceScope, doc.id);
+        clearConflictedEmergencyDraftMarker(workspaceScope, doc.id);
         if (isDirty && latestDraftRef.current === canonicalEditorBody) {
           lastCleanServerBodyRef.current = canonicalEditorBody;
           setIsDirty(false);
           setAutosaveStatus("saved");
         }
+        return;
+      }
+      if (emergency && conflictMarker && latestDraftRef.current !== emergency.contentMarkdown) {
+        lastCleanServerBodyRef.current = canonicalEditorBody;
+        latestDraftRef.current = emergency.contentMarkdown;
+        setDraftMarkdown(emergency.contentMarkdown);
+        setIsDirty(true);
+        setAutosaveStatus("unsaved");
+        scheduleConflictResolutionUi(setConflict, conflictMarker.serverDoc);
+        recoveredEmergencyKeyRef.current = `${documentId}:${emergency.updatedAt}:${doc.version}`;
+        recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
         return;
       }
       if (emergency && !isDirty && !hasConflict) {
@@ -207,14 +293,31 @@ function useEmergencyDraftRecoveryEffects(args: {
     lastCleanServerBodyRef.current = canonicalEditorBody;
     latestDraftRef.current = canonicalEditorBody;
     setDraftMarkdown(canonicalEditorBody);
-  }, [canonicalEditorBody, doc, documentId, hasConflict, isDirty, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, setAutosaveStatus, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
+  }, [canonicalEditorBody, doc, documentId, hasConflict, isDirty, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
 
   useEffect(() => {
-    if (!doc || doc.kind === "outline" || !documentId || isReadOnly || hasConflict || wroteEmergencyThisMountRef.current) return;
+    if (!doc || doc.kind === "outline" || !documentId || isReadOnly || wroteEmergencyThisMountRef.current) return;
     const emergency = readStoredEmergencyArticleDraft(workspaceScope, documentId);
     if (!emergency) return;
+    const conflictMarker = readConflictedEmergencyDraftMarker(workspaceScope, documentId);
+    if (conflictMarker) {
+      const editorBody = editorRef.current?.flushMarkdown?.() ?? latestDraftRef.current;
+      const editorShowsCanonical = editorBody.trimEnd() === canonicalEditorBody.trimEnd();
+      if (editorBody !== emergency.contentMarkdown && editorShowsCanonical) {
+        setConflict(null);
+        lastCleanServerBodyRef.current = canonicalEditorBody;
+        latestDraftRef.current = emergency.contentMarkdown;
+        setDraftMarkdown(emergency.contentMarkdown);
+        setIsDirty(true);
+        setAutosaveStatus("unsaved");
+        scheduleConflictResolutionUi(setConflict, conflictMarker.serverDoc);
+      }
+      return;
+    }
+    if (hasConflict) return;
     if (emergency.contentMarkdown === canonicalEditorBody) {
       clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+      clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
       return;
     }
     const recoveryKey = `${documentId}:${emergency.updatedAt}:${doc.version}`;
@@ -241,6 +344,7 @@ function useEmergencyDraftRecoveryEffects(args: {
         .then(async () => {
           await engine.flushLocalDraftsNow();
           clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+          clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
           markSynced(emergency.contentMarkdown);
         })
         .catch(resetRecovery);
@@ -249,18 +353,20 @@ function useEmergencyDraftRecoveryEffects(args: {
 
     recoveredEmergencyKeyRef.current = recoveryKey;
     recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
+    clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+    clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
     void replayEmergencyDraftOnline({
       client, queryClient, workspaceScope, documentId, doc, emergency,
       saveMutateAsync: saveMutation.mutateAsync, onMarkSynced: markSynced,
     }).catch(resetRecovery);
-  }, [canonicalEditorBody, client, doc, documentId, engine, hasConflict, isReadOnly, lastCleanServerBodyRef, latestDraftRef, queryClient, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, saveMutation, setAutosaveStatus, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
+  }, [canonicalEditorBody, client, doc, documentId, editorRef, engine, hasConflict, isReadOnly, lastCleanServerBodyRef, latestDraftRef, queryClient, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, saveMutation, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
 }
 
 export function useDocumentEmergencyDraftLifecycle(
   options: UseDocumentEmergencyDraftLifecycleOptions,
 ): void {
   const {
-    documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
+    documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody,
     latestDraftRef, lastCleanServerBodyRef, editorRef, setIsDirty, setAutosaveStatus, cancelDebouncedAutosave,
   } = options;
   const client = useInkadeClient();
@@ -269,11 +375,11 @@ export function useDocumentEmergencyDraftLifecycle(
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
 
   const unloadCtxRef = useRef<UnloadSnapshotContext>({
-    doc, documentId, isReadOnly, hasConflict, canonicalEditorBody, isDirty,
+    doc, documentId, isReadOnly, hasConflict, conflictServerDoc: conflictServerDoc ?? null, canonicalEditorBody, isDirty,
   });
   useLayoutEffect(() => {
-    unloadCtxRef.current = { doc, documentId, isReadOnly, hasConflict, canonicalEditorBody, isDirty };
-  }, [canonicalEditorBody, doc, documentId, hasConflict, isDirty, isReadOnly]);
+    unloadCtxRef.current = { doc, documentId, isReadOnly, hasConflict, conflictServerDoc: conflictServerDoc ?? null, canonicalEditorBody, isDirty };
+  }, [canonicalEditorBody, conflictServerDoc, doc, documentId, hasConflict, isDirty, isReadOnly]);
 
   const lastUnloadFlushSignatureRef = useRef<string | null>(null);
   const recoveredEmergencyKeyRef = useRef<string | null>(null);
@@ -293,14 +399,15 @@ export function useDocumentEmergencyDraftLifecycle(
   });
 
   const flushArticleDraftOnUnload = useCallback((): void => {
-    const { doc: currentDoc, documentId: currentDocId, isReadOnly: currentReadOnly, hasConflict: currentHasConflict, canonicalEditorBody: currentCanonicalBody, isDirty: currentDirty } = unloadCtxRef.current;
-    if (!currentDoc || !currentDocId || currentDoc.kind === "outline" || currentReadOnly || currentHasConflict) return;
+    const { doc: currentDoc, documentId: currentDocId, isReadOnly: currentReadOnly, hasConflict: currentHasConflict, conflictServerDoc: currentConflictServerDoc, canonicalEditorBody: currentCanonicalBody, isDirty: currentDirty } = unloadCtxRef.current;
+    if (!currentDoc || !currentDocId || currentDoc.kind === "outline" || currentReadOnly) return;
     const cleanBody = lastCleanServerBodyRef.current ?? currentCanonicalBody;
     const hasPendingEditorChanges = editorRef.current?.hasPendingChanges?.() ?? false;
     const hasSyncDraftDivergence = lastCleanServerBodyRef.current !== null && latestDraftRef.current !== lastCleanServerBodyRef.current;
-    if (!currentDirty && !hasPendingEditorChanges && !hasSyncDraftDivergence) return;
+    if (!currentDirty && !hasPendingEditorChanges && !hasSyncDraftDivergence && !currentHasConflict) return;
     const flushedMarkdown = editorRef.current ? editorRef.current.flushMarkdown() : latestDraftRef.current;
-    if (flushedMarkdown === cleanBody) return;
+    if (!currentHasConflict && flushedMarkdown === cleanBody) return;
+    if (currentHasConflict && flushedMarkdown === currentCanonicalBody) return;
     const signature = `${currentDocId}:${currentDoc.version}:${flushedMarkdown}`;
     if (lastUnloadFlushSignatureRef.current === signature) return;
     lastUnloadFlushSignatureRef.current = signature;
@@ -308,6 +415,22 @@ export function useDocumentEmergencyDraftLifecycle(
     cancelDebouncedAutosave();
     latestDraftRef.current = flushedMarkdown;
     wroteEmergencyThisMountRef.current = true;
+    if (currentHasConflict) {
+      writeStoredEmergencyArticleDraft(workspaceScope, {
+        documentId: currentDocId,
+        baseVersion: currentDoc.version,
+        cleanMarkdown: cleanBody,
+        contentMarkdown: flushedMarkdown,
+        updatedAt: new Date().toISOString(),
+      });
+      writeConflictedEmergencyDraftMarker(workspaceScope, {
+        documentId: currentDocId,
+        baseVersion: currentDoc.version,
+        serverDoc: currentConflictServerDoc ?? currentDoc,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
     dispatchArticleUnloadBackup({
       client, engine: syncCtx?.engine, queryClient, workspaceScope, currentDoc, currentDocId,
       cleanBody, flushedMarkdown, latestDraftRef, lastCleanServerBodyRef, setIsDirty, setAutosaveStatus,
