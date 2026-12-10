@@ -37,6 +37,7 @@ export const zhCNSettings = {
     appearanceAndAccount: "外观、语言与账号会话",
     themeLabel: "主题外观",
     languageLabel: "界面语言",
+    languageLoadFailed: "无法加载该语言，请检查网络连接后重试。",
     themeLight: "浅色",
     themeDark: "暗色",
     themeSystem: "跟随系统",

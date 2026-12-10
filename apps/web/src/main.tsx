@@ -26,6 +26,7 @@ if (!rootEl) {
 const appRootEl: HTMLElement = rootEl;
 
 function mountApp(): void {
+  // React's first commit replaces the static boot shell in #root in the same frame.
   createRoot(appRootEl).render(
     <StrictMode>
       <App />
@@ -34,7 +35,9 @@ function mountApp(): void {
 }
 
 if (detectInitialLocale() !== DEFAULT_LOCALE) {
-  void ensureInkadeLocaleLoaded().finally(mountApp);
+  // A failed locale chunk must never leave an unhandled rejection / pageerror: mount the
+  // already-bundled fallback catalog either way, keeping <html lang> synced by the runtime.
+  void ensureInkadeLocaleLoaded().then(mountApp, mountApp);
 } else {
   mountApp();
 }

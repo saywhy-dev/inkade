@@ -6,6 +6,7 @@ import { Markdown } from "@tiptap/markdown";
 import type { AnyExtension, Extensions, ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type React from "react";
+import { INKADE_RAGGED_TABLE_MARKED_OPTIONS } from "../markdown/ragged-table-tokenizer.ts";
 import { InkadeHighlightMark } from "./highlight.ts";
 import {
   createInkadeSmartPasteExtension,
@@ -107,7 +108,7 @@ export function createInkadeBaseExtensions({
     wikilinkBase.configure({
       onOpenWikilink,
     }),
-    Markdown,
+    Markdown.configure({ markedOptions: INKADE_RAGGED_TABLE_MARKED_OPTIONS }),
     getSmartPasteOptions
       ? createInkadeSmartPasteExtension({ getOptions: getSmartPasteOptions })
       : InkadeMarkdownPasteExtension,
