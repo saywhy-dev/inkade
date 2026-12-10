@@ -1,5 +1,7 @@
 # Inkade verification map
 
+<!-- sync_commit: b1793bc1 -->
+
 This directory is the maintained source for verifying user-facing behavior in Inkade. Read this index before driving the app, then follow the matching feature file.
 
 ## Baseline preconditions
@@ -48,3 +50,4 @@ Keep internal implementation details out of feature files; record only user path
 - [Search and command palette](./search-and-command-palette.md) covers `Mod+k` Super Command Palette, 1/2/3+ char CJK FTS5 search, super filter syntax (`#tag space: kind:`), natural date jump, opening results, and MCP search parity.
 - [Inbox triage and quick capture](./inbox-and-quick-capture.md) covers `/inbox?tab=clips` two-pane `j`/`k` navigation, `e` archive with `撤销` undo, and `新增快记` Quick Capture.
 - [Agent tokens, MCP, and CLI](./agent-tokens-mcp-cli.md) covers `/settings/tokens` UI token creation, `inkade-bridge.mjs doctor --json`, `/mcp` JSON-RPC `initialize` / `tools/list` / `tools/call`, and fail-closed out-of-scope isolation.
+- [Adversarial release regression pack](./adversarial-release-pack.md) covers ragged Markdown table fidelity, workspace ZIP attachment/outline round-trip, lazy `en-US` locale switching, 409 conflict emergency-draft recovery, and Ask AI error-state input retention.

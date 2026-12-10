@@ -75,7 +75,7 @@ Every command uses `INKADE_VERIFY_RUN_ID` (or explicit `--run <id>`) and targets
   ```sh
   .agents/skills/verify-inkade/scripts/control-inkade mcp initialize --token "<rawToken>"
   .agents/skills/verify-inkade/scripts/control-inkade mcp tools/list --token "<rawToken>" --session "<sessionId>"
-  .agents/skills/verify-inkade/scripts/control-inkade mcp tools/call --token "<rawToken>" --session "<sessionId>" --params '{"name":"search_documents","arguments":{"query":"验证"}}'
+  .agents/skills/verify-inkade/scripts/control-inkade mcp tools/call --token "<rawToken>" --session "<sessionId>" --params '{"name":"search_documents","arguments":{"q":"验证"}}'
   ```
 - **CLI** (real built `packages/cli/dist/inkade-bridge.mjs` with isolated `HOME` and `INKADE_URL`):
   ```sh
