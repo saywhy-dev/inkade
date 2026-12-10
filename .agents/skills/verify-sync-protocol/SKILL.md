@@ -9,7 +9,7 @@ Formally model-checks every reachable interleaving of Inkade's offline sync stat
 
 ## Sync Commit & Covered Code
 
-- **Last confirmed sync commit**: `f94337eae9a004ebc70b5fffdead88ac8a6149e7`
+- **Last confirmed sync commit**: `3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0`
 - **Spec files**:
   - Model: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
   - Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
@@ -36,7 +36,7 @@ Formally model-checks every reachable interleaving of Inkade's offline sync stat
 Run this command from the repository root to see if any covered file changed since the last confirmed sync commit:
 
 ```sh
-git diff --stat f94337eae9a004ebc70b5fffdead88ac8a6149e7 -- \
+git diff --stat 3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0 -- \
   packages/sync-engine/src/core/engine-cycle.ts \
   packages/sync-engine/src/core/engine-bootstrap.ts \
   packages/sync-engine/src/core/engine-push-phase.ts \
@@ -50,7 +50,7 @@ git diff --stat f94337eae9a004ebc70b5fffdead88ac8a6149e7 -- \
   apps/server/src/services/sync/sync-push-service.ts
 ```
 
-- If the diff is **empty** and the working tree has no edits to those files, the model already matches the code at `f94337eae9a004ebc70b5fffdead88ac8a6149e7`.
+- If the diff is **empty** and the working tree has no edits to those files, the model already matches the code at `3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0`.
 - If any covered file changed, inspect the diff against the **Code-to-Model Mapping** below and update `SyncProtocol.tla` so every action stays true to the code before running the check. Never weaken an invariant to make a changed protocol pass.
 
 ## Step 2: Run the Model Checker
