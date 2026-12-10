@@ -31,6 +31,7 @@ interface VerifyState {
   readonly startedAt: string;
   readonly locale: string;
   readonly viewport: string;
+  readonly allowPrivateAi?: boolean | undefined;
 }
 
 const SCRIPT_DIR = import.meta.dirname;
@@ -191,6 +192,7 @@ async function cmdLaunch(runId: string, args: readonly string[]): Promise<void> 
   const dataDir = join(runtimeDir, "data");
   const cliHomeDir = join(runtimeDir, "cli-home");
   const evidenceDir = resolve(getFlagValue(args, "--evidence-dir") ?? defaultEvidenceDirFor(runId));
+  const allowPrivateAi = hasFlag(args, "--allow-private-ai");
   const serverLogPath = join(runtimeDir, "server.log");
   const daemonLogPath = join(runtimeDir, "browser-daemon.log");
 
@@ -198,22 +200,30 @@ async function cmdLaunch(runId: string, args: readonly string[]): Promise<void> 
   mkdirSync(cliHomeDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
 
+  const serverEnv: Record<string, string | undefined> = {
+    ...process.env,
+    HOST: "127.0.0.1",
+    PORT: "0",
+    TZ: "Asia/Shanghai",
+    INKADE_DATA_DIR: dataDir,
+    INKADE_DB_PATH: join(dataDir, "inkade.db"),
+    INKADE_WEB_DIST_DIR: WEB_DIST_DIR,
+    INKADE_LOCAL_AUTO_AUTH: "true",
+    INKADE_AUTH_SECRET: `inkade-verify-secret-${runId}-${randomBytes(12).toString("hex")}`,
+  };
+  // Fail-closed by default: only this explicitly opted-in isolated server may reach loopback AI.
+  if (allowPrivateAi) {
+    serverEnv.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS = "true";
+  } else {
+    delete serverEnv.INKADE_ALLOW_PRIVATE_AI_ENDPOINTS;
+  }
+
   const serverOutFd = openSync(serverLogPath, "w");
   const serverChild = spawn("bun", ["apps/server/src/index.ts"], {
     cwd: REPO_ROOT,
     detached: true,
     stdio: ["ignore", serverOutFd, serverOutFd],
-    env: {
-      ...process.env,
-      HOST: "127.0.0.1",
-      PORT: "0",
-      TZ: "Asia/Shanghai",
-      INKADE_DATA_DIR: dataDir,
-      INKADE_DB_PATH: join(dataDir, "inkade.db"),
-      INKADE_WEB_DIST_DIR: WEB_DIST_DIR,
-      INKADE_LOCAL_AUTO_AUTH: "true",
-      INKADE_AUTH_SECRET: `inkade-verify-secret-${runId}-${randomBytes(12).toString("hex")}`,
-    },
+    env: serverEnv,
   });
   serverChild.unref();
 
@@ -286,6 +296,7 @@ async function cmdLaunch(runId: string, args: readonly string[]): Promise<void> 
       startedAt: new Date().toISOString(),
       locale,
       viewport,
+      allowPrivateAi,
     };
     const sp = statePathFor(runId);
     writeFileSync(sp, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -302,6 +313,7 @@ async function cmdLaunch(runId: string, args: readonly string[]): Promise<void> 
           daemonPid: state.daemonPid,
           dataDir: state.dataDir,
           evidenceDir: state.evidenceDir,
+          allowPrivateAi,
           seededSpaces: spacesJson.spaces.length,
         },
         null,
@@ -427,7 +439,7 @@ async function cmdBrowser(runId: string, args: readonly string[]): Promise<void>
   const sub = args[0];
   const rest = args.slice(1);
   if (!sub) {
-    throw new Error("Missing browser subcommand (goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|errors)");
+    throw new Error("Missing browser subcommand (goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|route|errors)");
   }
 
   const timeoutRaw = getFlagValue(rest, "--timeout");
@@ -481,6 +493,21 @@ async function cmdBrowser(runId: string, args: readonly string[]): Promise<void>
     case "eval":
       payload.expression = rest.join(" ");
       break;
+    case "route": {
+      const blockGlob = getFlagValue(rest, "--block");
+      const unblockIndex = rest.indexOf("--unblock");
+      if (blockGlob !== undefined) {
+        payload.mode = "block";
+        payload.glob = blockGlob;
+      } else if (unblockIndex !== -1) {
+        payload.mode = "unblock";
+        const candidate = rest[unblockIndex + 1];
+        if (candidate !== undefined && !candidate.startsWith("--")) payload.glob = candidate;
+      } else {
+        throw new Error("browser route requires --block <glob> or --unblock [<glob>]");
+      }
+      break;
+    }
     default:
       throw new Error(`Unknown browser subcommand: ${sub}`);
   }
@@ -664,9 +691,10 @@ function printUsage(): void {
   console.log(`Usage: control-inkade <command> [--run <id>] [options]
 
 Commands:
-  launch   [--evidence-dir <dir>] [--locale zh-CN|en-US] [--viewport 1440x900]
+  launch   [--evidence-dir <dir>] [--locale zh-CN|en-US] [--viewport 1440x900] [--allow-private-ai]
   doctor
-  browser  <goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|errors> ...
+  browser  <goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|route|errors> ...
+  browser  route --block <glob> | --unblock [<glob>]
   api      <METHOD> <PATH> [--data <json>] [--token <rawToken>]
   mcp      <method> [--params <json>] [--token <rawToken>] [--session <id>]
   cli      -- <inkade-bridge args...>

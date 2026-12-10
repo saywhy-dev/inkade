@@ -13,7 +13,7 @@ Search and command palette lets a user press `Mod+k` (or click the topbar search
 
 ## How to get to it (user POV)
 
-- Click the topbar button named `搜索或运行命令…` on any workspace page.
+- Click the topbar button whose full accessible name is `搜索或运行命令… ⌘K` on any workspace page (matches `--role button --name '搜索或运行命令… ⌘K' --exact`).
 - Press `Mod+k` anywhere in the workspace (`Meta+k` on macOS, `Control+k` on Linux/Windows).
 - Call the MCP tool `search_documents` over `/mcp`.
 

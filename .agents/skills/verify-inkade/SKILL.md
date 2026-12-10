@@ -20,10 +20,12 @@ Read [features/README.md](./features/README.md) first to choose the matching use
    ```sh
    export INKADE_VERIFY_RUN_ID="run-$(date +%s)-$$"
    .agents/skills/verify-inkade/scripts/control-inkade launch
+   # Only for AI endpoint journeys that need a loopback stub:
+   # .agents/skills/verify-inkade/scripts/control-inkade launch --allow-private-ai
    ```
 
 What `launch` does from an **empty** data directory (`/tmp/inkade-verify-$RUN_ID/data`):
-- Starts `bun apps/server/src/index.ts` bound to `127.0.0.1:0` (ephemeral port), `INKADE_LOCAL_AUTO_AUTH=true`, `TZ=Asia/Shanghai`, and `INKADE_WEB_DIST_DIR=apps/web/dist`.
+- Starts `bun apps/server/src/index.ts` bound to `127.0.0.1:0` (ephemeral port), `INKADE_LOCAL_AUTO_AUTH=true`, `TZ=Asia/Shanghai`, and `INKADE_WEB_DIST_DIR=apps/web/dist`. Private/loopback AI endpoints stay fail-closed unless `launch --allow-private-ai` is passed; that flag injects `INKADE_ALLOW_PRIVATE_AI_ENDPOINTS=true` only into this isolated server and is reported in the launch JSON.
 - Runs Drizzle SQLite + FTS5 migrations and seeds the default workspace (`ws_default`) and spaces (`spc_inbox`, `spc_research`, etc.).
 - Waits until **usable** state: server prints its bound port, `GET /api/v1/health` returns `200`, AND `GET /api/v1/spaces` returns `200` with at least one seeded space (proving DB migrations, seed data, and local auto-auth are all live).
 - Launches an isolated headless Playwright Chromium daemon (`1440x900`, `zh-CN`, `Asia/Shanghai`) that preserves cookies, IndexedDB offline sync replica, and continuous `console.error` / `pageerror` / HTTP `5xx` logs across all `browser` commands.
@@ -65,6 +67,12 @@ Every command uses `INKADE_VERIFY_RUN_ID` (or explicit `--run <id>`) and targets
   .agents/skills/verify-inkade/scripts/control-inkade browser wait --url "/docs/doc_"
   .agents/skills/verify-inkade/scripts/control-inkade browser reload
   .agents/skills/verify-inkade/scripts/control-inkade browser errors
+  ```
+- **Network route interception** (persists across navigation/reload for this browser session; `errors` reports active rules):
+  ```sh
+  .agents/skills/verify-inkade/scripts/control-inkade browser route --block '**/assets/locale-en-us-*.js'
+  .agents/skills/verify-inkade/scripts/control-inkade browser route --unblock '**/assets/locale-en-us-*.js'
+  .agents/skills/verify-inkade/scripts/control-inkade browser route --unblock   # clear every active rule
   ```
 - **REST API** (read-only cross-checks, setup/cleanup, or scoped-token requests):
   ```sh

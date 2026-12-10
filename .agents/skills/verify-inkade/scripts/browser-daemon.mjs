@@ -24,6 +24,8 @@ if (!secret || !baseUrl) {
 mkdirSync(evidenceDir, { recursive: true });
 const eventsFile = resolve(evidenceDir, "browser-events.jsonl");
 const events = [];
+/** Active `page.route` blocks for this persistent browser session. */
+const activeRoutes = [];
 
 function recordEvent(ev) {
   events.push(ev);
@@ -38,6 +40,40 @@ function resolveArtifactPath(rawPath) {
   const full = isAbsolute(rawPath) ? rawPath : resolve(evidenceDir, rawPath);
   mkdirSync(dirname(full), { recursive: true });
   return full;
+}
+
+function activeRouteGlobs() {
+  return activeRoutes.map((entry) => entry.glob);
+}
+
+async function blockBrowserRoute(page, glob) {
+  if (!glob || typeof glob !== "string") throw new Error("Missing glob for route --block");
+  if (activeRoutes.some((entry) => entry.glob === glob)) return activeRouteGlobs();
+  const handler = (route) => {
+    void route.abort("failed");
+  };
+  await page.route(glob, handler);
+  activeRoutes.push({ glob, handler });
+  recordEvent({ ts: new Date().toISOString(), kind: "route_block", glob, activeRoutes: activeRouteGlobs() });
+  return activeRouteGlobs();
+}
+
+async function unblockBrowserRoutes(page, glob) {
+  const matching = glob
+    ? activeRoutes.filter((entry) => entry.glob === glob)
+    : [...activeRoutes];
+  for (const entry of matching.reverse()) {
+    await page.unroute(entry.glob, entry.handler);
+    activeRoutes.splice(activeRoutes.indexOf(entry), 1);
+  }
+  recordEvent({
+    ts: new Date().toISOString(),
+    kind: "route_unblock",
+    glob: glob ?? null,
+    removed: matching.length,
+    activeRoutes: activeRouteGlobs(),
+  });
+  return { removed: matching.length, activeRoutes: activeRouteGlobs() };
 }
 
 function resolveLocator(page, target) {
@@ -262,11 +298,23 @@ async function main() {
             }, body.expression);
             return Response.json({ ok: true, url: page.url(), result });
           }
+          case "route": {
+            if (body.mode === "block") {
+              const active = await blockBrowserRoute(page, body.glob);
+              return Response.json({ ok: true, mode: "block", glob: body.glob, activeRoutes: active });
+            }
+            if (body.mode === "unblock") {
+              const result = await unblockBrowserRoutes(page, body.glob);
+              return Response.json({ ok: true, mode: "unblock", glob: body.glob ?? null, ...result });
+            }
+            return Response.json({ ok: false, error: "route requires mode block|unblock" }, { status: 400 });
+          }
           case "errors": {
             return Response.json({
               ok: true,
               eventsFile,
               count: events.length,
+              activeRoutes: activeRouteGlobs(),
               events,
             });
           }
