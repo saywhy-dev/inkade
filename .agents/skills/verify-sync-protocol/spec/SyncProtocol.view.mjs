@@ -4,6 +4,9 @@ export const state = (v) => {
   if (v.pc === "boot_hot") return "Bootstrapping (hot stage)";
   if (v.pc === "boot_full") return "Bootstrapping (full stage)";
   if (v.pc === "pushing") {
+    if (v.cBootComplete && v.cEpoch === v.srvEpoch && v.srvGapRevoked && v.cLastSeq >= v.srvSeq && v.cHasGapDoc) {
+      return "Bootstrap done with revoked gap doc";
+    }
     if (v.cBootComplete && v.cEpoch === 2 && v.cHasE1Phantom) {
       return "Bootstrap done with epoch-1 phantom";
     }
@@ -14,6 +17,9 @@ export const state = (v) => {
   }
   if (v.pc === "pull_delta") return "Pulling delta pages";
   if (v.pc === "pull_cvr") return "Reconciling scope via CVR";
+  if (v.cBootComplete && v.cEpoch === v.srvEpoch && v.srvGapRevoked && v.cLastSeq >= v.srvSeq && v.cHasGapDoc) {
+    return "Synced past gap revocation with phantom";
+  }
   if (v.cBootComplete && v.cEpoch === 2 && v.cHasE1Phantom) {
     return "Synced at epoch 2 with epoch-1 phantom";
   }
@@ -41,6 +47,7 @@ export const step = (action, from, to) => {
   switch (action) {
     case "ServerRotateEpoch": return "server rotates sync epoch";
     case "ServerShrinkScope": return "admin revokes space";
+    case "ServerRevokeDocInBootstrapGap": return "doc revoked during bootstrap gap";
     case "ClientQueueOfflineEdit": return "user edits offline";
     case "CapturePreCvrDeltaPage": return "network delays delta page";
     case "BootstrapHotStep": return "hot bootstrap finishes";

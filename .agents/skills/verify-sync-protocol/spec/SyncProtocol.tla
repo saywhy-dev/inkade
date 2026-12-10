@@ -21,17 +21,20 @@ EXTENDS Naturals
 VARIABLES
   \* --- Server authoritative state (sync_workspace_state + principal scope) ---
   srvEpoch,       \* 1..2: sync_workspace_state.sync_epoch (rotates 1 -> 2 via bumpSyncEpoch / restore)
-  srvScope,       \* "wide" (spaces {s1,s2}) or "narrow" (space {s1}, s2 revoked)
+  srvScope,       \* "wide" (spaces {s1,s2}) or "narrow" (space {1}, s2 revoked)
   srvSeq,         \* 1..2: sync_workspace_state.current_seq
+  srvGapRevoked,  \* BOOLEAN: a doc was deleted / tag-kind-revoked in the hot-to-full gap
 
   \* --- Client durable state (LocalReplicaStore + LocalOutboxStore) ---
   pc,             \* "boot_hot" | "boot_full" | "idle" | "pushing" | "pull_delta" | "pull_cvr"
   cEpoch,         \* 0..2: meta.syncEpoch (0 = null)
   cScope,         \* "none" | "wide" | "narrow": meta.scopeHash
   cLastSeq,       \* 0..2: meta.lastSeq
+  cBootStartSeq,  \* 0..2: meta.bootstrapStartSeq locked by the first bootstrap page
   cBootComplete,  \* BOOLEAN: meta.bootstrapComplete
   cHasE1Phantom,  \* BOOLEAN: replicaStore holds doc_e1_phantom (exists on server ONLY when srvEpoch = 1)
   cHasD2,         \* BOOLEAN: replicaStore holds doc_d2 (in space s2; visible ONLY when srvScope = "wide")
+  cHasGapDoc,     \* BOOLEAN: replicaStore holds an in-scope doc revoked during the bootstrap gap
   cOutbox,        \* BOOLEAN: pending offline mutation in outboxStore
 
   \* --- Cycle-local + network/history variables ---
@@ -40,9 +43,9 @@ VARIABLES
   staleDelta      \* "none" | "e1_wide_d2_seq1": delayed pre-CVR / pre-rotation delta response
 
 vars == <<
-  srvEpoch, srvScope, srvSeq,
-  pc, cEpoch, cScope, cLastSeq, cBootComplete,
-  cHasE1Phantom, cHasD2, cOutbox,
+  srvEpoch, srvScope, srvSeq, srvGapRevoked,
+  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+  cHasE1Phantom, cHasD2, cHasGapDoc, cOutbox,
   cvrDone, everAdoptedE2, staleDelta
 >>
 
@@ -52,13 +55,16 @@ Init ==
   /\ srvEpoch = 1
   /\ srvScope = "wide"
   /\ srvSeq = 1
+  /\ srvGapRevoked = FALSE
   /\ pc = "boot_hot"
   /\ cEpoch = 0
   /\ cScope = "none"
   /\ cLastSeq = 0
+  /\ cBootStartSeq = 0
   /\ cBootComplete = FALSE
   /\ cHasE1Phantom = FALSE
   /\ cHasD2 = FALSE
+  /\ cHasGapDoc = FALSE
   /\ cOutbox = FALSE
   /\ cvrDone = FALSE
   /\ everAdoptedE2 = FALSE
@@ -71,9 +77,11 @@ SelfHealResetToBoot ==
   /\ cEpoch' = 0
   /\ cScope' = "none"
   /\ cLastSeq' = 0
+  /\ cBootStartSeq' = 0
   /\ cBootComplete' = FALSE
   /\ cHasE1Phantom' = FALSE
   /\ cHasD2' = FALSE
+  /\ cHasGapDoc' = FALSE
   /\ cvrDone' = FALSE
   /\ everAdoptedE2' = FALSE
 
@@ -86,14 +94,14 @@ ServerRotateEpoch ==
   /\ srvEpoch' = 2
   /\ srvSeq' = 1
   /\ UNCHANGED <<srvScope, pc, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta>>
+                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* Admin revokes space s2 from principal scope ("wide" -> "narrow"), changing scopeHash.
 ServerShrinkScope ==
   /\ srvScope = "wide"
   /\ srvScope' = "narrow"
   /\ UNCHANGED <<srvEpoch, srvSeq, pc, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta>>
+                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* Client queues an offline mutation into outboxStore while idle.
 ClientQueueOfflineEdit ==
@@ -102,7 +110,7 @@ ClientQueueOfflineEdit ==
   /\ ~cOutbox
   /\ cOutbox' = TRUE
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, pc, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cvrDone, everAdoptedE2, staleDelta>>
+                 cHasE1Phantom, cHasD2, cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* Network delays an in-flight delta response built before epoch rotation / CVR shrink
 \* (epoch=1, scope="wide", entry: put d2 @ seq=1, appliedSeq=1).
@@ -113,7 +121,20 @@ CapturePreCvrDeltaPage ==
   /\ cBootComplete
   /\ staleDelta' = "e1_wide_d2_seq1"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, pc, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2>>
+                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
+
+\* Deletes and tag/kind revocations do not move scopeHash, so no CVR reset happens. The full
+\* snapshot omits the doc, but only the trailing delta from the hot watermark can purge the
+\* hot-stage replica copy. This models both the unrestricted trash path and the scoped path.
+ServerRevokeDocInBootstrapGap ==
+  /\ pc = "boot_full"
+  /\ srvSeq < 2
+  /\ ~srvGapRevoked
+  /\ srvGapRevoked' = TRUE
+  /\ srvSeq' = srvSeq + 1
+  /\ UNCHANGED <<srvEpoch, srvScope, pc, cEpoch, cScope, cLastSeq, cBootStartSeq,
+                 cBootComplete, cHasE1Phantom, cHasD2, cHasGapDoc, cOutbox,
+                 cvrDone, everAdoptedE2, staleDelta>>
 
 \* --- Client Two-Stage Bootstrap (engine-bootstrap.ts + pull/bootstrap.ts) ---
 
@@ -125,10 +146,12 @@ BootstrapHotStep ==
   /\ cEpoch' = srvEpoch
   /\ cScope' = srvScope
   /\ cBootComplete' = FALSE
+  /\ cBootStartSeq' = srvSeq
   /\ cHasE1Phantom' = (cHasE1Phantom \/ (srvEpoch = 1))
   /\ cHasD2' = (cHasD2 \/ (srvScope = "wide"))
+  /\ cHasGapDoc' = (cHasGapDoc \/ ~srvGapRevoked)
   /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
-  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cLastSeq, cOutbox, cvrDone, staleDelta>>
+  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cLastSeq, cOutbox, cvrDone, staleDelta, srvGapRevoked>>
 
 \* runFullBootstrapStage (engine-bootstrap.ts:90-159): fetches mode="bootstrap_full" (cursor=null),
 \* checks res.syncEpoch = metaBeforeFull.syncEpoch and res.scopeHash = metaBeforeFull.scopeHash;
@@ -137,17 +160,17 @@ BootstrapFullStep ==
   /\ pc = "boot_full"
   /\ IF (cEpoch /= 0 /\ srvEpoch /= cEpoch) \/ (cScope /= "none" /\ srvScope /= cScope)
      THEN /\ SelfHealResetToBoot
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta, srvGapRevoked>>
      ELSE /\ pc' = "pushing"
           /\ cEpoch' = srvEpoch
           /\ cScope' = srvScope
-          /\ cLastSeq' = srvSeq
+          /\ cLastSeq' = cBootStartSeq
           /\ cBootComplete' = TRUE
           /\ cHasE1Phantom' = (cHasE1Phantom \/ (srvEpoch = 1))
           /\ cHasD2' = (cHasD2 \/ (srvScope = "wide"))
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
           /\ cvrDone' = FALSE
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* --- Client Sync Cycle: Push -> Pull -> CVR (engine-cycle.ts) ---
 
@@ -158,7 +181,7 @@ StartSyncCycle ==
   /\ pc' = "pushing"
   /\ cvrDone' = FALSE
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cOutbox, everAdoptedE2, staleDelta>>
+                 cHasE1Phantom, cHasD2, cOutbox, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* runPushPhase (engine-push-phase.ts:246-253): outbox empty -> proceed to runPullPhase.
 PushPhaseSkipEmpty ==
@@ -166,7 +189,7 @@ PushPhaseSkipEmpty ==
   /\ ~cOutbox
   /\ pc' = "pull_delta"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta>>
+                 cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* runPushPhase (engine-push-phase.ts:255-302) + SyncPushService.push (sync-push-service.ts:404-455):
 \* Server commits mutation and returns finalState.syncEpoch. If meta.syncEpoch is already set
@@ -182,26 +205,22 @@ PushPhaseCommit ==
         /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
   /\ pc' = "pull_delta"
   /\ UNCHANGED <<srvEpoch, srvScope, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cHasD2,
-                 cvrDone, staleDelta>>
+                 cvrDone, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* runPullPhase (engine-pull-phase.ts:130-206) + pullDeltaCore (pull/delta.ts:31-189)
 \* receiving a live server response.
 \*
-\* Out-of-model dimension (documented, deliberately not encoded): `pullDeltaCore` also turns an
-\* un-hydratable `put` document row into a content-free `del` tombstone when the token's
-\* `allowedKinds` / `tagAllowlist` no longer matches (scope.ts
-\* `isScopeRestrictedDocumentPutTombstoneVisible`). Tag/kind revocation leaves `scopeHash` unchanged,
-\* so CVR never runs for it; the revocation is carried by the same delta page instead. That table is
-\* orthogonal to the two space scopes this model quantifies over (wide/narrow), and adding it would
-\* need a per-document visibility dimension the verification bounds explicitly exclude. The space
-\* revocation path this model DOES encode (`isScopeRevokedDocumentPut` + CVR) is unchanged, so all
-\* six invariants below remain the ones the code must satisfy.
+\* `pullDeltaCore` turns an un-hydratable `put` document row into a content-free `del` tombstone
+\* when the token's `allowedKinds` / `tagAllowlist` no longer matches; a normal trash does the same
+\* for unrestricted tokens. Neither moves `scopeHash`, so CVR never runs. `ServerRevokeDocInBootstrapGap`
+\* models both paths as one in-scope document revoked between the hot and full snapshots; the
+\* trailing delta from the locked hot watermark must deliver its tombstone.
 PullDeltaLive ==
   /\ pc = "pull_delta"
   /\ IF (cEpoch /= 0 /\ cEpoch /= srvEpoch) \/ (cLastSeq > srvSeq)
      THEN \* delta.ts:35-36 -> rebootstrapRequired ("epoch_mismatch" | "seq_ahead_of_server")
           /\ SelfHealResetToBoot
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta, srvGapRevoked>>
      ELSE IF cScope /= "none" /\ srvScope /= cScope
           THEN \* engine-pull-phase.ts:164-176 -> scopeHash changed, discard delta page
                IF ~cvrDone
@@ -209,21 +228,22 @@ PullDeltaLive ==
                     /\ pc' = "pull_cvr"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq,
                                    cBootComplete, cHasE1Phantom, cHasD2, cOutbox,
-                                   everAdoptedE2, staleDelta>>
+                                   everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
                ELSE \* already ran CVR this cycle -> fail closed, exit pull until next cycle
                     /\ pc' = "idle"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq,
                                    cBootComplete, cHasE1Phantom, cHasD2, cOutbox,
-                                   cvrDone, everAdoptedE2, staleDelta>>
+                                   cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
           ELSE \* Healthy delta page in matching epoch + scope -> apply & advance lastSeq
                /\ cEpoch' = srvEpoch
                /\ cScope' = srvScope
                /\ cLastSeq' = Max(cLastSeq, srvSeq)
                /\ cHasD2' = IF srvScope = "wide" THEN TRUE ELSE cHasD2
+               /\ cHasGapDoc' = IF srvGapRevoked /\ cLastSeq < srvSeq THEN FALSE ELSE cHasGapDoc
                /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
                /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cBootComplete, cHasE1Phantom,
-                              cOutbox, cvrDone, staleDelta>>
+                              cOutbox, cvrDone, staleDelta, srvGapRevoked, cBootStartSeq>>
 
 \* runPullPhase (engine-pull-phase.ts:164-196) receiving a delayed/stale pre-CVR delta response
 \* (epoch=1, scope="wide", entry: put d2 @ seq=1, appliedSeq=1).
@@ -237,15 +257,15 @@ PullDeltaReceiveStale ==
           THEN /\ cvrDone' = TRUE
                /\ pc' = "pull_cvr"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq,
-                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, everAdoptedE2>>
+                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
           ELSE /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq,
-                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2>>
+                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
      ELSE IF cEpoch /= 0 /\ 1 /= cEpoch
           THEN \* Guard 2 (engine-pull-phase.ts:181): foreign syncEpoch -> discard, never regress epoch
                /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cEpoch, cScope, cLastSeq,
-                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2>>
+                              cBootComplete, cHasE1Phantom, cHasD2, cOutbox, cvrDone, everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
           ELSE \* Guard 3 (engine-pull-phase.ts:186 + replica-consistency.ts:74):
                \* isReplicaEntrySupersededByPullWatermark(entry.syncSeq=1, appliedSeqFloor=cLastSeq)
                /\ cHasD2' = IF 1 <= cLastSeq THEN cHasD2 ELSE TRUE
@@ -254,7 +274,7 @@ PullDeltaReceiveStale ==
                /\ cLastSeq' = Max(cLastSeq, 1)
                /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cBootComplete, cHasE1Phantom,
-                              cOutbox, cvrDone, everAdoptedE2>>
+                              cOutbox, cvrDone, everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 \* runCvrReconcile (engine-pull-phase.ts:30-98) + pullCvrReconcileCore (pull/cvr.ts:172-245):
 \* Checks lastSyncEpoch /= srvEpoch -> rebootstrap; otherwise deletes revoked roots (d2 when narrow),
@@ -263,18 +283,19 @@ PullCvrStep ==
   /\ pc = "pull_cvr"
   /\ IF cEpoch /= 0 /\ cEpoch /= srvEpoch
      THEN /\ SelfHealResetToBoot
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cOutbox, staleDelta, srvGapRevoked>>
      ELSE /\ cHasD2' = (srvScope = "wide")
           /\ cScope' = srvScope
           /\ cEpoch' = srvEpoch
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
           /\ pc' = "pull_delta"
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, cLastSeq, cBootComplete,
-                         cHasE1Phantom, cOutbox, cvrDone, staleDelta>>
+                         cHasE1Phantom, cOutbox, cvrDone, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
 
 Next ==
   \/ ServerRotateEpoch
   \/ ServerShrinkScope
+  \/ ServerRevokeDocInBootstrapGap
   \/ ClientQueueOfflineEdit
   \/ CapturePreCvrDeltaPage
   \/ BootstrapHotStep
@@ -317,4 +338,10 @@ NoEpochRegression ==
 \* watermark never exceeds the server's sequence counter.
 WatermarkNeverExceedsServer ==
   (cBootComplete /\ cEpoch = srvEpoch) => (cLastSeq <= srvSeq)
+
+\* INV-7 (Bootstrap-gap tombstone): Once the durable watermark has passed the sequence of a
+\* delete / tag-kind revocation committed in the hot-to-full gap, its local phantom must be gone.
+\* Adopting the full stage's newer bootstrapStartSeq as lastSeq breaks this invariant.
+NoBootstrapGapDocLeak ==
+  (cEpoch = srvEpoch /\ srvGapRevoked /\ cLastSeq >= srvSeq) => ~cHasGapDoc
 ====
