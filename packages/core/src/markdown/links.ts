@@ -71,26 +71,45 @@ export function extractWikilinks(markdown: string): ExtractedWikilink[] {
   return results;
 }
 
+const INLINE_TAG_COMPLEX_SYNTAX_RE =
+  /[\r\n\t`\\<>*~&]|(?:^|[^a-zA-Z0-9\u4e00-\u9fa5])_|\]\(|\]\[|\]:|:\/\/|www\.|[ ]{4}/;
+
+function canUseFastInlineTagScan(markdown: string): boolean {
+  return !INLINE_TAG_COMPLEX_SYNTAX_RE.test(markdown);
+}
+
+function computeInlineTagsFast(markdown: string): string[] {
+  const seen = new Set<string>();
+  collectInlineTagsFromText(markdown, seen);
+  return [...seen];
+}
+
 /**
  * Extracts inline `#tags` from Markdown prose while ignoring headings, code blocks, and URL fragments.
  *
- * Results are memoized because this runs per task card, per kanban card, and on every Tasks search
- * keystroke over the full (paginated) task list: a full unified/remark-parse pipeline per call costs
- * ~48µs, i.e. ~100ms per keystroke for 2,000 tasks.
+ * Plain single-line inputs (task bullets, card titles, list rows without code/links/HTML/emphasis)
+ * scan directly via {@link collectInlineTagsFromText} so both cold and warm passes stay sub-millisecond
+ * across thousands of tasks; complex Markdown falls back to full `remark-parse` AST traversal.
  */
 export function extractInlineTags(markdown: string): string[] {
   if (!markdown.includes("#")) return [];
-  if (markdown.length > INLINE_TAG_CACHE_MAX_INPUT_CHARS) return computeInlineTags(markdown);
-
-  const cached = inlineTagCache.get(markdown);
-  if (cached) return [...cached];
-
-  const tags = computeInlineTags(markdown);
-  if (inlineTagCache.size >= INLINE_TAG_CACHE_MAX_ENTRIES) {
-    const oldestKey = inlineTagCache.keys().next().value;
-    if (oldestKey !== undefined) inlineTagCache.delete(oldestKey);
+  const memoizable = markdown.length <= INLINE_TAG_CACHE_MAX_INPUT_CHARS;
+  if (memoizable) {
+    const cached = inlineTagCache.get(markdown);
+    if (cached) return [...cached];
   }
-  inlineTagCache.set(markdown, tags);
+
+  const tags = canUseFastInlineTagScan(markdown)
+    ? computeInlineTagsFast(markdown)
+    : computeInlineTags(markdown);
+
+  if (memoizable) {
+    if (inlineTagCache.size >= INLINE_TAG_CACHE_MAX_ENTRIES) {
+      const oldestKey = inlineTagCache.keys().next().value;
+      if (oldestKey !== undefined) inlineTagCache.delete(oldestKey);
+    }
+    inlineTagCache.set(markdown, tags);
+  }
   return [...tags];
 }
 

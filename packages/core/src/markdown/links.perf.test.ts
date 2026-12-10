@@ -24,6 +24,23 @@ function buildTasks(count: number): string[] {
 }
 
 describe("extractInlineTags repeated filter-pass latency", () => {
+  it("extracts tags across 2,000 unique single-line tasks in a cold pass without AST overhead", () => {
+    const coldTasks = Array.from(
+      { length: 2_000 },
+      (_, index) => `Cold sprint task ${index} for #q3-release #owner_${index % 17} #cold-${index}`,
+    );
+    const startedAt = performance.now();
+    let totalTags = 0;
+    for (const task of coldTasks) {
+      totalTags += extractInlineTags(task).length;
+    }
+    const elapsedMs = performance.now() - startedAt;
+    console.log(`extractInlineTags cold pass over 2,000 tasks = ${elapsedMs.toFixed(1)}ms`);
+
+    expect(totalTags).toBe(6_000);
+    expect(elapsedMs).toBeLessThan(25);
+  });
+
   it("re-filters 2,000 tasks without re-parsing Markdown ASTs", () => {
     const tasks = buildTasks(2_000);
     // Cold pass (one parse per distinct string) is not asserted: it is bounded by unique task text.

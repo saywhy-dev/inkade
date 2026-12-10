@@ -62,4 +62,42 @@ describe("inline tag extraction hex color filtering", () => {
     expect(huge.length).toBeGreaterThan(4_096);
     expect(extractInlineTags(huge)).toEqual(["release", "docs"]);
   });
+
+  it("fast single-line path matches full remark AST across tricky CommonMark edge cases", () => {
+    const cases = [
+      "#tag",
+      "# heading #tag",
+      "## #tag",
+      ">#bq #tag",
+      "   #indented3",
+      "    #indented4-code",
+      "-     #123 #中文标签 #a/b",
+      "- [ ] Ship #v1 #backend_api",
+      "Fix #ff00aa (#00ff00) #real",
+      "foo_bar #tag_1",
+      "=_#under_",
+      ")_#under_",
+      "]_#under_",
+      "/_#under_",
+      "(_#under_)",
+      "*#em*",
+      "`#code` #real",
+      "https://a.b/#frag #real",
+      "www.a.b/#frag #real",
+      "[text](#frag) #real",
+      "![alt](#frag) #real",
+      "\\#escaped",
+      "&#35;entity",
+      "foo(#tag)",
+      "[#tag]",
+      "1. #item",
+      "foo—_#em_",
+    ];
+    for (const sample of cases) {
+      expect({ sample, tags: extractInlineTags(sample) }).toEqual({
+        sample,
+        tags: [...parseDocumentOnce(sample).inlineTags],
+      });
+    }
+  });
 });
