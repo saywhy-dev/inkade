@@ -1,15 +1,17 @@
-import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { toastManager } from "@inkade/ui";
+import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord, SyncDiagnosticEntry } from "@inkade/sync-engine";
-import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { toastManager } from "@inkade/ui";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 export interface UseSyncPermissionRevocationSignalParams {
   readonly deadLetters: readonly DeadLetterRecord[];
   readonly diagnostics?: readonly SyncDiagnosticEntry[] | undefined;
   readonly queryClient: QueryClient;
 }
+
+type WhoamiPermission = WhoAmIScopeResponse["scope"]["permission"];
 
 function forbiddenDeadLetterSignature(deadLetters: readonly DeadLetterRecord[]): string {
   return deadLetters
@@ -27,10 +29,15 @@ function scopeChangeDiagnosticSignature(diagnostics: readonly SyncDiagnosticEntr
     .join("|");
 }
 
+function isWhoamiQueryKey(queryKey: QueryKey): boolean {
+  const whoamiKey = inkadeQueryKeys.whoami();
+  return queryKey.length === whoamiKey.length && queryKey.every((part, index) => part === whoamiKey[index]);
+}
+
 /**
- * A denied queued write (or a live scope narrowing) means the mounted view may still believe it
- * can write. Refresh `whoami` so `useReadOnlyMode()` flips immediately, and explain the rejected
- * edit once instead of leaving only a dead-letter counter in the header.
+ * A scope-change CVR diagnostic only means permissions *might* have changed: refresh `whoami`
+ * silently and warn only when a write was actually rejected or the refreshed scope is a genuine
+ * write → read downgrade. A normal Mode C info diagnostic with a still-writable scope is silent.
  */
 export function useSyncPermissionRevocationSignal(
   params: UseSyncPermissionRevocationSignalParams,
@@ -38,25 +45,53 @@ export function useSyncPermissionRevocationSignal(
   const { deadLetters, diagnostics, queryClient } = params;
   const { t } = useInkadeTranslation();
   const notifiedSignatureRef = useRef<string | null>(null);
-  const signature = useMemo(() => {
-    const forbidden = forbiddenDeadLetterSignature(deadLetters);
-    const scopeChange = scopeChangeDiagnosticSignature(diagnostics ?? []);
-    return [forbidden, scopeChange].filter(Boolean).join("::");
-  }, [deadLetters, diagnostics]);
+  const lastPermissionRef = useRef<WhoamiPermission | null>(
+    queryClient.getQueryData<WhoAmIScopeResponse>(inkadeQueryKeys.whoami())?.scope.permission ?? null,
+  );
+  const pendingScopeChangeRef = useRef(false);
 
-  useEffect(() => {
-    if (!signature) {
-      notifiedSignatureRef.current = null;
-      return;
-    }
-    if (notifiedSignatureRef.current === signature) return;
-    notifiedSignatureRef.current = signature;
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+  const notifyRevocation = useCallback(() => {
     toastManager.add({
       title: t("sync.writePermissionRevokedTitle"),
       description: t("sync.writePermissionRevokedDesc"),
       type: "warning",
       timeout: 6000,
     });
-  }, [queryClient, signature, t]);
+  }, [t]);
+
+  const { forbidden, signature } = useMemo(() => {
+    const rejected = forbiddenDeadLetterSignature(deadLetters);
+    const scopeChange = scopeChangeDiagnosticSignature(diagnostics ?? []);
+    return {
+      forbidden: rejected,
+      signature: [rejected, scopeChange].filter(Boolean).join("::"),
+    };
+  }, [deadLetters, diagnostics]);
+
+  useEffect(() => {
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || !isWhoamiQueryKey(event.query.queryKey as QueryKey)) return;
+      const updated = (event.query.state.data as WhoAmIScopeResponse | undefined)?.scope.permission;
+      if (updated === undefined) return;
+      const previous = lastPermissionRef.current;
+      lastPermissionRef.current = updated;
+      if (!pendingScopeChangeRef.current || previous !== "write" || updated !== "read") return;
+      pendingScopeChangeRef.current = false;
+      notifyRevocation();
+    });
+    return unsubscribe;
+  }, [notifyRevocation, queryClient]);
+
+  useEffect(() => {
+    if (!signature) {
+      notifiedSignatureRef.current = null;
+      pendingScopeChangeRef.current = false;
+      return;
+    }
+    if (notifiedSignatureRef.current === signature) return;
+    notifiedSignatureRef.current = signature;
+    pendingScopeChangeRef.current = forbidden.length === 0;
+    if (forbidden.length > 0) notifyRevocation();
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+  }, [forbidden, notifyRevocation, queryClient, signature]);
 }

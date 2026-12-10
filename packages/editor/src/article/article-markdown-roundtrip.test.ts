@@ -28,7 +28,10 @@ import { computeMentionDateCandidates } from "../core/triggers/trigger-date-item
 import { scoreSlashCommand } from "./markdown-utils.ts";
 import { AdeThreadChipExtension } from "./extensions/ade-thread-chip-extension.tsx";
 import { remarkInkadeHighlights } from "../core/markdown-pipeline.ts";
-import { INKADE_RAGGED_TABLE_MARKED_OPTIONS } from "../core/markdown/ragged-table-tokenizer.ts";
+import {
+  INKADE_RAGGED_TABLE_GUARD,
+  INKADE_RAGGED_TABLE_MARKED_OPTIONS,
+} from "../core/markdown/ragged-table-tokenizer.ts";
 
 function createRoundtripManager(): MarkdownManager {
   return new MarkdownManager({
@@ -38,6 +41,7 @@ function createRoundtripManager(): MarkdownManager {
       TaskList,
       TaskItem.configure({ nested: true }),
       TableKit,
+      INKADE_RAGGED_TABLE_GUARD,
       InkadeImageExtension,
       InkadeCodeBlockExtension,
       InkadeCalloutExtension,
@@ -80,6 +84,16 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     const saved = manager.serialize(parsed);
     expect(saved).toBe(input);
     expect(saved).not.toMatch(/\|\s*R\s+o\s+w/);
+  });
+
+  it("degrades a 2-column header with a 1-column delimiter instead of mangling it", () => {
+    const manager = createRoundtripManager();
+    const input = "| Row | Alpha |\n| --- |\n| 1 | a |";
+
+    const parsed = manager.parse(input);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
+    expect(manager.serialize(parsed)).toBe(input);
   });
 
   it("still renders a well-formed GFM table as a real ProseMirror table", () => {

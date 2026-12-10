@@ -17,7 +17,7 @@ export type AiTextStreamOutcome =
 
 const DEFAULT_AI_STREAM_GENERATION_TIMEOUT_MS = 90_000;
 
-/** Tracks a clean OpenAI-compatible `[DONE]` sentinel on the raw upstream SSE body. */
+/** Tracks a clean OpenAI `[DONE]` sentinel or Anthropic `message_stop` on the raw SSE body. */
 export interface AiSseTerminalTracker {
   readonly sawDone: () => boolean;
   readonly wrapFetch: (fetchFn: FetchFn) => FetchFn;
@@ -33,7 +33,10 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
     const lines = `${carry}${text}${final ? decoder.decode() : ""}`.split("\n");
     carry = final ? "" : (lines.pop() ?? "");
     for (const line of lines) {
-      if (/^data:\s*\[DONE\]\s*$/.test(line.trimEnd())) doneSeen = true;
+      const trimmed = line.trimEnd();
+      if (/^data:\s*\[DONE\]\s*$/.test(trimmed) || /^event:\s*message_stop\s*$/.test(trimmed)) {
+        doneSeen = true;
+      }
     }
   };
 

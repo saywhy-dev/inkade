@@ -120,13 +120,16 @@ export function buildImportedOutlineCreateOps(
   actorId: UserId | ApiTokenId,
 ): OutlineBatchOperation[] {
   return buildTemplateOutlineCreateOps(documentId, markdown, actorType, actorId).map((op) => {
-    if (op.op !== "create") return op;
-    const syntheticTaskLine = `- [${op.checked === true ? "x" : " "}] ${op.contentMarkdown}`;
+    // A plain bullet is not a task: rewriting it through the task parser turns it into `checked: false`
+    // and strips its inline Markdown. Only real `- [ ]` / `- [x]` lines carry task metadata.
+    if (op.op !== "create" || op.checked === null) return op;
+    const syntheticTaskLine = `- [${op.checked ? "x" : " "}] ${op.contentMarkdown}`;
     const task = extractMarkdownTasks(syntheticTaskLine)[0];
     if (!task) return op;
     return {
       ...op,
-      contentMarkdown: task.title || op.contentMarkdown,
+      // Keep the original Markdown body (bold, code, wikilinks); `title` is a plain-text projection.
+      contentMarkdown: task.bodyMarkdown.trim() || op.contentMarkdown,
       checked: op.checked ?? task.completed,
       ...(task.scheduledDate ? { scheduledDate: task.scheduledDate } : {}),
       ...(task.dueDate ? { dueDate: task.dueDate } : {}),

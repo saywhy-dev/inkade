@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { cleanupAllTestServers, startTestServer } from "../test/harness.ts";
+import { createAiSseTerminalTracker } from "./ai-stream.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -164,6 +165,21 @@ function restoreEnv(name: string, previous: string | undefined): void {
 }
 
 describe("AI stream terminal contracts", () => {
+  test("recognizes Anthropic's message_stop as a clean SSE terminal event", async () => {
+    const tracker = createAiSseTerminalTracker();
+    const body = new TextEncoder().encode(
+      "event: message_delta\ndata: {\"delta\":{}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    );
+    const fetchFn = (() => Promise.resolve(new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    }))) as never;
+    const response = await tracker.wrapFetch(fetchFn)("http://127.0.0.1/mock", undefined);
+    expect(await response.text()).toContain("message_stop");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(tracker.sawDone()).toBe(true);
+  });
+
   test("reports a half-cut upstream SSE stream as an error, but keeps clean [DONE] compatibility", async () => {
     const halfCutMock = startAiMock("half-cut");
     const cleanMock = startAiMock("clean-done");

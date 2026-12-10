@@ -153,7 +153,7 @@ function useDocumentDetailWorkflowHooks({
   });
 
   const reviewActions = useDocumentReviewActions({
-    doc, conflict: ui.conflict, queryClient, t, latestDraftRef: ui.latestDraftRef,
+    doc, conflict: ui.conflict, workspaceScope, queryClient, t, latestDraftRef: ui.latestDraftRef,
     pendingReviewHighlightIds: ui.pendingReviewHighlightIds, saveMutate: mutations.saveMutation.mutate,
     resolveHighlightMutate: mutations.resolveHighlightMutation.mutate,
     setDraftMarkdown: ui.setDraftMarkdown, setIsDirty: ui.setIsDirty, setConflict: ui.setConflict,

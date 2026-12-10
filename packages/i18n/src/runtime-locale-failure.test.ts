@@ -87,6 +87,7 @@ describe("lazy locale failure keeps the rendered locale, <html lang> and stored 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("chunk load failed");
     expect(runtime.getInkadeLocale()).toBe("zh-CN");
+    expect(runtime.i18n.language).toBe("zh-CN");
     expect(documentLang).toBe("zh-CN");
     expect(stored.has(STORAGE_KEY)).toBe(false);
   });

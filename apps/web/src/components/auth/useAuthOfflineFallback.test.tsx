@@ -99,4 +99,59 @@ describe("useAuthOfflineFallback workspace revocation", () => {
       await handle.unmount();
     }
   });
+
+  it("still purges emergency drafts and snapshots when no active workspace id is cached", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_revoked", locale: "en-US" });
+    window.localStorage.setItem(EMERGENCY_DRAFT_KEY, "orphaned revoked workspace draft");
+    clearCachedSessionSnapshot();
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      revokedWhoami(),
+    );
+    let purged = false;
+    registerWebSyncSessionPurger(() => {
+      purged = true;
+      return Promise.resolve();
+    });
+
+    const client = createTestInkadeClient();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), revokedWhoami());
+
+    function Probe() {
+      useAuthOfflineFallback({
+        activeWorkspaceId: null,
+        bootstrapData: undefined,
+        bootstrapError: undefined,
+        bootstrapIsError: false,
+        client,
+        embed: false,
+        onRefetchQueries: () => undefined,
+        queryClient,
+        snapshotOrigin: undefined,
+        whoamiData: undefined,
+        whoamiError: new InkadeApiError(403, "FORBIDDEN", "Access to requested workspace is forbidden"),
+        whoamiIsError: true,
+      });
+      return createElement("div", { "data-testid": "auth-probe" });
+    }
+
+    const handle = await renderWithApp(createElement(Probe), {
+      client,
+      container: harness.container,
+      queryClient,
+    });
+    try {
+      await waitForCondition(
+        () =>
+          purged &&
+          window.localStorage.getItem(EMERGENCY_DRAFT_KEY) === null &&
+          readCachedSessionSnapshot() === null &&
+          queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined,
+        { label: "403 revocation with no active workspace still purges local state" },
+      );
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

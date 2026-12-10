@@ -14,7 +14,9 @@ import { tinykeys } from "tinykeys";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
+import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
 import { useDocumentEditorViewState } from "./useDocumentEditorViewState.ts";
 import { useDocumentHighlightFocusState } from "./useDocumentHighlightFocusState.ts";
@@ -56,6 +58,7 @@ export function useDocumentUiState({
 export function useDocumentReviewActions(options: {
   readonly doc: DocumentRecord | null;
   readonly conflict: DocumentConflictState | null;
+  readonly workspaceScope: string;
   readonly queryClient: QueryClient;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly latestDraftRef: React.MutableRefObject<string>;
@@ -69,19 +72,23 @@ export function useDocumentReviewActions(options: {
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setPendingReviewHighlightIds: React.Dispatch<React.SetStateAction<readonly HighlightId[]>>;
 }) {
-  const { doc, conflict, queryClient, t, latestDraftRef, pendingReviewHighlightIds, saveMutate, resolveHighlightMutate, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, setShowAgentDiff, setPendingReviewHighlightIds } = options;
+  const { doc, conflict, workspaceScope, queryClient, t, latestDraftRef, pendingReviewHighlightIds, saveMutate, resolveHighlightMutate, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, setShowAgentDiff, setPendingReviewHighlightIds } = options;
 
   const acceptServerConflict = useCallback(() => {
     const serverDoc = conflict?.serverDoc;
     if (!serverDoc) return;
     const nextBody = stripLeadingDuplicateTitle(serverDoc.contentMarkdown, serverDoc.title);
+    // Clear both persisted halves of the conflicted draft before repainting the server body:
+    // recovery effects would otherwise reload the discarded draft and reopen the conflict UI.
+    clearStoredEmergencyArticleDraft(workspaceScope, serverDoc.id);
+    clearConflictedEmergencyDraftMarker(workspaceScope, serverDoc.id);
     queryClient.setQueryData(inkadeQueryKeys.document(serverDoc.id), serverDoc);
     latestDraftRef.current = nextBody;
     setDraftMarkdown(nextBody);
     setIsDirty(false);
     setConflict(null);
     setAutosaveStatus("saved");
-  }, [conflict?.serverDoc, latestDraftRef, queryClient, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty]);
+  }, [conflict?.serverDoc, workspaceScope, latestDraftRef, queryClient, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty]);
 
   const applyResolvedDiff = useCallback((resolved: string) => {
     if (!doc) return;

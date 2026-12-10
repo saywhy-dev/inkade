@@ -17,9 +17,18 @@ import {
 import {
   clearStoredEmergencyArticleDraft,
   readStoredEmergencyArticleDraft,
+  writeStoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
+import {
+  readConflictedEmergencyDraftMarker,
+  writeConflictedEmergencyDraftMarker,
+} from "./emergency-draft-markers.ts";
 import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
-import { useDocumentEmergencyDraftLifecycle } from "./useDocumentEmergencyDraftLifecycle.ts";
+import {
+  readRestorableConflictEmergencyDraft,
+  useDocumentEmergencyDraftLifecycle,
+} from "./useDocumentEmergencyDraftLifecycle.ts";
+import { useDocumentReviewActions } from "./useDocumentUiAndShortcuts.ts";
 
 const WORKSPACE_SCOPE = "http://localhost:3456";
 const CONFLICT_MARKER_KEY = `inkade:doc-emergency-conflict:v1:${WORKSPACE_SCOPE}:doc_conflicted`;
@@ -155,5 +164,137 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
     expect(
       harness.container.querySelector('[data-testid="draft-body"]')?.getAttribute("data-conflict"),
     ).toBe("true");
+  });
+
+  it("accepting the server after a conflicted reload clears both storage keys and never bounces back", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_conflicted", locale: "en-US" });
+    const client = createTestInkadeClient();
+    const queryClient = createTestQueryClient();
+    const documentId = asDocumentId("doc_conflicted");
+    const remoteDoc = makeTestDoc({
+      id: documentId,
+      version: 2,
+      contentMarkdown: REMOTE_BODY,
+      contentText: REMOTE_BODY,
+    });
+    const localDoc = makeTestDoc({
+      id: documentId,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId,
+      baseVersion: 1,
+      cleanMarkdown: BASE_BODY,
+      contentMarkdown: LOCAL_BODY,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    writeConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, {
+      documentId,
+      baseVersion: 1,
+      serverDoc: remoteDoc,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(readRestorableConflictEmergencyDraft(WORKSPACE_SCOPE, documentId)).not.toBeNull();
+
+    function ConflictedReloadHarness({ restored }: { readonly restored: boolean }) {
+      const [draftMarkdown, setDraftMarkdown] = useState(restored ? LOCAL_BODY : REMOTE_BODY);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(
+        restored ? { serverDoc: remoteDoc } : null,
+      );
+      const [, setIsDirty] = useState(restored);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const latestDraftRef = useRef(restored ? LOCAL_BODY : REMOTE_BODY);
+      const lastCleanServerBodyRef = useRef<string | null>(REMOTE_BODY);
+      const editorRef = useRef<ArticleEditorHandle | null>({
+        focusStart: () => undefined,
+        focusEnd: () => undefined,
+        flushMarkdown: () => latestDraftRef.current,
+        hasPendingChanges: () => false,
+        getMode: () => "rich",
+        setMode: () => undefined,
+        toggleToolbar: () => undefined,
+      } as never);
+      const hasConflict = conflict !== null;
+      const isDirty = draftMarkdown !== REMOTE_BODY;
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: REMOTE_BODY,
+        documentId,
+        doc: remoteDoc,
+        editorRef,
+        hasConflict,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation: { mutateAsync: () => Promise.resolve(remoteDoc) } as never,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      const { acceptServerConflict } = useDocumentReviewActions({
+        doc: localDoc,
+        conflict,
+        workspaceScope: WORKSPACE_SCOPE,
+        queryClient,
+        t: ((key: string) => key) as never,
+        latestDraftRef,
+        pendingReviewHighlightIds: [],
+        saveMutate: () => undefined,
+        resolveHighlightMutate: () => undefined,
+        setDraftMarkdown,
+        setIsDirty,
+        setConflict,
+        setAutosaveStatus,
+        setShowAgentDiff: () => undefined,
+        setPendingReviewHighlightIds: () => undefined,
+      });
+
+      return createElement(
+        "div",
+        null,
+        createElement("button", { "data-testid": "accept-server", onClick: acceptServerConflict }, "Accept"),
+        createElement(
+          "div",
+          { "data-conflict": hasConflict ? "true" : "false", "data-testid": "draft-body" },
+          draftMarkdown,
+        ),
+      );
+    }
+
+    firstHandle = await renderWithApp(createElement(ConflictedReloadHarness, { restored: true }), {
+      client,
+      container: harness.container,
+      queryClient,
+    });
+    await waitForCondition(() => harness!.container.querySelector('[data-testid="draft-body"]')?.textContent === LOCAL_BODY, {
+      label: "conflicted emergency draft restored before accepting the server",
+    });
+
+    await act(async () => {
+      harness!.container.querySelector<HTMLButtonElement>('[data-testid="accept-server"]')!.click();
+      await Promise.resolve();
+    });
+
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, documentId)).toBeNull();
+    expect(readConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, documentId)).toBeNull();
+    expect(harness.container.querySelector('[data-testid="draft-body"]')?.textContent).toBe(REMOTE_BODY);
+    expect(harness.container.querySelector('[data-testid="draft-body"]')?.getAttribute("data-conflict")).toBe("false");
+
+    await firstHandle.unmount();
+    firstHandle = null;
+    secondHandle = await renderWithApp(createElement(ConflictedReloadHarness, { restored: false }), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(harness.container.querySelector('[data-testid="draft-body"]')?.textContent).toBe(REMOTE_BODY);
+    expect(harness.container.querySelector('[data-testid="draft-body"]')?.getAttribute("data-conflict")).toBe("false");
+    expect(readRestorableConflictEmergencyDraft(WORKSPACE_SCOPE, documentId)).toBeNull();
   });
 });

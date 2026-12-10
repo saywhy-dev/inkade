@@ -46,6 +46,10 @@ export function rewriteDocxMediaReferences(
   return next;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** Binds relative Markdown media links from an exported workspace ZIP to newly uploaded attachments. */
 export function rewriteRelativeAttachmentReferences(
   markdown: string,
@@ -60,7 +64,9 @@ export function rewriteRelativeAttachmentReferences(
       attachmentDownloadByKey.get(target.toLowerCase()) ??
       attachmentDownloadByKey.get(target.split("/").pop()?.toLowerCase() ?? "");
     if (!uploaded) continue;
-    next = next.replaceAll(`](${target})`, `](${uploaded.url})`);
+    // Look only at the destination; a following title attribute stays byte-for-byte intact.
+    const linkTarget = new RegExp(`\\]\\(${escapeRegExp(target)}(?=\\s|\\))`, "g");
+    next = next.replace(linkTarget, () => `](${uploaded.url}`);
   }
   return next;
 }

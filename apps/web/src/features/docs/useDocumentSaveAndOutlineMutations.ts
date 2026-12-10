@@ -22,6 +22,7 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
+import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import {
   isSyncOfflineNow,
   runOnlineWithLocalFirstFallback,
@@ -121,6 +122,7 @@ function useDocumentSaveContentMutation(
       networkMode: "always",
       onSuccess: (updated, vars) => {
         clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
+        clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
         if (vars.targetDocId === documentId) {
           onSaveSuccess?.(updated);
           setConflict(null);

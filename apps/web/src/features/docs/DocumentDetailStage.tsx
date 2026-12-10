@@ -135,14 +135,6 @@ function DocumentArticleEditBridge({
 }): React.ReactElement {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
   const ctx = buildSharedHighlightContext(state, doc);
-  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
-  const displayDoc = useMemo<DocumentRecord>(() => {
-    const restored = state.documentId
-      ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
-      : null;
-    if (!restored || doc.kind !== "article") return doc;
-    return { ...doc, contentMarkdown: restored.contentMarkdown };
-  }, [doc, state.documentId, workspaceScope]);
 
   const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
     try {
@@ -170,7 +162,7 @@ function DocumentArticleEditBridge({
       activeHighlightId={stage.activeHighlightId} autosaveStatus={draft.autosaveStatus}
       batchSendingHighlights={review.batchSendHighlightsMutation.isPending} bindings={ctx.sharedBindings}
       bridgeSessions={stage.onlineBridgeSessions} commentsByHighlightId={review.commentsByHighlightId}
-      deliveryReceipts={review.deliveryReceipts} doc={displayDoc} editorAnchorPositions={stage.editorAnchorPositions}
+      deliveryReceipts={review.deliveryReceipts} doc={doc} editorAnchorPositions={stage.editorAnchorPositions}
       editorHostRef={stage.editorHostRef} editorMode={stage.editorMode} editorRef={stage.editorRef}
       editorSessionKey={stage.editorSessionKey} effectiveTheme={stage.effectiveTheme} findOpen={stage.findOpen}
       hasConflict={review.hasConflict} highlights={ctx.sharedHighlights} highlightStatusFilter={stage.highlightStatusFilter}
@@ -219,10 +211,19 @@ function DocumentArticleEditBridge({
 
 export function DocumentDetailStage(props: DocumentDetailStageProps): React.ReactElement {
   const { state, doc, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = props;
-  const { navigation, stage, review } = state;
+  const { client, navigation, stage, review } = state;
   const webSync = useOptionalWebSyncContext();
   const offlineEngine = webSync?.runtime.engine ?? null;
-  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, doc.contentMarkdown);
+  // Edit and read-only surfaces must agree on the same body while a restored conflict draft is active.
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const displayDoc = useMemo<DocumentRecord>(() => {
+    const restored = state.documentId
+      ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
+      : null;
+    if (!restored || doc.kind !== "article") return doc;
+    return { ...doc, contentMarkdown: restored.contentMarkdown };
+  }, [doc, state.documentId, workspaceScope]);
+  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, displayDoc.contentMarkdown);
 
   if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
     return (
@@ -248,7 +249,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   }
 
   if (stage.editing) {
-    return <DocumentArticleEditBridge {...props} offlineEngine={offlineEngine} />;
+    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} />;
   }
 
   const ctx = buildSharedHighlightContext(state, doc);
@@ -267,7 +268,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
       artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
       bindings={ctx.sharedBindings} bridgeSessions={stage.onlineBridgeSessions}
       commentsByHighlightId={review.commentsByHighlightId} deliveryReceipts={review.deliveryReceipts}
-      document={{ ...doc, unreadAgentUpdate: false }} enableKeyboardNav={!review.showAgentDiff}
+      document={{ ...displayDoc, unreadAgentUpdate: false }} enableKeyboardNav={!review.showAgentDiff}
       hideTitleHeader hideTypographyControl highlightActions={ctx.highlightActions} highlights={ctx.sharedHighlights}
       navigationActions={{
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),

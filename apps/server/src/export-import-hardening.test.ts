@@ -6,6 +6,7 @@ import {
   asDocumentId,
   asPublicSiteId,
   asSpaceId,
+  asUserId,
   importMarkdownWithFrontmatter,
   InkadeError,
   type PublicSiteDocDetail,
@@ -18,6 +19,9 @@ import {
   buildStaticGardenZip,
   renderGardenMarkdownToHtml,
 } from "./lib/garden-export/index.ts";
+import { buildImportedOutlineCreateOps } from "./lib/outline-markdown.ts";
+import { rewriteRelativeAttachmentReferences } from "./services/import/commit/attachments.ts";
+import { parseObsidianBundle } from "./services/import/parsers/obsidian.ts";
 import { parseImportBundle } from "./services/import/bundle.ts";
 import { parseHtmlBundle } from "./services/import/parsers/html.ts";
 import { parseNotionBundle } from "./services/import/parsers/notion.ts";
@@ -273,6 +277,68 @@ describe("Workspace ZIP outline shape round-trip", () => {
     expect(child?.scheduledDate).toBe("2026-05-01");
     expect(detail.document?.contentMarkdown).not.toContain("kind: outline");
     expect(detail.document?.contentMarkdown).not.toContain("createdAt:");
+  });
+});
+
+describe("Imported outline task fidelity", () => {
+  test("keeps plain formatted bullets unchecked-free with Markdown intact, and tasks checked", () => {
+    const documentId = asDocumentId("doc_import_outline_tasks");
+    const actorId = asUserId("usr_import_test");
+    const markdown = [
+      "- **Bold** with [[Link]] and `code`",
+      "- [ ] Task **bold** ⏳2026-05-01",
+      "- [x] Done with [[Wikilink]]",
+    ].join("\n");
+
+    const ops = buildImportedOutlineCreateOps(documentId, markdown, "human", actorId);
+    expect(ops).toHaveLength(3);
+
+    const plain = ops[0];
+    expect(plain?.op).toBe("create");
+    if (plain?.op !== "create") throw new Error("expected a create op");
+    expect(plain.checked).toBeNull();
+    expect(plain.contentMarkdown).toBe("**Bold** with [[Link]] and `code`");
+
+    const openTask = ops[1];
+    if (openTask?.op !== "create") throw new Error("expected a create op");
+    expect(openTask.checked).toBe(false);
+    expect(openTask.dueDate).toBe("2026-05-01");
+    expect(openTask.contentMarkdown).toBe("Task **bold**");
+
+    const doneTask = ops[2];
+    if (doneTask?.op !== "create") throw new Error("expected a create op");
+    expect(doneTask.checked).toBe(true);
+    expect(doneTask.contentMarkdown).toBe("Done with [[Wikilink]]");
+  });
+});
+
+describe("Obsidian import fidelity", () => {
+  test("preserves sourceUrl and rewrites attachment links that carry a title", () => {
+    const encoder = new TextEncoder();
+    const markdown = [
+      "---",
+      "title: Sourced Note",
+      "sourceUrl: https://example.com/notes/sourced",
+      "---",
+      "",
+      '![架构](_attachments/img.png "Diagram") and [spec](_attachments/a.pdf \'Spec\')',
+    ].join("\n");
+    const bundle = parseObsidianBundle(
+      [{ path: "notes/sourced.md", bytes: encoder.encode(markdown) }],
+      [],
+    );
+    const candidate = bundle.docs[0];
+    expect(candidate?.sourceUrl).toBe("https://example.com/notes/sourced");
+    expect(candidate?.relativeAttachmentRefs).toContain("_attachments/img.png");
+    expect(candidate?.relativeAttachmentRefs).toContain("_attachments/a.pdf");
+    if (!candidate) throw new Error("expected an Obsidian document candidate");
+
+    const rewritten = rewriteRelativeAttachmentReferences(candidate.markdownBody, candidate, new Map([
+      ["_attachments/img.png", { url: "/api/v1/attachments/att_img/download", filename: "img.png" }],
+      ["_attachments/a.pdf", { url: "/api/v1/attachments/att_pdf/download", filename: "a.pdf" }],
+    ]));
+    expect(rewritten).toContain('![架构](/api/v1/attachments/att_img/download "Diagram")');
+    expect(rewritten).toContain("[spec](/api/v1/attachments/att_pdf/download 'Spec')");
   });
 });
 

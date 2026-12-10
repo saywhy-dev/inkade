@@ -47,6 +47,7 @@ export interface InkadeLocaleSwitchResult {
 function createLocaleSwitchController(
   inkadeI18n: I18nInstance,
   loadLocaleBundle: CreateInkadeI18nRuntimeOptions["loadLocaleBundle"],
+  fallbackLocale: () => InkadeLocale,
 ) {
   let localeSwitchSeq = 0;
   const pendingLoads = new Map<InkadeLocale, Promise<void>>();
@@ -89,7 +90,12 @@ function createLocaleSwitchController(
         commitLocale(locale);
         return { ok: true };
       },
-      (error: unknown) => ({ ok: false, error }),
+      (error: unknown) => {
+        // A failed lazy load leaves i18next at the requested language even though rendering
+        // falls back to the loaded catalog. Keep `i18n.language` consistent with that fallback.
+        void inkadeI18n.changeLanguage(fallbackLocale());
+        return { ok: false, error };
+      },
     );
   }
 
@@ -136,6 +142,7 @@ export function createInkadeI18nRuntime(
   const { switchLocale } = createLocaleSwitchController(
     inkadeI18n,
     options.loadLocaleBundle,
+    renderedLocale,
   );
 
   function initInkadeI18n(locale?: InkadeLocale): InkadeLocale {

@@ -81,7 +81,8 @@ function toObsidianDoc(
     .filter(Boolean);
   const relativeAttachmentRefs = [
     ...new Set(
-      [...parsedFm.bodyMarkdown.matchAll(/(?:!?\[[^\]]*\]\()([^)\s]+)\)/g)]
+      // Capture the destination before an optional Markdown title (e.g. `](x.png "Diagram")`).
+      [...parsedFm.bodyMarkdown.matchAll(/(?:!?\[[^\]]*\]\()([^\s)]+)(?=\s|\))/g)]
         .map((match) => match[1] ?? "")
         .filter((target) => isObsidianAttachment(target) && !/^[a-z][a-z0-9+.-]*:/i.test(target)),
     ),
@@ -92,6 +93,7 @@ function toObsidianDoc(
     folderSegments: folderSegmentsOf(entry.path),
     title: fmTitle,
     kind: imported.kind ?? "article",
+    ...(imported.sourceUrl ? { sourceUrl: imported.sourceUrl } : {}),
     createdAt: imported.createdAt,
     markdownBody: imported.bodyMarkdown.trim(),
     tags,

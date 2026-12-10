@@ -7,7 +7,7 @@ import {
 } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getActiveWorkspaceId, setActiveWorkspaceId } from "../../lib/api.ts";
+import { setActiveWorkspaceId } from "../../lib/api.ts";
 import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
 import {
   clearCachedSessionSnapshot,
@@ -236,11 +236,8 @@ function useSyncAuthSnapshotEffect(options: {
       setOfflineSnapshot(null);
     }
     if (whoamiIsError && whoamiError && isAuthRejection(whoamiError)) {
-      if (
-        whoamiError instanceof InkadeApiError &&
-        whoamiError.status === 403 &&
-        getActiveWorkspaceId() !== null
-      ) {
+      if (whoamiError instanceof InkadeApiError && whoamiError.status === 403) {
+        // Revocation must clear local drafts/snapshots even when no active workspace id is cached.
         seededOfflineRef.current = false;
         setOfflineSnapshot(null);
         purgeRevokedWorkspaceLocalState(snapshotOrigin, queryClient);
