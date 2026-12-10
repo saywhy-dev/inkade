@@ -1,30 +1,24 @@
 import {
-  ACCENT_PRESETS,
-  type AccentPreset,
   parseQuickTaskSyntax,
   type Space,
-  type SurfaceTheme,
 } from "@inkade/core";
-import type { InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
+import type { InkadeTranslationSchema } from "@inkade/i18n";
 import {
   CalendarIcon,
   CheckSquareIcon,
   FileTextIcon,
   InboxIcon,
-  MoonIcon,
-  PaletteIcon,
-  SunIcon,
 } from "@inkade/ui/icons";
-import type { useNavigate } from "@tanstack/react-router";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import type { WorkspaceNavId, WorkspaceNavItemSpec } from "../../features/shell/workspace-commands.ts";
-import { getAccentLabels } from "../shell/domain-labels.ts";
 import { WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 import type { CommandPaletteAction } from "./CommandPalette.tsx";
+import { commandKeywords, type CommandKeywordKey } from "./command-keywords.ts";
+import type { CommandNavigateFn, CommandTranslateFn } from "./command-translate-types.ts";
 
-export type CommandTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
-export type CommandNavigateFn = ReturnType<typeof useNavigate>;
+export { buildAppearanceCommandActions, type AppearanceCommandActionParams } from "./command-appearance-actions.tsx";
+export type { CommandNavigateFn, CommandTranslateFn } from "./command-translate-types.ts";
 
 type CommandNavTranslationKey =
   | `command.${keyof InkadeTranslationSchema["command"]}`
@@ -37,6 +31,7 @@ interface NavCommandDescriptor {
   readonly labelKey: CommandNavTranslationKey;
   readonly descriptionKey: CommandNavTranslationKey;
   readonly keywords: readonly string[];
+  readonly keywordKeys?: readonly CommandKeywordKey[] | undefined;
 }
 
 const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescriptor>> = {
@@ -73,7 +68,8 @@ const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescrip
   graph: {
     labelKey: "graph.shortcutNav",
     descriptionKey: "graph.subtitle",
-    keywords: ["graph", "webgl", "links", "knowledge", "图谱"],
+    keywords: ["graph", "webgl", "links", "knowledge"],
+    keywordKeys: ["cmdk.keywordGraph"],
   },
   connect: {
     labelKey: "command.goConnectLabel",
@@ -105,12 +101,15 @@ export function buildCommandNavAction(
     description: t(descriptor.descriptionKey),
     shortcut: spec.chord,
     icon: <WorkspaceNavIcon className="size-4" iconKey={spec.iconKey} />,
-    keywords: [...descriptor.keywords],
+    keywords: [
+      ...descriptor.keywords,
+      ...(descriptor.keywordKeys ? commandKeywords(t, ...descriptor.keywordKeys) : []),
+    ],
     onSelect: () => void navigate({ to }),
   };
 }
 
-export function buildContextualCommandActions(params: {
+export interface ContextualCommandActionParams {
   readonly t: CommandTranslateFn;
   readonly navigate: CommandNavigateFn;
   readonly todoQuickAddText: string | null;
@@ -123,7 +122,9 @@ export function buildContextualCommandActions(params: {
   readonly filteredRecentDocsCount: number;
   readonly onCreateTodo: (text: string) => void;
   readonly onCreateArticle: (title: string) => void;
-}): CommandPaletteAction[] {
+}
+
+export function buildContextualCommandActions(params: ContextualCommandActionParams): CommandPaletteAction[] {
   const {
     t,
     navigate,
@@ -205,47 +206,4 @@ export function buildContextualCommandActions(params: {
   }
 
   return items;
-}
-
-export function buildAppearanceCommandActions(params: {
-  readonly t: CommandTranslateFn;
-  readonly effectiveTheme: "light" | "dark";
-  readonly surfaceTheme: SurfaceTheme;
-  readonly accent: AccentPreset;
-  readonly setSurfaceTheme: (next: SurfaceTheme) => void;
-  readonly setAccent: (next: AccentPreset) => void;
-  readonly onToggleTheme: () => void;
-}): CommandPaletteAction[] {
-  const { t, effectiveTheme, surfaceTheme, accent, setSurfaceTheme, setAccent, onToggleTheme } = params;
-  const accentLabels = getAccentLabels(t, "command");
-  const surfaceItems: CommandPaletteAction[] = [
-    { id: "surface-light", label: t("command.switchToLightLabel"), description: t("command.toggleThemeDesc"), icon: <SunIcon className="size-4" />, keywords: ["theme", "surface", "light", "bright"], onSelect: () => setSurfaceTheme("light") },
-    { id: "surface-light-dimmed", label: t("command.switchToLightDimmedLabel"), description: t("command.toggleThemeDesc"), icon: <SunIcon className="size-4 opacity-75" />, keywords: ["theme", "surface", "dimmed", "light", "soft", "warm"], onSelect: () => setSurfaceTheme("light-dimmed") },
-    { id: "surface-dark", label: t("command.switchToDarkLabel"), description: t("command.toggleThemeDesc"), icon: <MoonIcon className="size-4" />, keywords: ["theme", "surface", "dark"], onSelect: () => setSurfaceTheme("dark") },
-    { id: "surface-dark-dimmed", label: t("command.switchToDarkDimmedLabel"), description: t("command.toggleThemeDesc"), icon: <MoonIcon className="size-4 opacity-75" />, keywords: ["theme", "surface", "dimmed", "dark", "slate"], onSelect: () => setSurfaceTheme("dark-dimmed") },
-  ].filter(
-    (item) =>
-      item.id !== `surface-${surfaceTheme}` &&
-      item.id !== (effectiveTheme === "dark" ? "surface-light" : "surface-dark"),
-  );
-
-  return [
-    {
-      id: "toggle-theme",
-      label: effectiveTheme === "dark" ? t("command.switchToLightLabel") : t("command.switchToDarkLabel"),
-      description: t("command.toggleThemeDesc"),
-      icon: effectiveTheme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />,
-      keywords: ["theme", "dark", "light", surfaceTheme],
-      onSelect: onToggleTheme,
-    },
-    ...surfaceItems,
-    ...ACCENT_PRESETS.filter((preset) => preset !== accent).map((preset) => ({
-      id: `accent:${preset}`,
-      label: accentLabels[preset],
-      description: t("command.accentActionDesc"),
-      icon: <PaletteIcon className="size-4" />,
-      keywords: ["accent", "color", "theme", preset],
-      onSelect: () => setAccent(preset),
-    })),
-  ];
 }

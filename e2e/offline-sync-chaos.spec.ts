@@ -1466,7 +1466,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       expect(staleDeltaRes.body.rebootstrapReason).toBe("epoch_mismatch");
     });
 
-    test("4d · /settings?section=sync renders truthful SyncEngine state (zero inkade-yjs:) and HoldConfirm resets inkade_replica_* without touching inkade_outbox_*", async ({
+    test("4d · /settings?section=sync renders truthful SyncEngine state (zero inkade-yjs:) and the rebuild confirmation resets inkade_replica_* without touching inkade_outbox_*", async ({
       page,
       context,
       request,
@@ -1543,25 +1543,21 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       expect(idbBefore.replicaDbs.length).toBeGreaterThan(0);
       expect(idbBefore.outboxDbs.length).toBeGreaterThan(0);
 
-      // Hold 1.5s HoldConfirmButton to wipe ONLY inkade_replica_*
-      const holdBtn = page.locator('button[data-slot="hold-confirm-button"]').first();
-      await holdBtn.scrollIntoViewIfNeeded();
-      await holdBtn.hover();
-      await page.mouse.down();
+      // Standard destructive action: open the rebuild confirmation, then wipe ONLY inkade_replica_*
+      await page.getByRole("button", { name: "立即重建副本" }).click();
+      const rebuildConfirm = page.getByTestId("sync-rebuild-confirm");
+      await expect(rebuildConfirm).toBeVisible();
+      await rebuildConfirm.getByRole("button", { name: "重建副本", exact: true }).click();
 
-      try {
-        await expect
-          .poll(
-            async () => {
-              const idb = await inspectSyncIndexedDb(page);
-              return idb.replicaDbs.length === 0 || idb.replicaMeta.every((m) => m.lastSeq === 0);
-            },
-            { timeout: 10_000 },
-          )
-          .toBe(true);
-      } finally {
-        await page.mouse.up();
-      }
+      await expect
+        .poll(
+          async () => {
+            const idb = await inspectSyncIndexedDb(page);
+            return idb.replicaDbs.length === 0 || idb.replicaMeta.every((m) => m.lastSeq === 0);
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(true);
 
       // Assert inkade_outbox_* survived the replica reset intact
       const idbAfterReset = await inspectSyncIndexedDb(page);

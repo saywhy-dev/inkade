@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { Suspense } from "react";
 import { getSettingsSectionEntry } from "./settings/registry.ts";
@@ -51,13 +51,31 @@ export function SettingsLayoutAdapter({
 }
 
 /**
+ * `/settings/backup#mirror` is a pre-rebuild deep link into the old combined Backup page.
+ * The Markdown mirror card now lives on the Sync page, so redirect that hash there.
+ */
+export function resolveLegacyMirrorRedirect(
+  rawSection: string | undefined,
+): SettingsSectionId | null {
+  if (typeof window === "undefined") return null;
+  if ((rawSection ?? "").trim().toLowerCase() !== "backup") return null;
+  const hash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+  return hash === "mirror" ? "sync" : null;
+}
+
+/**
  * Track B — Full-Page Workspace Settings (`/settings/$section`).
  * If navigated directly to a personal slug via bookmark, gracefully renders its track.
  */
 export function SettingsPage({ section }: SettingsPageProps): React.ReactElement {
   const navigate = useNavigate();
-  const activeSection = resolveSettingsSection(section);
+  const legacyMirrorRedirect = resolveLegacyMirrorRedirect(section);
+  const activeSection = legacyMirrorRedirect ?? resolveSettingsSection(section);
   const track = isPersonalSettingsSection(activeSection) ? "personal" : "workspace";
+
+  if (legacyMirrorRedirect) {
+    return <Navigate params={{ section: legacyMirrorRedirect }} replace to="/settings/$section" />;
+  }
 
   return (
     <SettingsLayout activeSection={activeSection} track={track}>

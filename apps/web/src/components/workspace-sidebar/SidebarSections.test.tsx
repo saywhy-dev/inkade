@@ -351,6 +351,16 @@ describe("workspace sidebar sections", () => {
       expect(calls).toContain("space-dialog");
       click(harness.container.querySelector("button[aria-expanded]"));
       expect(calls).toContain("toggle-pinned");
+
+      // Space nodes carry a stable hook for the right-click EntityContextMenu and reuse the exact
+      // same entry list inside the hover `•••` menu (single source of truth).
+      expect(harness.container.querySelector(`[data-space-id="${SPACE.id}"]`)).not.toBeNull();
+      click(harness.container.querySelector(`[data-space-id="${SPACE.id}"] button[aria-label="Space actions"]`));
+      const schemaItem = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent?.includes("Field schema"),
+      );
+      click(schemaItem);
+      expect(calls).toContain("close");
     } finally {
       await handle.unmount();
     }

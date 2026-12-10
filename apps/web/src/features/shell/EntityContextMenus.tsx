@@ -2,19 +2,24 @@ import type { DocumentSummary, Space, SpaceId, TaskPriority } from "@inkade/core
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
 import {
+  ArchiveIcon,
   CalendarIcon,
   CheckCircleIcon,
   ClockIcon,
   CodeFileIcon,
   Columns2Icon,
+  Columns3Icon,
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  FilePlusIcon,
   FileTextIcon,
   FlagIcon,
   FolderMoveIcon,
+  GlobeIcon,
   HashtagIcon,
   Link2Icon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   PrinterIcon,
@@ -171,13 +176,20 @@ export function buildDocumentContextMenuEntries(
   return entries;
 }
 
+export type TaskSchedulePresetId = "today" | "tonight" | "tomorrow" | "anytime";
+export type TaskSchedulePresetIdExtended = TaskSchedulePresetId | "this_week";
+
 export interface TaskContextMenuHandlers {
   readonly completed: boolean;
   readonly isReadOnly?: boolean | undefined;
   readonly onToggleComplete?: (() => void) | undefined;
   readonly onOpenDetails: () => void;
-  readonly onSchedulePreset?: ((preset: "today" | "tonight" | "tomorrow" | "anytime") => void) | undefined;
+  readonly onSchedulePreset?: ((preset: TaskSchedulePresetId) => void) | undefined;
+  /** Optional widening of `onSchedulePreset` that also accepts the `this_week` preset. */
+  readonly onSchedulePresetWithWeek?: ((preset: TaskSchedulePresetIdExtended) => void) | undefined;
   readonly onSetPriority?: ((priority: TaskPriority | null) => void) | undefined;
+  readonly onManageTags?: (() => void) | undefined;
+  readonly onCopyLink?: (() => void) | undefined;
   readonly onDispatchAde?: (() => void) | undefined;
   readonly onConvertToDoc?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
@@ -189,25 +201,32 @@ export function buildTaskContextMenuEntries(
 ): EntityContextMenuEntry[] {
   const { isReadOnly = false } = handlers;
   const entries: EntityContextMenuEntry[] = [];
+  const selectSchedulePreset = (preset: TaskSchedulePresetId): void => {
+    if (handlers.onSchedulePresetWithWeek) handlers.onSchedulePresetWithWeek(preset);
+    else handlers.onSchedulePreset?.(preset);
+  };
 
   if (!isReadOnly && handlers.onToggleComplete) {
     entries.push({ kind: "item", id: "toggle-complete", label: t("common.contextToggleComplete"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "Space", onSelect: handlers.onToggleComplete });
   }
   entries.push({ kind: "item", id: "open-details", label: t("common.contextOpenDetails"), icon: <ExternalLinkIcon className="size-3.5" />, shortcut: "⏎", onSelect: handlers.onOpenDetails });
 
-  if (!isReadOnly && (handlers.onSchedulePreset || handlers.onSetPriority)) {
+  if (!isReadOnly && (handlers.onSchedulePreset || handlers.onSchedulePresetWithWeek || handlers.onSetPriority)) {
     entries.push({ kind: "separator", id: "sep-props" });
-    if (handlers.onSchedulePreset) {
+    if (handlers.onSchedulePreset || handlers.onSchedulePresetWithWeek) {
       entries.push({
         kind: "sub",
         id: "schedule-sub",
         label: t("common.contextSchedule"),
         icon: <CalendarIcon className="size-3.5" />,
         items: [
-          { kind: "item", id: "sched-today", label: t("tasks.whenToday"), onSelect: () => handlers.onSchedulePreset?.("today") },
-          { kind: "item", id: "sched-tonight", label: t("tasks.whenTonight"), onSelect: () => handlers.onSchedulePreset?.("tonight") },
-          { kind: "item", id: "sched-tomorrow", label: t("tasks.whenTomorrow"), onSelect: () => handlers.onSchedulePreset?.("tomorrow") },
-          { kind: "item", id: "sched-anytime", label: t("tasks.whenAnytime"), onSelect: () => handlers.onSchedulePreset?.("anytime") },
+          { kind: "item", id: "sched-today", label: t("tasks.whenToday"), onSelect: () => selectSchedulePreset("today") },
+          { kind: "item", id: "sched-tonight", label: t("tasks.whenTonight"), onSelect: () => selectSchedulePreset("tonight") },
+          { kind: "item", id: "sched-tomorrow", label: t("tasks.whenTomorrow"), onSelect: () => selectSchedulePreset("tomorrow") },
+          ...(handlers.onSchedulePresetWithWeek
+            ? [{ kind: "item" as const, id: "sched-this-week", label: t("composer.whenThisWeek"), onSelect: () => handlers.onSchedulePresetWithWeek?.("this_week") }]
+            : []),
+          { kind: "item", id: "sched-anytime", label: t("tasks.whenAnytime"), onSelect: () => selectSchedulePreset("anytime") },
         ],
       });
     }
@@ -226,6 +245,16 @@ export function buildTaskContextMenuEntries(
         ],
       });
     }
+    if (handlers.onManageTags) {
+      entries.push({ kind: "item", id: "tags", label: t("common.contextTags"), icon: <HashtagIcon className="size-3.5" />, shortcut: "L", onSelect: handlers.onManageTags });
+    }
+  }
+
+  if (handlers.onCopyLink) {
+    entries.push(
+      { kind: "separator", id: "sep-copy" },
+      { kind: "item", id: "copy-link", label: t("common.contextCopyLink"), icon: <Link2Icon className="size-3.5" />, onSelect: handlers.onCopyLink },
+    );
   }
 
   if (!isReadOnly && (handlers.onDispatchAde || handlers.onConvertToDoc)) {
@@ -293,6 +322,48 @@ export function buildInboxContextMenuEntries(
     if (!isReadOnly && handlers.onDispatchAde) {
       entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, onSelect: handlers.onDispatchAde });
     }
+  }
+  return entries;
+}
+
+export interface SpaceContextMenuHandlers {
+  readonly space: Pick<Space, "id" | "name">;
+  readonly isReadOnly?: boolean | undefined;
+  readonly onCreateDoc?: (() => void) | undefined;
+  readonly onEditSpace?: (() => void) | undefined;
+  readonly onOpenFieldSchema?: (() => void) | undefined;
+  readonly onPublishGarden?: (() => void) | undefined;
+  readonly onArchiveSpace?: (() => void) | undefined;
+}
+
+/**
+ * Sidebar `Space` node context menu — mirrors the Linear space row verbs so secondary space
+ * mutations stop living in hover-only `•••` affordances.
+ */
+export function buildSpaceContextMenuEntries(
+  handlers: SpaceContextMenuHandlers,
+  t: ContextMenuTranslateFn,
+): EntityContextMenuEntry[] {
+  const { isReadOnly = false } = handlers;
+  if (isReadOnly) return [];
+  const entries: EntityContextMenuEntry[] = [];
+  if (handlers.onCreateDoc) {
+    entries.push({ kind: "item", id: "space-new-doc", label: t("nav.newDocHere"), icon: <FilePlusIcon className="size-3.5" />, shortcut: "C", onSelect: handlers.onCreateDoc });
+  }
+  if (handlers.onEditSpace) {
+    entries.push({ kind: "item", id: "space-edit", label: t("nav.renameOrEdit"), icon: <PencilIcon className="size-3.5" />, onSelect: handlers.onEditSpace });
+  }
+  if (handlers.onOpenFieldSchema) {
+    entries.push({ kind: "item", id: "space-schema", label: t("common.contextFieldSchema"), icon: <Columns3Icon className="size-3.5" />, onSelect: handlers.onOpenFieldSchema });
+  }
+  if (handlers.onPublishGarden || handlers.onArchiveSpace) {
+    entries.push({ kind: "separator", id: "sep-space-secondary" });
+  }
+  if (handlers.onPublishGarden) {
+    entries.push({ kind: "item", id: "space-publish", label: t("garden.publishAction"), icon: <GlobeIcon className="size-3.5" />, onSelect: handlers.onPublishGarden });
+  }
+  if (handlers.onArchiveSpace) {
+    entries.push({ kind: "item", id: "space-archive", label: t("nav.archiveSpace"), icon: <ArchiveIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onArchiveSpace });
   }
   return entries;
 }

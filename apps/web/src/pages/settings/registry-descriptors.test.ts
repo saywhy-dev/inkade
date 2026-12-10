@@ -20,6 +20,7 @@ import {
   resolveSettingsSection,
   SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
+  type SettingsSectionId,
 } from "./types.ts";
 
 describe("settings Layer 1 single section registry", () => {
@@ -89,6 +90,29 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
     expect(uniqueIds.has("ai-enable")).toBe(true);
     expect(uniqueIds.has("ai-endpoint")).toBe(true);
     expect(uniqueIds.has("embedding-endpoint")).toBe(true);
+  });
+
+  test("indexes every merged-card search anchor with an exact section target", () => {
+    const expected: Readonly<Record<string, SettingsSectionId>> = {
+      "integrations-clipper": "integrations",
+      "integrations-rss": "integrations",
+      "integrations-webhook": "integrations",
+      "integrations-audio": "integrations",
+      "sync-markdown-mirror": "sync",
+      "publishing-share-links": "publishing",
+      "security-audit-logs": "security-audit",
+      "tags-management": "tags-templates",
+    };
+    for (const [id, sectionId] of Object.entries(expected)) {
+      const item = SETTINGS_ITEM_CATALOG.find((entry) => entry.id === id);
+      expect({ id, sectionId: item?.sectionId }).toEqual({ id, sectionId });
+      expect(item?.keywords.length).toBeGreaterThan(0);
+    }
+
+    expect(filterSettingsItems("webhook").map((item) => item.id)).toContain("integrations-webhook");
+    expect(filterSettingsItems("clipper").map((item) => item.id)).toContain("integrations-clipper");
+    expect(filterSettingsItems("mirror").map((item) => item.id)).toContain("sync-markdown-mirror");
+    expect(filterSettingsItems("标签治理").map((item) => item.id)).toContain("tags-management");
   });
 
   test("filterSettingsItems matches gateway, endpoint, and sepia queries", () => {

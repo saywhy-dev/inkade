@@ -39,7 +39,7 @@ const DOC: DocumentSummary = {
   version: 2,
   trashedAt: null,
   properties: null,
-  tags: [],
+  tags: ["architecture"],
   pinned: false,
   unreadAgentUpdate: false,
   lastEditedByType: "human",
@@ -56,12 +56,12 @@ const DISPLAY_OPTIONS: LibraryDisplayOptions = {
   density: "comfortable",
 };
 
-const TOUCH_EXPAND_TOKENS = [
-  "[--inkade-touch-expand-block-pad:2px]",
-  "[--inkade-touch-expand-inline-pad:2px]",
-];
+const CONTEXT_ITEMS = [
+  { kind: "item", id: "open", label: "Open", onSelect: () => undefined },
+  { kind: "item", id: "trash", label: "Move to Trash", variant: "destructive", onSelect: () => undefined },
+] as const;
 
-describe("LibraryListRowItem space pill touch target", () => {
+describe("LibraryListRowItem compact Linear-grade row", () => {
   let harness: WebDomHarness | null = null;
   let rendered: RenderedAppHandle | null = null;
 
@@ -72,7 +72,7 @@ describe("LibraryListRowItem space pill touch target", () => {
     harness = null;
   });
 
-  it("expands the 69x21 space pill to a 24px+ hit box bounded by its own slot and pad", async () => {
+  it("renders one primary axis with a hover checkbox, no inline space switcher, and a right-click menu", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const card = presentLibraryCard({
       doc: DOC,
@@ -82,39 +82,29 @@ describe("LibraryListRowItem space pill touch target", () => {
     });
     rendered = await renderWithApp(
       <LibraryListRowItem
-        activeSpaces={[SPACE]}
         card={card}
+        contextMenuItems={[...CONTEXT_ITEMS]}
         displayOptions={DISPLAY_OPTIONS}
         hasAnyBulkSelected={false}
         isBulkSelected={false}
         isCompact={false}
-        isLgUp
-        isSplitActive={false}
-        kindLabel="Article"
-        onMoveSpace={() => undefined}
         onSelectRow={() => undefined}
-        onTogglePin={() => undefined}
         onToggleSelection={() => undefined}
-        onToggleSplit={() => undefined}
         rowRef={() => undefined}
-        selectedDocId={null}
         virtualIndex={0}
         virtualStart={0}
       />,
     );
 
-    const pill = rendered.container.querySelector<HTMLButtonElement>(
-      'button[data-touch-expand="true"][title]',
-    );
-    expect(pill).not.toBeNull();
-    const cluster = pill?.parentElement;
-    expect(cluster).not.toBeNull();
-    for (const token of TOUCH_EXPAND_TOKENS) {
-      expect(cluster?.className).toContain(token);
-    }
-    // The rendered box itself also reaches the 24px minimum on touch/mobile, so a direct size
-    // probe (not only a hit-area probe) sees a compliant target.
-    expect(pill?.className).toContain("max-md:min-h-6");
-    expect(pill?.className).toContain("pointer-coarse:min-h-6");
+    const container = rendered.container;
+    // Row-level property mutations moved into the shared context menu: no inline space dropdown.
+    expect(container.querySelector('button[data-touch-expand="true"]')).toBeNull();
+    expect(container.textContent).toContain("Inline library row");
+    // Single optional excerpt line stays the only secondary row.
+    expect(container.querySelector("p")?.textContent).toContain("Row excerpt");
+    // Hover-revealed bulk checkbox remains the one leading affordance.
+    expect(container.querySelector('[aria-label^="Select "]')).not.toBeNull();
+    // Tags + relative timestamp still surface as trailing high-signal meta.
+    expect(container.textContent).toContain("architecture");
   });
 });

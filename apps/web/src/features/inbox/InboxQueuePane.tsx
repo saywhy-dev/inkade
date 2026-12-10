@@ -1,15 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Button,
-  GlideHighlight,
-  Input,
-  ScrollArea,
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@inkade/ui";
-import { SearchIcon } from "@inkade/ui/icons";
+import { Button, cn, Input, ScrollArea } from "@inkade/ui";
+import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useEventListener } from "usehooks-ts";
+import { hasActiveOverlayInDom, isEditableEventTarget } from "../../lib/shortcuts.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -19,8 +14,8 @@ import {
   type InboxFilterTabDescriptor,
   InboxQueueAskBar,
   InboxQueueEmptyState,
-  InboxQueueRowItem,
 } from "./InboxQueueRowItem.tsx";
+import { InboxQueueVirtualRows } from "./InboxQueueVirtualRows.tsx";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
 
 export interface InboxQueuePaneProps {
@@ -36,6 +31,11 @@ export interface InboxQueuePaneProps {
   readonly isLoading: boolean;
   readonly isError?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly hasFilteredOutItems?: boolean | undefined;
+  readonly onClearUnreadOnly?: (() => void) | undefined;
+  readonly onDismissItem?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onDispatchAdeItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSelectItem: (itemId: string) => void;
   readonly onToggleUnreadItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSnoozeItem?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
@@ -59,6 +59,129 @@ function buildInboxFilterTabs(
   ];
 }
 
+function InboxQueuePillTabs({
+  filterTabs,
+  activeTab,
+  onChangeTab,
+}: {
+  readonly filterTabs: readonly InboxFilterTabDescriptor[];
+  readonly activeTab: InboxFilterTab;
+  readonly onChangeTab: (tab: InboxFilterTab) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      aria-label={t("inbox.filterTabsAria")}
+      className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      role="tablist"
+    >
+      {filterTabs.map((tab) => {
+        const active = activeTab === tab.id;
+        return (
+          <button
+            aria-label={tab.fullLabel}
+            aria-selected={active}
+            className={cn(
+              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] transition-colors duration-[var(--duration-micro)]",
+              active
+                ? "bg-secondary font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+            data-testid={`inbox-pill-tab-${tab.id}`}
+            key={tab.id}
+            onClick={() => onChangeTab(tab.id)}
+            role="tab"
+            title={tab.fullLabel}
+            type="button"
+          >
+            <span>{tab.label}</span>
+            {tab.count > 0 ? (
+              <span aria-hidden="true" className="font-mono text-[10px] tabular-nums opacity-70">
+                {tab.count}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function InboxQueueSearch({
+  value,
+  onChange,
+}: {
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const visible = open || value.trim().length > 0;
+
+  useEffect(() => {
+    if (!visible) return;
+    const id = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [visible]);
+
+  useEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (hasActiveOverlayInDom() || isEditableEventTarget(event.target)) return;
+    event.preventDefault();
+    setOpen(true);
+  });
+
+  if (!visible) {
+    return (
+      <div className="flex min-w-0 flex-1 justify-end">
+        <Button
+          aria-label={t("inbox.searchQueueAria")}
+          onClick={() => setOpen(true)}
+          size="icon-xs"
+          title={t("inbox.searchQueueAria")}
+          variant="ghost"
+        >
+          <SearchIcon className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <Input
+        aria-label={t("inbox.filterPlaceholder")}
+        className="min-w-0 flex-1"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          onChange("");
+          setOpen(false);
+        }}
+        placeholder={t("inbox.filterPlaceholder")}
+        ref={inputRef}
+        size="xs"
+        startAddon={<SearchIcon />}
+        value={value}
+      />
+      <Button
+        aria-label={t("common.clear")}
+        onClick={() => {
+          onChange("");
+          setOpen(false);
+        }}
+        size="icon-xs"
+        title={t("common.clear")}
+        variant="ghost"
+      >
+        <CloseIcon className="size-3" />
+      </Button>
+    </div>
+  );
+}
+
 function InboxQueueScrollContent({
   props,
   filterTabs,
@@ -77,9 +200,6 @@ function InboxQueueScrollContent({
     activeTab,
     filterText,
     snoozedCount,
-    exitingItemIds,
-    selectedItemId,
-    onSelectItem,
     onChangeTab,
     onChangeFilterText,
     scrollToIndexRef,
@@ -118,11 +238,14 @@ function InboxQueueScrollContent({
           activeTabLabel={activeTabLabel}
           filterText={filterText}
           firstNonEmptyOtherTab={firstNonEmptyOtherTab}
+          hasFilteredOutItems={props.hasFilteredOutItems === true}
           isError={isError}
           onChangeFilterText={onChangeFilterText}
           onChangeTab={onChangeTab}
+          onClearUnreadOnly={props.onClearUnreadOnly}
           onRetry={onRetry}
           snoozedCount={snoozedCount}
+          unreadOnly={props.unreadOnly === true}
         />
       ) : (
         <MasterListBody>
@@ -139,32 +262,13 @@ function InboxQueueScrollContent({
               ) : null}
             </div>
           ) : null}
-          <GlideHighlight
-            className="relative w-full"
-            highlightClassName="rounded-md bg-muted/45"
-            mode="pointer"
-            style={{ height: `${virtualizer.getTotalSize()}px` }}
-          >
-            {virtualizer.getVirtualItems().map((virtualRow) => {
-              const item = filteredItems[virtualRow.index];
-              if (!item) return null;
-              return (
-                <InboxQueueRowItem
-                  index={virtualRow.index}
-                  isExiting={exitingItemIds.has(item.id)}
-                  isSelected={selectedItemId === item.id}
-                  item={item}
-                  key={item.id}
-                  measureElement={virtualizer.measureElement}
-                  onOpenDocument={props.onOpenItemDocument}
-                  onSelectItem={onSelectItem}
-                  onSnooze={props.onSnoozeItem}
-                  onToggleUnread={props.onToggleUnreadItem}
-                  start={virtualRow.start}
-                />
-              );
-            })}
-          </GlideHighlight>
+          <InboxQueueVirtualRows
+            items={filteredItems}
+            measureElement={virtualizer.measureElement}
+            props={props}
+            totalSize={virtualizer.getTotalSize()}
+            virtualRows={virtualizer.getVirtualItems()}
+          />
         </MasterListBody>
       )}
       {!isLoading && filteredItems.length > 0 ? (
@@ -199,39 +303,18 @@ export function InboxQueuePane(props: InboxQueuePaneProps): React.ReactElement {
           />
         ) : undefined
       }
-      header={
-        <Input
-          className="min-w-0 flex-1"
-          onChange={(e) => props.onChangeFilterText(e.target.value)}
-          placeholder={t("inbox.filterPlaceholder")}
-          size="xs"
-          startAddon={<SearchIcon />}
-          value={props.filterText}
-        />
-      }
+      header={<InboxQueueSearch onChange={props.onChangeFilterText} value={props.filterText} />}
       hideOnMobileWhenSelected={Boolean(props.selectedItemId)}
       maxWidth={480}
       minWidth={272}
       pane="inboxList"
       resizeAriaLabel={t("inbox.resizeQueueAria")}
       secondaryFilters={
-        <SegmentedControl aria-label={t("inbox.filterTabsAria")} className="w-full" role="tablist" size="sm">
-          {filterTabs.map((tab) => (
-            <SegmentedControlItem
-              aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-              aria-selected={props.activeTab === tab.id}
-              className="min-w-0 flex-1 justify-center gap-1 px-1.5"
-              key={tab.id}
-              onClick={() => props.onChangeTab(tab.id)}
-              pressed={props.activeTab === tab.id}
-              role="tab"
-              title={tab.fullLabel}
-            >
-              <span className="truncate">{tab.label}</span>
-              {tab.count > 0 && <span className="shrink-0 font-mono text-[10px] tabular-nums">{tab.count}</span>}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        <InboxQueuePillTabs
+          activeTab={props.activeTab}
+          filterTabs={filterTabs}
+          onChangeTab={props.onChangeTab}
+        />
       }
       testId="inbox-list-pane"
     >

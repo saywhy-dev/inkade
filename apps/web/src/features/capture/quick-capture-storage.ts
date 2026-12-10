@@ -34,9 +34,19 @@ export const QUICK_CAPTURE_STORAGE_KEYS = {
   draft: "inkade:quick-capture-draft:v1",
 } as const;
 
+/**
+ * Draft targets cover every unified creation mode. `space` is the legacy pre-unification label for
+ * a plain note; older drafts that still carry it keep restoring as a note instead of being dropped.
+ */
+const QUICK_CAPTURE_DRAFT_TARGETS = ["note", "task", "daily", "inbox", "space"] as const;
+
+export type QuickCaptureDraftTarget = (typeof QUICK_CAPTURE_DRAFT_TARGETS)[number];
+
 const QUICK_CAPTURE_DRAFT_SCHEMA = z
   .object({
-    target: z.enum(["daily", "inbox", "space"]),
+    target: z.enum(QUICK_CAPTURE_DRAFT_TARGETS),
+    /** Optional so drafts written before title persistence still validate. */
+    title: z.string(),
     spaceId: z.string(),
     text: z.string(),
     sourceUrl: z.string(),
@@ -49,7 +59,8 @@ const QUICK_CAPTURE_DRAFT_SCHEMA = z
 export type StoredQuickCaptureDraft = z.infer<typeof QUICK_CAPTURE_DRAFT_SCHEMA>;
 
 export interface QuickCaptureFormDraftValues {
-  readonly target: "daily" | "inbox" | "space";
+  readonly target: QuickCaptureDraftTarget;
+  readonly title?: string | undefined;
   readonly spaceId: string;
   readonly text: string;
   readonly sourceUrl: string;
@@ -150,7 +161,8 @@ export function readQuickCaptureDraft(): StoredQuickCaptureDraft | null {
 
 export function writeQuickCaptureDraft(values: QuickCaptureFormDraftValues): void {
   const storage = getLocalStorage();
-  if (!values.text.trim() && !values.sourceUrl.trim() && !values.tagsText.trim()) {
+  const hasTitle = Boolean(values.title?.trim());
+  if (!hasTitle && !values.text.trim() && !values.sourceUrl.trim() && !values.tagsText.trim()) {
     removeStorageKey(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
     return;
   }

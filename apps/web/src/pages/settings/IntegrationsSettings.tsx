@@ -20,7 +20,10 @@ export function IntegrationsSettings(): React.ReactElement {
         title={t("settings.sectionIntegrationsLabel")}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5"
+        data-setting-id="integrations-clipper"
+      >
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
             <ScissorsIcon className="size-4" />
@@ -36,7 +39,7 @@ export function IntegrationsSettings(): React.ReactElement {
         </Button>
       </div>
 
-      <ConnectAiPage />
+      <ConnectAiPage embedded />
 
       <BackupIngestTab activeSpaces={activeSpaces} />
     </div>

@@ -28,6 +28,8 @@ import {
 } from "@inkade/editor/core";
 import type { ReaderTypographyPrefs } from "@inkade/editor/core";
 import type React from "react";
+import { useCallback } from "react";
+import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 
 export interface DocumentArticleEditStageProps {
   readonly doc: DocumentRecord;
@@ -118,6 +120,12 @@ export interface DocumentArticleEditStageProps {
 
 export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): React.ReactElement {
   const { doc, highlights, bindings } = props;
+  const sendMessageKey = useSendMessageKey();
+  // Highlight replies (document comment box) honor the shared "send message key" preference.
+  const shouldSubmitReplyOnKeyDown = useCallback(
+    (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
+    [sendMessageKey],
+  );
   const hasMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
 
   const sharedMarginaliaProps = {
@@ -144,6 +152,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
     onUpdateHighlight: props.onUpdateHighlight,
     readOnly: props.isReadOnly,
     replyingHighlightId: props.replyingHighlightId,
+    shouldSubmitOnKeyDown: shouldSubmitReplyOnKeyDown,
     sendingHighlightId: props.sendingHighlightId,
     statusFilter: props.highlightStatusFilter,
   };

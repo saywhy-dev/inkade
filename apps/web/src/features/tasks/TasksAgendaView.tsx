@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { AGENDA_CONFIG } from "../shared/task-presenters.ts";
 import { shiftDailyDate } from "../shell/dates.ts";
+import { useUserPreferences } from "../shell/preferences-store.ts";
 import { AgendaAnytimeRail } from "./AgendaAnytimeRail.tsx";
 import type { AgendaCalendarViewType, AgendaEventExt } from "./agenda-projection-helpers.ts";
 import {
@@ -104,6 +105,8 @@ export function TasksAgendaView({
     end: `${shiftDailyDate(todayDate, 7)}T23:59:59Z`,
   }));
   const [selectedExternal, setSelectedExternal] = useState<SelectedExternalEvent | null>(null);
+  // FullCalendar uses 0 = Sunday / 1 = Monday, matching `preferences.layout.weekStartDay`.
+  const weekStartsOn = useUserPreferences().preferences.layout.weekStartDay === "sunday" ? 0 : 1;
 
   const projection = useAgendaEventProjection({ tasks, activeDate, calendarView, visibleRange, readonly });
   const dnd = useAgendaDragDrop({ anytimeRef, readonly, tasksByTargetId: projection.tasksByTargetId, onUpdateSchedule });
@@ -167,7 +170,7 @@ export function TasksAgendaView({
             dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
             eventClick={handleEventClick} eventContent={renderAgendaEventContent}
             eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
-            events={projection.calendarEvents} headerToolbar={false} height={calendarHeight}
+            events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
             initialDate={todayDate} initialView={calendarView}
             locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
             nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}

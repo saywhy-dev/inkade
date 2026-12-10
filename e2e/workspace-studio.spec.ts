@@ -217,7 +217,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "校验并修复副本" })).toBeVisible();
     await expect(page.getByRole("button", { name: "复制同步状态" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "按住 1.5s 重建副本（保留 Outbox）" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "立即重建副本" })).toBeVisible();
   });
 
   test("3. Super Cmd+K Hybrid Semantic Hub: Mode Toggle, URL Clip Ingest & Shift+Enter Split-Pane", async ({
@@ -556,7 +556,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const viewSwitcher = page.locator('[aria-label="视图模式"]');
     await viewSwitcher.getByRole("button", { name: "卡片墙" }).click();
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
-    const displayPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
+    const displayPopover = page.locator(
+      '[data-control-ui="popover"][data-slot="content"][data-open]',
+    );
     await expect(displayPopover).toBeVisible();
     await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
     await page.keyboard.press("Escape");

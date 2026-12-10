@@ -452,8 +452,11 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
         )
         .toBeGreaterThanOrEqual(1);
 
-      // Navigate to Sync settings and verify dead-letter management UI renders
+      // Navigate to Sync settings and verify dead-letter management UI renders (collapsed by default)
       await page.goto("/settings?section=sync", { waitUntil: "domcontentloaded" });
+      const deadLettersToggle = page.getByTestId("sync-dead-letters-toggle");
+      await expect(deadLettersToggle).toBeVisible({ timeout: 15_000 });
+      await deadLettersToggle.click();
       const retryBtn = page.getByRole("button", { name: /重试|Retry/i }).first();
       await expect(retryBtn).toBeVisible({ timeout: 15_000 });
 

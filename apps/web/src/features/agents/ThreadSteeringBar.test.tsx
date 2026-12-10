@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { asThreadBindingId } from "@inkade/core";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { usePreferencesStore } from "../shell/preferences-store.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { ThreadSteeringBar } from "./ThreadSteeringBar.tsx";
 
@@ -17,12 +18,16 @@ function makeBinding() {
   } as never;
 }
 
-function pressEnter(input: HTMLInputElement, options: { readonly isComposing: boolean }): KeyboardEvent {
+function pressEnter(
+  input: HTMLInputElement,
+  options: { readonly isComposing: boolean; readonly metaKey?: boolean },
+): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key: "Enter",
     bubbles: true,
     cancelable: true,
     isComposing: options.isComposing,
+    metaKey: options.metaKey ?? false,
   });
   input.dispatchEvent(event);
   return event;
@@ -33,6 +38,10 @@ describe("ThreadSteeringBar IME guard", () => {
 
   beforeEach(() => {
     harness = installWebDomHarness({ locale: "en-US" });
+  });
+
+  afterEach(() => {
+    usePreferencesStore.getState().updatePreferences({ layout: { sendMessageKey: "mod-enter" } });
   });
 
   afterEach(() => {
@@ -64,6 +73,54 @@ describe("ThreadSteeringBar IME guard", () => {
 
     await act(async () => {
       pressEnter(input, { isComposing: true });
+      await Promise.resolve();
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Default preference is `mod-enter`: a bare Enter must NOT submit (it inserts a newline).
+    await act(async () => {
+      pressEnter(input, { isComposing: false });
+      await Promise.resolve();
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pressEnter(input, { isComposing: false, metaKey: true });
+      await Promise.resolve();
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    await rendered.unmount();
+  });
+
+  test("`enter` preference submits on bare Enter and keeps Shift+Enter for line breaks", async () => {
+    usePreferencesStore.getState().updatePreferences({ layout: { sendMessageKey: "enter" } });
+    const onSubmit = mock(() => undefined);
+    const rendered = await renderWithApp(
+      <ThreadSteeringBar
+        binding={makeBinding()}
+        draft="发送这条"
+        mode="queued"
+        onDraftChange={() => undefined}
+        onSubmit={onSubmit}
+        onToggleMode={() => undefined}
+      />,
+    );
+    const input = await (async () => {
+      for (let i = 0; i < 20; i += 1) {
+        const found = rendered.container.querySelector<HTMLInputElement>("input");
+        if (found) return found;
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+      throw new Error("steering input not rendered");
+    })();
+
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, shiftKey: true }),
+      );
       await Promise.resolve();
     });
     expect(onSubmit).not.toHaveBeenCalled();

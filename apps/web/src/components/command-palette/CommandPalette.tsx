@@ -12,20 +12,22 @@ import {
   CommandSeparator,
   Skeleton,
 } from "@inkade/ui";
-import { SearchIcon } from "@inkade/ui/icons";
+import { ChevronLeftIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CommandEntryRow } from "./CommandEntryRow.tsx";
 import { CommandPaletteFooter, CommandPreviewPane } from "./CommandPreviewPane.tsx";
 import { CommandSearchHeader } from "./CommandSearchHeader.tsx";
 import { buildCommandPaletteGroups } from "./command-helpers.ts";
 import {
-  extractHighlightedEntryId,
-  getEntryDocumentTarget,
+  type CommandPaletteAction,
   type CommandPaletteProps,
-  type CommandSearchMode,
+  type CommandPaletteSubAction,
+  extractHighlightedEntryId,
   type InternalCommandPaletteEntry,
+  type InternalCommandPaletteGroup,
 } from "./command-palette-types.tsx";
+import { handleCommandPaletteKeyDown } from "./command-palette-keydown.ts";
 
 export type {
   CommandHitMatchSource,
@@ -36,50 +38,15 @@ export type {
   CommandPaletteProps,
   CommandPaletteScopeLockChip,
   CommandPaletteSearchHit,
+  CommandPaletteSubAction,
   CommandPaletteUrlClipAction,
   CommandSearchMode,
 } from "./command-palette-types.tsx";
 
-function handleCommandPaletteKeyDown(
-  event: React.KeyboardEvent<HTMLDivElement>,
-  ctx: {
-    readonly query: string;
-    readonly searchMode: CommandSearchMode;
-    readonly activeEntry: InternalCommandPaletteEntry | null;
-    readonly untitledLabel: string;
-    readonly onOpenChange: (open: boolean) => void;
-    readonly onTabAction?: CommandPaletteProps["onTabAction"];
-    readonly onBackspaceEmpty?: CommandPaletteProps["onBackspaceEmpty"];
-    readonly onSearchModeChange?: CommandPaletteProps["onSearchModeChange"];
-    readonly onOpenInSplit?: CommandPaletteProps["onOpenInSplit"];
-    readonly onDispatchAde?: CommandPaletteProps["onDispatchAde"];
-  },
-): void {
-  if (event.nativeEvent.isComposing) return;
-  if (event.key === "Tab" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && ctx.onTabAction) {
-    const targetEntry = ctx.activeEntry && ctx.activeEntry.entryType !== "url-clip" ? ctx.activeEntry : null;
-    if (ctx.onTabAction(targetEntry)) { event.preventDefault(); event.stopPropagation(); return; }
-  }
-  if (event.key === "Backspace" && ctx.query.length === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && ctx.onBackspaceEmpty) {
-    if (ctx.onBackspaceEmpty()) { event.preventDefault(); event.stopPropagation(); return; }
-  }
-  if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "k" && ctx.onSearchModeChange) {
-    event.preventDefault(); event.stopPropagation();
-    ctx.onSearchModeChange(ctx.searchMode === "hybrid" ? "keyword" : "hybrid");
-    return;
-  }
-  if (event.key !== "Enter") return;
-  const targetDoc = getEntryDocumentTarget(ctx.activeEntry, ctx.untitledLabel);
-  if (!targetDoc) return;
-  if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && ctx.onOpenInSplit) {
-    event.preventDefault(); event.stopPropagation(); ctx.onOpenChange(false);
-    ctx.onOpenInSplit(targetDoc.documentId);
-    return;
-  }
-  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && ctx.onDispatchAde) {
-    event.preventDefault(); event.stopPropagation(); ctx.onOpenChange(false);
-    ctx.onDispatchAde(targetDoc.documentId, targetDoc.title);
-  }
+interface SubPanelState {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly CommandPaletteSubAction[];
 }
 
 function CommandPaletteLoadingSkeleton(): React.ReactElement {
@@ -99,6 +66,124 @@ function CommandPaletteLoadingSkeleton(): React.ReactElement {
   );
 }
 
+function matchesSubAction(item: CommandPaletteSubAction, query: string): boolean {
+  if (!query) return true;
+  return (
+    item.label.toLowerCase().includes(query) ||
+    Boolean(item.description?.toLowerCase().includes(query)) ||
+    Boolean(item.keywords?.some((keyword) => keyword.toLowerCase().includes(query)))
+  );
+}
+
+function CommandPaletteSubPanelBar({
+  title,
+  onBack,
+}: {
+  readonly title: string;
+  readonly onBack: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className="flex w-full min-w-0 items-center gap-2 border-b border-border/70 px-3.5 py-1"
+      data-testid="command-subpanel-bar"
+    >
+      <button
+        aria-label={t("cmdk.subBackAria")}
+        className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        data-testid="command-subpanel-back"
+        onClick={onBack}
+        type="button"
+      >
+        <ChevronLeftIcon className="size-3.5 shrink-0" />
+        <span className="max-w-64 truncate">{title}</span>
+      </button>
+      <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{t("cmdk.subHint")}</span>
+    </div>
+  );
+}
+
+function CommandPaletteResults({
+  groups,
+  loading,
+  onHover,
+  onSelect,
+}: {
+  readonly groups: readonly InternalCommandPaletteGroup[];
+  readonly loading: boolean;
+  readonly onHover: (entryId: string) => void;
+  readonly onSelect: (entry: InternalCommandPaletteEntry) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <CommandList className="min-w-0 flex-1 pb-2" getResultsLabel={(count: number) => t("command.resultsCount", { count })}>
+      {loading && <CommandPaletteLoadingSkeleton />}
+      {groups.length === 0 && !loading && (
+        <CommandEmpty>
+          <div className="flex flex-col items-center gap-1.5 py-6 text-center">
+            <SearchIcon className="size-5 text-muted-foreground/70" />
+            <p className="text-sm font-medium text-foreground">{t("command.noResultsTitle")}</p>
+            <p className="text-xs text-muted-foreground">{t("command.noResultsDesc")}</p>
+          </div>
+        </CommandEmpty>
+      )}
+      {groups.map((group, groupIdx) => (
+        <div key={group.value}>
+          {groupIdx > 0 && <CommandSeparator />}
+          <CommandGroup>
+            <CommandGroupLabel>{group.value}</CommandGroupLabel>
+            {group.items.map((entry) => (
+              <CommandEntryRow entry={entry} key={entry.id} onHover={onHover} onSelect={onSelect} />
+            ))}
+          </CommandGroup>
+        </div>
+      ))}
+    </CommandList>
+  );
+}
+
+function activateEntry(
+  entry: InternalCommandPaletteEntry,
+  handlers: {
+    readonly onOpenChange: (open: boolean) => void;
+    readonly onSelectHit?: CommandPaletteProps["onSelectHit"];
+    readonly onSelectDocument?: CommandPaletteProps["onSelectDocument"];
+    readonly pushSubPanel: (action: CommandPaletteAction) => void;
+  },
+): void {
+  if (entry.entryType === "url-clip") { if (!entry.urlClip.loading) entry.urlClip.onClip(); return; }
+  if (entry.entryType === "action" && entry.action.submenu && entry.action.submenu.length > 0) {
+    handlers.pushSubPanel(entry.action);
+    return;
+  }
+  handlers.onOpenChange(false);
+  if (entry.entryType === "hit") handlers.onSelectHit?.(entry.hit);
+  else if (entry.entryType === "document") handlers.onSelectDocument?.(entry.document.id);
+  else entry.action.onSelect();
+}
+
+function toSubPanelEntries(
+  items: readonly CommandPaletteSubAction[],
+  subQuery: string,
+): readonly InternalCommandPaletteEntry[] {
+  return items
+    .filter((item) => matchesSubAction(item, subQuery))
+    .map((item) => ({
+      id: `sub:${item.id}`,
+      entryType: "action",
+      label: item.label,
+      action: {
+        id: item.id,
+        label: item.label,
+        ...(item.description ? { description: item.description } : {}),
+        ...(item.icon ? { icon: item.icon } : {}),
+        ...(item.shortcut ? { shortcut: item.shortcut } : {}),
+        ...(item.keywords ? { keywords: item.keywords } : {}),
+        onSelect: item.onSelect,
+      } satisfies CommandPaletteAction,
+    }));
+}
+
 export function CommandPalette({
   open, onOpenChange, query, onQueryChange, filterText, activeFilters = [], scopeLockChip = null,
   onTabAction, onBackspaceEmpty, searchHits = [], recentDocuments = [], spaces = [],
@@ -109,15 +194,16 @@ export function CommandPalette({
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  const [subPanel, setSubPanel] = useState<SubPanelState | null>(null);
   const trimmedStart = query.trimStart();
   const isCommandMode = trimmedStart.startsWith("/");
   const normalizedFilter = isCommandMode ? trimmedStart.slice(1).trim().toLowerCase() : (filterText ?? query).trim().toLowerCase();
   const docById = useMemo(() => new Map(recentDocuments.map((d) => [d.id, d])), [recentDocuments]);
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  useEffect(() => { if (!open) setHighlightedEntryId(null); }, [open]);
+  useEffect(() => { if (!open) { setHighlightedEntryId(null); setSubPanel(null); } }, [open]);
 
   const untitledLabel = t("common.untitled");
-  const groups = useMemo(
+  const rootGroups = useMemo(
     () => buildCommandPaletteGroups({
       isCommandMode, normalizedFilter, urlClipAction, extraGroups, searchHits, recentDocuments,
       bypassDocumentFilter, actions, untitledLabel,
@@ -125,6 +211,13 @@ export function CommandPalette({
     }),
     [isCommandMode, normalizedFilter, urlClipAction, extraGroups, searchHits, recentDocuments, bypassDocumentFilter, actions, untitledLabel, t],
   );
+
+  const groups = useMemo<readonly InternalCommandPaletteGroup[]>(() => {
+    if (!subPanel) return rootGroups;
+    const items = toSubPanelEntries(subPanel.items, query.trim().toLowerCase());
+    return items.length > 0 ? [{ value: subPanel.title, items }] : [];
+  }, [rootGroups, subPanel, query]);
+
   const allEntries = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const activeEntry = useMemo<InternalCommandPaletteEntry | null>(() => {
     if (highlightedEntryId) {
@@ -134,15 +227,30 @@ export function CommandPalette({
     return allEntries[0] ?? null;
   }, [allEntries, highlightedEntryId]);
 
-  const handleSelectEntry = (entry: InternalCommandPaletteEntry): void => {
-    if (entry.entryType === "url-clip") { if (!entry.urlClip.loading) entry.urlClip.onClip(); return; }
-    onOpenChange(false);
-    if (entry.entryType === "hit") onSelectHit?.(entry.hit);
-    else if (entry.entryType === "document") onSelectDocument?.(entry.document.id);
-    else entry.action.onSelect();
-  };
+  const pushSubPanel = useCallback(
+    (action: CommandPaletteAction): void => {
+      if (!action.submenu || action.submenu.length === 0) return;
+      setSubPanel({ id: action.id, title: action.label, items: action.submenu });
+      setHighlightedEntryId(null);
+      onQueryChange("");
+    },
+    [onQueryChange],
+  );
+
+  const popSubPanel = useCallback((): void => {
+    setSubPanel(null);
+    setHighlightedEntryId(null);
+    onQueryChange("");
+  }, [onQueryChange]);
+
+  const handleSelectEntry = useCallback(
+    (entry: InternalCommandPaletteEntry): void =>
+      activateEntry(entry, { onOpenChange, onSelectHit, onSelectDocument, pushSubPanel }),
+    [onOpenChange, onSelectDocument, onSelectHit, pushSubPanel],
+  );
 
   const showPreviewPane =
+    !subPanel &&
     !isCommandMode &&
     normalizedFilter.length > 0 &&
     (activeEntry?.entryType === "document" || activeEntry?.entryType === "hit");
@@ -152,7 +260,11 @@ export function CommandPalette({
       className={cn(showPreviewPane ? "max-w-3xl" : "max-w-2xl", className)}
       commandProps={{
         onKeyDownCapture: (event: React.KeyboardEvent<HTMLDivElement>) =>
-          handleCommandPaletteKeyDown(event, { query, searchMode, activeEntry, untitledLabel, onOpenChange, onTabAction, onBackspaceEmpty, onSearchModeChange, onOpenInSplit, onDispatchAde }),
+          handleCommandPaletteKeyDown(event, {
+            query, searchMode, activeEntry, untitledLabel, onOpenChange, onTabAction, onBackspaceEmpty,
+            onSearchModeChange, onOpenInSplit, onDispatchAde, onSubPanelBack: popSubPanel,
+            hasSubPanel: subPanel !== null,
+          }),
         shouldFilter: false,
         value: highlightedEntryId ?? "",
         onValueChange: (value: string) => {
@@ -163,43 +275,27 @@ export function CommandPalette({
       description={t("command.dialogDescription")} onOpenChange={onOpenChange} open={open} title={t("command.dialogTitle")}
     >
       <CommandSearchHeader
-        activeFilters={activeFilters} availableTags={availableTags} isCommandMode={isCommandMode}
+        activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags} isCommandMode={isCommandMode}
         onQueryChange={onQueryChange} onSearchModeChange={onSearchModeChange} onToggleSpace={onToggleSpace}
         onToggleTag={onToggleTag} placeholder={placeholder ?? t("command.placeholder")} query={query}
-        scopeLockChip={scopeLockChip} searchMode={searchMode} selectedSpaceId={selectedSpaceId}
-        selectedTag={selectedTag} semanticFallbackError={semanticFallbackError} spaces={spaces}
+        scopeLockChip={subPanel ? null : scopeLockChip} searchMode={searchMode} selectedSpaceId={subPanel ? null : selectedSpaceId}
+        selectedTag={subPanel ? null : selectedTag} semanticFallbackError={semanticFallbackError} spaces={spaces}
       />
+      {subPanel ? <CommandPaletteSubPanelBar onBack={popSubPanel} title={subPanel.title} /> : null}
       <CommandPanel>
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <CommandList className="min-w-0 flex-1 pb-2" getResultsLabel={(count: number) => t("command.resultsCount", { count })}>
-            {loading && <CommandPaletteLoadingSkeleton />}
-            {groups.length === 0 && !loading && (
-              <CommandEmpty>
-                <div className="flex flex-col items-center gap-1.5 py-6 text-center">
-                  <SearchIcon className="size-5 text-muted-foreground/70" />
-                  <p className="text-sm font-medium text-foreground">{t("command.noResultsTitle")}</p>
-                  <p className="text-xs text-muted-foreground">{t("command.noResultsDesc")}</p>
-                </div>
-              </CommandEmpty>
-            )}
-            {groups.map((group, groupIdx) => (
-              <div key={group.value}>
-                {groupIdx > 0 && <CommandSeparator />}
-                <CommandGroup>
-                  <CommandGroupLabel>{group.value}</CommandGroupLabel>
-                  {group.items.map((entry) => (
-                    <CommandEntryRow entry={entry} key={entry.id} onHover={setHighlightedEntryId} onSelect={handleSelectEntry} />
-                  ))}
-                </CommandGroup>
-              </div>
-            ))}
-          </CommandList>
+          <CommandPaletteResults
+            groups={groups}
+            loading={loading && !subPanel}
+            onHover={setHighlightedEntryId}
+            onSelect={handleSelectEntry}
+          />
           {showPreviewPane ? (
             <CommandPreviewPane activeEntry={activeEntry} docById={docById} onSelectEntry={handleSelectEntry} spaceById={spaceById} />
           ) : null}
         </div>
       </CommandPanel>
-      <CommandPaletteFooter hintText={hintText} searchMode={searchMode} />
+      <CommandPaletteFooter hintText={subPanel ? t("cmdk.subHint") : hintText} searchMode={searchMode} />
     </CommandDialog>
   );
 }

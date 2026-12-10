@@ -7,7 +7,7 @@ import {
   type SearchHit,
 } from "@inkade/core";
 import { Command } from "@inkade/ui";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -324,6 +324,120 @@ describe("command palette shared surfaces", () => {
       key({ key: "Enter", shiftKey: true });
       key({ key: "Enter", metaKey: true });
       expect(splitDocs.length + dispatched.length).toBeGreaterThan(0);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("pushes a second-level command panel in place, applies the choice, and backs out with Escape", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    const opened: boolean[] = [];
+    const applied: string[] = [];
+
+    function Harness(): React.ReactElement {
+      const [query, setQuery] = useState("");
+      const submenuAction: CommandPaletteAction = {
+        id: "surface-theme-submenu",
+        label: "Change surface theme…",
+        keywords: ["theme"],
+        alwaysShow: true,
+        onSelect: () => {},
+        submenu: [
+          { id: "surface-light", label: "Switch to Light", onSelect: () => applied.push("light") },
+          { id: "surface-dark", label: "Switch to Dark", onSelect: () => applied.push("dark") },
+        ],
+      };
+      return (
+        <CommandPalette
+          actions={[submenuAction, ACTION]}
+          onOpenChange={(next) => opened.push(next)}
+          onQueryChange={setQuery}
+          open
+          query={query}
+        />
+      );
+    }
+
+    const handle = await renderWithApp(<Harness />, { container: harness!.container });
+    try {
+      await waitForCondition(() => harness!.document.body.querySelector('[role="dialog"]'), {
+        label: "command dialog",
+      });
+      expect(harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]')).toBeNull();
+
+      const rootItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Change surface theme"),
+      );
+      click(rootItem);
+      const subPanelBar = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="command-subpanel-bar"]'),
+        { label: "sub panel bar" },
+      );
+      expect(subPanelBar.textContent).toContain("Change surface theme");
+      // The palette stays open and swaps the list instead of navigating away.
+      expect(opened).toEqual([]);
+      expect(harness!.document.body.textContent).toContain("Switch to Dark");
+      expect(harness!.document.body.textContent).not.toContain("New Document");
+
+      const subItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Switch to Dark"),
+      );
+      click(subItem);
+      expect(applied).toEqual(["dark"]);
+      expect(opened).toContain(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("returns from a second-level panel with the in-panel back button", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    const opened: boolean[] = [];
+
+    function Harness(): React.ReactElement {
+      const [query, setQuery] = useState("");
+      const submenuAction: CommandPaletteAction = {
+        id: "switch-skin-submenu",
+        label: "Change interface skin…",
+        alwaysShow: true,
+        onSelect: () => {},
+        submenu: [{ id: "skin-linear", label: "Linear Skin", onSelect: () => {} }],
+      };
+      return (
+        <CommandPalette
+          actions={[submenuAction]}
+          onOpenChange={(next) => opened.push(next)}
+          onQueryChange={setQuery}
+          open
+          query={query}
+        />
+      );
+    }
+
+    const handle = await renderWithApp(<Harness />, { container: harness!.container });
+    try {
+      await waitForCondition(() => harness!.document.body.querySelector('[role="dialog"]'), {
+        label: "command dialog",
+      });
+      const rootItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Change interface skin"),
+      );
+      click(rootItem);
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]'),
+        { label: "sub panel bar" },
+      );
+
+      const backButton = harness!.document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="command-subpanel-back"]',
+      );
+      click(backButton);
+      expect(harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]')).toBeNull();
+      expect(harness!.document.body.textContent).toContain("Change interface skin");
+      // Backing out never closes the palette.
+      expect(opened).toEqual([]);
     } finally {
       await handle.unmount();
     }

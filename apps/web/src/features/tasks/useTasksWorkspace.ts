@@ -1,45 +1,23 @@
-import {
-  classifyTaskBucket,
-  type OutlineNode,
-  type OutlineNodeId,
-  type WorkspaceTaskItem,
-} from "@inkade/core";
+import type { OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces } from "@inkade/sdk/react";
 import type React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
-import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
+import { useCallback } from "react";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
-import { useTasksBatchAndKeyboard } from "./hooks/useTasksBatchAndKeyboard.ts";
-import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
-import { useTasksListModel } from "./hooks/useTasksListModel.ts";
-import type { TaskGroupFilter, TasksViewProps } from "./types.ts";
-import { useTasksMutations } from "./useTasksMutations.ts";
+import { useTasksWorkspaceBatch } from "./tasks-workspace-batch.ts";
+import { useTaskContextJump, useTasksWorkspaceActions } from "./tasks-workspace-actions.ts";
+import { useTasksWorkspaceData } from "./tasks-workspace-data.ts";
+import { useTasksWorkspaceSelectionState } from "./tasks-workspace-selection.ts";
+import { useTasksKeyboardExtras } from "./tasks-keyboard-extras.ts";
+import type { TasksViewProps } from "./types.ts";
 
 export interface UseTasksWorkspaceOptions extends TasksViewProps {
   readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
 }
 
-function shouldResetGroupForCreatedNode(
-  groupFilter: TaskGroupFilter,
-  createdNode: OutlineNode,
-  todayStr: string,
-): boolean {
-  const scheduledDate = createdNode.scheduledDate ?? null;
-  const bucket = classifyTaskBucket(
-    { checked: createdNode.checked, scheduledDate, dueDate: createdNode.dueDate ?? null },
-    todayStr,
-  );
-  return (
-    (groupFilter === "today" && scheduledDate !== todayStr) ||
-    (groupFilter === "overdue" && bucket !== "overdue") ||
-    (groupFilter === "anytime" && scheduledDate !== null)
-  );
-}
-
+/** Composition root for the Tasks workspace: data, local selection, batch/keyboard, and intents. */
 export function useTasksWorkspace({
   readonly: readonlyProp,
   initialViewMode,
@@ -52,95 +30,101 @@ export function useTasksWorkspace({
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const todayStr = getTodayDailyDate();
   const tomorrowStr = computeDeferTargetDate(todayStr, "tomorrow");
+  const selection = useTasksWorkspaceSelectionState();
+  const setSelectedBatchIds = selection.setSelectedBatchIds;
+  const clearBatchSelection = useCallback(() => setSelectedBatchIds(new Set()), [setSelectedBatchIds]);
+  const handleJumpToContext = useTaskContextJump(navigation);
 
-  const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
-  const [quickAddExpanded, setQuickAddExpanded] = useState(false);
-  const [selectedNodeId, setSelectedNodeId] = useState<OutlineNodeId | null>(null);
-  const [detailNodeId, setDetailNodeId] = useState<OutlineNodeId | null>(null);
-  const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(() => new Set());
-  const quickAddInputRef = useRef<HTMLInputElement>(null);
-  const rowRefs = useRef<Map<OutlineNodeId, HTMLDivElement>>(new Map());
-
-  const spacesQuery = useInkadeSpaces();
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const filterState = useTasksFilterAndUrlState({ t, initialViewMode, urlState, onUrlStateChange });
-  const clearBatchSelection = useCallback(() => setSelectedBatchIds(new Set()), []);
-
-  const handleCreatedNode = useCallback(
-    (createdNode: OutlineNode): void => {
-      setSelectedNodeId(createdNode.id);
-      if (filterState.statusFilter === "completed") filterState.setStatusFilter("open");
-      if (shouldResetGroupForCreatedNode(filterState.groupFilter, createdNode, todayStr)) {
-        filterState.setGroupFilter("all");
-      }
-    },
-    [filterState, todayStr],
-  );
-
-  const mutations = useTasksMutations({
-    t, isReadOnly, todayStr, tomorrowStr,
-    quickAddPreset: filterState.quickAddPreset,
-    spaceFilter: filterState.spaceFilter,
-    spaces, navigation,
-    onCreatedNode: handleCreatedNode,
-    onClearBatchSelection: clearBatchSelection,
+  const data = useTasksWorkspaceData({
+    t,
+    navigation,
+    isReadOnly,
+    todayStr,
+    tomorrowStr,
+    initialViewMode,
+    urlState,
+    onUrlStateChange,
+    clearBatchSelection,
   });
+  const { filterState, mutations, listModel, visibleOrderedTasks } = data;
 
-  const listModel = useTasksListModel({
-    t, todayStr, spaces,
-    viewMode: filterState.viewMode,
-    groupFilter: filterState.groupFilter,
-    statusFilter: filterState.statusFilter,
-    showCompletedInAll: filterState.showCompletedInAll,
-    priorityFilter: filterState.priorityFilter,
-    sourceEngineFilter: filterState.sourceEngineFilter,
-    spaceFilter: filterState.spaceFilter,
-    tagFilter: filterState.tagFilter,
-    searchQuery: filterState.searchQuery,
-    recentlyCompletedIds: mutations.recentlyCompletedIds,
-  });
-
-  const handleJumpToContext = useCallback(
-    (item: WorkspaceTaskItem): void => {
-      if (item.document.dailyDate) navigation.openDaily(item.document.dailyDate, { nodeId: item.node.id });
-      else navigation.openDocument(item.document.id);
-    },
-    [navigation],
-  );
-
-  const batchAndKeyboard = useTasksBatchAndKeyboard({
+  const batch = useTasksWorkspaceBatch({
+    ...selection,
     isReadOnly,
     allTasks: listModel.allTasks,
-    visibleOrderedTasks: listModel.visibleOrderedTasks,
-    dispatchTarget,
+    visibleOrderedTasks,
+    clearBatchSelection,
+    scrollToNodeIdRef,
     whenOpenNodeId: mutations.whenOpenNodeId,
-    selectedNodeId, setSelectedNodeId,
-    selectedBatchIds, setSelectedBatchIds,
-    detailNodeId, clearBatchSelection,
-    quickAddInputRef, rowRefs, scrollToNodeIdRef,
-    setDispatchTarget, setQuickAddExpanded,
     setWhenOpenNodeId: mutations.setWhenOpenNodeId,
+    onJumpToContext: handleJumpToContext,
     onToggleTodo: (node, nextChecked, item) =>
       mutations.toggleTodoMutation.mutate({ node, item, nextChecked }),
-    onJumpToContext: handleJumpToContext,
+  });
+
+  const actions = useTasksWorkspaceActions({
+    filterState,
+    filterRulesLayer: data.filterRulesLayer,
+    mutations,
+    setDetailNodeId: selection.setDetailNodeId,
+    setQuickAddExpanded: selection.setQuickAddExpanded,
+    quickAddInputRef: selection.quickAddInputRef,
+  });
+
+  useTasksKeyboardExtras({
+    enabled: filterState.viewMode === "list",
+    isReadOnly,
+    dispatchOpen: selection.dispatchTarget !== null,
+    visibleOrderedTasks,
+    activeNodeId: batch.selectedNodeId,
+    onOpenDetail: actions.handleOpenDetail,
+    onCyclePriority: actions.handleCyclePriority,
   });
 
   return {
-    t, navigation, isReadOnly, todayStr, tomorrowStr,
+    t,
+    navigation,
+    isReadOnly,
+    todayStr,
+    tomorrowStr,
     ...filterState,
-    dispatchTarget, setDispatchTarget,
-    quickAddExpanded, setQuickAddExpanded,
-    selectedNodeId: batchAndKeyboard.selectedNodeId, setSelectedNodeId,
-    detailNodeId, setDetailNodeId,
-    detailItem: batchAndKeyboard.detailItem,
-    selectedBatchIds, setSelectedBatchIds, clearBatchSelection,
-    selectedAllCompleted: batchAndKeyboard.selectedAllCompleted,
-    selectedIdsArray: batchAndKeyboard.selectedIdsArray,
-    handleToggleBatchSelect: batchAndKeyboard.handleToggleBatchSelect,
-    quickAddInputRef, rowRefs,
+    ...data.filterRulesLayer,
+    ...data.filterRulesLayer.scalars,
+    filterRules: data.filterRules,
+    setPriorityFilter: data.filterRulesLayer.setPriorityFilter,
+    setSourceEngineFilter: data.filterRulesLayer.setSourceEngineFilter,
+    setSpaceFilter: data.filterRulesLayer.setSpaceFilter,
+    setTagFilter: data.filterRulesLayer.setTagFilter,
+    applyTaskSavedView: actions.applyTaskSavedView,
+    clearAllTaskFilters: actions.clearAllTaskFilters,
+    dispatchTarget: selection.dispatchTarget,
+    setDispatchTarget: selection.setDispatchTarget,
+    quickAddExpanded: selection.quickAddExpanded,
+    setQuickAddExpanded: selection.setQuickAddExpanded,
+    selectedNodeId: batch.selectedNodeId,
+    setSelectedNodeId: selection.setSelectedNodeId,
+    detailNodeId: selection.detailNodeId,
+    setDetailNodeId: selection.setDetailNodeId,
+    detailItem: batch.detailItem,
+    selectedBatchIds: selection.selectedBatchIds,
+    setSelectedBatchIds: selection.setSelectedBatchIds,
+    clearBatchSelection,
+    selectedAllCompleted: batch.selectedAllCompleted,
+    selectedIdsArray: batch.selectedIdsArray,
+    handleToggleBatchSelect: batch.handleToggleBatchSelect,
+    quickAddInputRef: selection.quickAddInputRef,
+    rowRefs: selection.rowRefs,
     ...listModel,
-    showQuickAddRow: !isReadOnly && (quickAddExpanded || mutations.hasQuickTokens),
+    filteredTasks: data.filteredTasks,
+    bucketedGroups: data.bucketedGroups,
+    visibleOrderedTasks,
+    showQuickAddRow: !isReadOnly && (selection.quickAddExpanded || mutations.hasQuickTokens),
     handleJumpToContext,
+    handleOpenDetail: actions.handleOpenDetail,
+    handleCyclePriority: actions.handleCyclePriority,
+    openQuickAdd: actions.openQuickAdd,
+    handleConvertTaskToDoc: actions.handleConvertTaskToDoc,
+    handleDeleteTask: actions.handleDeleteTask,
     ...mutations,
   };
 }

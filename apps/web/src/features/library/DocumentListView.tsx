@@ -1,10 +1,8 @@
-import type { DocumentId, DocumentKind } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import type { DocumentId } from "@inkade/core";
 import { useInkadeDocument } from "@inkade/sdk/react";
 import { FloatingBulkActionBar } from "@inkade/ui";
-import { FileTextIcon, HashtagIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
@@ -24,6 +22,7 @@ import {
   useUploadLibraryPdfMutation,
 } from "./hooks/useLibraryExtrasMutations.ts";
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
+import { useLibraryFilterDimensions } from "./library-filter-dimensions.tsx";
 import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
@@ -192,57 +191,17 @@ function LibraryWorkspaceDialogs({
   );
 }
 
-function useLibraryUnifiedFilterModel(state: LibraryWorkspaceState) {
-  const { t: tr } = useInkadeTranslation();
-
-  const filterDimensions = useMemo<readonly FilterDimensionDefinition[]>(
-    () => [
-      {
-        id: "kind",
-        label: tr("library.kindFilterAria"),
-        icon: <FileTextIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
-        options: [
-          { value: "article", label: state.kindLabels.article },
-          { value: "clip", label: state.kindLabels.clip },
-          { value: "outline", label: state.kindLabels.outline },
-        ],
-      },
-      {
-        id: "tag",
-        label: tr("common.contextTags"),
-        icon: <HashtagIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
-        options: state.allWorkspaceTags.map((tag) => ({
-          value: tag,
-          label: `#${tag}`,
-        })),
-      },
-    ],
-    [state.allWorkspaceTags, state.kindLabels, tr],
-  );
-
-  const filterRules = useMemo<readonly ActiveFilterRule[]>(() => {
-    const out: ActiveFilterRule[] = [];
-    if (state.kindFilter !== "all") {
-      out.push({ dimensionId: "kind", operator: "is", values: [state.kindFilter] });
-    }
-    if (state.tagFilter) {
-      out.push({ dimensionId: "tag", operator: "is", values: [state.tagFilter] });
-    }
-    return out;
-  }, [state.kindFilter, state.tagFilter]);
-
-  const handleFilterRulesChange = (next: readonly ActiveFilterRule[]): void => {
-    const byId = new Map(next.map((r) => [r.dimensionId, r.values[0] ?? null]));
-    const nextKind = byId.get("kind");
-    state.setKindFilter((nextKind as DocumentKind | null) ?? "all");
-    state.setTagFilter(byId.get("tag") ?? null);
+function useLibraryUnifiedFilterModel(state: LibraryWorkspaceState): {
+  readonly filterDimensions: readonly FilterDimensionDefinition[];
+  readonly filterRules: readonly ActiveFilterRule[];
+  readonly handleFilterRulesChange: (next: readonly ActiveFilterRule[]) => void;
+} {
+  const filterDimensions = useLibraryFilterDimensions(state);
+  return {
+    filterDimensions,
+    filterRules: state.filterRules,
+    handleFilterRulesChange: state.setFilterRules,
   };
-
-  return { filterDimensions, filterRules, handleFilterRulesChange };
 }
 
 export function DocumentListView(props: DocumentListViewProps = {}): React.ReactElement {

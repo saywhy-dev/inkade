@@ -20,6 +20,8 @@ import {
   type FilterDimensionDefinition,
   type FilterDimensionOption,
   type FilterRuleOperator,
+  findFilterRule,
+  setFilterRuleOperator,
   toggleFilterRuleOperator,
   toggleFilterRuleValue,
 } from "./unified-filter-logic.ts";
@@ -104,20 +106,76 @@ function FilterDimensionListStep({
   );
 }
 
+function FilterOperatorRow({
+  dimension,
+  operator,
+  onChangeOperator,
+}: {
+  readonly dimension: FilterDimensionDefinition;
+  readonly operator: FilterRuleOperator | undefined;
+  readonly onChangeOperator: (next: FilterRuleOperator) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (dimension.allowExclude === false && dimension.multiple === false) return null;
+  const allowMulti = dimension.multiple !== false;
+  const allowExclude = dimension.allowExclude !== false;
+  const active: FilterRuleOperator = operator ?? "is";
+
+  return (
+    <div className="flex items-center gap-1 px-1 pb-0.5" data-testid={`unified-filter-operator-${dimension.id}`}>
+      <button
+        aria-pressed={active === "is"}
+        className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[pressed=true]:bg-secondary aria-[pressed=true]:text-foreground"
+        data-filter-operator="is"
+        onClick={() => onChangeOperator("is")}
+        type="button"
+      >
+        {t("common.filterOperatorIs")}
+      </button>
+      {allowMulti ? (
+        <button
+          aria-pressed={active === "is_any_of"}
+          className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[pressed=true]:bg-secondary aria-[pressed=true]:text-foreground"
+          data-filter-operator="is_any_of"
+          onClick={() => onChangeOperator("is_any_of")}
+          type="button"
+        >
+          {t("common.filterOperatorIsAnyOf")}
+        </button>
+      ) : null}
+      {allowExclude ? (
+        <button
+          aria-pressed={active === "is_not"}
+          className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[pressed=true]:bg-secondary aria-[pressed=true]:text-foreground"
+          data-filter-operator="is_not"
+          onClick={() => onChangeOperator("is_not")}
+          type="button"
+        >
+          {t("common.filterOperatorIsNot")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function FilterDimensionValuesStep({
   dimension,
+  rule,
   selectedValues,
   query,
   onQueryChange,
   onBack,
   onToggleValue,
+  onChangeOperator,
 }: {
   readonly dimension: FilterDimensionDefinition;
+  readonly rule: ActiveFilterRule | undefined;
   readonly selectedValues: ReadonlySet<string>;
   readonly query: string;
   readonly onQueryChange: (value: string) => void;
   readonly onBack: () => void;
   readonly onToggleValue: (value: string) => void;
+  readonly onChangeOperator: (next: FilterRuleOperator) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const normalized = query.trim().toLowerCase();
@@ -151,6 +209,7 @@ function FilterDimensionValuesStep({
         startAddon={<SearchIcon />}
         value={query}
       />
+      <FilterOperatorRow dimension={dimension} onChangeOperator={onChangeOperator} operator={rule?.operator} />
       <ScrollArea className="max-h-60" scrollFade>
         <div className="flex flex-col gap-0.5 py-0.5">
           {visibleOptions.length === 0 ? (
@@ -196,9 +255,10 @@ function FilterBuilderPopoverContent({
     () => dimensions.find((d) => d.id === activeDimId) ?? null,
     [activeDimId, dimensions],
   );
+  const activeRule = activeDim ? findFilterRule(rules, activeDim.id) : undefined;
   const selectedValues = useMemo(
-    () => new Set(activeDim ? (rules.find((r) => r.dimensionId === activeDim.id)?.values ?? []) : []),
-    [activeDim, rules],
+    () => new Set(activeRule?.values ?? []),
+    [activeRule],
   );
 
   if (!activeDim) {
@@ -222,12 +282,14 @@ function FilterBuilderPopoverContent({
         setActiveDimId(null);
         setQuery("");
       }}
+      onChangeOperator={(next) => onChangeRules(setFilterRuleOperator(rules, activeDim.id, next))}
       onQueryChange={setQuery}
       onToggleValue={(value) => {
         onChangeRules(toggleFilterRuleValue(rules, activeDim, value));
         if (activeDim.multiple === false) onClose();
       }}
       query={query}
+      rule={activeRule}
       selectedValues={selectedValues}
     />
   );

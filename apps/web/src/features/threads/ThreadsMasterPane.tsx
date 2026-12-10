@@ -16,11 +16,12 @@ import {
   SegmentedControlItem,
   Skeleton,
 } from "@inkade/ui";
-import { ChatCodeIcon, SearchIcon } from "@inkade/ui/icons";
+import { ChatCodeIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
 import { formatTimestamp } from "../shell/dates.ts";
+import { EntityContextMenu, type EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
 import {
   MasterListBody,
   MasterListGroupHeader,
@@ -36,6 +37,30 @@ import {
 } from "./thread-projections.ts";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
 
+function buildThreadRowMenuItems(
+  binding: AdeThreadBinding,
+  actions: {
+    readonly onOpenDocument: () => void;
+    readonly onCopyThreadId: () => void;
+    readonly onMarkHandled: () => void;
+    readonly onOpenDetails: () => void;
+  },
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): readonly EntityContextMenuEntry[] {
+  return [
+    { kind: "item", id: "open-doc", label: t("threadsContext.openDoc"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: actions.onOpenDocument },
+    { kind: "item", id: "open-details", label: t("common.contextOpenDetails"), icon: <ChatCodeIcon className="size-3.5" />, shortcut: "⏎", onSelect: actions.onOpenDetails },
+    { kind: "separator", id: "sep-thread" },
+    { kind: "item", id: "copy-id", label: t("threadsContext.copyId"), onSelect: actions.onCopyThreadId },
+    {
+      kind: "item",
+      id: "mark-handled",
+      label: binding.unreadResult ? t("threadsContext.markHandled") : t("threadsContext.markUnread"),
+      onSelect: actions.onMarkHandled,
+    },
+  ];
+}
+
 function ThreadsMasterListRow({
   binding,
   index,
@@ -43,6 +68,7 @@ function ThreadsMasterListRow({
   start,
   measureElement,
   onSelect,
+  contextMenuItems,
 }: {
   readonly binding: AdeThreadBinding;
   readonly index: number;
@@ -50,6 +76,7 @@ function ThreadsMasterListRow({
   readonly start: number;
   readonly measureElement: (el: HTMLElement | null) => void;
   readonly onSelect: (id: ThreadBindingId) => void;
+  readonly contextMenuItems: readonly EntityContextMenuEntry[];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const meta = ADE_STATUS_META[binding.status];
@@ -62,6 +89,7 @@ function ThreadsMasterListRow({
   else if (isAttention) titleToneClass = "font-semibold text-foreground";
 
   return (
+    <EntityContextMenu items={contextMenuItems}>
     <MasterListRow
       className="absolute top-0 left-0"
       data-index={index}
@@ -101,6 +129,7 @@ function ThreadsMasterListRow({
         ) : null}
       </span>
     </MasterListRow>
+    </EntityContextMenu>
   );
 }
 
@@ -176,6 +205,22 @@ function ThreadsMasterListBody({
             return (
               <ThreadsMasterListRow
                 binding={row.binding}
+                contextMenuItems={buildThreadRowMenuItems(
+                  row.binding,
+                  {
+                    onOpenDocument: () => state.navigation.openDocument(row.binding.documentId),
+                    onCopyThreadId: () => {
+                      void navigator.clipboard?.writeText(row.binding.id);
+                    },
+                    onMarkHandled: () =>
+                      state.updateBindingMutation.mutate({
+                        id: row.binding.id,
+                        patch: { unreadResult: !row.binding.unreadResult },
+                      }),
+                    onOpenDetails: () => setSelectedId(row.binding.id),
+                  },
+                  t,
+                )}
                 index={virtualRow.index}
                 key={row.key}
                 measureElement={virtualizer.measureElement}

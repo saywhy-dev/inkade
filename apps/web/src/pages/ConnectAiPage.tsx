@@ -70,7 +70,45 @@ function ConnectAiHeader({
   );
 }
 
-export function ConnectAiPage(): React.ReactElement {
+export interface ConnectAiPageProps {
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
+}
+
+function ConnectAiTabStrip({
+  packsCount,
+  onlineBridgeCount,
+}: {
+  readonly packsCount: number;
+  readonly onlineBridgeCount: number;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="border-b border-border/70">
+      <TabsList className="gap-6" size="sm" variant="underline">
+        <TabsTab className="px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="connect" value="connect">
+          {t("connect.tabs.quickConnect")}
+        </TabsTab>
+        <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="packs" value="packs">
+          <span>{t("connect.tabs.contextPacks")}</span>
+          {packsCount > 0 ? (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">{packsCount}</span>
+          ) : null}
+        </TabsTab>
+        <TabsTab
+          className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium"
+          data-connect-tab="diagnostics"
+          value="diagnostics"
+        >
+          <span>{t("connect.tabs.bridgeDiagnostics")}</span>
+          {onlineBridgeCount > 0 ? <span aria-hidden="true" className="size-1.5 rounded-full bg-success" /> : null}
+        </TabsTab>
+      </TabsList>
+    </div>
+  );
+}
+
+export function ConnectAiPage({ embedded = false }: ConnectAiPageProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const whoamiQuery = useInkadeWhoami();
   const spacesQuery = useInkadeSpaces();
@@ -125,11 +163,19 @@ export function ConnectAiPage(): React.ReactElement {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-7 sm:px-6">
-      <ConnectAiHeader
-        healthyTools={statusQuery.data?.ok ? statusQuery.data.totalTools : null}
-        onOpenDiagnostics={() => setActiveTab("diagnostics")}
-      />
+    <div
+      className={
+        embedded
+          ? "flex w-full flex-col gap-6"
+          : "mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-7 sm:px-6"
+      }
+    >
+      {embedded ? null : (
+        <ConnectAiHeader
+          healthyTools={statusQuery.data?.ok ? statusQuery.data.totalTools : null}
+          onOpenDiagnostics={() => setActiveTab("diagnostics")}
+        />
+      )}
 
       <Tabs
         className="flex flex-col gap-6"
@@ -138,23 +184,7 @@ export function ConnectAiPage(): React.ReactElement {
         }}
         value={activeTab}
       >
-        <div className="border-b border-border/70">
-          <TabsList className="gap-6" size="sm" variant="underline">
-            <TabsTab className="px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="connect" value="connect">
-              {t("connect.tabs.quickConnect")}
-            </TabsTab>
-            <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="packs" value="packs">
-              <span>{t("connect.tabs.contextPacks")}</span>
-              {packsCount > 0 ? (
-                <span className="font-mono text-xs tabular-nums text-muted-foreground">{packsCount}</span>
-              ) : null}
-            </TabsTab>
-            <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="diagnostics" value="diagnostics">
-              <span>{t("connect.tabs.bridgeDiagnostics")}</span>
-              {onlineBridgeCount > 0 ? <span aria-hidden="true" className="size-1.5 rounded-full bg-success" /> : null}
-            </TabsTab>
-          </TabsList>
-        </div>
+        <ConnectAiTabStrip onlineBridgeCount={onlineBridgeCount} packsCount={packsCount} />
 
         <TabsPanel value="connect">
           <TokenPresetSection

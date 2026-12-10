@@ -13,8 +13,8 @@ export function SecurityAndAuditSettings(): React.ReactElement {
         description={t("settings.sectionSecurityAuditDesc")}
         title={t("settings.sectionSecurityAuditLabel")}
       />
-      <SecuritySettings />
-      <AuditLogsSettings />
+      <SecuritySettings embedded />
+      <AuditLogsSettings embedded />
     </div>
   );
 }

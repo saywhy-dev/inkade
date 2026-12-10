@@ -5,32 +5,14 @@ import {
   type SelectionAnchor,
 } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
-import {
-  CheckSquareIcon,
-  ChevronRightIcon,
-  Code2Icon,
-  Columns2Icon,
-  DatabaseIcon,
-  FileCodeIcon,
-  ImageIcon,
-  InfoCircleIcon,
-  LayoutFreeformIcon,
-  ListIcon,
-  ListOrderedIcon,
-  MinusIcon,
-  ParagraphIcon,
-  QuoteIcon,
-  SparklesIcon,
-  TableIcon,
-} from "@inkade/ui/icons";
-import {
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
-  SigmaIcon,
-} from "@inkade/ui";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import type { SlashCommandItem } from "../types.ts";
+import {
+  buildBlockSlashCommands,
+  buildKnowledgeSlashCommands,
+  buildListSlashCommands,
+  buildTextSlashCommands,
+} from "./article-slash-command-groups.tsx";
 
 export { computeArticleTriggerItems } from "./article-trigger-candidates.ts";
 
@@ -46,325 +28,22 @@ export interface BuildArticleSlashCommandsOptions {
   readonly onDispatchAde?: ((payload: { readonly anchor: SelectionAnchor }) => void) | undefined;
 }
 
+/**
+ * Linear-parity Slash catalog: 18 default commands in 4 groups
+ * (5 text / 3 lists / 6 blocks & media / 4 knowledge & extensions).
+ * Search stays fuzzy across ids, labels, descriptions and keywords, so `/inline`, `/formula`,
+ * `/col`, `/artifact` and friends still recall the closest block without extra menu rows.
+ */
 export function buildArticleSlashCommands({
   editor,
   t,
-  docTitle,
-  bindings,
   onOpenImageDialog,
-  onOpenTemplatePicker,
-  onOpenChipPicker,
-  onInsertBindingChip,
-  onDispatchAde,
 }: BuildArticleSlashCommandsOptions): readonly SlashCommandItem[] {
   return [
-    {
-      id: "paragraph",
-      category: "basic",
-      label: t("editor.slashParagraph"),
-      description: t("editor.slashParagraphDesc"),
-      keywords: "text paragraph p body",
-      icon: <ParagraphIcon className="size-4" />,
-      run: () => editor.chain().focus().setParagraph().run(),
-    },
-    {
-      id: "h1",
-      category: "basic",
-      label: t("editor.slashHeading1"),
-      description: t("editor.slashHeading1Desc"),
-      keywords: "heading h1 title #",
-      shortcut: "#",
-      icon: <Heading1Icon className="size-4" />,
-      run: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
-    },
-    {
-      id: "h2",
-      category: "basic",
-      label: t("editor.slashHeading2"),
-      description: t("editor.slashHeading2Desc"),
-      keywords: "heading h2 subtitle ##",
-      shortcut: "##",
-      icon: <Heading2Icon className="size-4" />,
-      run: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
-    },
-    {
-      id: "h3",
-      category: "basic",
-      label: t("editor.slashHeading3"),
-      description: t("editor.slashHeading3Desc"),
-      keywords: "heading h3 ###",
-      shortcut: "###",
-      icon: <Heading3Icon className="size-4" />,
-      run: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
-    },
-    {
-      id: "bullet",
-      category: "basic",
-      label: t("editor.slashBulletList"),
-      description: t("editor.slashBulletListDesc"),
-      keywords: "list bullet ul -",
-      shortcut: "-",
-      icon: <ListIcon className="size-4" />,
-      run: () => editor.chain().focus().toggleBulletList().run(),
-    },
-    {
-      id: "ordered",
-      category: "basic",
-      label: t("editor.slashOrderedList"),
-      description: t("editor.slashOrderedListDesc"),
-      keywords: "list ordered ol number 1.",
-      shortcut: "1.",
-      icon: <ListOrderedIcon className="size-4" />,
-      run: () => editor.chain().focus().toggleOrderedList().run(),
-    },
-    {
-      id: "task",
-      category: "basic",
-      label: t("editor.slashTaskList"),
-      description: t("editor.slashTaskListDesc"),
-      keywords: "todo task check checklist []",
-      shortcut: "[]",
-      icon: <CheckSquareIcon className="size-4" />,
-      run: () => editor.chain().focus().toggleTaskList().run(),
-    },
-    {
-      id: "blockquote",
-      category: "basic",
-      label: t("editor.slashBlockquote"),
-      description: t("editor.slashBlockquoteDesc"),
-      keywords: "quote blockquote >",
-      shortcut: ">",
-      icon: <QuoteIcon className="size-4" />,
-      run: () => editor.chain().focus().toggleBlockquote().run(),
-    },
-    {
-      id: "code",
-      category: "media",
-      label: t("editor.slashCodeBlock"),
-      description: t("editor.slashCodeBlockDesc"),
-      keywords: "code block snippet syntax ```",
-      shortcut: "```",
-      icon: <Code2Icon className="size-4" />,
-      run: () => editor.chain().focus().toggleCodeBlock().run(),
-    },
-    {
-      id: "mermaid",
-      category: "media",
-      label: t("editor.slashMermaid"),
-      description: t("editor.slashMermaidDesc"),
-      keywords: "mermaid diagram flowchart sequence chart",
-      icon: <FileCodeIcon className="size-4" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "codeBlock",
-            attrs: { language: "mermaid" },
-            content: [{ type: "text", text: "flowchart LR\n  A[Start] --> B[Done]" }],
-          })
-          .run(),
-    },
-    {
-      id: "image",
-      category: "media",
-      label: t("editor.slashImage"),
-      description: t("editor.slashImageDesc"),
-      keywords: "image photo picture upload img",
-      icon: <ImageIcon className="size-4" />,
-      run: onOpenImageDialog,
-    },
-    {
-      id: "table",
-      category: "media",
-      label: t("editor.slashTable"),
-      description: t("editor.slashTableDesc"),
-      keywords: "table grid spreadsheet",
-      icon: <TableIcon className="size-4" />,
-      run: () =>
-        editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-    },
-    {
-      id: "callout-note",
-      category: "layout",
-      label: t("editor.slashCalloutNote"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert note tip important warning caution info",
-      icon: <InfoCircleIcon className="size-4 text-info-text" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeCallout",
-            attrs: { kind: "note" },
-            content: [{ type: "paragraph" }],
-          })
-          .run(),
-    },
-    {
-      id: "toggle",
-      category: "layout",
-      label: t("editor.slashToggle"),
-      description: t("editor.slashToggleDesc"),
-      keywords: "toggle collapse details fold accordion",
-      icon: <ChevronRightIcon className="size-4" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeToggle",
-            attrs: { summary: "", open: true },
-            content: [{ type: "paragraph" }],
-          })
-          .run(),
-    },
-    {
-      id: "columns",
-      category: "layout",
-      label: t("editor.slashColumns"),
-      description: t("editor.slashColumnsDesc"),
-      keywords: "columns layout grid split 2col",
-      icon: <Columns2Icon className="size-4" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeColumns",
-            content: [
-              {
-                type: "inkadeColumn",
-                content: [
-                  {
-                    type: "paragraph",
-                    content: [{ type: "text", text: t("editor.columnLeftLabel") }],
-                  },
-                ],
-              },
-              {
-                type: "inkadeColumn",
-                content: [
-                  {
-                    type: "paragraph",
-                    content: [{ type: "text", text: t("editor.columnRightLabel") }],
-                  },
-                ],
-              },
-            ],
-          })
-          .run(),
-    },
-    {
-      id: "math",
-      category: "layout",
-      label: t("editor.slashMathBlock"),
-      description: t("editor.slashMathBlockDesc"),
-      keywords: "math katex latex formula equation block $$",
-      shortcut: "$$",
-      icon: <SigmaIcon className="size-4" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeMathBlock",
-            attrs: { latex: "" },
-          })
-          .run(),
-    },
-    {
-      id: "inline-math",
-      category: "layout",
-      label: t("editor.slashInlineMath"),
-      description: t("editor.slashInlineMathDesc"),
-      keywords: "inline math katex latex formula $",
-      shortcut: "$",
-      icon: <SigmaIcon className="size-4" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeInlineMath",
-            attrs: { latex: "" },
-          })
-          .run(),
-    },
-    {
-      id: "inkade-view",
-      category: "layout",
-      label: t("editor.slashInkadeView"),
-      description: t("editor.slashInkadeViewDesc"),
-      keywords: "view database live query table board inkade-view",
-      shortcut: "/view",
-      icon: <DatabaseIcon className="size-4 text-primary" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeView",
-            attrs: { rawYaml: "mode: table\ncolumns:\n  - title\n  - updatedAt\nlimit: 12" },
-          })
-          .run(),
-    },
-    {
-      id: "inkade-artifact",
-      category: "layout",
-      label: t("editor.slashInkadeArtifact"),
-      description: t("editor.slashInkadeArtifactDesc"),
-      keywords: "artifact interactive sandbox widget chart inkade-artifact",
-      shortcut: "/artifact",
-      icon: <SparklesIcon className="size-4 text-primary" />,
-      run: () =>
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "inkadeArtifact",
-            attrs: { artifactId: "", title: "", height: 420 },
-          })
-          .run(),
-    },
-    {
-      id: "divider",
-      category: "layout",
-      label: t("editor.slashDivider"),
-      description: t("editor.slashDividerDesc"),
-      keywords: "hr divider line separator ---",
-      shortcut: "---",
-      icon: <MinusIcon className="size-4" />,
-      run: () => editor.chain().focus().setHorizontalRule().run(),
-    },
-    {
-      id: "template",
-      category: "knowledge",
-      label: t("editor.slashTemplate"),
-      description: t("editor.slashTemplateDesc"),
-      keywords: "template snippet",
-      icon: <LayoutFreeformIcon className="size-4" />,
-      run: onOpenTemplatePicker,
-    },
-    {
-      id: "embed-ade",
-      category: "knowledge",
-      label: t("editor.slashEmbedAde"),
-      description: t("editor.slashEmbedAdeDesc"),
-      keywords: "ade thread agent embed card",
-      icon: <SparklesIcon className="size-4 text-primary" />,
-      run: () => {
-        const firstBinding = bindings[0];
-        if (firstBinding) {
-          onInsertBindingChip(firstBinding);
-        } else if (onDispatchAde) {
-          onDispatchAde({ anchor: { quote: docTitle } });
-        } else {
-          onOpenChipPicker();
-        }
-      },
-    },
+    ...buildTextSlashCommands({ editor, t }),
+    ...buildListSlashCommands({ editor, t }),
+    ...buildBlockSlashCommands({ editor, t, onOpenImageDialog }),
+    ...buildKnowledgeSlashCommands({ editor, t }),
   ];
 }
 

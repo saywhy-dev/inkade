@@ -27,6 +27,7 @@ import {
   MoonIcon,
   PaletteIcon,
   PanelLeftCloseIcon,
+  PanelLeftIcon,
   PanelLeftOpenIcon,
   PlusIcon,
   SearchIcon,
@@ -37,6 +38,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { useAccentPreset } from "../../features/shell/preferences-store.ts";
 import { getAccentLabels } from "../shell/domain-labels.ts";
@@ -66,6 +68,8 @@ export interface SidebarWorkspaceMenuProps {
   readonly onOpenShortcuts: () => void;
   readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenSettingsModal: () => void;
+  /** Opens the personal preferences `Behavior` section (sidebar ordering / visibility / badge style). */
+  readonly onCustomizeSidebar?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings?: (() => void) | undefined;
   readonly onCloseDrawers: () => void;
   readonly onExportZip: () => Promise<void>;
@@ -75,15 +79,23 @@ export interface SidebarWorkspaceMenuProps {
 function WorkspaceAccountMenuPopup({
   isDrawer, workspaceName, whoami, permissionLabels, effectiveTheme, workspaceSwitcherSlot,
   onToggleTheme, onOpenSettingsModal, onOpenWorkspaceSettings, onCloseDrawers, onExportZip, onSignOut,
+  onCustomizeSidebar,
 }: Pick<
   SidebarWorkspaceMenuProps,
   | "isDrawer" | "workspaceName" | "whoami" | "permissionLabels" | "effectiveTheme"
   | "workspaceSwitcherSlot" | "onToggleTheme" | "onOpenSettingsModal"
   | "onOpenWorkspaceSettings" | "onCloseDrawers" | "onExportZip" | "onSignOut"
+  | "onCustomizeSidebar"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { accent, setAccent } = useAccentPreset();
   const accentLabels = getAccentLabels(t, "short");
+  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const handleCustomizeSidebar = (): void => {
+    onCloseDrawers();
+    if (onCustomizeSidebar) onCustomizeSidebar();
+    else openSettingsModal("behavior");
+  };
 
   return (
     <MenuPopup align="start" className="w-64">
@@ -117,6 +129,10 @@ function WorkspaceAccountMenuPopup({
           <span>{t("nav.goToSettings")}</span>
         </MenuItem>
       )}
+      <MenuItem data-testid="workspace-menu-customize-sidebar" onClick={handleCustomizeSidebar}>
+        <PanelLeftIcon />
+        <span>{t("sidebarAux.customize")}</span>
+      </MenuItem>
       <MenuSeparator />
       <MenuItem onClick={onToggleTheme}>
         {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}

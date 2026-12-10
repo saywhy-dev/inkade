@@ -232,6 +232,10 @@ export function LibraryToolbarHeader({
     displayPopoverOpen,
     setDisplayPopoverOpen,
     updateDisplayOptions,
+    sortBy,
+    sortDir,
+    setSortBy,
+    setSortDir,
     activeSavedView,
     activeSpace,
     filteredDocs,
@@ -261,8 +265,12 @@ export function LibraryToolbarHeader({
             }
             onOpenChange={setDisplayPopoverOpen}
             onOpenGraph={navigation.openGraph ? () => navigation.openGraph?.() : undefined}
+            onSortByChange={setSortBy}
+            onSortDirChange={setSortDir}
             onUpdateDisplayOptions={updateDisplayOptions}
             open={displayPopoverOpen}
+            sortBy={sortBy}
+            sortDir={sortDir}
             viewMode={viewMode}
           />
           {showActionsMenu && (

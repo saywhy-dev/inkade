@@ -7,7 +7,7 @@ import {
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 
-describe("DailyInlineWeekStrip single-line date pill layout", () => {
+describe("DailyInlineWeekStrip compact two-row layout", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
@@ -15,7 +15,7 @@ describe("DailyInlineWeekStrip single-line date pill layout", () => {
     harness = null;
   });
 
-  it("keeps every weekday + day-number pill single-line with whitespace-nowrap even when Jump to Today is shown", async () => {
+  it("keeps all seven days inside one 7-column grid and stacks actions in a second row", async () => {
     harness = installWebDomHarness({ locale: "zh-CN" });
     const handle = await renderWithApp(
       <DailyInlineWeekStrip
@@ -29,15 +29,23 @@ describe("DailyInlineWeekStrip single-line date pill layout", () => {
     try {
       const strip = harness.container.querySelector('[data-testid="daily-inline-date-strip"]');
       expect(strip).not.toBeNull();
-      const jumpBtn = harness.container.querySelector('[data-testid="daily-inline-today-jump"]');
-      expect(jumpBtn).not.toBeNull();
+      expect(strip!.className).toContain("flex-col");
+      expect(strip!.className).not.toContain("overflow-x-auto");
+
+      const grid = strip!.querySelector(".grid-cols-7");
+      expect(grid).not.toBeNull();
 
       const dayButtons = [...harness.container.querySelectorAll("button[data-date]")];
       expect(dayButtons.length).toBe(7);
       for (const btn of dayButtons) {
-        expect(btn.className).toContain("whitespace-nowrap");
-        expect(btn.className).toContain("min-w-fit");
+        expect(btn.className).toContain("flex-col");
+        expect(btn.className).not.toContain("min-w-fit");
       }
+
+      const jumpBtn = harness.container.querySelector('[data-testid="daily-inline-today-jump"]');
+      expect(jumpBtn).not.toBeNull();
+      expect(jumpBtn!.parentElement?.className).toContain("justify-between");
+      expect(grid!.contains(jumpBtn)).toBe(false);
     } finally {
       await handle.unmount();
     }

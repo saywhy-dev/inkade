@@ -8,8 +8,9 @@ import {
   slugifyContextPackName,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, HoldConfirmButton, cn } from "@inkade/ui";
+import { Button, cn, ConfirmActionDialog } from "@inkade/ui";
 import type React from "react";
+import { useState } from "react";
 
 export interface ContextPackDraft {
   readonly name: string;
@@ -128,6 +129,7 @@ export function ContextPackList({
   readonly onDeletePack: (packId: ContextPackId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [pendingDeletePack, setPendingDeletePack] = useState<ContextPack | null>(null);
 
   return (
     <div className="flex flex-col gap-2.5 lg:col-span-2">
@@ -170,19 +172,35 @@ export function ContextPackList({
                 <Button onClick={() => onEditPack(pack)} size="xs" type="button" variant="outline">
                   {t("connect.editPackBtn")}
                 </Button>
-                <HoldConfirmButton
-                  className="h-6 rounded-md px-2 text-xs sm:h-6"
-                  holdingLabel={t("connect.deletePackBtn")}
-                  onConfirm={() => onDeletePack(pack.id)}
-                  size="sm"
+                <Button
+                  onClick={() => setPendingDeletePack(pack)}
+                  size="xs"
+                  type="button"
+                  variant="destructive-outline"
                 >
                   {t("connect.deletePackBtn")}
-                </HoldConfirmButton>
+                </Button>
               </div>
             ) : null}
           </div>
         );
       })}
+      <ConfirmActionDialog
+        confirmLabel={t("connect.deletePackBtn")}
+        description={t("settings.contextPackDeleteConfirmDesc", { name: pendingDeletePack?.name ?? "" })}
+        destructive
+        onConfirm={() => {
+          if (!pendingDeletePack) return;
+          onDeletePack(pendingDeletePack.id);
+          setPendingDeletePack(null);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeletePack(null);
+        }}
+        open={pendingDeletePack !== null}
+        testId="context-pack-delete-confirm"
+        title={t("settings.contextPackDeleteConfirmTitle")}
+      />
     </div>
   );
 }

@@ -23,6 +23,11 @@ function appendTaskRows(rows: TasksFlatVirtualRow[], items: readonly WorkspaceTa
   }
 }
 
+/** Appends the Linear-style inline `+ Add task` footer that closes a task group. */
+function appendGroupAddRow(rows: TasksFlatVirtualRow[], bucket: TaskBucket): void {
+  rows.push({ kind: "group-add", key: `group-add:${bucket}`, bucket });
+}
+
 function buildTodaySlotRows(
   filteredTasks: readonly WorkspaceTaskItem[],
   t: SharedI18nTranslateFn,
@@ -45,6 +50,7 @@ function buildTodaySlotRows(
       count: regularTodayTasks.length,
     });
     appendTaskRows(rows, regularTodayTasks);
+    appendGroupAddRow(rows, "today");
   }
   rows.push({
     kind: "header",
@@ -54,6 +60,7 @@ function buildTodaySlotRows(
     count: eveningTasks.length,
   });
   appendTaskRows(rows, eveningTasks);
+  appendGroupAddRow(rows, "today");
   return rows;
 }
 
@@ -91,6 +98,7 @@ function buildBucketedAllRows(
       toneClass: sec.toneClass,
     });
     appendTaskRows(rows, sec.items);
+    appendGroupAddRow(rows, sec.key);
   }
 
   if (statusFilter === "all" && bucketedGroups.completed.length > 0) {

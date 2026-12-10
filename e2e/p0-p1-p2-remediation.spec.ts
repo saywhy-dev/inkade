@@ -23,6 +23,10 @@ async function setTaskStatusFilter(
   page: Page,
   status: "open" | "completed" | "all",
 ): Promise<void> {
+  // The status dimension is multi-select, so clear any previous status chip first to make this pick
+  // exclusive (otherwise "open" would be added to the existing "completed" selection).
+  const statusChipRemove = page.locator('[data-filter-chip-remove="status"]');
+  if ((await statusChipRemove.count()) > 0) await statusChipRemove.click();
   await page.getByTestId("tasks-filter-trigger").click();
   await page.locator('[data-filter-dimension="status"]').click();
   await page.locator(`[data-filter-value="${status}"]`).click();

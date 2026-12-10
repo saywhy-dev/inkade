@@ -45,13 +45,9 @@ function useIntelligenceMutations(
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
 
-  const updateAiMutation = useUpdateAiSettingsMutation({
-    onSuccess: (saved) => {
-      aiForm.reset(toAiFormValues(saved));
-      inkadeNotifier.success(t("settings.aiSaveSuccessToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("settings.aiSaveFailedToast"), err),
-  });
+  // No hook-level success/error callback: an explicit save may reset the form, an instant toggle
+  // must never reset it (it would wipe unsaved Base URL / model / API key drafts).
+  const updateAiMutation = useUpdateAiSettingsMutation();
 
   const testEmbMutation = useTestEmbeddingMutation({
     onSuccess: (res) => {
@@ -149,6 +145,37 @@ function deriveIntelligenceMetrics(params: {
   };
 }
 
+type AiForm = ReturnType<typeof useForm<AiFormValues>>;
+type AiSaveMutation = ReturnType<typeof useUpdateAiSettingsMutation>;
+
+/**
+ * Instant AI gateway switch: optimistic paint, honest rollback on failure, and — critically —
+ * never `reset(...)` the form so unsaved Base URL / model / API key drafts survive the toggle.
+ */
+function createInstantAiToggle(
+  aiForm: AiForm,
+  mutate: AiSaveMutation["mutate"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): (enabled: boolean) => void {
+  return (enabled) => {
+    const previousEnabled = aiForm.getValues("enabled");
+    aiForm.setValue("enabled", enabled, { shouldDirty: false });
+    mutate(
+      { enabled },
+      {
+        onSuccess: (saved) => {
+          aiForm.resetField("enabled", { defaultValue: saved.enabled });
+          inkadeNotifier.success(t("settings.aiInstantToggleToast"));
+        },
+        onError: (err) => {
+          aiForm.setValue("enabled", previousEnabled, { shouldDirty: false });
+          inkadeNotifier.error(t("settings.aiToggleFailedToast"), err);
+        },
+      },
+    );
+  };
+}
+
 export function useIntelligenceSettings() {
   const { t } = useInkadeTranslation();
   const [lastResult, setLastResult] = useState<ReindexSearchResult | null>(null);
@@ -240,15 +267,15 @@ export function useIntelligenceSettings() {
         ...(embModelVal.trim() ? { embeddingModel: embModelVal.trim() } : {}),
         ...(embKeyDraftVal.trim() ? { embeddingApiKey: embKeyDraftVal.trim() } : {}),
       }),
-    onToggleAiEnabled: (enabled: boolean) => {
-      aiForm.setValue("enabled", enabled, { shouldDirty: false });
-      updateAiMutation.mutate({ enabled }, {
+    onToggleAiEnabled: createInstantAiToggle(aiForm, updateAiMutation.mutate, t),
+    onAiSubmit: aiForm.handleSubmit((values) =>
+      updateAiMutation.mutate(buildUpdateAiPayload(values), {
         onSuccess: (saved) => {
           aiForm.reset(toAiFormValues(saved));
-          inkadeNotifier.success(t("settings.aiInstantToggleToast"));
+          inkadeNotifier.success(t("settings.aiSaveSuccessToast"));
         },
-      });
-    },
-    onAiSubmit: aiForm.handleSubmit((values) => updateAiMutation.mutate(buildUpdateAiPayload(values))),
+        onError: (err) => inkadeNotifier.error(t("settings.aiSaveFailedToast"), err),
+      }),
+    ),
   };
 }

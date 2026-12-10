@@ -20,7 +20,7 @@ import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDraw
 
 function createCaptureRouter(ui: React.ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui });
-  const children = ["/docs/$docId", "/docs/new", "/daily", "/inbox", "/library", "/space/$spaceId"].map(
+  const children = ["/docs/$docId", "/docs/new", "/daily", "/inbox", "/library", "/tasks", "/space/$spaceId"].map(
     (path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
   );
   return createRouter({
@@ -36,7 +36,23 @@ function click(element: Element | null | undefined): void {
   });
 }
 
-describe("QuickCaptureDrawer", () => {
+function findButton(scope: ParentNode, label: string): HTMLButtonElement | undefined {
+  return [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === label,
+  );
+}
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  act(() => {
+    // Native setter bypasses React's value tracker so the controlled input really re-renders.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const MODE_TABS = ["Note", "Task", "Daily", "Save to Inbox"] as const;
+
+describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
@@ -44,20 +60,16 @@ describe("QuickCaptureDrawer", () => {
     harness = null;
   });
 
-  it("opens from prefill, switches targets, toggles optional fields and voice capture", async () => {
+  async function renderDrawer(options: {
+    readonly prefill?: QuickCapturePrefill | null;
+    readonly onOpenChange?: (open: boolean) => void;
+  } = {}) {
     harness = installWebDomHarness({ locale: "en-US" });
-    const changes: boolean[] = [];
-    const prefill: QuickCapturePrefill = {
-      title: "Prefilled title",
-      text: "Prefilled body",
-      sourceUrl: "https://example.com/article",
-      target: "daily",
-    };
     const router = createCaptureRouter(
       <QuickCaptureDrawer
-        onOpenChange={(open) => changes.push(open)}
+        onOpenChange={options.onOpenChange ?? (() => undefined)}
         open
-        prefill={prefill}
+        prefill={options.prefill ?? null}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -67,74 +79,94 @@ describe("QuickCaptureDrawer", () => {
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
     });
+    const dialog = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+      { label: "quick capture dialog" },
+    );
+    return { handle, dialog };
+  }
+
+  it("renders the four creation modes and preselects Note from a space prefill", async () => {
+    const { handle, dialog } = await renderDrawer({
+      prefill: { title: "Prefilled title", text: "Prefilled body", target: "space" },
+    });
     try {
-      const dialog = await waitForCondition(
-        () => harness!.document.body.querySelector('[data-testid="quick-capture-dialog"]'),
-        { label: "quick capture dialog" },
-      );
       expect(dialog.textContent).toContain("Quick Capture");
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')];
+      expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([...MODE_TABS]);
+      expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+      // Note/Task modes expose a borderless title input; Daily/Inbox go straight to the canvas.
+      expect(dialog.querySelector('[data-testid="quick-capture-title-input"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-composer"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).not.toBeNull();
 
-      const savedToInbox = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Save to Inbox",
-      );
-      click(savedToInbox);
-      const saveToSpace = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Save to Space",
-      );
-      click(saveToSpace);
-      expect(dialog.querySelector('button[aria-label="Target Space"]')).not.toBeNull();
-      expect(dialog.textContent).toContain("Save to Space");
-
-      const tagsToggle = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.includes("Add tags"),
-      );
-      click(tagsToggle);
-      expect(dialog.querySelector('input[placeholder*="idea"]')).not.toBeNull();
-
-      const voiceToggle = dialog.querySelector<HTMLButtonElement>(
-        '[data-testid="quick-capture-voice-toggle"]',
-      );
-      click(voiceToggle);
-      expect(await waitForCondition(() => harness!.document.body.querySelector('[data-testid="voice-capture-bar"]'), { label: "voice capture bar" })).not.toBeNull();
-      click(harness.document.body.querySelector('[data-testid="voice-capture-bar"] button[aria-label="Close"]'));
-
-      const cancel = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Cancel",
-      );
-      click(cancel);
-      expect(changes).toContain(false);
+      click(tabs[2]);
+      expect(tabs[2]?.getAttribute("aria-selected")).toBe("true");
+      expect(dialog.querySelector('[data-testid="quick-capture-title-input"]')).toBeNull();
     } finally {
       await handle.unmount();
     }
   });
 
-  it("supports the inbox and space submit labels and full-draft expansion", async () => {
-    harness = installWebDomHarness({ locale: "en-US" });
-    const router = createCaptureRouter(
-      <QuickCaptureDrawer
-        onOpenChange={() => {}}
-        open
-        prefill={{ text: "Body", target: "space" }}
-        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
-      />,
-    );
-    const handle = await renderWithApp(<RouterProvider router={router} />, {
-      container: harness.container,
-    });
+  it("keeps the typed title when switching modes (lossless draft across tabs)", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { target: "space" } });
     try {
-      const dialog = await waitForCondition(
-        () => harness!.document.body.querySelector('[data-testid="quick-capture-dialog"]'),
-        { label: "quick capture dialog" },
-      );
-      const submit = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.includes("Save to Space"),
-      );
-      expect(submit).toBeTruthy();
-      const expand = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.includes("Expand to full draft"),
-      );
-      click(expand);
-      expect(dialog).not.toBeNull();
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput).not.toBeNull();
+      typeInto(titleInput!, "Draft that must survive");
+
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')];
+      click(tabs[1]);
+      const taskTitle = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(taskTitle?.value).toBe("Draft that must survive");
+
+      click(tabs[2]);
+      click(tabs[0]);
+      const restoredTitle = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(restoredTitle?.value).toBe("Draft that must survive");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("switches to the Inbox clip tab, reveals the URL field, and toggles tags/voice", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { target: "space", text: "Body" } });
+    try {
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')];
+      click(tabs[3]);
+      expect(tabs[3]?.getAttribute("aria-selected")).toBe("true");
+      // Inbox mode keeps the CLI clip copy but stays progressive: the URL field is chip-revealed.
+      expect(dialog.querySelector('input[placeholder="https://..."]')).toBeNull();
+
+      click(findButton(dialog, "Add tags"));
+      expect(dialog.querySelector('input[placeholder*="idea"]')).not.toBeNull();
+
+      // The URL chip toggles the inline URL field on/off without dropping the Inbox mode.
+      click(findButton(dialog, "Add URL"));
+      expect(dialog.querySelector('input[placeholder="https://..."]')).not.toBeNull();
+      click(findButton(dialog, "Add URL"));
+      expect(dialog.querySelector('input[placeholder="https://..."]')).toBeNull();
+
+      const voiceToggle = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-voice-toggle"]');
+      click(voiceToggle);
+      expect(
+        await waitForCondition(
+          () => harness!.document.body.querySelector('[data-testid="voice-capture-bar"]'),
+          { label: "voice capture bar" },
+        ),
+      ).not.toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("closes through the top-bar close affordance and reports the new state", async () => {
+    const changes: boolean[] = [];
+    const { handle, dialog } = await renderDrawer({ onOpenChange: (open) => changes.push(open) });
+    try {
+      const cancel = findButton(dialog, "Cancel");
+      click(cancel);
+      expect(changes).toContain(false);
     } finally {
       await handle.unmount();
     }

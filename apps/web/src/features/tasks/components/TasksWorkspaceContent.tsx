@@ -122,6 +122,8 @@ export function TasksWorkspaceContent({
               state.setDispatchTarget,
             )
           }
+          onConvertToDoc={state.handleConvertTaskToDoc}
+          onDeleteTask={state.handleDeleteTask}
           onGroupByChange={state.setBoardGroupBy}
           onJumpToContext={state.handleJumpToContext}
           onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}

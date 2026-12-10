@@ -79,6 +79,12 @@ export type TasksFlatVirtualRow =
       readonly expanded: boolean;
     }
   | {
+      /** Linear-style group footer `+ Add task`, one per bucket. */
+      readonly kind: "group-add";
+      readonly key: string;
+      readonly bucket: TaskBucket;
+    }
+  | {
       readonly kind: "task";
       readonly key: string;
       readonly item: WorkspaceTaskItem;

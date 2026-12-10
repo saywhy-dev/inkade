@@ -46,59 +46,13 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
   textarea.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function installManualRaf(): {
-  runTo(timestampMs: number): void;
-  restore(): void;
-} {
-  const origRaf = globalThis.requestAnimationFrame;
-  const origCancel = globalThis.cancelAnimationFrame;
-  let nextId = 1;
-  const queue = new Map<number, FrameRequestCallback>();
-
-  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
-    const id = nextId++;
-    queue.set(id, cb);
-    return id;
-  };
-  globalThis.cancelAnimationFrame = (id: number) => {
-    queue.delete(id);
-  };
-
-  return {
-    runTo(timestampMs: number) {
-      const entries = [...queue.entries()];
-      queue.clear();
-      for (const [, cb] of entries) {
-        cb(timestampMs);
-      }
-    },
-    restore() {
-      globalThis.requestAnimationFrame = origRaf;
-      globalThis.cancelAnimationFrame = origCancel;
-    },
-  };
-}
-
-async function triggerHoldConfirm(button: HTMLButtonElement): Promise<void> {
-  const raf = installManualRaf();
-  try {
-    await act(async () => {
-      button.dispatchEvent(
-        new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }),
-      );
-      await Promise.resolve();
-    });
-    await act(async () => {
-      raf.runTo(0);
-      await Promise.resolve();
-    });
-    await act(async () => {
-      raf.runTo(1700);
-      await Promise.resolve();
-    });
-  } finally {
-    raf.restore();
-  }
+function findButton(
+  root: ParentNode,
+  matcher: (label: string) => boolean,
+): HTMLButtonElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+    matcher((btn.textContent ?? "").trim()),
+  );
 }
 
 function makeSyncState(overrides: Partial<SyncEngineState> = {}): SyncEngineState {
@@ -769,8 +723,6 @@ describe("Wave 3C Sync UI Components", () => {
       allButtons.find((b) => b.textContent?.includes("Sync now"))?.click();
       allButtons.find((b) => b.textContent?.includes("Verify & repair replica"))?.click();
       allButtons.find((b) => b.textContent?.includes("Export escape bundle"))?.click();
-      allButtons.find((b) => b.textContent?.includes("Retry"))?.click();
-      allButtons.find((b) => b.textContent?.includes("Discard"))?.click();
       await Promise.resolve();
     });
     await flushUi(4);
@@ -779,15 +731,64 @@ describe("Wave 3C Sync UI Components", () => {
     expect(syncedNow).toBe(1);
     expect(verifiedReplica).toBe(1);
     expect(exportedEscape).toBe(1);
+
+    // Dead letters ship collapsed by spec: the retry/discard affordances must not exist until the
+    // section is really opened, so a hidden-but-present button cannot make this test vacuous.
+    const deadLetterToggle = container.querySelector<HTMLElement>(
+      '[data-testid="sync-dead-letters-toggle"]',
+    );
+    expect(deadLetterToggle).not.toBeNull();
+    expect(deadLetterToggle!.closest('[data-slot="root"]')?.getAttribute("data-state")).toBe(
+      "closed",
+    );
+    expect(findButton(container, (label) => label === "Retry")).toBeUndefined();
+    expect(findButton(container, (label) => label === "Discard")).toBeUndefined();
+
+    await act(async () => {
+      deadLetterToggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const retryBtn = findButton(container, (label) => label === "Retry");
+    const discardBtn = findButton(container, (label) => label === "Discard");
+    expect(retryBtn).toBeDefined();
+    expect(discardBtn).toBeDefined();
+    await act(async () => {
+      retryBtn!.click();
+      discardBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
     expect(retried).toEqual(["mut_dead_1"]);
     expect(discarded).toEqual(["mut_dead_1"]);
 
-    const holdRebuildBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-slot="hold-confirm-button"]',
+    // Replica rebuild is a standard ConfirmActionDialog now; no hold-to-confirm control remains.
+    expect(container.querySelector('button[data-slot="hold-confirm-button"]')).toBeNull();
+    const rebuildBtn = findButton(container, (label) => label.includes("Rebuild replica now"));
+    expect(rebuildBtn).toBeDefined();
+    await act(async () => {
+      rebuildBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const rebuildDialog = document.body.querySelector<HTMLElement>(
+      '[data-testid="sync-rebuild-confirm"]',
     );
-    expect(holdRebuildBtn).not.toBeNull();
-    await triggerHoldConfirm(holdRebuildBtn!);
-    await flushUi(4);
+    expect(rebuildDialog).not.toBeNull();
+    expect(rebuildDialog!.textContent).toContain("Rebuild offline replica?");
+    const confirmRebuildBtn = findButton(rebuildDialog!, (label) =>
+      label.includes("Rebuild replica"),
+    );
+    expect(confirmRebuildBtn).toBeDefined();
+    await act(async () => {
+      confirmRebuildBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+
     expect(rebuiltReplica).toBe(1);
     expect(logPre!.tabIndex).toBe(0);
   });

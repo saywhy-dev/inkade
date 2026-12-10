@@ -1,4 +1,4 @@
-import type { WorkspaceCanvasWidth } from "@inkade/core";
+import type { SavedView, SavedViewId, WorkspaceCanvasWidth } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -7,11 +7,13 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { CalendarMarkIcon, CloseIcon, Columns3Icon, ListIcon, PlusIcon } from "@inkade/ui/icons";
+import { BookmarkIcon, CalendarMarkIcon, Columns3Icon, ListIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
+import { TasksSavedViewsControl } from "./components/TasksSavedViewsControl.tsx";
 import type {
   TaskGroupFilter,
   TaskKpiGroup,
@@ -31,9 +33,21 @@ export interface TasksHeaderBarProps {
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
   readonly onShowCompletedInAllChange: (next: boolean) => void;
   readonly onShowCardDetailsChange?: ((next: boolean) => void) | undefined;
+  /**
+   * Inline quick-add row toggle. Retained because `TasksView` owns that row's state and the `n`
+   * shortcut contract; the header `+` itself now opens the unified creation composer.
+   * @deprecated use the unified Quick Capture composer (`openQuickCapture({ target: "task" })`).
+   */
   readonly onToggleQuickAdd: () => void;
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
+  /** Mirrors whether the inline quick-add row is open; used only to tint the header `+`. */
   readonly quickAddExpanded: boolean;
+  readonly taskSavedViews: readonly SavedView[];
+  readonly activeSavedViewId: SavedViewId | null;
+  readonly savedViewDeletePending: boolean;
+  readonly onApplySavedView: (view: SavedView) => void;
+  readonly onDeleteSavedView: (viewId: SavedViewId) => void;
+  readonly onCreateSavedView: () => void;
   readonly showCompletedInAll: boolean;
   readonly showCardDetails?: boolean | undefined;
   readonly viewMode: TasksWorkspaceMode;
@@ -102,17 +116,33 @@ function TasksHeaderActions({
   onCanvasWidthChange,
   onShowCompletedInAllChange,
   onShowCardDetailsChange,
-  onToggleQuickAdd,
   onViewModeChange,
   quickAddExpanded,
   showCompletedInAll,
   showCardDetails,
   viewMode,
+  taskSavedViews,
+  activeSavedViewId,
+  savedViewDeletePending,
+  onApplySavedView,
+  onDeleteSavedView,
+  onCreateSavedView,
 }: Omit<TasksHeaderBarProps, "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
+  // Single creation entry: the header `+` preselects Task in the unified composer instead of
+  // toggling a second inline form. The compact `n` shortcut keeps the inline row for power users.
+  const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   return (
     <div className="flex items-center gap-1.5">
       {filterSlot}
+      <TasksSavedViewsControl
+        activeSavedViewId={activeSavedViewId}
+        deletePending={savedViewDeletePending}
+        onApply={onApplySavedView}
+        onCreate={onCreateSavedView}
+        onDelete={onDeleteSavedView}
+        savedViews={taskSavedViews}
+      />
 
       <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
         <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange("list")} pressed={viewMode === "list"} title={t("tasks.viewList")}>
@@ -131,6 +161,18 @@ function TasksHeaderActions({
 
       <ViewDisplayPopover
         compact
+        footerActions={
+          isReadOnly
+            ? undefined
+            : [
+                {
+                  key: "save-task-view",
+                  label: t("common.filterSaveAsView"),
+                  icon: <BookmarkIcon className="size-3.5" />,
+                  onClick: onCreateSavedView,
+                },
+              ]
+        }
         groupByOptions={
           viewMode === "board"
             ? [
@@ -162,14 +204,14 @@ function TasksHeaderActions({
 
       {!isReadOnly && (
         <Button
-          aria-expanded={quickAddExpanded}
-          aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
-          onClick={onToggleQuickAdd}
+          aria-label={t("tasks.quickAddToggleAria")}
+          data-testid="tasks-header-new-task"
+          onClick={() => openQuickCapture({ target: "task" })}
           size="icon-sm"
-          title={t("tasks.quickSyntaxHint")}
+          title={t("tasks.quickAddToggleAria")}
           variant={quickAddExpanded ? "secondary" : "ghost"}
         >
-          {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
+          <PlusIcon className="size-3.5" />
         </Button>
       )}
     </div>

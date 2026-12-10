@@ -920,22 +920,56 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     const docId = docRes.body.document.id;
 
     try {
+      // Start from the shipped sidebar defaults: Threads is badge-gated (hidden from the primary
+      // rail while idle, available from the More menu).
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { sidebar: { hiddenPrimaryNav: [], badgedPrimaryNav: ["threads"] } },
+      });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/daily");
+      const threadsNavLink = page.locator("aside").getByRole("link", { name: "Threads" });
 
-      // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar; More menu persists across reload
+      // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar and really persists
+      // through PATCH /api/v1/preferences: switching Threads to "always" shows it and survives reload.
       await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+      await expect(threadsNavLink).toHaveCount(0);
       await page.keyboard.press(`${MOD_KEY}+,`);
       const prefsDialog = page.locator('[role="dialog"]').first();
       await expect(prefsDialog).toBeVisible();
       await prefsDialog.getByRole("button", { name: "行为与侧栏" }).click();
       const customizePanel = page.getByTestId("sidebar-customize-popover");
       await expect(customizePanel).toBeVisible();
-      await expect(customizePanel.getByTestId("sidebar-customize-item-threads")).toBeVisible();
+      const threadsItem = customizePanel.getByTestId("sidebar-customize-item-threads");
+      await expect(threadsItem).toBeVisible();
+
+      const showThreadsPatch = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+      );
+      await threadsItem.getByRole("combobox", { name: "Threads" }).click();
+      await page.getByRole("option", { name: "始终显示", exact: true }).click();
+      expect((await showThreadsPatch).status()).toBe(200);
       await page.keyboard.press("Escape");
+      await expect(threadsNavLink).toBeVisible();
 
       await page.reload();
+      await expect(threadsNavLink).toBeVisible();
       await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+
+      // Switch back to the shipped default so the workspace stays clean.
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const resetDialog = page.locator('[role="dialog"]').first();
+      await expect(resetDialog).toBeVisible();
+      await resetDialog.getByRole("button", { name: "行为与侧栏" }).click();
+      const resetPanel = page.getByTestId("sidebar-customize-popover");
+      const resetThreadsItem = resetPanel.getByTestId("sidebar-customize-item-threads");
+      const hideThreadsPatch = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+      );
+      await resetThreadsItem.getByRole("combobox", { name: "Threads" }).click();
+      await page.getByRole("option", { name: "有动态时显示", exact: true }).click();
+      expect((await hideThreadsPatch).status()).toBe(200);
+      await page.keyboard.press("Escape");
+      await expect(threadsNavLink).toHaveCount(0);
 
       // 2. Daily topbar restraint: reviewed toggle folded into date popover, zero header clutter
       const dailyHeader = page.getByTestId("daily-header");

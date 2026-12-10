@@ -27,9 +27,18 @@ export interface ActiveFilterRule {
 function resolveRuleOperator(
   valuesCount: number,
   current: FilterRuleOperator = "is",
+  allowMultiple = true,
 ): FilterRuleOperator {
   if (current === "is_not") return "is_not";
+  if (!allowMultiple) return "is";
   return valuesCount > 1 ? "is_any_of" : "is";
+}
+
+export function findFilterRule(
+  rules: readonly ActiveFilterRule[],
+  dimensionId: string,
+): ActiveFilterRule | undefined {
+  return rules.find((rule) => rule.dimensionId === dimensionId);
 }
 
 export function toggleFilterRuleValue(
@@ -37,7 +46,7 @@ export function toggleFilterRuleValue(
   dimension: FilterDimensionDefinition,
   value: string,
 ): readonly ActiveFilterRule[] {
-  const existing = rules.find((r) => r.dimensionId === dimension.id);
+  const existing = findFilterRule(rules, dimension.id);
   const allowMulti = dimension.multiple !== false;
 
   if (!existing) {
@@ -57,7 +66,7 @@ export function toggleFilterRuleValue(
     return rules.filter((r) => r.dimensionId !== dimension.id);
   }
 
-  const nextOperator = resolveRuleOperator(nextValues.length, existing.operator);
+  const nextOperator = resolveRuleOperator(nextValues.length, existing.operator, allowMulti);
   return rules.map((r) =>
     r.dimensionId === dimension.id ? { ...r, operator: nextOperator, values: nextValues } : r,
   );
@@ -75,6 +84,36 @@ export function toggleFilterRuleOperator(
   });
 }
 
+/**
+ * Explicit operator assignment (Linear's `is` / `is any of` / `is not` segmented control).
+ * Collapses to `is` for single-value selections so chips never read "is any of 1".
+ */
+export function setFilterRuleOperator(
+  rules: readonly ActiveFilterRule[],
+  dimensionId: string,
+  operator: FilterRuleOperator,
+): readonly ActiveFilterRule[] {
+  return rules.map((rule) => {
+    if (rule.dimensionId !== dimensionId) return rule;
+    const resolved = resolveRuleOperator(rule.values.length, operator, true);
+    return { ...rule, operator: resolved };
+  });
+}
+
+/**
+ * Single matching contract shared by Library, Tasks, and Inbox filter pipelines:
+ * `is` / `is_any_of` require membership, `is_not` requires absence.
+ */
+export function matchesFilterValueRule(
+  rule: ActiveFilterRule | undefined,
+  value: string | null | undefined,
+): boolean {
+  if (!rule || rule.values.length === 0) return true;
+  const hasValue = typeof value === "string" && rule.values.includes(value);
+  if (rule.operator === "is_not") return !hasValue;
+  return hasValue;
+}
+
 export function formatRuleValuesSummary(
   dimension: FilterDimensionDefinition,
   values: readonly string[],
@@ -84,4 +123,28 @@ export function formatRuleValuesSummary(
   );
   if (labels.length <= 2) return labels.join(", ");
   return `${labels[0]} +${labels.length - 1}`;
+}
+
+export function serializeFilterRules(rules: readonly ActiveFilterRule[]): string {
+  return rules
+    .filter((rule) => rule.values.length > 0)
+    .map((rule) => `${rule.dimensionId}:${rule.operator}:${rule.values.join(",")}`)
+    .join(";");
+}
+
+export function parseFilterRules(raw: string | null | undefined): readonly ActiveFilterRule[] {
+  if (!raw) return [];
+  const parsed: ActiveFilterRule[] = [];
+  for (const chunk of raw.split(";")) {
+    const [dimensionId, operator, valuesRaw] = chunk.split(":");
+    if (!dimensionId || !operator || !valuesRaw) continue;
+    if (operator !== "is" && operator !== "is_not" && operator !== "is_any_of") continue;
+    const values = valuesRaw
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
+    if (values.length === 0) continue;
+    parsed.push({ dimensionId, operator, values });
+  }
+  return parsed;
 }

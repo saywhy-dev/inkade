@@ -1,7 +1,7 @@
 import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
-import { ArrowRightIcon, PanelRightOpenIcon, SendIcon } from "@inkade/ui/icons";
+import { PanelRightOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import { TaskSchedulePopover } from "../TaskSchedulePopover.tsx";
@@ -25,8 +25,6 @@ export interface TaskItemRowActionsProps {
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
   readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
 export function TaskItemRowActions({
@@ -45,8 +43,6 @@ export function TaskItemRowActions({
   onToggleBatchSelect,
   onUpdateSchedule,
   onOpenDetail,
-  onDispatchAde,
-  onJumpToContext,
 }: TaskItemRowActionsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -96,18 +92,6 @@ export function TaskItemRowActions({
       {onOpenDetail && !compact && (
         <Button aria-label={t("tasks.openDetailAria")} onClick={() => onOpenDetail(item)} size="xs" title={t("tasks.openDetailAria")} variant="ghost">
           <PanelRightOpenIcon className="size-3.5" />
-        </Button>
-      )}
-      {!readonly && onDispatchAde && !compact && (
-        <Button aria-label={t("tasks.dispatchAde")} className="hidden sm:inline-flex" onClick={() => onDispatchAde(item)} size="xs" title={t("tasks.dispatchAde")} variant="ghost">
-          <SendIcon className="size-3.5" />
-          <span className="hidden md:inline">{t("tasks.dispatchAde")}</span>
-        </Button>
-      )}
-      {onJumpToContext && !compact && (
-        <Button aria-label={t("tasks.jumpToContext")} onClick={() => onJumpToContext(item)} size="xs" title={t("tasks.jumpToContext")} variant="ghost">
-          <span className="hidden sm:inline">{t("tasks.jumpToContext")}</span>
-          <ArrowRightIcon className="size-3.5" />
         </Button>
       )}
     </div>

@@ -12,7 +12,7 @@ import type {
   DragSpaceState,
   DropTargetSpace,
   SpaceTreeRowCallbacks,
-} from "./SpaceTreeBranch.tsx";
+} from "./space-tree-types.ts";
 
 export interface UseSpaceTreeInteractionOptions {
   readonly isReadOnly: boolean;

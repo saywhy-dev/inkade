@@ -82,7 +82,9 @@ function TokensAndScopeDialogs({
       />
       <ConfirmActionDialog
         confirmLabel={t("common.delete")}
-        description={t("settings.deleteRuleConfirmDesc")}
+        description={t("settings.deleteRuleConfirmDesc", {
+          pattern: s.ui.confirmDeleteRule?.pattern ?? "",
+        })}
         destructive
         onConfirm={() => {
           if (s.ui.confirmDeleteRule) s.deleteRuleMutation.mutate(s.ui.confirmDeleteRule.id);

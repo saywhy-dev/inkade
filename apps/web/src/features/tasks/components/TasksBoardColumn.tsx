@@ -30,6 +30,8 @@ function BoardTaskCardWrapper({
   onToggleSubtask,
   onUpdateSchedule,
   onDispatchAde,
+  onConvertToDoc,
+  onDeleteTask,
   onJumpToContext,
   onOpenDetail,
   onClickTag,
@@ -46,6 +48,8 @@ function BoardTaskCardWrapper({
   readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
   readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
   readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
@@ -77,6 +81,8 @@ function BoardTaskCardWrapper({
       isDragging={dragging}
       item={item}
       onClickTag={onClickTag}
+      onConvertToDoc={onConvertToDoc}
+      onDeleteTask={onDeleteTask}
       onDispatchAde={onDispatchAde}
       onJumpToContext={onJumpToContext}
       onMarkBindingRead={onMarkBindingRead}
@@ -106,6 +112,8 @@ export function TasksBoardColumn({
   onUpdateSchedule,
   onQuickAdd,
   onDispatchAde,
+  onConvertToDoc,
+  onDeleteTask,
   onJumpToContext,
   onOpenDetail,
   onClickTag,
@@ -124,6 +132,8 @@ export function TasksBoardColumn({
   readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
   readonly onQuickAdd?: ((column: BoardColumnDef, text: string) => void) | undefined;
   readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
@@ -186,6 +196,8 @@ export function TasksBoardColumn({
           item={item}
           key={item.node.id}
           onClickTag={onClickTag}
+          onConvertToDoc={onConvertToDoc}
+          onDeleteTask={onDeleteTask}
           onDispatchAde={onDispatchAde}
           onJumpToContext={onJumpToContext}
           onMarkBindingRead={onMarkBindingRead}

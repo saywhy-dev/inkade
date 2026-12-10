@@ -1,0 +1,116 @@
+import type { SavedView, SavedViewId } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Button,
+  cn,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+  ScrollArea,
+} from "@inkade/ui";
+import { BookmarkIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useState } from "react";
+
+export interface TasksSavedViewsControlProps {
+  readonly savedViews: readonly SavedView[];
+  readonly activeSavedViewId: SavedViewId | null;
+  readonly deletePending: boolean;
+  readonly onApply: (view: SavedView) => void;
+  readonly onDelete: (viewId: SavedViewId) => void;
+  readonly onCreate: () => void;
+}
+
+/**
+ * Compact Saved Views switcher for Tasks. Renders nothing at all when no view exists, so the header
+ * keeps a zero footprint until the user saves their first view.
+ */
+export function TasksSavedViewsControl({
+  savedViews,
+  activeSavedViewId,
+  deletePending,
+  onApply,
+  onDelete,
+  onCreate,
+}: TasksSavedViewsControlProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
+
+  if (savedViews.length === 0) return null;
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={t("tasks.savedViewsAria")}
+            className="gap-1"
+            data-testid="tasks-saved-views-trigger"
+            size="xs"
+            title={t("tasks.savedViewsAria")}
+            variant={activeSavedViewId ? "secondary" : "ghost"}
+          />
+        }
+      >
+        <BookmarkIcon className="size-3.5" />
+        <span className="hidden md:inline">{t("tasks.savedViewsLabel")}</span>
+        <span className="font-mono text-[11px] tabular-nums">{savedViews.length}</span>
+      </PopoverTrigger>
+      <PopoverPopup align="end" className="w-60" sideOffset={4} viewportClassName="p-1.5">
+        <ScrollArea className="max-h-72" scrollFade>
+          <div className="flex flex-col gap-0.5">
+            {savedViews.map((view) => {
+              const active = view.id === activeSavedViewId;
+              return (
+                <div
+                  className={cn(
+                    "group flex items-center gap-1 rounded-md pr-1 transition-colors hover:bg-accent",
+                    active && "bg-secondary/60",
+                  )}
+                  key={view.id}
+                >
+                  <button
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground"
+                    data-testid="tasks-saved-view-item"
+                    onClick={() => {
+                      onApply(view);
+                      setOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <BookmarkIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{view.name}</span>
+                  </button>
+                  <Button
+                    aria-label={t("tasks.savedViewDeleteAria", { name: view.name })}
+                    className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                    disabled={deletePending}
+                    onClick={() => onDelete(view.id)}
+                    size="icon-xs"
+                    title={t("common.delete")}
+                    variant="ghost"
+                  >
+                    <CloseIcon className="size-3" />
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </ScrollArea>
+        <div className="mt-1 border-t border-[var(--inkade-divider)] pt-1">
+          <button
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            onClick={() => {
+              onCreate();
+              setOpen(false);
+            }}
+            type="button"
+          >
+            <PlusIcon className="size-3.5" />
+            <span>{t("common.filterSaveAsView")}</span>
+          </button>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}

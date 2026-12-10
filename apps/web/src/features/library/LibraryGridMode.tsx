@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { LibraryGridCard } from "./components/LibraryGridCard.tsx";
+import { LibraryTagEditDialog } from "./components/LibraryTagEditDialog.tsx";
 import { presentLibraryCard } from "./document-presenters.ts";
+import { useLibraryDocRowActions } from "./hooks/useLibraryDocRowActions.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
 const GRID_COLUMN_CLASS: Readonly<Record<number, string>> = {
@@ -41,6 +43,7 @@ function LibraryGridVirtualRow({
   measureElement,
   registerCardRef,
   state,
+  buildMenuItems,
 }: {
   readonly rowDocs: readonly DocumentSummary[];
   readonly virtualIndex: number;
@@ -50,6 +53,7 @@ function LibraryGridVirtualRow({
   readonly measureElement: (el: HTMLDivElement | null) => void;
   readonly registerCardRef: (docId: DocumentId, el: HTMLElement | null) => void;
   readonly state: LibraryWorkspaceState;
+  readonly buildMenuItems: ReturnType<typeof useLibraryDocRowActions>["buildMenuItems"];
 }): React.ReactElement {
   return (
     <div
@@ -73,6 +77,7 @@ function LibraryGridVirtualRow({
         return (
           <LibraryGridCard
             card={card}
+            contextMenuItems={buildMenuItems(doc)}
             displayOptions={state.displayOptions}
             hasAnyBulkSelected={hasAnyBulkSelected}
             isBulkSelected={isBulkSelected}
@@ -98,6 +103,7 @@ export function LibraryGridMode({
   scrollToDocIdRef,
 }: LibraryGridModeProps): React.ReactElement {
   const { isCompact, canvasWidth, filteredDocs, selectedDocIds, itemRefs } = state;
+  const rowActions = useLibraryDocRowActions(state);
   const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
   const isXlUp = useMediaQuery(INKADE_MEDIA_QUERIES.xl);
   const is2XlUp = useMediaQuery(INKADE_MEDIA_QUERIES["2xl"]);
@@ -147,6 +153,7 @@ export function LibraryGridMode({
   const hasAnyBulkSelected = selectedDocIds.size > 0;
 
   return (
+    <>
     <div
       className="relative w-full"
       data-testid="library-grid-virtual"
@@ -158,6 +165,7 @@ export function LibraryGridMode({
         if (!rowDocs) return null;
         return (
           <LibraryGridVirtualRow
+            buildMenuItems={rowActions.buildMenuItems}
             columnCount={columnCount}
             hasAnyBulkSelected={hasAnyBulkSelected}
             key={virtualRow.key}
@@ -171,5 +179,7 @@ export function LibraryGridMode({
         );
       })}
     </div>
+    <LibraryTagEditDialog {...rowActions.tagEditorProps} />
+    </>
   );
 }

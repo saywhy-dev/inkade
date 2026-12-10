@@ -8,7 +8,10 @@ import {
 import {
   Badge,
   Button,
-  ConfirmActionDialog,
+  cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Menu,
   MenuItem,
   MenuPopup,
@@ -18,10 +21,19 @@ import {
   SettingsSectionHeader,
   SpaceIcon,
 } from "@inkade/ui";
-import { ArchiveIcon, MoreHorizontalIcon, PencilIcon, PlusIcon } from "@inkade/ui/icons";
+import {
+  ArchiveRestoreIcon,
+  ChevronDownIcon,
+  DatabaseIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  ArchiveIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
+import { SpaceSchemaDialog } from "../../features/shell/SpaceSchemaEditor.tsx";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
@@ -34,13 +46,15 @@ function ActiveSpacesGroup({
   countBySpaceId,
   spaceNameById,
   onEdit,
-  onRequestArchive,
+  onOpenSchema,
+  onArchive,
 }: {
   readonly rows: readonly FlattenedSpaceRow[];
   readonly countBySpaceId: ReadonlyMap<string, number>;
   readonly spaceNameById: ReadonlyMap<SpaceId, string>;
   readonly onEdit: (spaceId: SpaceId) => void;
-  readonly onRequestArchive: (space: Space) => void;
+  readonly onOpenSchema: (space: Space) => void;
+  readonly onArchive: (space: Space) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -99,8 +113,12 @@ function ActiveSpacesGroup({
                   <PencilIcon />
                   <span>{t("common.edit")}</span>
                 </MenuItem>
+                <MenuItem onClick={() => onOpenSchema(space)}>
+                  <DatabaseIcon />
+                  <span>{t("settings.spaceSchemaMenu")}</span>
+                </MenuItem>
                 <MenuSeparator />
-                <MenuItem onClick={() => onRequestArchive(space)} variant="destructive">
+                <MenuItem onClick={() => onArchive(space)} variant="destructive">
                   <ArchiveIcon />
                   <span>{t("nav.archiveSpace")}</span>
                 </MenuItem>
@@ -115,27 +133,135 @@ function ActiveSpacesGroup({
 
 function ArchivedSpacesGroup({
   archivedSpaces,
+  onUnarchive,
+  unarchivePendingSpaceId,
 }: {
   readonly archivedSpaces: readonly Space[];
+  readonly onUnarchive: (space: Space) => void;
+  readonly unarchivePendingSpaceId: SpaceId | null;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
   if (archivedSpaces.length === 0) return null;
   return (
-    <SettingsGroup title={t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}>
-      {archivedSpaces.map((space) => (
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 opacity-70 sm:px-5" key={space.id}>
-          <div className="flex min-w-0 items-center gap-2.5">
-            <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
-            <span className="truncate text-sm font-medium">{space.name}</span>
-            <span className="font-mono text-xs text-muted-foreground">/{space.slug}</span>
-          </div>
-          <Badge size="sm" variant="secondary">
-            {t("common.archived")}
-          </Badge>
-        </div>
-      ))}
-    </SettingsGroup>
+    <Collapsible onOpenChange={setOpen} open={open}>
+      <SettingsGroup>
+        <CollapsibleTrigger
+          render={
+            <button
+              className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5"
+              data-testid="archived-spaces-toggle"
+              type="button"
+            />
+          }
+        >
+          <span className="inline-flex items-center gap-2">
+            <ArchiveIcon className="size-4 text-muted-foreground" />
+            <span>{t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}</span>
+          </span>
+          <ChevronDownIcon
+            className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="divide-y divide-border/70 border-t border-border/60">
+          {archivedSpaces.map((space) => (
+            <div
+              className="flex items-center justify-between gap-3 px-4 py-2.5 opacity-75 sm:px-5"
+              data-archived-space={space.id}
+              key={space.id}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
+                <span className="truncate text-sm font-medium">{space.name}</span>
+                <span className="font-mono text-xs text-muted-foreground">/{space.slug}</span>
+                <Badge size="sm" variant="secondary">
+                  {t("common.archived")}
+                </Badge>
+              </div>
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={t("nav.spaceActions")}
+                      size="icon-xs"
+                      title={t("nav.spaceActions")}
+                      variant="ghost"
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem
+                    data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
+                    onClick={() => {
+                      if (unarchivePendingSpaceId === space.id) return;
+                      onUnarchive(space);
+                    }}
+                  >
+                    <ArchiveRestoreIcon />
+                    <span>{t("settings.unarchiveSpace")}</span>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </div>
+          ))}
+        </CollapsibleContent>
+      </SettingsGroup>
+    </Collapsible>
   );
+}
+
+function useSpaceArchiveActions(
+  archiveMutation: ReturnType<typeof useLocalFirstSpaceMutations>["archive"],
+) {
+  const { t } = useInkadeTranslation();
+  const [pendingSpaceId, setPendingSpaceId] = useState<SpaceId | null>(null);
+
+  /** Archive is reversible: apply instantly, then offer a 5s Undo that un-archives the Space. */
+  const archiveWithUndo = (space: Space): void => {
+    setPendingSpaceId(space.id);
+    archiveMutation.mutate(
+      { spaceId: space.id, archived: true },
+      {
+        onSuccess: () => {
+          setPendingSpaceId(null);
+          inkadeNotifier.withUndo({
+            title: t("nav.spaceArchived"),
+            description: space.name,
+            undoLabel: t("common.undo"),
+            undoErrorTitle: t("settings.unarchiveFailed"),
+            onUndo: async () => {
+              await archiveMutation.mutateAsync({ spaceId: space.id, archived: false });
+            },
+          });
+        },
+        onError: (err) => {
+          setPendingSpaceId(null);
+          inkadeNotifier.error(t("settings.archiveFailed"), err);
+        },
+      },
+    );
+  };
+
+  const unarchive = (space: Space): void => {
+    setPendingSpaceId(space.id);
+    archiveMutation.mutate(
+      { spaceId: space.id, archived: false },
+      {
+        onSuccess: () => {
+          setPendingSpaceId(null);
+          inkadeNotifier.success(t("settings.unarchiveSuccess"), space.name);
+        },
+        onError: (err) => {
+          setPendingSpaceId(null);
+          inkadeNotifier.error(t("settings.unarchiveFailed"), err);
+        },
+      },
+    );
+  };
+
+  return { archiveWithUndo, unarchive, pendingSpaceId };
 }
 
 export function SpacesSettings(): React.ReactElement {
@@ -143,10 +269,11 @@ export function SpacesSettings(): React.ReactElement {
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
   const summaryQuery = useInkadeWorkspaceSummary();
   const { archive: archiveSpaceMutation } = useLocalFirstSpaceMutations();
+  const { archiveWithUndo, unarchive, pendingSpaceId } = useSpaceArchiveActions(archiveSpaceMutation);
 
   const [spaceDialogOpen, setSpaceDialogOpen] = useState(false);
   const [editingSpaceId, setEditingSpaceId] = useState<SpaceId | null>(null);
-  const [confirmArchiveSpace, setConfirmArchiveSpace] = useState<Space | null>(null);
+  const [schemaSpace, setSchemaSpace] = useState<Space | null>(null);
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeRows = useMemo(() => flattenSpaceHierarchy(spaces), [spaces]);
@@ -160,21 +287,6 @@ export function SpacesSettings(): React.ReactElement {
     () => spaces.find((s) => s.id === editingSpaceId) ?? null,
     [spaces, editingSpaceId],
   );
-
-  const handleConfirmArchive = (): void => {
-    if (!confirmArchiveSpace) return;
-    const targetName = confirmArchiveSpace.name;
-    archiveSpaceMutation.mutate(
-      { spaceId: confirmArchiveSpace.id, archived: true },
-      {
-        onSuccess: (res) => {
-          setConfirmArchiveSpace(null);
-          inkadeNotifier.success(t("nav.spaceArchived"), res.space?.name ?? targetName);
-        },
-        onError: (err) => inkadeNotifier.error(t("settings.archiveFailed"), err),
-      },
-    );
-  };
 
   return (
     <div className="flex flex-col gap-6" data-setting-id="archive-space">
@@ -200,32 +312,35 @@ export function SpacesSettings(): React.ReactElement {
       ) : (
         <ActiveSpacesGroup
           countBySpaceId={countBySpaceId}
+          onArchive={archiveWithUndo}
           onEdit={(spaceId) => {
             setEditingSpaceId(spaceId);
             setSpaceDialogOpen(true);
           }}
-          onRequestArchive={setConfirmArchiveSpace}
+          onOpenSchema={setSchemaSpace}
           rows={activeRows}
           spaceNameById={spaceNameById}
         />
       )}
 
-      <ArchivedSpacesGroup archivedSpaces={archivedSpaces} />
+      <ArchivedSpacesGroup
+        archivedSpaces={archivedSpaces}
+        onUnarchive={unarchive}
+        unarchivePendingSpaceId={pendingSpaceId}
+      />
 
       <CreateSpaceDialog editingSpace={editingSpace} onOpenChange={setSpaceDialogOpen} open={spaceDialogOpen} spaces={spaces} />
 
-      <ConfirmActionDialog
-        confirmLabel={t("settings.confirmArchive")}
-        description={t("settings.archiveConfirmDesc", { name: confirmArchiveSpace?.name ?? "" })}
-        destructive
-        onConfirm={handleConfirmArchive}
-        onOpenChange={(open) => {
-          if (!open) setConfirmArchiveSpace(null);
-        }}
-        open={Boolean(confirmArchiveSpace)}
-        pending={archiveSpaceMutation.isPending}
-        title={t("settings.archiveConfirmTitle")}
-      />
+      {schemaSpace ? (
+        <SpaceSchemaDialog
+          onOpenChange={(open) => {
+            if (!open) setSchemaSpace(null);
+          }}
+          open
+          spaceId={schemaSpace.id}
+          spaceName={schemaSpace.name}
+        />
+      ) : null}
     </div>
   );
 }

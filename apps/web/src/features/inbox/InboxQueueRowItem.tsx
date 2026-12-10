@@ -22,6 +22,7 @@ import {
   type InboxSnoozePreset,
 } from "../shell/EntityContextMenus.tsx";
 import { EntityContextMenu } from "../shell/EntityContextMenu.tsx";
+import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
 
@@ -90,6 +91,9 @@ export function InboxQueueEmptyState({
   firstNonEmptyOtherTab,
   onChangeTab,
   onChangeFilterText,
+  unreadOnly = false,
+  hasFilteredOutItems = false,
+  onClearUnreadOnly,
 }: {
   readonly isError: boolean;
   readonly onRetry?: (() => void) | undefined;
@@ -98,6 +102,9 @@ export function InboxQueueEmptyState({
   readonly filterText: string;
   readonly snoozedCount: number;
   readonly firstNonEmptyOtherTab?: InboxFilterTabDescriptor | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly hasFilteredOutItems?: boolean | undefined;
+  readonly onClearUnreadOnly?: (() => void) | undefined;
   readonly onChangeTab: (tab: InboxFilterTab) => void;
   readonly onChangeFilterText: (text: string) => void;
 }): React.ReactElement {
@@ -123,6 +130,24 @@ export function InboxQueueEmptyState({
     );
   }
   const isInboxZeroWithSnoozed = activeTab === "exceptions" && !filterText && snoozedCount > 0;
+  if (unreadOnly && onClearUnreadOnly) {
+    return (
+      <Empty className="py-8" density="compact" data-testid="inbox-unread-only-empty">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <InboxIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("inbox.unreadOnlyEmptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("inbox.unreadOnlyEmptyDesc")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={onClearUnreadOnly} size="sm" variant="outline">
+            {t("inbox.showAllItems")}
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
   return (
     <Empty className="py-8" density="compact">
       <EmptyHeader>
@@ -153,7 +178,7 @@ export function InboxQueueEmptyState({
             })}
           </Button>
         </EmptyContent>
-      ) : filterText || activeTab !== "exceptions" ? (
+      ) : filterText || activeTab !== "exceptions" || hasFilteredOutItems ? (
         <EmptyContent>
           <Button
             onClick={() => {
@@ -182,6 +207,8 @@ export function InboxQueueRowItem({
   onToggleUnread,
   onSnooze,
   onOpenDocument,
+  onDismiss,
+  onDispatchAde,
 }: {
   readonly item: UnifiedInboxItem;
   readonly index: number;
@@ -193,16 +220,22 @@ export function InboxQueueRowItem({
   readonly onToggleUnread?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSnooze?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
   readonly onOpenDocument?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onDismiss?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onDispatchAde?: ((item: UnifiedInboxItem) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const vm = toInboxQueueRowViewModel(item, t);
+  // Non-document inbox rows (thread/briefing exceptions) must not offer a dead "Open" entry.
+  const canOpenDocument = isDocBackedInboxItem(item) && Boolean(onOpenDocument);
 
   const contextMenuItems = buildInboxContextMenuEntries(
     {
       onToggleUnread: onToggleUnread ? () => onToggleUnread(item) : undefined,
       onSnooze: onSnooze ? (preset) => onSnooze(item, preset) : undefined,
-      onOpenDocument: onOpenDocument ? () => onOpenDocument(item) : undefined,
+      onOpenDocument: canOpenDocument ? () => onOpenDocument?.(item) : undefined,
+      onDismiss: onDismiss ? () => onDismiss(item) : undefined,
+      onDispatchAde: onDispatchAde ? () => onDispatchAde(item) : undefined,
     },
     t,
   );

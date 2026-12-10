@@ -30,7 +30,6 @@ import {
   useTypesetPreset,
 } from "../../features/shell/preferences-store.ts";
 import { IconPackSelectRow } from "./appearance/IconPackSelectRow.tsx";
-import { OpenSourceAttributions } from "./appearance/OpenSourceAttributions.tsx";
 import { SkinSelectRow } from "./appearance/SkinSelectRow.tsx";
 import { DescriptorSettingRows } from "./DescriptorSettingRows.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
@@ -182,8 +181,6 @@ export function AppearanceSettings(): React.ReactElement {
       <SettingsGroup title={t("settings.appearanceSyncedGroupTitle")}>
         <DescriptorSettingRows group="appearance-reading" />
       </SettingsGroup>
-
-      <OpenSourceAttributions />
     </div>
   );
 }

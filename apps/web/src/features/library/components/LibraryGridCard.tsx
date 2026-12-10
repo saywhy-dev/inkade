@@ -14,6 +14,7 @@ import {
 import { Columns2Icon, PinIcon, PinOffIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipCoverThumbnail, ClipFavicon } from "../../shared/clip-media.tsx";
+import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import type { LibraryCardViewModel, LibraryGridCardTone } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";
@@ -38,6 +39,8 @@ export interface LibraryGridCardProps {
   readonly onTogglePin: (docId: DocumentId, pinned: boolean) => void;
   readonly onSplit: (doc: DocumentSummary) => void;
   readonly registerRef: (docId: DocumentId, el: HTMLElement | null) => void;
+  /** Shared document context menu (open/split/tags/pin/print/export/share/trash). */
+  readonly contextMenuItems?: readonly EntityContextMenuEntry[] | undefined;
 }
 
 function LibraryGridCardHeader({
@@ -233,10 +236,12 @@ export function LibraryGridCard({
   onTogglePin,
   onSplit,
   registerRef,
+  contextMenuItems = [],
 }: LibraryGridCardProps): React.ReactElement {
   const { doc, propsInfo, excerpt, gridCardTone } = card;
 
   return (
+    <EntityContextMenu items={contextMenuItems}>
     <Card
       className={cn(
         "group cursor-pointer shadow-none transition-colors duration-[var(--duration-quick)] border-border bg-background hover:border-foreground/25 hover:bg-accent/35",
@@ -274,5 +279,6 @@ export function LibraryGridCard({
         />
       </CardContent>
     </Card>
+    </EntityContextMenu>
   );
 }

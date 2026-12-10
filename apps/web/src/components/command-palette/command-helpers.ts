@@ -9,6 +9,7 @@ import type {
   CommandPaletteGroup,
   CommandPaletteSearchHit,
   CommandPaletteUrlClipAction,
+  InternalCommandPaletteEntry,
   InternalCommandPaletteGroup,
 } from "./command-palette-types.tsx";
 
@@ -160,15 +161,31 @@ export function buildCommandPaletteGroups(params: {
   });
 
   if (filteredActions.length > 0) {
-    result.push({
-      value: params.labels.groupQuickActions,
-      items: filteredActions.map((action) => ({
+    const grouped = new Map<string, InternalCommandPaletteEntry[]>();
+    const ungrouped: InternalCommandPaletteEntry[] = [];
+    for (const action of filteredActions) {
+      const entry: InternalCommandPaletteEntry = {
         id: `action:${action.id}`,
         entryType: "action",
         label: action.label,
         action,
-      })),
-    });
+      };
+      if (!action.group) {
+        ungrouped.push(entry);
+        continue;
+      }
+      const bucket = grouped.get(action.group);
+      if (bucket) bucket.push(entry);
+      else grouped.set(action.group, [entry]);
+    }
+    // Contextual groups (e.g. the current document's verbs) lead the list; the generic quick
+    // actions keep closing it so `Cmd+K` never buries the page-scoped verbs below navigation.
+    for (const [value, items] of grouped) {
+      result.push({ value, items });
+    }
+    if (ungrouped.length > 0) {
+      result.push({ value: params.labels.groupQuickActions, items: ungrouped });
+    }
   }
 
   return result;

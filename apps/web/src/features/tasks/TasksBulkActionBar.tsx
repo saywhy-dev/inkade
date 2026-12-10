@@ -1,26 +1,15 @@
 import {
   type BatchUpdateTasksInput,
   type OutlineNodeId,
-  TASK_PRIORITIES,
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Button,
-  cn,
-  FloatingBulkActionBar,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
-} from "@inkade/ui";
-import { CalendarIcon, CheckIcon, FlagIcon, InboxIcon, SunIcon } from "@inkade/ui/icons";
+import { Button, FloatingBulkActionBar } from "@inkade/ui";
+import { CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
-import {
-  buildQuickSchedulePresets,
-  type SchedulePresetDescriptor,
-} from "./schedule-presets.ts";
+import { TasksBulkMoreMenu } from "./components/TasksBulkMoreMenu.tsx";
+import { TasksBulkScheduleMenu } from "./components/TasksBulkScheduleMenu.tsx";
+import type { SchedulePresetDescriptor } from "./schedule-presets.ts";
 
 export interface TasksBulkActionBarProps {
   readonly isPending: boolean;
@@ -45,14 +34,10 @@ export function buildBulkSchedulePresetPatch(
   return { scheduledDate: preset.targetDate, scheduledSlot: null, scheduledStartMin: null };
 }
 
-const BULK_PRESET_ICONS: Readonly<
-  Record<"today" | "tomorrow" | "anytime", React.ReactElement>
-> = {
-  today: <SunIcon className="size-3.5 text-amber-500" />,
-  tomorrow: <CalendarIcon className="size-3.5 text-sky-500" />,
-  anytime: <InboxIcon className="size-3.5" />,
-};
-
+/**
+ * Linear-grade bulk bar: exactly three affordances — `Complete / Reopen`, `Schedule`, and a
+ * `More` menu that absorbs every remaining batch action (priority, select-all, clear).
+ */
 export function TasksBulkActionBar({
   isPending,
   onBatchUpdate,
@@ -65,9 +50,6 @@ export function TasksBulkActionBar({
   visibleOrderedTasks,
 }: TasksBulkActionBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const quickPresets = buildQuickSchedulePresets(todayStr, null).filter(
-    (p): p is typeof p & { readonly id: "today" | "tomorrow" | "anytime" } => p.id !== "next_week",
-  );
 
   return (
     <FloatingBulkActionBar
@@ -77,12 +59,6 @@ export function TasksBulkActionBar({
       testId="tasks-bulk-bar"
     >
       <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
-        {visibleOrderedTasks.length > selectedCount && (
-          <Button onClick={onSelectAllVisible} size="xs" variant="ghost">
-            {t("tasks.selectAllVisible")}
-          </Button>
-        )}
-
         <Button
           disabled={isPending}
           onClick={() => onBatchUpdate({ nodeIds: [...selectedIds], checked: !selectedAllCompleted })}
@@ -93,41 +69,27 @@ export function TasksBulkActionBar({
           <span>{selectedAllCompleted ? t("tasks.batchReopen") : t("tasks.batchComplete")}</span>
         </Button>
 
-        {quickPresets.map((preset) => (
-          <Button
-            disabled={isPending}
-            key={preset.id}
-            onClick={() =>
-              onBatchUpdate({
-                nodeIds: [...selectedIds],
-                ...buildBulkSchedulePresetPatch(preset),
-              })
-            }
-            size="xs"
-            variant="outline"
-          >
-            {BULK_PRESET_ICONS[preset.id]}
-            <span>{t(preset.batchLabelKey)}</span>
-          </Button>
-        ))}
+        <TasksBulkScheduleMenu
+          isPending={isPending}
+          onSchedulePreset={(preset) =>
+            onBatchUpdate({ nodeIds: [...selectedIds], ...buildBulkSchedulePresetPatch(preset) })
+          }
+          onScheduleTonight={() =>
+            onBatchUpdate({
+              nodeIds: [...selectedIds],
+              scheduledDate: todayStr,
+              scheduledSlot: "evening",
+            })
+          }
+          todayStr={todayStr}
+        />
 
-        <Menu>
-          <MenuTrigger render={<Button disabled={isPending} size="xs" variant="outline" />}>
-            <FlagIcon className="size-3.5" />
-            <span>{t("tasks.batchPriority")}</span>
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {TASK_PRIORITIES.map((priority) => (
-              <MenuItem
-                key={priority}
-                onClick={() => onBatchUpdate({ nodeIds: [...selectedIds], priority })}
-              >
-                <span className={cn("size-2 shrink-0 rounded-full", TASK_PRIORITY_STYLES[priority].dotClass)} />
-                <span>{t(getTaskPriorityLabelKey(priority, false))}</span>
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
+        <TasksBulkMoreMenu
+          canSelectAll={visibleOrderedTasks.length > selectedCount}
+          isPending={isPending}
+          onSelectAllVisible={onSelectAllVisible}
+          onSetPriority={(priority) => onBatchUpdate({ nodeIds: [...selectedIds], priority })}
+        />
       </div>
     </FloatingBulkActionBar>
   );

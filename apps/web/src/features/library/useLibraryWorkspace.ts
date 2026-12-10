@@ -130,6 +130,16 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
   });
   const isUrlSearchControlled = Boolean(options.onUrlStateChange) && !viewState.isSavedViewSession;
 
+  const bindingsQuery = useInkadeThreadBindings({});
+  const bindingsByDocId = useMemo(
+    () => groupBindingsByDocumentId(bindingsQuery.data),
+    [bindingsQuery.data],
+  );
+  const docIdsWithBindings = useMemo(
+    () => new Set<DocumentId>(bindingsByDocId.keys()),
+    [bindingsByDocId],
+  );
+
   const filters = useLibraryFilters({
     ...options,
     activeSavedView: viewState.activeSavedView,
@@ -138,6 +148,7 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     displayOptions: viewState.displayOptions,
     sortBy: viewState.sortBy,
     sortDir: viewState.sortDir,
+    docIdsWithBindings,
   });
 
   const selection = useLibrarySelection({
@@ -154,11 +165,6 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     resetStudioRef.current = () => setStudioDocId(null);
   }, [setStudioDocId]);
 
-  const bindingsQuery = useInkadeThreadBindings({});
-  const bindingsByDocId = useMemo(
-    () => groupBindingsByDocumentId(bindingsQuery.data),
-    [bindingsQuery.data],
-  );
   const { listPaneHidden, handleToggleListPane } = useListPaneVisibility(
     isMdUp, is2xlUp, Boolean(environment.activeRightRail), selection.selectedDocId,
   );

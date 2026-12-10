@@ -1,5 +1,7 @@
+import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import {
   Button,
+  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -17,12 +19,15 @@ import type React from "react";
 import { useRef } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
-import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
+import {
+  UnifiedFilterChipsBar,
+  UnifiedFilterTrigger,
+} from "../shell/UnifiedFilterBuilder.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
+import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
-import { InboxQueuePane } from "./InboxQueuePane.tsx";
+import { InboxQueueSection } from "./InboxQueueSection.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams } from "./types.ts";
 import { useInboxTriage } from "./useInboxTriage.ts";
 
@@ -86,46 +91,27 @@ function InboxEmptyOrErrorState({
   );
 }
 
-function computeSnoozeIso(preset: InboxSnoozePreset): string {
-  const now = new Date();
-  if (preset === "1h") return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
-  if (preset === "later_today") {
-    const d = new Date(now);
-    d.setHours(Math.max(d.getHours() + 3, 18), 0, 0, 0);
-    return d.toISOString();
-  }
-  if (preset === "tomorrow") {
-    const d = new Date(now);
-    d.setDate(d.getDate() + 1);
-    d.setHours(9, 0, 0, 0);
-    return d.toISOString();
-  }
-  const d = new Date(now);
-  const daysToMonday = (8 - d.getDay()) % 7 || 7;
-  d.setDate(d.getDate() + daysToMonday);
-  d.setHours(9, 0, 0, 0);
-  return d.toISOString();
-}
-
 function InboxHeaderActions({
   triage,
   hasEmptyQueueError,
+  filterSlot,
 }: {
   readonly triage: ReturnType<typeof useInboxTriage>;
   readonly hasEmptyQueueError: boolean;
+  readonly filterSlot?: React.ReactNode | undefined;
 }): React.ReactElement | null {
   const { t } = triage;
   if (triage.isReadOnly) return null;
   return (
     <div className="flex items-center gap-1">
+      {filterSlot}
       <Button
-        aria-pressed={triage.activeTab === "exceptions"}
-        onClick={() =>
-          triage.setActiveTab(triage.activeTab === "exceptions" ? "digest" : "exceptions")
-        }
+        aria-pressed={triage.unreadOnly}
+        className={cn(triage.unreadOnly && "text-foreground")}
+        onClick={() => triage.setUnreadOnly((prev) => !prev)}
         size="xs"
         title={t("inbox.unreadOnlyToggle")}
-        variant={triage.activeTab === "exceptions" ? "secondary" : "ghost"}
+        variant={triage.unreadOnly ? "secondary" : "ghost"}
       >
         <span>{t("inbox.unreadOnlyToggle")}</span>
       </Button>
@@ -156,15 +142,29 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const triage = useInboxTriage({ ...props, scrollToIndexRef });
   const { t } = triage;
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
+  const filterDimensions = useInboxFilterDimensions(triage.spaces, getDocumentKindLabels(t));
 
   const hasEmptyQueueError =
-    triage.isQueueSourcesError &&
-    triage.unifiedItems.length === 0 &&
-    triage.snoozedItems.length === 0;
+    triage.isQueueSourcesError && triage.unifiedItems.length === 0 && triage.snoozedItems.length === 0;
+  const hasFilteredOutItems = triage.filteredItems.length === 0 && triage.unifiedItems.length > 0;
 
   const header = (
     <ViewHeaderBar
-      actions={<InboxHeaderActions hasEmptyQueueError={hasEmptyQueueError} triage={triage} />}
+      actions={
+        <InboxHeaderActions
+          filterSlot={
+            <UnifiedFilterTrigger
+              compact
+              dimensions={filterDimensions}
+              onChangeRules={triage.setFilterRules}
+              rules={triage.filterRules}
+              testId="inbox-filter-trigger"
+            />
+          }
+          hasEmptyQueueError={hasEmptyQueueError}
+          triage={triage}
+        />
+      }
       testId="inbox-header"
       title={
         <div className="flex min-w-0 items-center gap-2">
@@ -180,6 +180,13 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   return (
     <WorkspaceLayout header={header} paneManaged rightRail={{ inspectorDocument: triage.selectedFullDoc ?? null }}>
       <div className="flex h-full min-h-0 flex-col">
+        <UnifiedFilterChipsBar
+          dimensions={filterDimensions}
+          onChangeRules={triage.setFilterRules}
+          onClearAll={() => triage.setFilterRules([])}
+          rules={triage.filterRules}
+          testId="inbox-active-filter-chips"
+        />
         {triage.isEmptyInboxZero || hasEmptyQueueError ? (
           <InboxEmptyOrErrorState
             hasEmptyQueueError={hasEmptyQueueError}
@@ -188,44 +195,10 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-            <InboxQueuePane
-              activeTab={triage.activeTab}
-              approvePending={triage.approveBindingMutation.isPending}
-              exitingItemIds={triage.exitingItemIds}
-              filterText={triage.filterText}
-              filteredItems={triage.filteredItems}
-              isError={triage.isQueueSourcesError}
-              isLoading={triage.isLoadingAll}
-              onApproveItem={(item, decision, note) => {
-                if (item.kind !== "blocking_question" || !item.binding.pendingApproval) return;
-                void triage.approveBindingMutation
-                  .mutateAsync({
-                    bindingId: item.binding.id,
-                    approvalId: item.binding.pendingApproval.id,
-                    decision,
-                    ...(note ? { note } : {}),
-                  })
-                  .catch(() => undefined);
-              }}
-              onChangeFilterText={triage.setFilterText}
-              onChangeTab={triage.setActiveTab}
-              onOpenItemDocument={(item) => {
-                if (isDocBackedInboxItem(item)) triage.navigation.openDocument(item.doc.id);
-              }}
-              onRetry={triage.retryQueueSources}
-              onSelectItem={triage.selectItemAndSyncUrl}
-              onSnoozeItem={(item, preset) => {
-                if (!triage.isReadOnly) {
-                  triage.snoozeItemMutation.mutate({ item, untilIso: computeSnoozeIso(preset) });
-                }
-              }}
-              onToggleUnreadItem={(item) => {
-                if (!triage.isReadOnly) triage.toggleUnreadMutation.mutate(item);
-              }}
+            <InboxQueueSection
+              hasFilteredOutItems={hasFilteredOutItems}
               scrollToIndexRef={scrollToIndexRef}
-              selectedItemId={triage.selectedItemId}
-              snoozedCount={triage.snoozedItems.length}
-              tabCounts={triage.tabCounts}
+              triage={triage}
             />
             <section
               className={`min-w-0 flex-1 overflow-hidden ${

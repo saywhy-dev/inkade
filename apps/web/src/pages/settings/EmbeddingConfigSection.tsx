@@ -180,10 +180,17 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <Button disabled={!canReindex} loading={testEmbPending} onClick={onTestEmbedding} size="sm" type="button" variant="outline">
-            <PlugIcon className="size-3.5" />
-            <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button disabled={!canReindex} loading={testEmbPending} onClick={onTestEmbedding} size="sm" type="button" variant="outline">
+              <PlugIcon className="size-3.5" />
+              <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
+            </Button>
+            {form.formState.isDirty ? (
+              <Button disabled={!canReindex || testEmbPending} onClick={() => form.reset()} size="sm" type="button" variant="ghost">
+                {t("settings.aiDiscardChangesAction")}
+              </Button>
+            ) : null}
+          </div>
           {lastEmbTest ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
               <CheckCircleIcon className="size-3.5" />

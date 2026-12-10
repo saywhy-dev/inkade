@@ -116,7 +116,10 @@ export function CommandSearchHeader({
 
   return (
     <>
-      <div className="flex min-w-0 max-w-full items-center gap-2 border-b border-border/70 pr-3">
+      <div
+        className="flex w-full min-w-0 max-w-full items-center gap-2 overflow-hidden border-b border-border/70 pr-3"
+        data-testid="command-search-header"
+      >
         {scopeLockChip && (
           <span
             className="ml-3 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 py-0.5 pr-1 pl-2 text-xs font-medium text-primary"
@@ -135,39 +138,41 @@ export function CommandSearchHeader({
           </span>
         )}
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-hidden">
           <CommandInput onValueChange={onQueryChange} placeholder={placeholder} value={query} />
         </div>
 
-        {isCommandMode && (
-          <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
-            {t("command.slashModeBadge")}
-          </Badge>
-        )}
+        <div className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
+          {isCommandMode && (
+            <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
+              {t("command.slashModeBadge")}
+            </Badge>
+          )}
 
-        {(onSearchModeChange || searchMode === "hybrid") && (
-          <button
-            className={cn(
-              "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default",
-              searchMode === "hybrid"
-                ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
-                : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-            disabled={!onSearchModeChange}
-            onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
-            title={t("command.toggleSearchModeTitle")}
-            type="button"
-          >
-            {searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
-            <span>{searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}</span>
-            <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
-            {onSearchModeChange && (
-              <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex">
-                ⌘⇧K
-              </Kbd>
-            )}
-          </button>
-        )}
+          {(onSearchModeChange || searchMode === "hybrid") && (
+            <button
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default",
+                searchMode === "hybrid"
+                  ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
+                  : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+              disabled={!onSearchModeChange}
+              onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
+              title={t("command.toggleSearchModeTitle")}
+              type="button"
+            >
+              {searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
+              <span className="truncate">{searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}</span>
+              <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
+              {onSearchModeChange && (
+                <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex">
+                  ⌘⇧K
+                </Kbd>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {hasQuickFilterBar && (

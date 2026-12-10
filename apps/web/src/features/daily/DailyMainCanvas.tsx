@@ -1,11 +1,28 @@
-import type { DocumentRecord, OutlineNode } from "@inkade/core";
+import type { DocumentRecord, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
-import { cn, ScrollArea } from "@inkade/ui";
+import {
+  cn,
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+  Kbd,
+  ScrollArea,
+} from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
+import { computeDeferTargetDate } from "../shell/daily-studio.ts";
+import { buildTaskContextMenuEntries } from "../shell/EntityContextMenus.tsx";
+import type { EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
 import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
@@ -14,6 +31,127 @@ import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { DailyAgentAndStreamSection } from "./DailyAgentAndStreamSection.tsx";
 import { DailyFocusTasksList } from "./DailyFocusTasksList.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+
+function renderDailyMenuEntries(entries: readonly EntityContextMenuEntry[]): React.ReactNode {
+  return entries.map((entry) => {
+    if (entry.kind === "separator") return <ContextMenuSeparator key={entry.id} />;
+    if (entry.kind === "sub") {
+      if (entry.items.length === 0) return null;
+      return (
+        <ContextMenuSub key={entry.id}>
+          <ContextMenuSubTrigger {...(entry.disabled ? { disabled: true } : {})}>
+            {entry.icon}
+            <span>{entry.label}</span>
+          </ContextMenuSubTrigger>
+          <ContextMenuSubPopup>{renderDailyMenuEntries(entry.items)}</ContextMenuSubPopup>
+        </ContextMenuSub>
+      );
+    }
+    return (
+      <ContextMenuItem
+        {...(entry.disabled ? { disabled: true } : {})}
+        className={entry.variant === "destructive" ? "text-destructive-text focus:text-destructive-text" : undefined}
+        key={entry.id}
+        onClick={entry.onSelect}
+      >
+        {entry.icon}
+        <span className="flex-1 truncate">{entry.label}</span>
+        {entry.shortcut ? (
+          <ContextMenuShortcut>
+            <Kbd>{entry.shortcut}</Kbd>
+          </ContextMenuShortcut>
+        ) : null}
+      </ContextMenuItem>
+    );
+  });
+}
+
+/**
+ * Right-click bridge for Daily canvases. Outline rows carry `data-node-id`, so any card or bullet
+ * under the pointer resolves to a node and reuses the shared task context menu instead of a
+ * Daily-specific action list.
+ */
+function DailyNodeContextMenu({
+  state,
+  children,
+}: {
+  readonly state: DailyWorkspaceState;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [nodeId, setNodeId] = useState<OutlineNodeId | null>(null);
+  const node = nodeId ? (state.nodes.find((entry) => entry.id === nodeId) ?? null) : null;
+
+  const entries = node
+    ? buildTaskContextMenuEntries(
+        {
+          completed: node.checked === true,
+          isReadOnly: state.isReadOnly,
+          onToggleComplete: () =>
+            state.updateNodeMutation.mutate({ nodeId: node.id, patch: { checked: node.checked !== true } }),
+          onOpenDetails: () => {
+            state.setFocusRootId(node.id);
+            state.setViewMode("outline");
+          },
+          onSchedulePreset: (preset) => {
+            if (preset === "anytime") {
+              state.updateTaskScheduleMutation.mutate({
+                nodeId: node.id,
+                patch: { scheduledDate: null, scheduledSlot: null },
+              });
+              return;
+            }
+            const targetDate =
+              preset === "tomorrow"
+                ? computeDeferTargetDate(state.activeDate, "tomorrow")
+                : state.activeDate;
+            state.updateTaskScheduleMutation.mutate({
+              nodeId: node.id,
+              patch: {
+                scheduledDate: targetDate,
+                ...(preset === "tonight" ? { scheduledSlot: "evening" } : {}),
+              },
+            });
+          },
+          onSetPriority: (priority) =>
+            state.updateTaskScheduleMutation.mutate({ nodeId: node.id, patch: { priority } }),
+          onDispatchAde: () =>
+            state.openDispatch({
+              documentId: state.dailyDoc?.id ?? node.documentId,
+              documentTitle: state.dailyDoc?.title ?? state.activeDate,
+              nodeId: node.id,
+              excerpt: node.contentText || node.contentMarkdown,
+            }),
+          onDelete: () => state.deleteNodeMutation.mutate(node.id),
+        },
+        t,
+      )
+    : [];
+
+  return (
+    <div
+      className="contents"
+      onContextMenuCapture={(event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const row = target.closest("[data-node-id]");
+        const resolved =
+          row?.getAttribute("data-node-id") ?? state.focusRootId ?? null;
+        setNodeId(resolved ? (resolved as OutlineNodeId) : null);
+      }}
+    >
+      <ContextMenu
+        onOpenChange={(next) => {
+          if (!next) setNodeId(null);
+        }}
+        open={node !== null}
+      >
+        <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
+        <ContextMenuPopup className="min-w-52">{renderDailyMenuEntries(entries)}</ContextMenuPopup>
+      </ContextMenu>
+    </div>
+  );
+}
 
 function DailyKanbanCanvas({
   state,
@@ -225,22 +363,26 @@ export function DailyMainCanvas({
   if (!dailyDoc) return null;
   if (viewMode === "kanban") {
     return (
-      <DailyKanbanCanvas
+      <DailyNodeContextMenu state={state}>
+        <DailyKanbanCanvas
+          containerRef={dailyFindContainerRef}
+          dailyDoc={dailyDoc}
+          findOpen={findOpen}
+          setFindOpen={setFindOpen}
+          state={state}
+        />
+      </DailyNodeContextMenu>
+    );
+  }
+  return (
+    <DailyNodeContextMenu state={state}>
+      <DailyOutlineScrollCanvas
         containerRef={dailyFindContainerRef}
         dailyDoc={dailyDoc}
         findOpen={findOpen}
         setFindOpen={setFindOpen}
         state={state}
       />
-    );
-  }
-  return (
-    <DailyOutlineScrollCanvas
-      containerRef={dailyFindContainerRef}
-      dailyDoc={dailyDoc}
-      findOpen={findOpen}
-      setFindOpen={setFindOpen}
-      state={state}
-    />
+    </DailyNodeContextMenu>
   );
 }

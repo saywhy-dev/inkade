@@ -7,6 +7,7 @@ import {
   ChevronDownIcon,
   CircleDashedIcon,
   MoonIcon,
+  PlusIcon,
   SunIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -63,6 +64,8 @@ function TasksVirtualTaskCard({
           state.setDispatchTarget,
         )
       }
+      onConvertToDoc={(targetItem) => state.handleConvertTaskToDoc(targetItem)}
+      onDeleteTask={(targetItem) => state.handleDeleteTask(targetItem)}
       onJumpToContext={state.handleJumpToContext}
       onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
       onOpenBinding={(b) => openBindingInHostOrTab(b)}
@@ -122,7 +125,7 @@ function TasksVirtualRowContent({
   readonly index: number;
   readonly state: TasksWorkspaceState;
   readonly isMdUp: boolean;
-}): React.ReactElement {
+}): React.ReactElement | null {
   if (row.kind === "header") {
     return (
       <div className={cn(index > 0 && "pt-2")} data-task-bucket={row.bucket}>
@@ -132,6 +135,20 @@ function TasksVirtualRowContent({
           <span className="font-mono font-normal tabular-nums">{row.count}</span>
         </h2>
       </div>
+    );
+  }
+  if (row.kind === "group-add") {
+    if (state.isReadOnly) return null;
+    return (
+      <button
+        className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        data-testid={`tasks-group-add-${row.bucket}`}
+        onClick={state.openQuickAdd}
+        type="button"
+      >
+        <PlusIcon className="size-3.5" />
+        <span>{state.t("tasks.groupAddTask")}</span>
+      </button>
     );
   }
   if (row.kind === "completed-toggle") {

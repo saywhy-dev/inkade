@@ -1,4 +1,6 @@
+import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
 import { MarkdownMirrorPanel } from "../../features/desktop/index.ts";
@@ -11,6 +13,7 @@ import {
 import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
 
 export function SyncAndMirrorSettings(): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const webSync = useOptionalWebSyncContext();
   const spacesQuery = useInkadeSpaces();
@@ -19,7 +22,12 @@ export function SyncAndMirrorSettings(): React.ReactElement {
 
   return (
     <div className="flex flex-col gap-6">
-      <OfflineSyncSettings />
+      <SettingsSectionHeader
+        description={t("settings.sectionSyncDesc")}
+        title={t("settings.sectionSyncLabel")}
+      />
+      <OfflineSyncSettings embedded />
+      <div data-setting-id="sync-markdown-mirror">
       <MarkdownMirrorPanel
         initialEnabled={initialMirrorState.enabled}
         initialIntervalMinutes={initialMirrorState.intervalMinutes}
@@ -40,6 +48,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
           })
         }
       />
+      </div>
     </div>
   );
 }

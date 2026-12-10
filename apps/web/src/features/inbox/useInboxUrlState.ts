@@ -2,6 +2,8 @@ import { extractSourceDomain, inboxTabSchema } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
+import { filterInboxUnreadOnly, matchesInboxFilterRules } from "./inbox-filter-rules.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import {
   getInboxItemSubtitle,
@@ -12,16 +14,26 @@ import type { InboxFilterTab, InboxViewProps } from "./types.ts";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
-/** Filters active or snoozed inbox entries by active tab and search query. */
+export interface FilterInboxEntriesOptions {
+  readonly rules?: readonly ActiveFilterRule[] | undefined;
+  readonly unreadOnly?: boolean | undefined;
+}
+
+/** Filters active or snoozed inbox entries by active tab, unread-only, rules, and search query. */
 export function filterInboxEntries(
   activeTab: InboxFilterTab,
   filterText: string,
   unifiedItems: readonly UnifiedInboxEntry[],
   snoozedItems: readonly UnifiedInboxEntry[],
   t: TranslateFn,
+  options: FilterInboxEntriesOptions = {},
 ): readonly UnifiedInboxEntry[] {
   const q = filterText.trim().toLowerCase();
-  const baseList = activeTab === "snoozed" ? snoozedItems : unifiedItems;
+  const rules = options.rules ?? [];
+  const baseList = filterInboxUnreadOnly(
+    activeTab === "snoozed" ? snoozedItems : unifiedItems,
+    options.unreadOnly === true,
+  );
   return baseList
     .filter((item) => {
       if (activeTab === "exceptions") return isExceptionInboxItem(item);
@@ -29,6 +41,7 @@ export function filterInboxEntries(
       if (activeTab === "clips") return item.kind === "clip";
       return true;
     })
+    .filter((item) => matchesInboxFilterRules(item, rules))
     .filter((item) => {
       if (!q) return true;
       if (item.title.toLowerCase().includes(q) || getInboxItemSubtitle(item, t).toLowerCase().includes(q)) {

@@ -638,7 +638,7 @@ test.describe("Control UI real-browser acceptance", () => {
     // the input row lives inside the palette content and never spawns its own underline.
     expect(paletteMetrics.headerInsideContent).toBe(true);
     expect(paletteMetrics.headerCoversContent).toBe(true);
-    expect(paletteMetrics.headerWidth).toBeGreaterThanOrEqual(paletteMetrics.contentWidth);
+    expect(paletteMetrics.headerWidth).toBe(paletteMetrics.contentWidth);
     expect(paletteMetrics.inputBorder).toBe("0px");
     expect(paletteMetrics.hasProgressiveBlur).toBe(false);
     expect(paletteMetrics.scrollFadeSize).toBe("1.75rem");

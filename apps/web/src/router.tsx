@@ -25,8 +25,10 @@ import {
   threadsSearchSchema,
   type ThreadsSearchParams,
 } from "./features/shell/route-search.ts";
+import { useUserPreferences } from "./features/shell/preferences-store.ts";
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
 import { getAppBasePath } from "./lib/base-path.ts";
+import { recordHomeView, resolveDefaultHomeRoute } from "./lib/send-key.ts";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { resolveSettingsSection } from "./pages/settings/types.ts";
 import { lazyNamed } from "./router/lazy-named.ts";
@@ -87,9 +89,12 @@ const DAILY_STATIC_DATA = workspaceStaticData("daily", "tabs.daily", {
 });
 
 // `replace` keeps `/` out of the history stack: a PWA cold start lands on `start_url: "./"`, and a
-// push would pin the system Back gesture on `/daily` forever.
+// push would pin the system Back gesture on the landing view forever.
+// The landing view honors `preferences.layout.defaultHomeView` (`last` replays the last main view).
 export function IndexRouteRedirect(): React.ReactElement {
-  return <Navigate replace to="/daily" />;
+  const { preferences } = useUserPreferences();
+  const target = resolveDefaultHomeRoute(preferences.layout.defaultHomeView);
+  return <Navigate replace to={target} />;
 }
 
 const indexRoute = createRoute({
@@ -376,6 +381,12 @@ export const router = createRouter({
   defaultErrorComponent: InkadeRouteErrorFallback,
   defaultNotFoundComponent: () => <NotFoundPage />,
   ...(basepath ? { basepath } : {}),
+});
+
+// Feed `defaultHomeView: "last"` with the most recent main view (Library/Daily/Tasks/Inbox only).
+// Recording is idempotent and cheap: the helper bails out for any other route.
+router.subscribe("onResolved", ({ toLocation }) => {
+  recordHomeView(toLocation.pathname, { basePath: basepath });
 });
 
 declare module "@tanstack/react-router" {

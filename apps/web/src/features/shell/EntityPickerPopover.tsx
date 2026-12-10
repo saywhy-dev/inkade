@@ -37,6 +37,12 @@ export interface EntityPickerPopoverBaseProps<T extends string = string> {
   readonly testId?: string | undefined;
   readonly onCreateOption?: ((query: string) => void) | undefined;
   readonly headerSlot?: React.ReactNode | undefined;
+  /**
+   * Renders `1…9` affordance keycaps so the picker advertises its digit quick-select.
+   * Enabled automatically for short, non-multi lists (≤ 9 entries).
+   */
+  readonly showDigitHints?: boolean | undefined;
+  readonly footerSlot?: React.ReactNode | undefined;
 }
 
 export interface EntityPickerSingleProps<T extends string = string>
@@ -75,6 +81,7 @@ function PickerOptionRow<T extends string>({
   selected,
   highlighted,
   multiple,
+  indexHint,
   onSelect,
   onHover,
 }: {
@@ -82,6 +89,7 @@ function PickerOptionRow<T extends string>({
   readonly selected: boolean;
   readonly highlighted: boolean;
   readonly multiple: boolean;
+  readonly indexHint: string | null;
   readonly onSelect: () => void;
   readonly onHover: () => void;
 }): React.ReactElement {
@@ -108,9 +116,26 @@ function PickerOptionRow<T extends string>({
       </span>
       {option.trailing ? <span className="shrink-0">{option.trailing}</span> : null}
       {option.shortcut ? <Kbd className="shrink-0">{option.shortcut}</Kbd> : null}
+      {!option.shortcut && indexHint ? (
+        <Kbd aria-hidden="true" className="shrink-0 text-[10px] text-muted-foreground/80">{indexHint}</Kbd>
+      ) : null}
       {!multiple && selected ? <CheckIcon className="size-3.5 shrink-0 text-primary" /> : null}
     </button>
   );
+}
+
+const DIGIT_KEYS = new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+
+/** `Alt+1..9` quick-pick, or a bare `1..9` while the query is still empty. */
+function resolveDigitQuickPickIndex(
+  event: React.KeyboardEvent<HTMLInputElement>,
+  query: string,
+): number | null {
+  if (!DIGIT_KEYS.has(event.key)) return null;
+  const modifierOnly = !event.metaKey && !event.ctrlKey && !event.shiftKey;
+  if (event.altKey && modifierOnly) return Number(event.key) - 1;
+  if (!event.altKey && modifierOnly && query.length === 0) return Number(event.key) - 1;
+  return null;
 }
 
 function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<T>) {
@@ -171,17 +196,35 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
     if (!onCreateOption || !trimmedQuery) return;
     onCreateOption(trimmedQuery);
     setQuery("");
+    setActiveIndex(0);
     if (!isMultiple) setOpen(false);
   }, [isMultiple, onCreateOption, setOpen, trimmedQuery]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing) return;
+    const digitIndex = resolveDigitQuickPickIndex(event, query);
+    if (digitIndex !== null) {
+      const digitTarget = filteredOptions[digitIndex];
+      if (digitTarget) {
+        event.preventDefault();
+        selectOption(digitTarget);
+      }
+      return;
+    }
     if (event.key === "ArrowDown" && filteredOptions.length > 0) {
       event.preventDefault();
       setActiveIndex((prev) => (prev + 1) % filteredOptions.length);
     } else if (event.key === "ArrowUp" && filteredOptions.length > 0) {
       event.preventDefault();
       setActiveIndex((prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length);
+    } else if (event.key === "Escape") {
+      // Progressive escape: first drop the filter, then dismiss the popover.
+      if (query.length > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuery("");
+        setActiveIndex(0);
+      }
     } else if (event.key === "Enter") {
       event.preventDefault();
       const target = filteredOptions[safeActiveIndex];
@@ -199,9 +242,14 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
 export function EntityPickerPopover<T extends string = string>(
   props: EntityPickerPopoverProps<T>,
 ): React.ReactElement {
-  const { trigger, align = "start", side = "bottom", searchPlaceholder, emptyLabel, popupClassName, testId, headerSlot } = props;
+  const {
+    trigger, align = "start", side = "bottom", searchPlaceholder, emptyLabel, popupClassName,
+    testId, headerSlot, footerSlot, showDigitHints,
+  } = props;
   const { t } = useInkadeTranslation();
   const s = useEntityPickerState(props);
+  const digitHintsEnabled =
+    showDigitHints ?? (s.isMultiple === false && s.filteredOptions.length > 1 && s.filteredOptions.length <= 9);
 
   return (
     <Popover onOpenChange={s.setOpen} open={s.open}>
@@ -230,6 +278,7 @@ export function EntityPickerPopover<T extends string = string>(
                 s.filteredOptions.map((option, idx) => (
                   <PickerOptionRow
                     highlighted={idx === s.safeActiveIndex}
+                    indexHint={digitHintsEnabled && idx < 9 ? String(idx + 1) : null}
                     key={option.value}
                     multiple={s.isMultiple}
                     onHover={() => s.setActiveIndex(idx)}
@@ -252,6 +301,7 @@ export function EntityPickerPopover<T extends string = string>(
               ) : null}
             </div>
           </ScrollArea>
+          {footerSlot}
         </div>
       </PopoverPopup>
     </Popover>

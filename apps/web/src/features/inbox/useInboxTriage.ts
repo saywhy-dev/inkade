@@ -1,110 +1,34 @@
-import { resolveDocumentDisplayTitle, type ThreadBindingId } from "@inkade/core";
-import { findWorkspaceDocByTarget } from "@inkade/editor/core";
+import type { ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
+import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
+import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
 import {
-  buildUnifiedInboxEntries,
-  reconcileUnreadDigestCount,
-  type UnifiedInboxCounts,
-  type UnifiedInboxEntry,
-} from "./inbox-engine.ts";
+  useInboxDismissItem,
+  useInboxDispatchItem,
+  useInboxOpenWikilink,
+  useInboxSelectionSync,
+} from "./inbox-triage-actions.ts";
 import { useInboxLocalState } from "./inbox-local-state.ts";
-import type { InboxFilterTab, InboxViewProps } from "./types.ts";
+import type { InboxViewProps } from "./types.ts";
 import { useInboxAgentControl } from "./useInboxAgentControl.ts";
 import { useInboxKeyboard } from "./useInboxKeyboard.ts";
 import { useInboxPopoverState, useInboxQueryInvalidator } from "./useInboxPopoverState.ts";
 import { useInboxSelectedDocReview, useInboxSources } from "./useInboxSources.ts";
 import { useInboxTriageMutations } from "./useInboxTriageMutations.ts";
+import { useInboxQueueStatus } from "./useInboxQueueStatus.ts";
 import { filterInboxEntries, useInboxUrlState } from "./useInboxUrlState.ts";
+import { adjustTabCountsWithServerDigest, resolveDefaultInboxTab } from "./inbox-tab-resolution.ts";
+import type { InboxFilterTab } from "./types.ts";
 
-function countForInboxTab(tab: InboxFilterTab, tabCounts: UnifiedInboxCounts): number {
-  if (tab === "exceptions") return tabCounts.exceptions;
-  if (tab === "digest") return tabCounts.digest;
-  if (tab === "clips") return tabCounts.clips;
-  return tabCounts.snoozed;
-}
-
-/**
- * Picks the landing inbox bucket when neither the URL nor a session tab click overrides it:
- * urgent exceptions always surface first, otherwise prefer the configured default if non-empty,
- * else fall through to the first actionable bucket (`clips` -> `digest`) so fresh captures never
- * hide behind an empty exceptions screen.
- */
-export function resolveDefaultInboxTab(
-  defaultTab: InboxFilterTab,
-  tabCounts: UnifiedInboxCounts,
-): InboxFilterTab {
-  if (tabCounts.exceptions > 0) return "exceptions";
-  if (countForInboxTab(defaultTab, tabCounts) > 0) return defaultTab;
-  if (tabCounts.clips > 0) return "clips";
-  if (tabCounts.digest > 0) return "digest";
-  return defaultTab;
-}
-
-function adjustTabCountsWithServerDigest(
-  rawTabCounts: UnifiedInboxCounts,
-  snoozedItems: readonly UnifiedInboxEntry[],
-  serverUnreadDigest: number | undefined,
-): UnifiedInboxCounts {
-  if (typeof serverUnreadDigest !== "number") return rawTabCounts;
-  const snoozedDigestCount = snoozedItems.filter((item) => item.kind === "digest").length;
-  const adjustedDigest = reconcileUnreadDigestCount({
-    rawDigestCount: rawTabCounts.digest,
-    snoozedDigestCount,
-    serverUnreadDigest,
-  });
-  if (adjustedDigest === rawTabCounts.digest) return rawTabCounts;
-  return {
-    ...rawTabCounts,
-    digest: adjustedDigest,
-    all: rawTabCounts.exceptions + adjustedDigest + rawTabCounts.clips,
-  };
-}
-
-function useInboxQueueStatus(
-  sources: ReturnType<typeof useInboxSources>,
-  unifiedCount: number,
-  snoozedCount: number,
-) {
-  const syncCtx = useOptionalSyncEngine();
-  const isOffline =
-    syncCtx?.engine?.getState().online === false ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
-  const isQueueSourcesLoading = isOffline
-    ? sources.docsQuery.isPending && sources.clipDocsQuery.isPending
-    : sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;
-
-  const coreQueueQueries = useMemo(
-    () => [sources.spacesQuery, sources.docsQuery, sources.clipDocsQuery, sources.unreadDocsQuery, sources.inboxSpaceDocsQuery],
-    [sources.clipDocsQuery, sources.docsQuery, sources.inboxSpaceDocsQuery, sources.spacesQuery, sources.unreadDocsQuery],
-  );
-  const queueQueries = useMemo(
-    () => [...coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
-    [coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
-  );
-  const isQueueSourcesError = (isOffline ? coreQueueQueries : queueQueries).some((q) => q.isError);
-  const retryQueueSources = useCallback(() => {
-    for (const q of [...queueQueries, sources.summaryQuery]) {
-      if (q.isError) void q.refetch();
-    }
-  }, [queueQueries, sources.summaryQuery]);
-
-  return {
-    isQueueSourcesLoading,
-    isQueueSourcesError,
-    retryQueueSources,
-    isLoadingAll: isQueueSourcesLoading && unifiedCount === 0 && snoozedCount === 0,
-    isEmptyInboxZero: !isQueueSourcesLoading && !isQueueSourcesError && unifiedCount === 0 && snoozedCount === 0,
-  };
-}
+export { resolveDefaultInboxTab } from "./inbox-tab-resolution.ts";
 
 function useInboxDerivedQueue(params: {
   readonly sources: ReturnType<typeof useInboxSources>;
@@ -114,6 +38,8 @@ function useInboxDerivedQueue(params: {
   readonly snoozeCheckIntervalMs: number;
   readonly recentApprovalIds: ReadonlySet<ThreadBindingId>;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly filterRules: readonly ActiveFilterRule[];
+  readonly unreadOnly: boolean;
 }) {
   const { clockNow, snoozeCheckIntervalMs } = params;
   const [nowMs, setNowMs] = useState<number>(() => clockNow());
@@ -148,8 +74,12 @@ function useInboxDerivedQueue(params: {
     params.url.sessionSelectedTab ??
     resolveDefaultInboxTab(params.defaultTab, tabCounts);
   const filteredItems = useMemo(
-    () => filterInboxEntries(activeTab, params.url.filterText, unifiedItems, snoozedItems, params.t),
-    [activeTab, params.t, params.url.filterText, snoozedItems, unifiedItems],
+    () =>
+      filterInboxEntries(activeTab, params.url.filterText, unifiedItems, snoozedItems, params.t, {
+        rules: params.filterRules,
+        unreadOnly: params.unreadOnly,
+      }),
+    [activeTab, params.filterRules, params.t, params.unreadOnly, params.url.filterText, snoozedItems, unifiedItems],
   );
   const selectedItem = useMemo(
     () => filteredItems.find((item) => item.id === params.url.selectedItemId) ?? null,
@@ -190,6 +120,12 @@ export function useInboxTriage({
   const popovers = useInboxPopoverState({ todayStr, invalidateAllTriageQueries });
   const sources = useInboxSources(t);
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
+  /** Real unread-only toggle: an independent projection, never a tab swap. */
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [filterRules, setFilterRulesState] = useState<readonly ActiveFilterRule[]>([]);
+  const setFilterRules = useCallback((next: readonly ActiveFilterRule[]) => {
+    setFilterRulesState(next);
+  }, []);
 
   const queue = useInboxDerivedQueue({
     sources,
@@ -199,21 +135,21 @@ export function useInboxTriage({
     snoozeCheckIntervalMs,
     recentApprovalIds,
     t,
+    filterRules,
+    unreadOnly,
   });
   const review = useInboxSelectedDocReview(queue.selectedItem);
   const queueStatus = useInboxQueueStatus(sources, queue.unifiedItems.length, queue.snoozedItems.length);
 
-  const { setSelectedItemId, setLocalSelectedItemId } = url;
-  useEffect(() => {
-    if (queueStatus.isQueueSourcesLoading && !url.effectiveUrlItemId) return;
-    if (queue.filteredItems.length === 0) {
-      setSelectedItemId(null);
-      return;
-    }
-    if (!url.selectedItemId || !queue.filteredItems.some((item) => item.id === url.selectedItemId)) {
-      setLocalSelectedItemId(isMdUp ? (queue.filteredItems[0]?.id ?? null) : null);
-    }
-  }, [isMdUp, queue.filteredItems, queueStatus.isQueueSourcesLoading, setLocalSelectedItemId, setSelectedItemId, url.effectiveUrlItemId, url.selectedItemId]);
+  useInboxSelectionSync({
+    isLoading: queueStatus.isQueueSourcesLoading,
+    filteredItems: queue.filteredItems,
+    selectedItemId: url.selectedItemId,
+    effectiveUrlItemId: url.effectiveUrlItemId,
+    isMdUp,
+    setSelectedItemId: url.setSelectedItemId,
+    setLocalSelectedItemId: url.setLocalSelectedItemId,
+  });
 
   const mutations = useInboxTriageMutations({
     spaces: sources.spaces,
@@ -221,7 +157,7 @@ export function useInboxTriage({
     researchSpaceId: sources.researchSpaceId,
     selectedItem: queue.selectedItem,
     selectedItemIdRef: url.selectedItemIdRef,
-    setSelectedItemId,
+    setSelectedItemId: url.setSelectedItemId,
     filteredItems: queue.filteredItems,
     unifiedItems: queue.unifiedItems,
     snoozedItems: queue.snoozedItems,
@@ -251,26 +187,23 @@ export function useInboxTriage({
     hasReviewDiff: review.hasReviewDiff,
     todayStr,
     scrollToIndexRef,
-    setSelectedItemId,
+    setSelectedItemId: url.setSelectedItemId,
     ...popovers,
     ...mutations,
     ...agentControl,
   });
 
-  const handleOpenWikilink = useMemo(
-    () => (targetSlugOrTitle: string) => {
-      const matched = findWorkspaceDocByTarget(
-        sources.allDocs.filter((d) => d.trashedAt === null),
-        targetSlugOrTitle,
-        (doc) => resolveDocumentDisplayTitle(doc),
-      );
-      if (matched) navigation.openDocument(matched.id);
-    },
-    [navigation, sources.allDocs],
-  );
+  const handleDismissItem = useInboxDismissItem({
+    isReadOnly,
+    agentControl,
+    archiveOutMutation: mutations.archiveOutMutation,
+  });
+  const handleDispatchItem = useInboxDispatchItem();
+  const handleOpenWikilink = useInboxOpenWikilink({ navigation, allDocs: sources.allDocs });
 
   return {
     t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, handleOpenWikilink,
+    unreadOnly, setUnreadOnly, filterRules, setFilterRules, handleDismissItem, handleDispatchItem,
     ...queue, ...queueStatus, ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
   };
 }

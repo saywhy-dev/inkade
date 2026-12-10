@@ -14,6 +14,7 @@ describe("tasks filter model & schedule presets", () => {
     expect(emptyCount).toBe(0);
 
     const activeState = {
+      status: "open" as const,
       priority: "p1" as const,
       sourceEngine: "markdown" as const,
       spaceId: asSpaceId("spc_work"),
@@ -58,6 +59,7 @@ describe("tasks filter model & schedule presets", () => {
     const parsed = deserializeSavedViewTaskFilter(saved);
     expect(parsed.resolvedStatus).toBe("done");
     expect(parsed.filterState).toEqual({
+      status: "completed",
       priority: "p2",
       sourceEngine: "outline",
       spaceId: asSpaceId("spc_ops"),

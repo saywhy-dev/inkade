@@ -1,9 +1,9 @@
-import type { OutlineNodeId, SpaceId, TaskPriority, TaskSourceEngine } from "@inkade/core";
+import type { OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
 import { CheckCircleIcon, FlagIcon, FolderKanbanIcon, HashtagIcon, LayersIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
@@ -18,14 +18,24 @@ import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
 import { TasksBulkActionBar } from "./TasksBulkActionBar.tsx";
 import { TasksHeaderBar } from "./TasksHeaderBar.tsx";
 import { TasksQuickAddBar } from "./TasksQuickAddBar.tsx";
+import { TasksSaveViewDialog } from "./components/TasksSaveViewDialog.tsx";
 import { TasksWorkspaceContent } from "./components/TasksWorkspaceContent.tsx";
+import {
+  TASK_ENGINE_MARKDOWN_VALUE,
+  TASK_ENGINE_OUTLINE_VALUE,
+  TASK_PRIORITY_NONE_VALUE,
+  TASK_RULE_ENGINE,
+  TASK_RULE_PRIORITY,
+  TASK_RULE_SPACE,
+  TASK_RULE_TAG,
+  TASK_RULE_STATUS,
+} from "./tasks-filter-rules.ts";
 import type {
   TaskGroupFilter,
   TaskSourceEngineFilter,
   TasksViewProps,
   TasksViewUrlState,
   TasksWorkspaceMode,
-  TaskStatusFilter,
 } from "./types.ts";
 import { useTasksWorkspace, type TasksWorkspaceState } from "./useTasksWorkspace.ts";
 
@@ -37,17 +47,21 @@ export type {
   TasksWorkspaceMode,
 };
 
-function useTasksUnifiedFilterModel(state: TasksWorkspaceState) {
+function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
+  readonly dimensions: readonly FilterDimensionDefinition[];
+  readonly rules: readonly ActiveFilterRule[];
+  readonly onChangeRules: (next: readonly ActiveFilterRule[]) => void;
+} {
   const { t } = useInkadeTranslation();
 
   const dimensions = useMemo<readonly FilterDimensionDefinition[]>(
     () => [
       {
-        id: "status",
-        label: t("tasks.statusAll"),
+        id: TASK_RULE_STATUS,
+        label: t("tasks.dimensionStatus"),
         icon: <CheckCircleIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
+        multiple: true,
+        allowExclude: true,
         options: [
           { value: "open", label: t("tasks.statusOpen") },
           { value: "completed", label: t("tasks.statusCompleted") },
@@ -55,38 +69,39 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState) {
         ],
       },
       {
-        id: "priority",
+        id: TASK_RULE_PRIORITY,
         label: t("common.contextPriority"),
         icon: <FlagIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
+        multiple: true,
+        allowExclude: true,
         options: [
           { value: "p1", label: t("tasks.priorityP1") },
           { value: "p2", label: t("tasks.priorityP2") },
           { value: "p3", label: t("tasks.priorityP3") },
           { value: "p4", label: t("tasks.priorityP4") },
+          { value: TASK_PRIORITY_NONE_VALUE, label: t("tasks.priorityNone") },
         ],
       },
       {
-        id: "space",
-        label: t("nav.spaces"),
+        id: TASK_RULE_SPACE,
+        label: t("library.dimensionSpace"),
         icon: <FolderKanbanIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
+        multiple: true,
+        allowExclude: true,
         options: state.spaces
-          .filter((s) => s.archivedAt === null)
-          .map((s) => ({
-            value: s.id,
-            label: s.name,
-            icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
+          .filter((space) => space.archivedAt === null)
+          .map((space) => ({
+            value: space.id,
+            label: space.name,
+            icon: <SpaceIcon color={space.color} icon={space.icon} size="xs" />,
           })),
       },
       {
-        id: "tag",
+        id: TASK_RULE_TAG,
         label: t("common.contextTags"),
         icon: <HashtagIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
+        multiple: true,
+        allowExclude: true,
         options: state.availableTags.map(([tag, count]) => ({
           value: tag,
           label: `#${tag}`,
@@ -94,57 +109,25 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState) {
         })),
       },
       {
-        id: "engine",
-        label: t("tasks.sourceOutline"),
+        id: TASK_RULE_ENGINE,
+        label: t("tasks.dimensionSource"),
         icon: <LayersIcon className="size-3.5" />,
-        multiple: false,
-        allowExclude: false,
+        multiple: true,
+        allowExclude: true,
         options: [
-          { value: "outline", label: t("tasks.sourceOutline") },
-          { value: "markdown", label: t("tasks.sourceMarkdown") },
+          { value: TASK_ENGINE_OUTLINE_VALUE, label: t("tasks.sourceOutline") },
+          { value: TASK_ENGINE_MARKDOWN_VALUE, label: t("tasks.sourceMarkdown") },
         ],
       },
     ],
     [state.availableTags, state.spaces, t],
   );
 
-  const rules = useMemo<readonly ActiveFilterRule[]>(() => {
-    const out: ActiveFilterRule[] = [];
-    if (state.statusFilter !== "open") {
-      out.push({ dimensionId: "status", operator: "is", values: [state.statusFilter] });
-    }
-    if (state.priorityFilter) {
-      out.push({ dimensionId: "priority", operator: "is", values: [state.priorityFilter] });
-    }
-    if (state.spaceFilter) {
-      out.push({ dimensionId: "space", operator: "is", values: [state.spaceFilter] });
-    }
-    if (state.tagFilter.trim()) {
-      out.push({ dimensionId: "tag", operator: "is", values: [state.tagFilter.trim()] });
-    }
-    if (state.sourceEngineFilter) {
-      out.push({ dimensionId: "engine", operator: "is", values: [state.sourceEngineFilter] });
-    }
-    return out;
-  }, [
-    state.priorityFilter,
-    state.sourceEngineFilter,
-    state.spaceFilter,
-    state.statusFilter,
-    state.tagFilter,
-  ]);
-
-  const handleRulesChange = (next: readonly ActiveFilterRule[]): void => {
-    const byId = new Map(next.map((r) => [r.dimensionId, r.values[0] ?? null]));
-    const nextStatus = byId.get("status");
-    state.setStatusFilter((nextStatus as TaskStatusFilter | null) ?? "open");
-    state.setPriorityFilter((byId.get("priority") as TaskPriority | null) ?? null);
-    state.setSpaceFilter((byId.get("space") as SpaceId | null) ?? null);
-    state.setTagFilter(byId.get("tag") ?? "");
-    state.setSourceEngineFilter((byId.get("engine") as TaskSourceEngine | null) ?? null);
+  return {
+    dimensions,
+    rules: state.filterRules,
+    onChangeRules: state.setFilterRules,
   };
-
-  return { dimensions, rules, handleRulesChange };
 }
 
 function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
@@ -263,6 +246,7 @@ function TasksViewMainBody({
 export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   const scrollToNodeIdRef = useRef<((nodeId: OutlineNodeId) => void) | null>(null);
   const quickAddFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
   const state = useTasksWorkspace({ ...props, scrollToNodeIdRef });
   const filterModel = useTasksUnifiedFilterModel(state);
 
@@ -286,13 +270,14 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
 
   const header = (
     <TasksHeaderBar
+      activeSavedViewId={state.activeSavedViewId}
       boardGroupBy={state.boardGroupBy}
       canvasWidth={state.canvasWidth}
       filterSlot={
         <UnifiedFilterTrigger
           compact
           dimensions={filterModel.dimensions}
-          onChangeRules={filterModel.handleRulesChange}
+          onChangeRules={filterModel.onChangeRules}
           onOpenChange={state.setFilterPopoverOpen}
           open={state.filterPopoverOpen}
           rules={filterModel.rules}
@@ -302,16 +287,21 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       groupFilter={state.groupFilter}
       isReadOnly={state.isReadOnly}
       kpiGroups={state.kpiGroups}
+      onApplySavedView={(view) => state.applyTaskSavedView(view)}
       onBoardGroupByChange={state.setBoardGroupBy}
       onCanvasWidthChange={(next) => state.updatePreferences({ layout: { workspaceCanvasWidth: next } })}
+      onCreateSavedView={() => setSaveViewOpen(true)}
+      onDeleteSavedView={(viewId) => state.deleteTaskSavedViewMutation.mutate(viewId)}
       onGroupFilterChange={state.setGroupFilter}
       onShowCardDetailsChange={(next) => state.setShowCardDetails(next)}
       onShowCompletedInAllChange={(next) => state.setShowCompletedInAll(next)}
       onToggleQuickAdd={handleToggleQuickAdd}
       onViewModeChange={state.setViewMode}
       quickAddExpanded={state.quickAddExpanded}
+      savedViewDeletePending={state.deleteTaskSavedViewMutation.isPending}
       showCardDetails={state.showCardDetails}
       showCompletedInAll={state.showCompletedInAll}
+      taskSavedViews={state.taskSavedViews}
       viewMode={state.viewMode}
     />
   );
@@ -321,12 +311,24 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
         <UnifiedFilterChipsBar
           dimensions={filterModel.dimensions}
-          onChangeRules={filterModel.handleRulesChange}
+          onChangeRules={filterModel.onChangeRules}
           onClearAll={state.clearAllTaskFilters}
+          onSaveView={state.isReadOnly ? undefined : () => setSaveViewOpen(true)}
           rules={filterModel.rules}
+          saveViewPending={state.createTaskSavedViewMutation.isPending}
           testId="tasks-active-filter-chips"
         />
         <TasksViewMainBody scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+        <TasksSaveViewDialog
+          onOpenChange={setSaveViewOpen}
+          onSave={(name) => {
+            state.createTaskSavedViewMutation.mutate(name, {
+              onSuccess: () => setSaveViewOpen(false),
+            });
+          }}
+          open={saveViewOpen}
+          pending={state.createTaskSavedViewMutation.isPending}
+        />
       </div>
     </WorkspaceLayout>
   );

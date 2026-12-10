@@ -4,20 +4,19 @@ import {
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
-import { SpaceIcon } from "@inkade/ui";
 import {
   BoltIcon,
   CalendarIcon,
-  ChatCodeIcon,
   DownloadIcon,
   FilePlusIcon,
   PanelRightCloseIcon,
   PanelRightIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
+import { SpaceIcon } from "@inkade/ui";
 import { useMemo } from "react";
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
-import { useAccentPreset, useSurfaceTheme } from "../../features/shell/preferences-store.ts";
+import { useAccentPreset, useIconPackPreference, useSurfaceTheme, useUiSkinId } from "../../features/shell/preferences-store.ts";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
@@ -30,7 +29,9 @@ import {
   type CommandNavigateFn,
   type CommandTranslateFn,
 } from "./command-action-builders.tsx";
-import type { CommandPaletteAction, CommandPaletteGroup } from "./CommandPalette.tsx";
+import type { CommandPaletteAction } from "./CommandPalette.tsx";
+import { useDocumentPaletteActions } from "./use-document-palette-actions.ts";
+import { useWaitingThreadsGroup } from "./use-waiting-threads-group.tsx";
 
 export interface UseCommandPaletteActionsOptions {
   readonly t: CommandTranslateFn;
@@ -57,48 +58,41 @@ export interface UseCommandPaletteActionsOptions {
   readonly onExportZip: () => Promise<void>;
 }
 
+function buildDailyNavActions(
+  t: CommandTranslateFn,
+  navigate: CommandNavigateFn,
+  options: { readonly pathname: string; readonly yesterdayDate: string; readonly tomorrowDate: string; readonly onToggleFocusRail: () => void; readonly onRequestDailySerendipity: () => void },
+): CommandPaletteAction[] {
+  const { pathname, yesterdayDate, tomorrowDate } = options;
+  const items: CommandPaletteAction[] = [
+    { id: "jump-yesterday", label: t("command.jumpYesterdayLabel"), description: t("command.jumpYesterdayDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["yesterday", "daily", yesterdayDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: yesterdayDate } }) },
+    { id: "jump-tomorrow", label: t("command.jumpTomorrowLabel"), description: t("command.jumpTomorrowDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["tomorrow", "daily", tomorrowDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: tomorrowDate } }) },
+  ];
+  if (pathname.startsWith("/daily")) {
+    items.push({ id: "toggle-focus-rail", label: t("command.toggleFocusRailLabel"), description: t("command.toggleFocusRailDesc"), shortcut: getWorkspaceShortcutChord("daily-focus-rail"), icon: <PanelRightCloseIcon className="size-4" />, keywords: ["focus", "rail", "kanban", "daily", "schedule"], onSelect: options.onToggleFocusRail });
+  }
+  items.push({ id: "open-daily-serendipity", label: t("command.openSerendipityLabel"), description: t("command.openSerendipityDesc"), icon: <CalendarIcon className="size-4 text-muted-foreground" />, keywords: ["serendipity", "review", "random", "notes", "daily"], onSelect: options.onRequestDailySerendipity });
+  return items;
+}
+
 export function useCommandPaletteActions(options: UseCommandPaletteActionsOptions) {
   const { t, navigate, pathname, parsedLive, waitingBindings, docById } = options;
   const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
   const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
   const { accent, setAccent } = useAccentPreset();
+  const { uiSkinId, setUiSkinId } = useUiSkinId();
+  const { iconPackPreference, setIconPackPreference } = useIconPackPreference();
   const todayDate = getTodayDailyDate();
   const yesterdayDate = shiftDailyDate(todayDate, -1);
   const tomorrowDate = shiftDailyDate(todayDate, 1);
 
-  const extraGroups = useMemo<CommandPaletteGroup[]>(() => {
-    if (!parsedLive.waitingOnly || waitingBindings.length === 0) return [];
-    const q = parsedLive.textQuery.toLowerCase();
-    const matched = waitingBindings.filter(
-      (b) => !q || b.title.toLowerCase().includes(q) || (b.lastSummary?.toLowerCase().includes(q) ?? false),
-    );
-    if (matched.length === 0) return [];
-    return [{
-      value: t("command.waitingThreadsGroup"),
-      items: matched.slice(0, 6).map((b) => ({
-        id: `waiting:${b.id}`,
-        entryType: "action",
-        label: b.title,
-        action: {
-          id: `waiting:${b.id}`,
-          label: b.title,
-          description: b.lastSummary ?? t("command.waitingThreadStatus"),
-          shortcut: t("command.waitingThreadStatus"),
-          icon: <ChatCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
-          alwaysShow: true,
-          onSelect: () => {
-            const doc = docById.get(b.documentId);
-            if (doc?.kind === "outline" && doc.dailyDate) {
-              void navigate({ to: "/daily/$date", params: { date: doc.dailyDate }, search: b.nodeId ? { nodeId: b.nodeId } : {} });
-            } else {
-              void navigate({ to: "/docs/$docId", params: { docId: b.documentId } });
-            }
-          },
-        },
-      })),
-    }];
-  }, [docById, navigate, parsedLive.textQuery, parsedLive.waitingOnly, t, waitingBindings]);
+  const extraGroups = useWaitingThreadsGroup({
+    t, navigate, waitingOnly: parsedLive.waitingOnly, textQuery: parsedLive.textQuery, waitingBindings, docById,
+  });
+  const documentActions = useDocumentPaletteActions({
+    t, docById, activeSpaces: options.activeSpaces, pathname,
+  });
 
   const actions = useMemo<CommandPaletteAction[]>(() => {
     const contextualActions = buildContextualCommandActions({ ...options, todayDate });
@@ -109,22 +103,26 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
       accent,
       setSurfaceTheme,
       setAccent,
+      skinId: uiSkinId,
+      iconPackPreference,
+      setSkinId: setUiSkinId,
+      setIconPackPreference,
       onToggleTheme: options.onToggleTheme,
     });
 
     const navActions = WORKSPACE_NAV_ITEMS.filter((item) => item.inCommandPalette).flatMap((item) => {
       const baseItem = buildCommandNavAction(item, t, navigate);
       if (item.id !== "daily") return [baseItem];
-      const dailyItems: CommandPaletteAction[] = [
+      return [
         baseItem,
-        { id: "jump-yesterday", label: t("command.jumpYesterdayLabel"), description: t("command.jumpYesterdayDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["yesterday", "daily", yesterdayDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: yesterdayDate } }) },
-        { id: "jump-tomorrow", label: t("command.jumpTomorrowLabel"), description: t("command.jumpTomorrowDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["tomorrow", "daily", tomorrowDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: tomorrowDate } }) },
+        ...buildDailyNavActions(t, navigate, {
+          pathname,
+          yesterdayDate,
+          tomorrowDate,
+          onToggleFocusRail: () => toggleRightRail("focus"),
+          onRequestDailySerendipity: options.onRequestDailySerendipity,
+        }),
       ];
-      if (pathname.startsWith("/daily")) {
-        dailyItems.push({ id: "toggle-focus-rail", label: t("command.toggleFocusRailLabel"), description: t("command.toggleFocusRailDesc"), shortcut: getWorkspaceShortcutChord("daily-focus-rail"), icon: <PanelRightCloseIcon className="size-4" />, keywords: ["focus", "rail", "kanban", "daily", "schedule"], onSelect: () => toggleRightRail("focus") });
-      }
-      dailyItems.push({ id: "open-daily-serendipity", label: t("command.openSerendipityLabel"), description: t("command.openSerendipityDesc"), icon: <CalendarIcon className="size-4 text-muted-foreground" />, keywords: ["serendipity", "review", "random", "notes", "daily"], onSelect: options.onRequestDailySerendipity });
-      return dailyItems;
     });
 
     const utilityActions: CommandPaletteAction[] = [
@@ -156,8 +154,15 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
       })),
     ];
 
-    return [...contextualActions, ...navActions, ...utilityActions, ...settingsSectionActions, ...exportAndSpaceActions];
-  }, [accent, navigate, options, pathname, setAccent, setSurfaceTheme, surfaceTheme, t, todayDate, toggleInspector, toggleRightRail, tomorrowDate, yesterdayDate]);
+    return [
+      ...documentActions,
+      ...contextualActions,
+      ...navActions,
+      ...utilityActions,
+      ...settingsSectionActions,
+      ...exportAndSpaceActions,
+    ];
+  }, [accent, documentActions, iconPackPreference, navigate, options, pathname, setAccent, setIconPackPreference, setSurfaceTheme, setUiSkinId, surfaceTheme, t, todayDate, toggleInspector, toggleRightRail, tomorrowDate, uiSkinId, yesterdayDate]);
 
   return { extraGroups, actions };
 }

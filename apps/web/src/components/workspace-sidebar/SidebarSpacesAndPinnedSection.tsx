@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
-import { SpaceTreeView } from "../../features/shell/SpaceTreeView.tsx";
+import { SidebarSpaceTree } from "./SidebarSpaceTree.tsx";
 
 export interface SidebarSpacesAndPinnedSectionProps {
   readonly pathname: string;
@@ -146,20 +146,12 @@ export function SidebarSpacesAndPinnedSection({
           ) : null}
         </div>
         <GridDisclosure open={spacesExpanded}>
-          <SpaceTreeView
+          <SidebarSpaceTree
             activeSpaceId={activeSpaceId}
+            onCloseDrawers={onCloseDrawers}
+            onOpenNewDoc={onOpenNewDoc}
             onOpenSpaceDialog={onOpenSpaceDialog}
-            onPublishGarden={(space) => {
-              onCloseDrawers();
-              onPublishGarden(space);
-            }}
-            onQuickCreateDoc={(space) => {
-              onCloseDrawers();
-              onOpenNewDoc({
-                spaceId: space.id,
-                kind: space.defaultKind === "outline" ? "outline" : "article",
-              });
-            }}
+            onPublishGarden={onPublishGarden}
             onSelectSpace={onCloseDrawers}
             spaceDocCountMap={spaceDocCountMap}
             spaces={spaces}

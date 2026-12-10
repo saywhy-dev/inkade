@@ -5,7 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, ThinkingIndicator } from "@inkade/ui";
 import { SendAltIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 
 export interface ThreadSteeringBarProps {
   readonly binding: AdeThreadBinding;
@@ -41,6 +41,7 @@ export function ThreadSteeringBar({
   onSubmit,
 }: ThreadSteeringBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const sendMessageKey = useSendMessageKey();
   const trimmedDraft = draft.trim();
   const submit = (): void => {
     if (!trimmedDraft || pending) return;
@@ -70,11 +71,9 @@ export function ThreadSteeringBar({
       onChange={(event) => onDraftChange(event.target.value)}
       onKeyDown={(event) => {
         // Confirming a pinyin candidate with Enter must not send a truncated steering note.
-        if (isImeReactKeyEvent(event)) return;
-        if (event.key === "Enter" && !event.shiftKey && trimmedDraft) {
-          event.preventDefault();
-          submit();
-        }
+        if (!shouldSubmitWithSendKey(event, sendMessageKey)) return;
+        event.preventDefault();
+        submit();
       }}
       placeholder={t("agentControl.steeringPlaceholder")}
       size="sm"

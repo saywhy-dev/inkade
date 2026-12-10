@@ -44,6 +44,8 @@ export interface TasksBoardViewProps {
       }) => void)
     | undefined;
   readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
@@ -66,6 +68,8 @@ export function TasksBoardView({
   onUpdateSchedule,
   onQuickAddToColumn,
   onDispatchAde,
+  onConvertToDoc,
+  onDeleteTask,
   onJumpToContext,
   onOpenDetail,
   onClickTag,
@@ -140,6 +144,8 @@ export function TasksBoardView({
             column={column}
             key={column.id}
             onClickTag={onClickTag}
+            onConvertToDoc={onConvertToDoc}
+            onDeleteTask={onDeleteTask}
             onDispatchAde={onDispatchAde}
             onDropTask={handleDropTask}
             onJumpToContext={onJumpToContext}

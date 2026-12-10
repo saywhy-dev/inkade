@@ -2,11 +2,14 @@ import type { DocumentId } from "@inkade/core";
 import { cn, ScrollArea } from "@inkade/ui";
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import type React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MasterListBody } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
+import { LibraryInlineFilterBar } from "./components/LibraryInlineFilterBar.tsx";
 import { LibraryListRowItem } from "./components/LibraryListRowItem.tsx";
+import { LibraryTagEditDialog } from "./components/LibraryTagEditDialog.tsx";
+import { useLibraryDocRowActions } from "./hooks/useLibraryDocRowActions.ts";
 import {
   LibraryEmptyState,
   LibraryErrorState,
@@ -24,20 +27,18 @@ function LibraryListVirtualContent({
   state,
   virtualizer,
   virtualItems,
+  buildMenuItems,
 }: {
   readonly state: LibraryWorkspaceState;
   readonly virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>;
   readonly virtualItems: readonly VirtualItem[];
+  readonly buildMenuItems: ReturnType<typeof useLibraryDocRowActions>["buildMenuItems"];
 }): React.ReactElement {
   const {
     navigation,
-    isReadOnly,
-    isLgUp,
-    isCompact,
     displayOptions,
     docsQuery,
     filteredDocs,
-    activeSpaces,
     spaceById,
     bindingsByDocId,
     selectedDocId,
@@ -45,11 +46,9 @@ function LibraryListVirtualContent({
     selectedDocIds,
     splitDocId,
     setSplitDocId,
-    kindLabels,
+    isCompact,
     itemRefs,
     toggleDocSelection,
-    togglePinMutation,
-    quickMoveSpaceMutation,
     onSelectDocument,
   } = state;
   const hasAnyBulkSelected = selectedDocIds.size > 0;
@@ -77,20 +76,15 @@ function LibraryListVirtualContent({
           });
           return (
             <LibraryListRowItem
-              activeSpaces={activeSpaces}
               card={card}
+              contextMenuItems={buildMenuItems(doc)}
               displayOptions={displayOptions}
               hasAnyBulkSelected={hasAnyBulkSelected}
               isBulkSelected={isBulkSelected}
               isCompact={isCompact}
-              isLgUp={isLgUp}
-              isReadOnly={isReadOnly}
-              isSplitActive={isSplitActive}
               key={doc.id}
-              kindLabel={kindLabels[doc.kind]}
-              onMoveSpace={(docId, spaceId) => quickMoveSpaceMutation.mutate({ docId, spaceId })}
               onSelectRow={(event) => {
-                if ((event.metaKey || event.ctrlKey) && selectedDocId && selectedDocId !== doc.id && isLgUp) {
+                if ((event.metaKey || event.ctrlKey) && selectedDocId && selectedDocId !== doc.id && state.isLgUp) {
                   setSplitDocId(doc.id);
                   return;
                 }
@@ -101,15 +95,12 @@ function LibraryListVirtualContent({
                 setSelectedDocId(doc.id);
                 onSelectDocument?.(doc);
               }}
-              onTogglePin={(docId, pinned) => togglePinMutation.mutate({ docId, pinned })}
               onToggleSelection={toggleDocSelection}
-              onToggleSplit={(nextSplitId) => setSplitDocId(nextSplitId)}
               rowRef={(el) => {
                 virtualizer.measureElement(el);
                 if (el) itemRefs.current.set(doc.id, el);
                 else itemRefs.current.delete(doc.id);
               }}
-              selectedDocId={selectedDocId}
               virtualIndex={virtualRow.index}
               virtualStart={virtualRow.start}
             />
@@ -132,15 +123,20 @@ export function LibraryListMode({
   state,
   scrollToDocIdRef,
 }: LibraryListModeProps): React.ReactElement {
-  const { navigation, isCompact, docsQuery, filteredDocs, activeSpace, itemRefs } = state;
+  const { navigation, isCompact, docsQuery, filteredDocs, activeSpace, itemRefs, searchText, setSearchText } = state;
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [inlineFilterOpen, setInlineFilterOpen] = useState(false);
+  const rowActions = useLibraryDocRowActions(state);
 
   const virtualizer = useListVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: filteredDocs.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => (isCompact ? 76 : 108),
-    overscan: 8,
-    gap: 6,
+    estimateSize: () => {
+      const base = isCompact ? 34 : 42;
+      return state.displayOptions.showExcerpt ? base + 18 : base;
+    },
+    overscan: 10,
+    gap: 2,
     getItemKey: (index) => filteredDocs[index]?.id ?? index,
   });
 
@@ -158,28 +154,38 @@ export function LibraryListMode({
   const virtualItems = virtualizer.getVirtualItems();
 
   return (
-    <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={viewportRef}>
-      {docsQuery.isPending ? (
-        <LibraryListSkeleton compact={isCompact} />
-      ) : docsQuery.isError && filteredDocs.length === 0 ? (
-        <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
-      ) : filteredDocs.length === 0 ? (
-        <LibraryEmptyState
-          isReadOnly={state.isReadOnly}
-          onCreateArticle={() =>
-            navigation.openNewDocument?.({
-              spaceId: activeSpace?.id,
-              kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
-            })
-          }
-        />
-      ) : (
-        <LibraryListVirtualContent
-          state={state}
-          virtualItems={virtualItems}
-          virtualizer={virtualizer}
-        />
-      )}
-    </ScrollArea>
+    <>
+      <LibraryInlineFilterBar
+        onChange={setSearchText}
+        onOpenChange={setInlineFilterOpen}
+        open={inlineFilterOpen}
+        value={searchText}
+      />
+      <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={viewportRef}>
+        {docsQuery.isPending ? (
+          <LibraryListSkeleton compact={isCompact} />
+        ) : docsQuery.isError && filteredDocs.length === 0 ? (
+          <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
+        ) : filteredDocs.length === 0 ? (
+          <LibraryEmptyState
+            isReadOnly={state.isReadOnly}
+            onCreateArticle={() =>
+              navigation.openNewDocument?.({
+                spaceId: activeSpace?.id,
+                kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
+              })
+            }
+          />
+        ) : (
+          <LibraryListVirtualContent
+            buildMenuItems={rowActions.buildMenuItems}
+            state={state}
+            virtualItems={virtualItems}
+            virtualizer={virtualizer}
+          />
+        )}
+      </ScrollArea>
+      <LibraryTagEditDialog {...rowActions.tagEditorProps} />
+    </>
   );
 }

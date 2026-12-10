@@ -7,8 +7,10 @@ import {
   type TaskSourceEngine,
   type WorkspaceTaskItem,
 } from "@inkade/core";
+import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
+import { matchesTaskFilterRules } from "./tasks-filter-rules.ts";
 import type {
   TaskGroupFilter,
   TaskKpiGroup,
@@ -87,6 +89,8 @@ export function filterWorkspaceTasks(options: {
   readonly sourceEngineFilter: TaskSourceEngine | null;
   readonly searchQuery: string;
   readonly recentlyCompletedIds: ReadonlySet<OutlineNodeId>;
+  /** Full multi-select / exclusion rule set (`is` / `is_any_of` / `is_not`). */
+  readonly filterRules?: readonly ActiveFilterRule[] | undefined;
 }): readonly WorkspaceTaskItem[] {
   const {
     allTasks,
@@ -97,6 +101,7 @@ export function filterWorkspaceTasks(options: {
     sourceEngineFilter,
     searchQuery,
     recentlyCompletedIds,
+    filterRules = [],
   } = options;
   const q = searchQuery.trim().toLowerCase();
   return allTasks.filter((item) => {
@@ -116,6 +121,7 @@ export function filterWorkspaceTasks(options: {
       const itemEngine: TaskSourceEngine = isMarkdownTaskItem(item) ? "markdown" : "outline";
       if (itemEngine !== sourceEngineFilter) return false;
     }
+    if (filterRules.length > 0 && !matchesTaskFilterRules(item, filterRules)) return false;
     if (q) {
       const inlineTags = extractInlineTags(item.node.contentMarkdown).join(" ");
       const hay = `${item.node.contentText} ${item.node.contentMarkdown} ${item.document.title} ${item.document.tags.join(" ")} ${inlineTags}`.toLowerCase();

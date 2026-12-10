@@ -8,6 +8,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
+import { usePreferencesStore } from "../features/shell/preferences-store.ts";
+import { LAST_HOME_VIEW_STORAGE_KEY } from "../lib/send-key.ts";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { renderWithApp } from "../test-utils/render-with-app.tsx";
 import { IndexRouteRedirect } from "../router.tsx";
@@ -16,7 +18,11 @@ function DailyStub(): React.ReactElement {
   return <div data-testid="daily-stub">daily</div>;
 }
 
-async function renderIndexAtRoot(): Promise<{
+function HomeStub({ view }: { readonly view: string }): React.ReactElement {
+  return <div data-testid={`${view}-stub`}>{view}</div>;
+}
+
+async function renderIndexAtRoot(expectedPath = "/daily"): Promise<{
   readonly history: ReturnType<typeof createMemoryHistory>;
   readonly unmount: () => Promise<void>;
 }> {
@@ -31,15 +37,30 @@ async function renderIndexAtRoot(): Promise<{
     path: "/daily",
     component: DailyStub,
   });
+  const tasksRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/tasks",
+    component: () => <HomeStub view="tasks" />,
+  });
+  const inboxRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/inbox",
+    component: () => <HomeStub view="inbox" />,
+  });
+  const libraryRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/library",
+    component: () => <HomeStub view="library" />,
+  });
   const history = createMemoryHistory({ initialEntries: ["/"] });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([indexRoute, dailyRoute]),
+    routeTree: rootRoute.addChildren([indexRoute, dailyRoute, tasksRoute, inboxRoute, libraryRoute]),
     history,
   });
   await router.load();
   const rendered = await renderWithApp(<RouterProvider router={router} />);
-  await waitForCondition(() => router.state.location.pathname === "/daily", {
-    label: "redirect to /daily",
+  await waitForCondition(() => router.state.location.pathname === expectedPath, {
+    label: `redirect to ${expectedPath}`,
   });
   return { history, unmount: () => rendered.unmount() };
 }
@@ -64,6 +85,8 @@ describe("index route redirect", () => {
   afterEach(() => {
     if (previousScrollTo) Object.defineProperty(globalThis, "scrollTo", previousScrollTo);
     else Reflect.deleteProperty(globalThis, "scrollTo");
+    usePreferencesStore.getState().updatePreferences({ layout: { defaultHomeView: "daily" } });
+    window.localStorage.removeItem(LAST_HOME_VIEW_STORAGE_KEY);
     harness.cleanup();
   });
 
@@ -77,6 +100,29 @@ describe("index route redirect", () => {
     });
     expect(history.location.pathname).not.toBe("/");
 
+    await unmount();
+  });
+
+  it("lands on the configured defaultHomeView instead of always /daily", async () => {
+    usePreferencesStore.getState().updatePreferences({ layout: { defaultHomeView: "tasks" } });
+    const { unmount } = await renderIndexAtRoot("/tasks");
+    expect(harness.container.querySelector('[data-testid="tasks-stub"]')).not.toBeNull();
+    await unmount();
+  });
+
+  it("replays the last visited main view when defaultHomeView is `last`", async () => {
+    usePreferencesStore.getState().updatePreferences({ layout: { defaultHomeView: "last" } });
+    window.localStorage.setItem(LAST_HOME_VIEW_STORAGE_KEY, "/inbox");
+    const { unmount } = await renderIndexAtRoot("/inbox");
+    expect(harness.container.querySelector('[data-testid="inbox-stub"]')).not.toBeNull();
+    await unmount();
+  });
+
+  it("falls back to /daily when `last` has no recorded view yet", async () => {
+    usePreferencesStore.getState().updatePreferences({ layout: { defaultHomeView: "last" } });
+    window.localStorage.removeItem(LAST_HOME_VIEW_STORAGE_KEY);
+    const { unmount } = await renderIndexAtRoot("/daily");
+    expect(harness.container.querySelector('[data-testid="daily-stub"]')).not.toBeNull();
     await unmount();
   });
 });

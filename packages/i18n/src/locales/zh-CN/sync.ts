@@ -139,8 +139,6 @@ export const zhCNSync = {
     replicaRebuildTitle: "仅重建本地只读副本（保留 Outbox）",
     replicaRebuildDesc:
       "清空并重建 inkade_replica_* 本地镜像以自愈索引或校验异常；严格保证 inkade_outbox_* 未同步草稿与死信永不删除。",
-    replicaRebuildHold: "按住 1.5s 重建副本（保留 Outbox）",
-    replicaRebuildHolding: "继续按住以重建只读副本…",
     replicaRebuildSuccessToast: "已安全重建离线只读副本，Outbox 队列完整保留",
     replicaRebuildFailedToast: "重建离线副本失败",
     phaseIdle: "空闲已同步",

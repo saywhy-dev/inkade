@@ -98,9 +98,22 @@ function AiGatewayCredentialsRow({
         ) : (
           <p className="text-xs text-muted-foreground">{t("settings.aiSecurityProxyNote")}</p>
         )}
-        <Button disabled={!canReindex || !form.formState.isDirty} loading={saveAiPending} size="sm" type="submit">
-          <span>{saveAiPending ? t("settings.aiSavingAction") : t("settings.aiSaveAction")}</span>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {form.formState.isDirty ? (
+            <Button
+              disabled={!canReindex || saveAiPending}
+              onClick={() => form.reset()}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {t("settings.aiDiscardChangesAction")}
+            </Button>
+          ) : null}
+          <Button disabled={!canReindex || !form.formState.isDirty} loading={saveAiPending} size="sm" type="submit">
+            <span>{saveAiPending ? t("settings.aiSavingAction") : t("settings.aiSaveAction")}</span>
+          </Button>
+        </div>
       </div>
     </SettingRow>
   );

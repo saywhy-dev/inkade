@@ -143,7 +143,7 @@ export function ShareLinksSettings(): React.ReactElement {
   const baseUrl = getApiBaseUrl();
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" data-setting-id="publishing-share-links">
       <SettingsSectionHeader
         description={t("settings.shareLinksDesc")}
         title={t("settings.shareLinksTitle")}

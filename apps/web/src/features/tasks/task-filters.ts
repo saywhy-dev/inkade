@@ -15,6 +15,7 @@ import type {
 } from "./types.ts";
 
 export interface TaskFilterState {
+  readonly status: TaskStatusFilter;
   readonly priority: TaskPriority | null;
   readonly sourceEngine: TaskSourceEngine | null;
   readonly spaceId: SpaceId | null;
@@ -23,6 +24,7 @@ export interface TaskFilterState {
 }
 
 export const DEFAULT_TASK_FILTER_STATE: TaskFilterState = {
+  status: "open",
   priority: null,
   sourceEngine: null,
   spaceId: null,
@@ -89,6 +91,7 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
     group: tf.group ?? "all",
     resolvedStatus,
     filterState: {
+      status: resolvedStatus === "done" ? "completed" : resolvedStatus,
       priority: tf.priority ?? null,
       sourceEngine:
         tf.sourceEngine && tf.sourceEngine !== "all" ? tf.sourceEngine : null,

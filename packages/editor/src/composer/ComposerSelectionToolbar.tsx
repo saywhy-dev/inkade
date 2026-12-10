@@ -1,26 +1,18 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, EditorPopoverSurface, Input } from "@inkade/ui";
-import { CheckIcon, HighlighterIcon, Link2Icon } from "@inkade/ui/icons";
+import { Button, Separator } from "@inkade/ui";
+import { HighlighterIcon, Link2Icon } from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
-import { INLINE_MARK_ACTIONS } from "../core/editor-actions.ts";
 import { SelectionActionBar } from "../core/SelectionActionBar.tsx";
+import { ComposerLinkEditorForm } from "./ComposerLinkEditorForm.tsx";
+import { ComposerMarkButtons, type ComposerSelectionEditorState } from "./ComposerMarkButtons.tsx";
 
 export interface ComposerSelectionToolbarProps {
   readonly editor: Editor;
   readonly placement?: "above" | "below" | undefined;
-  readonly editorState: {
-    readonly bold: boolean;
-    readonly italic: boolean;
-    readonly underline: boolean;
-    readonly strike: boolean;
-    readonly code: boolean;
-    readonly highlight: boolean;
-    readonly link: boolean;
-    readonly linkHref: string;
-  };
+  readonly editorState: ComposerSelectionEditorState;
   readonly linkEditOpen: boolean;
   readonly linkEditValue: string;
   readonly linkError: string | null;
@@ -43,7 +35,6 @@ export function ComposerSelectionToolbar({
   onApplyLink,
 }: ComposerSelectionToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-
   return (
     <div
       className={
@@ -55,28 +46,13 @@ export function ComposerSelectionToolbar({
       <SelectionActionBar
         drawer={
           linkEditOpen ? (
-            <EditorPopoverSurface className="w-72" density="panel">
-              <form className="flex flex-col gap-1" onSubmit={onApplyLink}>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    autoFocus
-                    className="h-7 flex-1 text-xs"
-                    onChange={(ev) => {
-                      onClearLinkError();
-                      onLinkEditValueChange(ev.target.value);
-                    }}
-                    placeholder={t("editor.bubbleLinkPlaceholder")}
-                    value={linkEditValue}
-                  />
-                  <Button size="icon-xs" type="submit" variant="default">
-                    <CheckIcon className="size-3.5" />
-                  </Button>
-                </div>
-                {linkError && (
-                  <p className="text-[11px] text-destructive-text">{linkError}</p>
-                )}
-              </form>
-            </EditorPopoverSurface>
+            <ComposerLinkEditorForm
+              error={linkError}
+              onClearError={onClearLinkError}
+              onSubmit={onApplyLink}
+              onValueChange={onLinkEditValueChange}
+              value={linkEditValue}
+            />
           ) : undefined
         }
         drawerOpen={linkEditOpen}
@@ -87,24 +63,8 @@ export function ComposerSelectionToolbar({
           }
         }}
       >
-        {INLINE_MARK_ACTIONS.map((action) => {
-          const Icon = action.icon;
-          const isActive = editorState[action.id];
-          return (
-            <Button
-              aria-label={t(action.labelKey)}
-              aria-pressed={isActive}
-              key={action.id}
-              onClick={() => action.toggle(editor)}
-              size="icon-xs"
-              title={t(action.labelKey)}
-              type="button"
-              variant={isActive ? "secondary" : "ghost"}
-            >
-              <Icon className="size-3.5" />
-            </Button>
-          );
-        })}
+        <ComposerMarkButtons editor={editor} editorState={editorState} />
+        <Separator className="mx-0.5 h-4" orientation="vertical" />
         <Button
           aria-label={t("editor.bubbleHighlight")}
           aria-pressed={editorState.highlight}
@@ -112,12 +72,12 @@ export function ComposerSelectionToolbar({
             editor.chain().focus().toggleMark("inkadeHighlight", { color: "amber" }).run()
           }
           size="icon-xs"
-          title={t("editor.bubbleHighlight")}
           type="button"
           variant={editorState.highlight ? "secondary" : "ghost"}
         >
           <HighlighterIcon className="size-3.5" />
         </Button>
+        <Separator className="mx-0.5 h-4" orientation="vertical" />
         <Button
           aria-label={t("editor.linkEditAria")}
           aria-pressed={editorState.link}
@@ -127,7 +87,6 @@ export function ComposerSelectionToolbar({
             onLinkEditOpenChange(!linkEditOpen);
           }}
           size="icon-xs"
-          title={t("editor.linkEditAria")}
           type="button"
           variant={editorState.link || linkEditOpen ? "secondary" : "ghost"}
         >

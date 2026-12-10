@@ -242,7 +242,12 @@ function useAuditRollbackMutation(onSettledHoverReset: () => void) {
   );
 }
 
-export function AuditLogsSettings(): React.ReactElement {
+export interface AuditLogsSettingsProps {
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
+}
+
+export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   const [viewMode, setViewMode] = useState<"timeline" | "table">("timeline");
@@ -288,31 +293,27 @@ export function AuditLogsSettings(): React.ReactElement {
     [t],
   );
 
-  return (
-    <div className="flex flex-col gap-6">
-      <SettingsSectionHeader
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {logs.length > 0 ? (
-              <CopyButton
-                copiedLabel={t("settings.diagnosticsCopied")}
-                label={t("settings.auditCopyLedger")}
-                showLabel
-                size="sm"
-                value={ledgerSummaryText}
-                variant="outline"
-              />
-            ) : null}
-            <Button loading={logsQuery.isFetching} onClick={() => void logsQuery.refetch()} size="sm" variant="outline">
-              <RefreshIcon />
-              {t("common.refresh")}
-            </Button>
-          </div>
-        }
-        description={t("settings.auditLogsDesc")}
-        title={t("settings.auditLogsTitle")}
-      />
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      {logs.length > 0 ? (
+        <CopyButton
+          copiedLabel={t("settings.diagnosticsCopied")}
+          label={t("settings.auditCopyLedger")}
+          showLabel
+          size="sm"
+          value={ledgerSummaryText}
+          variant="outline"
+        />
+      ) : null}
+      <Button loading={logsQuery.isFetching} onClick={() => void logsQuery.refetch()} size="sm" variant="outline">
+        <RefreshIcon />
+        {t("common.refresh")}
+      </Button>
+    </div>
+  );
 
+  const content = (
+    <>
       <AuditLogsFilterBar
         actionFilter={actionFilter}
         decisionFilter={decisionFilter}
@@ -340,6 +341,26 @@ export function AuditLogsSettings(): React.ReactElement {
         rollingBackId={rollbackMutation.isPending ? (rollbackMutation.variables ?? null) : null}
         viewMode={viewMode}
       />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex flex-col gap-4" data-setting-id="security-audit-logs">
+        <div className="flex justify-end">{headerActions}</div>
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6" data-setting-id="security-audit-logs">
+      <SettingsSectionHeader
+        actions={headerActions}
+        description={t("settings.auditLogsDesc")}
+        title={t("settings.auditLogsTitle")}
+      />
+      {content}
     </div>
   );
 }

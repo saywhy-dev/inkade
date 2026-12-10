@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { asDocumentId, type DocumentRecord } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,6 +11,8 @@ import {
   type EditorDomEnv,
 } from "../../test-utils/dom-env.ts";
 import { ArticleEditor } from "../ArticleEditor.tsx";
+import { computeArticleTriggerItems } from "./article-trigger-candidates.ts";
+import { buildArticleSlashCommands } from "./slash-commands.tsx";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import type { ArticleEditorHandle } from "../types.ts";
 import {
@@ -291,5 +294,62 @@ describe("ArticleEditor stable command executor, selection state, triggers, find
     unsubscribe?.();
     handle.setSelectionRange?.({ from: 1, to: 2 });
     expect(selectionNotifications).toBe(countBeforeUnsub);
+  });
+});
+
+describe("Article slash catalog Linear parity", () => {
+  beforeEach(() => {
+    domEnv = installEditorDomEnv({ locale: "zh-CN" });
+  });
+
+  afterEach(async () => {
+    activeEditor?.destroy();
+    activeEditor = null;
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
+  });
+
+  it("keeps 18 commands in 4 contiguous groups while exact-id search still wins", () => {
+    const editor = createFullArticleEditor("Hello");
+    activeEditor = editor;
+    const commands = buildArticleSlashCommands({
+      editor,
+      t,
+      docTitle: "Doc",
+      bindings: [],
+      onOpenImageDialog: () => undefined,
+      onOpenTemplatePicker: () => undefined,
+      onOpenChipPicker: () => undefined,
+      onInsertBindingChip: () => undefined,
+    });
+
+    expect(commands).toHaveLength(18);
+    const categories = commands.map((command) => command.category);
+    expect(categories.filter((category, index) => index === 0 || category !== categories[index - 1])).toEqual([
+      "basic",
+      "media",
+      "layout",
+      "knowledge",
+    ]);
+
+    const rank = (query: string): string[] =>
+      computeArticleTriggerItems({
+        triggerMatch: { kind: "slash", query, rangeFrom: 0, rangeTo: query.length + 1 },
+        slashCommands: commands,
+        mentionCandidates: [],
+        docId: "doc_self",
+        docTitle: "Doc",
+        docTocEntries: [],
+        t,
+      }).map((item) => (item.triggerKind === "slash" ? item.id : ""));
+
+    expect(rank("col")[0]).toBe("columns");
+    expect(rank("table")[0]).toBe("table");
+    expect(rank("callout")[0]).toBe("callout-note");
+    expect(rank("mermaid")[0]).toBe("mermaid");
+    expect(rank("math")[0]).toBe("math");
+    expect(rank("toggle")[0]).toBe("toggle");
+    expect(rank("view")[0]).toBe("inkade-view");
   });
 });

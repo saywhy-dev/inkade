@@ -146,8 +146,6 @@ export const enUSSync: typeof zhCNSync extends infer T
     replicaRebuildTitle: "Rebuild offline replica only (keep Outbox)",
     replicaRebuildDesc:
       "Reset only inkade_replica_* to self-heal corrupt caches or checksum drift. inkade_outbox_* unsynced edits and dead letters are NEVER deleted.",
-    replicaRebuildHold: "Hold 1.5s to rebuild replica",
-    replicaRebuildHolding: "Keep holding to rebuild replica…",
     replicaRebuildSuccessToast: "Offline replica reset safely; Outbox preserved",
     replicaRebuildFailedToast: "Failed to rebuild offline replica",
     phaseIdle: "Idle & synced",

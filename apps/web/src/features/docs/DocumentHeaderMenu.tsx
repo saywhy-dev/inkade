@@ -39,11 +39,13 @@ import {
   TuningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useMemo } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { computeDocumentReadingStats } from "../shell/daily-studio.ts";
 import type { SplitMode } from "./types.ts";
 
 export interface DocumentHeaderMenuProps {
-  readonly doc: Pick<DocumentRecord, "id" | "kind" | "spaceId" | "version" | "pinned">;
+  readonly doc: Pick<DocumentRecord, "id" | "kind" | "spaceId" | "version" | "pinned" | "contentMarkdown">;
   readonly isReadOnly: boolean;
   readonly editing: boolean;
   readonly editorMode: "rich" | "source";
@@ -86,10 +88,40 @@ interface ExportActionDescriptor {
   readonly onSelect: () => void;
 }
 
+function DocumentMenuReadingMeta({
+  version,
+  readingStats,
+}: {
+  readonly version: number;
+  readonly readingStats: { readonly wordCount: number; readonly charCount: number; readonly minutes: number };
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <>
+      <MenuSeparator />
+      <div
+        className="flex items-center gap-1.5 px-2 py-1 text-[11px] tabular-nums text-muted-foreground/80"
+        data-testid="document-menu-reading-meta"
+        role="presentation"
+      >
+        <span>{t("document.statusWordCharCount", { words: readingStats.wordCount, chars: readingStats.charCount })}</span>
+        <span aria-hidden="true">·</span>
+        <span>{t("reader.readingTime", { minutes: readingStats.minutes })}</span>
+        <span aria-hidden="true">·</span>
+        <span className="font-mono" title={t("document.statusRevisionsCount", { count: version })}>{t("common.version", { version })}</span>
+      </div>
+    </>
+  );
+}
+
 export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { doc, isReadOnly, editing, editorMode, showFormatBar, isLgUp, splitMode, syncBacklinks, shareViewerContext, activeSpaces } = props;
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
+  const readingStats = useMemo(
+    () => computeDocumentReadingStats(doc.contentMarkdown ?? ""),
+    [doc.contentMarkdown],
+  );
 
   const exportActions: readonly ExportActionDescriptor[] = [
     { id: "md", labelKey: "document.exportMarkdownLabel", icon: <DownloadIcon />, onSelect: props.onExportMd },
@@ -186,6 +218,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
         ))}
         <MenuSeparator />
         <MenuItem onClick={props.onTrash} variant="destructive"><TrashIcon /><span>{t("document.trashAria")}</span></MenuItem>
+        {supportsDirectMarkdown ? <DocumentMenuReadingMeta readingStats={readingStats} version={doc.version} /> : null}
       </MenuPopup>
     </Menu>
   );

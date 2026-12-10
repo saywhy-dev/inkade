@@ -155,6 +155,11 @@ export interface MarginaliaReplyComposerProps {
   readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;
   readonly onReplyDraftChange: (next: string) => void;
   readonly onSubmitReply: () => Promise<void>;
+  /**
+   * Host-owned send-key policy. When provided, the composer stops submitting on its own and the
+   * host decides (e.g. `Enter` vs `⌘+Enter`) while this component still guards IME + IME resets.
+   */
+  readonly shouldSubmitOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
   readonly onSessionPickerOpenChange: (open: boolean) => void;
   readonly onDispatchToAgent: (options?: {
     readonly bridgeSessionId?: BridgeSessionId | null | undefined;
@@ -175,26 +180,37 @@ export function MarginaliaReplyComposer({
   ComposerSlot,
   onReplyDraftChange,
   onSubmitReply,
+  shouldSubmitOnKeyDown,
   onSessionPickerOpenChange,
   onDispatchToAgent,
 }: MarginaliaReplyComposerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const MarkdownComposer = ComposerSlot ?? getMarginaliaSlots().MarkdownComposer;
+  const submitReply = (): void => {
+    if (replyDraft.trim() && canAddComment) {
+      void onSubmitReply();
+    }
+  };
 
   return (
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2">
-      <MarkdownComposer
-        minRows={1}
-        onChange={onReplyDraftChange}
-        onSubmit={() => {
-          if (replyDraft.trim() && canAddComment) {
-            void onSubmitReply();
-          }
+      <div
+        onKeyDown={(event) => {
+          if (!shouldSubmitOnKeyDown || !shouldSubmitOnKeyDown(event)) return;
+          if (!replyDraft.trim() || !canAddComment) return;
+          event.preventDefault();
+          submitReply();
         }}
-        placeholder={t("reader.commentReplyPlaceholder")}
-        preset="inline"
-        value={replyDraft}
-      />
+      >
+        <MarkdownComposer
+          minRows={1}
+          onChange={onReplyDraftChange}
+          onSubmit={shouldSubmitOnKeyDown ? undefined : submitReply}
+          placeholder={t("reader.commentReplyPlaceholder")}
+          preset="inline"
+          value={replyDraft}
+        />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <div className="flex items-center gap-1">
           {canAddComment && (

@@ -110,7 +110,12 @@ function SecurityStatusGroup({
   );
 }
 
-export function SecuritySettings(): React.ReactElement {
+export interface SecuritySettingsProps {
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
+}
+
+export function SecuritySettings({ embedded = false }: SecuritySettingsProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const runtimeQuery = useInkadeArtifactRuntimeConfig();
@@ -153,21 +158,32 @@ export function SecuritySettings(): React.ReactElement {
     );
   }
 
+  const refreshAction = (
+    <Button
+      disabled={runtimeQuery.isFetching}
+      onClick={() => void runtimeQuery.refetch()}
+      size="xs"
+      type="button"
+      variant="outline"
+    >
+      <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
+      {t("inkadeArtifact.refreshAction")}
+    </Button>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex justify-end">{refreshAction}</div>
+        {body}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
-        actions={
-          <Button
-            disabled={runtimeQuery.isFetching}
-            onClick={() => void runtimeQuery.refetch()}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
-            {t("inkadeArtifact.refreshAction")}
-          </Button>
-        }
+        actions={refreshAction}
         description={t("settings.securityPageSubtitle")}
         title={t("settings.securityPageTitle")}
       />

@@ -1,0 +1,149 @@
+import { readQuickCaptureDraft, writeQuickCaptureDraft } from "../../features/capture/quick-capture-storage.ts";
+import type { SpaceId } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type React from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { useDebounceCallback } from "usehooks-ts";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  type CaptureUiState,
+  INITIAL_CAPTURE_UI,
+  QUICK_CAPTURE_DRAFT_DEBOUNCE_MS,
+  type QuickCaptureFormValues,
+  type QuickCaptureMode,
+  type QuickCapturePrefill,
+  resolveInitialQuickCaptureDraft,
+  toStoredDraft,
+} from "./quick-capture-types.ts";
+
+export interface UseQuickCaptureFormStateOptions {
+  readonly open: boolean;
+  readonly prefill: QuickCapturePrefill | null;
+  readonly defaultInboxSpaceId: SpaceId;
+  readonly defaultWritableSpaceId: SpaceId;
+  readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
+  readonly routePresetMode?: QuickCaptureMode | undefined;
+}
+
+function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
+  return Boolean(prefill?.title?.trim() || prefill?.text?.trim() || prefill?.sourceUrl?.trim() || prefill?.target);
+}
+
+function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
+  return z.object({
+    mode: z.enum(["note", "task", "daily", "inbox"]),
+    spaceId: z.string(),
+    title: z.string(),
+    text: z.string(),
+    sourceUrl: z.string().refine((val) => !val.trim() || z.url().safeParse(val.trim()).success, { message: t("validation.urlInvalid") }),
+    tagsText: z.string(),
+    captureAsTodo: z.boolean(),
+    markForAde: z.boolean(),
+    priority: z.enum(["p1", "p2", "p3", "p4", "none"]),
+    scheduledDate: z.string(),
+    scheduledSlot: z.enum(["today", "morning", "afternoon", "evening", ""]),
+    docKind: z.enum(["article", "outline"]),
+    templateId: z.string(),
+  });
+}
+
+export function useQuickCaptureFormState({
+  open,
+  prefill,
+  defaultInboxSpaceId,
+  defaultWritableSpaceId,
+  setUi,
+  routePresetMode = "daily",
+}: UseQuickCaptureFormStateOptions) {
+  const { t } = useInkadeTranslation();
+  const schema = useMemo(() => buildQuickCaptureSchema(t), [t]);
+  const form = useForm<QuickCaptureFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      mode: routePresetMode, spaceId: "", title: "", text: "", sourceUrl: "", tagsText: "",
+      captureAsTodo: false, markForAde: false, priority: "none", scheduledDate: "", scheduledSlot: "",
+      docKind: "article", templateId: "",
+    },
+  });
+  const { reset, setValue, getValues } = form;
+  const watched = useWatch({ control: form.control });
+  const watchedMode = watched.mode ?? "note";
+  const watchedSpaceId = watched.spaceId ?? "";
+  const watchedTitle = watched.title ?? "";
+  const watchedText = watched.text ?? "";
+  const watchedSourceUrl = watched.sourceUrl ?? "";
+  const watchedTagsText = watched.tagsText ?? "";
+  const watchedCaptureAsTodo = watched.captureAsTodo ?? false;
+  const watchedMarkForAde = watched.markForAde ?? false;
+  const watchedPriority = watched.priority ?? "none";
+  const watchedScheduledDate = watched.scheduledDate ?? "";
+  const watchedScheduledSlot = watched.scheduledSlot ?? "";
+  const watchedDocKind = watched.docKind ?? "article";
+  const watchedTemplateId = watched.templateId ?? "";
+
+  const watchedValues = useMemo<QuickCaptureFormValues>(
+    () => ({
+      mode: watchedMode,
+      spaceId: watchedSpaceId,
+      title: watchedTitle,
+      text: watchedText,
+      sourceUrl: watchedSourceUrl,
+      tagsText: watchedTagsText,
+      captureAsTodo: watchedCaptureAsTodo,
+      markForAde: watchedMarkForAde,
+      priority: watchedPriority,
+      scheduledDate: watchedScheduledDate,
+      scheduledSlot: watchedScheduledSlot,
+      docKind: watchedDocKind,
+      templateId: watchedTemplateId,
+    }),
+    [
+      watchedCaptureAsTodo, watchedDocKind, watchedMarkForAde, watchedMode, watchedPriority,
+      watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId, watchedTagsText,
+      watchedTemplateId, watchedText, watchedTitle,
+    ],
+  );
+
+  const routePresetRef = useRef(routePresetMode);
+  useLayoutEffect(() => {
+    routePresetRef.current = routePresetMode;
+  }, [routePresetMode]);
+
+  useEffect(() => {
+    if (!open) return;
+    // An explicit prefill wins over a stored draft; otherwise the last draft resumes.
+    const restored = hasPrefillContent(prefill) ? null : readQuickCaptureDraft();
+    const init = resolveInitialQuickCaptureDraft(prefill, defaultWritableSpaceId, routePresetRef.current, restored);
+    reset(init.formValues);
+    setUi({ ...INITIAL_CAPTURE_UI, showUrlField: Boolean(init.nextUrl), showTagsField: init.hasTags, ingestSpaceId: defaultInboxSpaceId });
+  }, [open, prefill, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset]);
+
+  const persistDraft = useCallback((values: QuickCaptureFormValues): void => {
+    writeQuickCaptureDraft(toStoredDraft(values));
+  }, []);
+  // `useWatch` changes on every keystroke; a synchronous stringify + localStorage write per
+  // character is a multi-millisecond main-thread block for a pasted long capture.
+  const persistDraftDebounced = useDebounceCallback(persistDraft, QUICK_CAPTURE_DRAFT_DEBOUNCE_MS);
+
+  useEffect(() => {
+    if (!open) return;
+    persistDraftDebounced(watchedValues);
+  }, [open, persistDraftDebounced, watchedValues]);
+
+  useEffect(() => {
+    if (open) return;
+    // Closing the drawer must not drop the last few keystrokes.
+    persistDraftDebounced.flush();
+  }, [open, persistDraftDebounced]);
+
+  useEffect(
+    () => () => {
+      persistDraftDebounced.flush();
+    },
+    [persistDraftDebounced],
+  );
+
+  return { form, watchedValues, setValue, getValues };
+}

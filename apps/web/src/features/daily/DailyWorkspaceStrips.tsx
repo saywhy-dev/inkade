@@ -1,6 +1,7 @@
 import { Button, InlineCallout } from "@inkade/ui";
-import { ArrowRightIcon, SparklesIcon } from "@inkade/ui/icons";
+import { ArrowRightIcon, CloseIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 export function DailyTemplateOfferBanner({
@@ -63,7 +64,14 @@ export function DailyQuietTriageStrip({
     failedBindingsCount,
   } = state;
 
-  if (pendingApprovalBindings.length === 0 && failedBindingsCount === 0 && allConflicts.length === 0) {
+  // Session-scoped dismissal: the strip is informational, so it must never permanently occupy
+  // the Daily canvas. It returns on the next session (or when the user re-enters Daily).
+  const [dismissed, setDismissed] = useState(false);
+
+  if (
+    dismissed ||
+    (pendingApprovalBindings.length === 0 && failedBindingsCount === 0 && allConflicts.length === 0)
+  ) {
     return null;
   }
 
@@ -97,14 +105,26 @@ export function DailyQuietTriageStrip({
           </span>
         )}
       </div>
-      <button
-        className="inline-flex cursor-pointer items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
-        onClick={() => navigation.openInbox?.()}
-        type="button"
-      >
-        <span>{t("daily.quietTriageGoInbox")}</span>
-        <ArrowRightIcon className="size-3" />
-      </button>
+      <div className="flex items-center gap-1.5">
+        <button
+          className="inline-flex cursor-pointer items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
+          onClick={() => navigation.openInbox?.()}
+          type="button"
+        >
+          <span>{t("daily.quietTriageGoInbox")}</span>
+          <ArrowRightIcon className="size-3" />
+        </button>
+        <button
+          aria-label={t("daily.quietTriageDismissAria")}
+          className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          data-testid="daily-quiet-triage-dismiss"
+          onClick={() => setDismissed(true)}
+          title={t("daily.quietTriageDismissAria")}
+          type="button"
+        >
+          <CloseIcon className="size-3" />
+        </button>
+      </div>
     </div>
   );
 }

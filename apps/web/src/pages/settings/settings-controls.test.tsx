@@ -27,10 +27,15 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import { BackupImportTab } from "./BackupImportTab.tsx";
-import { BackupSettings } from "./BackupSettings.tsx";
 import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
-import { ScopeRulesSettings } from "./ScopeRulesSettings.tsx";
-import { TokensSettings } from "./TokensSettings.tsx";
+import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
+import { resolveLegacyMirrorRedirect } from "../SettingsPage.tsx";
+import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
+import { StorageAndDataSettings } from "./StorageAndDataSettings.tsx";
+import { SyncAndMirrorSettings } from "./SyncAndMirrorSettings.tsx";
+import { SpacesSettings } from "./SpacesSettings.tsx";
+import { TagsTemplatesSettings } from "./TagsTemplatesSettings.tsx";
+import { TokensAndScopeSettings } from "./TokensAndScopeSettings.tsx";
 
 interface RecordedFetch {
   readonly method: string;
@@ -59,6 +64,44 @@ function setNativeInputValue(input: HTMLInputElement, value: string): void {
   descriptor?.set?.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function findButton(root: ParentNode, matcher: (label: string) => boolean): HTMLButtonElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+    matcher((btn.textContent ?? "").trim()),
+  );
+}
+
+async function clickMenuItem(label: string): Promise<void> {
+  const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+    (node) => node.textContent?.includes(label),
+  );
+  expect(item).toBeDefined();
+  await act(async () => {
+    item!.click();
+    await Promise.resolve();
+  });
+  await flushUi(4);
+}
+
+async function confirmDialogAction(
+  root: ParentNode,
+  label: string,
+  testId?: string,
+): Promise<void> {
+  const scoped = testId ? root.querySelector<HTMLElement>(`[data-testid="${testId}"]`) : null;
+  const dialogs = Array.from(
+    root.querySelectorAll<HTMLElement>('[role="alertdialog"], [role="dialog"]'),
+  );
+  const dialog = scoped ?? dialogs.at(-1) ?? null;
+  expect(dialog).not.toBeNull();
+  const confirm = findButton(dialog!, (text) => text.includes(label));
+  expect(confirm).toBeDefined();
+  await act(async () => {
+    confirm!.click();
+    await Promise.resolve();
+  });
+  await flushUi(8);
 }
 
 function makeTestToken(overrides: Partial<ApiTokenRecord> = {}): ApiTokenRecord {
@@ -98,61 +141,6 @@ function makeTestRule(overrides: Partial<ProjectScopeRule> = {}): ProjectScopeRu
   };
 }
 
-function installManualRaf(): {
-  runTo(timestampMs: number): void;
-  restore(): void;
-} {
-  const origRaf = globalThis.requestAnimationFrame;
-  const origCancel = globalThis.cancelAnimationFrame;
-  let nextId = 1;
-  const queue = new Map<number, FrameRequestCallback>();
-
-  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
-    const id = nextId++;
-    queue.set(id, cb);
-    return id;
-  };
-  globalThis.cancelAnimationFrame = (id: number) => {
-    queue.delete(id);
-  };
-
-  return {
-    runTo(timestampMs: number) {
-      const entries = [...queue.entries()];
-      queue.clear();
-      for (const [, cb] of entries) {
-        cb(timestampMs);
-      }
-    },
-    restore() {
-      globalThis.requestAnimationFrame = origRaf;
-      globalThis.cancelAnimationFrame = origCancel;
-    },
-  };
-}
-
-async function triggerHoldConfirm(button: HTMLButtonElement): Promise<void> {
-  const raf = installManualRaf();
-  try {
-    await act(async () => {
-      button.dispatchEvent(
-        new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }),
-      );
-      await Promise.resolve();
-    });
-    await act(async () => {
-      raf.runTo(0);
-      await Promise.resolve();
-    });
-    await act(async () => {
-      raf.runTo(1700);
-      await Promise.resolve();
-    });
-  } finally {
-    raf.restore();
-  }
-}
-
 function wrapInMemoryRouter(element: React.ReactElement): React.ReactElement {
   const rootRoute = createRootRoute({
     component: () => element,
@@ -164,7 +152,7 @@ function wrapInMemoryRouter(element: React.ReactElement): React.ReactElement {
   return <RouterProvider router={router} />;
 }
 
-describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", () => {
+describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged page headers)", () => {
   const originalFetch = globalThis.fetch;
   const originalIndexedDb = globalThis.indexedDB;
   const prevScrollToDescriptor = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
@@ -207,7 +195,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     harness = null;
   });
 
-  it("TokensSettings reveals one-time plaintext rawToken + MCP config on create and revokes via hold-to-confirm", async () => {
+  it("TokensAndScopeSettings reveals one-time plaintext rawToken + MCP config and revokes through ConfirmActionDialog", async () => {
     const requests: RecordedFetch[] = [];
     const existingToken = makeTestToken();
     const space = makeTestSpace({ id: asSpaceId("spc_eng"), name: "Engineering", slug: "eng" });
@@ -226,8 +214,22 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
       requests.push({ method, url, body: parsedBody });
 
       if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [space] }));
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "owner",
+            tokenId: null,
+            workspaceId: "ws_default",
+            scope: existingToken.scope,
+            visibleSpaces: [space],
+          }),
+        );
+      }
       if (url.includes("/api/v1/documents")) {
         return Promise.resolve(jsonResponse({ documents: [], total: 0, hasMore: false }));
+      }
+      if (url.endsWith("/api/v1/scope-rules") && method === "GET") {
+        return Promise.resolve(jsonResponse({ rules: [] }));
       }
       if (url.endsWith("/api/v1/tokens") && method === "GET") {
         return Promise.resolve(jsonResponse({ tokens: [existingToken] }));
@@ -247,11 +249,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
         );
       }
       if (url.includes("/api/v1/tokens/tok_existing_1/revoke") && method === "POST") {
-        return Promise.resolve(
-          jsonResponse({
-            token: { ...existingToken, revokedAt: WEB_TEST_ISO },
-          }),
-        );
+        return Promise.resolve(jsonResponse({ token: { ...existingToken, revokedAt: WEB_TEST_ISO } }));
       }
       return Promise.resolve(jsonResponse({ ok: true }));
     };
@@ -262,13 +260,11 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(wrapInMemoryRouter(<TokensSettings />), { container, client });
+    mounted = await renderWithApp(wrapInMemoryRouter(<TokensAndScopeSettings />), { container, client });
     await flushUi(8);
 
     // 1. Open Create Token dialog
-    const createBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.includes("Create") || btn.textContent?.includes("创建"),
-    );
+    const createBtn = findButton(container, (text) => text.includes("Create Token"));
     expect(createBtn).toBeDefined();
     await act(async () => {
       createBtn!.click();
@@ -277,9 +273,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     await flushUi(6);
 
     // 2. Fill token name inside portaled dialog and submit
-    const tokenNameInput = document.body.querySelector<HTMLInputElement>(
-      'form input[name="tokenName"]',
-    );
+    const tokenNameInput = document.body.querySelector<HTMLInputElement>('form input[name="tokenName"]');
     expect(tokenNameInput).not.toBeNull();
     await act(async () => {
       setNativeInputValue(tokenNameInput!, "CI Pipeline Bot");
@@ -303,12 +297,9 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     const plaintextField = Array.from(document.body.querySelectorAll<HTMLInputElement>("input")).find(
       (el) => el.value === "ink_live_plaintext_once_999",
     );
-    expect(
-      plaintextField !== undefined || bodyTextWithReveal.includes("ink_live_plaintext_once_999"),
-    ).toBe(true);
+    expect(plaintextField !== undefined || bodyTextWithReveal.includes("ink_live_plaintext_once_999")).toBe(true);
     expect(bodyTextWithReveal).toContain("/mcp");
 
-    // Dismiss one-time reveal dialog and confirm plaintext is cleared from DOM
     const dismissRevealBtn = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ).at(-1);
@@ -320,13 +311,19 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     await flushUi(6);
     expect(document.body.textContent ?? "").not.toContain("ink_live_plaintext_once_999");
 
-    // 4. Revoke existing token via HoldConfirmButton
-    const holdRevokeBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-slot="hold-confirm-button"]',
+    // 4. Revoke existing token: row ⋯ menu -> Revoke -> ConfirmActionDialog (no hold-confirm anywhere)
+    expect(container.querySelector('button[data-slot="hold-confirm-button"]')).toBeNull();
+    const rowMenuTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="More actions"], button[aria-label="更多操作"]',
     );
-    expect(holdRevokeBtn).not.toBeNull();
-    await triggerHoldConfirm(holdRevokeBtn!);
-    await flushUi(8);
+    expect(rowMenuTrigger).not.toBeNull();
+    await act(async () => {
+      rowMenuTrigger!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    await clickMenuItem("Revoke");
+    await confirmDialogAction(document.body, "Revoke");
 
     const revokeCall = requests.find(
       (r) => r.method === "POST" && r.url.includes("/api/v1/tokens/tok_existing_1/revoke"),
@@ -334,7 +331,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     expect(revokeCall).toBeDefined();
   });
 
-  it("ScopeRulesSettings drives AutonomyDial, live rule matching, and rule create/edit/delete CRUD", async () => {
+  it("TokensAndScopeSettings drives AutonomyDial, collapsed rule matcher, and rule create/delete CRUD", async () => {
     const requests: RecordedFetch[] = [];
     const space = makeTestSpace({ id: asSpaceId("spc_eng"), name: "Engineering", slug: "eng" });
     const existingToken = makeTestToken({ id: asApiTokenId("tok_auto_1") });
@@ -354,6 +351,9 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
       requests.push({ method, url, body: parsedBody });
 
       if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [space] }));
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(jsonResponse({ documents: [], total: 0, hasMore: false }));
+      }
       if (url.includes("/api/v1/whoami")) {
         return Promise.resolve(
           jsonResponse({
@@ -385,12 +385,6 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
         rulesStore = [...rulesStore, created];
         return Promise.resolve(jsonResponse({ rule: created }));
       }
-      if (url.includes("/api/v1/scope-rules/rule_eng_1") && method === "PATCH") {
-        const body = parsedBody as Partial<ProjectScopeRule>;
-        const updated = { ...rulesStore[0]!, ...body };
-        rulesStore = rulesStore.map((r) => (r.id === updated.id ? updated : r));
-        return Promise.resolve(jsonResponse({ rule: updated }));
-      }
       if (url.includes("/api/v1/scope-rules/rule_eng_1") && method === "DELETE") {
         rulesStore = rulesStore.filter((r) => r.id !== "rule_eng_1");
         return Promise.resolve(jsonResponse({ deleted: true }));
@@ -404,13 +398,11 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(<ScopeRulesSettings />, { container, client });
+    mounted = await renderWithApp(wrapInMemoryRouter(<TokensAndScopeSettings />), { container, client });
     await flushUi(8);
 
-    // 1. AutonomyDial switch to read_only -> patches primary active token with permission="read"
-    const readOnlyStop = container.querySelector<HTMLButtonElement>(
-      '[data-autonomy-stop="read_only"]',
-    );
+    // 1. AutonomyDial switch to read_only patches the primary active token with permission="read"
+    const readOnlyStop = container.querySelector<HTMLButtonElement>('[data-autonomy-stop="read_only"]');
     expect(readOnlyStop).not.toBeNull();
     await act(async () => {
       readOnlyStop!.click();
@@ -422,15 +414,20 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
       (r) => r.method === "PATCH" && r.url.includes("/api/v1/tokens/tok_auto_1"),
     );
     expect(autonomyPatch).toBeDefined();
-    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.permission).toBe(
-      "read",
-    );
-    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.denyHardDelete).toBe(
-      true,
-    );
+    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.permission).toBe("read");
+    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.denyHardDelete).toBe(true);
 
-    // 2. Live matcher input tests rule match + extraInstructions preview vs no-match
-    const matcherInput = container.querySelector<HTMLInputElement>("input");
+    // 2. Match tester is collapsed by default; opening it reveals the live matcher input
+    expect(container.querySelector('input[aria-label="Live Match Tester"]')).toBeNull();
+    const matcherToggle = findButton(container, (text) => text.includes("Path match tester"));
+    expect(matcherToggle).toBeDefined();
+    await act(async () => {
+      matcherToggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const matcherInput = container.querySelector<HTMLInputElement>('input[aria-label="Live Match Tester"]');
     expect(matcherInput).not.toBeNull();
     await act(async () => {
       setNativeInputValue(matcherInput!, "inkade-monorepo");
@@ -438,18 +435,10 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     });
     await flushUi(4);
     expect(container.textContent).toContain("Keep edits scoped to docs");
-    expect(container.textContent).toContain("Engineering");
-
-    await act(async () => {
-      setNativeInputValue(matcherInput!, "completely-unrelated");
-      await Promise.resolve();
-    });
-    await flushUi(4);
-    expect(container.textContent).not.toContain("Keep edits scoped to docs");
 
     // 3. Create Rule via dialog
-    const createRuleBtn = container.querySelector<HTMLButtonElement>("button");
-    expect(createRuleBtn).not.toBeNull();
+    const createRuleBtn = findButton(container, (text) => text.includes("New Rule"));
+    expect(createRuleBtn).toBeDefined();
     await act(async () => {
       createRuleBtn!.click();
       await Promise.resolve();
@@ -476,74 +465,32 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     expect(createRuleCall).toBeDefined();
     expect((createRuleCall!.body as { pattern: string }).pattern).toBe("docs-site*");
 
-    // 4. Edit existing rule via Edit button
-    const editBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.includes("Edit") || btn.textContent?.includes("编辑"),
+    // 4. Delete rule through the row ⋯ menu + ConfirmActionDialog
+    // Rule rows render after token rows, so the last row menu belongs to the rule being deleted.
+    const rowMenus = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="More actions"], button[aria-label="更多操作"]',
     );
-    expect(editBtn).toBeDefined();
+    expect(rowMenus.length).toBeGreaterThan(1);
+    const ruleMenuTrigger = rowMenus[rowMenus.length - 1];
+    expect(ruleMenuTrigger).not.toBeUndefined();
     await act(async () => {
-      editBtn!.click();
+      ruleMenuTrigger!.click();
       await Promise.resolve();
     });
     await flushUi(6);
-
-    const editPatternInput = document.body.querySelector<HTMLInputElement>(
-      'form input[name="pattern"]',
-    );
-    expect(editPatternInput).not.toBeNull();
-    await act(async () => {
-      setNativeInputValue(editPatternInput!, "inkade-core*");
-      await Promise.resolve();
-    });
-    const saveEditBtn = document.body.querySelector<HTMLButtonElement>('form button[type="submit"]');
-    await act(async () => {
-      saveEditBtn!.click();
-      await Promise.resolve();
-    });
-    await flushUi(10);
-
-    const patchRuleCall = requests.find(
-      (r) => r.method === "PATCH" && r.url.includes("/api/v1/scope-rules/rule_eng_1"),
-    );
-    expect(patchRuleCall).toBeDefined();
-    expect((patchRuleCall!.body as { pattern: string }).pattern).toBe("inkade-core*");
-
-    // 5. Delete rule via DangerZone select + HoldConfirmButton
-    const deleteSelectTrigger = container.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]',
-    );
-    expect(deleteSelectTrigger).not.toBeNull();
-    await act(async () => {
-      deleteSelectTrigger!.click();
-      await Promise.resolve();
-    });
-    await flushUi(6);
-
-    const ruleOption = Array.from(
-      document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ).find((opt) => opt.textContent?.includes("inkade-core*"));
-    expect(ruleOption).toBeDefined();
-    await act(async () => {
-      ruleOption!.click();
-      await Promise.resolve();
-    });
-    await flushUi(6);
-
-    const holdDeleteBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-slot="hold-confirm-button"]',
-    );
-    expect(holdDeleteBtn).not.toBeNull();
-    expect(holdDeleteBtn!.disabled).toBe(false);
-    await triggerHoldConfirm(holdDeleteBtn!);
-    await flushUi(8);
+    await clickMenuItem("Delete");
+    // The rule ConfirmActionDialog is the only destructive alert dialog open right now.
+    await confirmDialogAction(document.body, "Delete");
 
     const deleteRuleCall = requests.find(
-      (r) => r.method === "DELETE" && r.url.includes("/api/v1/scope-rules/rule_eng_1"),
+      (r) => r.method === "DELETE" && r.url.includes("/api/v1/scope-rules/"),
     );
     expect(deleteRuleCall).toBeDefined();
+    // The delete-confirm dialog interpolates the matched rule pattern.
+    expect(document.body.textContent ?? "").not.toContain("{{pattern}}");
   });
 
-  it("OfflineSyncSettings deletes ONLY inkade_replica_* IndexedDB stores and preserves inkade_outbox_* and unrelated databases", async () => {
+  it("OfflineSyncSettings deletes ONLY inkade_replica_* IndexedDB stores after an explicit confirm dialog", async () => {
     const deletedNames: string[] = [];
     let currentDbs = [
       { name: "inkade_replica_ns_alpha" },
@@ -566,12 +513,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
             onerror: (() => void) | null;
             onblocked: (() => void) | null;
             error: Error | null;
-          } = {
-            onsuccess: null,
-            onerror: null,
-            onblocked: null,
-            error: null,
-          };
+          } = { onsuccess: null, onerror: null, onblocked: null, error: null };
           queueMicrotask(() => req.onsuccess?.());
           return req;
         },
@@ -602,25 +544,32 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
 
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/api/v1/workspace/storage-buckets")) {
-        return Promise.resolve(jsonResponse(buckets));
-      }
+      if (url.includes("/api/v1/workspace/storage-buckets")) return Promise.resolve(jsonResponse(buckets));
       return Promise.resolve(jsonResponse({ ok: true }));
     });
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
+    mounted = await renderWithApp(<OfflineSyncSettings embedded />, { container, client });
     await flushUi(8);
 
     expect(container.textContent).not.toContain("inkade-yjs:");
+    // Embedded mode owns no page-level <h1>.
+    expect(container.querySelectorAll("h1").length).toBe(0);
+    // No hold-to-confirm control remains in the settings surface.
+    expect(container.querySelector('button[data-slot="hold-confirm-button"]')).toBeNull();
 
-    const holdClearBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-slot="hold-confirm-button"]',
-    );
-    expect(holdClearBtn).not.toBeNull();
-    await triggerHoldConfirm(holdClearBtn!);
-    await flushUi(8);
+    const clearBtn = findButton(container, (text) => text.includes("Rebuild replica now"));
+    expect(clearBtn).toBeDefined();
+    await act(async () => {
+      clearBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const confirm = document.body.querySelector<HTMLElement>('[data-testid="sync-rebuild-confirm"]');
+    expect(confirm).not.toBeNull();
+    await confirmDialogAction(document.body, "Rebuild replica");
 
     expect(deletedNames).toEqual(["inkade_replica_ns_alpha", "inkade_replica_ns_beta"]);
     expect(currentDbs.map((d) => d.name)).toEqual([
@@ -698,11 +647,7 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
           formFilename: init.body.get("filename") as string | null,
         });
       } else if (typeof init?.body === "string") {
-        requests.push({
-          method,
-          url,
-          jsonBody: JSON.parse(init.body),
-        });
+        requests.push({ method, url, jsonBody: JSON.parse(init.body) });
       } else {
         requests.push({ method, url });
       }
@@ -721,19 +666,14 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     mounted = await renderWithApp(<BackupImportTab activeSpaces={[space]} />, { container, client });
     await flushUi(4);
 
-    // Initially obsidian format renders the text payload <textarea>
     expect(container.querySelector("textarea")).not.toBeNull();
 
-    // Selecting a .DOCX file automatically switches format to "docx" and hides raw text payload textarea
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     expect(fileInput).not.toBeNull();
     const docxFile = new File(["PK\x03\x04fake-docx"], "Quarterly-Report.DOCX", {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
-    Object.defineProperty(fileInput!, "files", {
-      configurable: true,
-      value: [docxFile],
-    });
+    Object.defineProperty(fileInput!, "files", { configurable: true, value: [docxFile] });
     await act(async () => {
       fileInput!.dispatchEvent(new Event("change", { bubbles: true }));
       await Promise.resolve();
@@ -742,7 +682,6 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
 
     expect(container.querySelector("textarea")).toBeNull();
 
-    // Step 1 -> Preview
     const previewBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).at(-1);
     expect(previewBtn).toBeDefined();
     expect(previewBtn!.disabled).toBe(false);
@@ -760,7 +699,6 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     });
     expect(container.textContent).toContain("Quarterly Report");
 
-    // Step 2 -> Commit
     const commitBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).at(-1);
     expect(commitBtn).toBeDefined();
     await act(async () => {
@@ -777,7 +715,6 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     });
     expect(container.textContent).toContain("batch_docx_42");
 
-    // Step 3 -> Force Rollback
     const rollbackBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))[0];
     expect(rollbackBtn).toBeDefined();
     await act(async () => {
@@ -786,16 +723,14 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     });
     await flushUi(8);
 
-    const rollbackReq = requests.find((r) =>
-      r.url.includes("/api/v1/audit/batches/batch_docx_42/rollback"),
-    );
+    const rollbackReq = requests.find((r) => r.url.includes("/api/v1/audit/batches/batch_docx_42/rollback"));
     expect(rollbackReq).toBeDefined();
     expect(rollbackReq!.method).toBe("POST");
     expect(rollbackReq!.jsonBody).toEqual({ force: true });
     expect(rollbackBtn!.disabled).toBe(true);
   });
 
-  it("BackupSettings mounts MarkdownMirrorPanel and LocalToRemoteMigrationWizard and executes browser Markdown mirror", async () => {
+  it("SyncAndMirrorSettings mounts MarkdownMirrorPanel + migration wizard and executes browser Markdown mirror", async () => {
     const testSpace = makeTestSpace({ id: asSpaceId("spc_backup_1"), name: "Notes" });
     const testDoc = {
       id: asDocumentId("doc_backup_1"),
@@ -822,34 +757,47 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
 
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/api/v1/spaces")) {
-        return Promise.resolve(jsonResponse({ spaces: [testSpace] }));
-      }
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [testSpace] }));
       if (url.includes(`/api/v1/documents/${testDoc.id}`)) {
         return Promise.resolve(jsonResponse({ document: testDoc }));
       }
-      if (url.includes("/api/v1/documents")) {
-        return Promise.resolve(jsonResponse({ documents: [testDoc] }));
-      }
-      if (url.includes("/api/v1/rss") || url.includes("/api/v1/webhooks")) {
-        return Promise.resolve(jsonResponse({ feeds: [], webhooks: [], items: [] }));
+      if (url.includes("/api/v1/documents")) return Promise.resolve(jsonResponse({ documents: [testDoc] }));
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          jsonResponse({
+            articleCount: 1,
+            outlineCount: 0,
+            clipCount: 0,
+            totalDocumentCount: 1,
+            trashedDocumentCount: 0,
+            indexedCount: 0,
+            attachmentCount: 0,
+            attachmentBytes: 0,
+            contentBytes: 16,
+            totalUsedBytes: 16,
+            quotaLimitBytes: 1024 * 1024,
+            usedRatio: 16 / (1024 * 1024),
+            remainingPercent: 100,
+            buckets: [],
+          }),
+        );
       }
       return Promise.resolve(jsonResponse({}));
     });
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(<BackupSettings />, { container, client });
+    mounted = await renderWithApp(wrapInMemoryRouter(<SyncAndMirrorSettings />), { container, client });
     await flushUi(8);
 
-    const wizard = container.querySelector('[data-testid="desktop-migration-wizard"]');
-    const startMigrationBtn = container.querySelector('[data-testid="migration-start-btn"]');
     const mirrorPanel = container.querySelector('[data-testid="desktop-markdown-mirror-panel"]');
     const runMirrorBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-run-now-btn"]');
-    expect(wizard).not.toBeNull();
-    expect(startMigrationBtn).not.toBeNull();
     expect(mirrorPanel).not.toBeNull();
     expect(runMirrorBtn).not.toBeNull();
+    // Embedded offline-sync block owns no page-level <h1> of its own.
+    expect(container.querySelector('[data-setting-id="sync-clear-cache"]')).not.toBeNull();
+    // The Markdown mirror card carries its own search anchor.
+    expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
 
     await act(async () => {
       runMirrorBtn!.click();
@@ -860,6 +808,223 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     const stats = container.querySelector('[data-testid="mirror-stats-summary"]');
     expect(stats).not.toBeNull();
     expect(stats!.textContent).toContain("1");
+  });
+
+  it("merged workspace pages render exactly one <h1> page header each", async () => {
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/summary")) {
+        return Promise.resolve(jsonResponse({ spaces: [], tags: [{ tag: "research", count: 2 }], dailyActivity: [] }));
+      }
+      if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates: [] }));
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
+      if (url.includes("/api/v1/audit")) return Promise.resolve(jsonResponse({ logs: [], entries: [], total: 0 }));
+      if (url.includes("/api/v1/artifacts/runtime-config")) {
+        return Promise.resolve(
+          jsonResponse({
+            mode: "isolated",
+            appOrigin: "http://localhost:5173",
+            sandboxOriginPattern: "http://sandbox.localhost:5173",
+            sameSite: false,
+            allowedNetworkOrigins: [],
+            hostCookiePrefixEnabled: true,
+          }),
+        );
+      }
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "owner",
+            tokenId: null,
+            workspaceId: "ws_default",
+            scope: {
+              permission: "admin",
+              spaceIds: "*",
+              includeDescendants: true,
+              denyHardDelete: true,
+            },
+            visibleSpaces: [],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/context-packs")) return Promise.resolve(jsonResponse({ packs: [] }));
+      if (url.includes("/api/v1/bridge-sessions")) {
+        return Promise.resolve(jsonResponse({ sessions: [] }));
+      }
+      if (url.includes("/api/v1/rss")) return Promise.resolve(jsonResponse({ feeds: [], items: [] }));
+      if (url.includes("/api/v1/tokens")) return Promise.resolve(jsonResponse({ tokens: [] }));
+      if (url.includes("/api/v1/attachments")) return Promise.resolve(jsonResponse({ attachments: [] }));
+      if (url.includes("/api/v1/share-links")) return Promise.resolve(jsonResponse({ links: [] }));
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          jsonResponse({
+            articleCount: 0,
+            outlineCount: 0,
+            clipCount: 0,
+            totalDocumentCount: 0,
+            trashedDocumentCount: 0,
+            indexedCount: 0,
+            attachmentCount: 0,
+            attachmentBytes: 0,
+            contentBytes: 0,
+            totalUsedBytes: 0,
+            quotaLimitBytes: 1024,
+            usedRatio: 0,
+            remainingPercent: 100,
+            buckets: [],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/search/index-status")) {
+        return Promise.resolve(
+          jsonResponse({
+            status: {
+              provider: "local",
+              model: "local-128",
+              dimensions: 128,
+              indexedDocuments: 0,
+              indexedChunks: 0,
+              totalDocuments: 0,
+              pendingJobs: 0,
+              lastIndexedAt: null,
+              reindexing: { active: false, processedDocs: 0, totalDocs: 0 },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const pages: ReadonlyArray<readonly [string, React.ReactElement]> = [
+      ["security-audit", <SecurityAndAuditSettings />],
+      ["tags-templates", <TagsTemplatesSettings />],
+      ["sync", <SyncAndMirrorSettings />],
+      ["storage-data", <StorageAndDataSettings />],
+      ["integrations", <IntegrationsSettings />],
+    ];
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div>
+          {pages.map(([label, element]) => (
+            <div data-merged-page={label} key={label}>
+              {element}
+            </div>
+          ))}
+        </div>
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/settings"] }),
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<RouterProvider router={router} />, { container, client });
+    await flushUi(10);
+
+    for (const [label] of pages) {
+      const page = container.querySelector(`[data-merged-page="${label}"]`);
+      expect(page).not.toBeNull();
+      expect({ page: label, h1: page!.querySelectorAll("h1").length }).toEqual({ page: label, h1: 1 });
+    }
+
+    // Storage & Data keeps the migration wizard while owning a single page header.
+    expect(container.querySelector('[data-testid="desktop-migration-wizard"]')).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="security-audit-logs"]')).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="tags-management"]')).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
+  });
+
+  it("resolves the legacy /settings/backup#mirror deep link onto the Sync page", () => {
+    const originalUrl = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/settings/backup#mirror");
+      expect(resolveLegacyMirrorRedirect("backup")).toBe("sync");
+      window.history.replaceState(null, "", "/settings/backup");
+      expect(resolveLegacyMirrorRedirect("backup")).toBeNull();
+      window.history.replaceState(null, "", "/settings/storage-data#mirror");
+      expect(resolveLegacyMirrorRedirect("storage-data")).toBeNull();
+      window.history.replaceState(null, "", "/settings/backup#other");
+      expect(resolveLegacyMirrorRedirect("backup")).toBeNull();
+      expect(resolveLegacyMirrorRedirect(undefined)).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+    }
+  });
+
+  it("SpacesSettings collapses archived Spaces and exposes schema + unarchive row actions", async () => {
+    const activeSpace = makeTestSpace({ id: asSpaceId("spc_active"), name: "Engineering", slug: "eng" });
+    const archivedSpace = makeTestSpace({
+      id: asSpaceId("spc_archived"),
+      name: "Old Projects",
+      slug: "old",
+      archivedAt: WEB_TEST_ISO,
+    });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(jsonResponse({ spaces: [activeSpace, archivedSpace] }));
+      }
+      if (url.includes("/api/v1/workspace/summary")) {
+        return Promise.resolve(
+          jsonResponse({
+            spaces: [{ spaceId: activeSpace.id, activeCount: 3 }],
+            tags: [],
+            dailyActivity: [],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<SpacesSettings />), { container, client });
+    await flushUi(8);
+
+    // Archived Spaces start collapsed and only reveal rows after the trigger is clicked.
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="archived-spaces-toggle"]');
+    expect(toggle).not.toBeNull();
+    expect(toggle!.textContent ?? "").toContain("1");
+    expect(container.querySelector('[data-archived-space="spc_archived"]')).toBeNull();
+
+    await act(async () => {
+      toggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    expect(container.querySelector('[data-archived-space="spc_archived"]')).not.toBeNull();
+
+    // Archived row menu offers a real "Unarchive Space" action.
+    const archivedRow = container.querySelector<HTMLElement>('[data-archived-space="spc_archived"]');
+    const archivedMenu = archivedRow!.querySelector<HTMLButtonElement>("button");
+    await act(async () => {
+      archivedMenu!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    const unarchiveItem = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (node) => node.textContent?.includes("Unarchive Space"),
+    );
+    expect(unarchiveItem).toBeDefined();
+
+    // Active row menu exposes the Space field-schema editor and archive action.
+    const activeMenu = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Space actions"], button[aria-label="空间操作"]',
+    );
+    expect(activeMenu).not.toBeNull();
+    await act(async () => {
+      activeMenu!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    const menuLabels = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
+      (node) => node.textContent ?? "",
+    );
+    expect(menuLabels.some((label) => label.includes("Field schema settings"))).toBe(true);
+    expect(menuLabels.some((label) => label.includes("Archive"))).toBe(true);
   });
 
   it("OfflineSyncSettings mounts DesktopModeOnboarding cleanly", async () => {

@@ -197,41 +197,82 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
       "true",
     );
 
-    // Removing the last rule restores the zero-noise header
+    // Save the current Today view through the real chips-bar dialog (no API shortcuts), then prove
+    // header switching, cross-reload persistence, Library isolation, and inline UI deletion.
+    const createViewResponse = page.waitForResponse(
+      (res) => res.url().includes("/api/v1/saved-views") && res.request().method() === "POST",
+    );
+    await activeChips.getByRole("button", { name: "保存为视图" }).click();
+    const saveDialog = page.getByRole("dialog");
+    await expect(saveDialog.getByLabel("视图名称")).toBeVisible();
+    await saveDialog.getByLabel("视图名称").fill(viewName);
+    await saveDialog.getByRole("button", { name: "保存", exact: true }).click();
+    const createdViewResponse = await createViewResponse;
+    expect(createdViewResponse.status()).toBe(201);
+    const createdView = (await createdViewResponse.json()) as {
+      readonly savedView: {
+        readonly id: string;
+        readonly name: string;
+        readonly filter: { readonly target?: string };
+      };
+    };
+    expect(createdView.savedView.name).toBe(viewName);
+    expect(createdView.savedView.filter.target).toBe("tasks");
+    seeder.trackSavedView(createdView.savedView.id);
+
+    const savedViewsTrigger = page.getByTestId("tasks-saved-views-trigger");
+    await expect(savedViewsTrigger).toBeVisible();
+
+    // Removing the last rule restores the zero-noise header (and clears the status URL scalar)
     await page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip-remove="status"]').click();
     await expect(page.getByTestId("tasks-active-filter-chips")).toHaveCount(0);
 
-    // Task SavedViews remain first-class server records (target=tasks) even though the retired Tasks
-    // saved-views bar no longer renders them; prove persistence, Library isolation, and clean deletion.
-    const createSvRes = await apiJson<{
-      readonly savedView: { readonly id: string; readonly filter: { readonly target?: string } };
-    }>(request, "POST", "/api/v1/saved-views", {
-      data: {
-        name: viewName,
-        filter: { target: "tasks", taskFilter: { group: "today", status: "open" } },
-      },
-    });
-    expect(createSvRes.status).toBe(201);
-    expect(createSvRes.body.savedView.filter.target).toBe("tasks");
-    const createdViewId = createSvRes.body.savedView.id;
-    seeder.trackSavedView(createdViewId);
+    // Switch the workspace away, then re-apply the saved view from the header switcher
+    await page.getByRole("button", { name: "全部分组", exact: true }).click();
+    await expect(page.getByRole("button", { name: "全部分组", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await savedViewsTrigger.click();
+    const savedViewItem = page.getByTestId("tasks-saved-view-item").filter({ hasText: viewName });
+    await expect(savedViewItem).toBeVisible();
+    await savedViewItem.click();
+    await expect(page).toHaveURL(/group=today/);
+    await expect(page).toHaveURL(/status=all/);
+    await expect(activeChips.locator('[data-filter-chip="status"]')).toBeVisible();
+    await expect(page.getByRole("button", { name: "今日", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
+    // Reload: the server-backed view survives, and the URL-restored filter still shows the chip
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip="status"]')).toBeVisible();
+    await expect(page.getByTestId("tasks-saved-views-trigger")).toBeVisible();
+    await page.getByTestId("tasks-saved-views-trigger").click();
+    await expect(page.getByTestId("tasks-saved-view-item").filter({ hasText: viewName })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Task views never leak into the Library sidebar (which only lists document views)
     await page.goto("/library");
     await expect(page.locator("aside").getByRole("button", { name: viewName })).toHaveCount(0);
 
-    const listRes = await apiJson<{
-      readonly savedViews: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-    }>(request, "GET", "/api/v1/saved-views");
-    expect(listRes.status).toBe(200);
-    expect(listRes.body.savedViews.some((view) => view.id === createdViewId)).toBe(true);
+    // Inline UI deletion from the Tasks saved-view switcher closes the loop
+    await page.goto("/tasks");
+    await page.getByTestId("tasks-saved-views-trigger").click();
+    const deleteViewResponse = page.waitForResponse(
+      (res) => res.url().includes("/api/v1/saved-views/") && res.request().method() === "DELETE",
+    );
+    await page.getByRole("button", { name: `删除视图 ${viewName}` }).click();
+    expect((await deleteViewResponse).status()).toBe(200);
+    await expect(page.getByTestId("tasks-saved-view-item").filter({ hasText: viewName })).toHaveCount(0);
 
-    const deleteRes = await apiJson(request, "DELETE", `/api/v1/saved-views/${createdViewId}`);
-    expect(deleteRes.status).toBe(200);
     const afterDeleteRes = await apiJson<{
       readonly savedViews: ReadonlyArray<{ readonly id: string }>;
     }>(request, "GET", "/api/v1/saved-views");
     expect(afterDeleteRes.status).toBe(200);
-    expect(afterDeleteRes.body.savedViews.some((view) => view.id === createdViewId)).toBe(false);
+    expect(afterDeleteRes.body.savedViews.some((view) => view.id === createdView.savedView.id)).toBe(false);
   });
 
   test("4. Command Palette / slash mode, quick filters, and Settings item search jump & highlight", async ({

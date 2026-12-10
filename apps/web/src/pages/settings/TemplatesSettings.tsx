@@ -141,7 +141,64 @@ function useTemplatesMutations(
   return { saveMutation, setDefaultDailyMutation, deleteMutation };
 }
 
-export function TemplatesSettings(): React.ReactElement {
+export interface TemplatesSettingsProps {
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
+}
+
+function DeleteTemplateRow({
+  templates,
+  templateOptions,
+  highlightedSettingId,
+  selectedDeleteId,
+  onSelectDeleteId,
+  onRequestDelete,
+}: {
+  readonly templates: readonly DocumentTemplate[];
+  readonly templateOptions: readonly { readonly value: TemplateId; readonly label: string }[];
+  readonly highlightedSettingId: string | null;
+  readonly selectedDeleteId: TemplateId | null;
+  readonly onSelectDeleteId: (next: TemplateId | null) => void;
+  readonly onRequestDelete: (template: DocumentTemplate) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (templates.length === 0) return null;
+  return (
+    <DangerZone>
+      <SettingRow
+        description={t("settings.deleteTemplateDesc")}
+        highlighted={highlightedSettingId === "delete-template"}
+        settingId="delete-template"
+        title={t("settings.deleteTemplateTitle")}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <OptionalSelect<TemplateId>
+            className="w-52"
+            emptyLabel={t("settings.selectTemplateToDelete")}
+            onValueChange={onSelectDeleteId}
+            options={templateOptions}
+            size="sm"
+            value={selectedDeleteId}
+          />
+          <Button
+            disabled={selectedDeleteId === null}
+            onClick={() => {
+              const target = templates.find((item) => item.id === selectedDeleteId) ?? null;
+              if (target) onRequestDelete(target);
+            }}
+            size="sm"
+            variant="destructive-outline"
+          >
+            <TrashIcon />
+            {t("common.delete")}
+          </Button>
+        </div>
+      </SettingRow>
+    </DangerZone>
+  );
+}
+
+export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const templatesQuery = useInkadeTemplates();
@@ -167,24 +224,30 @@ export function TemplatesSettings(): React.ReactElement {
     },
   );
 
+  const createTemplateAction = (
+    <Button
+      onClick={() => {
+        setEditingTemplate(null);
+        setDialogOpen(true);
+      }}
+      size="sm"
+    >
+      <PlusIcon />
+      {t("settings.createTemplate")}
+    </Button>
+  );
+
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSectionHeader
-        actions={
-          <Button
-            onClick={() => {
-              setEditingTemplate(null);
-              setDialogOpen(true);
-            }}
-            size="sm"
-          >
-            <PlusIcon />
-            {t("settings.createTemplate")}
-          </Button>
-        }
-        description={t("settings.templatesDesc")}
-        title={t("settings.templatesTitle")}
-      />
+      {embedded ? (
+        <div className="flex justify-end">{createTemplateAction}</div>
+      ) : (
+        <SettingsSectionHeader
+          actions={createTemplateAction}
+          description={t("settings.templatesDesc")}
+          title={t("settings.templatesTitle")}
+        />
+      )}
 
       <TemplatesListGroup
         isPending={templatesQuery.isPending}
@@ -197,39 +260,14 @@ export function TemplatesSettings(): React.ReactElement {
         templates={templates}
       />
 
-      {templates.length > 0 ? (
-        <DangerZone>
-          <SettingRow
-            description={t("settings.deleteTemplateDesc")}
-            highlighted={highlightedSettingId === "delete-template"}
-            settingId="delete-template"
-            title={t("settings.deleteTemplateTitle")}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <OptionalSelect<TemplateId>
-                className="w-52"
-                emptyLabel={t("settings.selectTemplateToDelete")}
-                onValueChange={setSelectedDeleteId}
-                options={templateOptions}
-                size="sm"
-                value={selectedDeleteId}
-              />
-              <Button
-                disabled={selectedDeleteId === null}
-                onClick={() => {
-                  const target = templates.find((item) => item.id === selectedDeleteId) ?? null;
-                  if (target) setConfirmDeleteTarget(target);
-                }}
-                size="sm"
-                variant="destructive-outline"
-              >
-                <TrashIcon />
-                {t("common.delete")}
-              </Button>
-            </div>
-          </SettingRow>
-        </DangerZone>
-      ) : null}
+      <DeleteTemplateRow
+        highlightedSettingId={highlightedSettingId}
+        onRequestDelete={setConfirmDeleteTarget}
+        onSelectDeleteId={setSelectedDeleteId}
+        selectedDeleteId={selectedDeleteId}
+        templateOptions={templateOptions}
+        templates={templates}
+      />
 
       <TemplateFormDialog
         editingTemplate={editingTemplate}

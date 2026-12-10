@@ -193,6 +193,7 @@ export function useTasksFilterAndUrlState({
 
   const isUrlControlled = Boolean(onUrlStateChange);
   const [localFilters, setLocalFilters] = useState<TaskFilterState>(() => ({
+    status: display.statusFilter,
     priority: urlState?.priority ?? null,
     sourceEngine: urlState?.engine ?? null,
     spaceId: urlState?.space ?? null,
@@ -201,8 +202,8 @@ export function useTasksFilterAndUrlState({
   }));
 
   const filterState: TaskFilterState = useMemo(
-    () =>
-      isUrlControlled
+    () => ({
+      ...(isUrlControlled
         ? {
             priority: urlState?.priority ?? null,
             sourceEngine: urlState?.engine ?? null,
@@ -210,8 +211,10 @@ export function useTasksFilterAndUrlState({
             tag: urlState?.tag ?? null,
             query: urlState?.q ?? "",
           }
-        : localFilters,
-    [isUrlControlled, localFilters, urlState],
+        : localFilters),
+      status: display.statusFilter,
+    }),
+    [display.statusFilter, isUrlControlled, localFilters, urlState],
   );
 
   const currentTag = filterState.tag ?? "";
@@ -261,8 +264,8 @@ export function useTasksFilterAndUrlState({
   const clearAllTaskFilters = useCallback(() => {
     setActiveSavedViewId(null);
     setLocalFilters(DEFAULT_TASK_FILTER_STATE);
-    display.updatePreferences({ tasks: { groupFilter: "all", statusFilter: "all" } });
-    onUrlStateChange?.({ group: "all", status: "all", ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE) });
+    display.updatePreferences({ tasks: { groupFilter: "all", statusFilter: "open" } });
+    onUrlStateChange?.({ group: "all", status: "open", ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE) });
   }, [display, onUrlStateChange]);
 
   return useMemo(

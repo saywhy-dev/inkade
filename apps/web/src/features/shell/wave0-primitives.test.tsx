@@ -1,14 +1,24 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { InkadeI18nProvider } from "@inkade/i18n";
+import { asDocumentId, asSpaceId } from "@inkade/core";
+import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
 import { act } from "react";
 import { GlobalShortcutsDrawer } from "../../components/GlobalShortcutsDialog.tsx";
 import {
   createRoot,
   installWebDomHarness,
+  waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
+import { makeTestSpace } from "../../test-utils/factories.ts";
+import {
+  buildDocumentContextMenuEntries,
+  buildSpaceContextMenuEntries,
+  type DocumentContextMenuHandlers,
+  type SpaceContextMenuHandlers,
+} from "./EntityContextMenus.tsx";
+import { EntityContextMenu } from "./EntityContextMenu.tsx";
 import { EntityPickerPopover } from "./EntityPickerPopover.tsx";
 import {
   type ActiveFilterRule,
@@ -39,6 +49,78 @@ const SAMPLE_DIMENSIONS: readonly FilterDimensionDefinition[] = [
     ],
   },
 ];
+
+const PICKER_OPTIONS = [
+  { value: "eng", label: "Engineering" },
+  { value: "design", label: "Design" },
+  { value: "growth", label: "Growth" },
+];
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  act(() => {
+    // Native setter bypasses React's value tracker so the controlled input really re-renders.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function pressKey(target: Element, key: string, init: KeyboardEventInit = {}): void {
+  act(() => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, ...init }));
+  });
+}
+
+/**
+ * JSDOM gaps that Base UI's context-menu anchoring relies on: a `DOMRect` stub without `fromRect`,
+ * and Node-realm `AbortController`/`AbortSignal` objects that jsdom's `addEventListener` rejects.
+ * Both are bridged to the harness window for the duration of a context-menu test.
+ */
+function bridgeBaseUiAnchoring(domHarness: WebDomHarness): () => void {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const rectCtor = globals.DOMRect as { fromRect?: (rect: unknown) => unknown } | undefined;
+  const previousFromRect = rectCtor?.fromRect;
+  const hadFromRect = typeof previousFromRect === "function";
+  if (rectCtor && !hadFromRect) {
+    rectCtor.fromRect = () => ({
+      x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0,
+      toJSON: () => ({}),
+    });
+  }
+  const bridgeKeys = ["AbortController", "AbortSignal", "EventTarget", "Event"] as const;
+  const previous = bridgeKeys.map((key) => [key, globals[key]] as const);
+  for (const key of bridgeKeys) {
+    globals[key] = (domHarness.window as unknown as Record<string, unknown>)[key];
+  }
+  return () => {
+    if (rectCtor && hadFromRect && previousFromRect) rectCtor.fromRect = previousFromRect;
+    else if (rectCtor) delete rectCtor.fromRect;
+    for (const [key, value] of previous) globals[key] = value;
+  };
+}
+
+/** Translates the declarative context-menu entries so tests can assert real UI copy. */
+function ContextMenuProbe(props: {
+  readonly build: (t: ReturnType<typeof useInkadeTranslation>["t"]) => ReturnType<typeof buildSpaceContextMenuEntries>;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <EntityContextMenu items={props.build(t)}>
+      <span data-testid="context-menu-target">Right click me</span>
+    </EntityContextMenu>
+  );
+}
+
+async function openContextMenu(harness: WebDomHarness): Promise<HTMLElement> {
+  const target = harness.container.querySelector('[data-testid="context-menu-target"]');
+  expect(target).not.toBeNull();
+  act(() => {
+    target!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 2, cancelable: true }));
+    target!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2, cancelable: true }));
+  });
+  return waitForCondition(() => harness.document.body.querySelector<HTMLElement>('[role="menu"]'), {
+    label: "context menu popup",
+  });
+}
 
 describe("Wave 0 shared UX primitives", () => {
   let harness: WebDomHarness | null = null;
@@ -97,7 +179,9 @@ describe("Wave 0 shared UX primitives", () => {
     });
     expect(harness.container.querySelector('[data-testid="unified-filter-chips-bar"]')).toBeNull();
 
-    currentRules = [{ dimensionId: "priority", operator: "is", values: ["high"] }];
+    currentRules = [
+      { dimensionId: "priority", operator: "is_any_of", values: ["high", "medium"] },
+    ];
     act(() => {
       root.render(
         <InkadeI18nProvider>
@@ -115,8 +199,11 @@ describe("Wave 0 shared UX primitives", () => {
       );
     });
 
+    const chipsBar = harness.container.querySelector('[data-testid="unified-filter-chips-bar"]');
+    expect(chipsBar?.textContent).toContain("Priority");
+
     const opBtn = harness.container.querySelector<HTMLButtonElement>('[data-filter-chip-op="priority"]');
-    expect(opBtn?.textContent).toBe("is");
+    expect(opBtn?.textContent).toBe("is any of");
     act(() => {
       opBtn?.click();
     });
@@ -134,10 +221,9 @@ describe("Wave 0 shared UX primitives", () => {
     act(() => root.unmount());
   });
 
-  it("filters EntityPickerPopover options and invokes onCreateOption when no exact match exists", () => {
+  it("filters EntityPickerPopover options as the user types and selects with ArrowDown + Enter", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const root = createRoot(harness.container);
-    const created: string[] = [];
     const selected: string[] = [];
 
     act(() => {
@@ -145,12 +231,8 @@ describe("Wave 0 shared UX primitives", () => {
         <InkadeI18nProvider>
           <EntityPickerPopover
             onChange={(val) => selected.push(val)}
-            onCreateOption={(q) => created.push(q)}
             open
-            options={[
-              { value: "eng", label: "Engineering" },
-              { value: "design", label: "Design" },
-            ]}
+            options={PICKER_OPTIONS}
             testId="space-picker"
             trigger={<Button type="button">Pick</Button>}
             value="eng"
@@ -159,16 +241,210 @@ describe("Wave 0 shared UX primitives", () => {
       );
     });
 
-    const input = document.querySelector<HTMLInputElement>('[data-testid="space-picker"] input');
+    const input = harness.document.querySelector<HTMLInputElement>('[data-testid="space-picker"] input');
     expect(input).not.toBeNull();
+    expect(harness.document.querySelectorAll("[data-picker-option]").length).toBe(3);
 
-    const designOpt = document.querySelector<HTMLButtonElement>('[data-picker-option="design"]');
-    expect(designOpt).not.toBeNull();
+    typeInto(input!, "gro");
+    const visible = [...harness.document.querySelectorAll("[data-picker-option]")].map((el) =>
+      el.getAttribute("data-picker-option"),
+    );
+    expect(visible).toEqual(["growth"]);
+
+    pressKey(input!, "ArrowDown");
+    pressKey(input!, "Enter");
+    expect(selected).toEqual(["growth"]);
+
+    act(() => root.unmount());
+  });
+
+  it("selects an option with the 1..9 digit quick-pick affordance", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    const selected: string[] = [];
+
     act(() => {
-      designOpt?.click();
+      root.render(
+        <InkadeI18nProvider>
+          <EntityPickerPopover
+            onChange={(val) => selected.push(val)}
+            open
+            options={PICKER_OPTIONS}
+            testId="digit-picker"
+            trigger={<Button type="button">Pick</Button>}
+            value={null}
+          />
+        </InkadeI18nProvider>,
+      );
     });
+
+    const input = harness.document.querySelector<HTMLInputElement>('[data-testid="digit-picker"] input');
+    pressKey(input!, "2");
     expect(selected).toEqual(["design"]);
 
+    act(() => root.unmount());
+  });
+
+  it("calls onCreateOption with the typed query when no option matches", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    const created: string[] = [];
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <EntityPickerPopover
+            multiple
+            onChange={() => undefined}
+            onCreateOption={(query) => created.push(query)}
+            open
+            options={PICKER_OPTIONS}
+            testId="tag-picker"
+            trigger={<Button type="button">Pick</Button>}
+            values={[]}
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const input = harness.document.querySelector<HTMLInputElement>('[data-testid="tag-picker"] input');
+    typeInto(input!, "research");
+    const createOption = harness.document.querySelector<HTMLButtonElement>('[data-testid="picker-create-option"]');
+    expect(createOption?.textContent).toContain("research");
+    act(() => {
+      createOption?.click();
+    });
+    expect(created).toEqual(["research"]);
+
+    act(() => root.unmount());
+  });
+
+  it("renders a document context menu, exposes every verb, and fires the clicked action", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    const calls: string[] = [];
+    const space = makeTestSpace({ id: asSpaceId("spc_menu"), name: "Menu Space" });
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <ContextMenuProbe
+            build={(t) => {
+              const handlers: DocumentContextMenuHandlers = {
+                doc: {
+                  id: asDocumentId("doc_menu"),
+                  title: "Menu Document",
+                  spaceId: space.id,
+                  pinned: false,
+                },
+                spaces: [space],
+                onOpen: () => calls.push("open"),
+                onMoveSpace: (spaceId) => calls.push(`move:${spaceId}`),
+                onTogglePin: () => calls.push("pin"),
+                onCopyLink: () => calls.push("copy-link"),
+                onCopyMarkdown: () => calls.push("copy-md"),
+                onShare: () => calls.push("share"),
+                onExportMd: () => calls.push("export-md"),
+                onTrash: () => calls.push("trash"),
+              };
+              return buildDocumentContextMenuEntries(handlers, t);
+            }}
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const restore = bridgeBaseUiAnchoring(harness);
+    try {
+      const menu = await openContextMenu(harness);
+      expect(menu.textContent).toContain("Open");
+      expect(menu.textContent).toContain("Move to Space");
+      expect(menu.textContent).toContain("Copy");
+      expect(menu.textContent).toContain("Share");
+      expect(menu.textContent).toContain("Move to Trash");
+
+      const openItem = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent?.trim().startsWith("Open"),
+      );
+      act(() => {
+        openItem?.click();
+      });
+      expect(calls).toContain("open");
+    } finally {
+      restore();
+      act(() => root.unmount());
+    }
+  });
+
+  it("builds the sidebar space context menu with document, schema, publish and archive verbs", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    const calls: string[] = [];
+    const space = makeTestSpace({ id: asSpaceId("spc_ctx"), name: "Ctx Space" });
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <ContextMenuProbe
+            build={(t) => {
+              const handlers: SpaceContextMenuHandlers = {
+                space,
+                onCreateDoc: () => calls.push("new-doc"),
+                onEditSpace: () => calls.push("edit"),
+                onOpenFieldSchema: () => calls.push("schema"),
+                onPublishGarden: () => calls.push("publish"),
+                onArchiveSpace: () => calls.push("archive"),
+              };
+              return buildSpaceContextMenuEntries(handlers, t);
+            }}
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const restore = bridgeBaseUiAnchoring(harness);
+    try {
+      const menu = await openContextMenu(harness);
+      expect(menu.textContent).toContain("New document here");
+      expect(menu.textContent).toContain("Field schema");
+      expect(menu.textContent).toContain("Publish Digital Garden");
+      expect(menu.textContent).toContain("Archive Space");
+
+      const schemaItem = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent?.includes("Field schema"),
+      );
+      act(() => {
+        schemaItem?.click();
+      });
+      expect(calls).toEqual(["schema"]);
+    } finally {
+      restore();
+      act(() => root.unmount());
+    }
+  });
+
+  it("returns no space entries in read-only mode", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    let entryCount = -1;
+
+    function Probe(): React.ReactElement {
+      const { t } = useInkadeTranslation();
+      entryCount = buildSpaceContextMenuEntries(
+        { space: makeTestSpace({ id: asSpaceId("spc_ro"), name: "RO" }), isReadOnly: true, onCreateDoc: () => undefined },
+        t,
+      ).length;
+      return <span>probe</span>;
+    }
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <Probe />
+        </InkadeI18nProvider>,
+      );
+    });
+    expect(entryCount).toBe(0);
     act(() => root.unmount());
   });
 

@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
+import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 import { extractRouteEntityIds } from "../shell/route-meta-resolver.ts";
 import { useActiveWorkspaceDocuments } from "../shell/workspace-documents.ts";
 import { AskResultsPane } from "./AskResultsPane.tsx";
@@ -165,6 +166,15 @@ function AskComposerForm({
   readonly submitQuestion: (promptText: string) => Promise<void>;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const sendMessageKey = useSendMessageKey();
+  const submitFromKeyDown = (event: React.KeyboardEvent): void => {
+    // The composer already prevented + submitted (e.g. `enter` mode) — never double-submit.
+    if (event.defaultPrevented) return;
+    if (!shouldSubmitWithSendKey(event, sendMessageKey)) return;
+    if (!question.trim()) return;
+    event.preventDefault();
+    void submitQuestion(question);
+  };
   const synthesisTemplates = useMemo(
     () => [
       { key: "matrix", label: t("ask.templateMatrixLabel"), prompt: t("ask.templateMatrixPrompt") },
@@ -209,12 +219,19 @@ function AskComposerForm({
           </Badge>
         </div>
       ) : null}
-      <RichMarkdownComposer
-        ariaLabel={t("ask.pageTitle")} docId={attachedRouteDoc?.id} minRows={variant === "drawer" ? 2 : 3}
-        onChange={setQuestion} onSubmit={({ markdown }) => void submitQuestion(markdown)}
-        placeholder={t("ask.placeholder")} preset="inline" ref={composerRef} showFooterHint={false}
-        spaces={spaces} testId="ask-inkade-composer" value={question} variant="borderless" workspaceDocs={activeDocs}
-      />
+      <div onKeyDown={submitFromKeyDown}>
+        <RichMarkdownComposer
+          ariaLabel={t("ask.pageTitle")} docId={attachedRouteDoc?.id} minRows={variant === "drawer" ? 2 : 3}
+          onChange={setQuestion}
+          onSubmit={
+            sendMessageKey === "enter"
+              ? ({ markdown }) => void submitQuestion(markdown)
+              : undefined
+          }
+          placeholder={t("ask.placeholder")} preset="inline" ref={composerRef} showFooterHint={false}
+          spaces={spaces} testId="ask-inkade-composer" value={question} variant="borderless" workspaceDocs={activeDocs}
+        />
+      </div>
       <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-2">
         {isStreaming ? (
           <Button onClick={stopStream} size="xs" type="button" variant="outline"><StopIcon className="size-3.5" /><span>{t("ask.stop")}</span></Button>

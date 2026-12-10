@@ -1,8 +1,19 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { DeadLetterRecord, SyncDiagnosticEntry } from "@inkade/sync-engine";
-import { Badge, Button, CopyButton, SettingRow, SettingsGroup } from "@inkade/ui";
-import { AlertTriangleIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import {
+  Badge,
+  Button,
+  cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  CopyButton,
+  SettingRow,
+  SettingsGroup,
+} from "@inkade/ui";
+import { AlertTriangleIcon, ChevronDownIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import { runSyncCallback, type OfflineSyncControlProps } from "../../../features/sync/index.ts";
 
@@ -14,13 +25,30 @@ export function SyncDeadLettersCard({
   readonly syncProps: OfflineSyncControlProps | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
   if (deadLetters.length === 0) return null;
 
   return (
-    <SettingsGroup
-      description={t("sync.settingsDeadLettersDesc")}
-      title={t("sync.settingsDeadLettersTitle", { count: deadLetters.length })}
-    >
+    <Collapsible onOpenChange={setOpen} open={open}>
+      <SettingsGroup description={t("sync.settingsDeadLettersDesc")}>
+        <CollapsibleTrigger
+          render={
+            <button
+              className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5"
+              data-testid="sync-dead-letters-toggle"
+              type="button"
+            />
+          }
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangleIcon className="size-4 text-destructive-text" />
+            <span>{t("sync.settingsDeadLettersTitle", { count: deadLetters.length })}</span>
+          </span>
+          <ChevronDownIcon
+            className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="divide-y divide-border/70 border-t border-border/60">
       {deadLetters.map((item) => {
         const itemBusy = syncProps?.busyDeadLetterId === item.mutationId;
         return (
@@ -66,7 +94,9 @@ export function SyncDeadLettersCard({
           </SettingRow>
         );
       })}
-    </SettingsGroup>
+        </CollapsibleContent>
+      </SettingsGroup>
+    </Collapsible>
   );
 }
 

@@ -85,6 +85,7 @@ export interface MarginaliaHighlightCardProps {
   readonly onToggleResolvedExpand: () => void;
   readonly onReplyDraftChange: (next: string) => void;
   readonly onSubmitReply: () => Promise<void>;
+  readonly shouldSubmitOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
   readonly onSessionPickerOpenChange: (open: boolean) => void;
   readonly onDispatchToAgent: (options?: {
     readonly bridgeSessionId?: BridgeSessionId | null | undefined;
@@ -318,6 +319,7 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
               onSessionPickerOpenChange={props.onSessionPickerOpenChange}
               onSubmitReply={props.onSubmitReply}
               onlineBridgeSessions={props.onlineBridgeSessions}
+              shouldSubmitOnKeyDown={props.shouldSubmitOnKeyDown}
               receiptSummary={receiptSummary}
               replyDraft={props.replyDraft}
               sessionPickerOpen={props.sessionPickerOpen}

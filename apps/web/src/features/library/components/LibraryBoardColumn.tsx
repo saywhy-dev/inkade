@@ -22,6 +22,7 @@ import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
+import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
 import { getDocumentExcerpt } from "../../shell/typed-properties.ts";
 import { extractDocPriority } from "../document-presenters.ts";
@@ -60,6 +61,7 @@ function DraggableBoardCard({
   spaceIcon,
   spaceName,
   onOpen,
+  contextMenuItems,
 }: {
   readonly doc: DocumentSummary;
   readonly groupFieldKey: string;
@@ -70,6 +72,7 @@ function DraggableBoardCard({
   readonly spaceIcon?: string | null | undefined;
   readonly spaceName?: string | undefined;
   readonly onOpen: (doc: DocumentSummary, event: React.MouseEvent<HTMLElement>) => void;
+  readonly contextMenuItems: readonly EntityContextMenuEntry[];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -99,6 +102,7 @@ function DraggableBoardCard({
   }, [doc.id, fromBucket, readOnly]);
 
   return (
+    <EntityContextMenu items={contextMenuItems}>
     <div
       className={cn(
         "group flex cursor-pointer flex-col gap-1.5 rounded-lg border border-border/80 bg-background p-2.5 shadow-xs transition-[border-color,opacity,transform] duration-[var(--duration-quick)] hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-ring",
@@ -157,6 +161,7 @@ function DraggableBoardCard({
 
       {doc.tags.length > 0 && <TagList maxFallbackVisible={2} size="sm" tags={doc.tags} />}
     </div>
+    </EntityContextMenu>
   );
 }
 
@@ -169,6 +174,7 @@ export function LibraryBoardColumn({
   spaceById,
   onMoveDoc,
   onOpenDoc,
+  buildMenuItems,
 }: {
   readonly column: BoardColumnSpec;
   readonly docs: readonly DocumentSummary[];
@@ -181,6 +187,7 @@ export function LibraryBoardColumn({
   >;
   readonly onMoveDoc: (docId: DocumentId, targetBucket: string | null, targetLabel: string) => void;
   readonly onOpenDoc: (doc: DocumentSummary, event: React.MouseEvent<HTMLElement>) => void;
+  readonly buildMenuItems: (doc: DocumentSummary) => readonly EntityContextMenuEntry[];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const colRef = useRef<HTMLElement>(null);
@@ -232,6 +239,7 @@ export function LibraryBoardColumn({
         return (
           <DraggableBoardCard
             cardSchemaFields={cardSchemaFields}
+            contextMenuItems={buildMenuItems(doc)}
             doc={doc}
             fromBucket={column.value}
             groupFieldKey={groupFieldKey}

@@ -1,7 +1,14 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/sdk/react";
 import type { DeadLetterRecord, SyncDiagnosticEntry, SyncEngineState } from "@inkade/sync-engine";
-import { DangerZone, HoldConfirmButton, SettingRow, SettingsSectionHeader, toastManager } from "@inkade/ui";
+import {
+  Button,
+  ConfirmActionDialog,
+  DangerZone,
+  SettingRow,
+  SettingsSectionHeader,
+  toastManager,
+} from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -44,6 +51,8 @@ const STANDBY_SYNC_STATE: SyncEngineState = {
 
 export interface OfflineSyncSettingsProps {
   readonly syncProps?: OfflineSyncControlProps | undefined;
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
 }
 
 function useOfflineSyncActions(
@@ -104,13 +113,17 @@ function useOfflineSyncActions(
   return { persistMutation, verifyMutation, rebuildReplicaMutation };
 }
 
-export function OfflineSyncSettings({ syncProps: explicitSyncProps }: OfflineSyncSettingsProps = {}): React.ReactElement {
+export function OfflineSyncSettings({
+  syncProps: explicitSyncProps,
+  embedded = false,
+}: OfflineSyncSettingsProps = {}): React.ReactElement {
   const liveSyncProps = useOfflineSyncControlProps();
   const syncProps = explicitSyncProps ?? liveSyncProps;
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
   const [verifyDone, setVerifyDone] = useState(false);
+  const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
 
   const snapshotQuery = useQuery<BrowserStorageHealthSnapshot>({
     queryKey: OFFLINE_SNAPSHOT_QUERY_KEY,
@@ -152,7 +165,9 @@ export function OfflineSyncSettings({ syncProps: explicitSyncProps }: OfflineSyn
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSectionHeader description={t("sync.settingsEngineDesc")} title={t("settings.sectionSyncLabel")} />
+      {embedded ? null : (
+        <SettingsSectionHeader description={t("sync.settingsEngineDesc")} title={t("settings.sectionSyncLabel")} />
+      )}
       <SyncEngineStatusCard
         bucketMeterCapacity={bucketMeterCapacity} engineState={engineState} highlightedSettingId={highlightedSettingId}
         onRequestPersist={() => persistMutation.mutate(undefined)} onVerify={() => verifyMutation.mutate(undefined)}
@@ -164,14 +179,31 @@ export function OfflineSyncSettings({ syncProps: explicitSyncProps }: OfflineSyn
       <SyncDiagnosticsCard diagnosticsPlainText={diagnosticsPlainText} latestDiagnostics={latestDiagnostics} syncDiagnosticsJson={syncDiagnosticsJson} />
       <DangerZone>
         <SettingRow description={t("sync.replicaRebuildDesc")} highlighted={highlightedSettingId === "sync-clear-cache"} settingId="sync-clear-cache" title={t("sync.replicaRebuildTitle")}>
-          <HoldConfirmButton
+          <Button
             disabled={syncProps?.rebuildingReplica || rebuildReplicaMutation.isPending}
-            holdingLabel={t("sync.replicaRebuildHolding")} onConfirm={() => rebuildReplicaMutation.mutate(undefined)} size="sm"
+            onClick={() => setConfirmRebuildOpen(true)}
+            size="sm"
+            variant="destructive-outline"
           >
-            {t("sync.replicaRebuildHold")}
-          </HoldConfirmButton>
+            {t("settings.replicaRebuildAction")}
+          </Button>
         </SettingRow>
       </DangerZone>
+      <ConfirmActionDialog
+        confirmLabel={t("settings.syncRebuildConfirmAction")}
+        description={t("settings.syncRebuildConfirmDesc")}
+        destructive
+        onConfirm={() => {
+          rebuildReplicaMutation.mutate(undefined, {
+            onSettled: () => setConfirmRebuildOpen(false),
+          });
+        }}
+        onOpenChange={setConfirmRebuildOpen}
+        open={confirmRebuildOpen}
+        pending={rebuildReplicaMutation.isPending}
+        testId="sync-rebuild-confirm"
+        title={t("settings.syncRebuildConfirmTitle")}
+      />
       <DesktopModeOnboarding
         initialDataDir={readDesktopDataDirPreference() ?? ""}
         initialMode={readDesktopModePreference() ?? "local"}

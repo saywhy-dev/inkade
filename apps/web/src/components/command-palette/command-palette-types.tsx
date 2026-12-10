@@ -25,6 +25,16 @@ export interface CommandPaletteUrlClipAction {
   readonly onClip: () => void;
 }
 
+export interface CommandPaletteSubAction {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly icon?: React.ReactNode | undefined;
+  readonly shortcut?: string | undefined;
+  readonly keywords?: readonly string[] | undefined;
+  readonly onSelect: () => void;
+}
+
 export interface CommandPaletteAction {
   readonly id: string;
   readonly label: string;
@@ -33,6 +43,13 @@ export interface CommandPaletteAction {
   readonly icon?: React.ReactNode | undefined;
   readonly keywords?: readonly string[] | undefined;
   readonly alwaysShow?: boolean | undefined;
+  /** Optional group heading; grouped actions are pinned above the generic quick-action list. */
+  readonly group?: string | undefined;
+  /**
+   * Second-level panel pushed inside the palette (never a full-page navigation).
+   * Actions carrying a submenu keep the palette open and swap the list in place.
+   */
+  readonly submenu?: readonly CommandPaletteSubAction[] | undefined;
   readonly onSelect: () => void;
 }
 

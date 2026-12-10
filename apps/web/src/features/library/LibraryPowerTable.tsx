@@ -1,4 +1,7 @@
 import type { DocumentId, DocumentSummary } from "@inkade/core";
+import { EntityContextMenu, type EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
+import { LibraryTagEditDialog } from "./components/LibraryTagEditDialog.tsx";
+import { useLibraryDocRowActions } from "./hooks/useLibraryDocRowActions.ts";
 import { cn, Table, TableBody, TableCell, TableRow } from "@inkade/ui";
 import { flexRender, type Row } from "@tanstack/react-table";
 import type React from "react";
@@ -40,17 +43,20 @@ function LibraryPowerDataRow({
   isLastRow,
   state,
   measureElement,
+  contextMenuItems,
 }: {
   readonly row: Row<DocumentSummary>;
   readonly virtualIndex: number;
   readonly isLastRow: boolean;
   readonly state: LibraryWorkspaceState;
   readonly measureElement: (el: HTMLTableRowElement | null) => void;
+  readonly contextMenuItems: readonly EntityContextMenuEntry[];
 }): React.ReactElement {
   const doc = row.original;
   const isHighlighted = state.selectedDocIds.has(doc.id) || state.activeCursorDocId === doc.id;
 
   return (
+    <EntityContextMenu items={contextMenuItems}>
     <TableRow
       className={cn(
         "cursor-pointer",
@@ -75,6 +81,7 @@ function LibraryPowerDataRow({
         </TableCell>
       ))}
     </TableRow>
+    </EntityContextMenu>
   );
 }
 
@@ -107,6 +114,8 @@ export function LibraryPowerTable({
     scrollToDocIdRef,
     tableContainerRef,
   });
+
+  const rowActions = useLibraryDocRowActions(state);
 
   const handleExportCsv = useLibraryCsvExport({
     table,
@@ -159,6 +168,7 @@ export function LibraryPowerTable({
               }
               return (
                 <LibraryPowerDataRow
+                  contextMenuItems={rowActions.buildMenuItems(row.original)}
                   isLastRow={virtualRow.index === tableRows.length - 1}
                   key={row.original.id}
                   measureElement={virtualizer.measureElement}
@@ -179,6 +189,7 @@ export function LibraryPowerTable({
           )}
         </Table>
       </div>
+      <LibraryTagEditDialog {...rowActions.tagEditorProps} />
     </div>
   );
 }

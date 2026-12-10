@@ -4,6 +4,7 @@ import {
   buildDailyActivityGrid,
   type DailyActivityCell,
   type DailyHeatmapIntensityLevel,
+  type WeekStartDay,
   type WorkspaceSummary,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
@@ -11,6 +12,7 @@ import { Button, cn } from "@inkade/ui";
 import { ChevronLeftIcon, ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { useUserPreferences } from "../shell/preferences-store.ts";
 
 export type DailyActivityEntry = WorkspaceSummary["dailyActivity"][number];
 
@@ -20,6 +22,8 @@ export interface MiniCalendarHeatmapProps {
   readonly dailyActivity: readonly DailyActivityEntry[];
   readonly onSelectDate: (date: string) => void;
   readonly className?: string | undefined;
+  /** Overrides `preferences.layout.weekStartDay` (used by tests and previews). */
+  readonly weekStartDay?: WeekStartDay | undefined;
 }
 
 const HEATMAP_LEVEL_CLASS: Readonly<Record<DailyHeatmapIntensityLevel, string>> = {
@@ -29,6 +33,11 @@ const HEATMAP_LEVEL_CLASS: Readonly<Record<DailyHeatmapIntensityLevel, string>> 
   3: "bg-primary/25 text-foreground font-medium",
   4: "bg-primary/42 text-foreground font-semibold",
 };
+
+/** `monday` → 1 (ISO), `sunday` → 0 — matches `Date.getUTCDay()` and `buildDailyActivityGrid`. */
+export function toWeekStartsOn(weekStartDay: WeekStartDay): 0 | 1 {
+  return weekStartDay === "sunday" ? 0 : 1;
+}
 
 function parseYearMonth(dateStr: string): { readonly year: number; readonly month: number } {
   const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(dateStr);
@@ -47,6 +56,7 @@ function buildMonthCalendarCells(
   viewYear: number,
   viewMonth: number,
   dailyActivity: readonly DailyActivityEntry[],
+  weekStartsOn: 0 | 1,
 ): ReadonlyArray<
   | { readonly key: string; readonly day: null; readonly cell: null }
   | { readonly key: string; readonly day: number; readonly cell: DailyActivityCell }
@@ -58,7 +68,7 @@ function buildMonthCalendarCells(
     todayIso: monthEndIso,
     dailyActivity,
     weeksCount: 6,
-    weekStartsOn: 1,
+    weekStartsOn,
   });
 
   const result: Array<
@@ -141,9 +151,13 @@ export function MiniCalendarHeatmap({
   dailyActivity,
   onSelectDate,
   className,
+  weekStartDay: weekStartDayProp,
 }: MiniCalendarHeatmapProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
+  const { preferences } = useUserPreferences();
+  const weekStartDay = weekStartDayProp ?? preferences.layout.weekStartDay;
+  const weekStartsOn = toWeekStartsOn(weekStartDay);
 
   const initial = parseYearMonth(activeDate);
   const [viewYmState, setViewYmState] = useState(() => ({
@@ -163,11 +177,14 @@ export function MiniCalendarHeatmap({
   );
   const weekdayLabels = useMemo(() => {
     const fmt = new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" });
-    return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(Date.UTC(2024, 0, i + 1))));
-  }, [locale]);
+    // 2024-01-01 is a Monday: offset `−1` realigns column 0 onto the configured first weekday.
+    return Array.from({ length: 7 }, (_, i) =>
+      fmt.format(new Date(Date.UTC(2024, 0, 1 + ((weekStartsOn + i + 6) % 7)))),
+    );
+  }, [locale, weekStartsOn]);
   const calendarCells = useMemo(
-    () => buildMonthCalendarCells(viewYear, viewMonth, dailyActivity),
-    [dailyActivity, viewMonth, viewYear],
+    () => buildMonthCalendarCells(viewYear, viewMonth, dailyActivity, weekStartsOn),
+    [dailyActivity, viewMonth, viewYear, weekStartsOn],
   );
 
   const shiftMonth = (delta: number): void => {
