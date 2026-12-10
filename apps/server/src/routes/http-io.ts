@@ -100,68 +100,6 @@ export interface MultipartFileResult {
   readonly mimeType: string;
 }
 
-function payloadTooLargeError(maxBytes: number): InkadeError {
-  return new InkadeError("VALIDATION_ERROR", `Request body exceeds maximum ${maxBytes} bytes`, {
-    maxBytes,
-  });
-}
-
-/**
- * Reads a request body with a hard byte budget enforced *while streaming*, so a chunked upload
- * without `Content-Length` can never be buffered past the limit.
- */
-export async function readRequestBytesWithLimit(
-  req: { readonly body: ReadableStream<Uint8Array> | null; readonly headers: Headers },
-  maxBytes: number,
-): Promise<Uint8Array> {
-  const declaredLength = Number(req.headers.get("content-length") ?? "");
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw payloadTooLargeError(maxBytes);
-  }
-  const body = req.body;
-  if (!body) return new Uint8Array();
-
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        throw payloadTooLargeError(maxBytes);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      // intentional-fallback: the stream is already errored or closed; nothing left to cancel
-    }
-  }
-
-  if (chunks.length === 1) return chunks[0] ?? new Uint8Array();
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
-}
-
-/** UTF-8 variant of {@link readRequestBytesWithLimit}. */
-export async function readRequestTextWithLimit(
-  req: { readonly body: ReadableStream<Uint8Array> | null; readonly headers: Headers },
-  maxBytes: number,
-): Promise<string> {
-  const bytes = await readRequestBytesWithLimit(req, maxBytes);
-  return new TextDecoder().decode(bytes);
-}
-
 export async function readMultipartFile(
   fd: FormData,
   options: {

@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";
 import { createServerLogger } from "../logger.ts";
-import { readRequestBytesWithLimit } from "../routes/http-io.ts";
+import { readRequestBytesWithLimit } from "../routes/http-body-limit.ts";
 import type { Principal } from "../types.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
   cleanupAllTestServers,
   createTestApp,
   makeOwnerPrincipal,
+  startTestServer,
 } from "../test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -402,6 +403,88 @@ describe("W1 S06-06: webhook ingest authenticates before reading and caps body b
     expect(capError instanceof Error ? capError.message : String(capError)).toContain(
       "exceeds maximum",
     );
+
+    // A stalled oversized stream must abort within the bounded drain window instead of hanging.
+    let stalledCancelled = false;
+    const stalledStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(12).fill(65));
+      },
+      cancel() {
+        stalledCancelled = true;
+      },
+    });
+    const startedAt = Date.now();
+    let stalledError: unknown = null;
+    try {
+      await readRequestBytesWithLimit(
+        new Request("http://127.0.0.1/upload", {
+          method: "POST",
+          body: stalledStream,
+          // @ts-expect-error Bun-specific streaming request option.
+          duplex: "half",
+        }),
+        8,
+      );
+    } catch (err) {
+      stalledError = err;
+    }
+    expect(stalledError instanceof Error ? stalledError.message : String(stalledError)).toContain(
+      "exceeds maximum",
+    );
+    expect(Date.now() - startedAt).toBeLessThan(500);
+    expect(stalledCancelled).toBe(true);
+  });
+
+  test("oversized chunked webhook rejections close connection and never poison subsequent HTTP requests", async () => {
+    const running = await startTestServer({
+      prefix: "inkade-chunked-framing-",
+      localAutoAuth: false,
+    });
+    try {
+      const owner = makeOwnerPrincipal();
+      const wh = await running.instance.services.ingest.createWebhook(owner, {
+        name: "Chunked Framing Guard",
+        targetSpaceId: DEFAULT_SPACE_IDS.inbox,
+        defaultKind: "clip",
+      });
+
+      for (let i = 0; i < 60; i += 1) {
+        const chunked = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const chunk = new Uint8Array(256 * 1024).fill(66);
+            for (let k = 0; k < 5; k += 1) {
+              controller.enqueue(chunk);
+            }
+            controller.close();
+          },
+        });
+        const oversized = await fetch(`${running.baseUrl}/api/v1/ingest/${wh.rawToken}`, {
+          method: "POST",
+          headers: { "content-type": "text/plain" },
+          body: chunked,
+        });
+        expect(oversized.status).toBe(400);
+        expect(oversized.headers.get("connection")?.toLowerCase()).toBe("close");
+        const errPayload = (await oversized.json()) as {
+          readonly error: { readonly details?: Record<string, unknown> };
+        };
+        expect(errPayload.error.details).toEqual({ maxBytes: 1024 * 1024 });
+
+        const nextReq = await fetch(`${running.baseUrl}/api/v1/ingest/audio`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            filename: "memo.webm",
+            mimeType: "audio/webm",
+            contentBase64: Buffer.from("fake").toString("base64"),
+          }),
+        });
+        expect(nextReq.status).toBe(401);
+      }
+    } finally {
+      await running.cleanup();
+    }
   });
 });
 

@@ -14,7 +14,7 @@ import {
   resolvePrincipalActorKey,
 } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { readRequestBytesWithLimit } from "../http-io.ts";
+import { readRequestBytesWithLimit } from "../http-body-limit.ts";
 import { zValidate } from "../validation.ts";
 
 export function registerSyncRoutes(

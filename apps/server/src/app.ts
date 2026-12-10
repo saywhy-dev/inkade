@@ -46,6 +46,7 @@ import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } 
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import { shouldCloseConnectionAfterError } from "./routes/http-body-limit.ts";
 import {
   constantTimeSecretMatch,
   registerInternalShutdownRoutes,
@@ -490,6 +491,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
           { error: { code: "NOT_FOUND", message: "Resource not found" } },
           404,
         );
+      }
+      if (shouldCloseConnectionAfterError(err)) {
+        // RFC 9112 §9.6: aborting a chunked/streaming body early must close the connection so
+        // unread request bytes cannot desync the next HTTP/1.1 keep-alive request.
+        c.header("Connection", "close");
       }
       return c.json(
         {

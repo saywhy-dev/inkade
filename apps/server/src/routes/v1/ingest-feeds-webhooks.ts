@@ -12,7 +12,7 @@ import {
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { readRequestTextWithLimit } from "../http-io.ts";
+import { readRequestTextWithLimit } from "../http-body-limit.ts";
 import { zValidate } from "../validation.ts";
 
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
