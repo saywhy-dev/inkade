@@ -32,4 +32,4 @@ Preconditions:
 
 - `Asia/Shanghai` is the server and browser verification timezone; compute `today` with `TZ=Asia/Shanghai date +%F` when querying `/api/v1/documents/daily/<date>` near midnight UTC.
 - Outline batch saves flush asynchronously; wait for `data-node-id^="nod_"` (or poll `/api/v1/documents/<dailyDocId>/nodes`) before reloading.
-- Clicking a todo checkbox in ProseMirror handles `mousedown`; if `click` is intercepted by ProseMirror selection, verify `data-checked` changed after interaction.
+- Clicking a todo checkbox in ProseMirror handles `mousedown`; if `click` is intercepted by ProseMirror selection, verify `data-checked` changed after interaction. In `zh-CN`, the checkbox `aria-label` toggles between `标记待办为已完成` (unchecked) and `取消待办完成状态` (checked).
