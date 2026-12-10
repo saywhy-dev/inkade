@@ -28,9 +28,11 @@ import { computeMentionDateCandidates } from "../core/triggers/trigger-date-item
 import { scoreSlashCommand } from "./markdown-utils.ts";
 import { AdeThreadChipExtension } from "./extensions/ade-thread-chip-extension.tsx";
 import { remarkInkadeHighlights } from "../core/markdown-pipeline.ts";
+import { INKADE_RAGGED_TABLE_MARKED_OPTIONS } from "../core/markdown/ragged-table-tokenizer.ts";
 
 function createRoundtripManager(): MarkdownManager {
   return new MarkdownManager({
+    markedOptions: INKADE_RAGGED_TABLE_MARKED_OPTIONS,
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       TaskList,
@@ -53,6 +55,48 @@ function createRoundtripManager(): MarkdownManager {
 }
 
 describe("ArticleEditor Markdown roundtrip extensions", () => {
+  it("degrades a ragged table with a # cell to one intact paragraph and saves it verbatim", () => {
+    const manager = createRoundtripManager();
+    const input = "| # | Alpha | Bravo |\n| --- | --- | --- | --- |\n| 1 | a | b |";
+
+    const parsed = manager.parse(input);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(JSON.stringify(parsed)).not.toContain('"heading"');
+    expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
+
+    const saved = manager.serialize(parsed);
+    expect(saved).toBe(input);
+    expect(saved).not.toMatch(/(^|\n)# \| Alpha/);
+  });
+
+  it("degrades a ragged table with a plain header without per-character line splits", () => {
+    const manager = createRoundtripManager();
+    const input = "| Row | Alpha | Bravo |\n| --- | --- | --- | --- |\n| 1 | a | b |";
+
+    const parsed = manager.parse(input);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["paragraph"]);
+    expect(parsed.content?.[0]?.content?.map((node) => node.text)).toEqual([input]);
+
+    const saved = manager.serialize(parsed);
+    expect(saved).toBe(input);
+    expect(saved).not.toMatch(/\|\s*R\s+o\s+w/);
+  });
+
+  it("still renders a well-formed GFM table as a real ProseMirror table", () => {
+    const manager = createRoundtripManager();
+    const input = "| Row | Alpha | Bravo |\n| --- | --- | --- |\n| 1 | a | b |";
+
+    const parsed = manager.parse(input);
+    expect(parsed.content?.map((node) => node.type)).toEqual(["table"]);
+    const table = parsed.content?.[0];
+    expect(table?.content?.map((row) => row.type)).toEqual(["tableRow", "tableRow"]);
+    expect(JSON.stringify(table)).toContain('"text":"Alpha"');
+
+    const serialized = manager.serialize(parsed);
+    expect(serialized).toMatch(/\|\s*Row\s*\|\s*Alpha\s*\|\s*Bravo\s*\|/);
+    expect(serialized).toMatch(/\|\s*---\s*\|/);
+  });
+
   it("preserves GFM callouts, display math, inline math, and wikilinks without spurious backslash escaping", () => {
     const manager = createRoundtripManager();
 
