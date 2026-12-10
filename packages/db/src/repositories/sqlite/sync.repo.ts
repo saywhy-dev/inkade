@@ -104,8 +104,29 @@ function buildScopeWhereSql(
   return { clauses, params };
 }
 
+/**
+ * Indexed `(workspace_id, entity_type, entity_id)` primary-key lookup used by the legacy
+ * bootstrap backfill. It selects only entities that have never been recorded in the sync
+ * tracker, so boot-time seed checksums are preserved instead of suppressing the backfill.
+ */
+function missingChecksumClause(
+  workspaceId: string,
+  entityType: SyncEntityType,
+  entityIdSql: string,
+): { readonly sql: string; readonly params: readonly [string, SyncEntityType] } {
+  return {
+    sql: `NOT EXISTS (
+      SELECT 1 FROM sync_entity_checksums c
+      WHERE c.workspace_id = ? AND c.entity_type = ? AND c.entity_id = ${entityIdSql}
+    )`,
+    params: [workspaceId, entityType],
+  };
+}
+
 export class SqliteSyncRepo implements SyncRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
+
+  private readonly verifiedBackfillWorkspaces = new Set<string>();
 
   ensureWorkspaceState(workspaceId: string): Promise<SyncWorkspaceStateRecord> {
     return this.ctx.tx.runAtomic(() =>
@@ -654,39 +675,52 @@ export class SqliteSyncRepo implements SyncRepo {
   }
 
   private backfillChecksumsIfEmptySync(workspaceId: string): number {
-    const existing = this.ctx.sqlite
-      .query<{ cnt: number }, [string]>(
-        "SELECT COUNT(*) AS cnt FROM sync_entity_checksums WHERE workspace_id = ?",
-      )
-      .get(workspaceId);
-    if ((existing?.cnt ?? 0) > 0) return 0;
+    // Once a repo instance has verified a workspace there is no further work until a new boot.
+    // Every domain write already goes through recordSyncChangeSync, so newly created entities
+    // cannot be invisible to sync; this guard only exists for pre-0005 legacy rows.
+    if (this.verifiedBackfillWorkspaces.has(workspaceId)) return 0;
 
     const ts = nowIso();
     const entries: SyncChangeRecordInput[] = [];
 
+    const workspaceChecksum = missingChecksumClause(workspaceId, "workspace", "w.id");
     const ws = this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM workspaces WHERE id = ?")
-      .get(workspaceId);
+      .query<{ id: string }, string[]>(
+        `SELECT w.id FROM workspaces w
+         WHERE w.id = ? AND ${workspaceChecksum.sql}`,
+      )
+      .get(workspaceId, ...workspaceChecksum.params);
     if (ws) entries.push({ entityType: "workspace", entityId: ws.id, op: "put", occurredAt: ts });
 
+    const spaceChecksum = missingChecksumClause(workspaceId, "space", "s.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM spaces WHERE workspace_id = ?")
-      .all(workspaceId)) {
+      .query<{ id: string }, string[]>(
+        `SELECT s.id FROM spaces s WHERE s.workspace_id = ? AND ${spaceChecksum.sql}`,
+      )
+      .all(workspaceId, ...spaceChecksum.params)) {
       entries.push({ entityType: "space", entityId: r.id, op: "put", spaceId: r.id, occurredAt: ts });
     }
 
     const activeDocs = new Map<string, { spaceId: string; kind: string; visibility: string }>();
     for (const r of this.ctx.sqlite
       .query<
-        { id: string; space_id: string; kind: string; visibility: string },
-        [string]
+        { id: string; space_id: string; kind: string; visibility: string; missing: number },
+        [string, string]
       >(
-        `SELECT id, space_id, kind, visibility
-         FROM documents
-         WHERE workspace_id = ? AND trashed_at IS NULL AND visibility IN ('user', 'tasks_inbox')`,
+        `SELECT d.id, d.space_id, d.kind, d.visibility,
+                CASE WHEN c.entity_id IS NULL THEN 1 ELSE 0 END AS missing
+         FROM documents d
+         LEFT JOIN sync_entity_checksums c
+           ON c.workspace_id = ?
+          AND c.entity_type = 'document'
+          AND c.entity_id = d.id
+         WHERE d.workspace_id = ?
+           AND d.trashed_at IS NULL
+           AND d.visibility IN ('user', 'tasks_inbox')`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, workspaceId)) {
       activeDocs.set(r.id, { spaceId: r.space_id, kind: r.kind, visibility: r.visibility });
+      if (r.missing !== 1) continue;
       entries.push({
         entityType: "document",
         entityId: r.id,
@@ -699,14 +733,19 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const outlineChecksum = missingChecksumClause(workspaceId, "outline_node", "n.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string }, [string]>(
+      .query<{ id: string; document_id: string }, string[]>(
         `SELECT n.id, n.document_id
          FROM outline_nodes n
          INNER JOIN documents d ON d.id = n.document_id
-         WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility IN ('user', 'tasks_inbox') AND n.deleted_at IS NULL`,
+         WHERE d.workspace_id = ?
+           AND d.trashed_at IS NULL
+           AND d.visibility IN ('user', 'tasks_inbox')
+           AND n.deleted_at IS NULL
+           AND ${outlineChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...outlineChecksum.params)) {
       const dm = activeDocs.get(r.document_id);
       if (!dm) continue;
       entries.push({
@@ -721,11 +760,14 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const highlightChecksum = missingChecksumClause(workspaceId, "document_highlight", "h.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string }, [string]>(
-        "SELECT id, document_id FROM document_highlights WHERE workspace_id = ?",
+      .query<{ id: string; document_id: string }, string[]>(
+        `SELECT h.id, h.document_id
+         FROM document_highlights h
+         WHERE h.workspace_id = ? AND ${highlightChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...highlightChecksum.params)) {
       const dm = activeDocs.get(r.document_id);
       if (!dm) continue;
       entries.push({
@@ -740,11 +782,14 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const commentChecksum = missingChecksumClause(workspaceId, "highlight_comment", "hc.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string }, [string]>(
-        "SELECT id, document_id FROM highlight_comments WHERE workspace_id = ?",
+      .query<{ id: string; document_id: string }, string[]>(
+        `SELECT hc.id, hc.document_id
+         FROM highlight_comments hc
+         WHERE hc.workspace_id = ? AND ${commentChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...commentChecksum.params)) {
       const dm = activeDocs.get(r.document_id);
       if (!dm) continue;
       entries.push({
@@ -759,23 +804,33 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const templateChecksum = missingChecksumClause(workspaceId, "document_template", "t.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM document_templates WHERE workspace_id = ?")
-      .all(workspaceId)) {
+      .query<{ id: string }, string[]>(
+        `SELECT t.id FROM document_templates t
+         WHERE t.workspace_id = ? AND ${templateChecksum.sql}`,
+      )
+      .all(workspaceId, ...templateChecksum.params)) {
       entries.push({ entityType: "document_template", entityId: r.id, op: "put", occurredAt: ts });
     }
 
+    const savedViewChecksum = missingChecksumClause(workspaceId, "saved_view", "v.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM saved_views WHERE workspace_id = ?")
-      .all(workspaceId)) {
+      .query<{ id: string }, string[]>(
+        `SELECT v.id FROM saved_views v
+         WHERE v.workspace_id = ? AND ${savedViewChecksum.sql}`,
+      )
+      .all(workspaceId, ...savedViewChecksum.params)) {
       entries.push({ entityType: "saved_view", entityId: r.id, op: "put", occurredAt: ts });
     }
 
+    const schemaChecksum = missingChecksumClause(workspaceId, "space_property_schema", "sps.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; space_id: string | null }, [string]>(
-        "SELECT id, space_id FROM space_property_schemas WHERE workspace_id = ?",
+      .query<{ id: string; space_id: string | null }, string[]>(
+        `SELECT sps.id, sps.space_id FROM space_property_schemas sps
+         WHERE sps.workspace_id = ? AND ${schemaChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...schemaChecksum.params)) {
       entries.push({
         entityType: "space_property_schema",
         entityId: r.id,
@@ -785,11 +840,13 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const preferenceChecksum = missingChecksumClause(workspaceId, "user_preferences", "up.principal_key");
     for (const r of this.ctx.sqlite
-      .query<{ principal_key: string }, [string]>(
-        "SELECT principal_key FROM user_preferences WHERE workspace_id = ?",
+      .query<{ principal_key: string }, string[]>(
+        `SELECT up.principal_key FROM user_preferences up
+         WHERE up.workspace_id = ? AND ${preferenceChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...preferenceChecksum.params)) {
       entries.push({
         entityType: "user_preferences",
         entityId: r.principal_key,
@@ -798,11 +855,13 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const attachmentChecksum = missingChecksumClause(workspaceId, "attachment_meta", "a.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string | null }, [string]>(
-        "SELECT id, document_id FROM attachments WHERE workspace_id = ?",
+      .query<{ id: string; document_id: string | null }, string[]>(
+        `SELECT a.id, a.document_id FROM attachments a
+         WHERE a.workspace_id = ? AND ${attachmentChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...attachmentChecksum.params)) {
       const dm = r.document_id ? activeDocs.get(r.document_id) : null;
       if (r.document_id && !dm) continue;
       entries.push({
@@ -817,11 +876,13 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const assetChecksum = missingChecksumClause(workspaceId, "document_asset", "da.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; companion_document_id: string | null }, [string]>(
-        "SELECT id, companion_document_id FROM document_assets WHERE workspace_id = ?",
+      .query<{ id: string; companion_document_id: string | null }, string[]>(
+        `SELECT da.id, da.companion_document_id FROM document_assets da
+         WHERE da.workspace_id = ? AND ${assetChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...assetChecksum.params)) {
       const dm = r.companion_document_id ? activeDocs.get(r.companion_document_id) : null;
       if (r.companion_document_id && !dm) continue;
       entries.push({
@@ -836,11 +897,13 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const artifactChecksum = missingChecksumClause(workspaceId, "document_artifact", "art.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string }, [string]>(
-        "SELECT id, document_id FROM document_artifacts WHERE workspace_id = ? AND deleted_at IS NULL",
+      .query<{ id: string; document_id: string }, string[]>(
+        `SELECT art.id, art.document_id FROM document_artifacts art
+         WHERE art.workspace_id = ? AND art.deleted_at IS NULL AND ${artifactChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...artifactChecksum.params)) {
       const dm = activeDocs.get(r.document_id);
       if (!dm) continue;
       entries.push({
@@ -855,11 +918,13 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const bindingChecksum = missingChecksumClause(workspaceId, "thread_binding", "tb.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string; document_id: string }, [string]>(
-        "SELECT id, document_id FROM ade_thread_bindings WHERE workspace_id = ?",
+      .query<{ id: string; document_id: string }, string[]>(
+        `SELECT tb.id, tb.document_id FROM ade_thread_bindings tb
+         WHERE tb.workspace_id = ? AND ${bindingChecksum.sql}`,
       )
-      .all(workspaceId)) {
+      .all(workspaceId, ...bindingChecksum.params)) {
       const dm = activeDocs.get(r.document_id);
       if (!dm) continue;
       entries.push({
@@ -874,21 +939,30 @@ export class SqliteSyncRepo implements SyncRepo {
       });
     }
 
+    const calendarChecksum = missingChecksumClause(workspaceId, "calendar_event", "ce.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM calendar_events_cache WHERE workspace_id = ?")
-      .all(workspaceId)) {
+      .query<{ id: string }, string[]>(
+        `SELECT ce.id FROM calendar_events_cache ce
+         WHERE ce.workspace_id = ? AND ${calendarChecksum.sql}`,
+      )
+      .all(workspaceId, ...calendarChecksum.params)) {
       entries.push({ entityType: "calendar_event", entityId: r.id, op: "put", occurredAt: ts });
     }
 
+    const contextPackChecksum = missingChecksumClause(workspaceId, "context_pack", "cp.id");
     for (const r of this.ctx.sqlite
-      .query<{ id: string }, [string]>("SELECT id FROM context_packs WHERE workspace_id = ?")
-      .all(workspaceId)) {
+      .query<{ id: string }, string[]>(
+        `SELECT cp.id FROM context_packs cp
+         WHERE cp.workspace_id = ? AND ${contextPackChecksum.sql}`,
+      )
+      .all(workspaceId, ...contextPackChecksum.params)) {
       entries.push({ entityType: "context_pack", entityId: r.id, op: "put", occurredAt: ts });
     }
 
     if (entries.length > 0) {
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, entries);
     }
+    this.verifiedBackfillWorkspaces.add(workspaceId);
     return entries.length;
   }
 

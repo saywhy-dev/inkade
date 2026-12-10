@@ -5,11 +5,11 @@ description: "Formally verify Inkade's offline sync protocol (two-stage bootstra
 
 # Verify Inkade Offline Sync Protocol
 
-Formally model-checks every reachable interleaving of Inkade's offline sync state machine—two-stage bootstrap (`bootstrap_hot` → `bootstrap_full`), `push` → `pull` sync cycles, Mode C CVR root reconciliation, delayed pre-CVR delta responses, server `syncEpoch` rotation, and token scope revocation—against six unconditional safety invariants using TLA+ (`SyncProtocol.tla`).
+Formally model-checks every reachable interleaving of Inkade's offline sync state machine—two-stage bootstrap (`bootstrap_hot` → `bootstrap_full` with a locked hot-stage watermark), `push` → `pull` sync cycles, Mode C CVR root reconciliation, delayed pre-CVR delta responses, server `syncEpoch` rotation, and token scope revocation—against seven unconditional safety invariants using TLA+ (`SyncProtocol.tla`).
 
 ## Sync Commit & Covered Code
 
-- **Last confirmed sync commit**: `f94337eae9a004ebc70b5fffdead88ac8a6149e7`
+- **Last confirmed sync commit**: `3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0`
 - **Spec files**:
   - Model: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
   - Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
@@ -20,7 +20,7 @@ Formally model-checks every reachable interleaving of Inkade's offline sync stat
 | Layer | File | Covered Functions / Guards |
 | :--- | :--- | :--- |
 | Client cycle | `packages/sync-engine/src/core/engine-cycle.ts` | `executeSingleSyncCycle` (`bootstrap` → `push` → `pull` ordering; post-bootstrap checksum skip) |
-| Client bootstrap | `packages/sync-engine/src/core/engine-bootstrap.ts` | `runTwoStageBootstrap`, `runHotBootstrapStage`, `runFullBootstrapStage` (`expectedEpoch` & `expectedScopeHash` drift checks with `selfHealReset` restart) |
+| Client bootstrap | `packages/sync-engine/src/core/engine-bootstrap.ts` | `runTwoStageBootstrap`, `runHotBootstrapStage`, `runFullBootstrapStage` (epoch/scope drift reset; hot-stage `bootstrapStartSeq` preserved and clamped to `serverCurrentSeq`) |
 | Client push | `packages/sync-engine/src/core/engine-push-phase.ts` | `runPushPhase` (preserves existing local `meta.syncEpoch` when `pushRes.syncEpoch` differs so `runPullPhase` triggers `epoch_mismatch` rebootstrap) |
 | Client pull & CVR | `packages/sync-engine/src/core/engine-pull-phase.ts` | `runPullPhase`, `runCvrReconcile` (`rebootstrapRequired` reset, `scopeHash` mismatch CVR trigger, foreign `syncEpoch` discard, `cvrReconciledThisCycle` bound) |
 | Client hydrate/apply | `packages/sync-engine/src/core/engine-pull-apply.ts` | `hydratePullEntries` (`appliedSeqFloor`), `applyHydratedPullBatch` |
@@ -36,7 +36,7 @@ Formally model-checks every reachable interleaving of Inkade's offline sync stat
 Run this command from the repository root to see if any covered file changed since the last confirmed sync commit:
 
 ```sh
-git diff --stat f94337eae9a004ebc70b5fffdead88ac8a6149e7 -- \
+git diff --stat 3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0 -- \
   packages/sync-engine/src/core/engine-cycle.ts \
   packages/sync-engine/src/core/engine-bootstrap.ts \
   packages/sync-engine/src/core/engine-push-phase.ts \
@@ -50,7 +50,7 @@ git diff --stat f94337eae9a004ebc70b5fffdead88ac8a6149e7 -- \
   apps/server/src/services/sync/sync-push-service.ts
 ```
 
-- If the diff is **empty** and the working tree has no edits to those files, the model already matches the code at `f94337eae9a004ebc70b5fffdead88ac8a6149e7`.
+- If the diff is **empty** and the working tree has no edits to those files, the model already matches the code at `3e8b8aa13d06005d0e37b9fe24f48a85dd5c35a0`.
 - If any covered file changed, inspect the diff against the **Code-to-Model Mapping** below and update `SyncProtocol.tla` so every action stays true to the code before running the check. Never weaken an invariant to make a changed protocol pass.
 
 ## Step 2: Run the Model Checker
@@ -65,7 +65,7 @@ Write `/statechart` output to a scratch folder outside the repository so generat
 
 ## Properties Verified (Plain-Language Promises & Harm)
 
-| Invariant | Promise | Harm If Broken | Status at `f94337ea` |
+| Invariant | Promise | Harm If Broken | Status at current head |
 | :--- | :--- | :--- | :--- |
 | `NoBootstrapEpochSkewLeak` | Finishing two-stage bootstrap on a new server epoch never leaves behind a phantom document written during the hot stage from an older epoch. | Restored/reset workspaces keep deleted phantom documents locally while claiming `bootstrapComplete = true`. | **HOLDS** |
 | `NoBootstrapScopeSkewLeak` | Finishing two-stage bootstrap under a narrowed token scope never leaves behind a revoked-space document written during the hot stage. | A scoped token retains readable documents from a space revoked mid-bootstrap, bypassing CVR and post-bootstrap checksums. | **HOLDS** |
@@ -73,13 +73,15 @@ Write `/statechart` output to a scratch folder outside the repository so generat
 | `NoRevokedDocAfterSteadyPull` | Completing a steady-state pull under a narrowed scope never leaves or resurrects a revoked-space document (even if a delayed pre-CVR delta page arrives). | Revoked-space data leaks back into local replica and search index. | **HOLDS** |
 | `NoEpochRegression` | Once a client adopts epoch 2 (without `selfHealReset`), a delayed epoch-1 delta page can never regress `meta.syncEpoch` back to epoch 1. | Client corrupts its epoch cursor and triggers spurious resets or stale replays. | **HOLDS** |
 | `WatermarkNeverExceedsServer` | While synced on the server's active epoch, durable `meta.lastSeq` never exceeds the server's `currentSeq`. | Client permanently skips future server mutations whose `sync_seq <= lastSeq`. | **HOLDS** |
+| `NoBootstrapGapDocLeak` | Once the durable watermark passes a delete / tag-kind revocation committed between bootstrap stages, its local phantom is gone. | Full stage adopts a newer `bootstrapStartSeq`, skipping the gap tombstone and leaving a zombie doc in replica/FTS. | **HOLDS** |
 
 ## Code-to-Model Mapping
 
 | TLA+ Action | Real Code Site |
 | :--- | :--- |
-| `BootstrapHotStep` | `engine-bootstrap.ts` (`runHotBootstrapStage`) + `pull/bootstrap.ts` |
-| `BootstrapFullStep` | `engine-bootstrap.ts` (`runFullBootstrapStage`, including `expectedEpoch`/`expectedScopeHash` drift reset) + `pull/bootstrap.ts` |
+| `BootstrapHotStep` | `engine-bootstrap.ts` (`runHotBootstrapStage`, locks `meta.bootstrapStartSeq` from the first page) + `pull/bootstrap.ts` |
+| `BootstrapFullStep` | `engine-bootstrap.ts` (`runFullBootstrapStage`, preserves the hot watermark and clamps to `serverCurrentSeq`) + `pull/bootstrap.ts` |
+| `ServerRevokeDocInBootstrapGap` | `pull/delta.ts` content-free `del` tombstones for trash / tag / kind revocation without `scopeHash` change |
 | `StartSyncCycle` | `engine-cycle.ts` (`executeSingleSyncCycle`) |
 | `PushPhaseSkipEmpty` | `engine-push-phase.ts` (`runPushPhase`, empty outbox exit) |
 | `PushPhaseCommit` | `engine-push-phase.ts` (`runPushPhase`, `epochRotatedDuringPush` guard) + `sync-push-service.ts` (`push`) |
@@ -115,5 +117,5 @@ When you intentionally change covered sync code:
 
 ## Scope, Bounds, and Exclusions
 
-- **Verified bounds**: 1 client, 1 workspace, 2 server epochs (`{1, 2}`), 2 scopes (`"wide"` = `{s1, s2}`, `"narrow"` = `{s1}`), 2 representative documents (`doc_e1_phantom` in `s1`, `doc_d2` in `s2`), `srvSeq \in 1..2`, 1 pending offline edit slot, and 1 delayed pre-CVR delta response (`346` distinct states, `672` transitions at `f94337ea`—fits inside `/statechart`'s 500-state full-graph budget, 8 chart states / 13 arrows).
+- **Verified bounds**: 1 client, 1 workspace, 2 server epochs (`{1, 2}`), 2 scopes (`"wide"` = `{s1, s2}`, `"narrow"` = `{s1}`), 2 representative documents (`doc_e1_phantom` in `s1`, `doc_d2` in `s2`), `srvSeq \in 1..2`, 1 pending offline edit slot, and 1 delayed pre-CVR delta response plus 1 in-gap document revocation (`764` distinct states at the current head; model checking is green even though the chart is above the 500-state drawing budget).
 - **Explicitly excluded**: Multi-client concurrent conflict auto-merge (`rebase-merge.ts`), multi-page pagination within a single delta/CVR stage, post-cooldown bucket checksum repair (`engine-checksum-phase.ts`), attachment blob uploads/GC, multi-tab leader election, and mid-transaction storage crashes.

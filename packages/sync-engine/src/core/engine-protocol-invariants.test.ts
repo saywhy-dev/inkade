@@ -30,6 +30,8 @@ const SPC_B = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5GA2");
 const DOC_E1_PHANTOM = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5GB1");
 const DOC_E2_KEEP = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5GB2");
 const DOC_SPC_B = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5GB3");
+const DOC_GAP_TAG = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5GC1");
+const DOC_GAP_DELETE = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5GC2");
 
 const EPOCH_1 = "evt_epoch_1";
 const EPOCH_2 = "evt_epoch_2";
@@ -69,6 +71,16 @@ function makeDocPut(id: DocumentId, spaceId: SpaceId, title: string, syncSeq: nu
     spaceId,
     documentId: id,
     data: makeDoc(id, spaceId, title),
+  };
+}
+
+function makeDocDelete(id: DocumentId, syncSeq: number) {
+  return {
+    entityType: "document" as const,
+    entityId: id,
+    op: "del" as const,
+    syncSeq,
+    documentId: null,
   };
 }
 
@@ -608,4 +620,109 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       await engine.stop();
     }
   });
+
+  /**
+   * A mutation committed after the hot snapshot but before the full snapshot has `syncSeq` greater
+   * than the watermark the hot stage locked. The full snapshot omits the entity, so the only way
+   * to purge the hot-stage copy is a trailing delta pull from the earlier watermark.
+   */
+  async function expectGapTombstoneDelivered(
+    namespace: string,
+    docId: DocumentId,
+    gapLabel: string,
+  ): Promise<void> {
+    const replica = new MemoryReplicaStore(namespace);
+    const outbox = new MemoryOutboxStore(namespace);
+    const hotSeq = 10;
+    const gapSeq = 11;
+    const deltaWatermarks: number[] = [];
+    let cvrCalls = 0;
+
+    const transport = createBaseTransport({
+      pull: (req) => {
+        if (req.mode === "bootstrap_hot") {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: hotSeq,
+            bootstrapStartSeq: hotSeq,
+            scopeHash: SCOPE_WIDE,
+            entries: [makeDocPut(docId, SPC_A, `Hot stage ${gapLabel}`, hotSeq)],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 0,
+          });
+        }
+        if (req.mode === "bootstrap_full") {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: gapSeq,
+            bootstrapStartSeq: gapSeq,
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: gapSeq,
+          });
+        }
+        if (req.mode === "cvr_reconcile") {
+          cvrCalls += 1;
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: gapSeq,
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: req.lastSyncSeq,
+          });
+        }
+        deltaWatermarks.push(req.lastSyncSeq);
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: EPOCH_1,
+          serverCurrentSeq: gapSeq,
+          scopeHash: SCOPE_WIDE,
+          entries: req.lastSyncSeq < gapSeq ? [makeDocDelete(docId, gapSeq)] : [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: gapSeq,
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace,
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      fallbackPullIntervalMs: 0,
+    });
+    await engine.start();
+    try {
+      await engine.syncNow();
+      // The full stage must not advance the durable watermark past the hot-stage snapshot.
+      expect(deltaWatermarks).toEqual([hotSeq]);
+      expect(cvrCalls).toBe(0);
+      expect((await replica.getMeta())?.lastSeq).toBe(gapSeq);
+      expect(await replica.getEntity("document", docId)).toBeNull();
+    } finally {
+      await engine.stop();
+    }
+  }
+
+  test("NoBootstrapGapTombstoneLeak: tag-scope revocation between hot and full bootstrap is purged by the trailing delta", async () => {
+    await expectGapTombstoneDelivered("fv-boot-tag-gap", DOC_GAP_TAG, "tag revocation");
+  });
+
+  test("NoBootstrapGapTombstoneLeak: unrestricted document trash between hot and full bootstrap is purged by the trailing delta", async () => {
+    await expectGapTombstoneDelivered("fv-boot-delete-gap", DOC_GAP_DELETE, "trash");
+  });
+
 });

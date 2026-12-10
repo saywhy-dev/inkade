@@ -8,6 +8,21 @@ import { createInitialMeta, MAX_BOOTSTRAP_RESTARTS } from "./engine-helpers.ts";
 import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
 
+/**
+ * Keeps the watermark locked by the first bootstrap page for the whole two-stage bootstrap.
+ * A later full-stage page may report a newer `bootstrapStartSeq`; adopting it would silently
+ * skip every tombstone committed in the hot-to-full gap. The clamp also guarantees that the
+ * durable watermark can never exceed the server's reported sequence counter.
+ */
+function lockBootstrapStartSeq(
+  lockedSeq: number | null,
+  res: SyncPullResponse,
+): number {
+  const serverSeq = Math.max(0, Math.floor(res.serverCurrentSeq));
+  const candidate = lockedSeq ?? res.bootstrapStartSeq ?? serverSeq;
+  return Math.max(0, Math.min(Math.floor(candidate), serverSeq));
+}
+
 async function resetReplicaForBootstrapRetry(
   ctx: EngineRuntimeContext,
   stageLabel: string,
@@ -65,9 +80,7 @@ async function runHotBootstrapStage(
     expectedEpoch = res.syncEpoch;
     expectedScopeHash = res.scopeHash;
 
-    if (lockedHotSeq === null) {
-      lockedHotSeq = res.bootstrapStartSeq ?? res.serverCurrentSeq;
-    }
+    lockedHotSeq = lockBootstrapStartSeq(lockedHotSeq, res);
     const hydrated = await hydratePullEntries(ctx, res.entries);
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,
@@ -93,8 +106,10 @@ async function runFullBootstrapStage(
   const metaBeforeFull = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
   let fullCursor: string | null =
     metaBeforeFull.bootstrapPhase === "full" ? metaBeforeFull.bootstrapCursor : null;
-  let lockedStartSeq: number | null =
-    fullCursor !== null ? metaBeforeFull.bootstrapStartSeq : null;
+  // The hot stage already locked the watermark at its snapshot seq. The full stage must keep
+  // that earlier value (including when it starts a fresh page sequence) so the immediately
+  // following delta pull replays every tombstone from the hot-to-full gap.
+  let lockedStartSeq: number | null = metaBeforeFull.bootstrapStartSeq;
   let expectedEpoch: string | null = metaBeforeFull.syncEpoch;
   let expectedScopeHash: string | null = metaBeforeFull.scopeHash;
 
@@ -129,9 +144,7 @@ async function runFullBootstrapStage(
     expectedEpoch = res.syncEpoch;
     expectedScopeHash = res.scopeHash;
 
-    if (lockedStartSeq === null) {
-      lockedStartSeq = res.bootstrapStartSeq ?? res.serverCurrentSeq;
-    }
+    lockedStartSeq = lockBootstrapStartSeq(lockedStartSeq, res);
 
     const hydrated = await hydratePullEntries(ctx, res.entries);
     const isFinalPage = !res.hasMore || res.nextCursor === null;
