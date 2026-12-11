@@ -600,12 +600,22 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.getByRole("button", { name: "P1", exact: true }).click();
     await expect(priorityTrigger).toContainText("P1");
 
-    // Enable Tags & Properties in Display Options (V8 defaults both to false)
+    // Enable Tags & Properties in Display Options (V8 defaults both to false) and wait for PATCH /api/v1/preferences before reload
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
     const displayPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
     await expect(displayPopover).toBeVisible();
-    await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
-    await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/preferences") &&
+          res.request().method() === "PATCH" &&
+          res.ok(),
+      ),
+      (async () => {
+        await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
+        await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
+      })(),
+    ]);
     await page.keyboard.press("Escape");
 
     const tagsTrigger = page.getByTestId(`library-inline-tags-${articleId}`);
