@@ -400,9 +400,31 @@ PullCvrPage2 ==
                          cBootComplete, cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone,
                          staleDelta, cBootStartSeq>>
 
-\* runChecksumRepairPhase + repairDriftedEntityTypeBuckets (engine-checksum-phase.ts):
-\* Fail-closed on rebootstrapRequired / manifest / syncEpoch / scopeHash drift without wiping buckets.
-ChecksumRepairStep ==
+\* Step 1 of runChecksumRepairPhase (engine-checksum-phase.ts:182-205):
+\* GET /api/v1/sync/checksums returns { syncEpoch, serverCurrentSeq, stale, buckets }
+\* (NO entityTypeManifestHash / NO scopeHash). When stale=TRUE or 0 buckets drifted,
+\* the non-forced phase skips repair and returns to idle untouched; next pull_delta catches drift.
+ChecksumProbeStaleSkip ==
+  /\ pc = "checksum"
+  /\ pc' = "idle"
+  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope,
+                 cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
+                 cHasGapDoc, cSeenManifest, cOutbox, cvrDone, everAdoptedE2, staleDelta,
+                 cCvrEpoch, cCvrScope>>
+
+\* Step 2 of runChecksumRepairPhase (engine-checksum-phase.ts:207-212):
+\* Non-stale /sync/checksums response with changed syncEpoch triggers fail-closed reset directly.
+ChecksumProbeEpochReset ==
+  /\ pc = "checksum"
+  /\ cEpoch /= 0
+  /\ cEpoch /= srvEpoch
+  /\ SelfHealResetToBoot
+  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta>>
+
+\* Step 3: repairDriftedEntityTypeBuckets (engine-checksum-phase.ts:69-140, 219-231):
+\* Non-stale drifted bucket issues bucket-filtered pull (carrying rebootstrapRequired,
+\* entityTypeManifestHash, syncEpoch, scopeHash). Fail-closed reset & outer-loop abort on drift.
+ChecksumRepairDriftedBucket ==
   /\ pc = "checksum"
   /\ IF (srvManifest /= ClientManifest)
         \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
@@ -434,7 +456,9 @@ Next ==
   \/ PullCvrPage1
   \/ PullCvrAbortMidway
   \/ PullCvrPage2
-  \/ ChecksumRepairStep
+  \/ ChecksumProbeStaleSkip
+  \/ ChecksumProbeEpochReset
+  \/ ChecksumRepairDriftedBucket
 
 \* ==================== Safety Invariants (All Unconditional) ====================
 

@@ -82,9 +82,13 @@ export const step = (action, from, to) => {
     case "PullCvrPage2":
       if (to.pc === "boot_hot") return "CVR page 2 detects epoch/scope/manifest drift, reset";
       return "CVR final page commits scope & epoch with cascade cleanup";
-    case "ChecksumRepairStep":
-      if (to.pc === "boot_hot") return "checksum detects epoch/scope/manifest drift, reset";
-      return "checksum verification completes cleanly";
+    case "ChecksumProbeStaleSkip":
+      return "checksum probe returns stale or clean, skips repair until next pull";
+    case "ChecksumProbeEpochReset":
+      return "checksum probe detects syncEpoch change, resets replica";
+    case "ChecksumRepairDriftedBucket":
+      if (to.pc === "boot_hot") return "bucket repair pull detects epoch/scope/manifest drift, reset";
+      return "drifted bucket repair completes cleanly";
     default: return action;
   }
 };

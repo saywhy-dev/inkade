@@ -42,6 +42,35 @@ describe("OptionalSelect & FilterSelect", () => {
     expect(filterHtml).not.toContain(">__all__<");
   });
 
+  it("renders muted placeholder instead of action emptyLabel in closed trigger when placeholder is provided", () => {
+    const optionalHtml = renderToStaticMarkup(
+      <OptionalSelect<SpaceKey>
+        emptyLabel="Clear"
+        onValueChange={() => {}}
+        options={SPACE_OPTIONS}
+        placeholder="Select a space..."
+        testId="opt-placeholder"
+        value={null}
+      />,
+    );
+    expect(optionalHtml).toContain("Select a space...");
+    expect(optionalHtml).toContain("text-muted-foreground");
+    expect(optionalHtml).not.toContain(">Clear<");
+
+    const filterHtml = renderToStaticMarkup(
+      <FilterSelect<SpaceKey>
+        allLabel="All spaces"
+        onValueChange={() => {}}
+        options={SPACE_OPTIONS}
+        placeholder="All spaces"
+        testId="flt-placeholder"
+        value={null}
+      />,
+    );
+    expect(filterHtml).toContain("All spaces");
+    expect(filterHtml).not.toContain("text-muted-foreground");
+  });
+
   it("renders the matching option label when a non-null value is selected", () => {
     const html = renderToStaticMarkup(
       <OptionalSelect<SpaceKey>

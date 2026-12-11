@@ -419,6 +419,50 @@ describe("SpaceHubView", () => {
     expect(tabChanges).toEqual(["docs"]);
   });
 
+  it("embeds Projects toolbar directly into WorkspaceLayout header inside Space Hub without duplicate h1", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const project = makeTestProject({
+      id: asProjectId("prj_space_embed"),
+      spaceId: space.id,
+      name: "Embedded Kernel Project",
+      keyPrefix: "EMB",
+    });
+    const summary: SpaceSummaryResponse = {
+      spaceId: space.id,
+      documentCount: 1,
+      openTaskCount: 0,
+      completedTaskCount: 0,
+      activeThreadCount: 0,
+      waitingThreadCount: 0,
+      openCommentCount: 0,
+      pinnedDocuments: [],
+    };
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.spaces.getSummary = () => Promise.resolve(summary);
+    client.projects.list = () => Promise.resolve([project]);
+    client.tasks.list = () => Promise.resolve([]);
+
+    const router = mountWithSpaceRouter(<SpaceHubView spaceId={space.id} tab="projects" />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-header"]') !== null,
+      { label: "embedded projects header mounted" },
+    );
+
+    const header = harness.container.querySelector('[data-testid="projects-header"]');
+    expect(header?.querySelector('[data-testid="projects-search-input"]')).not.toBeNull();
+    expect(header?.querySelector('[data-testid="projects-create-btn"]')).not.toBeNull();
+    expect(header?.querySelector("h1")).toBeNull();
+    expect(harness.container.querySelectorAll("h1").length).toBe(1);
+    expect(harness.container.textContent).toContain("Embedded Kernel Project");
+  });
+
   it("supports docs/tasks/projects/collab in spaceSearchSchema", () => {
     const legacyParsed = spaceSearchSchema.parse({
       view: "table",

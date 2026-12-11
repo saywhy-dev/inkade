@@ -9,6 +9,7 @@ import { lazyNamed } from "../../router/lazy-named.ts";
 import { SpaceHubEmbedProvider } from "../library/space-hub-embed-context.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -72,6 +73,31 @@ function SpaceEmptyTasksState({
   );
 }
 
+function SpaceCollabHeader({
+  summary,
+}: {
+  readonly summary: ReturnType<typeof useInkadeSpaceSummary>["data"];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <ViewHeaderBar
+      testId="space-collab-header"
+      title={
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <span className="truncate font-medium text-foreground">
+            {t("spaceHub.tabCollaboration")}
+          </span>
+          {summary ? (
+            <span className="shrink-0 font-mono text-[11px] tabular-nums">
+              {`${t("spaceHub.statActiveThreads")}: ${summary.activeThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openCommentCount}`}
+            </span>
+          ) : null}
+        </div>
+      }
+    />
+  );
+}
+
 function SpaceHubBody({
   activeTab,
   spaceId,
@@ -80,7 +106,7 @@ function SpaceHubBody({
   isReadOnly,
   showEmptyTasksState,
   effectiveTaskUrlState,
-  pinnedDocuments,
+  summary,
   onTaskUrlStateChange,
   renderDocsTab,
   renderTasksTab,
@@ -92,11 +118,7 @@ function SpaceHubBody({
   readonly isReadOnly: boolean;
   readonly showEmptyTasksState: boolean;
   readonly effectiveTaskUrlState: TasksViewUrlState;
-  readonly pinnedDocuments: ReturnType<typeof useInkadeSpaceSummary>["data"] extends infer D
-    ? D extends { readonly pinnedDocuments: infer P }
-      ? P
-      : undefined
-    : undefined;
+  readonly summary: ReturnType<typeof useInkadeSpaceSummary>["data"];
   readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
 }): React.ReactElement {
   if (activeTab === "docs") {
@@ -143,17 +165,15 @@ function SpaceHubBody({
 
   if (activeTab === "projects") {
     return (
-      <WorkspaceLayout paneManaged>
-        <Suspense fallback={<LibraryListSkeleton />}>
-          <LazyProjectsView embeddedInSpaceHub readonly={isReadOnly} spaceId={spaceId} />
-        </Suspense>
-      </WorkspaceLayout>
+      <Suspense fallback={<LibraryListSkeleton />}>
+        <LazyProjectsView embeddedInSpaceHub readonly={isReadOnly} spaceId={spaceId} />
+      </Suspense>
     );
   }
 
   return (
-    <WorkspaceLayout paneManaged>
-      <SpaceCollaborationTab pinnedDocuments={pinnedDocuments} spaceId={spaceId} />
+    <WorkspaceLayout header={<SpaceCollabHeader summary={summary} />} paneManaged>
+      <SpaceCollaborationTab pinnedDocuments={summary?.pinnedDocuments} spaceId={spaceId} />
     </WorkspaceLayout>
   );
 }
@@ -296,11 +316,11 @@ export function SpaceHubView({
             effectiveTaskUrlState={effectiveTaskUrlState}
             isReadOnly={isReadOnly}
             onTaskUrlStateChange={handleTaskUrlStateChange}
-            pinnedDocuments={summary?.pinnedDocuments}
             renderDocsTab={renderDocsTab}
             renderTasksTab={renderTasksTab}
             showEmptyTasksState={showEmptyTasksState}
             spaceId={spaceId}
+            summary={summary}
             urlState={urlState}
           />
         </div>

@@ -4,7 +4,6 @@ import { useInkadeProjects, useInkadeSpaces, useInkadeTasks } from "@inkade/sdk/
 import {
   Badge,
   Button,
-  Checkbox,
   cn,
   Empty,
   EmptyContent,
@@ -12,13 +11,11 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  FilterSelect,
-  Input,
   ScrollArea,
   SpaceColorBadge,
   SpaceIcon,
 } from "@inkade/ui";
-import { FolderKanbanIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from "@inkade/ui/icons";
+import { FolderKanbanIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -31,9 +28,9 @@ import {
   computeProjectTaskStats,
   getProjectStatusLabelKey,
   getProjectStatusStyle,
-  PROJECT_STATUS_ORDER,
   sortProjects,
 } from "./project-presenters.ts";
+import { EmbeddedProjectsHeader, ProjectsFilterToolbar } from "./ProjectsToolbar.tsx";
 
 export interface ProjectsViewProps {
   readonly spaceId?: SpaceId | undefined;
@@ -108,57 +105,6 @@ function ProjectListCard({
         </div>
       </div>
     </button>
-  );
-}
-
-function ProjectsFilterToolbar({
-  searchQuery,
-  onSearchQueryChange,
-  scopedSpaceId,
-  spaceFilter,
-  onSpaceFilterChange,
-  spaces,
-  statusFilter,
-  onStatusFilterChange,
-  includeArchived,
-  onIncludeArchivedChange,
-  isReadOnly,
-  onOpenCreate,
-}: {
-  readonly searchQuery: string;
-  readonly onSearchQueryChange: (val: string) => void;
-  readonly scopedSpaceId: SpaceId | undefined;
-  readonly spaceFilter: string | null;
-  readonly onSpaceFilterChange: (val: string | null) => void;
-  readonly spaces: readonly Space[];
-  readonly statusFilter: ProjectStatus | "all";
-  readonly onStatusFilterChange: (val: ProjectStatus | "all") => void;
-  readonly includeArchived: boolean;
-  readonly onIncludeArchivedChange: (val: boolean) => void;
-  readonly isReadOnly: boolean;
-  readonly onOpenCreate: () => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5 lg:px-6">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <Input aria-label={t("projects.searchPlaceholder")} className="w-56 sm:w-72" data-testid="projects-search-input" onChange={(e) => onSearchQueryChange(e.target.value)} placeholder={t("projects.searchPlaceholder")} size="sm" startAddon={<SearchIcon />} value={searchQuery} />
-        {!scopedSpaceId ? (
-          <FilterSelect allLabel={t("projects.allSpaces")} className="w-44" onValueChange={onSpaceFilterChange} options={spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))} placeholder={t("projects.allSpaces")} size="sm" value={spaceFilter} />
-        ) : null}
-        <FilterSelect allLabel={t("projects.statusAll")} className="w-36" onValueChange={(next) => onStatusFilterChange(next ?? "all")} options={PROJECT_STATUS_ORDER.map((s) => ({ value: s, label: t(getProjectStatusLabelKey(s)) }))} placeholder={t("projects.statusAll")} size="sm" value={statusFilter === "all" ? null : statusFilter} />
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-          <Checkbox checked={includeArchived} onCheckedChange={(checked) => onIncludeArchivedChange(Boolean(checked))} />
-          <span>{t("projects.includeArchived")}</span>
-        </label>
-      </div>
-      {!isReadOnly ? (
-        <Button data-testid="projects-create-btn" onClick={onOpenCreate} size="sm" type="button">
-          <PlusIcon className="size-3.5" />
-          <span>{t("projects.newProject")}</span>
-        </Button>
-      ) : null}
-    </div>
   );
 }
 
@@ -262,23 +208,35 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
     );
   }, [effectiveSpaceId, includeArchived, projectsQuery.data, searchQuery, statusFilter]);
 
-  const body = (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden" data-testid="projects-view">
-      <ProjectsFilterToolbar includeArchived={includeArchived} isReadOnly={isReadOnly} onIncludeArchivedChange={setIncludeArchived} onOpenCreate={() => setCreateOpen(true)} onSearchQueryChange={setSearchQuery} onSpaceFilterChange={setSpaceFilter} onStatusFilterChange={setStatusFilter} scopedSpaceId={scopedSpaceId} searchQuery={searchQuery} spaceFilter={spaceFilter} spaces={spaces} statusFilter={statusFilter} />
-      <ProjectsBodyGrid hasData={Boolean(projectsQuery.data)} isError={projectsQuery.isError} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} tasksByProjectId={tasksByProjectId} />
-      {!isReadOnly ? (
-        <CreateProjectDialog defaultSpaceId={effectiveSpaceId} onCreated={(created) => navigation.openProject(created.id)} onOpenChange={setCreateOpen} open={createOpen} spaces={spaces} />
-      ) : null}
-    </div>
+  const toolbarProps = {
+    searchQuery, onSearchQueryChange: setSearchQuery, statusFilter, onStatusFilterChange: setStatusFilter,
+    includeArchived, onIncludeArchivedChange: setIncludeArchived, isReadOnly, onOpenCreate: () => setCreateOpen(true),
+  };
+  const header = embeddedInSpaceHub ? (
+    <EmbeddedProjectsHeader {...toolbarProps} />
+  ) : (
+    <ViewHeaderBar
+      testId="projects-header"
+      title={
+        <div className="flex items-center gap-2">
+          <h1 className="text-sm font-semibold text-foreground">{t("projects.title")}</h1>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">{filteredProjects.length}</span>
+        </div>
+      }
+    />
   );
 
-  if (embeddedInSpaceHub) return body;
   return (
-    <WorkspaceLayout
-      header={<ViewHeaderBar testId="projects-header" title={<div className="flex items-center gap-2"><h1 className="text-sm font-semibold text-foreground">{t("projects.title")}</h1><span className="font-mono text-xs text-muted-foreground tabular-nums">{filteredProjects.length}</span></div>} />}
-      paneManaged
-    >
-      {body}
+    <WorkspaceLayout header={header} paneManaged>
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden" data-testid="projects-view">
+        {!embeddedInSpaceHub ? (
+          <ProjectsFilterToolbar {...toolbarProps} onSpaceFilterChange={setSpaceFilter} scopedSpaceId={scopedSpaceId} spaceFilter={spaceFilter} spaces={spaces} />
+        ) : null}
+        <ProjectsBodyGrid hasData={Boolean(projectsQuery.data)} isError={projectsQuery.isError} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} tasksByProjectId={tasksByProjectId} />
+        {!isReadOnly ? (
+          <CreateProjectDialog defaultSpaceId={effectiveSpaceId} onCreated={(created) => navigation.openProject(created.id)} onOpenChange={setCreateOpen} open={createOpen} spaces={spaces} />
+        ) : null}
+      </div>
     </WorkspaceLayout>
   );
 }
