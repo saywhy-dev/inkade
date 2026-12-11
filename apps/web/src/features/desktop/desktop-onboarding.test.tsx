@@ -355,7 +355,7 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     // Error callout + Resume from Checkpoint button appear with saved progressbar state
     const errorCallout = container.querySelector('[data-testid="migration-error-callout"]');
     expect(errorCallout?.textContent).toContain("Temporary network drop during attachments");
-    expect(errorCallout?.textContent).toContain("1 completed attachment(s)");
+    expect(errorCallout?.textContent).toContain("1 completed attachments");
     const progressBar = container.querySelector('[role="progressbar"]');
     expect(progressBar?.getAttribute("aria-valuenow")).toBe("44");
 
@@ -432,7 +432,7 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
       "2026-12-07T02:15:00.000Z",
     );
     expect(container.querySelector('[data-testid="mirror-stats-summary"]')?.textContent).toContain(
-      "7 document(s)",
+      "7 documents",
     );
 
     // Verify zh-CN i18n rendering works cleanly

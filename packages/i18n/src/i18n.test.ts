@@ -170,4 +170,108 @@ describe("@inkade/i18n", () => {
     }
     setInkadeLocale("zh-CN");
   });
+
+  it("keeps exactly one Chinese term per concept (高亮 / 批注 / 待办 / 检查器 / 上下文包)", () => {
+    initInkadeI18n("zh-CN");
+    expect(t("library.surfaceHighlightsTab")).toBe("高亮");
+    expect(t("library.highlightsCountLabel", { count: 3 })).toBe("3 条高亮");
+    expect(t("sync.orphanedHighlightBadge")).toBe("游离高亮");
+    expect(t("ask.lockedHighlightsCount", { count: 2 })).toBe("已锁定 2 条高亮");
+    expect(t("inspector.title")).toBe("检查器");
+    expect(t("inspector.closeAria")).toBe("关闭检查器");
+    expect(t("connect.statPacks")).toBe("上下文包");
+    expect(t("connect.statTokens")).toBe("活跃令牌");
+    expect(t("tasks.groupAddTask")).toBe("添加待办");
+    expect(t("tasks.boardQuickAddPlaceholder")).toBe("待办标题…");
+    expect(t("settings.allSpacesWildcard")).toBe("全部空间");
+    expect(t("command.goSettingsLabel")).toBe("打开设置");
+    expect(t("scope.allWorkspaceSpaces")).toBe("全部工作区空间");
+    setInkadeLocale("zh-CN");
+  });
+
+  it("exposes the Wave 0 unified error/404 copy and Wave 1-4 convergence keys symmetrically", () => {
+    // Each entry doubles as the reference that keeps a staged key alive for `check:i18n`.
+    const expected = {
+      "tasks.loadFailedTitle": ["无法加载待办", "Unable to load tasks"],
+      "tasks.loadFailedDesc": [
+        "请检查访问范围或网络连接后重试。",
+        "Check your access scope or network connection and try again.",
+      ],
+      "tasks.boardUpcomingCombined": ["明天及以后", "Tomorrow & later"],
+      "tasks.scheduleMoreOptions": ["更多排期选项", "More options"],
+      "tasks.priorityUrgent": ["紧急", "Urgent"],
+      "tasks.priorityHigh": ["高", "High"],
+      "tasks.priorityMedium": ["中", "Medium"],
+      "tasks.priorityLow": ["低", "Low"],
+      "trash.loadFailedTitle": ["无法加载废纸篓", "Unable to load trash"],
+      "trash.loadFailedDesc": [
+        "请检查访问范围或网络连接后重试。",
+        "Check your access scope or network connection and try again.",
+      ],
+      "trash.retentionHint": [
+        "废纸篓中的内容会一直保留，直到你恢复或永久删除。",
+        "Trash keeps everything until you restore an item or delete it permanently.",
+      ],
+      "library.loadFailedTitle": ["无法加载知识库", "Unable to load library"],
+      "library.loadFailedDesc": [
+        "请检查访问范围或网络连接后重试。",
+        "Check your access scope or network connection and try again.",
+      ],
+      "library.boardGroupBySpace": ["按空间分组", "Group by Space"],
+      "library.boardEmptySwitchToSpace": [
+        "当前分组下无文档，切换为按空间分组",
+        "No documents under this grouping — switch to Space",
+      ],
+      "spaceHub.loadFailedTitle": ["无法加载空间内容", "Unable to load space"],
+      "spaceHub.loadFailedDesc": [
+        "请检查访问范围或网络连接后重试。",
+        "Check your access scope or network connection and try again.",
+      ],
+      "spaceHub.notFoundTitle": ["未找到该空间", "Space not found"],
+      "spaceHub.notFoundDesc": [
+        "该空间可能已归档或删除，也可能超出你的访问范围。",
+        "This Space may have been archived or deleted, or it is outside your access scope.",
+      ],
+      "spaceHub.backToLibrary": ["返回知识库", "Back to Library"],
+      "document.notFoundTitle": ["未找到该文档", "Document not found"],
+      "document.notFoundDesc": [
+        "它可能已被删除、移入废纸篓，或已超出你的访问范围。",
+        "It may have been deleted, moved to Trash, or moved outside your access scope.",
+      ],
+      "document.backToLibrary": ["返回知识库", "Back to Library"],
+      "document.headerMenuViewGroup": ["查看", "View"],
+      "document.headerMenuEditGroup": ["编辑", "Edit"],
+      "document.headerMenuFileGroup": ["文件", "File"],
+      "command.openPreferencesLabel": ["打开个人偏好", "Open Preferences"],
+      "command.openPreferencesDesc": [
+        "外观、语言与个人默认项",
+        "Appearance, language, and personal defaults",
+      ],
+      "command.switchLanguageLabel": ["切换界面语言", "Switch Language"],
+      "command.switchLanguageDesc": [
+        "在中文与英文之间切换",
+        "Toggle the interface between Chinese and English",
+      ],
+      "inspector.tabAnnotationsShort": ["批注", "Notes"],
+      "inspector.tabActivityShort": ["动态", "Activity"],
+      "graph.legendSpacesTitle": ["空间配色", "Spaces"],
+      "graph.pageTitle": ["知识图谱", "Knowledge Graph"],
+      "composer.collapseModal": ["收起弹窗", "Collapse"],
+      "composer.expandModal": ["扩大弹窗", "Expand"],
+    } as const;
+
+    const keys = Object.keys(expected) as (keyof typeof expected)[];
+
+    initInkadeI18n("zh-CN");
+    for (const key of keys) {
+      expect(t(key)).toBe(expected[key][0]);
+    }
+
+    setInkadeLocale("en-US");
+    for (const key of keys) {
+      expect(t(key)).toBe(expected[key][1]);
+    }
+
+    setInkadeLocale("zh-CN");
+  });
 });

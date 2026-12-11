@@ -36,6 +36,70 @@ export function extractPlaceholders(value: string): string[] {
   return [...new Set(found.map((m) => m.replace(/^\{\{\s*|\s*\}\}$/g, "")))].sort();
 }
 
+export type LocaleId = "zh-CN" | "en-US";
+
+/**
+ * Copy-style rules that must never reach a shipped surface again. They are the
+ * permanent gate for RC-7 ("文案成品度"): machine plurals, design-doc wildcards,
+ * and the Chinese terminology drift that three separate audit lanes kept finding.
+ */
+export interface LocaleStyleRule {
+  readonly id: string;
+  readonly message: string;
+  readonly locales: readonly LocaleId[];
+  readonly pattern: RegExp;
+}
+
+export const LOCALE_STYLE_RULES: readonly LocaleStyleRule[] = [
+  {
+    id: "machine-plural",
+    message: 'machine plural "(s)" — write a natural count phrase, e.g. "{{count}} nodes"',
+    locales: ["zh-CN", "en-US"],
+    pattern: /\(s\)/,
+  },
+  {
+    id: "machine-wildcard",
+    message: 'stray design-doc wildcard "(*)" — drop the marker, e.g. "All Spaces"',
+    locales: ["zh-CN", "en-US"],
+    pattern: /\(\*\)/,
+  },
+  {
+    id: "cjk-highlight-synonym",
+    message: "use 高亮 for a highlight — only the text format 下划线 (underline) may contain 划线",
+    locales: ["zh-CN"],
+    pattern: /(?<!下)划线/,
+  },
+  {
+    id: "cjk-bare-inspector",
+    message: 'use 检查器 for the Inspector panel — never the bare English word "Inspector"',
+    locales: ["zh-CN"],
+    pattern: /\bInspector\b/,
+  },
+];
+
+/** Every locale string that breaks a {@link LOCALE_STYLE_RULES} entry. */
+export function findStyleViolations(
+  zhCatalog: Record<string, unknown>,
+  enCatalog: Record<string, unknown>,
+): string[] {
+  const catalogs: Readonly<Record<LocaleId, Map<string, string>>> = {
+    "zh-CN": flattenCatalog(zhCatalog),
+    "en-US": flattenCatalog(enCatalog),
+  };
+  const violations: string[] = [];
+  for (const rule of LOCALE_STYLE_RULES) {
+    for (const locale of rule.locales) {
+      for (const [key, value] of catalogs[locale].entries()) {
+        if (!rule.pattern.test(value)) continue;
+        violations.push(
+          `[${locale}] ${rule.id} on "${key}": ${rule.message} — got ${JSON.stringify(value)}`,
+        );
+      }
+    }
+  }
+  return violations.sort();
+}
+
 export interface I18nReferenceIndex {
   /** Every string literal found in source (exact key matches). */
   readonly literals: Set<string>;
@@ -112,6 +176,7 @@ export function buildReferenceIndex(rootDir: string): I18nReferenceIndex {
 export interface CatalogCheckResult {
   readonly errors: string[];
   readonly unused: string[];
+  readonly styleViolations: string[];
   readonly keyCount: number;
 }
 
@@ -152,15 +217,17 @@ export function checkCatalogs(
   }
 
   const unused = findUnusedKeys(zh.keys(), index);
-  return { errors, unused, keyCount: zh.size };
+  const styleViolations = findStyleViolations(zhCatalog, enCatalog);
+  return { errors, unused, styleViolations, keyCount: zh.size };
 }
 
 function main(): void {
   const index = buildReferenceIndex(REPO_ROOT);
-  const { errors, unused, keyCount } = checkCatalogs(zhCN, enUS, index);
+  const { errors, unused, styleViolations, keyCount } = checkCatalogs(zhCN, enUS, index);
 
   const problems = [
     ...errors,
+    ...styleViolations,
     ...unused.map((key) => `[unused] Key "${key}" is never referenced by any source file`),
   ];
 
@@ -173,7 +240,8 @@ function main(): void {
   }
 
   console.log(
-    `i18n check passed: ${keyCount} keys verified symmetrically across zh-CN and en-US, 0 unused keys.`,
+    `i18n check passed: ${keyCount} keys verified symmetrically across zh-CN and en-US, ` +
+      `0 unused keys, 0 copy-style violations (${LOCALE_STYLE_RULES.length} rules).`,
   );
 }
 

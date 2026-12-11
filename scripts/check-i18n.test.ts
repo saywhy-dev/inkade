@@ -7,6 +7,7 @@ import {
   buildReferenceIndex,
   checkCatalogs,
   extractPlaceholders,
+  findStyleViolations,
   findUnusedKeys,
   flattenCatalog,
 } from "./check-i18n.ts";
@@ -69,6 +70,62 @@ describe("check-i18n unused key scanner", () => {
   });
 });
 
+describe("check-i18n copy-style rules", () => {
+  function violationsOf(zh: Record<string, unknown>, en: Record<string, unknown>): string[] {
+    return findStyleViolations(zh, en);
+  }
+
+  it("rejects the machine plural placeholder in either locale", () => {
+    const violations = violationsOf(
+      { ns: { nodes: "{{count}} 个节点" } },
+      { ns: { nodes: "{{count}} node(s)" } },
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("machine-plural");
+    expect(violations[0]).toContain("ns.nodes");
+  });
+
+  it("rejects the stray design-doc wildcard in either locale", () => {
+    expect(
+      violationsOf({ a: "全部空间" }, { a: "All Spaces (*)" }).map((v) => v.split(" on ")[0]),
+    ).toEqual(["[en-US] machine-wildcard"]);
+    expect(
+      violationsOf({ a: "全部空间 (*)" }, { a: "All Spaces" }).map((v) => v.split(" on ")[0]),
+    ).toEqual(["[zh-CN] machine-wildcard"]);
+  });
+
+  it("rejects the 划线 synonym in zh-CN but keeps the 下划线 text format", () => {
+    const violations = violationsOf(
+      { ns: { tab: "划线", underline: "下划线", note: "下划线段落" } },
+      { ns: { tab: "Highlights", underline: "Underline", note: "Underline paragraph" } },
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("cjk-highlight-synonym");
+    expect(violations[0]).toContain("ns.tab");
+  });
+
+  it("rejects a bare English Inspector in zh-CN but keeps it in en-US", () => {
+    const violations = violationsOf(
+      { inspector: { title: "Inspector", closeAria: "关闭检查器" } },
+      { inspector: { title: "Inspector", closeAria: "Close Inspector" } },
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("cjk-bare-inspector");
+    expect(violations[0]).toContain("inspector.title");
+  });
+
+  it("surfaces style violations through checkCatalogs", () => {
+    const { styleViolations, errors } = checkCatalogs(
+      { a: "{{count}} 条", b: "高亮" },
+      { a: "{{count}} item(s)", b: "Highlights" },
+      EMPTY_INDEX,
+    );
+    expect(errors).toEqual([]);
+    expect(styleViolations).toHaveLength(1);
+    expect(styleViolations[0]).toContain("machine-plural");
+  });
+});
+
 describe("check-i18n reference index over source files", () => {
   const root = mkdtempSync(join(tmpdir(), "inkade-i18n-"));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -115,8 +172,9 @@ describe("check-i18n repository gate", () => {
   it("has zero unused keys across the whole repository", () => {
     const root = join(import.meta.dir, "..");
     const index = buildReferenceIndex(root);
-    const { errors, unused } = checkCatalogs(zhCN, enUS, index);
+    const { errors, unused, styleViolations } = checkCatalogs(zhCN, enUS, index);
     expect(errors).toEqual([]);
+    expect(styleViolations).toEqual([]);
     expect(unused).toEqual([]);
   });
 });

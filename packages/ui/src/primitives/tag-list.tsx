@@ -15,12 +15,14 @@ export function computeVisibleTagCount(
   overflowWidth: number,
   gap = 4,
   minVisible = 1,
+  safetyPadding = 0,
 ): number {
   if (itemWidths.length === 0) return 0;
   if (!Number.isFinite(availableWidth) || availableWidth <= 0) {
     return itemWidths.length;
   }
 
+  const effectiveBudget = Math.max(0, availableWidth - Math.max(0, safetyPadding));
   let used = 0;
   let visible = 0;
 
@@ -31,7 +33,7 @@ export function computeVisibleTagCount(
     const neededWithOverflow =
       nextUsed + (remainingAfter > 0 ? gap + Math.max(0, overflowWidth) : 0);
 
-    if (neededWithOverflow > availableWidth) {
+    if (neededWithOverflow > effectiveBudget) {
       break;
     }
     used = nextUsed;
@@ -79,30 +81,53 @@ export function TagList({
     );
   }, [maxFallbackVisible, tags.length]);
 
+  const tagsKey = tags.join("\0");
+
   useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
     const measure = measureRef.current;
     if (!container || !measure || tags.length === 0) return;
 
+    let cancelled = false;
     const update = () => {
-      const available = container.clientWidth;
+      if (cancelled) return;
+      const rect = container.getBoundingClientRect();
+      const styles = getComputedStyle(container);
+      const padX =
+        (Number.parseFloat(styles.paddingLeft) || 0) +
+        (Number.parseFloat(styles.paddingRight) || 0);
+      const gap = Number.parseFloat(styles.columnGap) || 4;
+      const available = Math.floor((rect.width > 0 ? rect.width : container.clientWidth) - padX);
       if (available <= 0) return;
       const tagWidths = Array.from(
         measure.querySelectorAll<HTMLElement>("[data-tag-measure]"),
-        (el) => el.offsetWidth,
+        (el) => Math.ceil(el.getBoundingClientRect().width || el.offsetWidth),
       );
-      const overflowWidth =
-        measure.querySelector<HTMLElement>("[data-overflow-measure]")?.offsetWidth ?? 28;
-      const next = computeVisibleTagCount(tagWidths, available, overflowWidth, 4, 1);
+      const overflowEl = measure.querySelector<HTMLElement>("[data-overflow-measure]");
+      const overflowWidth = overflowEl
+        ? Math.ceil(overflowEl.getBoundingClientRect().width || overflowEl.offsetWidth || 28)
+        : 28;
+      const next = computeVisibleTagCount(tagWidths, available, overflowWidth, gap, 1, 2);
       setVisibleCount((prev) => (prev === next ? prev : next));
     };
 
     update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [tags, size, tone]);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(container);
+    observer?.observe(measure);
+    if (typeof document !== "undefined" && typeof document.fonts?.ready?.then === "function") {
+      void document.fonts.ready.then(
+        () => update(),
+        () => {
+          /* FontFaceSet rejection does not affect layout ResizeObserver updates */
+        },
+      );
+    }
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [tagsKey, size, tone, formatOverflow]);
 
   if (tags.length === 0) {
     return emptyFallback ? <>{emptyFallback}</> : null;
@@ -137,10 +162,10 @@ export function TagList({
         </span>
       </div>
 
-      {tags.slice(0, clampedVisible).map((tag) => (
+      {tags.slice(0, clampedVisible).map((tag, index) => (
         <TagPill
           active={activeTag ? tag.toLowerCase() === activeTag.toLowerCase() : false}
-          className={clampedVisible === 1 && hiddenCount > 0 ? "min-w-0 shrink" : undefined}
+          className={index === clampedVisible - 1 && hiddenCount > 0 ? "min-w-0 shrink" : undefined}
           key={tag}
           onClick={onTagClick ? () => onTagClick(tag) : undefined}
           size={size}

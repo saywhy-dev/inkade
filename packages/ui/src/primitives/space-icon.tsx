@@ -343,7 +343,7 @@ export function SpaceIconPicker({
                 aria-label={accessibleName}
                 aria-pressed={selected}
                 className={cn(
-                  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-transparent transition-transform duration-120 hover:scale-108 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-transparent transition-transform duration-[var(--duration-quick)] hover:scale-108 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                   swatch.dotBg,
                   selected && "ring-2 ring-foreground/70 ring-offset-2 ring-offset-background",
                 )}
@@ -373,7 +373,7 @@ export function SpaceIconPicker({
                 aria-label={iconName}
                 aria-pressed={selected}
                 className={cn(
-                  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md border transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md border transition-colors duration-[var(--duration-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   selected
                     ? cn(activeColor.chipBg, activeColor.chipBorder, activeColor.iconText)
                     : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",

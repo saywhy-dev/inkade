@@ -5,7 +5,6 @@ import {
   Button,
   DocumentKindIcon,
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -15,9 +14,10 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { AlertTriangleIcon, LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import { LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
+import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 
 export function TrashLoadingList(): React.ReactElement {
   return (
@@ -145,24 +145,12 @@ export function TrashErrorEmptyState({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Empty
-      className="rounded-xl border border-destructive/30 py-14"
-      data-testid="trash-error-state"
-      role="alert"
-    >
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <AlertTriangleIcon className="text-destructive-text" />
-        </EmptyMedia>
-        <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-        <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button onClick={onRetry} size="sm" variant="outline">
-          {t("common.retry")}
-        </Button>
-      </EmptyContent>
-    </Empty>
+    <ViewLoadErrorCard
+      description={t("trash.loadFailedDesc")}
+      onRetry={onRetry}
+      testId="trash-error-state"
+      title={t("trash.loadFailedTitle")}
+    />
   );
 }
 
@@ -176,6 +164,7 @@ export function TrashEmptyState(): React.ReactElement {
         </EmptyMedia>
         <EmptyTitle>{t("trash.emptyTitle")}</EmptyTitle>
         <EmptyDescription>{t("trash.emptyDesc")}</EmptyDescription>
+        <p className="mt-1 text-xs text-muted-foreground">{t("trash.retentionHint")}</p>
       </EmptyHeader>
     </Empty>
   );

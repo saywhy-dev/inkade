@@ -54,7 +54,8 @@ describe("tag-pill", () => {
     expect(staticHtml).toContain("rounded-full");
     expect(staticHtml).toContain("h-5 px-2 text-[11px]");
     expect(staticHtml).toContain("bg-emerald-500/10");
-    expect(staticHtml).toContain("border-emerald-500/20");
+    expect(staticHtml).toContain("border-transparent");
+    expect(staticHtml).not.toContain("border-emerald-500/20");
     expect(staticHtml).toContain("text-emerald-700");
     expect(staticHtml).toContain("inkade-tinted-tag");
     expect(staticHtml).toContain("data-tag-icon=\"Microscope\"");

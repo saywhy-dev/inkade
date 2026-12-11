@@ -44,6 +44,8 @@
   }
 
   [data-skin="sketch"] [data-control-family="card"][data-slot="root"] {
+    --cui-card-border-width: var(--control-rim-width, 1.5px);
+    --cui-card-border-color: var(--border);
     --cui-card-shadow: none;
     --cui-card-title-font-size: var(--text-heading-3);
   }
@@ -121,6 +123,26 @@
   [data-skin="sketch"] [data-control-family="chat-composer"][data-slot="root"] {
     --cui-chat-composer-shell-border-color: var(--control-rim);
     --cui-chat-composer-shell-shadow: none;
+  }
+
+  [data-skin="sketch"] :where([data-control-family="sidebar"][data-slot="root"]) {
+    --cui-sidebar-menu-button-radius: var(--radius-control);
+    --cui-sidebar-menu-button-active-background: color-mix(in oklch, var(--primary) 8%, var(--card));
+    --cui-sidebar-menu-button-active-foreground: var(--foreground);
+    --cui-sidebar-menu-button-active-shadow: inset 0 0 0 var(--control-rim-width) var(--control-rim);
+  }
+
+  [data-skin="sketch"] :where(nav :is([data-active="true"], [aria-current="page"]):not(.border), .bg-surface-active:not([class*="border-"])) {
+    background-color: color-mix(in oklch, var(--primary) 8%, var(--card));
+    box-shadow: inset 0 0 0 var(--control-rim-width) var(--control-rim);
+    border-radius: var(--radius-control);
+    font-weight: 500;
+  }
+
+  [data-skin="sketch"] :where(nav :is([data-active="true"], [aria-current="page"]).border, .bg-surface-active[class*="border-"]) {
+    background-color: color-mix(in oklch, var(--primary) 8%, var(--card));
+    border-color: var(--control-rim);
+    font-weight: 500;
   }
 }
 

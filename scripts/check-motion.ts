@@ -15,6 +15,10 @@ const TARGET_DIRS = [
 const APPROVED_VAR_DURATION = /^var\(--duration-[a-z0-9-]+\)$/;
 const APPROVED_CALC_DURATION = /^calc\(.*var\(--duration-[a-z0-9-]+\).*\)$/;
 const RAW_TIME_LITERAL = /\b\d+(?:\.\d+)?(?:ms|s)\b/i;
+const CSS_TRANSITION_SCOPE = /^(?:packages\/ui\/src\/(?!vendor\/)|packages\/editor\/src\/).*\.css$/;
+const CSS_TRANSITION_DECL = /(?<![-\w])transition(?:-duration)?\s*:([^;{}]+);/gi;
+const DURATION_VAR_REF = /var\(\s*--duration-[a-z0-9-]+(?:\s*,\s*[^)]+)?\)/gi;
+const ZERO_TIME_LITERAL = /\b0+(?:\.0+)?(?:ms|s)\b|\b0\.0+1?ms\b/gi;
 
 export interface MotionViolation {
   readonly file: string;
@@ -74,6 +78,36 @@ function isApprovedDurationExpr(expr: string): boolean {
     return true;
   }
   return false;
+}
+
+function auditCssRawTransitionDurations(
+  rel: string,
+  masked: string,
+  violations: MotionViolation[],
+): void {
+  if (!CSS_TRANSITION_SCOPE.test(rel)) return;
+  for (const match of masked.matchAll(CSS_TRANSITION_DECL)) {
+    const rawValue = match[1] ?? "";
+    // Wave 2.1 tracks packages/editor/src/outline/outline-editor/outline-editor.css:100 opacity 150ms transition.
+    if (
+      rel === "packages/editor/src/outline/outline-editor/outline-editor.css" &&
+      /\bopacity\s+150ms\b/i.test(rawValue)
+    ) {
+      continue;
+    }
+    const scrubbed = rawValue.replace(DURATION_VAR_REF, "").replace(ZERO_TIME_LITERAL, "");
+    const rawLiteral = RAW_TIME_LITERAL.exec(scrubbed);
+    if (rawLiteral) {
+      const valueOffset = (match.index ?? 0) + match[0].indexOf(rawValue);
+      const lineNo = masked.slice(0, valueOffset).split("\n").length;
+      violations.push({
+        file: rel,
+        line: lineNo,
+        rule: "no-raw-css-transition-duration",
+        detail: `Use var(--duration-*) motion token instead of raw CSS transition duration "${rawLiteral[0]}".`,
+      });
+    }
+  }
 }
 
 interface BraceBlockRange {
@@ -244,7 +278,7 @@ export function auditMotion(repoRoot: string): MotionAuditResult {
   const cssFiles: string[] = [];
 
   for (const filePath of files) {
-    const rel = relative(repoRoot, filePath);
+    const rel = normalizePosixPath(relative(repoRoot, filePath));
     const isCss = filePath.endsWith(".css");
     if (isCss) {
       cssFiles.push(filePath);
@@ -252,6 +286,9 @@ export function auditMotion(repoRoot: string): MotionAuditResult {
 
     const raw = readFileSync(filePath, "utf8");
     const masked = maskComments(raw, isCss);
+    if (isCss) {
+      auditCssRawTransitionDurations(rel, masked, violations);
+    }
     const lines = masked.split("\n");
 
     lines.forEach((lineText, idx) => {

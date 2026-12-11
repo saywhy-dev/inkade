@@ -10,6 +10,10 @@ describe("tag-list", () => {
     // 60 + 4 + 60 = 124 (all 2 fit without +N), 3rd item would need 124 + 4 + 60 = 188;
     // with only 170px, item #2 + gap + overflow(28) = 124 + 4 + 28 = 156 <= 170 -> 2 visible
     expect(computeVisibleTagCount([60, 60, 60], 170, 28, 4, 1)).toBe(2);
+    // Subtracting safetyPadding protects the last visible pill when +N overflow badge takes width
+    expect(computeVisibleTagCount([60, 60, 60], 158, 28, 4, 1, 4)).toBe(1);
+    // Tight width without extra safetyPadding still fits 2 pills + gap + 28px +N badge (156 <= 158)
+    expect(computeVisibleTagCount([60, 60, 60], 158, 28, 4, 1, 0)).toBe(2);
     // Always shows at least minVisible
     expect(computeVisibleTagCount([120, 80], 100, 28, 4, 1)).toBe(1);
   });
@@ -64,6 +68,9 @@ describe("tag-list", () => {
       ...singleOverflowHtml.matchAll(/class="([^"]+)"[^>]*data-slot="tag-pill"/g),
     ];
     expect(tagPillMatches.length).toBeGreaterThanOrEqual(2);
+    const earlierPillClass = tagPillMatches[0]?.[1] ?? "";
+    expect(earlierPillClass.split(/\s+/)).toContain("shrink-0");
+    expect(earlierPillClass).not.toContain("min-w-0");
     const livePillClass = tagPillMatches.at(-1)?.[1] ?? "";
     expect(livePillClass).toContain("min-w-0");
     expect(livePillClass.split(/\s+/)).toContain("shrink");
