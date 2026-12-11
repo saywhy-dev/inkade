@@ -2,6 +2,10 @@
 
 Repository working rules for coding agents collaborating on **Inkade**.
 
+## Project Stage & Zero-Compatibility Policy
+
+- **Pre-Release / Zero External Users — Never Design Around Backward Compatibility**: Inkade has **not** been released yet and currently has **zero external production users**. Do **not** consider backward/legacy compatibility when designing, refactoring, or implementing any feature — never keep deprecated schemas, old API/URL shapes, dual-write bridges, fallback shims, or legacy adapters. Always choose the cleanest enterprise design, migrate all callers and tests in the same wave, and delete obsolete code/tables outright.
+
 ## Mission & Non-Negotiable Constraints
 
 1. **Permissive Licenses Only**: Every new dependency or vendored component must be MIT, Apache-2.0, BSD, or ISC (file-level MPL-2.0 requires explicit human approval). **Never introduce AGPL/GPL/BSL code** into the repository.
