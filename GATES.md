@@ -211,3 +211,51 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m3-audit-2.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #2 missing PASS verdict"); process.exit(1); } console.log("M3_G9_AUDIT_2_PASS");'
   EXPECT: M3_G9_AUDIT_2_PASS
   EVIDENCE: automatic-evidence=v1; definition-sha256=89a1fa0f00fe06cd8903d48dd729335dde8991e7da6699d8c4bf077bc0f3c833; exit=0; EXPECT=matched; output-sha256=42bd7f1876ab2e80c318e26e4ec1109526bb204e226d0bd5ca3a57b8e97ff7d0; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M4 · apps/server Entity-Agnostic Services, AI Security, Sync Server & MCP V2.5
+
+- [x] M4-G1: zero legacy server files, legacy symbols, or emoji task serializers remain inside apps/server/src
+  CHECK: bun -e 'import { existsSync } from "node:fs"; import { spawnSync } from "node:child_process"; const bannedFiles = ["apps/server/src/services/highlight-service.ts", "apps/server/src/routes/v1/highlights.ts", "apps/server/src/services/task/markdown-adapter.ts", "apps/server/src/services/task/markdown-patch.ts", "apps/server/src/services/task/outline-adapter.ts", "apps/server/src/services/sync/sync-push-highlight-entities.ts", "apps/server/src/mcp/handlers/highlights.ts"]; for (const f of bannedFiles) if (existsSync(f)) { console.error("Banned file exists:", f); process.exit(1); } const rg = spawnSync("rg", ["-n", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\bHighlightId\\b", "-e", "\\bdocument_highlight\\b", "-e", "\\bhighlight_comment\\b", "-e", "markdown_task\\.patch", "-e", "attachment\\.bind_document", "-e", "inkade\\.wake\\.v1", "-e", "getOrCreateTasksInboxDocumentOp", "-e", "taskMetadataSuffix", "apps/server/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy matches:\n" + rg.stdout); process.exit(1); } console.log("M4_G1_SERVER_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M4_G1_SERVER_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=162ecaf12b9fd3d11d3e1d5670c4e23ad85238e3760b2eed7dfc5567fd705535; exit=0; EXPECT=matched; output-sha256=402d85368e35bc0ec85db3ce39a1c54e170840882a7afbea389193cbfdc2a7d1; output-bytes=34; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G2: check:mcp-ssot and check:production-wiring pass cleanly on V2.5 MCP handlers and server wiring
+  CHECK: bun run check:mcp-ssot && bun run check:production-wiring
+  EXPECT: [check:production-wiring] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=f9eee6229a21c4e3a9893d7d323a5f69864894a405ab9a461c88d0ff34d1ab77; exit=0; EXPECT=matched; output-sha256=2a81417fc9a64d5741301d1a89dcc4c0d08b890b3030b4358edc25e98f2ee13d; output-bytes=246; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G3: check:serializers passes with zero legacy serializer or memory-pagination allowlists in kernel-gate-config.json
+  CHECK: bun run check:serializers && bun -e 'import { readFileSync } from "node:fs"; const cfg = JSON.parse(readFileSync("scripts/kernel-gate-config.json", "utf8")); if (cfg.phase !== "v2" || cfg.legacySerializerAllowlist.length !== 0 || cfg.legacyMemoryPaginationAllowlist.length !== 0) { console.error("Non-empty allowlists:", cfg); process.exit(1); } console.log("M4_G3_ALLOWLISTS_ZEROED");'
+  EXPECT: M4_G3_ALLOWLISTS_ZEROED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=86484b1ca4add43eecee21ac90f2dadceacb5270b0c507f44370df71656beadc; exit=0; EXPECT=matched; output-sha256=beaf0507061e84a5ad692eb2ea4f9e281bfef5b652a1bb9c8e2bbf50a308b503; output-bytes=172; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G4: all backend/SDK packages and @inkade/server pass TypeScript typecheck cleanly
+  CHECK: bun run --filter @inkade/core --filter @inkade/db --filter @inkade/sync-engine --filter @inkade/sdk --filter @inkade/ade-kit --filter @inkade/cli --filter @inkade/server typecheck && bun -e 'console.log("M4_G4_SERVER_TYPECHECK_OK")'
+  EXPECT: M4_G4_SERVER_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=a974382280dda662da07771202fd8cc780e6681b93bc96ba1490d3247e680df9; exit=0; EXPECT=matched; output-sha256=022ee61510f11f05b469adc2ae8abd536d1c6fb1714da5635acdb0a63a5ec535; output-bytes=335; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G5: full apps/server unit, security permission-matrix, AI anti-poisoning, sync, MCP V2.5, and SQL cursor pagination tests pass
+  CHECK: bun test apps/server
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=b00142f60a0109908ba4fd7ecb576cfa73073593667a6db4dea2b6f7c2e4cfd6; exit=0; EXPECT=matched; output-sha256=43ea85a46c37d5051ccb808933475bba6eea36340b1133a876716f7dc6cd4eea; output-bytes=96848; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G6: check:deps, check:tag-sites, check:ownership, check:orphans, check:fts-schema, and check:persisted-shape all pass
+  CHECK: bun run check:deps && bun run check:tag-sites && bun run check:ownership && bun run check:orphans && bun run check:fts-schema && bun run check:persisted-shape
+  EXPECT: [check:persisted-shape] PASS (phase=v2
+  EVIDENCE: automatic-evidence=v1; definition-sha256=fd99ca826684c595988f8738f3ce833ef2d270368a1db56e1e049447ad1e156b; exit=0; EXPECT=matched; output-sha256=65ede16f87ad3cebfac5dcdbce33da91296a3f46efc3a0342f22e44b87e58d66; output-bytes=977; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G7: uncached lint on apps/server (with no-memory-pagination allowlist empty) passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- apps/server && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8444240635ad65cc436114f7e2a849bc9af78a56586e646235d820122d6d38f7; exit=0; EXPECT=matched; output-sha256=248f2f69406bc66f84a7e9102bdb13754f347e2b38681a051bc84a017ee76425; output-bytes=5040; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G8: server mutation testing targets and gate-integrity pass cleanly
+  CHECK: bun run test:mutation -- --mutate apps/server/src/services/scope-guard.ts,apps/server/src/auth/principal.ts,apps/server/src/services/idempotency-service.ts,apps/server/src/services/sync/sync-checksums-service.ts,apps/server/src/routes/validation.ts && bun run check:gate-integrity
+  EXPECT: [check:gate-integrity] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=7853a9ae049e1f1b11abc88751d10a6ac2bbe6dc668f2597c63a4985b8bfbd8c; exit=0; EXPECT=matched; output-sha256=d77b2ab62c7a9f17a54df498025d2660e6805e2a43843e5565a2b401201cd9d8; output-bytes=1710; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M4-G9: Independent Read-Only Audit #3 (G6) signed off with 0 P0 and 0 P1 findings
+  CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m4-audit-3.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #3 missing PASS verdict"); process.exit(1); } console.log("M4_G9_AUDIT_3_PASS");'
+  EXPECT: M4_G9_AUDIT_3_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=27513ea4af1ccd3acf9e49c816fe199da862ec29dc3afa404d75269cec667fe1; exit=0; EXPECT=matched; output-sha256=cb4820489a3743b305672fbfbe698598c483cf1a4fe6e871883970050ec127d4; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
