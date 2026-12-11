@@ -14,10 +14,11 @@ import {
 import type {
   AttachmentRepo,
   DocumentRepo,
+  EntityLinkRepo,
+  EntityPropertyRepo,
   OutlineRepo,
-  PropertySchemaRepo,
   PublicSiteRepo,
-  RevisionLinkRepo,
+  SavedViewRepo,
   SpaceRepo,
   WorkspaceRepo,
 } from "@inkade/db";
@@ -26,17 +27,18 @@ import type { BoundedLruCache } from "../../lib/bounded-cache.ts";
 export interface PublicSiteServiceRepos {
   readonly spaceRepo: SpaceRepo;
   readonly publicSiteRepo: PublicSiteRepo;
-  readonly propertySchemaRepo: PropertySchemaRepo;
+  readonly entityPropertyRepo: EntityPropertyRepo;
   readonly workspaceRepo: WorkspaceRepo;
+  readonly savedViewRepo: SavedViewRepo;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly entityLinkRepo: EntityLinkRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
 }
 
 export interface GardenDocsSelection {
   readonly activeSpaces: readonly Space[];
-  readonly schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null;
+  readonly schemas: Awaited<ReturnType<EntityPropertyRepo["listPropertySchemas"]>> | null;
   readonly matchingDocs: readonly DocumentSummary[];
   readonly docsWatermark: string;
 }

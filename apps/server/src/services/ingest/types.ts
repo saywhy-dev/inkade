@@ -87,7 +87,7 @@ export async function resolveDefaultCaptureSpaceId(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: space.id, resourceType: "space" },
+    { entityType: "space", spaceId: space.id },
     allSpaces,
   );
   return space.id;

@@ -1,10 +1,12 @@
 import {
   asDocumentId,
+  asOutlineNodeId,
   evaluateScopeAccess,
   rewriteWikilinksTitle,
   slugifyTitle,
   type DocumentId,
   type DocumentRecord,
+  type OutlineNodeId,
   type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
@@ -76,7 +78,6 @@ export async function syncRenamedDocumentBacklinks(
   const [resolvedLinks, unresolvedLinks] = await Promise.all([
     deps.repos.entityLinkRepo.listBacklinks(principal.workspaceId, "document", documentId),
     deps.repos.entityLinkRepo.listLinks(principal.workspaceId, {
-      srcType: "document",
       dstType: "document",
       includeUnresolved: true,
       limit: 500,
@@ -85,14 +86,26 @@ export async function syncRenamedDocumentBacklinks(
   const titleKey = current.title.trim().toLowerCase();
   const slugKey = slugifyTitle(current.slug);
   const sourceDocIdSet = new Set<DocumentId>();
+  const outlineNodeIdSet = new Set<OutlineNodeId>();
   for (const link of resolvedLinks) {
     if (link.srcType === "document") sourceDocIdSet.add(asDocumentId(link.srcId));
+    else if (link.srcType === "outline_node") outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
   }
   for (const link of unresolvedLinks) {
-    if (link.srcType !== "document" || !link.dstUnresolvedKey) continue;
+    if (link.dstId !== null || !link.dstUnresolvedKey) continue;
     const key = link.dstUnresolvedKey.trim().toLowerCase();
-    if (key === titleKey || key === slugKey) {
-      sourceDocIdSet.add(asDocumentId(link.srcId));
+    if (key !== titleKey && key !== slugKey) continue;
+    if (link.srcType === "document") sourceDocIdSet.add(asDocumentId(link.srcId));
+    else if (link.srcType === "outline_node") outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
+  }
+  if (outlineNodeIdSet.size > 0) {
+    const nodeDocIds = await Promise.all(
+      [...outlineNodeIdSet].map((nodeId) =>
+        deps.repos.outlineRepo.findDocumentIdByNodeId(principal.workspaceId, nodeId),
+      ),
+    );
+    for (const nodeDocId of nodeDocIds) {
+      if (nodeDocId) sourceDocIdSet.add(nodeDocId);
     }
   }
 

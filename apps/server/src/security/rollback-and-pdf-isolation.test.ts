@@ -3,7 +3,7 @@ import { zipSync } from "fflate";
 import { asSpaceId, asWorkspaceId, type DocumentAsset } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { rollbackSpaceEntriesInTx } from "../services/audit-rollback/space-entries.ts";
+import { rollbackCreatedSpacesInTx } from "../services/audit-rollback/space-entries.ts";
 import {
   buildMinimalPdfBytes,
   expectInkadeError,
@@ -88,7 +88,7 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
     const spaceStillExists = await adminSdk.spaces.get(createdSpaceId);
     expect(spaceStillExists.id).toBe(createdSpaceId);
 
-    // Direct call to rollbackSpaceEntriesInTx also fails closed for non-admin principals
+    // Direct call to rollbackCreatedSpacesInTx also fails closed for non-admin principals
     const batchEntries = await instance.repos.audit.listAuditLogsByBatch(
       asWorkspaceId("ws_default"),
       committed.batchId,
@@ -108,14 +108,14 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
 
     await expectInkadeError(
       instance.repos.tx.runInTx(() =>
-        rollbackSpaceEntriesInTx(
+        rollbackCreatedSpacesInTx(
           {
             tx: instance.repos.tx,
             auditRepo: instance.repos.audit,
             documentRepo: instance.repos.document,
-            revisionLinkRepo: instance.repos.revisionLink,
+            revisionRepo: instance.repos.revision,
             spaceRepo: instance.repos.space,
-            propertySchemaRepo: instance.repos.propertySchema,
+            entityPropertyRepo: instance.repos.entityProperty,
             auditService: instance.services.audit,
             documentService: instance.services.document,
             outlineService: instance.services.outline,
@@ -123,7 +123,7 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
           },
           nonAdminPrincipal,
           undefined,
-          { batchId: committed.batchId, entries: spaceEntries },
+          { action: "audit.batch_rollback", resource: `audit_batch:${committed.batchId}`, entries: spaceEntries },
         ),
       ),
       { status: 403, code: "FORBIDDEN" },
@@ -141,7 +141,7 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
     const adminPrincipal = makeOwnerPrincipal({ userId: "usr_local_owner" });
 
     const orphanAttachment = await instance.services.attachment.uploadAttachment(adminPrincipal, {
-      documentId: null,
+      bindTarget: undefined,
       filename: "orphan-secret.pdf",
       mimeType: "application/pdf",
       bytes: pdfBytes,

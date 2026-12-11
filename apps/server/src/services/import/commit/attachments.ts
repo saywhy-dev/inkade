@@ -1,5 +1,4 @@
-import { resolve, sep } from "node:path";
-import { InkadeError, type AttachmentId } from "@inkade/core";
+import type { AttachmentId } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
 import type { AttachmentDownload, ParsedImportDocCandidate } from "../types.ts";
 
@@ -10,7 +9,7 @@ import type { AttachmentDownload, ParsedImportDocCandidate } from "../types.ts";
  */
 export async function uploadImportedAttachments(
   ctx: ImportCommitContext,
-  writtenBlobPaths: string[] = [],
+  writtenStorageKeys: string[] = [],
 ): Promise<{
   readonly attachmentIds: readonly AttachmentId[];
 }> {
@@ -21,14 +20,7 @@ export async function uploadImportedAttachments(
       mimeType: att.mimeType,
       bytes: att.bytes,
     });
-    if (uploaded.idempotentReplay !== true) {
-      writtenBlobPaths.push(
-        resolveImportedAttachmentBlobPath(
-          uploaded.attachment.storageKey,
-          ctx.deps.attachmentService.dataDir,
-        ),
-      );
-    }
+    writtenStorageKeys.push(uploaded.attachment.storageKey);
     attachmentIds.push(uploaded.attachment.id);
     const entry: AttachmentDownload = {
       url: uploaded.downloadUrl,
@@ -38,19 +30,6 @@ export async function uploadImportedAttachments(
     ctx.attachmentDownloadByKey.set(att.filename.toLowerCase(), entry);
   }
   return { attachmentIds };
-}
-
-/** Resolves a freshly written blob path so a failed transaction can remove its orphaned file. */
-function resolveImportedAttachmentBlobPath(storageKey: string, dataDir: string): string {
-  const attachmentsRoot = resolve(dataDir, "attachments");
-  const blobPath = resolve(attachmentsRoot, storageKey);
-  const rootWithSep = attachmentsRoot.endsWith(sep)
-    ? attachmentsRoot
-    : `${attachmentsRoot}${sep}`;
-  if (!blobPath.startsWith(rootWithSep)) {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment storage key");
-  }
-  return blobPath;
 }
 
 /** Replaces DOCX `docx-media://` placeholders with the uploaded attachment download URLs. */

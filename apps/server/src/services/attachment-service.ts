@@ -1,10 +1,12 @@
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve, sep } from "node:path";
+import { basename, dirname, resolve, sep } from "node:path";
 import {
   bindEntityAttachmentInputSchema,
   createId,
   ID_PREFIXES,
   InkadeError,
+  isClientDeterministicId,
+  isInkadeError,
   unbindEntityAttachmentInputSchema,
   type AttachmentId,
   type AttachmentRecord,
@@ -43,6 +45,7 @@ import {
   assertAdminPrincipal,
   assertNonEmptyWritePrincipal,
   assertScope,
+  buildEntityScopePushdown,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isUnrestrictedAdmin,
@@ -54,6 +57,28 @@ import {
 
 const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
+const UPLOADING_HALF_STATE_WINDOW_MS = 15 * 60 * 1000;
+const UPLOADING_HALF_STATE_MAX_DOCS = 16;
+
+function isTokenBoundaryChar(ch: string | undefined): boolean {
+  if (!ch) return true;
+  const code = ch.charCodeAt(0);
+  const isDigit = code >= 48 && code <= 57;
+  const isUpper = code >= 65 && code <= 90;
+  const isLower = code >= 97 && code <= 122;
+  return !isDigit && !isUpper && !isLower && ch !== "_" && ch !== "-";
+}
+
+function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
+  let idx = text.indexOf(attachmentId);
+  while (idx !== -1) {
+    const before = idx > 0 ? text[idx - 1] : undefined;
+    const after = text[idx + attachmentId.length];
+    if (isTokenBoundaryChar(before) && isTokenBoundaryChar(after)) return true;
+    idx = text.indexOf(attachmentId, idx + attachmentId.length);
+  }
+  return false;
+}
 
 export interface AttachmentServiceDeps {
   readonly tx: TransactionRunner;
@@ -102,7 +127,11 @@ export class AttachmentService {
   private readonly maxBytes: number;
 
   constructor(private readonly deps: AttachmentServiceDeps) {
-    this.attachmentsRoot = resolve(deps.blobStorageDir);
+    const resolvedBlobDir = resolve(deps.blobStorageDir);
+    this.attachmentsRoot =
+      basename(resolvedBlobDir) === "attachments"
+        ? resolvedBlobDir
+        : resolve(resolvedBlobDir, "attachments");
     this.maxBytes = deps.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES;
   }
 
@@ -297,7 +326,14 @@ export class AttachmentService {
       );
     }
 
-    const computedSha = sha256Hex(input.bytes);
+    if (input.id !== undefined && !isClientDeterministicId(ID_PREFIXES.attachment, input.id)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        'Client-supplied attachment id must match deterministic "att_<16+ chars>" format',
+      );
+    }
+
+    const computedSha = await sha256Hex(input.bytes);
     if (input.sha256 && input.sha256.toLowerCase() !== computedSha) {
       throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 checksum mismatch");
     }
@@ -352,6 +388,10 @@ export class AttachmentService {
       throw err;
     }
 
+    const binding = input.bindTarget
+      ? await this.bindToEntity(principal, attachment.id, input.bindTarget, ctx)
+      : undefined;
+
     if (input.extractedText?.trim()) {
       attachment = await this.setAttachmentExtractedText(
         principal,
@@ -359,10 +399,6 @@ export class AttachmentService {
         input.extractedText,
       );
     }
-
-    const binding = input.bindTarget
-      ? await this.bindToEntity(principal, attachment.id, input.bindTarget, ctx)
-      : undefined;
 
     await this.deps.auditService?.captureOrRecord(
       principal,
@@ -385,6 +421,41 @@ export class AttachmentService {
     };
   }
 
+  private async indexAttachmentExtractedText(
+    workspaceId: Principal["workspaceId"],
+    attachment: AttachmentRecord,
+    extractedText: string,
+  ): Promise<void> {
+    const cleanText = extractedText.trim();
+    if (!cleanText || !this.deps.searchFtsRepo) return;
+    const bindings = await this.deps.entityAttachmentRepo.listBindingsForAttachment(
+      workspaceId,
+      attachment.id,
+    );
+    for (const binding of bindings) {
+      if (binding.entityType !== "document") continue;
+      const doc = await this.deps.documentRepo.getDocumentById(
+        workspaceId,
+        binding.entityId as DocumentId,
+      );
+      if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") continue;
+      await this.deps.searchFtsRepo.upsertSearchIndexAndFts({
+        entityKey: `att:${attachment.id}:${doc.id}`,
+        workspaceId,
+        entityType: "document",
+        entitySubtype: doc.kind,
+        entityId: doc.id,
+        scopeRootId: doc.id,
+        spaceId: doc.spaceId,
+        trustTier: doc.trustTier,
+        trashedAt: doc.trashedAt,
+        updatedAt: doc.updatedAt,
+        title: `${doc.title} (${attachment.filename})`,
+        body: cleanText,
+      });
+    }
+  }
+
   async setAttachmentExtractedText(
     principal: Principal,
     attachmentId: AttachmentId,
@@ -392,6 +463,27 @@ export class AttachmentService {
   ): Promise<AttachmentRecord> {
     const cleanText = rawText.trim().slice(0, EXTRACTED_TEXT_MAX_CHARS);
     await this.getAttachment(principal, attachmentId);
+    const bindings = await this.deps.entityAttachmentRepo.listBindingsForAttachment(
+      principal.workspaceId,
+      attachmentId,
+    );
+    if (bindings.length > 0) {
+      let authorizedAny = false;
+      for (const b of bindings) {
+        try {
+          await this.authorizeEntity(principal, b.entityType, b.entityId, "append");
+          authorizedAny = true;
+          break;
+        } catch (err) {
+          if (!isInkadeError(err)) throw err;
+        }
+      }
+      if (!authorizedAny) {
+        throw new InkadeError("FORBIDDEN", `Caller lacks write permission for attachment "${attachmentId}"`);
+      }
+    } else {
+      assertNonEmptyWritePrincipal(principal, "update attachments");
+    }
     const updated = await this.deps.tx.runInTx(() =>
       this.deps.attachmentRepo.updateAttachmentExtraction(
         principal.workspaceId,
@@ -402,6 +494,9 @@ export class AttachmentService {
     );
     if (!updated) {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    if (cleanText.length > 0) {
+      await this.indexAttachmentExtractedText(principal.workspaceId, updated, cleanText);
     }
     return updated;
   }
@@ -498,6 +593,14 @@ export class AttachmentService {
         role: parsed.role,
       }),
     );
+
+    if (existing.extractedText?.trim()) {
+      await this.indexAttachmentExtractedText(
+        principal.workspaceId,
+        existing,
+        existing.extractedText,
+      );
+    }
 
     if (!ctx?.suppressSse) {
       this.deps.sseHub?.publish({
@@ -655,11 +758,73 @@ export class AttachmentService {
     return visible;
   }
 
+  private async isReferencedByRecentReadableDocument(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): Promise<boolean> {
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    if (pushdown.isEmpty) return false;
+
+    const cutoffMs = Date.now() - UPLOADING_HALF_STATE_WINDOW_MS;
+    const downloadUrl = buildAttachmentDownloadUrl(attachmentId);
+    const docs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+      spaceIds: pushdown.filter.spaceIds,
+      allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+      tagAllowlist: pushdown.filter.tagAllowlist,
+      allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+      includeTrashed: false,
+      includeSystem: false,
+      limit: UPLOADING_HALF_STATE_MAX_DOCS,
+      offset: 0,
+    });
+
+    for (const summary of docs) {
+      if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
+      const createdMs = Date.parse(summary.createdAt);
+      if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
+      if (
+        !hasScopeAccess(
+          principal.scope,
+          "read",
+          { entityType: "document", spaceId: summary.spaceId, tags: summary.tags },
+          allSpaces,
+        )
+      ) {
+        continue;
+      }
+      const fullDoc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, summary.id);
+      if (!fullDoc || fullDoc.trashedAt !== null) continue;
+      if (
+        fullDoc.contentMarkdown.includes(downloadUrl) ||
+        containsAttachmentIdToken(fullDoc.contentMarkdown, attachmentId)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async resolveDownloadBlob(
     principal: Principal,
     attachmentId: AttachmentId,
   ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
-    const attachment = await this.getAttachment(principal, attachmentId);
+    let attachment: AttachmentRecord;
+    try {
+      attachment = await this.getAttachment(principal, attachmentId);
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        const uploading = await this.isReferencedByRecentReadableDocument(principal, attachmentId);
+        if (uploading) {
+          throw new InkadeError(
+            "NOT_FOUND",
+            `Attachment "${attachmentId}" is still uploading`,
+            { attachmentStatus: "uploading" },
+          );
+        }
+      }
+      throw err;
+    }
     const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
     try {
       await access(blobPath);
@@ -677,8 +842,18 @@ export class AttachmentService {
     attachmentId: AttachmentId,
   ): Promise<{ readonly attachment: AttachmentRecord; readonly bytes: Uint8Array }> {
     const { attachment, blobPath } = await this.resolveDownloadBlob(principal, attachmentId);
-    const bytes = await readFile(blobPath);
-    return { attachment, bytes: new Uint8Array(bytes) };
+    let data: Buffer;
+    try {
+      data = await readFile(blobPath);
+    } catch {
+      throw new InkadeError("NOT_FOUND", `Attachment blob "${attachmentId}" is missing on disk`);
+    }
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const actualHash = await sha256Hex(bytes);
+    if (actualHash !== attachment.sha256) {
+      throw new InkadeError("INTERNAL_ERROR", `Attachment "${attachmentId}" failed SHA-256 check`);
+    }
+    return { attachment, bytes };
   }
 
   async resolvePublicBlobById(
@@ -723,7 +898,11 @@ export class AttachmentService {
     readonly freedBytes: number;
     readonly deletedIds: readonly AttachmentId[];
   }> {
-    assertAdminPrincipal(principal, "Cleaning up orphan attachments requires admin privileges");
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.deps.spaceRepo,
+      principal.workspaceId,
+    );
+    assertAdminPrincipal(principal, allSpaces);
     const orphans = await this.deps.attachmentRepo.findOrphanAttachments(
       principal.workspaceId,
     );

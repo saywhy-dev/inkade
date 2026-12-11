@@ -44,17 +44,17 @@ export const LEGACY_MCP_BLOAT_BASELINE: Readonly<
   upsert_document: { maxOptionalParams: 17, maxSchemaBytes: 2171 },
   append_outline_node: { maxOptionalParams: 14, maxSchemaBytes: 2415 },
   batch_mutate_outline: { maxOptionalParams: 1, maxSchemaBytes: 5033 },
-  list_tasks: { maxOptionalParams: 13, maxSchemaBytes: 1667 },
-  upsert_task: { maxOptionalParams: 15, maxSchemaBytes: 2328 },
   manage_thread_binding: { maxOptionalParams: 16, maxSchemaBytes: 5927 },
 };
 
 export const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string[]>> = {
   spaceId: ["space"],
-  parentId: ["space"],
+  parentId: ["space", "entityComment"],
   documentId: ["document"],
   docId: ["document"],
   sourceDocId: ["document"],
+  guidanceDocId: ["document"],
+  descriptionDocId: ["document"],
   nodeId: ["outlineNode"],
   parentNodeId: ["outlineNode"],
   afterNodeId: ["outlineNode"],
@@ -62,18 +62,29 @@ export const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string
   bindingId: ["threadBinding"],
   parentBindingId: ["threadBinding"],
   sourceBindingId: ["threadBinding"],
+  mentionBindingId: ["threadBinding"],
   templateId: ["template"],
-  highlightId: ["highlight"],
-  sourceHighlightId: ["highlight"],
   artifactId: ["documentArtifact"],
   tokenId: ["apiToken"],
-  taskId: ["outlineNode", "documentTask"],
+  taskId: ["task"],
+  parentTaskId: ["task"],
+  projectId: ["project"],
+  milestoneId: ["projectMilestone"],
+  statusId: ["workflowState"],
+  commentId: ["entityComment"],
+  linkId: ["link"],
+  batchId: ["auditBatch"],
 };
 
 export const NON_PREFIXED_ID_PARAMS: ReadonlySet<string> = new Set([
   "externalWorkspaceId",
   "externalThreadId",
   "targetPendingId",
+  "assigneeId",
+  "targetId",
+  "entityId",
+  "srcId",
+  "dstId",
 ]);
 
 interface ZodLikeNode {

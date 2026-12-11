@@ -15,6 +15,7 @@ import {
   type SpaceId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { Principal } from "../types.ts";
 import type { EntityQueryDeps } from "./entity-query-helpers.ts";
 import {
@@ -80,6 +81,7 @@ async function collectGuidanceMeta(
     if (!ptr.guidanceDocId) continue;
     const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, ptr.guidanceDocId);
     if (!doc || doc.trashedAt !== null) continue;
+    const trustTier = doc.trustTier ?? deriveDocumentTrustTier(doc);
     const rejection = validateGuidanceAttestation({
       layerKind: ptr.scopeType,
       scopeId: ptr.scopeId,
@@ -87,9 +89,9 @@ async function collectGuidanceMeta(
       title: doc.title,
       contentMarkdown: doc.contentMarkdown,
       contentHash: computeGuidanceContentHash(doc.title, doc.contentMarkdown),
-      trustTier: doc.trustTier,
-      ownerAttestedAt: doc.ownerAttestedAt,
-      ownerAttestedHash: doc.ownerAttestedHash,
+      trustTier,
+      ownerAttestedAt: doc.ownerAttestedAt ?? null,
+      ownerAttestedHash: doc.ownerAttestedHash ?? null,
       trashedAt: doc.trashedAt,
       documentKind: doc.kind,
     });
@@ -98,7 +100,7 @@ async function collectGuidanceMeta(
       scopeId: ptr.scopeId,
       guidanceDocId: doc.id,
       title: doc.title,
-      trustTier: doc.trustTier,
+      trustTier,
       ownerAttested: rejection === null,
       tokenEstimate: countBpeTokens(doc.contentMarkdown),
     });

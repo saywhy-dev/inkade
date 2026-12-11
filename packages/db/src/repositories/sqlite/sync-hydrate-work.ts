@@ -141,10 +141,12 @@ function hydrateParentedRows<TRow extends { readonly id: string }>(
   );
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
+    const syncSeq = seqMap.get(row.id);
+    if (syncSeq === undefined) continue;
     const parentId = getParentId(row);
     const root = allowedParents.get(`${parentType}:${parentId}`);
     if (!root) continue;
-    results.push({ entityType, entityId: row.id, syncSeq: seqMap.get(row.id)!, scopeRootType: parentType, scopeRootId: parentId, spaceId: root.spaceId, data: mapData(row) });
+    results.push({ entityType, entityId: row.id, syncSeq, scopeRootType: parentType, scopeRootId: parentId, spaceId: root.spaceId, data: mapData(row) });
   }
   return results;
 }
@@ -156,17 +158,19 @@ export function hydrateWorkflowStateEntities(hydrate: SyncHydrateContext, wsMap:
   );
   const allowedProjects = loadAllowedTargetRoots(
     hydrate,
-    rows.filter((r) => r.scopeType === "project" && r.scopeId !== null).map((r) => ({ entityType: "project" as const, entityId: r.scopeId! })),
+    rows.flatMap((r) => (r.scopeType === "project" && r.scopeId !== null ? [{ entityType: "project" as const, entityId: r.scopeId }] : [])),
   );
 
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
+    const syncSeq = wsMap.get(row.id);
+    if (syncSeq === undefined) continue;
     if (row.scopeType === "space" && !isEntitySpaceAllowed(row.scopeId, hydrate.scope)) continue;
     if (row.scopeType === "project" && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) continue;
     const projInfo = row.scopeType === "project" && row.scopeId ? allowedProjects.get(`project:${row.scopeId}`) : undefined;
     const scopeRootType = row.scopeType === "space" || row.scopeType === "project" ? row.scopeType : "workflow_state";
     const spaceId = row.scopeType === "space" && row.scopeId ? asSpaceId(row.scopeId) : projInfo ? projInfo.spaceId : null;
-    results.push({ entityType: "workflow_state", entityId: row.id, syncSeq: wsMap.get(row.id)!, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateToSync(row) });
+    results.push({ entityType: "workflow_state", entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateToSync(row) });
   }
   return results;
 }
@@ -177,9 +181,14 @@ export function hydrateProjectEntities(hydrate: SyncHydrateContext, projMap: Syn
     hydrate.ctx.db.select().from(projects).where(and(eq(projects.workspaceId, hydrate.workspaceId), inArray(projects.id, chunk), isNull(projects.archivedAt))).all(),
   );
   const tagsMap = hydrate.scope.tagAllowlist !== undefined ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "project", rows.map((r) => r.id)) : new Map<string, readonly string[]>();
-  return rows
-    .filter((row) => isEntitySpaceAllowed(row.spaceId, hydrate.scope) && isTagsAllowed(tagsMap.get(row.id) ?? [], hydrate.scope))
-    .map((row) => ({ entityType: "project", entityId: row.id, syncSeq: projMap.get(row.id)!, scopeRootType: "project", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectToSync(row) }));
+  const results: SyncHydratedEntityItem[] = [];
+  for (const row of rows) {
+    const syncSeq = projMap.get(row.id);
+    if (syncSeq === undefined) continue;
+    if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tagsMap.get(row.id) ?? [], hydrate.scope)) continue;
+    results.push({ entityType: "project", entityId: row.id, syncSeq, scopeRootType: "project", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectToSync(row) });
+  }
+  return results;
 }
 
 export function hydrateProjectMilestoneEntities(hydrate: SyncHydrateContext, msMap: SyncSeqMap | undefined): SyncHydratedEntityItem[] {
@@ -214,9 +223,11 @@ export function hydrateTaskEntities(hydrate: SyncHydrateContext, taskMap: SyncSe
   const tagsMap = loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "task", rows.map((r) => r.id));
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
+    const syncSeq = taskMap.get(row.id);
+    if (syncSeq === undefined) continue;
     const tags = tagsMap.get(row.id) ?? [];
     if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tags, hydrate.scope)) continue;
-    results.push({ entityType: "task", entityId: row.id, syncSeq: taskMap.get(row.id)!, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskToSync(row, tags) });
+    results.push({ entityType: "task", entityId: row.id, syncSeq, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskToSync(row, tags) });
   }
   return results;
 }
@@ -276,7 +287,8 @@ export function hydrateThreadBindingEntities(hydrate: SyncHydrateContext, bndMap
   const allowedTargets = loadAllowedTargetRoots(hydrate, rows.map((r) => ({ entityType: r.targetType, entityId: r.targetId })));
   return rows.flatMap((row): SyncHydratedEntityItem[] => {
     const root = allowedTargets.get(`${row.targetType}:${row.targetId}`);
-    if (!root) return [];
-    return [{ entityType: "thread_binding", entityId: row.id, syncSeq: bndMap.get(row.id)!, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row) }];
+    const syncSeq = bndMap.get(row.id);
+    if (!root || syncSeq === undefined) return [];
+    return [{ entityType: "thread_binding", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row) }];
   });
 }

@@ -318,7 +318,10 @@ describe("Security: SSRF protection & external egress pinning", () => {
     expect(ingested.document.contentMarkdown).toContain("/api/v1/attachments/");
     expect(ingested.document.contentMarkdown).not.toContain("https://cdn.example.com/diagram.png");
 
-    const clipAttachments = await sdk.attachments.list({ documentId: ingested.document.id });
+    const clipAttachments = await sdk.attachments.list({
+      entityType: "document",
+      entityId: ingested.document.id,
+    });
     expect(clipAttachments).toHaveLength(2);
     expect(ingested.document.sourceMeta?.faviconUrl).toBe("https://public.example.com/favicon.ico");
     expect(ingested.document.sourceMeta?.coverImageUrl).toBe("https://cdn.example.com/hero.png");

@@ -177,7 +177,7 @@ export const createTaskInputSchema = z.object({
   title: z.string().trim().min(1).max(1000),
   descriptionMarkdown: z.string().max(200_000).default(""),
   statusId: workflowStateIdSchema.optional(),
-  priority: taskPrioritySchema.default("none"),
+  priority: taskPrioritySchema.optional(),
   assigneeId: z.string().trim().min(1).max(128).nullable().optional(),
   estimate: z.number().min(0).max(10_000).nullable().optional(),
   scheduledDate: dailyDateSchema.nullable().optional(),

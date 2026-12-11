@@ -18,6 +18,7 @@ import type {
 import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
 import type { Principal } from "../types.ts";
 import {
+  buildEntityScopePushdown,
   buildScopeFilter,
   getAllWorkspaceSpaces,
   isUnrestrictedAdmin as checkUnrestrictedAdmin,
@@ -71,15 +72,25 @@ export class WorkspaceStatsService {
   ): Promise<WorkspaceSummary> {
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const filter = buildScopeFilter(principal, allSpaces);
-    const [summaryDocs, attentionItems] = filter.isEmpty
-      ? ([[] as readonly WorkspaceSummaryDocRow[], []] as const)
+    const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    const taskPushdown = buildEntityScopePushdown(principal, allSpaces, "task");
+    const [summaryDocs, attentionItems, openTaskCount] = filter.isEmpty
+      ? ([[] as readonly WorkspaceSummaryDocRow[], [], 0] as const)
       : await Promise.all([
-          this.repos.storageStatsRepo.getWorkspaceSummaryDocuments(principal.workspaceId, {
-            spaceIds: filter.spaceIds,
-            allowedKinds: filter.allowedKinds,
-            tagAllowlist: filter.tagAllowlist,
-          }),
+          docPushdown.isEmpty
+            ? Promise.resolve([] as readonly WorkspaceSummaryDocRow[])
+            : this.repos.storageStatsRepo.getWorkspaceSummaryDocuments(principal.workspaceId, {
+                spaceIds: docPushdown.filter.spaceIds,
+                allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+                tagAllowlist: docPushdown.filter.tagAllowlist,
+              }),
           this.repos.storageStatsRepo.getWorkspaceAttentionItems(principal.workspaceId),
+          taskPushdown.isEmpty
+            ? Promise.resolve(0)
+            : this.repos.storageStatsRepo.countOpenTasksByWorkspace(principal.workspaceId, {
+                spaceIds: taskPushdown.filter.spaceIds,
+                tagAllowlist: taskPushdown.filter.tagAllowlist,
+              }),
         ]);
 
     const visibleDocs = summaryDocs.filter(
@@ -87,7 +98,7 @@ export class WorkspaceStatsService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
           allSpaces,
         ).allowed,
     );
@@ -99,7 +110,7 @@ export class WorkspaceStatsService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { spaceId: s.id, resourceType: "space" },
+          { entityType: "space", spaceId: s.id },
           allSpaces,
         ).allowed,
     );
@@ -135,8 +146,22 @@ export class WorkspaceStatsService {
     let failedBriefingsCount = 0;
 
     for (const item of attentionItems) {
+      const targetVisible =
+        !item.target ||
+        (item.target.entityType === "document"
+          ? visibleDocMap.has(item.target.entityId as DocumentId)
+          : evaluateScopeAccess(
+              principal.scope,
+              "read",
+              {
+                entityType:
+                  item.target.entityType === "outline_node" ? "document" : item.target.entityType,
+                spaceId: null,
+              },
+              allSpaces,
+            ).allowed);
       if (item.itemType === "binding") {
-        if (!item.documentId || !visibleDocMap.has(item.documentId)) continue;
+        if (!item.target || !targetVisible) continue;
         if (item.status === "running" || item.status === "queued") {
           runningThreadsCount++;
         }
@@ -157,7 +182,7 @@ export class WorkspaceStatsService {
         continue;
       }
 
-      if (item.documentId && !visibleDocMap.has(item.documentId)) continue;
+      if (item.target && !targetVisible) continue;
       failedBriefingsCount++;
     }
 
@@ -177,8 +202,8 @@ export class WorkspaceStatsService {
         date,
         documentId: doc.id,
         nodeCount: doc.nodeCount,
-        openTaskCount: doc.openTaskCount,
-        completedTaskCount: doc.completedTaskCount,
+        openTaskCount: 0,
+        completedTaskCount: 0,
       };
     });
 
@@ -194,6 +219,7 @@ export class WorkspaceStatsService {
         activeCount: countBySpace.get(s.id) ?? 0,
       })),
       inboxCount,
+      openTaskCount,
       attentionThreadsCount,
       runningThreadsCount,
       failedThreadsCount,
@@ -223,16 +249,16 @@ export class WorkspaceStatsService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    const filter = buildScopeFilter(principal, allSpaces);
+    const filter = buildEntityScopePushdown(principal, allSpaces, "document");
     const visibleDocIds = new Set<DocumentId>();
     if (!filter.isEmpty) {
       for await (const batch of iterateDocumentSummaryBatches(
         this.repos.documentRepo,
         principal.workspaceId,
         {
-          spaceIds: filter.spaceIds,
-          allowedKinds: filter.allowedKinds,
-          tagAllowlist: filter.tagAllowlist,
+          spaceIds: filter.filter.spaceIds,
+          allowedEntityTypes: filter.filter.allowedEntityTypes,
+          tagAllowlist: filter.filter.tagAllowlist,
           includeTrashed: true,
         },
       )) {
@@ -241,7 +267,7 @@ export class WorkspaceStatsService {
             evaluateScopeAccess(
               principal.scope,
               "read",
-              { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+              { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
               allSpaces,
             ).allowed
           ) {

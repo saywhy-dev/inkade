@@ -3,8 +3,9 @@ import { asDocumentId, asWorkspaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { OramaIndexService } from "../services/orama-index-service.ts";
-import { MAX_INLINE_INDEX_DOCS_PER_SEARCH } from "../services/semantic/index-helpers.ts";
 import { createEmbeddingProviderFromEnv } from "../services/semantic/embedding-providers.ts";
+
+const MAX_INLINE_REQUESTED_ENTITY_INDEX = 10;
 import {
   cleanupAllTestServers,
   makeOwnerPrincipal,
@@ -33,7 +34,7 @@ describe("W1 S07-P1-6: semantic search bounds inline indexing instead of the who
     const ownerSdk = createInkadeClient({ baseUrl });
     const principal = makeOwnerPrincipal();
 
-    const docCount = MAX_INLINE_INDEX_DOCS_PER_SEARCH + 5;
+    const docCount = MAX_INLINE_REQUESTED_ENTITY_INDEX + 5;
     const createdIds: string[] = [];
     for (let i = 0; i < docCount; i += 1) {
       const created = await ownerSdk.documents.create({
@@ -53,10 +54,10 @@ describe("W1 S07-P1-6: semantic search bounds inline indexing instead of the who
       { timeoutMs: 10_000, label: "initial background indexing settled" },
     );
     for (const documentId of createdIds) {
-      await instance.repos.ragIndex.deleteDocumentChunks(
-        DEFAULT_WORKSPACE_ID,
-        asDocumentId(documentId),
-      );
+      await instance.repos.ragIndex.deleteEntityChunks(DEFAULT_WORKSPACE_ID, {
+        entityType: "document",
+        entityId: asDocumentId(documentId),
+      });
     }
 
     let inlineIndexCalls = 0;
@@ -73,25 +74,25 @@ describe("W1 S07-P1-6: semantic search bounds inline indexing instead of the who
     };
 
     try {
-      await semanticSearch.searchChunks(principal, { q: "raft consensus", mode: "hybrid", limit: 20 });
-      expect(inlineIndexCalls).toBeLessThanOrEqual(MAX_INLINE_INDEX_DOCS_PER_SEARCH);
-      expect(scheduledIndexCalls).toBeGreaterThanOrEqual(docCount - MAX_INLINE_INDEX_DOCS_PER_SEARCH);
+      await semanticSearch.searchChunks(principal, {
+        q: "raft consensus",
+        mode: "hybrid",
+        entityType: "document",
+        entityIds: createdIds,
+        limit: 20,
+      });
+      expect(inlineIndexCalls).toBeLessThanOrEqual(MAX_INLINE_REQUESTED_ENTITY_INDEX);
+      expect(scheduledIndexCalls).toBe(0);
 
-      // Deferred documents are still indexed, just outside the request.
-      await waitForCondition(
-        async () => {
-          const status = await semanticSearch.getIndexStatus(principal);
-          return status.pendingJobs === 0;
-        },
-        { timeoutMs: 10_000, label: "background semantic indexing settled" },
-      );
       const chunkedDocIds = new Set(
         (
-          await instance.repos.ragIndex.listDocumentChunks(DEFAULT_WORKSPACE_ID, {})
-        ).map((chunk) => chunk.docId),
+          await instance.repos.ragIndex.listEntityChunks(DEFAULT_WORKSPACE_ID, {
+            entityType: "document",
+          })
+        ).map((chunk) => chunk.entityId),
       );
-      expect(chunkedDocIds.size).toBeGreaterThanOrEqual(docCount);
-      expect(inlineIndexCalls).toBeLessThanOrEqual(MAX_INLINE_INDEX_DOCS_PER_SEARCH);
+      expect(chunkedDocIds.size).toBe(MAX_INLINE_REQUESTED_ENTITY_INDEX);
+      expect(inlineIndexCalls).toBeLessThanOrEqual(MAX_INLINE_REQUESTED_ENTITY_INDEX);
     } finally {
       semanticSearch.indexDocument = originalIndexDocument;
       semanticSearch.scheduleIndexDocument = originalSchedule;

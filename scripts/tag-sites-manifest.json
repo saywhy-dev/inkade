@@ -11,8 +11,18 @@
       "renameCoverage": "highlight-projection"
     },
     {
+      "file": "apps/server/src/realtime/scope-filter.ts",
+      "role": "server-realtime-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "apps/server/src/realtime/sse-hub.ts",
       "role": "server-realtime-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/ask/retrieval.ts",
+      "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
     {
@@ -36,7 +46,22 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "apps/server/src/services/context-pack/collect.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "apps/server/src/services/document/trust-and-props.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/entity-comment-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/entity-query-helpers.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -51,7 +76,7 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
-      "file": "apps/server/src/services/highlight-service.ts",
+      "file": "apps/server/src/services/guidance-service.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -76,12 +101,27 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "apps/server/src/services/semantic-search-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/semantic/chunk-query.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "apps/server/src/services/semantic/search-helpers.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
     {
       "file": "apps/server/src/services/sync/pull/scope.ts",
+      "role": "server-sync-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/sync/sync-push-entity-kernel.ts",
       "role": "server-sync-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -97,6 +137,11 @@
     },
     {
       "file": "apps/server/src/services/task/listing.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/view-query-service.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },

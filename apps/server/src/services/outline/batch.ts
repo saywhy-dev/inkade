@@ -17,6 +17,7 @@ import {
   restoreOutlineRevisionInTx,
   rolloverUncheckedNodesInTx,
 } from "../outline-tx-workflows.ts";
+import { orderOutlineNodesTree } from "./tx-helpers.ts";
 import { getAllWorkspaceSpaces, resolveOutlineNodeDocumentId } from "../scope-guard.ts";
 import { syncMirrorClusterOp } from "./mirrors.ts";
 import {
@@ -182,6 +183,7 @@ export async function batchMutateOp(
       },
     );
 
+    let needsLocalNodesRefresh = false;
     for (const op of input.operations) {
       if (op.op !== "update") continue;
       const hasSubstantiveUpdate =
@@ -192,7 +194,17 @@ export async function batchMutateOp(
       if (!hasSubstantiveUpdate) continue;
       const transition = updatedTransitions.find((item) => item.updated.id === op.nodeId);
       if (transition) {
-        await syncMirrorClusterOp(deps, principal, transition.updated, pendingEvents);
+        await syncMirrorClusterOp(
+          deps,
+          principal,
+          transition.updated,
+          pendingEvents,
+          (siblingDoc) => {
+            if (siblingDoc.id === doc.id) {
+              needsLocalNodesRefresh = true;
+            }
+          },
+        );
       }
     }
 
@@ -217,7 +229,15 @@ export async function batchMutateOp(
         deletedCount: result.deletedIds.length,
       },
     });
-    return result;
+    if (!needsLocalNodesRefresh) return result;
+    const refreshedNodes = orderOutlineNodesTree(await deps.repos.outlineRepo.listOutlineNodes(doc.id));
+    const refreshedById = new Map(refreshedNodes.map((n) => [n.id, n]));
+    return {
+      ...result,
+      created: result.created.map((n) => refreshedById.get(n.id) ?? n),
+      updated: result.updated.map((n) => refreshedById.get(n.id) ?? n),
+      nodes: refreshedNodes,
+    };
   });
 
   flushPendingOutlineEvents(deps, principal, pendingEvents);

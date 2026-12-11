@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, seedDocumentsBatch, startTestServer } from "./test/harness.ts";
 
@@ -112,64 +112,61 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     expect(comboJson.documents.map((d) => d.id)).toEqual([target.id]);
   });
 
-  test("GET /api/v1/tasks paginates 550 tasks across 2 pages with accurate total and hasMore", async () => {
-    const { baseUrl } = await startTestServer({
+  test("GET /api/v1/tasks paginates 450 tasks across 3 pages with accurate total and hasMore", async () => {
+    const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-sz16-tasks-",
       localAutoAuth: true,
     });
-    const sdk = createInkadeClient({ baseUrl });
 
-    const outline = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "outline",
-      title: "550 Tasks Outline",
-      contentMarkdown: "",
+    await instance.repos.tx.runInTx(async () => {
+      for (let i = 0; i < 450; i += 1) {
+        await instance.repos.task.createTask(DEFAULT_WORKSPACE_ID, {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: `Paginated Task ${String(i).padStart(3, "0")}`,
+          parseQuickSyntax: false,
+        });
+      }
     });
 
-    await sdk.outlineNodes.batch({
-      documentId: outline.id,
-      operations: Array.from({ length: 500 }, (_, i) => ({
-        op: "create" as const,
-        contentMarkdown: `Paginated Task ${String(i).padStart(3, "0")}`,
-        checked: false,
-      })),
-    });
-    await sdk.outlineNodes.batch({
-      documentId: outline.id,
-      operations: Array.from({ length: 50 }, (_, i) => ({
-        op: "create" as const,
-        contentMarkdown: `Paginated Task ${String(500 + i).padStart(3, "0")}`,
-        checked: false,
-      })),
-    });
-
-    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?status=all&limit=500&offset=0`);
+    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=0`);
     expect(page1Res.status).toBe(200);
     const page1 = (await page1Res.json()) as {
-      readonly tasks: readonly { readonly taskId: string }[];
+      readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
     };
-    expect(page1.tasks.length).toBe(500);
-    expect(page1.total).toBe(550);
+    expect(page1.tasks.length).toBe(200);
+    expect(page1.total).toBe(450);
     expect(page1.hasMore).toBe(true);
 
-    const page2Res = await fetch(`${baseUrl}/api/v1/tasks?status=all&limit=500&offset=500`);
+    const page2Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=200`);
     expect(page2Res.status).toBe(200);
     const page2 = (await page2Res.json()) as {
-      readonly tasks: readonly { readonly taskId: string }[];
+      readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
     };
-    expect(page2.tasks.length).toBe(50);
-    expect(page2.total).toBe(550);
-    expect(page2.hasMore).toBe(false);
+    expect(page2.tasks.length).toBe(200);
+    expect(page2.total).toBe(450);
+    expect(page2.hasMore).toBe(true);
+
+    const page3Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=400`);
+    expect(page3Res.status).toBe(200);
+    const page3 = (await page3Res.json()) as {
+      readonly tasks: readonly { readonly id: string }[];
+      readonly total?: number;
+      readonly hasMore?: boolean;
+    };
+    expect(page3.tasks.length).toBe(50);
+    expect(page3.total).toBe(450);
+    expect(page3.hasMore).toBe(false);
 
     const allTaskIds = new Set([
-      ...page1.tasks.map((t) => t.taskId),
-      ...page2.tasks.map((t) => t.taskId),
+      ...page1.tasks.map((t) => t.id),
+      ...page2.tasks.map((t) => t.id),
+      ...page3.tasks.map((t) => t.id),
     ]);
-    expect(allTaskIds.size).toBe(550);
+    expect(allTaskIds.size).toBe(450);
   });
 
   test("listBindings attaches documentTitle in batch even past 300 documents", async () => {
@@ -197,7 +194,7 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     );
 
     await sdk.threadBindings.upsert({
-      documentId: boundDoc.id,
+      target: { entityType: "document", entityId: boundDoc.id },
       externalThreadId: "ext_sz16_1",
       title: "SZ-16 Thread",
       adeKind: "codex",
@@ -205,7 +202,7 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
 
     const bindings = await sdk.threadBindings.list();
     expect(bindings.length).toBe(1);
-    expect(bindings[0]?.documentId).toBe(boundDoc.id);
-    expect(bindings[0]?.documentTitle).toBe("Bound Early Document Beyond 300");
+    expect(bindings[0]?.target).toEqual({ entityType: "document", entityId: boundDoc.id });
+    expect(bindings[0]?.targetTitle).toBe("Bound Early Document Beyond 300");
   });
 });

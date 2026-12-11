@@ -69,7 +69,7 @@ export function assertCanCreateChildSpace(ctx: ImportCommitContext, parent: Spac
   assertScope(
     ctx.principal.scope,
     "write",
-    { spaceId: parent.id, resourceType: "space" },
+    { entityType: "space", spaceId: parent.id },
     ctx.allSpaces,
   );
   if (ctx.principal.scope.spaceIds !== "*" && !ctx.principal.scope.includeDescendants) {
@@ -162,9 +162,9 @@ async function applySchemaPlan(
   targetSpace: Space,
   planFields: readonly PropertyFieldDefinition[],
 ): Promise<void> {
-  const priorSchema = await ctx.deps.propertySchemaRepo.getSpacePropertySchema(
+  const priorSchema = await ctx.deps.entityPropertyRepo.getPropertySchema(
     ctx.principal.workspaceId,
-    { spaceId: targetSpace.id },
+    { entityType: "document", scopeType: "space", scopeId: targetSpace.id },
   );
   const priorFields = priorSchema?.fields ?? [];
   const mergedFields = [...priorFields];
@@ -175,16 +175,22 @@ async function applySchemaPlan(
       existingKeys.add(f.key);
     }
   }
-  const savedSchema = await ctx.deps.propertySchemaRepo.upsertSpacePropertySchema(
+  const savedSchema = await ctx.deps.entityPropertyRepo.upsertPropertySchema(
     ctx.principal.workspaceId,
-    { spaceId: targetSpace.id, fields: mergedFields },
+    {
+      entityType: "document",
+      scopeType: "space",
+      scopeId: targetSpace.id,
+      spaceId: targetSpace.id,
+      fields: mergedFields,
+    },
   );
   await ctx.deps.auditService.recordPrincipalEvent(
     ctx.principal,
     {
       transport: ctx.transport,
       action: "import.schema.update",
-      resource: `space-schema:${targetSpace.id}`,
+      resource: `entity-property-schema:${savedSchema.id}`,
       spaceId: targetSpace.id,
       decision: "allowed",
       diffPreview: {
@@ -192,9 +198,13 @@ async function applySchemaPlan(
         newSnippet: `${savedSchema.fields.length} schema fields`,
       },
       undoPayload: {
-        kind: "space_schema_restore",
-        spaceId: targetSpace.id,
+        kind: "entity_property_schema_restore",
+        schemaId: savedSchema.id,
+        entityType: "document",
+        scopeType: "space",
+        scopeId: targetSpace.id,
         priorFields: [...priorFields],
+        priorSchemaVersion: priorSchema?.schemaVersion ?? 0,
       },
       summary: `Imported schema (${planFields.length} fields) into "${targetSpace.name}"`,
       reversible: true,
@@ -204,7 +214,7 @@ async function applySchemaPlan(
     ctx.execCtx,
   );
   publishSpaceEntityChanged(ctx.deps.sseHub, ctx.principal, targetSpace.id, {
-    entity: "space_schema",
+    entity: "entity_property_schema",
     action: "updated",
     entityId: savedSchema.id,
   });

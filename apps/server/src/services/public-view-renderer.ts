@@ -6,10 +6,10 @@ import {
   replaceInkadeArtifactFencesWithFallback,
   type DocumentId,
   type DocumentSummary,
+  type EntityPropertySchema,
   type InkadeViewSpec,
   type PropertyFieldDefinition,
   type SpaceId,
-  type SpacePropertySchema,
   type ViewQueryDocumentItem,
   type ViewQueryResponse,
   type WorkspaceId,
@@ -38,12 +38,13 @@ export function sanitizePublicDocumentProperties(
  * Builds a SpaceId -> fields lookup map from workspace property schema records.
  */
 export function indexSpaceSchemaFields(
-  schemas: readonly SpacePropertySchema[],
+  schemas: readonly EntityPropertySchema[],
 ): Map<SpaceId, readonly PropertyFieldDefinition[]> {
   const bySpaceId = new Map<SpaceId, readonly PropertyFieldDefinition[]>();
   for (const schema of schemas) {
-    if (schema.spaceId) {
-      bySpaceId.set(schema.spaceId, schema.fields);
+    const sid = schema.scopeType === "space" ? (schema.scopeId as SpaceId | null) : null;
+    if (sid) {
+      bySpaceId.set(sid, schema.fields);
     }
   }
   return bySpaceId;

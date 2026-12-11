@@ -127,10 +127,12 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
             contentText: doc.contentText,
             tags: doc.tags,
           });
-          const persisted = await app.repos.ragIndex.replaceDocumentChunks(
+          const persisted = await app.repos.ragIndex.replaceEntityChunks(
             DEFAULT_WORKSPACE_ID,
-            doc.id,
+            doc.spaceId,
+            { entityType: "document", entityId: doc.id },
             drafts,
+            { trashedAt: doc.trashedAt },
           );
           await app.repos.ragIndex.upsertChunkEmbeddings(
             DEFAULT_WORKSPACE_ID,
@@ -225,8 +227,9 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
     // Wait deterministically for background indexing of unindexedTargetId to finish, then benchmark indexed targets
     await waitForCondition(
       async () => {
-        const vectors = await app.repos.ragIndex.listDocumentChunkVectors(DEFAULT_WORKSPACE_ID, {
-          docIds: [unindexedTargetId],
+        const vectors = await app.repos.ragIndex.listEntityChunkVectors(DEFAULT_WORKSPACE_ID, {
+          entityTypes: ["document"],
+          entityIds: [unindexedTargetId],
         });
         return vectors.length > 0;
       },
@@ -301,7 +304,7 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
       slug: "bench-1k-pack",
       maxTokens: 8000,
       rules: {
-        pinnedDocIds: [oldestDocId],
+        pinnedEntities: [{ entityType: "document", entityId: oldestDocId }],
         excludeSystem: true,
       },
     });
@@ -329,7 +332,7 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
       expect(lastRendered.totalTokens).toBeLessThanOrEqual(8000);
       expect(lastRendered.truncated).toBe(true);
       expect(lastRendered.omittedCount).toBeGreaterThan(900);
-      expect(lastRendered.items[0]?.docId).toBe(oldestDocId);
+      expect(lastRendered.items[0]?.target.entityId).toBe(oldestDocId);
 
       console.info(
         `[BENCH-4 context-pack-1000] getDocumentByIdCalls=${getDocByIdCalls} items=${lastRendered.items.length} tokens=${lastRendered.totalTokens} omitted=${lastRendered.omittedCount} p50Ms=${stats.p50Ms} p95Ms=${stats.p95Ms}`,

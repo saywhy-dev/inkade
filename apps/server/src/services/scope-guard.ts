@@ -25,6 +25,7 @@ import {
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
+export type { ScopeAction };
 import type {
   DocumentRepo,
   EntityScopePushdownFilter,
@@ -177,16 +178,20 @@ export function matchesAnyEntityType(
   return patterns.some((pattern) => matchesEntityTypePattern(entityType, pattern));
 }
 
+export type ScopedEntityPushdownFilter = Omit<EntityScopePushdownFilter, "spaceIds"> & {
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+};
+
 export function buildEntityScopePushdown(
   principal: Principal,
   allSpaces: readonly Space[],
   entityType: EntityType,
-  extra?: Partial<EntityScopePushdownFilter>,
-): { readonly filter: EntityScopePushdownFilter; readonly isEmpty: boolean } {
+  extra?: Partial<ScopedEntityPushdownFilter>,
+): { readonly filter: ScopedEntityPushdownFilter; readonly isEmpty: boolean } {
   const base = buildScopeFilter(principal, allSpaces);
   const entityAllowed = matchesAnyEntityType(entityType, base.allowedEntityTypes);
   const isEmpty = base.isEmpty || !entityAllowed;
-  const filter: EntityScopePushdownFilter = {
+  const filter: ScopedEntityPushdownFilter = {
     ...(base.spaceIds !== undefined ? { spaceIds: base.spaceIds } : {}),
     ...(base.allowedEntityTypes !== undefined
       ? { allowedEntityTypes: base.allowedEntityTypes }
@@ -584,12 +589,7 @@ async function collectAuthorizedSummaries(
   const explicitLimit =
     query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
   if (prepared.isEmpty || explicitLimit === 0) {
-    return {
-      allSpaces: prepared.allSpaces,
-      spaceIds: prepared.resolvedSpaceIds,
-      documents: [],
-      truncated: false,
-    };
+    return { allSpaces: prepared.allSpaces, spaceIds: prepared.resolvedSpaceIds, documents: [], truncated: false };
   }
 
   let truncated = false;
@@ -607,10 +607,9 @@ async function collectAuthorizedSummaries(
       includeTrashed: query.includeTrashed ?? false,
       includeSystem: query.includeSystem ?? false,
       ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
-      batchSize:
-        explicitLimit !== undefined
-          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
-          : query.batchSize,
+      batchSize: explicitLimit !== undefined
+        ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
+        : query.batchSize,
       ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
       ...(options.detectTruncation ? { onTruncated: () => { truncated = true; } } : {}),
     },
@@ -625,12 +624,7 @@ async function collectAuthorizedSummaries(
       };
     }
   }
-  return {
-    allSpaces: prepared.allSpaces,
-    spaceIds: prepared.resolvedSpaceIds,
-    documents,
-    truncated,
-  };
+  return { allSpaces: prepared.allSpaces, spaceIds: prepared.resolvedSpaceIds, documents, truncated };
 }
 
 export async function scanAuthorizedSummaries(
@@ -646,11 +640,6 @@ export async function listAuthorizedSummaries(
   principal: Principal,
   query: ListAuthorizedSummariesQuery = {},
 ): Promise<ListAuthorizedSummariesResult> {
-  const { allSpaces, spaceIds, documents } = await collectAuthorizedSummaries(
-    deps,
-    principal,
-    query,
-    { detectTruncation: false },
-  );
+  const { allSpaces, spaceIds, documents } = await collectAuthorizedSummaries(deps, principal, query, { detectTruncation: false });
   return { allSpaces, spaceIds, documents };
 }

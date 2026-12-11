@@ -1,19 +1,9 @@
 import { inferClipImageFilename, type ClipperFetchLike } from "@inkade/clipper-core/extractor";
 import {
-  evaluateScopeAccess,
-  InkadeError,
-  normalizeClipUrl,
-  resolveAllowedSpaceIds,
-  type ClipLookupResult,
-  type DocumentRecord,
-  type IngestClipUrlInput,
+  evaluateScopeAccess, InkadeError, normalizeClipUrl,
+  type ClipLookupResult, type DocumentRecord, type IngestClipUrlInput,
 } from "@inkade/core";
-import type {
-  DocumentRepo,
-  RevisionLinkRepo,
-  SpaceRepo,
-  ThreadBindingRepo,
-} from "@inkade/db";
+import type { DocumentRepo, EntityCommentRepo, SpaceRepo, ThreadBindingRepo } from "@inkade/db";
 import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
 import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
 import {
@@ -29,7 +19,7 @@ import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { DocumentService } from "./document-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertScope, buildEntityScopePushdown, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 const MAX_REDIRECTS = 5;
 const MAX_HTML_BYTES = 5 * 1024 * 1024;
@@ -40,7 +30,7 @@ const FETCH_TIMEOUT_MS = 15_000;
 export interface ClipperServiceDeps {
   readonly spaceRepo: SpaceRepo;
   readonly documentRepo: DocumentRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly entityCommentRepo: EntityCommentRepo;
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly logger?: ServerLogger | undefined;
   readonly documentService: DocumentService;
@@ -170,7 +160,7 @@ export class ClipperService {
         found: false,
         normalizedUrl,
         document: null,
-        highlights: [],
+        comments: [],
         threadBindings: [],
       };
     }
@@ -179,29 +169,20 @@ export class ClipperService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    const candidate =
-      allowedSpaces !== "*" && allowedSpaces.size === 0
-        ? null
-        : await this.deps.documentRepo.findDocumentBySourceUrl(
-            principal.workspaceId,
-            normalizedUrl,
-            {
-              kind: "clip",
-              spaceIds: allowedSpaces === "*" ? undefined : [...allowedSpaces],
-              allowedKinds: principal.scope.allowedKinds,
-              tagAllowlist: principal.scope.tagAllowlist,
-              includeTrashed: false,
-              matchNormalized: true,
-            },
-          );
+    const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    const candidate = docPushdown.isEmpty
+      ? null
+      : await this.deps.documentRepo.findDocumentBySourceUrl(principal.workspaceId, normalizedUrl, {
+          kind: "clip", spaceIds: docPushdown.filter.spaceIds, allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+          tagAllowlist: docPushdown.filter.tagAllowlist, includeTrashed: false, matchNormalized: true,
+        });
 
     const match =
       candidate &&
       evaluateScopeAccess(
         principal.scope,
         "read",
-        { spaceId: candidate.spaceId, kind: candidate.kind, tags: candidate.tags },
+        { entityType: "document", spaceId: candidate.spaceId, tags: candidate.tags },
         allSpaces,
       ).allowed
         ? candidate
@@ -211,21 +192,21 @@ export class ClipperService {
         found: false,
         normalizedUrl,
         document: null,
-        highlights: [],
+        comments: [],
         threadBindings: [],
       };
     }
 
-    const [highlights, threadBindings] = await Promise.all([
-      this.deps.revisionLinkRepo.listDocumentHighlights(principal.workspaceId, match.id),
-      this.deps.threadBindingRepo.listThreadBindings(principal.workspaceId, { documentId: match.id }),
+    const [commentsRes, threadBindings] = await Promise.all([
+      this.deps.entityCommentRepo.listComments(principal.workspaceId, { targetType: "document", targetId: match.id, limit: 200 }),
+      this.deps.threadBindingRepo.listThreadBindings(principal.workspaceId, { targetType: "document", targetId: match.id }),
     ]);
 
     return {
       found: true,
       normalizedUrl,
       document: match,
-      highlights,
+      comments: commentsRes.comments,
       threadBindings,
     };
   }
@@ -250,7 +231,7 @@ export class ClipperService {
     assertScope(
       principal.scope,
       "write",
-      { spaceId: targetSpace.id, kind: "clip", tags },
+      { entityType: "document", spaceId: targetSpace.id, tags },
       allSpaces,
     );
 
@@ -338,7 +319,7 @@ export class ClipperService {
     if (input.saveHtmlSnapshot !== false && html.length > 0) {
       try {
         const snap = await this.deps.attachmentService.uploadAttachment(principal, {
-          documentId: doc.id,
+          bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
           filename: "snapshot.html",
           mimeType: "text/html; charset=utf-8",
           bytes: new TextEncoder().encode(html),
@@ -374,7 +355,7 @@ export class ClipperService {
           if (!mimeType.startsWith("image/")) continue;
 
           const uploaded = await this.deps.attachmentService.uploadAttachment(principal, {
-            documentId: doc.id,
+            bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
             filename: inferClipImageFilename(imgRes.finalUrl, mimeType, mirroredImages),
             mimeType,
             bytes: imgRes.bytes,

@@ -79,7 +79,7 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
         title: "Internal Tasks Inbox Store",
         contentMarkdown: "System internal document hidden from graph",
       },
-      { actorType: "system", visibility: "tasks_inbox" },
+      { actorType: "system", visibility: "system_hidden" },
     );
 
     const fullGraph = await adminSdk.workspace.graph({
@@ -208,7 +208,10 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
       name: "Published Field Essays",
     });
 
-    await adminSdk.spaces.upsertSchema(DEFAULT_SPACE_IDS.research, {
+    await adminSdk.propertySchemas.upsert({
+      entityType: "document",
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.research,
       fields: [
         {
           key: "status",
@@ -265,10 +268,17 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
       title: "Subspace Outline Notes",
       tags: ["garden"],
     });
-    await adminSdk.outlineNodes.create({
+    const backlinkNode = await adminSdk.outlineNodes.create({
       documentId: publicSubOutline.id,
       parentNodeId: null,
       contentMarkdown: "Points back to [[Local First Garden Essay]]",
+    });
+    await adminSdk.links.create({
+      srcType: "outline_node",
+      srcId: backlinkNode.id,
+      dstType: "document",
+      dstId: publicArticle.id,
+      relationKind: "wikilink",
     });
 
     // Private triage.noteMarkdown & untitled documents: noteMarkdown must NEVER leak publicly,
@@ -311,7 +321,7 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
         title: "System Backing Doc",
         contentMarkdown: "SYSTEM_ROLE_SHOULD_NOT_APPEAR",
       },
-      { actorType: "system", visibility: "tasks_inbox" },
+      { actorType: "system", visibility: "system_hidden" },
     );
 
     // Non-admin scoped token cannot manage public_sites

@@ -189,7 +189,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            documentId: inboxDocId,
+            target: { entityType: "document", entityId: inboxDocId },
             adeKind: "cursor",
             externalThreadId: "thr_foreign_gate",
             deepLink: "cursor://thread/foreign-gate",
@@ -222,7 +222,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            documentId: researchDocId,
+            target: { entityType: "document", entityId: researchDocId },
             adeKind: "cursor",
             externalThreadId: "thr_research_gate",
             title: "RESEARCH_GATE_TITLE",
@@ -248,7 +248,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       params: {
         name: "request_human_decision",
         arguments: {
-          documentId: researchDocId,
+          targetType: "document",
+          targetId: researchDocId,
           bindingId: foreignBinding.id,
           question: "HIJACKED_ATTEMPT",
         },
@@ -270,7 +271,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       params: {
         name: "request_human_decision",
         arguments: {
-          documentId: sameSpaceOtherDocId,
+          targetType: "document",
+          targetId: sameSpaceOtherDocId,
           bindingId: researchBinding.id,
           question: "MISMATCH_DOC_ATTEMPT",
         },
@@ -335,7 +337,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         type: "host.navigate",
         payload: { path: `/documents/${inboxDocId}?tab=edit#top` },
       }),
-    ).toEqual({ documentId: asDocumentId(inboxDocId), spaceId: null });
+    ).toEqual({
+      documentId: asDocumentId(inboxDocId),
+      spaceId: null,
+      target: { entityType: "document", entityId: asDocumentId(inboxDocId) },
+    });
 
     expect(
       extractEmbedMessageTarget({
@@ -343,7 +349,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         type: "host.navigate",
         payload: { path: `/docs/${researchDocId}` },
       }),
-    ).toEqual({ documentId: asDocumentId(researchDocId), spaceId: null });
+    ).toEqual({
+      documentId: asDocumentId(researchDocId),
+      spaceId: null,
+      target: { entityType: "document", entityId: asDocumentId(researchDocId) },
+    });
 
     expect(
       extractEmbedMessageTarget({
@@ -351,7 +361,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         type: "host.navigate",
         payload: { path: `/spaces/${DEFAULT_SPACE_IDS.inbox}` },
       }),
-    ).toEqual({ documentId: null, spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox) });
+    ).toEqual({
+      documentId: null,
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      target: { entityType: "space", entityId: asSpaceId(DEFAULT_SPACE_IDS.inbox) },
+    });
 
     expect(
       extractEmbedMessageTarget({
@@ -359,7 +373,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         type: "inkade.route_changed",
         payload: { path: "/daily", spaceId: DEFAULT_SPACE_IDS.research },
       }),
-    ).toEqual({ documentId: null, spaceId: asSpaceId(DEFAULT_SPACE_IDS.research) });
+    ).toEqual({
+      documentId: null,
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      target: { entityType: "space", entityId: asSpaceId(DEFAULT_SPACE_IDS.research) },
+    });
 
     expect(
       extractEmbedMessageTarget({
@@ -369,7 +387,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         payload: {
           binding: {
             id: "bnd_1",
-            documentId: researchDocId,
+            target: { entityType: "document", entityId: researchDocId },
             nodeId: null,
             adeKind: "cursor",
             externalThreadId: "thr_1",
@@ -378,7 +396,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
           },
         },
       }),
-    ).toEqual({ documentId: asDocumentId(researchDocId), spaceId: null });
+    ).toEqual({
+      documentId: asDocumentId(researchDocId),
+      spaceId: null,
+      target: { entityType: "document", entityId: asDocumentId(researchDocId) },
+    });
 
     expect(() =>
       extractEmbedMessageTarget({
@@ -476,15 +498,27 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
   });
 
   test("L5-05: MCP tools and resources strip internal workspaceId and duplicate contentText/noteText", async () => {
-    await fetch(`${baseUrl}/api/v1/spaces/${DEFAULT_SPACE_IDS.research}/schema`, {
+    await fetch(`${baseUrl}/api/v1/property-schemas`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fields: [{ key: "stage", label: "Stage", type: "text", required: false }] }),
+      body: JSON.stringify({
+        entityType: "document",
+        scopeType: "space",
+        scopeId: DEFAULT_SPACE_IDS.research,
+        fields: [{ key: "stage", label: "Stage", type: "text", required: false }],
+      }),
     });
-    await fetch(`${baseUrl}/api/v1/documents/${researchDocId}/highlights`, {
+    await fetch(`${baseUrl}/api/v1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ quote: "Research content", color: "amber", noteMarkdown: "Note" }),
+      body: JSON.stringify({
+        targetType: "document",
+        targetId: researchDocId,
+        anchorKind: "text_quote",
+        anchor: { quote: "Research content" },
+        color: "amber",
+        bodyMarkdown: "Note",
+      }),
     });
 
     const init = await mcpRpc(baseUrl, researchToken, null, {
@@ -497,8 +531,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
 
     for (const call of [
       { name: "whoami_scope", arguments: {} },
-      { name: "get_space_schema", arguments: { spaceId: DEFAULT_SPACE_IDS.research } },
-      { name: "list_highlights", arguments: { documentId: researchDocId } },
+      { name: "discover_schema", arguments: { spaceId: DEFAULT_SPACE_IDS.research } },
+      { name: "manage_comment", arguments: { action: "list", targetType: "document", targetId: researchDocId } },
     ]) {
       const r = await mcpRpc(baseUrl, researchToken, sid, {
         jsonrpc: "2.0",
@@ -628,7 +662,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: mutations.map((m, idx) => ({
             mutationId: `mut_gate_${clientId}_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
             clientId,
@@ -657,12 +691,18 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     // L5-SYNC-001: pdf_annotation.upsert & delete enforce asset.companionDocumentId === doc.id
     const inboxPdfAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
-      documentId: asDocumentId(inboxDocId),
       filename: "secret.pdf",
       mimeType: "application/pdf",
       byteSize: 4,
       sha256: sha256Hex("pdf0"),
       storageKey: "secret.pdf",
+    });
+    await inkade.repos.entityAttachment.bindEntityAttachment(asWorkspaceId("ws_default"), {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      entityType: "document",
+      entityId: asDocumentId(inboxDocId),
+      attachmentId: inboxPdfAtt.id,
+      role: "source_pdf",
     });
     const inboxPdfAsset = await inkade.repos.attachment.createDocumentAsset(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.documentAsset),
@@ -714,12 +754,18 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     // L5-SYNC-002: bindReferencedAttachments refuses stealing an attachment already bound to inboxDocId
     const hijackAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
-      documentId: asDocumentId(inboxDocId),
       filename: "bound.png",
       mimeType: "image/png",
       byteSize: 8,
       sha256: sha256Hex("img-bound"),
       storageKey: "bound.png",
+    });
+    await inkade.repos.entityAttachment.bindEntityAttachment(asWorkspaceId("ws_default"), {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      entityType: "document",
+      entityId: asDocumentId(inboxDocId),
+      attachmentId: hijackAtt.id,
+      role: "inline",
     });
     const hijackedDocId = createId(ID_PREFIXES.document);
     const stealRes = await pushAs(researchToken, "cli_att_hijack", [
@@ -740,9 +786,14 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     ]);
     expect(stealRes.results[0]?.status).toBe("rejected");
     expect(stealRes.results[0]?.errorCode).toBe("CONFLICT");
-    expect((await inkade.repos.attachment.getAttachmentById(asWorkspaceId("ws_default"), hijackAtt.id))?.documentId).toBe(
-      asDocumentId(inboxDocId),
-    );
+    expect(
+      (
+        await inkade.repos.entityAttachment.listBindingsForAttachment(
+          asWorkspaceId("ws_default"),
+          hijackAtt.id,
+        )
+      ).map((b) => b.entityId),
+    ).toEqual([inboxDocId]);
     expect(await inkade.repos.document.getDocumentById(asWorkspaceId("ws_default"), hijackedDocId)).toBeNull();
 
     // L5-SYNC-003: document.create against out-of-scope existing ID fails with neutral CONFLICT (no space/policy disclosure)
@@ -765,53 +816,50 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     expect(oracleRes.results[0]?.errorCode).toBe("CONFLICT");
     expect(oracleRes.results[0]?.errorMessage).not.toContain(DEFAULT_SPACE_IDS.inbox);
 
-    // L5-SYNC-R2-001 & R2-002: highlight.create idempotency collision & highlight_comment.delete cross-doc IDOR
-    const inboxHl = await inkade.repos.revisionLink.createDocumentHighlight(asWorkspaceId("ws_default"), asDocumentId(inboxDocId), {
-      quote: "Secret Inbox Doc",
-      prefixContext: "",
-      suffixContext: "",
+    // L5-SYNC-R2-001 & R2-002: entity_comment.create idempotency collision & entity_comment.delete cross-target IDOR
+    const inboxCmt = await inkade.repos.entityComment.createComment(asWorkspaceId("ws_default"), {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      targetType: "document",
+      targetId: asDocumentId(inboxDocId),
+      anchorKind: "text_quote",
+      anchor: { quote: "Secret Inbox Doc", prefixContext: "", suffixContext: "" },
       color: "amber",
-      noteMarkdown: "Secret note",
-    });
-    const inboxCmt = await inkade.repos.revisionLink.createHighlightComment(asWorkspaceId("ws_default"), {
-      highlightId: inboxHl.id,
-      documentId: asDocumentId(inboxDocId),
+      bodyMarkdown: "Victim comment",
       authorType: "human",
       authorId: "usr_owner",
       authorName: "Owner",
-      bodyMarkdown: "Victim comment",
     });
-    const hlIdorRes = await pushAs(researchToken, "cli_hl_idor", [
+    const cmtIdorRes = await pushAs(researchToken, "cli_cmt_idor", [
       {
         partitionKey: `doc:${researchDocId}`,
         op: {
-          kind: "highlight.create",
-          entityId: inboxHl.id,
-          documentId: researchDocId,
-          baseDocVersion: 1,
-          input: { quote: "Research content", color: "amber" },
+          kind: "entity_comment.create",
+          entityId: inboxCmt.id,
+          targetType: "document",
+          targetId: researchDocId,
+          input: {
+            targetType: "document",
+            targetId: researchDocId,
+            anchorKind: "text_quote",
+            anchor: { quote: "Research content" },
+            color: "amber",
+          },
         },
       },
       {
-        partitionKey: `doc:${researchDocId}`,
+        partitionKey: `doc:${inboxDocId}`,
         op: {
-          kind: "highlight_comment.delete",
+          kind: "entity_comment.delete",
           entityId: inboxCmt.id,
-          highlightId: inboxHl.id,
-          documentId: researchDocId,
         },
       },
     ]);
-    expect(hlIdorRes.results[0]?.status).toBe("rejected");
-    expect(hlIdorRes.results[0]?.errorCode).toBe("CONFLICT");
-    expect(hlIdorRes.results[0]?.entity).toBeUndefined();
-    expect(hlIdorRes.results[1]?.status).toBe("rejected");
-    expect(hlIdorRes.results[1]?.errorCode).toBe("FORBIDDEN");
-    expect(
-      (await inkade.repos.revisionLink.listHighlightComments(asWorkspaceId("ws_default"), inboxHl.id)).some(
-        (c) => c.id === inboxCmt.id,
-      ),
-    ).toBe(true);
+    expect(cmtIdorRes.results[0]?.status).toBe("rejected");
+    expect(cmtIdorRes.results[0]?.errorCode).toBe("CONFLICT");
+    expect(cmtIdorRes.results[0]?.entity).toBeUndefined();
+    expect(cmtIdorRes.results[1]?.status).toBe("rejected");
+    expect(["FORBIDDEN", "NOT_FOUND"]).toContain(cmtIdorRes.results[1]?.errorCode ?? "");
+    expect(await inkade.repos.entityComment.getCommentById(asWorkspaceId("ws_default"), inboxCmt.id)).not.toBeNull();
 
     // L5-SYNC-005 & R2-005: preserve HARD_DELETE_BLOCKED and INVALID_PARENT_CYCLE instead of INTERNAL_ERROR
     const denyHardAdminToken = await createScopedToken("deny-hard-admin", {
@@ -853,8 +901,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId: "cli_zero_gate",
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "bootstrap_full",
           lastSyncSeq: 0,
         }),
@@ -899,12 +947,12 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     );
     expect(otherPrincipalBlob.complete).toBe(true);
 
-    // L5-SYNC-R2-003 & R2-004: CVR plan cache binds principal + kind/tag-restricted delta fails closed on deletes
-    const kindClipToken = await createScopedToken("kind-clip-gate", {
+    // L5-SYNC-R2-003 & R2-004: CVR plan cache binds principal + entity-type/tag-restricted delta fails closed on deletes
+    const taskOnlyToken = await createScopedToken("entity-task-gate", {
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
       includeDescendants: true,
-      allowedKinds: ["clip"],
+      allowedEntityTypes: ["task"],
       denyHardDelete: true,
     });
     const basePull = await (
@@ -912,12 +960,12 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${kindClipToken}`,
+          authorization: `Bearer ${taskOnlyToken}`,
         },
         body: JSON.stringify({
           clientId: "cli_kind_delta",
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "delta",
           lastSyncSeq: 0,
         }),
@@ -929,12 +977,12 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${kindClipToken}`,
+          authorization: `Bearer ${taskOnlyToken}`,
         },
         body: JSON.stringify({
           clientId: "cli_kind_delta",
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "delta",
           lastSyncSeq: basePull.serverCurrentSeq,
         }),
@@ -977,14 +1025,13 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           clientId: "cli_cvr_owner",
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "cvr_reconcile",
           lastSyncSeq: 0,
           maxBytes: 16 * 1024,
           cvrRoots: {
-            spaceIds: [],
-            documentIds: [],
+            roots: [],
           },
         }),
       })
@@ -999,8 +1046,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       },
       body: JSON.stringify({
         clientId: "cli_cvr_attacker",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "cvr_reconcile",
         lastSyncSeq: 0,
         cursor: cvrPage1.nextCursor,
@@ -1062,22 +1109,22 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     ]);
     expect(modeCRes.results.every((r) => r.status === "applied")).toBe(true);
 
-    // #19: Zero-scope write tokens (spaceIds: [] or allowedKinds: []) must fail-closed on non-document uploads & write entrypoints
+    // #19: Zero-scope write tokens (spaceIds: [] or allowedEntityTypes: []) must fail-closed on non-document uploads & write entrypoints
     const zeroScopeToken = await createScopedToken("Zero Scope Writer", {
       permission: "write",
       spaceIds: [],
       includeDescendants: true,
       denyHardDelete: true,
     });
-    const zeroKindsToken = await createScopedToken("Zero Kinds Writer", {
+    const zeroEntitiesToken = await createScopedToken("Zero EntityTypes Writer", {
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
-      allowedKinds: [],
+      allowedEntityTypes: [],
       includeDescendants: true,
       denyHardDelete: true,
     });
 
-    for (const rawTok of [zeroScopeToken, zeroKindsToken]) {
+    for (const rawTok of [zeroScopeToken, zeroEntitiesToken]) {
       const uploadRes = await fetch(`${baseUrl}/api/v1/attachments`, {
         method: "POST",
         headers: {

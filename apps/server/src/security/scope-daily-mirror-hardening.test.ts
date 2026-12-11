@@ -52,23 +52,23 @@ describe("W1 S07-P1-3: import commit cannot escape space/kind/tag scope", () => 
     expect(spaces.some((space) => space.name === "Sub Folder")).toBe(false);
   });
 
-  test("allowedKinds and tagAllowlist are enforced for every imported document", async () => {
+  test("allowedEntityTypes and tagAllowlist are enforced for every imported document", async () => {
     const { baseUrl } = await startServer();
     const ownerSdk = createInkadeClient({ baseUrl });
     const token = await ownerSdk.tokens.create({
-      name: "clip-and-public-importer",
+      name: "task-and-public-importer",
       scope: {
         permission: "write",
         spaceIds: [DEFAULT_SPACE_IDS.inbox],
         includeDescendants: true,
-        allowedKinds: ["clip"],
+        allowedEntityTypes: ["task"],
         tagAllowlist: ["public"],
         denyHardDelete: true,
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: token.rawToken });
 
-    // Obsidian notes import as `article`, outside the token's allowedKinds.
+    // Obsidian notes import as document entities, outside the token's allowedEntityTypes.
     await expectInkadeError(
       scopedSdk.importHub.commit({
         format: "obsidian",

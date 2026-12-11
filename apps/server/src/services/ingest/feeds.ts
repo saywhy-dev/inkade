@@ -25,7 +25,7 @@ export async function listFeedsOp(
     hasScopeAccess(
       principal.scope,
       "read",
-      { spaceId: f.targetSpaceId, resourceType: "space" },
+      { entityType: "space", spaceId: f.targetSpaceId },
       allSpaces,
     ),
   );
@@ -69,7 +69,7 @@ export async function updateFeedOp(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: existing.targetSpaceId, resourceType: "space" },
+    { entityType: "space", spaceId: existing.targetSpaceId },
     allSpaces,
   );
   if (patch.targetSpaceId) {
@@ -119,7 +119,7 @@ export async function deleteFeedOp(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: existing.targetSpaceId, resourceType: "space" },
+    { entityType: "space", spaceId: existing.targetSpaceId },
     allSpaces,
   );
   await deps.ingestRepo.deleteRssFeed(principal.workspaceId, feedId);
@@ -144,7 +144,7 @@ export async function syncFeedOp(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: feed.targetSpaceId, resourceType: "space" },
+    { entityType: "space", spaceId: feed.targetSpaceId },
     allSpaces,
   );
 

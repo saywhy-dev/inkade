@@ -335,7 +335,6 @@ describe("Workspace ZIP outline shape round-trip", () => {
         parentNodeId: rootNode.node!.id,
         contentMarkdown: "子任务",
         checked: true,
-        scheduledDate: "2026-05-01",
       }),
     });
 
@@ -372,7 +371,6 @@ describe("Workspace ZIP outline shape round-trip", () => {
         parentNodeId?: string | null;
         contentMarkdown?: string;
         checked?: boolean | null;
-        scheduledDate?: string | null;
       }[];
     };
 
@@ -385,7 +383,6 @@ describe("Workspace ZIP outline shape round-trip", () => {
     expect(root?.checked).toBe(false);
     expect(child?.parentNodeId).toBe(root?.id);
     expect(child?.checked).toBe(true);
-    expect(child?.scheduledDate).toBe("2026-05-01");
     expect(detail.document?.contentMarkdown).not.toContain("kind: outline");
     expect(detail.document?.contentMarkdown).not.toContain("createdAt:");
   });
@@ -397,7 +394,7 @@ describe("Imported outline task fidelity", () => {
     const actorId = asUserId("usr_import_test");
     const markdown = [
       "- **Bold** with [[Link]] and `code`",
-      "- [ ] Task **bold** ⏳2026-05-01",
+      "- [ ] Task **bold**",
       "- [x] Done with [[Wikilink]]",
     ].join("\n");
 
@@ -413,7 +410,6 @@ describe("Imported outline task fidelity", () => {
     const openTask = ops[1];
     if (openTask?.op !== "create") throw new Error("expected a create op");
     expect(openTask.checked).toBe(false);
-    expect(openTask.dueDate).toBe("2026-05-01");
     expect(openTask.contentMarkdown).toBe("Task **bold**");
 
     const doneTask = ops[2];
@@ -422,7 +418,7 @@ describe("Imported outline task fidelity", () => {
     expect(doneTask.contentMarkdown).toBe("Done with [[Wikilink]]");
   });
 
-  test("round-trips outline notes and full task metadata without phantom nodes or token leakage", () => {
+  test("round-trips outline notes and collapsed flags without phantom nodes or token leakage", () => {
     const documentId = asDocumentId("doc_outline_roundtrip");
     const actorId = asUserId("usr_outline_roundtrip");
     const makeNode = (input: {
@@ -445,13 +441,6 @@ describe("Imported outline task fidelity", () => {
       authorType: "human",
       authorId: actorId,
       sourceBindingId: null,
-      priority: input.id === "nod_roundtrip_root" ? "p2" : null,
-      scheduledDate: input.id === "nod_roundtrip_root" ? "2026-05-01" : null,
-      scheduledSlot: input.id === "nod_roundtrip_root" ? "evening" : null,
-      scheduledStartMin: input.id === "nod_roundtrip_root" ? 600 : null,
-      dueDate: input.id === "nod_roundtrip_root" ? "2026-05-02" : null,
-      durationMin: input.id === "nod_roundtrip_root" ? 45 : null,
-      recurrenceRule: input.id === "nod_roundtrip_root" ? "daily" : null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       deletedAt: null,
@@ -485,13 +474,6 @@ describe("Imported outline task fidelity", () => {
     expect(root.contentMarkdown).toBe("任务带备注");
     expect(root.checked).toBe(false);
     expect(root.collapsed).toBe(true);
-    expect(root.durationMin).toBe(45);
-    expect(root.scheduledStartMin).toBe(600);
-    expect(root.scheduledSlot).toBe("evening");
-    expect(root.priority).toBe("p2");
-    expect(root.scheduledDate).toBe("2026-05-01");
-    expect(root.dueDate).toBe("2026-05-02");
-    expect(root.recurrenceRule).toBe("daily");
     expect(root.contentMarkdown).not.toContain("inkade:");
     expect(root.contentMarkdown).not.toContain("⏰");
     expect(root.contentMarkdown).not.toContain("~");

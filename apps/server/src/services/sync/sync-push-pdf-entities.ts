@@ -9,12 +9,15 @@ import {
   type PdfAnnotation,
 } from "@inkade/core";
 import {
-  type SyncOpHandledResult,
   assertDocumentScopeAccess,
   assertSyncDeterministicId,
   resolveSyncActorMeta,
-} from "./sync-push-document.ts";
-import type { SyncEntityHandlerDeps, SyncEntityOp } from "./sync-push-entity-types.ts";
+} from "./sync-push-document-helpers.ts";
+import type {
+  SyncEntityHandlerDeps,
+  SyncEntityOp,
+  SyncOpHandledResult,
+} from "./sync-push-entity-types.ts";
 import type { Principal } from "../../types.ts";
 
 type PdfUpsertOp = Extract<SyncEntityOp, { kind: "pdf_annotation.upsert" }>;
@@ -143,7 +146,7 @@ export async function handlePdfAnnotationUpsert(
   });
 
   if (nextAnnotation.noteNodeId && doc.kind === "outline") {
-    await deps.revisionLinkRepo.ensureOutlineBaselineRevision(doc);
+    await deps.revisionRepo.ensureOutlineBaselineRevision(doc);
     await syncCompanionPdfOutlineNode(
       deps,
       principal,

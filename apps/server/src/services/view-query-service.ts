@@ -95,13 +95,13 @@ export class ViewQueryService {
     });
     if (pushdown.isEmpty) {
       return {
-        items: [],
+        documents: [],
         totalCount: 0,
         limit: request.limit,
         offset: request.offset,
-        facets: { tags: [], spaces: [], propertyValues: {} },
-        resolvedColumns: [],
-        availableFields: [],
+        hasMore: false,
+        schemaFields: [],
+        numericAggregates: [],
       };
     }
 

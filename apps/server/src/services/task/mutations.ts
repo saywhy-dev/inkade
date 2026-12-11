@@ -261,13 +261,17 @@ export async function createTaskOp(
       principal.workspaceId,
       parsed.projectId ?? null,
     );
-    return deps.taskRepo.createTask(principal.workspaceId, parsed, {
-      sequenceNumber: seq.sequenceNumber,
-      taskKey: seq.taskKey,
-      ...(statusId ? { statusId } : {}),
-      reporterId,
-      trustTier,
-    });
+    return deps.taskRepo.createTask(
+      principal.workspaceId,
+      { ...rawInput, spaceId: resolvedSpaceId },
+      {
+        sequenceNumber: seq.sequenceNumber,
+        taskKey: seq.taskKey,
+        ...(statusId ? { statusId } : {}),
+        reporterId,
+        trustTier,
+      },
+    );
   });
 
   await recordTaskAudit(

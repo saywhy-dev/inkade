@@ -1,5 +1,6 @@
 import type { InkadeMcpToolName } from "@inkade/core";
 import type { RestUseCaseOp } from "../application/dispatcher.ts";
+import { REST_ROUTE_KERNEL_COVERAGE } from "./coverage-routes.ts";
 import { SHOW_INKADE_VIEW_TOOL_NAME } from "./mcp-apps.ts";
 
 export type RestOpMcpCoverageEntry =
@@ -38,8 +39,6 @@ export const REST_OP_MCP_COVERAGE = {
     note: "Consolidated into idempotent 1-to-N ensure_space_path workflow",
   },
   update_space: { status: "exposed", mcpTool: "update_space" },
-  get_space_schema: { status: "exposed", mcpTool: "get_space_schema" },
-  upsert_space_schema: { status: "exposed", mcpTool: "upsert_space_schema" },
   list_templates: { status: "exposed", mcpTool: "list_templates" },
   create_from_template: { status: "exposed", mcpTool: "create_from_template" },
   search_documents: { status: "exposed", mcpTool: "search_documents" },
@@ -86,15 +85,13 @@ export const REST_OP_MCP_COVERAGE = {
   clip_url: { status: "exposed", mcpTool: "clip_url" },
   reschedule_task: {
     status: "exposed",
-    mcpTool: "upsert_task",
-    note: "Consolidated into upsert_task(taskId, scheduledDate, ...)",
+    mcpTool: "manage_task",
+    note: "Consolidated into manage_task(action: 'update', taskId, scheduledDate)",
   },
-  list_highlights: { status: "exposed", mcpTool: "list_highlights" },
-  create_highlight: { status: "exposed", mcpTool: "create_highlight" },
   list_comment_threads: {
     status: "exposed",
-    mcpTool: "list_highlights",
-    note: "Consolidated into list_highlights(documentId, includeComments: true)",
+    mcpTool: "manage_comment",
+    note: "Consolidated into manage_comment(action: 'list')",
   },
   get_audit_logs: { status: "exposed", mcpTool: "get_audit_logs" },
   list_context_packs: {
@@ -166,12 +163,19 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/workspace/storage-buckets": { status: "rest_only", reason: "Owner UI storage & cleanup telemetry" },
   "GET /api/v1/workspace/graph": { status: "rest_only", reason: "Interactive workspace knowledge-graph visualization payload" },
   "GET /api/v1/spaces": REST_OP_MCP_COVERAGE.list_spaces,
-  "GET /api/v1/spaces/schemas": { status: "exposed", mcpTool: "get_space_schema", note: "Agents query schemas per space via get_space_schema" },
+  "GET /api/v1/spaces/schemas": { status: "exposed", mcpTool: "discover_schema", note: "Agents query schemas via discover_schema" },
   "POST /api/v1/spaces": REST_OP_MCP_COVERAGE.create_space,
-  "GET /api/v1/spaces/:id": { status: "exposed", mcpTool: "list_spaces", note: "Space metadata included in list_spaces / get_space_schema" },
+  "GET /api/v1/spaces/:id": { status: "exposed", mcpTool: "list_spaces", note: "Space metadata included in list_spaces / discover_schema" },
   "GET /api/v1/spaces/:id/summary": { status: "exposed", mcpTool: "list_spaces", note: "Space stats and summary counters read via list_spaces / list_documents" },
-  "GET /api/v1/spaces/:id/schema": REST_OP_MCP_COVERAGE.get_space_schema,
-  "PUT /api/v1/spaces/:id/schema": REST_OP_MCP_COVERAGE.upsert_space_schema,
+  "GET /api/v1/spaces/:id/schema": {
+    status: "exposed",
+    mcpTool: "discover_schema",
+    note: "Consolidated into discover_schema",
+  },
+  "PUT /api/v1/spaces/:id/schema": {
+    status: "rest_only",
+    reason: "Property schema authoring is an owner/UI governance action; agents inspect schemas via discover_schema.",
+  },
   "PATCH /api/v1/spaces/:id": REST_OP_MCP_COVERAGE.update_space,
   "POST /api/v1/spaces/:id/archive": { status: "exposed", mcpTool: "update_space", note: "Archived flag mutated via update_space" },
   "GET /api/v1/templates": REST_OP_MCP_COVERAGE.list_templates,
@@ -183,7 +187,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/saved-views": { status: "rest_only", reason: "Owner Saved View authoring in Web/Desktop UI" },
   "PATCH /api/v1/saved-views/:id": { status: "rest_only", reason: "Owner Saved View authoring in Web/Desktop UI" },
   "DELETE /api/v1/saved-views/:id": { status: "rest_only", reason: "Owner Saved View management in Web/Desktop UI" },
-  "POST /api/v1/views/query": { status: "exposed", mcpTool: "list_documents", note: "Agents query document lists/filters via list_documents / list_tasks" },
+  "POST /api/v1/views/query": { status: "exposed", mcpTool: "query_entities", note: "Agents query workspace entities via query_entities" },
   "GET /api/v1/public-sites": { status: "rest_only", reason: "Owner Digital Garden publishing console" },
   "POST /api/v1/public-sites": { status: "rest_only", reason: "Owner Digital Garden publishing console" },
   "PATCH /api/v1/public-sites/:id": { status: "rest_only", reason: "Owner Digital Garden publishing console" },
@@ -217,10 +221,18 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/import/preview": { status: "rest_only", reason: "Interactive Import Hub multi-step wizard" },
   "POST /api/v1/import/commit": { status: "rest_only", reason: "Interactive Import Hub multi-step wizard" },
 
-  // Highlights & comments
-  "GET /api/v1/highlights": { status: "exposed", mcpTool: "list_highlights" },
-  "GET /api/v1/documents/:id/highlights": REST_OP_MCP_COVERAGE.list_highlights,
-  "POST /api/v1/documents/:id/highlights": REST_OP_MCP_COVERAGE.create_highlight,
+  // Comments (entity comments & marginalia)
+  "GET /api/v1/highlights": { status: "exposed", mcpTool: "manage_comment" },
+  "GET /api/v1/documents/:id/highlights": {
+    status: "exposed",
+    mcpTool: "manage_comment",
+    note: "Consolidated into manage_comment(action: 'list')",
+  },
+  "POST /api/v1/documents/:id/highlights": {
+    status: "exposed",
+    mcpTool: "manage_comment",
+    note: "Consolidated into manage_comment(action: 'create')",
+  },
   "PATCH /api/v1/highlights/:id": { status: "rest_only", reason: "Human annotation positioning/color updates in Web UI" },
   "DELETE /api/v1/highlights/:id": { status: "rest_only", reason: "Human annotation deletion in Web UI" },
   "GET /api/v1/documents/:id/comment-threads": REST_OP_MCP_COVERAGE.list_comment_threads,
@@ -248,11 +260,11 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/inbox/feed": { status: "exposed", mcpTool: "list_documents", note: "Unified inbox triage/thread/comment feed backed by list_documents & poll_wake_events" },
 
   // Tasks & calendar
-  "GET /api/v1/tasks": { status: "exposed", mcpTool: "list_tasks" },
-  "POST /api/v1/tasks": { status: "exposed", mcpTool: "upsert_task" },
-  "PATCH /api/v1/tasks/:taskId": { status: "exposed", mcpTool: "upsert_task" },
+  "GET /api/v1/tasks": { status: "exposed", mcpTool: "query_entities" },
+  "POST /api/v1/tasks": { status: "exposed", mcpTool: "manage_task" },
+  "PATCH /api/v1/tasks/:taskId": { status: "exposed", mcpTool: "manage_task" },
   "POST /api/v1/tasks/reschedule": REST_OP_MCP_COVERAGE.reschedule_task,
-  "POST /api/v1/tasks/batch-update": { status: "exposed", mcpTool: "upsert_task", note: "Individual task updates exposed via upsert_task" },
+  "POST /api/v1/tasks/batch-update": { status: "exposed", mcpTool: "manage_task", note: "Task updates exposed via manage_task" },
   "GET /api/v1/calendar-subscriptions": { status: "rest_only", reason: "Owner ICS calendar integration UI" },
   "POST /api/v1/calendar-subscriptions": { status: "rest_only", reason: "Owner ICS calendar integration UI" },
   "PATCH /api/v1/calendar-subscriptions/:subscriptionId": { status: "rest_only", reason: "Owner ICS calendar integration UI" },
@@ -329,7 +341,6 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/artifacts/:id": { status: "exposed", mcpTool: "upsert_document_artifact", note: "Artifacts returned/updated via upsert_document_artifact" },
   "PATCH /api/v1/artifacts/:id": REST_OP_MCP_COVERAGE.update_document_artifact,
   "DELETE /api/v1/artifacts/:id": { status: "rest_only", reason: "Human artifact soft-delete in Web UI" },
-  "POST /api/v1/artifacts/:id/sandbox-ticket": { status: "exposed", mcpTool: SHOW_INKADE_VIEW_TOOL_NAME, note: "Browser iframe sandbox ticket issuance (MCP uses show_inkade_view)" },
   "POST /api/v1/artifacts/:id/comments": { status: "rest_only", reason: "Interactive UI sandbox widget comment submission" },
   "GET /api/v1/context-packs": REST_OP_MCP_COVERAGE.list_context_packs,
   "POST /api/v1/context-packs": { status: "rest_only", reason: "Owner context-pack rule builder UI" },
@@ -378,4 +389,5 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/sync/blobs/:sha256/chunks/:index": { status: "rest_only", reason: "Client offline sync engine chunked upload for >400KB markdown payloads" },
   "GET /api/v1/sync/entities/:entityType/:entityId": { status: "rest_only", reason: "Client offline sync engine streaming download for >400KB oversize entities" },
   "GET /api/v1/events": { status: "rest_only", reason: "Realtime Server-Sent Events subscription stream" },
+  ...REST_ROUTE_KERNEL_COVERAGE,
 } as const satisfies Record<string, RestRouteMcpCoverageEntry>;

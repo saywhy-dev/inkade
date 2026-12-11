@@ -47,7 +47,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
     });
 
     const victimBinding = await ownerSdk.threadBindings.upsert({
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       adeKind: "codex",
       externalThreadId: "thr_cross_space_victim",
       title: "Victim Thread",
@@ -79,7 +79,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
     // The hijack: same (adeKind, externalThreadId) re-parented onto the caller's document.
     await expectInkadeError(
       inboxSdk.threadBindings.upsert({
-        documentId: inboxDoc.id,
+        target: { entityType: "document", entityId: inboxDoc.id },
         adeKind: "codex",
         externalThreadId: "thr_cross_space_victim",
         title: "pwned",
@@ -90,7 +90,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
 
     // The victim binding keeps its document, title, summary and pending approval.
     const after = await ownerSdk.threadBindings.get(victimBinding.id);
-    expect(after.documentId).toBe(researchDoc.id);
+    expect(after.target.entityId).toBe(researchDoc.id);
     expect(after.title).toBe("Victim Thread");
     expect(after.lastSummary).toContain("CONFIDENTIAL");
     expect(after.pendingApproval?.action).toBe("drop prod db");
@@ -103,7 +103,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
     );
     await expectInkadeError(
       instance.services.threadBinding.upsertBinding(inboxPrincipal, {
-        documentId: inboxDoc.id,
+        target: { entityType: "document", entityId: inboxDoc.id },
         adeKind: "codex",
         externalThreadId: "thr_cross_space_victim",
         title: "pwned",
@@ -123,7 +123,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
       contentMarkdown: "# Research",
     });
     await ownerSdk.threadBindings.upsert({
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       adeKind: "codex",
       externalThreadId: "thr_private_research_thread",
       title: "Private Research Thread",
@@ -209,7 +209,7 @@ describe("W1 S07-P1-2: foreign bridge sessions cannot receive or bind wakes", ()
       })
     ).session;
     await ownerSdk.threadBindings.upsert({
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       adeKind: "codex",
       externalThreadId: "sess_victim_thread",
       title: "Victim Thread",
@@ -229,7 +229,7 @@ describe("W1 S07-P1-2: foreign bridge sessions cannot receive or bind wakes", ()
 
     await expectInkadeError(
       instance.services.wake.enqueueWake(attacker, {
-        documentId: inboxDoc.id,
+        target: { entityType: "document", entityId: inboxDoc.id },
         bridgeSessionId: victimSession.id,
         reason: "blocking_reply",
         summary: "spoofed wake",
@@ -241,12 +241,13 @@ describe("W1 S07-P1-2: foreign bridge sessions cannot receive or bind wakes", ()
     // The victim's binding is intact and the attacker's document owns no foreign binding.
     const victimBindings = await instance.services.threadBinding.listBindings(
       researchPrincipal,
-      { documentId: researchDoc.id },
+      { targetType: "document", targetId: researchDoc.id },
     );
     expect(victimBindings).toHaveLength(1);
     expect(victimBindings[0]?.title).toBe("Victim Thread");
     const attackerBindings = await instance.services.threadBinding.listBindings(attacker, {
-      documentId: inboxDoc.id,
+      targetType: "document",
+      targetId: inboxDoc.id,
     });
     expect(
       attackerBindings.some((b) => b.externalThreadId === "sess_victim_thread"),
@@ -254,14 +255,14 @@ describe("W1 S07-P1-2: foreign bridge sessions cannot receive or bind wakes", ()
 
     // The victim queue was not blackholed: an owner-addressed wake still reaches the owner token.
     const wake = await instance.services.wake.enqueueWake(makeOwnerPrincipal(), {
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       reason: "blocking_reply",
       summary: "real wake",
       messageText: "only the owner token reads this",
       targetAdeKind: "codex",
       targetExternalThreadId: "sess_victim_thread",
     });
-    expect(wake.targetTokenId).toBe(researchToken.token.id);
+    expect(wake?.targetTokenId).toBe(researchToken.token.id);
     const polled = await instance.services.wake.pollWakeEvents(researchPrincipal, {
       externalThreadId: "sess_victim_thread",
     });

@@ -107,7 +107,9 @@ export async function syncOutlineSideEffects(
         trashedAt: doc.trashedAt,
         updatedAt,
         title: doc.title,
-        body: [node.contentText, node.noteText].filter((s) => s.length > 0).join(" "),
+        body: [node.contentText, node.noteText]
+          .filter((s): s is string => typeof s === "string" && s.length > 0)
+          .join(" "),
       });
     }
   }
@@ -147,7 +149,14 @@ export async function rolloverUncheckedNodesInTx(
       while (curParentId && !visited.has(curParentId)) {
         visited.add(curParentId);
         const ancestor = activeById.get(curParentId);
-        if (!ancestor) break;
+        if (
+          !ancestor ||
+          ancestor.deletedAt !== null ||
+          ancestor.checked === true ||
+          Boolean(ancestor.rolledOverToDocId)
+        ) {
+          break;
+        }
         included.set(ancestor.id, ancestor);
         curParentId = ancestor.parentNodeId;
       }
@@ -204,6 +213,7 @@ export async function rolloverUncheckedNodesInTx(
     await syncOutlineSideEffects(repos, currentToDoc, finalToNodes, now);
     await repos.revisionRepo.recordOutlinePostMutationRevision({
       documentId: toDoc.id,
+      currentVersion: currentToDoc.version,
       actorType,
       actorId,
       changeSummary: `Rolled over ${insertedNodes.length} unchecked nodes from "${fromDoc.title}"`,
@@ -252,7 +262,6 @@ export async function restoreOutlineRevisionInTx(
         "write",
         {
           entityType: "document",
-          entitySubtype: currentDoc.kind,
           spaceId: currentDoc.spaceId,
           tags: currentDoc.tags,
         },
@@ -265,10 +274,18 @@ export async function restoreOutlineRevisionInTx(
 
     const beforeRevision = await repos.revisionRepo.getLatestRevision(currentDoc.id);
     await repos.revisionRepo.ensureOutlineBaselineRevision(currentDoc, now);
+    const snapshotNodes = targetRevision.outlineSnapshot;
+    if (!snapshotNodes) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Revision "${targetRevisionId}" does not contain an outline snapshot`,
+      );
+    }
 
-    const snapshotNodeIds = new Set(targetRevision.outlineSnapshot.map((n) => n.id));
+    const snapshotNodeIds = new Set(snapshotNodes.map((n) => n.id));
     const existingNodes = await repos.outlineRepo.listOutlineNodes(currentDoc.id);
-    for (const node of existingNodes) {
+    const reverseExisting = [...orderOutlineNodesTree(existingNodes)].reverse();
+    for (const node of reverseExisting) {
       if (!snapshotNodeIds.has(node.id)) {
         await repos.outlineRepo.softDeleteOutlineNode(workspaceId, currentDoc.id, node.id, {
           recordRevision: false,
@@ -279,11 +296,12 @@ export async function restoreOutlineRevisionInTx(
       }
     }
 
-    const orderedSnapshot = orderOutlineNodesTree(targetRevision.outlineSnapshot);
+    const orderedSnapshot = orderOutlineNodesTree(snapshotNodes);
     for (const snap of orderedSnapshot) {
       await repos.outlineRepo.upsertOutlineNodeFromSnapshot(currentDoc.id, snap, {
-        noteMarkdown: snap.noteMarkdown,
-        noteText: snap.noteText,
+        contentText: snap.contentText,
+        noteMarkdown: snap.noteMarkdown ?? "",
+        noteText: snap.noteText ?? "",
         updatedAt: now,
       });
     }
@@ -292,6 +310,7 @@ export async function restoreOutlineRevisionInTx(
     await syncOutlineSideEffects(repos, currentDoc, restoredNodes, now);
     const afterRevision = await repos.revisionRepo.recordOutlinePostMutationRevision({
       documentId: currentDoc.id,
+      currentVersion: currentDoc.version,
       actorType,
       actorId,
       changeSummary: options.changeSummary ?? `Restore revision ${targetRevision.version}`,

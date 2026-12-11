@@ -21,6 +21,12 @@ export async function resolveCanonicalMirrorSource(
   startNodeId: OutlineNodeId,
   visited = new Set<string>(),
 ): Promise<WorkspaceOutlineNodeMatch> {
+  if (visited.has(startNodeId)) {
+    throw new InkadeError(
+      "INVALID_PARENT_CYCLE",
+      `Mirroring outline node "${startNodeId}" creates a cycle`,
+    );
+  }
   const initial = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
     workspaceId,
     startNodeId,
@@ -40,7 +46,10 @@ export async function resolveCanonicalMirrorSource(
   visited.add(current.node.id);
   while (current.node.mirrorOfNodeId) {
     if (visited.has(current.node.mirrorOfNodeId)) {
-      break;
+      throw new InkadeError(
+        "INVALID_PARENT_CYCLE",
+        `Mirroring outline node "${startNodeId}" creates a cycle`,
+      );
     }
     visited.add(current.node.mirrorOfNodeId);
     const parent = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
@@ -68,6 +77,7 @@ export async function syncMirrorClusterOp(
   principal: Principal,
   changedNode: OutlineNode,
   pendingEvents?: PendingOutlineEvent[],
+  onSiblingSynced?: (siblingDoc: DocumentRecord, syncedNode: OutlineNode) => void,
 ): Promise<DocumentId | null> {
   let syncedSourceDocument: DocumentId | null = null;
   await syncMirrorClusterForNode(deps.repos, principal.workspaceId, changedNode, {
@@ -77,6 +87,7 @@ export async function syncMirrorClusterOp(
     scope: principal.scope,
     enforceWriteScope: true,
     onSynced: (siblingDoc: DocumentRecord, syncedNode: OutlineNode) => {
+      onSiblingSynced?.(siblingDoc, syncedNode);
       if (!changedNode.mirrorOfNodeId || syncedNode.id === changedNode.mirrorOfNodeId) {
         syncedSourceDocument = siblingDoc.id;
       }

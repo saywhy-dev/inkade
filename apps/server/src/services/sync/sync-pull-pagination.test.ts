@@ -81,8 +81,8 @@ async function pullAllBootstrapPages(
   while (cursor !== null) {
     const page = await service.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -118,8 +118,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     const serverA = ctx.pullService;
     const page1 = await serverA.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -187,8 +187,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const page1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -210,8 +210,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     while (cursor !== null) {
       const page = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_pagination",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
         maxBytes: PAGE_BYTES,
@@ -228,7 +228,7 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     expect(delivered.size).toBe(bucketRows.length);
   });
 
-  test("delta pull emits a content-free tombstone when a replicated document leaves the token space scope, and stays fail-closed for kind/tag narrowing", async () => {
+  test("delta pull emits a content-free tombstone when a replicated document leaves the token space scope, and stays fail-closed for entityType/tag narrowing", async () => {
     const ctx = await setupCtx();
     const allowedSpace = await ctx.repos.space.createSpace(ctx.wsId, { name: "Allowed" });
     const revokedSpace = await ctx.repos.space.createSpace(ctx.wsId, { name: "Revoked" });
@@ -262,8 +262,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const before = await ctx.pullService.pull(token, {
       clientId: "cli_revoke",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -278,8 +278,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const after = await ctx.pullService.pull(token, {
       clientId: "cli_revoke",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: lastSeq,
       lastSyncEpoch: before.syncEpoch,
@@ -294,7 +294,7 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     expect(tombstone?.spaceId).toBeNull();
     expect(after.entries.some((entry) => entry.entityId === keptDoc.id)).toBe(false);
 
-    // Kind/tag narrowing inside an allowed space stays fail-closed: the token never had the doc.
+    // EntityType/tag narrowing inside an allowed space stays fail-closed: the token never had the doc.
     const taggedToken = makeScopedPrincipal(
       {
         permission: "read",
@@ -305,8 +305,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     );
     const tagDelta = await ctx.pullService.pull(taggedToken, {
       clientId: "cli_revoke_tags",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -332,8 +332,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     );
     const delta = await ctx.pullService.pull(token, {
       clientId: "cli_foreign",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });

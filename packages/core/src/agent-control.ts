@@ -429,6 +429,7 @@ export const REVERSIBLE_MUTATION_ACTIONS: ReadonlySet<string> = new Set([
   "import.document.create",
   "import.document.update",
   "briefing.document.create",
+  "briefing.daily_section.append",
   "maintenance.document.create",
   "manage_task",
   "create_task",

@@ -50,16 +50,16 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       contentMarkdown: "Restricted executive payroll compensation forecast 2027.",
     });
 
-    // Insert a system-internal document directly via repo; must never surface in search/RAG/index
+    // Insert a system_hidden document directly via repo; must never surface in search/RAG/index
     await instance.repos.document.createDocument(
       docResearch.workspaceId,
       {
         spaceId: DEFAULT_SPACE_IDS.inbox,
         kind: "article",
-        title: "Internal Tasks Backing Store",
+        title: "Internal System Backing Store",
         contentMarkdown: "Orama confidential system store secret payroll token.",
       },
-      { actorType: "system", visibility: "tasks_inbox" },
+      { actorType: "system", visibility: "system_hidden" },
     );
 
     const reindex = await adminSdk.search.reindex();
@@ -69,7 +69,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     const status = await adminSdk.search.indexStatus();
     expect(status.provider).toBe("local");
     expect(status.dimensions).toBe(128);
-    expect(status.indexedDocuments).toBeGreaterThanOrEqual(3);
+    expect(status.indexedEntities).toBeGreaterThanOrEqual(3);
     expect(status.indexedChunks).toBeGreaterThanOrEqual(2);
     expect(status.lastIndexedAt).not.toBeNull();
     expect(status.reindexing.active).toBe(false);
@@ -79,8 +79,10 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       mode: "hybrid",
       limit: 10,
     });
-    expect(hybridRes.hits.some((h) => h.documentId === docResearch.id)).toBe(true);
-    expect(hybridRes.hits.every((h) => h.title !== "Internal Tasks Backing Store")).toBe(true);
+    expect(
+      hybridRes.hits.some((h) => h.entityType === "document" && h.entityId === docResearch.id),
+    ).toBe(true);
+    expect(hybridRes.hits.every((h) => h.title !== "Internal System Backing Store")).toBe(true);
 
     // Scoped Research token never sees Inbox secrets
     const researchToken = await adminSdk.tokens.create({
@@ -98,7 +100,9 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       mode: "hybrid",
       limit: 10,
     });
-    expect(scopedRes.hits.some((h) => h.documentId === docSecretInbox.id)).toBe(false);
+    expect(
+      scopedRes.hits.some((h) => h.entityType === "document" && h.entityId === docSecretInbox.id),
+    ).toBe(false);
     expect(scopedRes.hits.every((h) => h.spaceId === DEFAULT_SPACE_IDS.research)).toBe(true);
 
     // Multi-dimension external embedding switch + POST /api/v1/ai/test-embedding
@@ -167,7 +171,9 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       mode: "semantic",
       limit: 5,
     });
-    expect(semantic8d.hits.some((h) => h.documentId === docResearch.id)).toBe(true);
+    expect(
+      semantic8d.hits.some((h) => h.entityType === "document" && h.entityId === docResearch.id),
+    ).toBe(true);
     expect(outlineNode.id.length).toBeGreaterThan(0);
   });
 
@@ -203,6 +209,19 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       contentMarkdown: "Project Falcon acquisition price is 99M USD confidential.",
     });
 
+    const taskVisible = await adminSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Tune Orama scoring latency",
+      descriptionMarkdown: "Verify Orama hybrid scoring convergence across task citations.",
+      priority: "p1",
+    });
+    const taskPrivate = await adminSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Private Inbox Executive Task",
+      descriptionMarkdown: "Project Falcon payroll task never visible to research token.",
+      priority: "p1",
+    });
+
     await adminSdk.search.reindex();
 
     const researchToken = await adminSdk.tokens.create({
@@ -236,8 +255,12 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     );
     expect(metaFallback).toBe(true);
     expect(offlineRes.fallbackMode).toBe(true);
-    expect(offlineRes.citations.some((c) => c.docId === docSpec.id)).toBe(true);
-    expect(offlineRes.citations.some((c) => c.docId === docPrivate.id)).toBe(false);
+    expect(
+      offlineRes.citations.some(
+        (c) => c.target.entityType === "document" && c.target.entityId === docSpec.id,
+      ),
+    ).toBe(true);
+    expect(offlineRes.citations.some((c) => c.target.entityId === docPrivate.id)).toBe(false);
     expect(offlineRes.fullText).toContain("[1]");
     expect(offlineDeltas.length).toBeGreaterThan(0);
     expect(offlineStages.map((s) => `${s.id}:${s.status}`)).toEqual([
@@ -248,25 +271,29 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       "synthesize:completed",
     ]);
 
-    // 1b) Passing a task-target SavedView into Ask is rejected cleanly
+    // 1b) Passing a task-target SavedView into Ask cites authorized Research tasks as AskRecordCitation
     const taskSavedView = await adminSdk.savedViews.create({
-      name: "Today Tasks Only",
+      targetEntityType: "task",
+      name: "Research Open Tasks",
       filter: {
-        target: "tasks",
-        taskFilter: { group: "today", status: "open" },
+        targetEntityType: "task",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        taskFilter: { status: "open" },
       },
     });
-    let taskViewErr: unknown = null;
-    try {
-      await researchSdk.ai.askStream({
-        question: "Summarize these tasks?",
-        context: { mode: "savedView", savedViewId: taskSavedView.id },
-      });
-    } catch (err) {
-      taskViewErr = err;
-    }
-    expect(taskViewErr).toBeInstanceOf(InkadeApiError);
-    expect((taskViewErr as InkadeApiError).status).toBe(400);
+    const taskViewRes = await researchSdk.ai.askStream({
+      question: "Tune Orama scoring latency",
+      context: { mode: "savedView", savedViewId: taskSavedView.id },
+    });
+    expect(
+      taskViewRes.citations.some(
+        (c) =>
+          c.kind === "record" &&
+          c.target.entityType === "task" &&
+          c.target.entityId === taskVisible.id,
+      ),
+    ).toBe(true);
+    expect(taskViewRes.citations.some((c) => c.target.entityId === taskPrivate.id)).toBe(false);
 
     // 2) Cross-space Ask context request is rejected with 403 FORBIDDEN
     let forbiddenErr: unknown = null;
@@ -329,12 +356,19 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
 
     const llmRes = await researchSdk.ai.askStream({
       question: "How does scoring work?",
-      context: { mode: "documents", documentIds: [docSpec.id] },
+      context: {
+        mode: "entities",
+        entities: [{ entityType: "document", entityId: docSpec.id }],
+      },
     });
     expect(llmRes.fallbackMode).toBe(false);
     expect(llmRes.provider).toBe("openai");
     expect(llmRes.fullText).toBe("Orama merges BM25 and Float32 vector scores [1].");
-    expect(llmRes.citations[0]?.headingPath).toContain("Hybrid Scoring");
+    const firstCite = llmRes.citations[0];
+    expect(firstCite?.kind).toBe("text");
+    if (firstCite?.kind === "text") {
+      expect(firstCite.headingPath).toContain("Hybrid Scoring");
+    }
   });
 
   test("Context Packs enforce CRUD permissions, TokenScope intersection, BPE maxTokens cap, MCP tools/resources, and /connect/status telemetry", async () => {
@@ -384,14 +418,17 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     expect(packDenied).toBeInstanceOf(InkadeApiError);
     expect((packDenied as InkadeApiError).status).toBe(403);
 
-    // Admin creates a tight-budget pack pinning docInboxSecret + docResearch
+    // Admin creates a tight-budget pack pinning docInboxSecret + docResearch via EntityRef
     const pack = await adminSdk.contextPacks.create({
       name: "Agent Kickoff Pack",
       slug: "agent-kickoff",
       description: "Architecture + pinned onboarding",
       maxTokens: 520,
       rules: {
-        pinnedDocIds: [docInboxSecret.id, docResearch.id],
+        pinnedEntities: [
+          { entityType: "document", entityId: docInboxSecret.id },
+          { entityType: "document", entityId: docResearch.id },
+        ],
         recentDays: 30,
         excludeSystem: true,
       },
@@ -405,13 +442,21 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     const adminRendered = await adminSdk.contextPacks.getBySlug("agent-kickoff", { maxTokens: 520 });
     expect(adminRendered.totalTokens).toBeLessThanOrEqual(520);
     expect(countBpeTokens(adminRendered.renderedMarkdown)).toBe(adminRendered.totalTokens);
-    expect(adminRendered.items.some((i) => i.docId === docInboxSecret.id)).toBe(true);
+    expect(
+      adminRendered.items.some(
+        (i) => i.target.entityType === "document" && i.target.entityId === docInboxSecret.id,
+      ),
+    ).toBe(true);
 
     // Research-only token gets ONLY authorized Research docs via REST & MCP
     const scopedRendered = await researchSdk.contextPacks.getBySlug("agent-kickoff", { maxTokens: 500 });
     expect(scopedRendered.totalTokens).toBeLessThanOrEqual(500);
-    expect(scopedRendered.items.some((i) => i.docId === docInboxSecret.id)).toBe(false);
-    expect(scopedRendered.items.some((i) => i.docId === docResearch.id)).toBe(true);
+    expect(scopedRendered.items.some((i) => i.target.entityId === docInboxSecret.id)).toBe(false);
+    expect(
+      scopedRendered.items.some(
+        (i) => i.target.entityType === "document" && i.target.entityId === docResearch.id,
+      ),
+    ).toBe(true);
 
     const mcpClient = new Client({ name: "inkade-p43-mcp", version: "1.0.0" });
     const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {

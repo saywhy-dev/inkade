@@ -53,7 +53,7 @@ function resolveQuickCreateFields(rawInput: CreateTaskInput) {
   return {
     parsed,
     title: (quick?.title ?? parsed.title).trim(),
-    priority: rawInput.priority !== undefined ? parsed.priority : (quick?.priority ?? parsed.priority),
+    priority: rawInput.priority ?? quick?.priority ?? "none",
     scheduledDate: rawInput.scheduledDate !== undefined ? parsed.scheduledDate : (quick?.scheduledDate ?? null),
     scheduledSlot: rawInput.scheduledSlot !== undefined ? parsed.scheduledSlot : (quick?.scheduledSlot ?? null),
     scheduledStartMin: rawInput.scheduledStartMin !== undefined ? parsed.scheduledStartMin : (quick?.scheduledStartMin ?? null),

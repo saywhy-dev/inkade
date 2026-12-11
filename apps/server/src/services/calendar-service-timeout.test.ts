@@ -41,21 +41,21 @@ describe("CalendarService ICS fetch deadline", () => {
     });
     const ownerId = asUserId("usr_local_owner");
 
-    const calendar = new CalendarService(
-      { calendarRepo: repos.calendar, spaceRepo: repos.space },
-      new SseHub({ spaceRepo: repos.space }),
-      {
-        resolveDns: () => Promise.resolve(["93.184.216.34"]),
-        fetchFn: () =>
-          Promise.resolve(
-            new Response(stalled, {
-              status: 200,
-              headers: { "content-type": "text/calendar" },
-            }),
-          ),
-        icsFetchTimeoutMs: 40,
-      },
-    );
+    const calendar = new CalendarService({
+      calendarRepo: repos.calendar,
+      spaceRepo: repos.space,
+      taskRepo: repos.task,
+      sseHub: new SseHub({ spaceRepo: repos.space }),
+      resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(stalled, {
+            status: 200,
+            headers: { "content-type": "text/calendar" },
+          }),
+        ),
+      icsFetchTimeoutMs: 40,
+    });
 
     const started = Date.now();
     const { subscription } = await calendar.createSubscription(

@@ -1,10 +1,9 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { extractMarkdownTasks } from "@inkade/core";
+import { computeNextRecurrenceDate, formatUtcIsoDate } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { SseHub } from "./realtime/sse-hub.ts";
-import { OutlineService } from "./services/outline-service.ts";
+import { TaskService } from "./services/task-service.ts";
 import {
   createTestApp,
   makeOwnerPrincipal,
@@ -14,125 +13,87 @@ import {
 
 registerAutoCleanup();
 
-describe("Tasks recurrence reversibility, fence-safe creation & ICS RECURRENCE-ID overrides", () => {
-  test("outline recurring task keeps edited spawned occurrence on uncheck and avoids duplicate spawn on re-check", async () => {
-    const { baseUrl, dbPath } = await startTestServer({ prefix: "inkade-recur-outline-edit-" });
+describe("V2 Tasks recurrence reversibility, completion vs schedule modes & ICS RECURRENCE-ID overrides", () => {
+  test("recurring task preserves edited spawned occurrence (version > 1) on uncheck", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-v2-edit-" });
     const sdk = createInkadeClient({ baseUrl });
 
-    const doc = await sdk.documents.create({
+    const source = await sdk.tasks.create({
       spaceId: DEFAULT_SPACE_IDS.inbox,
-      kind: "outline",
-      title: "Outline Recurrence Edit Guard",
-    });
-
-    const source = await sdk.outlineNodes.create({
-      documentId: doc.id,
-      parentNodeId: null,
-      contentMarkdown: "Weekly planning",
-      checked: false,
+      title: "Weekly planning",
       scheduledDate: "2026-11-25",
       priority: "p2",
       recurrenceRule: "weekly",
+      parseQuickSyntax: false,
     });
 
-    const completed = await sdk.tasks.update(source.id, { checked: true });
-    const firstSpawnedId = completed.spawnedNextNode?.id;
-    expect(firstSpawnedId).toMatch(/^nod_/);
+    const completed = await sdk.tasks.complete(source.id, true);
+    const firstSpawnedId = completed.spawnedNextTaskId;
+    expect(firstSpawnedId).toMatch(/^tsk_/);
 
-    // Deterministically backdate spawned node's created_at so the subsequent edit guarantees updatedAt > createdAt (0ms sleep)
-    const db = new Database(dbPath);
-    try {
-      db.query("UPDATE outline_nodes SET created_at = ? WHERE id = ?").run(
-        "2026-01-01T00:00:00.000Z",
-        firstSpawnedId!,
-      );
-    } finally {
-      db.close();
-    }
-
-    await sdk.outlineNodes.update(firstSpawnedId!, {
-      contentMarkdown: "Weekly planning (with agenda)",
+    // Edit spawned child -> version bumps to 2 (> 1)
+    const editedChild = await sdk.tasks.update(firstSpawnedId!, {
+      title: "Weekly planning (with agenda)",
     });
+    expect(editedChild.version).toBeGreaterThan(1);
 
-    // Unchecking source preserves edited spawned occurrence and keeps spawnedNextNodeId link
-    const unchecked = await sdk.tasks.update(source.id, { checked: false });
-    expect(unchecked.node.checked).toBe(false);
-    expect(unchecked.deletedSpawnedNodeId).toBeUndefined();
-    expect(unchecked.node.spawnedNextNodeId).toBe(firstSpawnedId);
+    // Uncompleting source preserves edited spawned occurrence (never trashes version > 1 child)
+    const unchecked = await sdk.tasks.complete(source.id, false);
+    expect(unchecked.completedAt).toBeNull();
+    expect(unchecked.spawnedNextTaskId).toBeNull();
 
-    const nodesAfterUncheck = await sdk.outlineNodes.list(doc.id);
-    expect(nodesAfterUncheck.filter((n) => n.scheduledDate === "2026-12-02")).toHaveLength(1);
-
-    // Re-checking source must NOT spawn a duplicate occurrence
-    const rechecked = await sdk.tasks.update(source.id, { checked: true });
-    expect(rechecked.node.checked).toBe(true);
-    expect(rechecked.spawnedNextNode).toBeUndefined();
-    expect(rechecked.node.spawnedNextNodeId).toBe(firstSpawnedId);
-
-    const nodesAfterRecheck = await sdk.outlineNodes.list(doc.id);
-    const dec02Nodes = nodesAfterRecheck.filter((n) => n.scheduledDate === "2026-12-02");
-    expect(dec02Nodes).toHaveLength(1);
-    expect(dec02Nodes[0]?.contentMarkdown).toBe("Weekly planning (with agenda)");
+    const preservedChild = await sdk.tasks.get(firstSpawnedId!);
+    expect(preservedChild.trashedAt).toBeNull();
+    expect(preservedChild.title).toBe("Weekly planning (with agenda)");
+    expect(preservedChild.scheduledDate).toBe("2026-12-02");
   });
 
-  test("outline recurring task serializes concurrent completion toggles in tx without duplicate spawns", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-outline-conc-" });
+  test("recurring task serializes concurrent completion toggles in tx without duplicate spawns", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-v2-conc-" });
     const sdk = createInkadeClient({ baseUrl });
 
-    const doc = await sdk.documents.create({
+    const source = await sdk.tasks.create({
       spaceId: DEFAULT_SPACE_IDS.inbox,
-      kind: "outline",
-      title: "Concurrent Toggle Outline",
-    });
-
-    const source = await sdk.outlineNodes.create({
-      documentId: doc.id,
-      parentNodeId: null,
-      contentMarkdown: "Daily triage",
-      checked: false,
+      title: "Daily triage",
       scheduledDate: "2026-11-25",
       recurrenceRule: "daily",
+      parseQuickSyntax: false,
     });
 
     const [resA, resB] = await Promise.all([
-      sdk.tasks.update(source.id, { checked: true }),
-      sdk.tasks.update(source.id, { checked: true }),
+      sdk.tasks.complete(source.id, true),
+      sdk.tasks.complete(source.id, true),
     ]);
 
-    const spawnedIds = [resA.spawnedNextNode?.id, resB.spawnedNextNode?.id].filter(Boolean);
-    expect(spawnedIds).toHaveLength(1);
+    expect(resA.spawnedNextTaskId).toMatch(/^tsk_/);
+    expect(resB.spawnedNextTaskId).toBe(resA.spawnedNextTaskId);
 
-    const nodes = await sdk.outlineNodes.list(doc.id);
-    const decNodes = nodes.filter((n) => n.scheduledDate === "2026-11-26");
-    expect(decNodes).toHaveLength(1);
-    expect(nodes.find((n) => n.id === source.id)?.spawnedNextNodeId).toBe(decNodes[0]?.id);
+    const decTasks = await sdk.tasks.list({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      scheduledDate: "2026-11-26",
+    });
+    expect(decTasks.filter((t) => t.title === "Daily triage")).toHaveLength(1);
+    const refreshedSource = await sdk.tasks.get(source.id);
+    expect(refreshedSource.spawnedNextTaskId).toBe(decTasks[0]!.id);
   });
 
-  test("outline recurring undo propagates unexpected repository errors instead of swallowing them", async () => {
-    const { instance } = await createTestApp({ inMemory: true, prefix: "inkade-recur-outline-err-" });
+  test("recurring undo propagates unexpected repository errors and rolls back transaction atomically", async () => {
+    const { instance } = await createTestApp({ inMemory: true, prefix: "inkade-recur-v2-err-" });
     const principal = makeOwnerPrincipal({ userId: "usr_local_owner" });
 
-    const doc = await instance.services.document.createDocument(principal, {
+    const source = await instance.services.task.createTask(principal, {
       spaceId: DEFAULT_SPACE_IDS.inbox,
-      kind: "outline",
-      title: "Error Propagation Doc",
-    });
-    const source = await instance.services.outline.createNode(principal, {
-      documentId: doc.id,
-      parentNodeId: null,
-      contentMarkdown: "Check error handling",
-      checked: false,
+      title: "Check error handling",
       scheduledDate: "2026-11-25",
       recurrenceRule: "daily",
+      parseQuickSyntax: false,
     });
-    const completed = await instance.services.outline.updateNodeWithResult(principal, source.id, {
-      checked: true,
-    });
-    expect(completed.spawnedNextNode?.id).toMatch(/^nod_/);
+    const completed = await instance.services.task.completeTask(principal, source.id, true);
+    expect(completed.spawnedNextTaskId).toMatch(/^tsk_/);
 
-    const failingOutlineRepo = new Proxy(instance.repos.outline, {
+    const failingTaskRepo = new Proxy(instance.repos.task, {
       get(target, prop, receiver): unknown {
-        if (prop === "softDeleteOutlineNode") {
+        if (prop === "trashTaskTree") {
           return () => Promise.reject(new Error("simulated sqlite disk I/O error"));
         }
         const value: unknown = Reflect.get(target, prop, receiver);
@@ -141,178 +102,127 @@ describe("Tasks recurrence reversibility, fence-safe creation & ICS RECURRENCE-I
           : value;
       },
     });
-    const faultyService = new OutlineService(
-      {
-        tx: instance.repos.tx,
-        documentRepo: instance.repos.document,
-        outlineRepo: failingOutlineRepo,
-        revisionLinkRepo: instance.repos.revisionLink,
-        workspaceRepo: instance.repos.workspace,
-        spaceRepo: instance.repos.space,
-        searchFtsRepo: instance.repos.searchFts,
-      },
-      new SseHub({ spaceRepo: instance.repos.space }),
-    );
+    const faultyTaskService = new TaskService({
+      tx: instance.repos.tx,
+      taskRepo: failingTaskRepo,
+      workflowStateRepo: instance.repos.workflowState,
+      projectRepo: instance.repos.project,
+      taskReminderRepo: instance.repos.taskReminder,
+      focusSessionRepo: instance.repos.focusSession,
+      taskAssignmentRepo: instance.repos.taskAssignment,
+      threadBindingRepo: instance.repos.threadBinding,
+      entityTagRepo: instance.repos.entityTag,
+      entityLinkRepo: instance.repos.entityLink,
+      spaceRepo: instance.repos.space,
+      documentRepo: instance.repos.document,
+      tagRepo: instance.repos.tag,
+      sseHub: new SseHub({ spaceRepo: instance.repos.space }),
+    });
 
     let caughtErr: unknown;
     try {
-      await faultyService.updateNodeWithResult(principal, source.id, { checked: false });
+      await faultyTaskService.completeTask(principal, source.id, false);
     } catch (err) {
       caughtErr = err;
     }
     expect(caughtErr).toBeInstanceOf(Error);
     expect((caughtErr as Error).message).toContain("simulated sqlite disk I/O error");
 
-    // Transaction rolled back: source node stays checked and linked to untouched spawned node
-    const afterRollback = await instance.repos.outline.getOutlineNodeById(doc.id, source.id);
-    expect(afterRollback?.checked).toBe(true);
-    expect(afterRollback?.spawnedNextNodeId).toBe(completed.spawnedNextNode!.id);
+    // Transaction rolled back: source remains completed and linked to untouched spawned child
+    const afterRollback = await instance.repos.task.getTaskById(source.workspaceId, source.id);
+    expect(afterRollback?.completedAt).not.toBeNull();
+    expect(afterRollback?.spawnedNextTaskId).toBe(completed.spawnedNextTaskId);
   });
 
-  test("markdown recurring task removes unedited spawned line on uncheck and avoids duplicate append on re-check", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-md-" });
+  test("supports completion-mode vs schedule-mode recurrence and cleanly replaces trashed unedited children", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-v2-mode-" });
     const sdk = createInkadeClient({ baseUrl });
 
-    const doc = await sdk.documents.create({
+    const scheduleTask = await sdk.tasks.create({
       spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Markdown Recurrence Doc",
-      contentMarkdown: [
-        "# Sprint Checklist",
-        "",
-        "- [ ] Weekly report 📅2026-11-25 ⏰10:00-10:30 !p2 🔁weekly",
-        "",
-      ].join("\n"),
+      title: "Weekly sprint checkpoint",
+      scheduledDate: "2026-11-25",
+      scheduledStartMin: 600,
+      durationMin: 30,
+      priority: "p2",
+      recurrenceRule: "weekly",
+      recurrenceMode: "schedule",
+      parseQuickSyntax: false,
     });
 
-    const initialTasks = await sdk.tasks.list({ sourceEngine: "markdown" });
-    const mdTask = initialTasks.find((t) => t.document.id === doc.id);
-    expect(mdTask?.taskId).toBeDefined();
-    const mdTaskId = mdTask!.taskId!;
+    // 1. Complete -> spawns 2026-12-02 preserving timeblock & priority
+    const completed = await sdk.tasks.complete(scheduleTask.id, true);
+    const firstChild = await sdk.tasks.get(completed.spawnedNextTaskId!);
+    expect(firstChild.scheduledDate).toBe("2026-12-02");
+    expect(firstChild.scheduledStartMin).toBe(600);
+    expect(firstChild.durationMin).toBe(30);
+    expect(firstChild.priority).toBe("p2");
 
-    // 1. Complete -> spawns 2026-12-02 line
-    const completed = await sdk.tasks.update(mdTaskId, { checked: true });
-    expect(completed.spawnedNextNode?.scheduledDate).toBe("2026-12-02");
-    const docAfterComplete = await sdk.documents.get(doc.id);
-    expect(extractMarkdownTasks(docAfterComplete.contentMarkdown)).toHaveLength(2);
+    // 2. Uncheck -> trashes unedited version=1 spawned child cleanly
+    const unchecked = await sdk.tasks.complete(scheduleTask.id, false);
+    expect(unchecked.spawnedNextTaskId).toBeNull();
+    const listAfterUncheck = await sdk.tasks.list({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      scheduledDate: "2026-12-02",
+    });
+    expect(listAfterUncheck.some((t) => t.id === firstChild.id)).toBe(false);
 
-    // 2. Uncheck -> removes unedited spawned line cleanly
-    const unchecked = await sdk.tasks.update(mdTaskId, { checked: false });
-    expect(unchecked.node.checked).toBe(false);
-    expect(unchecked.deletedSpawnedNodeId).toBeDefined();
-    const docAfterUncheck = await sdk.documents.get(doc.id);
-    const tasksAfterUncheck = extractMarkdownTasks(docAfterUncheck.contentMarkdown);
-    expect(tasksAfterUncheck).toHaveLength(1);
-    expect(tasksAfterUncheck[0]?.completed).toBe(false);
+    // 3. Re-check -> spawns exactly ONE 2026-12-02 task
+    const rechecked = await sdk.tasks.complete(scheduleTask.id, true);
+    expect(rechecked.spawnedNextTaskId).toMatch(/^tsk_/);
+    const listAfterRecheck = await sdk.tasks.list({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      scheduledDate: "2026-12-02",
+    });
+    expect(listAfterRecheck.filter((t) => t.title === "Weekly sprint checkpoint")).toHaveLength(1);
 
-    // 3. Re-check -> spawns exactly ONE 2026-12-02 line
-    await sdk.tasks.update(mdTaskId, { checked: true });
-    const docAfterRecheck = await sdk.documents.get(doc.id);
-    const tasksAfterRecheck = extractMarkdownTasks(docAfterRecheck.contentMarkdown);
-    expect(tasksAfterRecheck).toHaveLength(2);
-    expect(tasksAfterRecheck.filter((t) => t.scheduledDate === "2026-12-02")).toHaveLength(1);
-
-    // 4. Edit spawned line (change priority/time), uncheck source, re-check source -> still NO duplicate
-    const editedMarkdown = docAfterRecheck.contentMarkdown.replace(
-      "📅2026-12-02 ⏰10:00-10:30 !p2",
-      "📅2026-12-02 ⏰14:00-14:30 !p1",
-    );
-    await sdk.documents.update(doc.id, { contentMarkdown: editedMarkdown });
-
-    const latestTasks = await sdk.tasks.list({ sourceEngine: "markdown" });
-    const sourceTaskNow = latestTasks.find(
-      (t) => t.document.id === doc.id && t.node.scheduledDate === "2026-11-25",
-    )!;
-    const sourceTaskId = sourceTaskNow.taskId!;
-    await sdk.tasks.update(sourceTaskId, { checked: false });
-    const docAfterEditedUncheck = await sdk.documents.get(doc.id);
-    expect(extractMarkdownTasks(docAfterEditedUncheck.contentMarkdown)).toHaveLength(2);
-
-    await sdk.tasks.update(sourceTaskId, { checked: true });
-    const docAfterEditedRecheck = await sdk.documents.get(doc.id);
-    const finalTasks = extractMarkdownTasks(docAfterEditedRecheck.contentMarkdown);
-    expect(finalTasks).toHaveLength(2);
-    expect(finalTasks.filter((t) => t.scheduledDate === "2026-12-02")).toHaveLength(1);
-    expect(finalTasks.find((t) => t.scheduledDate === "2026-12-02")?.priority).toBe("p1");
+    // 4. Completion-mode recurrence anchors next date from today rather than stale scheduledDate
+    const completionModeTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Water office plants",
+      scheduledDate: "2026-01-10",
+      recurrenceRule: "daily",
+      recurrenceMode: "completion",
+      parseQuickSyntax: false,
+    });
+    const doneCompletion = await sdk.tasks.complete(completionModeTask.id, true);
+    const spawnedCompletion = await sdk.tasks.get(doneCompletion.spawnedNextTaskId!);
+    const expectedCompletionNext = computeNextRecurrenceDate(formatUtcIsoDate(new Date()), "daily");
+    expect(spawnedCompletion.scheduledDate).toBe(expectedCompletionNext);
   });
 
-  test("markdown recurring task serializes concurrent completion toggles without duplicate appends", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-md-conc-" });
+  test("validates invalid task payloads cleanly without partial writes on POST /api/v1/tasks", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-v2-guard-" });
     const sdk = createInkadeClient({ baseUrl });
 
-    const doc = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Concurrent Markdown Recurrence",
-      contentMarkdown: "# Daily\n\n- [ ] Water plants 📅2026-11-25 🔁daily\n",
-    });
-    const tasks = await sdk.tasks.list({ sourceEngine: "markdown" });
-    const target = tasks.find((t) => t.document.id === doc.id)!;
-    const targetTaskId = target.taskId!;
-
-    const [r1, r2] = await Promise.all([
-      sdk.tasks.update(targetTaskId, { checked: true }),
-      sdk.tasks.update(targetTaskId, { checked: true }),
-    ]);
-
-    const spawnedCount = [r1.spawnedNextNode, r2.spawnedNextNode].filter(Boolean).length;
-    expect(spawnedCount).toBe(1);
-
-    const updatedDoc = await sdk.documents.get(doc.id);
-    const extracted = extractMarkdownTasks(updatedDoc.contentMarkdown);
-    expect(extracted).toHaveLength(2);
-    expect(extracted.filter((t) => t.scheduledDate === "2026-11-26")).toHaveLength(1);
-  });
-
-  test("unclosed fenced code block in Markdown auto-closes cleanly on task creation without 500 or dirty version bump", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-fence-" });
-    const sdk = createInkadeClient({ baseUrl });
-
-    const fencedDoc = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Unclosed Fence Note",
-      contentMarkdown: "# Snippet\n\n```ts\nconst answer = 42;",
-    });
-    expect(fencedDoc.version).toBe(1);
+    const beforeTasks = await sdk.tasks.list({ spaceId: DEFAULT_SPACE_IDS.research });
 
     const created = await sdk.tasks.create({
-      documentId: fencedDoc.id,
+      spaceId: DEFAULT_SPACE_IDS.research,
       title: "Add unit test",
       scheduledDate: "2026-12-06",
       priority: "p1",
       parseQuickSyntax: false,
     });
-    expect(created.node.contentMarkdown).toBe("Add unit test");
-    expect(created.node.scheduledDate).toBe("2026-12-06");
-    expect(created.document.version).toBe(2);
-    expect(created.document.contentMarkdown).toContain("```\n\n- [ ] Add unit test 📅2026-12-06 !p1\n");
+    expect(created.title).toBe("Add unit test");
+    expect(created.scheduledDate).toBe("2026-12-06");
+    expect(created.priority).toBe("p1");
+    expect(created.version).toBe(1);
 
-    const listed = await sdk.tasks.list({ sourceEngine: "markdown" });
-    expect(
-      listed.some((t) => t.document.id === fencedDoc.id && t.node.contentMarkdown === "Add unit test"),
-    ).toBe(true);
-
-    // Invalid multi-line task title fails cleanly (400) before DB write so version stays 1
-    const docBeforeBadCreate = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Validation Guard Note",
-      contentMarkdown: "# Guard\n\nExisting text.\n",
-    });
+    // Invalid empty title & missing spaceId fail cleanly with 400 before DB write
     const badRes = await fetch(`${baseUrl}/api/v1/tasks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        documentId: docBeforeBadCreate.id,
-        title: "First line\n```",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        title: "   ",
         parseQuickSyntax: false,
       }),
     });
     expect(badRes.status).toBe(400);
-    const afterBadDoc = await sdk.documents.get(docBeforeBadCreate.id);
-    expect(afterBadDoc.version).toBe(1);
-    expect(afterBadDoc.contentMarkdown).toBe("# Guard\n\nExisting text.\n");
+
+    const afterTasks = await sdk.tasks.list({ spaceId: DEFAULT_SPACE_IDS.research });
+    expect(afterTasks).toHaveLength(beforeTasks.length + 1);
   });
 
   test("ICS RECURRENCE-ID overrides reschedule or cancel single occurrences without phantom duplicates", async () => {

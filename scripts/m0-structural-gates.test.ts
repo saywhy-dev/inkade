@@ -106,7 +106,8 @@ describe("check-production-wiring", () => {
     const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, "scripts/wiring-manifest.json"), "utf8")) as WiringManifest;
     const res = auditProductionWiring(REPO_ROOT, manifest);
     expect(res.passed).toBe(true);
-    expect(res.checkedEntries).toBe(6);
+    expect(res.checkedEntries).toBe(manifest.entries.length);
+    expect(res.checkedEntries).toBeGreaterThanOrEqual(6);
   });
 });
 

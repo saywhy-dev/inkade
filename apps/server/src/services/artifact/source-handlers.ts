@@ -181,7 +181,7 @@ export const ARTIFACT_SOURCE_HANDLERS: {
         !evaluateScopeAccess(
           ctx.principal.scope,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
           ctx.allSpaces,
         ).allowed
       ) {

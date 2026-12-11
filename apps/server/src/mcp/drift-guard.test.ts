@@ -6,22 +6,31 @@ import {
   asApiTokenId,
   asDocumentArtifactId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asLinkId,
   asOutlineNodeId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   asThreadBindingId,
+  asUserId,
+  asWakeEventId,
+  asWorkflowStateId,
   asWorkspaceId,
   createId,
   ID_PREFIXES,
+  INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   type AdeThreadBinding,
   type DocumentArtifact,
-  type DocumentHighlight,
   type DocumentRecord,
   type DocumentSummary,
+  type EntityCommentRecord,
+  type EntityLinkRecord,
   type OutlineNode,
+  type ProjectRecord,
   type Space,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
 import { createInkadeApp } from "../app.ts";
 import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
@@ -33,26 +42,33 @@ import {
 } from "./coverage.ts";
 import { SHOW_INKADE_VIEW_TOOL_NAME } from "./mcp-apps.ts";
 import {
-  DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
-  DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
   DOCUMENT_READ_MCP_FIELD_POLICY,
   DOCUMENT_SUMMARY_MCP_FIELD_POLICY,
   OUTLINE_NODE_MCP_FIELD_POLICY,
-  projectArtifactForMcp,
   projectDocumentReadForMcp,
   projectDocumentReceiptForMcp,
   projectDocumentSummaryForMcp,
-  projectHighlightForMcp,
   projectOutlineNodeForMcp,
   projectSpaceForMcp,
-  projectTaskItemForMcp,
-  projectThreadBindingForMcp,
   SPACE_MCP_FIELD_POLICY,
-  TASK_FLATTENED_MCP_FIELD_POLICY,
-  THREAD_BINDING_MCP_FIELD_POLICY,
-  WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
   type McpFieldProjectionPolicy,
 } from "./projections.ts";
+import {
+  DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
+  projectArtifactForMcp,
+} from "./projections-docs.ts";
+import {
+  ENTITY_COMMENT_MCP_FIELD_POLICY,
+  ENTITY_LINK_MCP_FIELD_POLICY,
+  PROJECT_MCP_FIELD_POLICY,
+  projectEntityCommentForMcp,
+  projectEntityLinkForMcp,
+  projectProjectForMcp,
+  projectTaskForMcp,
+  projectThreadBindingForMcp,
+  TASK_MCP_FIELD_POLICY,
+  THREAD_BINDING_MCP_FIELD_POLICY,
+} from "./projections-entities.ts";
 
 function assertProjectionMatchesPolicy(
   entityName: string,
@@ -98,7 +114,7 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
   test("REST_OP_MCP_COVERAGE maps every RestUseCaseOp to a valid MCP tool or explicit rest_only reason", () => {
     const entries: ReadonlyArray<readonly [string, RestOpMcpCoverageEntry]> =
       Object.entries(REST_OP_MCP_COVERAGE);
-    expect(entries.length).toBeGreaterThanOrEqual(40);
+    expect(entries.length).toBeGreaterThanOrEqual(35);
     for (const [restOp, entry] of entries) {
       if (entry.status === "exposed") {
         expect(entry.mcpTool in INKADE_TOOL_DEFINITIONS_BY_NAME).toBe(true);
@@ -152,17 +168,24 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
     const docId = asDocumentId("doc_fixture_1");
     const nodeId = asOutlineNodeId("nod_fixture_1");
     const bindingId = asThreadBindingId("thr_fixture_1");
+    const projectId = asProjectId("prj_fixture_1");
+    const taskId = asTaskId("tsk_fixture_1");
+    const commentId = asEntityCommentId("cmt_fixture_1");
+    const linkId = asLinkId("lnk_fixture_1");
+    const userId = asUserId("usr_fixture_1");
     const now = "2026-12-06T00:00:00.000Z";
+    expect(INKADE_MCP_TOOL_NAMES).toHaveLength(38);
 
     const space: Space = {
       id: spaceId,
       workspaceId: wsId,
-      parentId: null,
+      parentId: asSpaceId("spc_root"),
       slug: "research",
       name: "Research",
       icon: "BookOpen",
       color: "emerald",
       defaultKind: "article",
+      guidanceDocId: docId,
       sortOrder: 1,
       archivedAt: null,
       createdAt: now,
@@ -184,6 +207,9 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       kind: "article",
       visibility: "user",
       trustTier: "owner_authored",
+      ownerAttestedAt: now,
+      ownerAttestedBy: userId,
+      ownerAttestedHash: "a".repeat(64),
       triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: "note" },
       title: "Fixture Doc",
       slug: "fixture-doc",
@@ -249,20 +275,10 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       authorType: "agent",
       authorId: asApiTokenId("tok_fixture_1"),
       sourceBindingId: bindingId,
-      sourceDocId: docId,
-      sourceHighlightId: asHighlightId("hl_fixture_1"),
       mirrorOfNodeId: null,
       mirrorCount: 0,
       rolledOverToDocId: null,
-      priority: "p1",
-      scheduledDate: "2026-12-06",
-      scheduledSlot: "morning",
-      scheduledStartMin: 540,
-      dueDate: "2026-12-10",
-      durationMin: 30,
-      recurrenceRule: "FREQ=WEEKLY",
-      completedAt: null,
-      spawnedNextNodeId: null,
+      embeddedEntity: { entityType: "task", entityId: taskId },
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -274,39 +290,47 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       projectOutlineNodeForMcp(outlineNode, "detailed"),
     );
 
-    const highlight: DocumentHighlight = {
-      id: asHighlightId("hl_fixture_1"),
+    const entityComment: EntityCommentRecord = {
+      id: commentId,
       workspaceId: wsId,
-      documentId: docId,
-      anchorKind: "quote",
-      quote: "exact quote",
-      prefixContext: "before ",
-      suffixContext: " after",
+      spaceId,
+      targetType: "document",
+      targetId: docId,
+      parentId: asEntityCommentId("cmt_fixture_parent"),
+      anchorKind: "text_quote",
       color: "amber",
-      noteMarkdown: "marginalia",
-      bindingId,
+      anchor: { quote: "exact quote", prefixContext: "before ", suffixContext: " after", anchorStatus: "anchored" },
+      bodyMarkdown: "marginalia",
       status: "open",
-      anchorStatus: "anchored",
-      resolvedAt: null,
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: userId,
+      authorName: "Owner",
+      bindingId,
+      wakeEventId: asWakeEventId("wke_fixture_1"),
+      sentToAgentAt: now,
+      resolvedAt: now,
       resolvedByType: null,
-      commentCount: 2,
+      version: 1,
       createdAt: now,
       updatedAt: now,
+      deletedAt: null,
     };
     assertProjectionMatchesPolicy(
-      "DocumentHighlight",
-      DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
-      projectHighlightForMcp(highlight, "concise"),
-      projectHighlightForMcp(highlight, "detailed"),
+      "EntityCommentRecord",
+      ENTITY_COMMENT_MCP_FIELD_POLICY,
+      projectEntityCommentForMcp(entityComment, "concise"),
+      projectEntityCommentForMcp(entityComment, "detailed"),
+      ["uri"],
     );
 
     const binding: AdeThreadBinding = {
       id: bindingId,
       workspaceId: wsId,
-      documentId: docId,
-      documentTitle: "Fixture Doc",
-      nodeId,
-      selectionAnchor: { quote: "exact quote" },
+      spaceId,
+      target: { entityType: "document", entityId: docId },
+      targetTitle: "Fixture Doc",
+      anchor: { quote: "exact quote" },
       adeKind: "codex",
       externalWorkspaceId: "ws_ext_1",
       externalThreadId: "thr_ext_1",
@@ -322,6 +346,9 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       progressSteps: [
         { id: createId(ID_PREFIXES.agentStep), label: "Step 1", status: "completed" },
       ],
+      activities: [
+        { id: "act_1", kind: "action", summary: "Read file", createdAt: now },
+      ],
       pendingApproval: { id: createId(ID_PREFIXES.approval), action: "Confirm", risk: "low" },
       steeringQueue: [
         {
@@ -331,6 +358,10 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
           createdAt: now,
         },
       ],
+      lastAckAt: now,
+      cancelRequestedAt: now,
+      leaseExpiresAt: now,
+      releasedAt: now,
     };
     assertProjectionMatchesPolicy(
       "AdeThreadBinding",
@@ -364,34 +395,110 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       ["sourcesCount"],
     );
 
-    // Task item projection: concise omits nested node/bindings/tags; detailed projects them via child policies
-    const taskItem: WorkspaceTaskItem = {
-      sourceEngine: "outline",
-      node: outlineNode,
-      document: {
-        id: docId,
-        spaceId,
-        kind: "outline",
-        title: "Fixture Doc",
-        dailyDate: "2026-12-06",
-        tags: ["research"],
-      },
-      bindings: [binding],
-      subtasks: [{ ...outlineNode, id: asOutlineNodeId("nod_sub_1"), checked: true }],
+    const task: TaskRecord = {
+      id: taskId,
+      workspaceId: wsId,
+      spaceId,
+      projectId,
+      milestoneId: createId(ID_PREFIXES.projectMilestone),
+      parentTaskId: createId(ID_PREFIXES.task),
+      treeDepth: 1,
+      sequenceNumber: 42,
+      taskKey: "RES-42",
+      orderKey: "a0",
+      title: "Ship MCP V2.5",
+      descriptionMarkdown: "Verify projections",
+      descriptionText: "Verify projections",
+      statusId: asWorkflowStateId("wst_fixture_1"),
+      cancelRevertStatusId: asWorkflowStateId("wst_fixture_0"),
+      priority: "p1",
+      assigneeId: userId,
+      delegatedBindingId: bindingId,
+      reporterId: userId,
+      estimate: 3,
+      scheduledDate: "2026-12-06",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      durationMin: 30,
+      dueDate: "2026-12-10",
+      dueTimeMin: 600,
+      timezone: "UTC",
+      recurrenceRule: "weekly",
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: createId(ID_PREFIXES.task),
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: { area: "kernel" },
+      tags: ["research"],
+      version: 1,
+      completedAt: now,
+      canceledAt: now,
+      trashedAt: now,
+      createdAt: now,
+      updatedAt: now,
     };
-    const conciseTask = projectTaskItemForMcp(taskItem, "concise");
-    const detailedTask = projectTaskItemForMcp(taskItem, "detailed");
     assertProjectionMatchesPolicy(
-      "WorkspaceTaskItem",
-      {
-        ...WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
-        ...TASK_FLATTENED_MCP_FIELD_POLICY,
-      },
-      conciseTask,
-      detailedTask,
+      "TaskRecord",
+      TASK_MCP_FIELD_POLICY,
+      projectTaskForMcp(task, "concise"),
+      projectTaskForMcp(task, "detailed"),
+      ["uri"],
     );
-    expect(detailedTask.subtaskTotal).toBe(1);
-    expect(detailedTask.subtaskCompleted).toBe(1);
-    expect("workspaceId" in detailedTask).toBe(false);
+
+    const project: ProjectRecord = {
+      id: projectId,
+      workspaceId: wsId,
+      spaceId,
+      slug: "kernel-v2",
+      keyPrefix: "KRN",
+      name: "Kernel V2",
+      summary: "Enterprise kernel",
+      icon: "Rocket",
+      color: "indigo",
+      status: "in_progress",
+      leadId: userId,
+      descriptionDocId: docId,
+      guidanceDocId: docId,
+      startDate: "2026-12-01",
+      targetDate: "2026-12-31",
+      properties: { tier: "p0" },
+      sortOrder: 1,
+      version: 1,
+      archivedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    assertProjectionMatchesPolicy(
+      "ProjectRecord",
+      PROJECT_MCP_FIELD_POLICY,
+      projectProjectForMcp(project, "concise"),
+      projectProjectForMcp(project, "detailed"),
+      ["uri", "contextUri"],
+    );
+
+    const link: EntityLinkRecord = {
+      id: linkId,
+      workspaceId: wsId,
+      srcType: "task",
+      srcId: taskId,
+      srcSpaceId: spaceId,
+      dstType: "document",
+      dstId: docId,
+      dstSpaceId: spaceId,
+      dstUnresolvedKey: "doc_key",
+      relationKind: "blocks",
+      anchor: { quote: "block" },
+      reanchorStatus: "anchored",
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    assertProjectionMatchesPolicy(
+      "EntityLinkRecord",
+      ENTITY_LINK_MCP_FIELD_POLICY,
+      projectEntityLinkForMcp(link, "concise"),
+      projectEntityLinkForMcp(link, "detailed"),
+      ["uri"],
+    );
   });
 });

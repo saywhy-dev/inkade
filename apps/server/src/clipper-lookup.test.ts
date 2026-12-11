@@ -19,16 +19,21 @@ describe("GET /api/v1/clips/lookup", () => {
       sourceUrl: "https://Blog.Example.com/posts/architecture/?b=2&a=1&utm_source=x#top",
     });
 
-    await adminSdk.highlights.create(targetDoc.id, {
-      quote: "stable node IDs and W3C anchors",
-      prefixContext: "Key insight about ",
-      suffixContext: ".",
-      color: "blue",
-      noteMarkdown: "Core invariant",
+    await adminSdk.comments.create({
+      targetType: "document",
+      targetId: targetDoc.id,
+      anchorKind: "text_quote",
+      anchor: {
+        quote: "stable node IDs and W3C anchors",
+        prefixContext: "Key insight about ",
+        suffixContext: ".",
+      },
+      color: "sky",
+      bodyMarkdown: "Core invariant",
     });
 
     await adminSdk.threadBindings.upsert({
-      documentId: targetDoc.id,
+      target: { entityType: "document", entityId: targetDoc.id },
       adeKind: "bb",
       externalThreadId: "thr_clip_lookup_1",
       title: "Analyze architecture notes",
@@ -74,8 +79,8 @@ describe("GET /api/v1/clips/lookup", () => {
     expect(found.found).toBe(true);
     expect(found.normalizedUrl).toBe("https://blog.example.com/posts/architecture?a=1&b=2");
     expect(found.document?.id).toBe(targetDoc.id);
-    expect(found.highlights).toHaveLength(1);
-    expect(found.highlights[0]?.quote).toBe("stable node IDs and W3C anchors");
+    expect(found.comments).toHaveLength(1);
+    expect(found.comments[0]?.anchor?.quote).toBe("stable node IDs and W3C anchors");
     expect(found.threadBindings).toHaveLength(1);
     expect(found.threadBindings[0]?.externalThreadId).toBe("thr_clip_lookup_1");
 
@@ -83,7 +88,7 @@ describe("GET /api/v1/clips/lookup", () => {
     const blocked = await researchSdk.clips.lookup("https://secret.example.com/hidden");
     expect(blocked.found).toBe(false);
     expect(blocked.document).toBeNull();
-    expect(blocked.highlights).toEqual([]);
+    expect(blocked.comments).toEqual([]);
     expect(blocked.threadBindings).toEqual([]);
 
     // Admin can still find Inbox URL

@@ -49,6 +49,38 @@ export interface BatchOutlineNodesWithTransitionsResult {
   readonly updatedTransitions: readonly BatchUpdatedNodeTransition[];
 }
 
+async function resolveCanonicalMirrorInBatchTx(
+  repos: Pick<OutlineTxRepos, "outlineRepo">,
+  workspaceId: WorkspaceId,
+  nodeId: OutlineNodeId,
+  targetMirrorId: OutlineNodeId,
+  nodeMap: ReadonlyMap<string, OutlineNode>,
+): Promise<OutlineNodeId> {
+  if (targetMirrorId === nodeId) {
+    throw new InkadeError("INVALID_PARENT_CYCLE", "An outline node cannot mirror itself");
+  }
+  const visited = new Set<string>([nodeId]);
+  let cursor: OutlineNodeId | null = targetMirrorId;
+  let canonicalId = targetMirrorId;
+  while (cursor) {
+    if (visited.has(cursor)) {
+      throw new InkadeError("INVALID_PARENT_CYCLE", `Mirroring outline node "${targetMirrorId}" creates a cycle`);
+    }
+    visited.add(cursor);
+    const local = nodeMap.get(cursor);
+    const current: OutlineNode | undefined =
+      local && local.deletedAt === null
+        ? local
+        : (await repos.outlineRepo.findOutlineNodeByIdInWorkspace(workspaceId, cursor))?.node;
+    if (!current || current.deletedAt !== null) {
+      throw new InkadeError("NOT_FOUND", `Outline node "${cursor}" not found`);
+    }
+    canonicalId = current.id;
+    cursor = current.mirrorOfNodeId ?? null;
+  }
+  return canonicalId;
+}
+
 export async function syncMirrorClusterForNode(
   repos: Pick<OutlineTxRepos, "outlineRepo" | "documentRepo">,
   workspaceId: WorkspaceId,
@@ -240,6 +272,17 @@ export async function batchMutateOutlineWithTransitionsInTx(
         if (!preUpdateById.has(op.nodeId) && previous) {
           preUpdateById.set(op.nodeId, previous);
         }
+        const resolvedMirror = resolveNodeRef(op.mirrorOfNodeId);
+        const canonicalMirrorId =
+          resolvedMirror !== undefined && resolvedMirror !== null
+            ? await resolveCanonicalMirrorInBatchTx(
+                repos,
+                workspaceId,
+                op.nodeId,
+                resolvedMirror,
+                nodeMap,
+              )
+            : resolvedMirror;
         const node = await repos.outlineRepo.updateOutlineNode(
           workspaceId,
           currentDoc.id,
@@ -254,9 +297,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
             ...(op.sourceBindingId !== undefined
               ? { sourceBindingId: op.sourceBindingId }
               : {}),
-            ...(op.mirrorOfNodeId !== undefined
-              ? { mirrorOfNodeId: resolveNodeRef(op.mirrorOfNodeId) }
-              : {}),
+            ...(canonicalMirrorId !== undefined ? { mirrorOfNodeId: canonicalMirrorId } : {}),
             ...(op.rolledOverToDocId !== undefined
               ? { rolledOverToDocId: op.rolledOverToDocId }
               : {}),
@@ -326,6 +367,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
     if (operations.length > 0) {
       await repos.revisionRepo.recordOutlinePostMutationRevision({
         documentId: currentDoc.id,
+        currentVersion: currentDoc.version,
         actorType,
         actorId,
         changeSummary: `Batch mutate ${operations.length} outline operation(s)`,

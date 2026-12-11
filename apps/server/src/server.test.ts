@@ -5,6 +5,9 @@ import { unzipSync } from "fflate";
 import { asSpaceId, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
+import { Hono } from "hono";
+import { z } from "zod";
+import { zValidate } from "./routes/validation.ts";
 import { isPlaceholderAuthSecret } from "./auth/better-auth.ts";
 import { buildBetterAuthTrustedOrigins } from "./auth/origin-policy.ts";
 import {
@@ -195,14 +198,14 @@ describe("Inkade Server & SDK Integration", () => {
       tags: ["internal"],
     });
 
-    // Create scoped token restricted to alphaSpace (+ descendants), article kind, tag "public".
+    // Create scoped token restricted to alphaSpace (+ descendants), entityTypes "space" & "document", tag "public".
     const { token: tokenRecord, rawToken } = await adminSdk.tokens.create({
       name: "alpha-agent",
       scope: {
         permission: "write",
         spaceIds: [alphaSpace.id],
         includeDescendants: true,
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["space", "document"],
         tagAllowlist: ["public"],
         denyHardDelete: true,
       },
@@ -248,12 +251,9 @@ describe("Inkade Server & SDK Integration", () => {
     );
 
     await expectRejectsMatch(
-      agentSdk.documents.create({
+      agentSdk.tasks.create({
         spaceId: alphaSpace.id,
-        kind: "clip",
-        title: "Clip Forbidden",
-        contentMarkdown: "nope",
-        tags: ["public"],
+        title: "Task Forbidden",
       }),
       { status: 403, code: "FORBIDDEN" },
     );
@@ -299,6 +299,13 @@ describe("Inkade Server & SDK Integration", () => {
     expect(hits.map((h) => h.documentId)).toEqual([publicDoc.id]);
 
     // Backlinks from secretDoc to publicDoc are hidden from scoped token, visible to admin.
+    await adminSdk.links.create({
+      srcType: "document",
+      srcId: secretDoc.id,
+      dstType: "document",
+      dstId: publicDoc.id,
+      relationKind: "wikilink",
+    });
     const agentBacklinks = await agentSdk.documents.listBacklinks(publicDoc.id);
     expect(agentBacklinks).toHaveLength(0);
     const adminBacklinks = await adminSdk.documents.listBacklinks(publicDoc.id);
@@ -462,8 +469,8 @@ describe("Inkade Server & SDK Integration", () => {
 
     // Thread bindings CRUD.
     const binding = await sdk.threadBindings.upsert({
-      documentId: day1.document.id,
-      nodeId: openParent.id,
+      target: { entityType: "outline_node", entityId: openParent.id },
+      anchor: { documentId: day1.document.id, nodeId: openParent.id },
       adeKind: "bb",
       externalWorkspaceId: "proj_inkade",
       externalThreadId: "thr_123",
@@ -480,11 +487,19 @@ describe("Inkade Server & SDK Integration", () => {
     expect(updatedBinding.status).toBe("completed");
     expect(updatedBinding.unreadResult).toBe(true);
 
-    const bindings = await sdk.threadBindings.list({ documentId: day1.document.id });
+    const bindings = await sdk.threadBindings.list({
+      targetType: "outline_node",
+      targetId: openParent.id,
+    });
     expect(bindings).toHaveLength(1);
 
     await sdk.threadBindings.delete(binding.id);
-    expect(await sdk.threadBindings.list({ documentId: day1.document.id })).toHaveLength(0);
+    expect(
+      await sdk.threadBindings.list({
+        targetType: "outline_node",
+        targetId: openParent.id,
+      }),
+    ).toHaveLength(0);
 
     // Scope rules: admin CRUD, non-admin read-only.
     const rule = await sdk.scopeRules.create({
@@ -585,10 +600,12 @@ describe("Inkade Server & SDK Integration", () => {
         "patch_document_section",
         "append_outline_node",
         "batch_mutate_outline",
-        "list_tasks",
-        "upsert_task",
-        "list_highlights",
-        "create_highlight",
+        "query_entities",
+        "manage_task",
+        "manage_comment",
+        "manage_entity_link",
+        "manage_project",
+        "discover_schema",
         "reply_comment_thread",
         "manage_thread_binding",
         "list_bound_threads",
@@ -702,8 +719,8 @@ describe("Inkade Server & SDK Integration", () => {
         name: "manage_thread_binding",
         arguments: {
           action: "bind",
-          documentId: dailyPayload.document.id,
-          nodeId: nodePayload.node.id,
+          targetType: "outline_node",
+          targetId: nodePayload.node.id,
           adeKind: "bb",
           externalThreadId: "thr_mcp_1",
           title: "MCP Thread",
@@ -715,7 +732,7 @@ describe("Inkade Server & SDK Integration", () => {
 
       const listBoundRes = await mcpClient.callTool({
         name: "list_bound_threads",
-        arguments: { documentId: dailyPayload.document.id },
+        arguments: { targetType: "outline_node", targetId: nodePayload.node.id },
       });
       expect(readToolText(listBoundRes)).toContain(bindPayload.binding.id);
 
@@ -931,5 +948,76 @@ describe("Inkade Server & SDK Integration", () => {
     expect(pngDownloadRes.status).toBe(200);
     expect(pngDownloadRes.headers.get("content-disposition")).toContain("inline;");
     expect(pngDownloadRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    // 4. zValidate enforces JSON byte cap only on JSON body targets and stays safe on GET/HEAD + query validation
+    const mini = new Hono();
+    mini.onError((err, c) => {
+      const httpStatus = (err as { httpStatus?: unknown }).httpStatus;
+      const errStatus = (err as { status?: unknown }).status;
+      const status = typeof httpStatus === "number"
+        ? (httpStatus as 400 | 413)
+        : typeof errStatus === "number"
+          ? (errStatus as 400 | 413)
+          : 500;
+      return c.json({ code: (err as { code?: unknown }).code ?? "ERROR" }, status);
+    });
+    let lastGetReplaced = false;
+    let lastHeadReplaced = false;
+    mini.post("/echo", zValidate("json", z.object({ a: z.string() }), { maxBytes: 32 }), (c) =>
+      c.json(c.req.valid("json")),
+    );
+    mini.get(
+      "/echo",
+      async (c, next) => {
+        const orig = c.req.raw;
+        await next();
+        lastGetReplaced = c.req.raw !== orig;
+      },
+      zValidate("json", z.object({ a: z.string() }).optional(), { maxBytes: 32 }),
+      (c) => c.json({ ok: true }),
+    );
+    mini.on(
+      "HEAD",
+      "/echo",
+      async (c, next) => {
+        const orig = c.req.raw;
+        await next();
+        lastHeadReplaced = c.req.raw !== orig;
+      },
+      zValidate("json", z.object({ a: z.string() }).optional(), { maxBytes: 32 }),
+      (c) => c.body(null, 200),
+    );
+    mini.get("/q", zValidate("query", z.object({ n: z.string().min(1) })), (c) =>
+      c.json(c.req.valid("query")),
+    );
+
+    const okPost = await mini.request("/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ a: "ok" }),
+    });
+    expect(okPost.status).toBe(200);
+    const overPost = await mini.request("/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ a: "x".repeat(64) }),
+    });
+    expect(overPost.status).toBe(400);
+    expect((await overPost.json()) as { code: string }).toEqual({ code: "VALIDATION_ERROR" });
+    await mini.request("/echo", {
+      method: "GET",
+      headers: { "content-type": "application/json" },
+    });
+    expect(lastGetReplaced).toBe(false);
+    await mini.request("/echo", {
+      method: "HEAD",
+      headers: { "content-type": "application/json" },
+    });
+    expect(lastHeadReplaced).toBe(false);
+    const queryWithJsonHeader = await mini.request("/q?n=1", {
+      method: "GET",
+      headers: { "content-type": "application/json" },
+    });
+    expect(queryWithJsonHeader.status).toBe(200);
   });
 });

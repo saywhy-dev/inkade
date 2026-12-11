@@ -197,8 +197,7 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
   await waitFor(() => sseOpen, 5000, "agent SSE open");
 
   let binding = await ownerSdk.threadBindings.upsert({
-    documentId: ctx.todayDocumentId,
-    nodeId: ctx.dispatchNodeId,
+    target: { entityType: "outline_node", entityId: ctx.dispatchNodeId },
     adeKind: "bb",
     externalThreadId: "thr_e2e_bb_001",
     deepLink: "/threads/thr_e2e_bb_001",
@@ -247,12 +246,15 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
           e.type === "entity.changed" &&
           e.payload.entity === "outline" &&
           e.payload.action === "created" &&
-          e.documentId === ctx.todayDocumentId,
+          e.spaceId === DEFAULT_SPACE_IDS.daily,
       ),
     5000,
     "SSE node created event",
   );
-  const preservedBindings = await ownerSdk.threadBindings.list({ nodeId: ctx.dispatchNodeId });
+  const preservedBindings = await ownerSdk.threadBindings.list({
+    targetType: "outline_node",
+    targetId: ctx.dispatchNodeId,
+  });
   assert.equal(preservedBindings.length, 1);
   assert.equal(preservedBindings[0]?.id, binding.id);
   console.log("[E2E 2/5] Thread lifecycle + MCP append_node_reply + SSE stream OK");
@@ -324,23 +326,14 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   assert.equal(readAck.unreadAgentUpdate, false);
 
   const anchorBinding = await ownerSdk.threadBindings.upsert({
-    documentId: reportCreated.document.id,
-    nodeId: null,
-    selectionAnchor: {
-      quote: "Latency remained under 15ms across scoped requests.",
-      headingSlug: "executive-summary",
-      startOffset: 62,
-      endOffset: 112,
-    },
+    target: { entityType: "document", entityId: reportCreated.document.id },
+    anchor: { quote: "Latency remained under 15ms across scoped requests.", headingSlug: "executive-summary", startOffset: 62, endOffset: 112 },
     adeKind: "bb",
     externalThreadId: "thr_e2e_followup_002",
     title: "Follow up on latency benchmark",
     status: "running",
   });
-  assert.equal(
-    anchorBinding.selectionAnchor?.quote,
-    "Latency remained under 15ms across scoped requests.",
-  );
+  assert.equal((anchorBinding.anchor as { quote?: string } | null)?.quote, "Latency remained under 15ms across scoped requests.");
   console.log("[E2E 3/5] MCP article create/patch, backlink resolution, diff & highlight anchor OK");
 
   return { ...ctx, reportDocumentId: reportCreated.document.id };
@@ -548,86 +541,57 @@ async function runJourney5Attachments(ctx: E2EReportContext): Promise<void> {
   console.log("[E2E 5/5] Attachments, ZIP export, and built Web PWA serving OK");
 }
 
-/** Journey 6a–6b: space schema MCP authorization and Tasks Inbox container isolation. */
+/** Journey 6a–6b: property schema MCP authorization and first-class task isolation. */
 async function runJourney6aSchemaAndTasks(ctx: E2EReportContext): Promise<void> {
   const { ownerSdk, mcpClient } = ctx;
 
-  const upsertSchemaRes = await mcpClient.callTool({
-    name: "upsert_space_schema",
-    arguments: {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      fields: [
-        {
-          key: "stage",
-          label: "Stage",
-          type: "select",
-          options: [
-            { value: "draft", label: "Draft", color: "slate" },
-            { value: "ready", label: "Ready", color: "emerald" },
-          ],
-          showInTable: true,
-          showInCard: true,
-          requiredByAgent: false,
-        },
-        {
-          key: "priority_score",
-          label: "Priority Score",
-          type: "number",
-          options: [],
-          showInTable: true,
-          showInCard: true,
-          requiredByAgent: false,
-        },
-        {
-          key: "internal_secret",
-          label: "Internal Secret",
-          type: "text",
-          options: [],
-          showInTable: false,
-          showInCard: false,
-          requiredByAgent: false,
-        },
-      ],
-    },
+  await ownerSdk.propertySchemas.upsert({
+    entityType: "document",
+    scopeType: "space",
+    scopeId: DEFAULT_SPACE_IDS.research,
+    fields: [
+      { key: "stage", label: "Stage", type: "select", options: [{ value: "draft", label: "Draft", color: "slate" }, { value: "ready", label: "Ready", color: "emerald" }], showInTable: true, showInCard: true, requiredByAgent: false },
+      { key: "priority_score", label: "Priority Score", type: "number", options: [], showInTable: true, showInCard: true, requiredByAgent: false },
+      { key: "internal_secret", label: "Internal Secret", type: "text", options: [], showInTable: false, showInCard: false, requiredByAgent: false },
+    ],
   });
-  assert.notEqual(upsertSchemaRes.isError, true, "upsert_space_schema should succeed on Research");
 
   const getSchemaRes = await mcpClient.callTool({
-    name: "get_space_schema",
-    arguments: { spaceId: DEFAULT_SPACE_IDS.research },
+    name: "discover_schema",
+    arguments: { entityType: "document", spaceId: DEFAULT_SPACE_IDS.research },
   });
   assert.notEqual(getSchemaRes.isError, true);
   assert.ok(readToolText(getSchemaRes).includes("priority_score"));
 
   const deniedInboxSchema = await mcpClient.callTool({
-    name: "get_space_schema",
-    arguments: { spaceId: DEFAULT_SPACE_IDS.inbox },
+    name: "discover_schema",
+    arguments: { entityType: "document", spaceId: DEFAULT_SPACE_IDS.inbox },
   });
   assert.equal(deniedInboxSchema.isError, true, "Unauthorized Inbox schema read must fail");
 
   const standaloneTask = await ownerSdk.tasks.create({
+    spaceId: DEFAULT_SPACE_IDS.inbox,
     title: "V6 standalone isolated inbox task",
   });
-  assert.ok(standaloneTask.node.contentMarkdown.includes("V6 standalone isolated inbox task"));
-  assert.equal(standaloneTask.document.visibility, "tasks_inbox");
+  assert.ok(standaloneTask.title.includes("V6 standalone isolated inbox task"));
 
   const allListedDocs = await ownerSdk.documents.list({ limit: 200 });
   assert.equal(
-    allListedDocs.some((doc) => doc.title === "Tasks Inbox" || doc.visibility === "tasks_inbox"),
+    allListedDocs.some((doc) => doc.title === "Tasks Inbox"),
     false,
-    "Library listing must hide Tasks Inbox container",
+    "Library listing must have no Tasks Inbox container",
   );
   const inboxSearchHits = await ownerSdk.search.query({ q: "Tasks Inbox" });
   assert.equal(
     inboxSearchHits.some((hit) => hit.title === "Tasks Inbox"),
     false,
-    "FTS search must hide Tasks Inbox container",
+    "FTS search must have no Tasks Inbox container",
   );
   const wsSummary = await ownerSdk.workspace.summary();
   assert.equal(
     wsSummary.spaces.some((space) => space.slug === "tasks-inbox" || space.name === "Tasks Inbox"),
     false,
-    "Workspace summary must exclude system Tasks Inbox container",
+    "Workspace summary must exclude legacy Tasks Inbox container",
   );
 }
 
@@ -662,7 +626,7 @@ async function runJourney6bContextPackRag(ctx: E2EReportContext): Promise<E2EJou
   assert.ok(askResult.citations.length >= 1, "/ask should return grounded citations");
   assert.ok(askResult.fullText.includes("[1]"), "/ask answer should contain bracket citation");
   assert.equal(
-    askResult.citations.some((c) => c.docId === inboxConfidentialDoc.id),
+    askResult.citations.some((c) => c.target.entityId === inboxConfidentialDoc.id),
     false,
     "Scoped /ask must never cite unauthorized Inbox documents",
   );
@@ -673,7 +637,10 @@ async function runJourney6bContextPackRag(ctx: E2EReportContext): Promise<E2EJou
     description: "Live E2E pack",
     maxTokens: 520,
     rules: {
-      pinnedDocIds: [inboxConfidentialDoc.id, researchRagDoc.id],
+      pinnedEntities: [
+        { entityType: "document", entityId: inboxConfidentialDoc.id },
+        { entityType: "document", entityId: researchRagDoc.id },
+      ],
       recentDays: 30,
       excludeSystem: true,
     },
@@ -684,9 +651,9 @@ async function runJourney6bContextPackRag(ctx: E2EReportContext): Promise<E2EJou
     maxTokens: 520,
   });
   assert.ok(scopedPackRendered.totalTokens <= 520);
-  assert.ok(scopedPackRendered.items.some((i) => i.docId === researchRagDoc.id));
+  assert.ok(scopedPackRendered.items.some((i) => i.target.entityId === researchRagDoc.id));
   assert.equal(
-    scopedPackRendered.items.some((i) => i.docId === inboxConfidentialDoc.id),
+    scopedPackRendered.items.some((i) => i.target.entityId === inboxConfidentialDoc.id),
     false,
     "Context Pack must enforce TokenScope isolation",
   );
@@ -806,6 +773,7 @@ async function runJourney6dBriefings(ctx: E2ECoreContext): Promise<void> {
     promptTemplate: "Summarize research highlights with [1] citations.",
     sources: {
       spaceIds: [DEFAULT_SPACE_IDS.research],
+      projectIds: [],
       includeClipsLastDays: 1,
       includeRssFeeds: false,
       includeTasks: false,

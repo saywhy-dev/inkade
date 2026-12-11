@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityChunkId,
   asSpaceId,
   InkadeError,
-  type DocumentChunkId,
   type InkadeEvent,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { computeLocalTextEmbedding } from "./lib/rag.ts";
 import { OramaIndexService, type OramaChunkEntry } from "./services/orama-index-service.ts";
+import { formatOramaEntityKey } from "./services/semantic/orama-schema.ts";
 import type { EmbeddingProvider } from "./services/semantic-search-service.ts";
 import { buildRecentDateKeys } from "./services/workspace-stats-service.ts";
 import {
@@ -33,20 +34,24 @@ function makeOramaEntry(params: {
   const now = "2026-12-05T00:00:00.000Z";
   return {
     chunk: {
-      id: params.chunkId as DocumentChunkId,
+      id: asEntityChunkId(params.chunkId),
       workspaceId: DEFAULT_WORKSPACE_ID,
-      docId: asDocumentId(params.docId),
+      spaceId: asSpaceId(params.spaceId ?? DEFAULT_SPACE_IDS.research),
+      scopeRootType: "document",
+      scopeRootId: params.docId,
+      entityType: "document",
+      entityId: params.docId,
       chunkIndex: 0,
       headingPath: null,
-      nodeId: null,
       contentText: params.contentText,
       snippet: params.contentText.slice(0, 80),
       tokenCount: 10,
       contentHash: `hash_${params.chunkId}`,
+      trustTier: "owner_authored",
+      trashedAt: null,
       updatedAt: now,
     },
     title: params.title,
-    spaceId: asSpaceId(params.spaceId ?? DEFAULT_SPACE_IDS.research),
     kind: "article",
     tags: ["scale-index"],
     vector: params.vector,
@@ -114,8 +119,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       { label: "semantic dirty queue drained" },
     );
 
-    const chunks = await instance.repos.ragIndex.listDocumentChunks(DEFAULT_WORKSPACE_ID, {
-      docIds: [doc.id],
+    const chunks = await instance.repos.ragIndex.listEntityChunks(DEFAULT_WORKSPACE_ID, {
+      entityType: "document",
+      entityIds: [doc.id],
     });
     expect(chunks.some((c) => c.contentText.includes("omega final committed revision"))).toBe(true);
     expect(chunks.some((c) => c.contentText.includes("alpha initial baseline content"))).toBe(false);
@@ -125,7 +131,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "hybrid",
       limit: 5,
     });
-    expect(searchRes.hits.some((h) => h.documentId === doc.id)).toBe(true);
+    expect(
+      searchRes.hits.some((h) => h.entityType === "document" && h.entityId === doc.id),
+    ).toBe(true);
 
     const [r1, r2] = await Promise.all([
       instance.services.semanticSearch.reindexWorkspace(principal),
@@ -175,11 +183,11 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       vector: [0, 1, 0, 0],
     });
 
-    const authorizedIds = [
-      preDocId,
-      deleteDocId,
-      concurrentDocId,
-      ...bulkEntries.map((e) => e.chunk.docId),
+    const authorizedEntityKeys = [
+      formatOramaEntityKey("document", preDocId),
+      formatOramaEntityKey("document", deleteDocId),
+      formatOramaEntityKey("document", concurrentDocId),
+      ...bulkEntries.map((e) => formatOramaEntityKey(e.chunk.entityType, e.chunk.entityId)),
     ];
 
     const rebuildPromise = orama.replaceWorkspaceIndex(
@@ -196,10 +204,10 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "legacy anchor token alpha",
       queryVector: [],
-      authorizedDocIds: authorizedIds,
+      authorizedEntityKeys,
       limit: 5,
     });
-    expect(midSearchPre.some((h) => h.docId === preDocId)).toBe(true);
+    expect(midSearchPre.some((h) => h.entityId === preDocId)).toBe(true);
 
     await orama.upsertDocumentEntries(
       DEFAULT_WORKSPACE_ID,
@@ -219,10 +227,10 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "zebra",
       queryVector: [],
-      authorizedDocIds: [concurrentDocId],
+      authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
       limit: 5,
     });
-    expect(afterUpsertHits.map((h) => h.docId)).toEqual([concurrentDocId]);
+    expect(afterUpsertHits.map((h) => h.entityId)).toEqual([concurrentDocId]);
 
     const afterDeleteHits = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
@@ -231,7 +239,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "ephemeral deleted",
       queryVector: [],
-      authorizedDocIds: [deleteDocId],
+      authorizedEntityKeys: [formatOramaEntityKey("document", deleteDocId)],
       limit: 5,
     });
     expect(afterDeleteHits).toHaveLength(0);
@@ -243,10 +251,10 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "bulk rebuild item 599",
       queryVector: [],
-      authorizedDocIds: [asDocumentId("doc_bulk_599")],
+      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
-    expect(bulkHit.map((h) => h.docId)).toEqual([asDocumentId("doc_bulk_599")]);
+    expect(bulkHit.map((h) => h.entityId)).toEqual(["doc_bulk_599"]);
 
     // Cold-start rebuild: isBucketHydrated stays false until atomic swap, and mid-rebuild upserts survive
     const coldOrama = new OramaIndexService();
@@ -264,7 +272,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "bulk rebuild item 599",
       queryVector: [],
-      authorizedDocIds: [asDocumentId("doc_bulk_599")],
+      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
     expect(coldMidHits).toHaveLength(0);
@@ -284,10 +292,10 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       mode: "keyword",
       queryText: "zebra",
       queryVector: [],
-      authorizedDocIds: [concurrentDocId],
+      authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
       limit: 5,
     });
-    expect(coldAfterHits.map((h) => h.docId)).toEqual([concurrentDocId]);
+    expect(coldAfterHits.map((h) => h.entityId)).toEqual([concurrentDocId]);
   });
 
   test("3) Bounded SQL batch pagination across viewQuery/stats/contextPack/graph/share/bindings never passes limit: null and populates hasMore", async () => {
@@ -324,7 +332,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     });
 
     await instance.services.threadBinding.upsertBinding(principal, {
-      documentId: seededIds[0]!,
+      target: { entityType: "document", entityId: seededIds[0]! },
       adeKind: "codex",
       externalThreadId: "thr_bounded_list_test",
       title: "Bounded Binding",
@@ -396,7 +404,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
 
       const bindings = await instance.services.threadBinding.listBindings(principal);
       expect(bindings).toHaveLength(1);
-      expect(bindings[0]?.documentTitle).toBe("Paginated View Doc 0");
+      expect(bindings[0]?.targetTitle).toBe("Paginated View Doc 0");
 
       expect(observedLimits.length).toBeGreaterThan(0);
       expect(observedLimits.every((lim) => lim !== null && typeof lim === "number")).toBe(true);
@@ -466,7 +474,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     });
 
     const pendingBinding = await instance.services.threadBinding.upsertBinding(principal, {
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "codex",
       externalThreadId: "thr_pending_atomic_1",
       title: "Pending Thread",
@@ -474,12 +482,13 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     });
 
     const unownedWake = await instance.services.wake.enqueueWake(principal, {
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       reason: "comment_sent",
       summary: "Unowned wake waiting for claim",
       messageText: "Please handle this comment",
     });
-    expect(unownedWake.bindingId).toBeNull();
+    expect(unownedWake).not.toBeNull();
+    expect(unownedWake!.bindingId).toBeNull();
 
     const emittedEvents: InkadeEvent[] = [];
     const unsubscribe = instance.sseHub.subscribe({
@@ -521,7 +530,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
 
       const afterRollbackWake = await instance.repos.wake.getWakeEventById(
         DEFAULT_WORKSPACE_ID,
-        unownedWake.id,
+        unownedWake!.id,
       );
       expect(afterRollbackWake?.bindingId).toBeNull();
       expect(afterRollbackWake?.deliveryStatus).toBe("pending");
@@ -541,10 +550,10 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
         releaseTransferCheck = resolve;
       });
 
-      instance.repos.wake.hasPendingUnownedWakeEvents = async (wsId, docId) => {
+      instance.repos.wake.hasPendingUnownedWakeEvents = async (wsId, target) => {
         enteredTransferCheck();
         await transferCheckGate;
-        return origHasUnowned(wsId, docId);
+        return origHasUnowned(wsId, target);
       };
 
       const claimPromise = instance.services.threadBinding.claimBinding(
@@ -598,7 +607,7 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
         externalThreadId: "thr_atomic_winner",
       });
       expect(winnerPolled).toHaveLength(1);
-      expect(winnerPolled[0]?.id).toBe(unownedWake.id);
+      expect(winnerPolled[0]?.id).toBe(unownedWake!.id);
       expect(winnerPolled[0]?.bindingId).toBe(pendingBinding.id);
       expect(winnerPolled[0]?.targetExternalThreadId).toBe("thr_atomic_winner");
     } finally {

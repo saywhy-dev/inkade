@@ -146,6 +146,34 @@ function dotUnitVectors(a: Float64Array, b: Float64Array): number {
   return dot;
 }
 
+type RawWorkspaceGraphNode = Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined };
+
+function buildSortedWorkspaceGraphNodes(
+  rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+  edges: readonly WorkspaceGraphEdge[],
+  includeIsolated: boolean,
+): WorkspaceGraphNode[] {
+  const degreeByKey = new Map<string, number>();
+  for (const edge of edges) {
+    const srcKey = entityNodeKey(edge.sourceType, edge.source);
+    const dstKey = entityNodeKey(edge.targetType, edge.target);
+    degreeByKey.set(srcKey, (degreeByKey.get(srcKey) ?? 0) + 1);
+    degreeByKey.set(dstKey, (degreeByKey.get(dstKey) ?? 0) + 1);
+  }
+  const nodes: WorkspaceGraphNode[] = [];
+  for (const [key, item] of rawNodes.entries()) {
+    const degree = degreeByKey.get(key) ?? 0;
+    if (!includeIsolated && degree === 0) continue;
+    nodes.push({
+      id: item.id, entityType: item.entityType, title: item.title,
+      ...(item.slug !== undefined ? { slug: item.slug } : {}),
+      ...(item.kind !== undefined ? { kind: item.kind } : {}),
+      spaceId: item.spaceId, tags: item.tags, updatedAt: item.updatedAt, degree,
+    });
+  }
+  return nodes.sort((a, b) => b.degree - a.degree || b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title));
+}
+
 export class GraphService {
   private readonly semanticGraphCache = new BoundedLruCache<
     string,
@@ -196,7 +224,7 @@ export class GraphService {
           principal.workspaceId,
           term,
           {
-            entityTypes: ["document"],
+            entityType: "document",
             spaceIds: docPushdown.filter.spaceIds,
             allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
             tagAllowlist: docPushdown.filter.tagAllowlist,
@@ -389,172 +417,124 @@ export class GraphService {
     };
   }
 
-  async getWorkspaceGraph(
+  private async resolveWorkspaceGraphScope(
     principal: Principal,
-    rawQuery: Partial<WorkspaceGraphQuery> = {},
-  ): Promise<WorkspaceGraph> {
-    const query = workspaceGraphQuerySchema.parse(rawQuery);
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spaceRepo,
-      principal.workspaceId,
-    );
-
+    query: WorkspaceGraphQuery,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+  ): Promise<Set<SpaceId> | undefined> {
     let scopedSpaceIds: Set<SpaceId> | undefined;
     if (query.spaceId) {
       if (!allSpaces.some((s) => s.id === query.spaceId)) {
         throw new InkadeError("NOT_FOUND", `Space "${query.spaceId}" not found`);
       }
-      assertScope(
-        principal.scope,
-        "read",
-        { entityType: query.entityTypes?.[0] ?? "document", spaceId: query.spaceId },
-        allSpaces,
-      );
+      assertScope(principal.scope, "read", { entityType: query.entityTypes?.[0] ?? "document", spaceId: query.spaceId }, allSpaces);
       scopedSpaceIds = collectSpaceSubtreeIds(query.spaceId, allSpaces);
     }
-
     if (query.projectId) {
       await loadAuthorizedProject(
-        {
-          projectRepo: this.deps.projectRepo,
-          spaceRepo: this.deps.spaceRepo,
-          entityTagRepo: this.deps.entityTagRepo,
-        },
-        principal,
-        query.projectId,
-        "read",
+        { projectRepo: this.deps.projectRepo, spaceRepo: this.deps.spaceRepo, entityTagRepo: this.deps.entityTagRepo },
+        principal, query.projectId, "read",
       );
     }
+    return scopedSpaceIds;
+  }
 
-    const requestedTypes: readonly EntityType[] = query.kind
-      ? ["document"]
-      : query.entityTypes?.length
-        ? query.entityTypes
-        : ["document", "task", "project"];
-    const tagFilter = query.tag ? normalizeTagKey(query.tag) || undefined : undefined;
-
-    const rawNodes = new Map<
-      string,
-      Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined }
-    >();
-
-    if (requestedTypes.includes("document")) {
-      const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
-      if (!docPushdown.isEmpty) {
-        const docs = await this.deps.documentRepo.listDocumentSummaries(
-          principal.workspaceId,
-          {
-            spaceIds: docPushdown.filter.spaceIds,
-            allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
-            tagAllowlist: docPushdown.filter.tagAllowlist,
-            allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
-            kind: query.kind,
-            tag: tagFilter,
-            limit: 500,
-          },
-        );
-        for (const doc of docs) {
-          if (isSystemInternalDocument(doc)) continue;
-          if (scopedSpaceIds && !scopedSpaceIds.has(doc.spaceId)) continue;
-          rawNodes.set(entityNodeKey("document", doc.id), {
-            id: doc.id,
-            entityType: "document",
-            title: doc.title,
-            slug: doc.slug,
-            kind: doc.kind,
-            spaceId: doc.spaceId,
-            tags: doc.tags,
-            updatedAt: doc.updatedAt,
-            excerpt: doc.excerpt ?? "",
-          });
-        }
-      }
-    }
-
-    if (requestedTypes.includes("task")) {
-      const taskPushdown = buildEntityScopePushdown(principal, allSpaces, "task");
-      if (!taskPushdown.isEmpty) {
-        const res = await this.deps.taskRepo.listTasks(principal.workspaceId, {
-          projectId: query.projectId,
-          tag: tagFilter,
-          limit: 200,
-          scope: taskPushdown.filter,
+  private async collectDocumentGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    if (docPushdown.isEmpty) return;
+    const PAGE_SIZE = 500;
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const docs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+        spaceIds: docPushdown.filter.spaceIds,
+        allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+        tagAllowlist: docPushdown.filter.tagAllowlist,
+        allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
+        kind: query.kind, tag: tagFilter, limit: PAGE_SIZE, offset,
+      });
+      for (const doc of docs) {
+        if (isSystemInternalDocument(doc)) continue;
+        if (scopedSpaceIds && !scopedSpaceIds.has(doc.spaceId)) continue;
+        rawNodes.set(entityNodeKey("document", doc.id), {
+          id: doc.id, entityType: "document", title: doc.title, slug: doc.slug, kind: doc.kind,
+          spaceId: doc.spaceId, tags: doc.tags, updatedAt: doc.updatedAt, excerpt: doc.excerpt ?? "",
         });
-        for (const task of res.tasks) {
-          if (scopedSpaceIds && !scopedSpaceIds.has(task.spaceId)) continue;
-          rawNodes.set(entityNodeKey("task", task.id), {
-            id: task.id,
-            entityType: "task",
-            title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
-            spaceId: task.spaceId,
-            tags: task.tags,
-            updatedAt: task.updatedAt,
-          });
-        }
       }
+      if (docs.length < PAGE_SIZE) break;
     }
+  }
 
-    if (requestedTypes.includes("project")) {
-      const projPushdown = buildEntityScopePushdown(principal, allSpaces, "project");
-      if (!projPushdown.isEmpty) {
-        const projects = await this.deps.projectRepo.listProjects(
-          principal.workspaceId,
-          { scope: projPushdown.filter },
-        );
-        for (const p of projects) {
-          if (query.projectId && p.id !== query.projectId) continue;
-          if (scopedSpaceIds && !scopedSpaceIds.has(p.spaceId)) continue;
-          const tags = await this.deps.entityTagRepo.listTagsForEntity(
-            principal.workspaceId,
-            "project",
-            p.id,
-          );
-          if (tagFilter && !tags.includes(tagFilter)) continue;
-          rawNodes.set(entityNodeKey("project", p.id), {
-            id: p.id,
-            entityType: "project",
-            title: p.name,
-            slug: p.slug,
-            spaceId: p.spaceId,
-            tags,
-            updatedAt: p.updatedAt,
-          });
-        }
-      }
+  private async collectTaskGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const taskPushdown = buildEntityScopePushdown(principal, allSpaces, "task");
+    if (taskPushdown.isEmpty) return;
+    const res = await this.deps.taskRepo.listTasks(principal.workspaceId, {
+      projectId: query.projectId, tag: tagFilter, limit: 200, scope: taskPushdown.filter,
+    });
+    for (const task of res.tasks) {
+      if (scopedSpaceIds && !scopedSpaceIds.has(task.spaceId)) continue;
+      rawNodes.set(entityNodeKey("task", task.id), {
+        id: task.id, entityType: "task", title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
+        spaceId: task.spaceId, tags: task.tags, updatedAt: task.updatedAt,
+      });
     }
+  }
 
+  private async collectProjectGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const projPushdown = buildEntityScopePushdown(principal, allSpaces, "project");
+    if (projPushdown.isEmpty) return;
+    const projects = await this.deps.projectRepo.listProjects(principal.workspaceId, { scope: projPushdown.filter });
+    for (const p of projects) {
+      if ((query.projectId && p.id !== query.projectId) || (scopedSpaceIds && !scopedSpaceIds.has(p.spaceId))) continue;
+      const tags = await this.deps.entityTagRepo.listTagsForEntity(principal.workspaceId, "project", p.id);
+      if (tagFilter && !tags.includes(tagFilter)) continue;
+      rawNodes.set(entityNodeKey("project", p.id), {
+        id: p.id, entityType: "project", title: p.name, slug: p.slug, spaceId: p.spaceId, tags, updatedAt: p.updatedAt,
+      });
+    }
+  }
+
+  private async collectWorkspaceGraphEdges(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+  ): Promise<{ readonly edges: WorkspaceGraphEdge[]; readonly explicitPairs: Set<string> }> {
     const edges: WorkspaceGraphEdge[] = [];
     const explicitPairs = new Set<string>();
     const linkPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_link");
-
     if (!linkPushdown.isEmpty) {
-      const rawEdges = await this.deps.entityLinkRepo.listWorkspaceEdges(
-        principal.workspaceId,
-        linkPushdown.filter,
-      );
+      const rawEdges = await this.deps.entityLinkRepo.listWorkspaceEdges(principal.workspaceId, linkPushdown.filter);
       for (const e of rawEdges) {
         const srcKey = entityNodeKey(e.srcType, e.srcId);
         const dstKey = entityNodeKey(e.dstType, e.dstId);
-        if (!rawNodes.has(srcKey) || !rawNodes.has(dstKey) || srcKey === dstKey) {
-          continue;
-        }
+        if (!rawNodes.has(srcKey) || !rawNodes.has(dstKey) || srcKey === dstKey) continue;
         explicitPairs.add(makeUndirectedPairKey(srcKey, dstKey));
         edges.push({
-          id: `${srcKey}->${dstKey}:${e.relationKind}`,
-          sourceType: e.srcType,
-          source: e.srcId,
-          targetType: e.dstType,
-          target: e.dstId,
-          relationKind: e.relationKind,
-          kind: "explicit",
-          weight: 1,
+          id: `${srcKey}->${dstKey}:${e.relationKind}`, sourceType: e.srcType, source: e.srcId,
+          targetType: e.dstType, target: e.dstId, relationKind: e.relationKind, kind: "explicit", weight: 1,
         });
       }
     }
-
-    const mirrorPairs = await this.deps.outlineRepo.listWorkspaceMirrorNodePairs(
-      principal.workspaceId,
-    );
+    const mirrorPairs = await this.deps.outlineRepo.listWorkspaceMirrorNodePairs(principal.workspaceId);
     const seenMirrorPairs = new Set<string>();
     for (const mp of mirrorPairs) {
       const srcKey = entityNodeKey("document", mp.mirrorDocumentId);
@@ -565,69 +545,62 @@ export class GraphService {
       seenMirrorPairs.add(pairKey);
       explicitPairs.add(pairKey);
       edges.push({
-        id: `mirror:${pairKey}`,
-        sourceType: "document",
-        source: mp.mirrorDocumentId,
-        targetType: "document",
-        target: mp.targetDocumentId,
-        kind: "mirror",
-        weight: 0.9,
+        id: `mirror:${pairKey}`, sourceType: "document", source: mp.mirrorDocumentId,
+        targetType: "document", target: mp.targetDocumentId, kind: "mirror", weight: 0.9,
       });
     }
+    return { edges, explicitPairs };
+  }
 
-    if (query.includeSemantic && rawNodes.size >= 2) {
-      const semanticThreshold = query.semanticThreshold ?? 0.32;
-      const pool = [...rawNodes.entries()]
-        .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
-        .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES);
-      const cacheKey = `${principal.workspaceId}:${pool.length}:${semanticThreshold}:${explicitPairs.size}:${fnv1a32(pool.map(([k, v]) => `${k}:${v.updatedAt}`).join("|"))}`;
-      let semanticEdges = this.semanticGraphCache.get(cacheKey);
-      if (!semanticEdges) {
-        semanticEdges = await this.computeSemanticEdges(
-          principal,
-          allSpaces,
-          pool,
-          explicitPairs,
-          semanticThreshold,
-        );
-        this.semanticGraphCache.set(cacheKey, semanticEdges);
-      }
-      edges.push(...semanticEdges);
+  private async appendSemanticGraphEdges(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+    explicitPairs: ReadonlySet<string>,
+    semanticThreshold: number,
+    edges: WorkspaceGraphEdge[],
+  ): Promise<void> {
+    if (rawNodes.size < 2) return;
+    const pool = [...rawNodes.entries()]
+      .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
+      .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES);
+    const cacheKey = `${principal.workspaceId}:${pool.length}:${semanticThreshold}:${explicitPairs.size}:${fnv1a32(pool.map(([k, v]) => `${k}:${v.updatedAt}`).join("|"))}`;
+    let semanticEdges = this.semanticGraphCache.get(cacheKey);
+    if (!semanticEdges) {
+      semanticEdges = await this.computeSemanticEdges(principal, allSpaces, pool, explicitPairs, semanticThreshold);
+      this.semanticGraphCache.set(cacheKey, semanticEdges);
+    }
+    edges.push(...semanticEdges);
+  }
+
+  async getWorkspaceGraph(
+    principal: Principal,
+    rawQuery: Partial<WorkspaceGraphQuery> = {},
+  ): Promise<WorkspaceGraph> {
+    const query = workspaceGraphQuerySchema.parse(rawQuery);
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+    const scopedSpaceIds = await this.resolveWorkspaceGraphScope(principal, query, allSpaces);
+    const requestedTypes: readonly EntityType[] = query.kind
+      ? ["document"]
+      : query.entityTypes?.length ? query.entityTypes : ["document", "task", "project"];
+    const tagFilter = query.tag ? normalizeTagKey(query.tag) || undefined : undefined;
+    const rawNodes = new Map<string, RawWorkspaceGraphNode>();
+
+    if (requestedTypes.includes("document")) {
+      await this.collectDocumentGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
+    }
+    if (requestedTypes.includes("task")) {
+      await this.collectTaskGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
+    }
+    if (requestedTypes.includes("project")) {
+      await this.collectProjectGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
     }
 
-    const degreeByKey = new Map<string, number>();
-    for (const edge of edges) {
-      const srcKey = entityNodeKey(edge.sourceType, edge.source);
-      const dstKey = entityNodeKey(edge.targetType, edge.target);
-      degreeByKey.set(srcKey, (degreeByKey.get(srcKey) ?? 0) + 1);
-      degreeByKey.set(dstKey, (degreeByKey.get(dstKey) ?? 0) + 1);
+    const { edges, explicitPairs } = await this.collectWorkspaceGraphEdges(principal, allSpaces, rawNodes);
+    if (query.includeSemantic !== false) {
+      await this.appendSemanticGraphEdges(principal, allSpaces, rawNodes, explicitPairs, query.semanticThreshold ?? 0.32, edges);
     }
-
-    const includeIsolated = query.includeIsolated !== false;
-    const nodes: WorkspaceGraphNode[] = [];
-    for (const [key, item] of rawNodes.entries()) {
-      const degree = degreeByKey.get(key) ?? 0;
-      if (!includeIsolated && degree === 0) continue;
-      nodes.push({
-        id: item.id,
-        entityType: item.entityType,
-        title: item.title,
-        ...(item.slug !== undefined ? { slug: item.slug } : {}),
-        ...(item.kind !== undefined ? { kind: item.kind } : {}),
-        spaceId: item.spaceId,
-        tags: item.tags,
-        updatedAt: item.updatedAt,
-        degree,
-      });
-    }
-
-    nodes.sort(
-      (a, b) =>
-        b.degree - a.degree ||
-        b.updatedAt.localeCompare(a.updatedAt) ||
-        a.title.localeCompare(b.title),
-    );
-    return { nodes, edges };
+    return { nodes: buildSortedWorkspaceGraphNodes(rawNodes, edges, query.includeIsolated !== false), edges };
   }
 
   private async computeSemanticEdges(

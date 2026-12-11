@@ -34,13 +34,11 @@ export async function reconcileTaskRecurrenceOnUpdate(
 
   if (!wasCompleted && isNowCompleted && after.recurrenceRule && !after.spawnedNextTaskId) {
     const today = formatUtcIsoDate(new Date());
-    const anchorDate = after.scheduledDate ?? after.dueDate ?? today;
-    const nextDate = computeNextRecurrenceDate(
-      anchorDate,
-      after.recurrenceRule,
-      after.recurrenceMode,
-      new Date(),
-    );
+    const anchorDate =
+      after.recurrenceMode === "completion"
+        ? today
+        : (after.scheduledDate ?? after.dueDate ?? today);
+    const nextDate = computeNextRecurrenceDate(anchorDate, after.recurrenceRule);
     const openState = await pickApplicableWorkflowState(
       repos.workflowStateRepo,
       workspaceId,

@@ -16,6 +16,7 @@ import type {
   TransactionRunner,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -132,9 +133,9 @@ export async function assertValidProjectGuidanceDoc(
     title: doc.title,
     contentMarkdown: doc.contentMarkdown,
     contentHash,
-    trustTier: doc.trustTier,
-    ownerAttestedAt: doc.ownerAttestedAt,
-    ownerAttestedHash: doc.ownerAttestedHash,
+    trustTier: doc.trustTier ?? deriveDocumentTrustTier(doc),
+    ownerAttestedAt: doc.ownerAttestedAt ?? null,
+    ownerAttestedHash: doc.ownerAttestedHash ?? null,
     trashedAt: doc.trashedAt,
     documentKind: doc.kind,
   });

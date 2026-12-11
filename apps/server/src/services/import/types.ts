@@ -6,9 +6,11 @@ import type {
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  EntityLinkRepo,
+  EntityPropertyRepo,
+  EntityTagRepo,
   OutlineRepo,
-  PropertySchemaRepo,
-  RevisionLinkRepo,
+  RevisionRepo,
   SpaceRepo,
   TransactionRunner,
 } from "@inkade/db";
@@ -21,9 +23,11 @@ import type { DocumentService } from "../document-service.ts";
 /** Exactly the collaborators `ImportService` needs; the constructor takes this shape. */
 export interface ImportServiceDeps {
   readonly documentRepo: DocumentRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly revisionRepo: RevisionRepo;
+  readonly entityLinkRepo?: EntityLinkRepo | undefined;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
   readonly spaceRepo: SpaceRepo;
-  readonly propertySchemaRepo: PropertySchemaRepo;
+  readonly entityPropertyRepo: EntityPropertyRepo;
   readonly documentService: DocumentService;
   readonly outlineRepo: OutlineRepo;
   readonly attachmentService: AttachmentService;

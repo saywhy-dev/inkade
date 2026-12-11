@@ -24,7 +24,7 @@ const principal: Principal = {
   userId: asUserId("usr_test"),
   workspaceId,
   workspaceRole: "owner",
-  scope: { spaceIds: [], includeDescendants: false, tagAllowlist: [], allowedKinds: [], permission: "write", denyHardDelete: false },
+  scope: { spaceIds: [], includeDescendants: false, tagAllowlist: [], allowedEntityTypes: [], permission: "write", denyHardDelete: false },
   actorType: "human",
   actorId: asUserId("usr_test"),
 };

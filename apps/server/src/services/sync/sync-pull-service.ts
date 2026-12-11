@@ -7,5 +7,5 @@ export const SYNC_PULL_SERVICE_FACADE = "sync-pull-service" as const;
 
 export { SyncPullService } from "./pull/service.ts";
 export { isZeroSpaceScope } from "./pull/types.ts";
-export { resolveSyncScopeFilter } from "./pull/scope.ts";
+export { isEmptySyncScope, resolveSyncScopeFilter } from "./pull/scope.ts";
 export type { SyncPullServiceDeps, SyncOversizeEntityResult } from "./pull/types.ts";

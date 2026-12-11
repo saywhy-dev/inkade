@@ -11,17 +11,49 @@
       "symbol": "evaluateScopeAccess",
       "sourceFile": "packages/core/src/scope.ts",
       "expectedConsumers": [
-        "apps/server/src/mcp/server.ts",
-        "apps/server/src/realtime/sse-hub.ts",
+        "apps/server/src/services/scope-guard.ts",
+        "apps/server/src/realtime/scope-filter.ts",
         "apps/server/src/services/context-pack-service.ts"
       ]
     },
     {
-      "symbol": "buildSqlDocumentScopePushdown",
+      "symbol": "buildSqlEntityScopePushdown",
       "sourceFile": "packages/db/src/repositories/sqlite/scope-pushdown.ts",
       "expectedConsumers": [
         "packages/db/src/repositories/sqlite/search-fts.repo.ts",
-        "packages/db/src/repositories/sqlite/storage-stats.repo.ts"
+        "packages/db/src/repositories/sqlite/storage-stats.repo.ts",
+        "packages/db/src/repositories/sqlite/rag-index.repo.ts",
+        "packages/db/src/repositories/sqlite/entity-comment.repo.ts",
+        "packages/db/src/repositories/sqlite/entity-link.repo.ts",
+        "packages/db/src/repositories/sqlite/tag.repo.ts"
+      ]
+    },
+    {
+      "symbol": "createWorkItemHandlers",
+      "sourceFile": "apps/server/src/mcp/handlers/work-items.ts",
+      "expectedConsumers": [
+        "apps/server/src/mcp/handlers.ts"
+      ]
+    },
+    {
+      "symbol": "createEntityHandlers",
+      "sourceFile": "apps/server/src/mcp/handlers/entities.ts",
+      "expectedConsumers": [
+        "apps/server/src/mcp/handlers.ts"
+      ]
+    },
+    {
+      "symbol": "GuidanceService",
+      "sourceFile": "apps/server/src/services/guidance-service.ts",
+      "expectedConsumers": [
+        "apps/server/src/services/wiring/entity-kernel.ts"
+      ]
+    },
+    {
+      "symbol": "TaskService",
+      "sourceFile": "apps/server/src/services/task-service.ts",
+      "expectedConsumers": [
+        "apps/server/src/services/wiring/entity-kernel.ts"
       ]
     },
     {

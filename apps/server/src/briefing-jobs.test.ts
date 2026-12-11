@@ -31,6 +31,7 @@ afterEach(cleanupAllTestServers);
 describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
   const JOB_SOURCES: BriefingSourcesConfig = {
     spaceIds: [DEFAULT_SPACE_IDS.inbox],
+    projectIds: [],
     includeClipsLastDays: 30,
     includeRssFeeds: true,
     includeTasks: true,
@@ -129,24 +130,34 @@ describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
 
     const stored = await instance.repos.briefing.getBriefingJobById(DEFAULT_WORKSPACE_ID, job.id);
     expect(stored?.createdByTokenId).toBe(creator.token.id);
+    expect(stored?.creatorPrincipalId).toBe(creator.token.id);
     expect(stored?.creatorScope?.spaceIds).toEqual([
       DEFAULT_SPACE_IDS.inbox,
       DEFAULT_SPACE_IDS.daily,
     ]);
 
-    // Tamper with the stored declaration: the schedule path must still obey creatorScope.
+    // 1) Normal scheduled run under creator's persisted scope cites authorized inbox docs and ignores foreign spaces
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, job.id);
+
+    const inScopeRuns = await sdk.briefings.listRuns({ jobId: job.id });
+    const inScopeLatest = inScopeRuns[0];
+    expect(inScopeLatest?.status).toBe("succeeded");
+    expect(inScopeLatest?.citations.some((c) => c.docId === foreignDoc.id)).toBe(false);
+    expect(inScopeLatest?.citations.every((c) => c.spaceId !== foreignSpace.id)).toBe(true);
+    expect(inScopeLatest?.citations.some((c) => c.docId === inboxDoc.id)).toBe(true);
+
+    // 2) Tampering with stored sources to widen spaceIds beyond creatorScope fails closed cleanly
     await instance.repos.briefing.updateBriefingJob(DEFAULT_WORKSPACE_ID, job.id, {
       sources: { ...JOB_SOURCES, spaceIds: "*" },
     });
 
     await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, job.id);
 
-    const runs = await sdk.briefings.listRuns({ jobId: job.id });
-    const latest = runs[0];
-    expect(latest?.status).toBe("succeeded");
-    expect(latest?.citations.some((c) => c.docId === foreignDoc.id)).toBe(false);
-    expect(latest?.citations.every((c) => c.spaceId !== foreignSpace.id)).toBe(true);
-    expect(latest?.citations.some((c) => c.docId === inboxDoc.id)).toBe(true);
+    const tamperedRuns = await sdk.briefings.listRuns({ jobId: job.id });
+    const tamperedLatest = tamperedRuns[0];
+    expect(tamperedLatest?.status).toBe("failed");
+    expect(tamperedLatest?.errorMessage).toContain("permission to read configured sources");
+    expect(tamperedLatest?.citations).toEqual([]);
   });
 
   test("fails closed with a recorded run for legacy jobs without creator scope and for revoked creator tokens", async () => {
@@ -569,7 +580,7 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     });
 
     const binding = await sdk.threadBindings.upsert({
-      documentId: targetDoc.id,
+      target: { entityType: "document", entityId: targetDoc.id },
       adeKind: "bb",
       externalThreadId: "thr_briefing_wakeup_test",
       title: "Nightly Researcher",
@@ -689,6 +700,11 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
         "- [ ] 校验本地 RSS 与日历同步策略\nSQLite WAL 模式在并发读取下保持稳定延迟。",
       tags: ["research", "sqlite"],
     });
+    await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "核查每日定时简报与 SQLite WAL 表现",
+      parseQuickSyntax: false,
+    });
     await sdk.search.reindex();
 
     const tasksBefore = await sdk.tasks.list({});
@@ -743,5 +759,74 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     const tasksAfter = await sdk.tasks.list({});
     expect(tasksAfter.length).toBe(tasksBefore.length);
+  });
+
+  test("stores creatorPrincipalId and fails closed on scheduled execution when creator principal is revoked", async () => {
+    const { baseUrl, instance } = await startBriefingTestServer();
+    const ownerSdk = createInkadeClient({ baseUrl });
+
+    const creator = await ownerSdk.tokens.create({
+      name: "Scheduled Creator Principal",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const creatorSdk = createInkadeClient({ baseUrl, token: creator.rawToken });
+
+    await creatorSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Creator Scoped Note",
+      contentMarkdown: "Key note for scheduled revalidation verification.",
+    });
+
+    const job = await creatorSdk.briefings.createJob({
+      name: "Creator Principal Revalidation Job",
+      cronExpr: "0 7 * * *",
+      timezone: "UTC",
+      executionPath: "builtin_rag",
+      promptTemplate: "Summarize creator inbox updates.",
+      sources: {
+        spaceIds: [DEFAULT_SPACE_IDS.inbox],
+        projectIds: [],
+        includeClipsLastDays: 7,
+        includeRssFeeds: false,
+        includeTasks: true,
+        contextPackIds: [],
+        maxItemsPerSource: 10,
+      },
+      target: {
+        mode: "space_article",
+        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        titleTemplate: "Creator Check · {{date}}",
+        tags: ["briefing"],
+      },
+      enabled: true,
+    });
+
+    const storedBefore = await instance.repos.briefing.getBriefingJobById(
+      DEFAULT_WORKSPACE_ID,
+      job.id,
+    );
+    expect(storedBefore?.creatorPrincipalId).toBe(creator.token.id);
+    expect(storedBefore?.createdByTokenId).toBe(creator.token.id);
+
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, job.id);
+    const storedSucceeded = await instance.repos.briefing.getBriefingJobById(
+      DEFAULT_WORKSPACE_ID,
+      job.id,
+    );
+    expect(storedSucceeded?.lastStatus).toBe("succeeded");
+
+    await instance.repos.tokenRule.revokeApiToken(DEFAULT_WORKSPACE_ID, creator.token.id);
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, job.id);
+    const storedAfterRevoke = await instance.repos.briefing.getBriefingJobById(
+      DEFAULT_WORKSPACE_ID,
+      job.id,
+    );
+    expect(storedAfterRevoke?.lastStatus).toBe("failed");
   });
 });

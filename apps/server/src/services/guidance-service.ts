@@ -144,7 +144,8 @@ export class GuidanceService {
     );
 
     for (let i = 0; i < refs.length; i += 1) {
-      const ref = refs[i]!;
+      const ref = refs[i];
+      if (!ref) continue;
       const doc = docs[i] ?? null;
       if (!doc) {
         preRejections.push({
@@ -274,7 +275,8 @@ export class GuidanceService {
 
     const summaries: GuidanceMetadataSummary[] = [];
     for (let i = 0; i < targets.length; i += 1) {
-      const target = targets[i]!;
+      const target = targets[i];
+      if (!target) continue;
       const doc = docs[i] ?? null;
       const scopeType = target.layerKind === "project" ? "project" : "space";
       if (!doc) {

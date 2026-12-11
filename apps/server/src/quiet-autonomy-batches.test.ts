@@ -12,31 +12,31 @@ const startPhase40Server = () =>
   startTestServer({ prefix: "inkade-quiet-autonomy-test-" });
 
 describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox Guard", () => {
-  test("Tasks Inbox system document stays hidden from Library, Search, Summary while tasks appear in /tasks", async () => {
+  test("First-class tasks stay separate from Library/Document Search/Summary while appearing in /tasks", async () => {
     const { baseUrl } = await startPhase40Server();
     const ownerSdk = createInkadeClient({ baseUrl });
 
     const createdTask = await ownerSdk.tasks.create({
-      title: "隐身系统文档中的待办验证 #hidden-check p1",
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "独立任务表中的待办验证 #hidden-check p1",
     });
-    expect(createdTask.document.visibility).toBe("tasks_inbox");
+    expect(createdTask.id).toMatch(/^tsk_/);
 
     const docs = await ownerSdk.documents.list({ limit: 200 });
-    expect(docs.some((d) => d.id === createdTask.document.id)).toBe(false);
-    expect(docs.some((d) => d.title === "Tasks Inbox")).toBe(false);
+    expect(docs.some((d) => d.title.includes("Tasks Inbox") || d.title.includes("待办验证"))).toBe(false);
 
     const searchHits = await ownerSdk.search.query({ q: "Tasks Inbox" });
-    expect(searchHits.some((h) => h.documentId === createdTask.document.id)).toBe(false);
+    expect(searchHits).toHaveLength(0);
 
     const semantic = await ownerSdk.search.semantic({ q: "待办验证", mode: "hybrid" });
-    expect(semantic.hits.some((h) => h.documentId === createdTask.document.id)).toBe(false);
+    expect(semantic.hits.some((h) => h.entityType === "document")).toBe(false);
 
     const summary = await ownerSdk.workspace.summary();
     const inboxSpaceStat = summary.spaces.find((s) => s.spaceId === DEFAULT_SPACE_IDS.inbox);
     expect(inboxSpaceStat?.activeCount ?? 0).toBe(0);
 
-    const tasks = await ownerSdk.tasks.list({ status: "open" });
-    expect(tasks.some((t) => t.node.id === createdTask.node.id)).toBe(true);
+    const tasks = await ownerSdk.tasks.list({ includeCompleted: false });
+    expect(tasks.some((t) => t.id === createdTask.id)).toBe(true);
   });
 
   test("Multi-document batchId rollback rewinds cleanly, detects manual conflicts, and honors markAgentUpdateRead", async () => {
@@ -100,7 +100,8 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
       const questionRes = await mcpClient.callTool({
         name: "request_human_decision",
         arguments: {
-          documentId: docA.id,
+          targetType: "document",
+          targetId: docA.id,
           question: "Should section 2 be published externally?",
           options: ["Keep internal", "Publish"],
           urgency: "high",
@@ -121,7 +122,9 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     const batches = await ownerSdk.auditLogs.listBatches(20);
     const sharedSummary = batches.find((b) => b.batchId === sharedBatchId);
     expect(sharedSummary).toBeDefined();
-    expect([...(sharedSummary?.documentIds ?? [])].sort()).toEqual([docA.id, docB.id].sort());
+    expect(sharedSummary?.targets.map((t) => t.entityId).sort()).toEqual(
+      [docA.id, docB.id].sort(),
+    );
 
     // Simulate human edit on docB after batch -> conflict detected unless force: true
     await ownerSdk.documents.update(docB.id, {
@@ -131,7 +134,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     const guardedRollback = await ownerSdk.auditLogs.rollbackBatch(sharedBatchId);
     expect(guardedRollback.rolledBackCount).toBe(0);
     expect(guardedRollback.conflicts).toHaveLength(1);
-    expect(guardedRollback.conflicts[0]?.documentId).toBe(docB.id);
+    expect(guardedRollback.conflicts[0]?.target.entityId).toBe(docB.id);
 
     // Force rollback rewinds both documents atomically
     const forcedRollback = await ownerSdk.auditLogs.rollbackBatch(sharedBatchId, { force: true });
@@ -145,7 +148,10 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     expect(repeatRollback.skippedAlreadyReversedCount).toBeGreaterThanOrEqual(2);
 
     // Verify human decision question landed as blocking_question waiting_input
-    const bindings = await ownerSdk.threadBindings.list({ documentId: docA.id });
+    const bindings = await ownerSdk.threadBindings.list({
+      targetType: "document",
+      targetId: docA.id,
+    });
     const questionBinding = bindings.find(
       (b) => b.pendingApproval?.requestKind === "blocking_question",
     );

@@ -2,11 +2,18 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asDocumentId,
+  asEntityCommentId,
   asEventId,
+  asLinkId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
   asUserId,
   asWorkspaceId,
   computeScopeHash,
   computeSyncEntityChecksum,
+  ENTITY_REGISTRY,
+  ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
   SYNC_OVERSIZE_ENTITY_BYTES,
   type InkadeEvent,
@@ -26,6 +33,7 @@ import {
 import { isEventVisibleToScope, SseHub } from "../../realtime/sse-hub.ts";
 import { expectInkadeError, makeOwnerPrincipal, makeScopedPrincipal } from "../../test/harness.ts";
 import type { Principal } from "../../types.ts";
+import { cvrPutTierRank, redactPullEntityData } from "./pull/scope.ts";
 import { SyncChecksumsService } from "./sync-checksums-service.ts";
 import { SyncPullService } from "./sync-pull-service.ts";
 
@@ -94,8 +102,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_proto",
-        minProtocolVersion: 2,
-        maxProtocolVersion: 3,
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
         mode: "delta",
         lastSyncSeq: 0,
       }),
@@ -105,8 +113,19 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_proto",
-        minProtocolVersion: 2,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 3,
+        maxProtocolVersion: 4,
+        mode: "delta",
+        lastSyncSeq: 0,
+      }),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+
+    await expectInkadeError(
+      ctx.pullService.pull(ctx.owner, {
+        clientId: "cli_proto",
+        minProtocolVersion: 3,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
       }),
@@ -120,7 +139,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       mode: "delta",
       lastSyncSeq: 0,
     });
-    expect(ok.protocolVersion).toBe(1);
+    expect(ok.protocolVersion).toBe(2);
+    expect(ok.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
     expect(ok.serverInstanceId).toBe("srv_test_instance_01");
     expect(ok.scopeHash).toBe(computeScopeHash(ctx.owner.scope));
   });
@@ -145,8 +165,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Page 1 locks bootstrapStartSeq before any concurrent mutation
     const page1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_boot",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 1200,
@@ -188,8 +208,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cursor !== null) {
       finalBootstrapPage = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_boot",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor,
@@ -219,8 +239,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Immediate Mode B delta catch-up from appliedSeq (= lockedStartSeq) retrieves BOTH concurrent writes
     const deltaCatchUp = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_boot",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: finalBootstrapPage.appliedSeq,
       lastSyncEpoch: finalBootstrapPage.syncEpoch,
@@ -245,8 +265,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const page = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_hot",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: 100,
@@ -261,8 +281,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (next) {
       const p = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_hot",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "bootstrap_hot",
         lastSyncSeq: 0,
         cursor: next,
@@ -289,8 +309,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const pullRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_big",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 64 * 1024,
@@ -341,8 +361,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const ctx = await setupSyncCtx();
     const baseline = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -364,8 +384,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Paginate delta with tight maxBytes
     const delta1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: baseline.appliedSeq,
       lastSyncEpoch: baseline.syncEpoch,
@@ -381,8 +401,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cur !== null) {
       lastDelta = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_delta",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: baseline.appliedSeq,
         lastSyncEpoch: baseline.syncEpoch,
@@ -408,8 +428,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const { bucket } = computeSyncEntityChecksum(doc2.id, 0);
     const bucketRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: lastDelta.appliedSeq,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -420,8 +440,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // 1) seq_ahead_of_server
     const aheadRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: lastDelta.serverCurrentSeq + 50,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -434,8 +454,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.repos.sync.setMinRetainedSeq(ctx.wsId, lastDelta.serverCurrentSeq);
     const prunedRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: Math.max(0, lastDelta.serverCurrentSeq - 1),
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -447,8 +467,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.repos.sync.bumpSyncEpoch(ctx.wsId);
     const epochRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: lastDelta.serverCurrentSeq,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -483,14 +503,23 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       parentNodeId: null,
       contentMarkdown: "Child outline node in C",
     });
-    const hlC = await ctx.repos.revisionLink.createDocumentHighlight(ctx.wsId, docC.id, {
-      quote: "Child",
-      prefixContext: "",
-      suffixContext: "",
+    const commentC = await ctx.repos.entityComment.createComment(ctx.wsId, {
+      spaceId: spC.id,
+      targetType: "document",
+      targetId: docC.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Child", prefixContext: "", suffixContext: "" },
       color: "amber",
-      noteMarkdown: "hl note",
+      bodyMarkdown: "cmt note",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: ctx.owner.actorId,
+      authorName: ctx.owner.actorId,
     });
-    const schemaC = await ctx.repos.propertySchema.upsertSpacePropertySchema(ctx.wsId, {
+    const schemaC = await ctx.repos.entityProperty.upsertPropertySchema(ctx.wsId, {
+      entityType: "document",
+      scopeType: "space",
+      scopeId: spC.id,
       spaceId: spC.id,
       fields: [
         {
@@ -512,14 +541,16 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       { workspaceId: ctx.wsId },
     );
     const cvrRoots = {
-      spaceIds: [spA.id, spB.id],
-      documentIds: [docA.id, docB.id],
+      roots: [
+        { entityType: "space" as const, entityIds: [spA.id, spB.id] },
+        { entityType: "document" as const, entityIds: [docA.id, docB.id] },
+      ],
     };
 
     const page1 = await ctx.pullService.pull(newPrincipal, {
       clientId: "cli_cvr",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "cvr_reconcile",
       lastSyncSeq: 10,
       cvrRoots,
@@ -535,8 +566,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cur !== null) {
       lastPage = await ctx.pullService.pull(newPrincipal, {
         clientId: "cli_cvr",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "cvr_reconcile",
         lastSyncSeq: 10,
         cursor: cur,
@@ -569,7 +600,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(
       allEntries.some(
         (e) =>
-          e.entityType === "space_property_schema" &&
+          e.entityType === "entity_property_schema" &&
           e.entityId === schemaC.id &&
           e.op === "put",
       ),
@@ -586,7 +617,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     ).toBe(true);
     expect(
       allEntries.some(
-        (e) => e.entityType === "document_highlight" && e.entityId === hlC.id && e.op === "put",
+        (e) => e.entityType === "entity_comment" && e.entityId === commentC.id && e.op === "put",
       ),
     ).toBe(true);
 
@@ -617,10 +648,9 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       title: "Secret Tag Doc",
       tags: ["internal"],
     });
-    const docDeniedKind = await ctx.repos.document.createDocument(ctx.wsId, {
+    const taskDeniedType = await ctx.repos.task.createTask(ctx.wsId, {
       spaceId: spAllowed.id,
-      kind: "outline",
-      title: "Denied Kind Doc",
+      title: "Denied Type Task",
       tags: ["public"],
     });
 
@@ -642,7 +672,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
         permission: "read",
         spaceIds: [spAllowed.id],
         includeDescendants: true,
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document", "user_preferences"],
         tagAllowlist: ["public"],
         denyHardDelete: true,
       },
@@ -656,15 +686,15 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const boot = await ctx.pullService.pull(restrictedToken, {
       clientId: "cli_sec",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
     const delta = await ctx.pullService.pull(restrictedToken, {
       clientId: "cli_sec",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -674,7 +704,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       expect(entityIds.has(docVisible.id)).toBe(true);
       expect(entityIds.has(docDeniedSpace.id)).toBe(false);
       expect(entityIds.has(docDeniedTag.id)).toBe(false);
-      expect(entityIds.has(docDeniedKind.id)).toBe(false);
+      expect(entityIds.has(taskDeniedType.id)).toBe(false);
       expect(entityIds.has(`user:${ctx.owner.actorId}`)).toBe(false);
       expect(entityIds.has(`token:${tokenId}`)).toBe(true);
     }
@@ -728,8 +758,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const boot = await ctx.pullService.pull(token, {
       clientId: "cli_tag_revoke",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -744,8 +774,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const delta = await ctx.pullService.pull(token, {
       clientId: "cli_tag_revoke",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: stateBefore.currentSeq,
       lastSyncEpoch: boot.syncEpoch,
@@ -756,9 +786,10 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(tombstone?.op).toBe("del");
     // Content-free: no title, body, tags or space of the revoked document leaks.
     expect(tombstone?.spaceId).toBeNull();
-    expect(tombstone?.documentId).toBe(doc.id);
+    expect(tombstone?.scopeRootType).toBe("document");
+    expect(tombstone?.scopeRootId).toBe(doc.id);
     expect(Object.keys(tombstone ?? {}).sort()).toEqual(
-      ["documentId", "entityId", "entityType", "op", "spaceId", "syncSeq"].sort(),
+      ["entityId", "entityType", "op", "scopeRootId", "scopeRootType", "spaceId", "syncSeq"].sort(),
     );
 
     // Nothing else was revoked, and a token that never matched gets no existence oracle at all.
@@ -777,8 +808,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const otherDelta = await ctx.pullService.pull(otherToken, {
       clientId: "cli_tag_no_oracle",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -929,9 +960,10 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       entityType: SyncEntityType;
       entityId: string;
       op: "put";
-      documentId: string;
-      spaceId: string;
-      kind: string;
+      scopeRootType: SyncEntityType;
+      scopeRootId: string;
+      spaceId: ReturnType<typeof asSpaceId>;
+      entitySubtype: string;
       visibility: string;
     }> = [];
     for (let i = 0; i < 2000; i += 1) {
@@ -939,9 +971,10 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
         entityType: "outline_node",
         entityId: `nod_bench_${String(i).padStart(5, "0")}`,
         op: "put",
-        documentId: "doc_bench_root",
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "outline",
+        scopeRootType: "document",
+        scopeRootId: "doc_bench_root",
+        spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+        entitySubtype: "outline",
         visibility: "user",
       });
     }
@@ -985,7 +1018,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       permission: "read",
       spaceIds: [DEFAULT_SPACE_IDS.research],
       includeDescendants: false,
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document"],
       tagAllowlist: ["strict-only"],
       denyHardDelete: true,
     };
@@ -1005,11 +1038,12 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       seq: 2,
       eventId: asEventId("evt_poke_2"),
       spaceId: DEFAULT_SPACE_IDS.daily,
+      entityType: "document",
       documentKind: "outline",
       tags: ["unrelated"],
     };
 
-    // Pure scope visibility check bypasses spaceId:null admin check and tagAllowlist/allowedKinds fail-closed checks
+    // Pure scope visibility check bypasses spaceId:null admin check and tagAllowlist/allowedEntityTypes fail-closed checks
     expect(
       isEventVisibleToScope(pokeNullSpace, restrictedScope, spaces, {
         tokenId: asApiTokenId("tok_sub"),
@@ -1106,8 +1140,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const pullRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_art",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -1134,8 +1168,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_art",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
         cursor: "not!valid!base64url",
@@ -1145,8 +1179,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const bootPage1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cold",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 256,
@@ -1157,8 +1191,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_cold",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
         cursor: bootPage1.nextCursor,
@@ -1177,8 +1211,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (bootCur) {
       const p = await coldPullService.pull(ctx.owner, {
         clientId: "cli_cold",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor: bootCur,
@@ -1191,15 +1225,16 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(coldEntries.some((e) => e.entityId === artifact.id)).toBe(true);
 
     // Mode C zero-diff and cold-cache CVR pagination + epoch mismatch
-    const roots = await ctx.repos.sync.listVisibleRootIds(ctx.wsId, {
+    const visibleRoots = await ctx.repos.sync.listVisibleRootIds(ctx.wsId, {
       allowedSpaceIds: "*",
       principalKey: `user:${ctx.owner.actorId}`,
     });
+    const roots = { roots: visibleRoots.roots };
     const state = await ctx.repos.sync.ensureWorkspaceState(ctx.wsId);
     const noDiffCvr = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "cvr_reconcile",
       lastSyncSeq: state.currentSeq,
       lastSyncEpoch: state.syncEpoch,
@@ -1211,11 +1246,11 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const cvrPage1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "cvr_reconcile",
       lastSyncSeq: 3,
-      cvrRoots: { spaceIds: [], documentIds: [] },
+      cvrRoots: { roots: [] },
       maxBytes: 256,
     });
     expect(cvrPage1.hasMore).toBe(true);
@@ -1224,8 +1259,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       coldPullService.pull(ctx.owner, {
         clientId: "cli_cvr_cold",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "cvr_reconcile",
         lastSyncSeq: 3,
         cursor: cvrPage1.nextCursor,
@@ -1236,12 +1271,12 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Cold CVR WITH cvrRoots succeeds
     const cvrColdPage2 = await coldPullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "cvr_reconcile",
       lastSyncSeq: 3,
       cursor: cvrPage1.nextCursor,
-      cvrRoots: { spaceIds: [], documentIds: [] },
+      cvrRoots: { roots: [] },
       maxBytes: 64 * 1024,
     });
     expect(cvrColdPage2.entries.length).toBeGreaterThanOrEqual(1);
@@ -1250,8 +1285,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.repos.sync.bumpSyncEpoch(ctx.wsId);
     const cvrEpochMismatch = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "cvr_reconcile",
       lastSyncSeq: state.currentSeq,
       lastSyncEpoch: state.syncEpoch,
@@ -1342,5 +1377,129 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     });
     expect(zeroCheck.stale).toBe(false);
     expect(zeroCheck.buckets).toEqual([]);
+  });
+
+  test("V2 CVR tier rank reads ENTITY_REGISTRY.dependencyTier, redacts cross-space entity_link, and tombstones Class A task/project/comment/link on permission loss", async () => {
+    const ctx = await setupSyncCtx();
+    expect(cvrPutTierRank("space")).toBe(ENTITY_REGISTRY.space.dependencyTier);
+    expect(cvrPutTierRank("project")).toBe(ENTITY_REGISTRY.project.dependencyTier);
+    expect(cvrPutTierRank("workflow_state")).toBe(ENTITY_REGISTRY.workflow_state.dependencyTier);
+    expect(cvrPutTierRank("document")).toBe(ENTITY_REGISTRY.document.dependencyTier);
+    expect(cvrPutTierRank("task")).toBe(ENTITY_REGISTRY.task.dependencyTier);
+    expect(cvrPutTierRank("entity_comment")).toBe(ENTITY_REGISTRY.entity_comment.dependencyTier);
+
+    const spVisible = await ctx.repos.space.createSpace(ctx.wsId, { name: "Visible V2 Space" });
+    const spHidden = await ctx.repos.space.createSpace(ctx.wsId, { name: "Hidden V2 Space" });
+    const visDoc = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: spVisible.id,
+      kind: "article",
+      title: "Visible Link Src",
+      tags: ["vis"],
+    });
+    const secretDoc = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: spHidden.id,
+      kind: "article",
+      title: "Top Secret Target",
+      tags: ["vis"],
+    });
+    const project = await ctx.repos.project.createProject(ctx.wsId, {
+      spaceId: spVisible.id,
+      name: "Visible Project",
+      slug: "visible-project",
+      keyPrefix: "VIS",
+    });
+    const task = await ctx.repos.task.createTask(ctx.wsId, {
+      spaceId: spVisible.id,
+      projectId: project.id,
+      title: "Visible Task",
+      tags: ["vis"],
+    });
+    const comment = await ctx.repos.entityComment.createComment(ctx.wsId, {
+      spaceId: spVisible.id,
+      targetType: "task",
+      targetId: task.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Task comment",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: ctx.owner.actorId,
+      authorName: ctx.owner.actorId,
+    });
+    const crossLink = await ctx.repos.entityLink.createLink(ctx.wsId, {
+      srcType: "document",
+      srcId: visDoc.id,
+      srcSpaceId: spVisible.id,
+      dstType: "document",
+      dstId: secretDoc.id,
+      dstSpaceId: spHidden.id,
+      relationKind: "wikilink",
+    });
+
+    const visPrincipal = makeScopedPrincipal(
+      { spaceIds: [spVisible.id], tagAllowlist: ["vis"] },
+      { workspaceId: ctx.wsId },
+    );
+    const boot = await ctx.pullService.pull(visPrincipal, {
+      clientId: "cli_v2_class_a",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+    });
+
+    // SQLite hydration excludes links to out-of-scope targets, AND pull-layer redactPullEntityData strips target metadata on defense-in-depth
+    expect(JSON.stringify(boot)).not.toContain(secretDoc.id);
+    expect(JSON.stringify(boot)).not.toContain("Top Secret Target");
+    const redactedLink = redactPullEntityData("entity_link", crossLink, {
+      allowedSpaceIds: [spVisible.id],
+      tagAllowlist: ["vis"],
+      principalKey: `token:${visPrincipal.actorId}`,
+    }) as { dstId: unknown; dstSpaceId: unknown; dstUnresolvedKey: unknown; anchor: unknown };
+    expect(redactedLink.dstId).toBeNull();
+    expect(redactedLink.dstSpaceId).toBeNull();
+    expect(redactedLink.dstUnresolvedKey).toBeNull();
+    expect(redactedLink.anchor).toBeNull();
+
+    // Move task & move document (and its comment) out of visible space -> Class A bidirectional tombstones + CVR revocation
+    const seqBeforeRevoke = boot.serverCurrentSeq;
+    await ctx.repos.task.updateTask(ctx.wsId, task.id, { spaceId: spHidden.id, projectId: null });
+    await ctx.repos.document.updateDocument(ctx.wsId, visDoc.id, { spaceId: spHidden.id });
+    await ctx.repos.entityComment.deleteComment(ctx.wsId, comment.id);
+
+    const delta = await ctx.pullService.pull(visPrincipal, {
+      clientId: "cli_v2_class_a",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "delta",
+      lastSyncSeq: seqBeforeRevoke,
+      lastSyncEpoch: boot.syncEpoch,
+    });
+    const taskDel = delta.entries.find((e) => e.entityType === "task" && e.entityId === task.id);
+    expect(taskDel?.op).toBe("del");
+
+    // CVR root revocation also catches missing project / task when token scope narrows
+    const cvr = await ctx.pullService.pull(visPrincipal, {
+      clientId: "cli_v2_class_a",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "cvr_reconcile",
+      lastSyncSeq: delta.serverCurrentSeq,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spVisible.id, spHidden.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "task", entityIds: [task.id] },
+          { entityType: "document", entityIds: [visDoc.id] },
+        ],
+      },
+    });
+    expect(cvr.entries.some((e) => e.entityType === "space" && e.entityId === spHidden.id && e.op === "del")).toBe(true);
+    expect(cvr.entries.some((e) => e.entityType === "task" && e.entityId === task.id && e.op === "del")).toBe(true);
+    expect(cvr.entries.some((e) => e.entityType === "document" && e.entityId === visDoc.id && e.op === "del")).toBe(true);
+    expect(cvr.entries.some((e) => e.entityType === "entity_comment" && e.entityId === comment.id)).toBe(false);
+    expect(asProjectId(project.id)).toBe(project.id);
+    expect(asTaskId(task.id)).toBe(task.id);
+    expect(asEntityCommentId(comment.id)).toBe(comment.id);
+    expect(asLinkId(crossLink.id)).toBe(crossLink.id);
   });
 });

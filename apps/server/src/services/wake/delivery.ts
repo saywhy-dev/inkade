@@ -25,6 +25,7 @@ import {
 import {
   DEFAULT_WAIT_TIMEOUT_MS,
   MAX_WAIT_TIMEOUT_MS,
+  WAKE_PENDING_MAX_AGE_MS,
   type WakeServiceRepos,
 } from "./types.ts";
 
@@ -113,41 +114,57 @@ export async function pollWakeEventsOp(
     limit: input.limit ?? 50,
   };
 
-  const { candidates, targetCache } = await runReadStep(repos.tx, async () => {
-    const pages = await Promise.all(
-      principal.kind === "token"
-        ? [
-            repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
-              ...pageOptions,
-              targetTokenId: principal.tokenId,
-            }),
-            repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
-              ...pageOptions,
-              targetTokenId: null,
-            }),
-          ]
-        : [repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, pageOptions)],
-    );
+  const staleBeforeIso = new Date(Date.now() - WAKE_PENDING_MAX_AGE_MS).toISOString();
+  const loadCandidateBatch = () =>
+    runReadStep(repos.tx, async () => {
+      const pages = await Promise.all(
+        principal.kind === "token"
+          ? [
+              repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+                ...pageOptions,
+                targetTokenId: principal.tokenId,
+              }),
+              repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+                ...pageOptions,
+                targetTokenId: null,
+              }),
+            ]
+          : [repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, pageOptions)],
+      );
 
-    const sortedCandidates = pages
-      .flat()
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(0, pageOptions.limit);
+      const sortedCandidates = pages
+        .flat()
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .slice(0, pageOptions.limit);
+      const freshCandidates = sortedCandidates.filter((w) => w.createdAt >= staleBeforeIso);
+      const sawStale = freshCandidates.length < sortedCandidates.length;
+      const wasPageFull = sortedCandidates.length >= pageOptions.limit;
 
-    if (sortedCandidates.length === 0) {
-      return {
-        candidates: sortedCandidates,
-        targetCache: new Map<string, LoadedEntityTarget>(),
-      };
+      if (freshCandidates.length === 0) {
+        return {
+          candidates: freshCandidates,
+          targetCache: new Map<string, LoadedEntityTarget>(),
+          sawStale,
+          wasPageFull,
+        };
+      }
+
+      const loadedMap = await batchLoadEntityTargets(
+        repos,
+        principal.workspaceId,
+        freshCandidates.map((w) => w.target),
+      );
+      return { candidates: freshCandidates, targetCache: loadedMap, sawStale, wasPageFull };
+    });
+
+  const initialBatch = await loadCandidateBatch();
+  let { candidates, targetCache } = initialBatch;
+  if (initialBatch.sawStale) {
+    await repos.wakeRepo.expireStalePendingWakeEvents(principal.workspaceId, staleBeforeIso);
+    if (candidates.length === 0 && initialBatch.wasPageFull) {
+      ({ candidates, targetCache } = await loadCandidateBatch());
     }
-
-    const loadedMap = await batchLoadEntityTargets(
-      repos,
-      principal.workspaceId,
-      sortedCandidates.map((w) => w.target),
-    );
-    return { candidates: sortedCandidates, targetCache: loadedMap };
-  });
+  }
 
   if (candidates.length === 0) {
     return [];

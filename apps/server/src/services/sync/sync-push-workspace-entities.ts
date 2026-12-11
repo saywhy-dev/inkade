@@ -13,8 +13,12 @@ import {
   getAllWorkspaceSpaces,
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
-import { assertSyncDeterministicId, type SyncOpHandledResult } from "./sync-push-document.ts";
-import type { SyncEntityHandlerDeps, SyncEntityOp } from "./sync-push-entity-types.ts";
+import { assertSyncDeterministicId } from "./sync-push-document-helpers.ts";
+import type {
+  SyncEntityHandlerDeps,
+  SyncEntityOp,
+  SyncOpHandledResult,
+} from "./sync-push-entity-types.ts";
 import type { Principal } from "../../types.ts";
 
 type SpaceOp = Extract<SyncEntityOp, { kind: "space.upsert" | "space.archive" | "space.delete" }>;
@@ -40,7 +44,7 @@ function assertParentSpaceWritable(
   if (!parentSpace) {
     throw new InkadeError("NOT_FOUND", `Parent space not found: ${parentId}`);
   }
-  assertScope(principal.scope, "write", { spaceId: parentSpace.id }, spaces);
+  assertScope(principal.scope, "write", { entityType: "space", spaceId: parentSpace.id }, spaces);
 }
 
 /** Creates a brand-new space entity (`space.upsert` with an unknown id). */
@@ -56,7 +60,7 @@ async function createSpaceFromOp(
   if (op.input.parentId !== undefined && op.input.parentId !== null) {
     assertParentSpaceWritable(principal, spaces, op.input.parentId);
   } else {
-    assertScope(principal.scope, "write", { spaceId: "*", resourceType: "space" }, spaces);
+    assertScope(principal.scope, "write", { entityType: "space", spaceId: null }, spaces);
   }
   if (!op.input.name) {
     throw new InkadeError("VALIDATION_ERROR", "Space name is required when creating a space");
@@ -85,7 +89,7 @@ export async function handleSpaceUpsert(
   const { spaces, existing } = await loadSpacesAndExisting(deps, workspaceId, op.entityId);
   if (!existing) return createSpaceFromOp(deps, principal, op, spaces);
 
-  assertScope(principal.scope, "write", { spaceId: existing.id }, spaces);
+  assertScope(principal.scope, "write", { entityType: "space", spaceId: existing.id }, spaces);
   assertParentSpaceWritable(principal, spaces, op.input.parentId);
   const updated = await deps.spaceRepo.updateSpace(workspaceId, existing.id, op.input);
   return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
@@ -101,7 +105,7 @@ export async function handleSpaceArchive(
   if (!existing) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${op.entityId}`);
   }
-  assertScope(principal.scope, "write", { spaceId: existing.id }, spaces);
+  assertScope(principal.scope, "write", { entityType: "space", spaceId: existing.id }, spaces);
 
   if (!op.archived) {
     return {
@@ -129,53 +133,23 @@ export async function handleSpaceDelete(
   const workspaceId = principal.workspaceId;
   const { spaces, existing } = await loadSpacesAndExisting(deps, workspaceId, op.entityId);
   if (!existing) {
-    assertScope(principal.scope, "hard_delete", { spaceId: op.entityId }, spaces);
+    assertScope(
+      principal.scope,
+      "hard_delete",
+      { entityType: "space", spaceId: op.entityId },
+      spaces,
+    );
     return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
   }
-  assertScope(principal.scope, "hard_delete", { spaceId: existing.id }, spaces);
+  assertScope(
+    principal.scope,
+    "hard_delete",
+    { entityType: "space", spaceId: existing.id },
+    spaces,
+  );
   const deleted = await deps.spaceRepo.deleteSpaceIfEmpty(workspaceId, existing.id);
   if (!deleted) throw new InkadeError("CONFLICT", `Space ${existing.id} is not empty`);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };
-}
-
-export async function handleSpacePropertySchemaUpsert(
-  deps: SyncEntityHandlerDeps,
-  principal: Principal,
-  op: Extract<SyncEntityOp, { kind: "space_property_schema.upsert" }>,
-): Promise<SyncOpHandledResult> {
-  const workspaceId = principal.workspaceId;
-  assertSyncDeterministicId(
-    ID_PREFIXES.spacePropertySchema,
-    op.entityId,
-    "space_property_schema.upsert",
-  );
-  const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
-  if (op.spaceId) {
-    if (!spaces.some((space) => space.id === op.spaceId)) {
-      throw new InkadeError("NOT_FOUND", `Space not found: ${op.spaceId}`);
-    }
-    assertScope(principal.scope, "write", { spaceId: op.spaceId }, spaces);
-  } else {
-    assertAdminPrincipal(principal, spaces);
-  }
-
-  const existingByNaturalKey = await deps.propertySchemaRepo.getSpacePropertySchema(workspaceId, {
-    spaceId: op.spaceId,
-    templateId: op.templateId,
-  });
-  const normalizedFields = op.fields.map((field) => ({
-    ...field,
-    options: field.options ?? [],
-    showInTable: field.showInTable ?? true,
-    showInCard: field.showInCard ?? true,
-    requiredByAgent: field.requiredByAgent ?? false,
-  }));
-  const saved = await deps.propertySchemaRepo.upsertSpacePropertySchema(
-    workspaceId,
-    { spaceId: op.spaceId, templateId: op.templateId, fields: normalizedFields },
-    { id: existingByNaturalKey?.id ?? op.entityId },
-  );
-  return { status: "applied", canonicalEntityId: saved.id, entity: saved, mutated: true };
 }
 
 export async function handleDocumentTemplateUpsert(
@@ -295,9 +269,9 @@ export async function handleSavedViewUpsert(
   const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
   assertAdminPrincipal(principal, spaces);
 
-  const existing = await deps.workspaceRepo.getSavedViewById(workspaceId, op.entityId);
+  const existing = await deps.savedViewRepo.getSavedViewById(workspaceId, op.entityId);
   if (existing) {
-    const updated = await deps.workspaceRepo.updateSavedView(
+    const updated = await deps.savedViewRepo.updateSavedView(
       workspaceId,
       existing.id,
       buildSavedViewUpdateInput(op.input),
@@ -308,7 +282,7 @@ export async function handleSavedViewUpsert(
   if (!op.input.name) {
     throw new InkadeError("VALIDATION_ERROR", "Saved view name is required when creating a view");
   }
-  const created = await deps.workspaceRepo.createSavedView(
+  const created = await deps.savedViewRepo.createSavedView(
     workspaceId,
     buildSavedViewCreateInput(op.input, op.input.name),
     { id: op.entityId },
@@ -325,9 +299,9 @@ export async function handleSavedViewDelete(
   const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
   assertAdminPrincipal(principal, spaces);
 
-  const existing = await deps.workspaceRepo.getSavedViewById(workspaceId, op.entityId);
+  const existing = await deps.savedViewRepo.getSavedViewById(workspaceId, op.entityId);
   if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
-  await deps.workspaceRepo.deleteSavedView(workspaceId, existing.id);
+  await deps.savedViewRepo.deleteSavedView(workspaceId, existing.id);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };
 }
 

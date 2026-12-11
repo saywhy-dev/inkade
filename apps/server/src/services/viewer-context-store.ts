@@ -102,7 +102,7 @@ export class ViewerContextStore {
       headingSlug: input.headingSlug ?? null,
       activeNodeId: input.activeNodeId ?? null,
       selectedQuote: input.selectedQuote ?? null,
-      selectedHighlightId: input.selectedHighlightId ?? null,
+      selectedCommentId: input.selectedCommentId ?? null,
       updatedAt: new Date(nowMs).toISOString(),
     };
 
@@ -147,7 +147,7 @@ export class ViewerContextStore {
     const decision = evaluateScopeAccess(
       principal.scope,
       "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
       allSpaces,
     );
     if (!decision.allowed) {

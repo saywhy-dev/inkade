@@ -329,6 +329,7 @@ export interface GenericViewQueryResult<T> {
   readonly totalCount: number;
   readonly limit: number;
   readonly offset: number;
+  readonly hasMore: boolean;
   readonly schemaFields: readonly PropertyFieldDefinition[];
   readonly numericAggregates: readonly ViewQueryNumericAggregate[];
 }
@@ -444,12 +445,14 @@ function evaluateEntityViewQuery<T extends ViewQueryableEntity>(
   const numericAggregates = computeNumericAggregates(sorted, schemaFields);
   const limit = Math.max(1, Math.min(200, request.limit ?? 50));
   const offset = Math.max(0, request.offset ?? 0);
+  const items = sorted.slice(offset, offset + limit);
 
   return {
-    items: sorted.slice(offset, offset + limit),
+    items,
     totalCount: sorted.length,
     limit,
     offset,
+    hasMore: offset + items.length < sorted.length,
     schemaFields,
     numericAggregates,
   };
@@ -491,6 +494,7 @@ export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
     totalCount: result.totalCount,
     limit: result.limit,
     offset: result.offset,
+    hasMore: result.hasMore,
     schemaFields: result.schemaFields,
     numericAggregates: result.numericAggregates,
   };

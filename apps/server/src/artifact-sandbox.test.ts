@@ -436,8 +436,8 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       handoffNote: "Please add monthly amortization breakdown",
       authorName: "Alice",
     });
-    expect(commentRes.highlight.id.startsWith("hl_")).toBe(true);
-    expect(commentRes.wakeEvent.senderKind).toBe("collaborator");
+    expect(commentRes.comment.id.startsWith("cmt_")).toBe(true);
+    expect(commentRes.wakeEvent?.senderKind).toBe("collaborator");
 
     const noCommentArtifact = await sdk.artifacts.create(doc.id, {
       title: "ReadOnly Widget",

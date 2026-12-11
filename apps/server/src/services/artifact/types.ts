@@ -14,8 +14,9 @@ import type { Principal } from "../../types.ts";
 import type { AttachmentService } from "../attachment-service.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { DocumentService } from "../document-service.ts";
-import type { HighlightService } from "../highlight-service.ts";
+import type { EntityCommentService } from "../entity-comment-service.ts";
 import type { ViewQueryService } from "../view-query-service.ts";
+import type { WakeService } from "../wake-service.ts";
 
 export const DEFAULT_SANDBOX_TICKET_TTL_MS = 120_000;
 export const DEFAULT_MAX_SANDBOX_TICKETS = 10_000;
@@ -69,9 +70,10 @@ export interface ArtifactServiceDeps {
   readonly runtimeConfig: SandboxRuntimeConfig;
   readonly viewQueryService?: ViewQueryService | undefined;
   readonly attachmentService?: AttachmentService | undefined;
-  readonly highlightService?: HighlightService | undefined;
+  readonly entityCommentService?: EntityCommentService | undefined;
   readonly documentService?: DocumentService | undefined;
   readonly auditService?: AuditService | undefined;
+  readonly wakeService?: WakeService | undefined;
   readonly ticketTtlMs?: number | undefined;
 }
 

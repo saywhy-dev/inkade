@@ -2,35 +2,13 @@ import { extname } from "node:path";
 import { extractText } from "unpdf";
 import { generateText } from "ai";
 import {
-  buildPdfCitationUri,
-  containsCjk,
-  createId,
-  evaluateScopeAccess,
-  ID_PREFIXES,
-  InkadeError,
-  type CreatePdfAnnotationInput,
-  type DocumentAsset,
-  type DocumentAssetId,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-  type PdfAnnotation,
-  type PdfAnnotationMutationResult,
-  type PdfDistillPageInput,
-  type PdfDistillPageResult,
-  type PdfExtractedPage,
-  type SpaceId,
-  type UpdatePdfAnnotationInput,
-  type UploadPdfWorkspaceResult,
+  buildPdfCitationUri, containsCjk, createId, evaluateScopeAccess, ID_PREFIXES, InkadeError,
+  type CreatePdfAnnotationInput, type DocumentAsset, type DocumentAssetId, type DocumentId,
+  type DocumentRecord, type OutlineNode, type PdfAnnotation, type PdfAnnotationMutationResult,
+  type PdfDistillPageInput, type PdfDistillPageResult, type PdfExtractedPage, type SpaceId,
+  type UpdatePdfAnnotationInput, type UploadPdfWorkspaceResult,
 } from "@inkade/core";
-import type {
-  AiConfigRepo,
-  AttachmentRepo,
-  DocumentRepo,
-  OutlineRepo,
-  SearchFtsRepo,
-  SpaceRepo,
-} from "@inkade/db";
+import type { AiConfigRepo, AttachmentRepo, DocumentRepo, OutlineRepo, SearchFtsRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
 import { redactErrorForLogging } from "../lib/redact-secrets.ts";
@@ -144,19 +122,22 @@ export class PdfService {
   private async indexPdfPagesToFts(
     workspaceId: Principal["workspaceId"],
     asset: DocumentAsset,
-    doc: { readonly id: DocumentId; readonly spaceId: SpaceId; readonly kind: string; readonly title: string },
+    doc: DocumentRecord,
     pages: readonly PdfExtractedPage[],
   ): Promise<void> {
     for (const p of pages) {
       if (!p.text.trim()) continue;
-      await this.deps.searchFtsRepo.upsertFtsEntry({
+      await this.deps.searchFtsRepo.upsertSearchIndexAndFts({
         entityKey: `pdf:${asset.id}:p${p.page}`,
         workspaceId,
         entityType: "document",
-        documentId: doc.id,
-        nodeId: null,
+        entitySubtype: doc.kind,
+        entityId: doc.id,
+        scopeRootId: doc.id,
         spaceId: doc.spaceId,
-        kind: doc.kind,
+        trustTier: doc.trustTier,
+        trashedAt: doc.trashedAt,
+        updatedAt: doc.updatedAt,
         title: `${doc.title} (Page ${p.page})`,
         body: p.text,
       });
@@ -222,7 +203,7 @@ export class PdfService {
     }
 
     const uploaded = await this.deps.attachmentService.uploadAttachment(principal, {
-      documentId: companionDoc.id,
+      bindTarget: { entityType: "document", entityId: companionDoc.id, role: "source_pdf" },
       filename: cleanFilename,
       mimeType: "application/pdf",
       bytes: input.bytes,
@@ -325,7 +306,7 @@ export class PdfService {
           assertScope(
             principal.scope,
             action,
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
             allSpaces,
           );
         } catch (err) {
@@ -350,7 +331,7 @@ export class PdfService {
       evaluateScopeAccess(
         principal.scope,
         "admin",
-        { spaceId: "*", resourceType: "space" },
+        { entityType: "space", spaceId: null },
         allSpaces,
       ).allowed;
     const docMap = await loadDocumentMapByIds(
@@ -370,7 +351,7 @@ export class PdfService {
           !evaluateScopeAccess(
             principal.scope,
             "read",
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
             allSpaces,
           ).allowed
         ) {

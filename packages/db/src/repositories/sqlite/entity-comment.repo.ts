@@ -233,10 +233,21 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
     });
   }
 
-  updateComment(workspaceId: WorkspaceId, commentId: EntityCommentId, input: UpdateEntityCommentInput): Promise<EntityCommentRecord> {
+  updateComment(
+    workspaceId: WorkspaceId,
+    commentId: EntityCommentId,
+    input: UpdateEntityCommentInput,
+    options?: { readonly resolvedByType?: ActorType | null | undefined },
+  ): Promise<EntityCommentRecord> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.requireLiveComment(workspaceId, commentId, input.expectedVersion);
       const ts = nowIso();
+      const nextResolvedByType =
+        input.status === "open"
+          ? null
+          : input.status === "resolved"
+            ? (options?.resolvedByType ?? existing.resolvedByType)
+            : existing.resolvedByType;
       const updated = this.ctx.db
         .update(entityComments)
         .set({
@@ -245,6 +256,7 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
           bodyMarkdown: input.bodyMarkdown ?? existing.bodyMarkdown,
           status: input.status ?? existing.status,
           resolvedAt: input.status === "resolved" ? (existing.resolvedAt ?? ts) : input.status === "open" ? null : existing.resolvedAt,
+          resolvedByType: nextResolvedByType,
           bindingId: input.bindingId !== undefined ? input.bindingId : existing.bindingId,
           version: existing.version + 1,
           updatedAt: ts,

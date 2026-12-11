@@ -1,10 +1,11 @@
 import { InkadeError, manageThreadBindingStrictSchema } from "@inkade/core";
 import {
   projectRequestHumanDecisionResultForMcp,
-  projectThreadBindingForMcp,
   projectViewerContextForMcp,
   projectWakeEventForMcp,
-} from "../projections.ts";
+} from "../projections-docs.ts";
+import { projectThreadBindingForMcp } from "../projections-entities.ts";
+import { resolveSpaceRefForMcp } from "../resolvers.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
 export function createAdeWakeHandlers(
@@ -22,10 +23,14 @@ export function createAdeWakeHandlers(
 
   return {
     list_bound_threads: async (principal, args) => {
+      const resolvedSpaceId = args.spaceId
+        ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
+        : undefined;
       const bindings = await services.threadBinding.listBindings(principal, {
-        documentId: args.documentId,
-        nodeId: args.nodeId,
-        status: args.status,
+        ...(args.targetType !== undefined ? { targetType: args.targetType } : {}),
+        ...(args.targetId !== undefined ? { targetId: args.targetId } : {}),
+        ...(resolvedSpaceId !== undefined ? { spaceId: resolvedSpaceId } : {}),
+        ...(args.status !== undefined ? { status: args.status } : {}),
       });
       return {
         bindings: bindings.map((b) => projectThreadBindingForMcp(b, args.responseFormat)),
@@ -52,9 +57,8 @@ export function createAdeWakeHandlers(
 
       if (data.action === "bind") {
         const binding = await services.threadBinding.upsertBinding(principal, {
-          documentId: data.documentId,
-          nodeId: data.nodeId ?? null,
-          selectionAnchor: data.selectionAnchor,
+          target: { entityType: data.targetType, entityId: data.targetId },
+          ...(data.anchor !== undefined ? { anchor: data.anchor } : {}),
           adeKind: data.adeKind ?? "any",
           externalWorkspaceId: data.externalWorkspaceId,
           externalThreadId: data.externalThreadId,
@@ -62,11 +66,11 @@ export function createAdeWakeHandlers(
           title: data.title,
           status: data.status ?? "queued",
           lastSummary: data.lastSummary,
-          unreadResult: data.unreadResult ?? false,
+          unreadResult: false,
           parentBindingId: data.parentBindingId,
           progressSteps: data.progressSteps,
+          activities: data.activities,
           pendingApproval: data.pendingApproval,
-          steeringQueue: data.steeringQueue,
         });
         return { binding: projectThreadBindingForMcp(binding, "detailed") };
       }
@@ -83,19 +87,39 @@ export function createAdeWakeHandlers(
         return { binding: projectThreadBindingForMcp(binding, "detailed") };
       }
 
+      if (data.action === "cancel") {
+        const binding =
+          data.lastSummary !== undefined
+            ? await services.threadBinding.ackCancel(
+                principal,
+                data.bindingId,
+                { status: "canceled", lastSummary: data.lastSummary },
+                ctx,
+              )
+            : await services.threadBinding.requestCancel(
+                principal,
+                data.bindingId,
+                { force: false },
+                ctx,
+              );
+        return { binding: projectThreadBindingForMcp(binding, "detailed") };
+      }
+
       const binding = await services.threadBinding.updateBinding(
         principal,
         data.bindingId,
         {
-          title: data.title,
-          status: data.status,
-          deepLink: data.deepLink,
-          lastSummary: data.lastSummary,
-          unreadResult: data.unreadResult,
-          parentBindingId: data.parentBindingId,
-          progressSteps: data.progressSteps,
-          pendingApproval: data.pendingApproval,
-          steeringQueue: data.steeringQueue,
+          ...(data.title !== undefined ? { title: data.title } : {}),
+          ...(data.status !== undefined ? { status: data.status } : {}),
+          ...(data.deepLink !== undefined ? { deepLink: data.deepLink } : {}),
+          ...(data.lastSummary !== undefined ? { lastSummary: data.lastSummary } : {}),
+          ...(data.parentBindingId !== undefined ? { parentBindingId: data.parentBindingId } : {}),
+          ...(data.progressSteps !== undefined ? { progressSteps: data.progressSteps } : {}),
+          ...(data.activities !== undefined ? { activities: data.activities } : {}),
+          ...(data.pendingApproval !== undefined ? { pendingApproval: data.pendingApproval } : {}),
+          ...(data.cancelRequestedAt !== undefined
+            ? { cancelRequestedAt: data.cancelRequestedAt }
+            : {}),
         },
         ctx,
       );
@@ -103,7 +127,19 @@ export function createAdeWakeHandlers(
     },
 
     request_human_decision: async (principal, args, ctx) => {
-      const res = await services.threadBinding.requestHumanDecision(principal, args, ctx);
+      const res = await services.threadBinding.requestHumanDecision(
+        principal,
+        {
+          ...(args.targetType !== undefined ? { targetType: args.targetType } : {}),
+          ...(args.targetId !== undefined ? { targetId: args.targetId } : {}),
+          ...(args.bindingId !== undefined ? { bindingId: args.bindingId } : {}),
+          question: args.question,
+          ...(args.context !== undefined ? { context: args.context } : {}),
+          ...(args.options !== undefined ? { options: args.options } : {}),
+          urgency: args.urgency,
+        },
+        ctx,
+      );
       return projectRequestHumanDecisionResultForMcp(res);
     },
 

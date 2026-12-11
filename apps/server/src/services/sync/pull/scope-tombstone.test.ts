@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
 import type { SyncChangelogRow, SyncScopeFilter } from "@inkade/db";
 import {
   isChangelogDeleteVisible,
-  isScopeRestrictedDocumentPutTombstoneVisible,
-  isScopeRevokedDocumentPut,
+  isScopeRestrictedEntityPutTombstoneVisible,
+  isScopeRevokedEntityPut,
   needsScopedDeleteRebootstrap,
 } from "./scope.ts";
 
@@ -18,13 +18,22 @@ function putRow(
   prevSpaceId: string | null,
   extra: Partial<SyncChangelogRow> = {},
 ): SyncChangelogRow {
+  const entityType = extra.entityType ?? "document";
+  const entityId = extra.entityId ?? asDocumentId("doc_probe");
   return {
-    workspaceId: "ws_probe",
-    entityType: "document",
-    entityId: asDocumentId("doc_probe"),
+    workspaceId: asWorkspaceId("ws_probe"),
+    entityType,
+    entityId,
+    scopeRootType: extra.scopeRootType ?? entityType,
+    scopeRootId: extra.scopeRootId ?? entityId,
     syncSeq: 1,
-    spaceId,
-    prevSpaceId,
+    spaceId: spaceId ? asSpaceId(spaceId) : null,
+    entitySubtype: null,
+    visibility: null,
+    prevSpaceId: prevSpaceId ? asSpaceId(prevSpaceId) : null,
+    prevSpaceIds: [],
+    prevSubtypes: [],
+    prevTags: [],
     op: "put",
     occurredAt: "2026-01-01T00:00:00.000Z",
     ...extra,
@@ -32,13 +41,22 @@ function putRow(
 }
 
 function delRow(extra: Partial<SyncChangelogRow> = {}): SyncChangelogRow {
+  const entityType = extra.entityType ?? "document";
+  const entityId = extra.entityId ?? asDocumentId("doc_probe");
   return {
-    workspaceId: "ws_probe",
-    entityType: "document",
-    entityId: asDocumentId("doc_probe"),
+    workspaceId: asWorkspaceId("ws_probe"),
+    entityType,
+    entityId,
+    scopeRootType: extra.scopeRootType ?? entityType,
+    scopeRootId: extra.scopeRootId ?? entityId,
     syncSeq: 2,
-    spaceId: "spc_allowed",
-    prevSpaceId: "spc_allowed",
+    spaceId: asSpaceId("spc_allowed"),
+    entitySubtype: null,
+    visibility: null,
+    prevSpaceId: asSpaceId("spc_allowed"),
+    prevSpaceIds: [asSpaceId("spc_allowed")],
+    prevSubtypes: [],
+    prevTags: [],
     op: "del",
     occurredAt: "2026-01-01T00:00:00.000Z",
     ...extra,
@@ -46,41 +64,56 @@ function delRow(extra: Partial<SyncChangelogRow> = {}): SyncChangelogRow {
 }
 
 describe("scoped delta tombstone safety", () => {
-  test("never tombstones a document with no previous space (no existence oracle)", () => {
-    expect(isScopeRevokedDocumentPut(putRow("spc_outsider", null), allowedScope)).toBe(false);
-    expect(isScopeRevokedDocumentPut(putRow(null, null), allowedScope)).toBe(false);
+  test("never tombstones an entity with no previous space (no existence oracle)", () => {
+    expect(isScopeRevokedEntityPut(putRow("spc_outsider", null), allowedScope)).toBe(false);
+    expect(isScopeRevokedEntityPut(putRow(null, null), allowedScope)).toBe(false);
   });
 
-  test("never tombstones a document that was always outside the token scope", () => {
+  test("never tombstones an entity that was always outside the token scope", () => {
     expect(
-      isScopeRevokedDocumentPut(putRow("spc_outsider", "spc_outsider"), allowedScope),
+      isScopeRevokedEntityPut(putRow("spc_outsider", "spc_outsider"), allowedScope),
     ).toBe(false);
   });
 
-  test("tombstones a previously visible document that moved out of scope", () => {
+  test("tombstones previously visible Class A entities (document/task/comment) moved out of scope", () => {
+    expect(isScopeRevokedEntityPut(putRow("spc_outsider", "spc_allowed"), allowedScope)).toBe(true);
     expect(
-      isScopeRevokedDocumentPut(putRow("spc_outsider", "spc_allowed"), allowedScope),
+      isScopeRevokedEntityPut(
+        putRow("spc_outsider", "spc_allowed", {
+          entityType: "task",
+          entityId: asTaskId("tsk_probe"),
+        }),
+        allowedScope,
+      ),
+    ).toBe(true);
+    expect(
+      isScopeRevokedEntityPut(
+        putRow("spc_outsider", "spc_allowed", {
+          entityType: "entity_comment",
+          entityId: asEntityCommentId("cmt_probe"),
+        }),
+        allowedScope,
+      ),
     ).toBe(true);
   });
 
-  test("does not tombstone a document that still lives in another allowed space", () => {
-    // The token can still see it in spc_allowed_two, so no revocation is needed.
+  test("does not tombstone an entity that still lives in another allowed space", () => {
     expect(
-      isScopeRevokedDocumentPut(putRow("spc_allowed_two", "spc_allowed"), allowedScope),
+      isScopeRevokedEntityPut(putRow("spc_allowed_two", "spc_allowed"), allowedScope),
     ).toBe(false);
   });
 
   test("keeps the revocation tombstone through A -> B -> C chained moves", () => {
     const multiHop = putRow("spc_c", "spc_b", {
-      prevSpaceIds: ["spc_a", "spc_b"],
+      prevSpaceIds: [asSpaceId("spc_a"), asSpaceId("spc_b")],
     });
     const scopeA: SyncScopeFilter = {
       allowedSpaceIds: [asSpaceId("spc_a")],
       principalKey: "tok_probe",
     };
-    expect(isScopeRevokedDocumentPut(multiHop, scopeA)).toBe(true);
+    expect(isScopeRevokedEntityPut(multiHop, scopeA)).toBe(true);
     expect(
-      isScopeRevokedDocumentPut(multiHop, {
+      isScopeRevokedEntityPut(multiHop, {
         allowedSpaceIds: [asSpaceId("spc_b")],
         principalKey: "tok_probe",
       }),
@@ -89,13 +122,13 @@ describe("scoped delta tombstone safety", () => {
 
   test("wildcard and zero-space scopes never emit revocation tombstones", () => {
     expect(
-      isScopeRevokedDocumentPut(putRow("spc_outsider", "spc_allowed"), {
+      isScopeRevokedEntityPut(putRow("spc_outsider", "spc_allowed"), {
         ...allowedScope,
         allowedSpaceIds: "*",
       }),
     ).toBe(false);
     expect(
-      isScopeRevokedDocumentPut(putRow("spc_outsider", "spc_allowed"), {
+      isScopeRevokedEntityPut(putRow("spc_outsider", "spc_allowed"), {
         ...allowedScope,
         allowedSpaceIds: [],
       }),
@@ -103,110 +136,116 @@ describe("scoped delta tombstone safety", () => {
   });
 });
 
-describe("restricted tag/kind delta tombstones", () => {
+describe("restricted tag/entityType delta tombstones", () => {
   const tagScope: SyncScopeFilter = {
     allowedSpaceIds: "*",
     tagAllowlist: ["keep"],
     principalKey: "tok_probe",
   };
-  const kindScope: SyncScopeFilter = {
+  const entityTypeScope: SyncScopeFilter = {
     allowedSpaceIds: "*",
-    allowedKinds: ["article"],
+    allowedEntityTypes: ["document"],
     principalKey: "tok_probe",
   };
 
-  test("emits a del tombstone when a previously matching document leaves the tag filter", () => {
-    expect(
-      isChangelogDeleteVisible(delRow({ prevTags: ["keep"], prevKind: "article" }), tagScope),
-    ).toBe(true);
+  test("emits a del tombstone when a previously matching entity leaves the tag filter", () => {
+    expect(isChangelogDeleteVisible(delRow({ prevTags: ["keep"] }), tagScope)).toBe(true);
+    expect(isChangelogDeleteVisible(delRow({ prevTags: ["other"] }), tagScope)).toBe(false);
+  });
+
+  test("emits a del tombstone when a previously matching entity matches allowedEntityTypes", () => {
+    expect(isChangelogDeleteVisible(delRow({ prevTags: ["keep"] }), entityTypeScope)).toBe(true);
     expect(
       isChangelogDeleteVisible(
-        delRow({ prevTags: ["other"], prevKind: "article" }),
-        tagScope,
+        delRow({
+          entityType: "task",
+          entityId: asTaskId("tsk_probe"),
+          prevTags: ["keep"],
+        }),
+        entityTypeScope,
       ),
     ).toBe(false);
   });
 
-  test("emits a del tombstone when a previously matching document leaves the kind filter", () => {
-    expect(
-      isChangelogDeleteVisible(delRow({ prevTags: ["keep"], prevKind: "article" }), kindScope),
-    ).toBe(true);
-    expect(
-      isChangelogDeleteVisible(delRow({ prevTags: ["keep"], prevKind: "clip" }), kindScope),
-    ).toBe(false);
-  });
-
   test("fail-closes legacy rows without a metadata snapshot and forces rebootstrap", () => {
-    const legacy = delRow({ prevTags: null, prevKind: null });
+    const legacy = delRow({ prevTags: null as unknown as readonly string[] });
     expect(isChangelogDeleteVisible(legacy, tagScope)).toBe(false);
     expect(needsScopedDeleteRebootstrap(legacy, tagScope)).toBe(true);
-    expect(needsScopedDeleteRebootstrap(legacy, kindScope)).toBe(true);
-    // An unrestricted token needs no snapshot and never rebootstraps for this reason.
+    expect(needsScopedDeleteRebootstrap(legacy, entityTypeScope)).toBe(false);
     expect(needsScopedDeleteRebootstrap(legacy, { ...allowedScope })).toBe(false);
   });
 
   test("a known-empty snapshot is provably out of scope and needs no rebootstrap", () => {
-    const knownEmpty = delRow({ prevTags: [], prevKind: "article" });
+    const knownEmpty = delRow({ prevTags: [] });
     expect(isChangelogDeleteVisible(knownEmpty, tagScope)).toBe(false);
     expect(needsScopedDeleteRebootstrap(knownEmpty, tagScope)).toBe(false);
   });
 });
 
-describe("tag/kind-scoped put tombstones (S02-P1-4)", () => {
+describe("tag/entityType-scoped put tombstones (Class A)", () => {
   const tagScope: SyncScopeFilter = {
     allowedSpaceIds: "*",
     tagAllowlist: ["keep"],
     principalKey: "tok_probe",
   };
-  const kindScope: SyncScopeFilter = {
+  const entityTypeScope: SyncScopeFilter = {
     allowedSpaceIds: "*",
-    allowedKinds: ["article"],
+    allowedEntityTypes: ["document"],
     principalKey: "tok_probe",
   };
 
-  test("emits a tombstone for a put row whose tag no longer matches the allowlist", () => {
+  test("emits a tombstone for a document or task put row whose tag no longer matches the allowlist", () => {
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"] }),
+        tagScope,
+      ),
+    ).toBe(true);
+    expect(
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", {
+          entityType: "task",
+          entityId: asTaskId("tsk_probe"),
+          prevTags: ["keep"],
+        }),
         tagScope,
       ),
     ).toBe(true);
   });
 
-  test("kind-restricted tokens never receive a tombstone for a row they could not observe", () => {
-    // `prev_kind` is the row's current kind, so a document whose kind is outside the allowlist was
-    // never observable through that token: emitting a tombstone would leak its existence.
+  test("entityType-restricted tokens never receive a tombstone for entity types they could not observe", () => {
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "outline" }),
-        kindScope,
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", {
+          entityType: "task",
+          entityId: asTaskId("tsk_probe"),
+          prevTags: ["keep"],
+        }),
+        entityTypeScope,
       ),
     ).toBe(false);
-    expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
-        kindScope,
-      ),
-    ).toBe(true);
   });
 
-  test("never emits an existence oracle for documents that never matched the filter", () => {
+  test("never emits an existence oracle for entities that never matched the filter", () => {
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: [], prevKind: "article" }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: [] }),
         tagScope,
       ),
     ).toBe(false);
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["other"], prevKind: "clip" }),
-        kindScope,
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", {
+          entityType: "task",
+          entityId: asTaskId("tsk_probe"),
+          prevTags: ["other"],
+        }),
+        entityTypeScope,
       ),
     ).toBe(false);
-    // Legacy rows without a snapshot prove nothing.
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", null, { prevTags: null, prevKind: null }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", null, { prevTags: null as unknown as readonly string[] }),
         tagScope,
       ),
     ).toBe(false);
@@ -214,22 +253,20 @@ describe("tag/kind-scoped put tombstones (S02-P1-4)", () => {
 
   test("only restricted tokens qualify; space revocation keeps its own path", () => {
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"] }),
         { ...allowedScope },
       ),
     ).toBe(false);
-    // A document that moved out of a space-restricted token's scope is handled by
-    // `isScopeRevokedDocumentPut`; this helper deliberately declines it (no duplicate path).
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_outsider", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_outsider", "spc_allowed", { prevTags: ["keep"] }),
         { ...tagScope, allowedSpaceIds: [asSpaceId("spc_allowed")] },
       ),
     ).toBe(false);
     expect(
-      isScopeRestrictedDocumentPutTombstoneVisible(
-        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+      isScopeRestrictedEntityPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"] }),
         { ...tagScope, allowedSpaceIds: [] },
       ),
     ).toBe(false);

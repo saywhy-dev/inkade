@@ -93,7 +93,7 @@ export class TokenService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { spaceId: space.id, resourceType: "space" },
+          { entityType: "space", spaceId: space.id },
           allSpaces,
         ).allowed,
     );
@@ -171,7 +171,8 @@ export class TokenService {
     });
 
     publishWorkspaceEntityChanged(this.sseHub, principal, {
-      entity: "token",
+      entity: "workspace",
+      entitySubtype: "token",
       action: "created",
       entityId: token.id,
     });
@@ -193,7 +194,8 @@ export class TokenService {
 
     const token = await this.tokenRuleRepo.updateApiToken(principal.workspaceId, tokenId, input);
     publishWorkspaceEntityChanged(this.sseHub, principal, {
-      entity: "token",
+      entity: "workspace",
+      entitySubtype: "token",
       action: "updated",
       entityId: token.id,
     });
@@ -212,7 +214,8 @@ export class TokenService {
 
     const token = await this.tokenRuleRepo.revokeApiToken(principal.workspaceId, tokenId);
     publishWorkspaceEntityChanged(this.sseHub, principal, {
-      entity: "token",
+      entity: "workspace",
+      entitySubtype: "token",
       action: "revoked",
       entityId: token.id,
     });

@@ -108,12 +108,16 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
     const traversalId = asAttachmentId(createId(ID_PREFIXES.attachment));
     await instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
       id: traversalId,
-      documentId: doc.id,
       mimeType: "text/plain",
       byteSize: 4,
       sha256: "0".repeat(64),
       storageKey: "../../etc/passwd",
       filename: "passwd.txt",
+    });
+    await instance.services.attachment.bindToEntity(owner, traversalId, {
+      entityType: "document",
+      entityId: doc.id,
+      role: "inline",
     });
     await expectInkadeError(instance.services.attachment.downloadAttachment(owner, traversalId), {
       status: 400,
@@ -123,7 +127,7 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
 
     // 2. Tampering with blob bytes on disk triggers SHA-256 verification INTERNAL_ERROR
     const cleanUpload = await instance.services.attachment.uploadAttachment(owner, {
-      documentId: doc.id,
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
       filename: "integrity.txt",
       mimeType: "text/plain",
       bytes: new TextEncoder().encode("authentic-payload"),
@@ -139,7 +143,6 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
     // 3. cleanupOrphans deletes unattached orphan blobs and frees exact byte count, leaving doc-bound attachments intact
     const orphanBytes = new TextEncoder().encode("orphan-attachment-payload-bytes");
     const orphanUpload = await instance.services.attachment.uploadAttachment(owner, {
-      documentId: null,
       filename: "orphan.bin",
       mimeType: "application/octet-stream",
       bytes: orphanBytes,
@@ -159,13 +162,13 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
 
     // 4. Downloading HTML and SVG attachments (including filename with quotes/CRLF) enforces attachment disposition, sandbox CSP & nosniff
     const htmlUpload = await instance.services.attachment.uploadAttachment(owner, {
-      documentId: doc.id,
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
       filename: 'evil"\r\nX-Injected:1.html',
       mimeType: "text/html",
       bytes: new TextEncoder().encode("<html><body><script>alert(1)</script></body></html>"),
     });
     const svgUpload = await instance.services.attachment.uploadAttachment(owner, {
-      documentId: doc.id,
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
       filename: "vector.svg",
       mimeType: "image/svg+xml",
       bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'),

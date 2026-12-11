@@ -391,12 +391,18 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
           trashedAt: null,
         }),
     } as unknown as DocumentRepo;
-    const staleAttSvc = new AttachmentService(
-      instance.repos.attachment,
-      fakeDocRepo,
-      instance.repos.space,
-      makeTempDir("inkade-att-stale-"),
-    );
+    const staleAttSvc = new AttachmentService({
+      tx: instance.repos.tx,
+      attachmentRepo: instance.repos.attachment,
+      entityAttachmentRepo: instance.repos.entityAttachment,
+      spaceRepo: instance.repos.space,
+      documentRepo: fakeDocRepo,
+      taskRepo: instance.repos.task,
+      projectRepo: instance.repos.project,
+      outlineRepo: instance.repos.outline,
+      entityTagRepo: instance.repos.entityTag,
+      blobStorageDir: makeTempDir("inkade-att-stale-"),
+    });
     const staleErr = await expectInkadeError(
       staleAttSvc.downloadAttachment(makeOwnerPrincipal(), asAttachmentId(staleId)),
       { status: 404, code: "NOT_FOUND" },
@@ -428,7 +434,7 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     expect(hubDoc.contentMarkdown).toContain("[[Target Note]]");
     expect(hubDoc.version).toBe(2);
 
-    const latestRev = await instance.repos.revisionLink.getRevision(hubDoc.id, hubDoc.version);
+    const latestRev = await instance.repos.revision.getRevision(hubDoc.id, hubDoc.version);
     expect(latestRev).not.toBeNull();
     expect(latestRev!.version).toBe(hubDoc.version);
     expect(latestRev!.contentMarkdown).toBe(hubDoc.contentMarkdown);

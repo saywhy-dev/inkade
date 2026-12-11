@@ -41,7 +41,10 @@ import {
   documentChangedEvent,
   outlineBatchMutatedEvent,
 } from "./events.ts";
-import { computeTargetEntityCascade } from "./ledger.ts";
+import {
+  collectCascadeReversedIds,
+  computeAndVerifyCascade,
+} from "./ledger.ts";
 import { purgeCreatedDocumentInTx } from "./purge.ts";
 import { restoreOneDocumentInTx } from "./restore.ts";
 import {
@@ -93,45 +96,6 @@ export interface SingleRollbackOutcome {
   readonly changedDocId?: DocumentRecord["id"] | undefined;
 }
 
-function assertNoVersionConflict(
-  target: EntityRef,
-  cascade: EntityCascadePreview,
-  force: boolean,
-): void {
-  if (force || !cascade.versionConflict) return;
-  throw new InkadeError(
-    "VERSION_CONFLICT",
-    `Entity ${target.entityType} "${target.entityId}" has newer changes or a version mismatch (${cascade.currentEntityVersion ?? "unknown"} vs expected ${cascade.expectedVersionAfter ?? "unknown"})`,
-    {
-      target,
-      expectedVersionAfter: cascade.expectedVersionAfter,
-      currentEntityVersion: cascade.currentEntityVersion,
-      expectedRevisionAfter: cascade.expectedRevisionAfter,
-      currentDocumentRevisionId: cascade.currentDocumentRevisionId,
-      conflictingAuditIds: cascade.affectedAuditIds,
-    },
-  );
-}
-
-async function computeAndVerifyCascade(
-  deps: AuditRollbackServiceDeps,
-  workspaceId: Principal["workspaceId"],
-  target: EntityRef,
-  record: AuditLogRecord,
-  force: boolean,
-  options?: {
-    readonly currentEntityVersion?: number | null | undefined;
-    readonly currentDocumentRevisionId?: RevisionId | null | undefined;
-  },
-): Promise<EntityCascadePreview> {
-  const cascade = await computeTargetEntityCascade(deps.auditRepo, workspaceId, target, record, {
-    ...options,
-    missingMessage: `Audit log "${record.id}" could not be verified in entity ledger; refusing rollback`,
-  });
-  assertNoVersionConflict(target, cascade, force);
-  return cascade;
-}
-
 async function resolveDocumentRollbackTarget(
   deps: AuditRollbackServiceDeps,
   principal: Principal,
@@ -160,7 +124,8 @@ async function resolveDocumentRollbackTarget(
       allSpaces,
     );
     const latestRev = await deps.revisionRepo.getLatestRevision(doc.id);
-    const cascade = await computeAndVerifyCascade(deps, principal.workspaceId, target, record, force, {
+    const cascade = await computeAndVerifyCascade(deps.auditRepo, principal.workspaceId, target, record, force, {
+      allowAuditedCascade: true,
       currentEntityVersion: doc.version,
       currentDocumentRevisionId: latestRev?.id ?? null,
     });
@@ -183,7 +148,8 @@ async function resolveDocumentRollbackTarget(
   if (!targetRevision || targetRevision.documentId !== doc.id) {
     throw new InkadeError("NOT_FOUND", `Revision "${record.beforeRevisionId}" not found for document "${doc.id}"`);
   }
-  const cascade = await computeAndVerifyCascade(deps, principal.workspaceId, target, record, force, {
+  const cascade = await computeAndVerifyCascade(deps.auditRepo, principal.workspaceId, target, record, force, {
+    allowAuditedCascade: true,
     currentEntityVersion: doc.version,
     currentDocumentRevisionId: latestRev?.id ?? null,
   });
@@ -232,12 +198,12 @@ export async function resolveSingleRollbackTarget(
     if (!space) {
       throw new InkadeError("NOT_FOUND", `Space "${targetRef.entityId}" not found`);
     }
-    const cascade = await computeAndVerifyCascade(deps, principal.workspaceId, targetRef, record, force);
+    const cascade = await computeAndVerifyCascade(deps.auditRepo, principal.workspaceId, targetRef, record, force);
     return { kind: "space_delete", record, target: targetRef, space, cascade };
   }
 
   const inspected = await inspectAndAuthorizeEntityUndo(deps, principal, record, allSpaces);
-  const cascade = await computeAndVerifyCascade(deps, principal.workspaceId, inspected.target, record, force, {
+  const cascade = await computeAndVerifyCascade(deps.auditRepo, principal.workspaceId, inspected.target, record, force, {
     currentEntityVersion: inspected.currentVersion,
   });
   return { kind: "entity_undo", record, inspected, cascade };
@@ -252,13 +218,14 @@ export async function runSingleRollbackTx(
   const suppressedCtx = withSuppressedAudit(ctx, { suppressSse: true });
   return deps.tx.runInTx(async () => {
     if (resolved.kind === "document_purge") {
+      const { reversedAuditIds, reversedRevisionIds } = collectCascadeReversedIds(resolved.record, resolved.cascade);
       const purged = await purgeCreatedDocumentInTx(deps, principal, ctx, {
         action: "audit.rollback",
         resource: `audit:${resolved.record.id}`,
         summary: `Rolled back creation of "${resolved.doc.title}"`,
         doc: resolved.doc,
-        reversedAuditIds: [resolved.record.id],
-        reversedRevisionIds: resolved.record.afterRevisionId ? [resolved.record.afterRevisionId] : [],
+        reversedAuditIds,
+        reversedRevisionIds,
       });
       const rolledEvent = auditRolledBackEvent(
         { spaceId: resolved.doc.spaceId, target: resolved.target, tags: resolved.doc.tags },
@@ -289,6 +256,7 @@ export async function runSingleRollbackTx(
         suppressedCtx,
         markAgentUpdateRead: false,
       });
+      const { reversedAuditIds, reversedRevisionIds } = collectCascadeReversedIds(resolved.record, resolved.cascade);
       const rollbackAuditLog = await recordRollbackAuditAndMarkReversed(deps, principal, ctx, {
         event: {
           action: "audit.rollback",
@@ -305,8 +273,8 @@ export async function runSingleRollbackTx(
           diffPreview: outcome.diffPreview,
           reversible: Boolean(outcome.beforeRevId && outcome.afterRevId),
         },
-        reversedAuditIds: [resolved.record.id],
-        reversedRevisionIds: resolved.record.afterRevisionId ? [resolved.record.afterRevisionId] : [],
+        reversedAuditIds,
+        reversedRevisionIds,
       });
       const events: PendingSseEvent[] = [
         documentChangedEvent(outcome.restoredDoc, principal),

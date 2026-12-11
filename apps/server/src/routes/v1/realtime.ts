@@ -68,10 +68,12 @@ export function registerRealtimeRoutes(
         requestedEmbedSessionId: body.embedSessionId,
       });
 
-      const { doc, spaceId } = await authorizeEmbedMessageTarget(
+      const { doc, spaceId, target } = await authorizeEmbedMessageTarget(
         {
           getDocument: (p, id) => deps.services.document.getDocument(p, id),
           getSpace: (p, id) => deps.services.space.getSpace(p, id),
+          getTask: (p, id) => deps.services.task.getTask(p, id),
+          getProject: (p, id) => deps.services.project.getProject(p, id),
         },
         principal,
         body.message,
@@ -81,6 +83,7 @@ export function registerRealtimeRoutes(
         type: "embed.shell_event",
         workspaceId: principal.workspaceId,
         spaceId,
+        ...(target ? { entityType: target.entityType, entityId: target.entityId } : {}),
         documentId: doc?.id,
         documentKind: doc?.kind,
         tags: doc?.tags,

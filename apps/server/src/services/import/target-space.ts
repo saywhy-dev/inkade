@@ -29,7 +29,7 @@ export async function resolveTargetSpace(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: resolved.id, resourceType: "space" },
+    { entityType: "space", spaceId: resolved.id },
     allSpaces,
   );
   return { space: resolved, allSpaces };

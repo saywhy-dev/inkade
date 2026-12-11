@@ -56,7 +56,7 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
   },
   FORBIDDEN: {
     executionStatus: "not_executed",
-    fix: "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, kinds, and tags.",
+    fix: "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, entity types, and tags.",
   },
   HARD_DELETE_BLOCKED: {
     executionStatus: "not_executed",
@@ -72,7 +72,7 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
   },
   VALIDATION_ERROR: {
     executionStatus: "not_executed",
-    fix: "Invalid arguments. Check parameter formats/ID prefixes or inspect get_space_schema before retrying.",
+    fix: "Invalid arguments. Check parameter formats/ID prefixes or inspect discover_schema before retrying.",
   },
   CONFLICT: {
     executionStatus: "not_executed",

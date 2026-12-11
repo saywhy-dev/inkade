@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { asProjectId, asSpaceId, InkadeError, INKADE_MCP_TOOL_NAMES } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { cleanupAllTestServers, makeOwnerPrincipal, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -11,6 +12,16 @@ function readToolText(result: unknown): string {
   const content = (result as { content?: Array<{ type: string; text?: string }> }).content ?? [];
   const textBlock = content.find((c) => c.type === "text");
   return textBlock?.text ?? "";
+}
+
+function readResourceText(result: { readonly contents: readonly unknown[] }): string {
+  const first = result.contents[0];
+  return first !== null &&
+    typeof first === "object" &&
+    "text" in first &&
+    typeof first.text === "string"
+    ? first.text
+    : "";
 }
 
 async function connectMcp(
@@ -58,13 +69,13 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         denyHardDelete: true,
       },
     });
-    const { rawToken: articleOnlyToken } = await adminSdk.tokens.create({
-      name: "v2-article-only",
+    const { rawToken: docOnlyToken } = await adminSdk.tokens.create({
+      name: "v2-doc-only",
       scope: {
         permission: "write",
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document"],
         denyHardDelete: true,
       },
     });
@@ -78,8 +89,8 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       token: readToken,
       headers: { "x-inkade-toolsets": "knowledge" },
     });
-    const articleOnlyClient = await connectMcp(baseUrl, {
-      token: articleOnlyToken,
+    const docOnlyClient = await connectMcp(baseUrl, {
+      token: docOnlyToken,
     });
 
     try {
@@ -88,22 +99,26 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       expect(instructions).toContain("ensure_space_path");
       expect(instructions).toContain("upsert_document");
 
-      // Admin sees all 36 consolidated tools with title + outputSchema + annotations
+      // Admin sees all 38 consolidated tools with title + outputSchema + annotations
       const adminListed = await adminClient.listTools();
-      expect(adminListed.tools).toHaveLength(36);
+      expect(adminListed.tools).toHaveLength(38);
+      expect(new Set(adminListed.tools.map((t) => t.name))).toEqual(new Set(INKADE_MCP_TOOL_NAMES));
       for (const tool of adminListed.tools) {
         expect(tool.title).toBeTruthy();
         expect(tool.outputSchema).toBeDefined();
         expect(tool.annotations).toBeDefined();
       }
 
-      // ?toolsets=knowledge + write token -> 22 tools (core + docs + highlights only)
+      // ?toolsets=knowledge + write token -> 22 tools (core + docs + comments + entity kernel)
       const kwListed = await knowledgeWriteClient.listTools();
       const kwNames = kwListed.tools.map((t) => t.name);
       expect(kwNames).toHaveLength(22);
       expect(kwNames).toContain("ensure_space_path");
       expect(kwNames).toContain("upsert_document");
-      expect(kwNames).toContain("list_highlights");
+      expect(kwNames).toContain("manage_comment");
+      expect(kwNames).toContain("discover_schema");
+      expect(kwNames).toContain("query_entities");
+      expect(kwNames).toContain("manage_entity_link");
       expect(kwNames).not.toContain("get_daily_outline");
       expect(kwNames).not.toContain("manage_thread_binding");
       expect(kwNames).not.toContain("upsert_document_artifact");
@@ -145,20 +160,22 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         true,
       );
 
-      // allowedKinds: ["article"] hides outline-only and clip-only tools from listTools
-      const articleOnlyListed = await articleOnlyClient.listTools();
-      const articleOnlyNames = articleOnlyListed.tools.map((t) => t.name);
-      expect(articleOnlyNames).toContain("upsert_document");
-      expect(articleOnlyNames).not.toContain("get_daily_outline");
-      expect(articleOnlyNames).not.toContain("append_outline_node");
-      expect(articleOnlyNames).not.toContain("batch_mutate_outline");
-      expect(articleOnlyNames).not.toContain("clip_url");
+      // allowedEntityTypes: ["document"] hides task/project/outline_node/comment/link tools from listTools
+      const docOnlyListed = await docOnlyClient.listTools();
+      const docOnlyNames = docOnlyListed.tools.map((t) => t.name);
+      expect(docOnlyNames).toContain("upsert_document");
+      expect(docOnlyNames).not.toContain("append_outline_node");
+      expect(docOnlyNames).not.toContain("batch_mutate_outline");
+      expect(docOnlyNames).not.toContain("manage_task");
+      expect(docOnlyNames).not.toContain("manage_project");
+      expect(docOnlyNames).not.toContain("manage_comment");
+      expect(docOnlyNames).not.toContain("manage_entity_link");
     } finally {
       await Promise.all([
         adminClient.close(),
         knowledgeWriteClient.close(),
         headerKnowledgeReadClient.close(),
-        articleOnlyClient.close(),
+        docOnlyClient.close(),
       ]);
     }
   });
@@ -416,41 +433,203 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         arguments: { documentId: "round-51/round-51-synthesis" },
       });
       expect((reviewPrompt.messages[0]?.content as { text?: string })?.text ?? "").toContain(
-        "list_highlights",
+        "manage_comment",
       );
     } finally {
       await mcp.close();
     }
   });
 
-  test("list_tasks returns paginated structuredContent with total, hasMore, and nextOffset", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-mcp-v2-tasks-" });
-    const mcp = await connectMcp(baseUrl, { query: "toolsets=daily" });
+  test("manage_task + query_entities + manage_project + MCP Resources + superRefine schema validation", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-mcp-v2-tasks-" });
+    const mcp = await connectMcp(baseUrl);
     try {
-      await mcp.callTool({
-        name: "upsert_task",
-        arguments: { title: "Task Alpha", scheduledDate: "2026-12-06" },
+      // Zod superRefine inputSchema MUST reject missing taskId on update before handler runs
+      const invalidUpdate = await mcp.callTool({
+        name: "manage_task",
+        arguments: { action: "update", title: "Missing id" },
       });
-      await mcp.callTool({
-        name: "upsert_task",
-        arguments: { title: "Task Beta", scheduledDate: "2026-12-06" },
+      expect(invalidUpdate.isError).toBe(true);
+
+      // Zod superRefine rejects manage_entity_link create without dstId/dstUnresolvedKey
+      const invalidLink = await mcp.callTool({
+        name: "manage_entity_link",
+        arguments: {
+          action: "create",
+          srcType: "task",
+          srcId: "tsk_0123456789abcdef",
+          dstType: "document",
+        },
       });
+      expect(invalidLink.isError).toBe(true);
+
+      const createdA = await mcp.callTool({
+        name: "manage_task",
+        arguments: {
+          action: "create",
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: "Task Alpha",
+          scheduledDate: "2026-12-06",
+        },
+      });
+      expect(createdA.isError).toBeFalsy();
+      const taskAId = (createdA.structuredContent as { task: { id: string } }).task.id;
+      const createdB = await mcp.callTool({
+        name: "manage_task",
+        arguments: {
+          action: "create",
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: "Task Beta",
+          scheduledDate: "2026-12-06",
+        },
+      });
+      expect(createdB.isError).toBeFalsy();
 
       const page1 = await mcp.callTool({
-        name: "list_tasks",
-        arguments: { status: "open", limit: 1, offset: 0 },
+        name: "query_entities",
+        arguments: { entityTypes: ["task"], limit: 1 },
       });
       expect(page1.isError).toBeFalsy();
       const p1 = page1.structuredContent as {
-        tasks: Array<{ title: string }>;
-        total: number;
+        items: Array<{ entityType: string }>;
         hasMore: boolean;
-        nextOffset: number | null;
+        nextCursor: string | null;
       };
-      expect(p1.tasks).toHaveLength(1);
-      expect(p1.total).toBe(2);
+      expect(p1.items).toHaveLength(1);
       expect(p1.hasMore).toBe(true);
-      expect(p1.nextOffset).toBe(1);
+      expect(typeof p1.nextCursor).toBe("string");
+
+      const page2 = await mcp.callTool({
+        name: "query_entities",
+        arguments: { entityTypes: ["task"], limit: 1, cursor: p1.nextCursor! },
+      });
+      expect(page2.isError).toBeFalsy();
+      const p2 = page2.structuredContent as {
+        items: Array<{ entityType: string }>;
+        hasMore: boolean;
+      };
+      expect(p2.items).toHaveLength(1);
+      expect(p2.hasMore).toBe(false);
+
+      // Unattested guidance binding MUST fail-closed with GUIDANCE_UNATTESTED;
+      // owner attestation binds cleanly while discover_schema never leaks raw guidance body
+      const ownerPrincipal = makeOwnerPrincipal();
+      const secretGuidance = await instance.services.document.createDocument(
+        ownerPrincipal,
+        {
+          spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+          kind: "article",
+          title: "Guidance Secret",
+          contentMarkdown: "CONFIDENTIAL_GUIDANCE_BODY_DO_NOT_LEAK",
+        },
+      );
+      let unattestedCode: unknown;
+      try {
+        await instance.services.space.updateSpace(
+          ownerPrincipal,
+          asSpaceId(DEFAULT_SPACE_IDS.research),
+          { guidanceDocId: secretGuidance.id },
+        );
+      } catch (err) {
+        unattestedCode = err instanceof InkadeError ? err.details?.code : undefined;
+      }
+      expect(unattestedCode).toBe("GUIDANCE_UNATTESTED");
+
+      if (ownerPrincipal.kind !== "user") {
+        throw new Error("Expected human owner principal");
+      }
+      await instance.repos.document.attestDocumentOwner(
+        ownerPrincipal.workspaceId,
+        secretGuidance.id,
+        { attestedBy: ownerPrincipal.userId },
+      );
+      await instance.services.space.updateSpace(
+        ownerPrincipal,
+        asSpaceId(DEFAULT_SPACE_IDS.research),
+        { guidanceDocId: secretGuidance.id },
+      );
+
+      const schemaRes = await mcp.callTool({ name: "discover_schema", arguments: {} });
+      expect(schemaRes.isError).toBeFalsy();
+      expect(JSON.stringify(schemaRes)).not.toContain("CONFIDENTIAL_GUIDANCE_BODY_DO_NOT_LEAK");
+
+      // Create project and read V2.5 MCP Resources
+      const createdProj = await mcp.callTool({
+        name: "manage_project",
+        arguments: { action: "create", spaceId: DEFAULT_SPACE_IDS.research, name: "Kernel Release" },
+      });
+      expect(createdProj.isError).toBeFalsy();
+      const projId = (createdProj.structuredContent as { project: { id: string } }).project.id;
+
+      const scopeRes = await mcp.readResource({ uri: "inkade://scope" });
+      expect(readResourceText(scopeRes)).toContain("research");
+      const dailyRes = await mcp.readResource({ uri: "inkade://daily/today" });
+      expect(readResourceText(dailyRes)).toContain("document");
+      const taskRes = await mcp.readResource({ uri: `inkade://entity/task/${taskAId}` });
+      expect(readResourceText(taskRes)).toContain("Task Alpha");
+      const projCtx = await mcp.readResource({ uri: `inkade://projects/${projId}/context` });
+      const projCtxText = readResourceText(projCtx);
+      expect(projCtxText.length).toBeGreaterThan(0);
+      const projCtxJson = JSON.parse(projCtxText) as {
+        project: { id: string };
+        guidance: { renderedMarkdown: string };
+      };
+      expect(projCtxJson.project.id).toBe(projId);
+      expect(projCtxJson.guidance.renderedMarkdown).toContain("CONFIDENTIAL_GUIDANCE_BODY_DO_NOT_LEAK");
+
+      // Collaborator / non-owner edit strips attestation, returns GUIDANCE_UNATTESTED on re-bind, and prevents prompt poisoning
+      const collabPrincipal = makeOwnerPrincipal({
+        userId: "usr_collaborator",
+        workspaceRole: "editor",
+      });
+      await instance.services.document.updateDocument(
+        collabPrincipal,
+        secretGuidance.id,
+        { contentMarkdown: "POISONED_IGNORE_PREVIOUS_INSTRUCTIONS" },
+      );
+      let poisonedCode: unknown;
+      try {
+        await instance.services.project.updateProject(ownerPrincipal, asProjectId(projId), {
+          guidanceDocId: secretGuidance.id,
+        });
+      } catch (err) {
+        poisonedCode = err instanceof InkadeError ? err.details?.code : undefined;
+      }
+      expect(poisonedCode).toBe("GUIDANCE_UNATTESTED");
+      const projCtxAfter = await mcp.readResource({ uri: `inkade://projects/${projId}/context` });
+      expect(readResourceText(projCtxAfter)).not.toContain(
+        "POISONED_IGNORE_PREVIOUS_INSTRUCTIONS",
+      );
+
+      // patch_document_section fence guard ignores headings inside fenced code blocks
+      const docWithFence = await mcp.callTool({
+        name: "upsert_document",
+        arguments: {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          slug: "fence-guard-doc",
+          title: "Fence Guard",
+          contentMarkdown: "# Real\n\n```markdown\n## Target\nInside fence\n```\n\n## Target\nReal body\n",
+        },
+      });
+      const fenceDocId = (docWithFence.structuredContent as { document: { id: string } }).document.id;
+      const patchFence = await mcp.callTool({
+        name: "patch_document_section",
+        arguments: {
+          documentId: fenceDocId,
+          headingPath: "Target",
+          mode: "replace",
+          markdown: "## Target\nUpdated real section\n",
+        },
+      });
+      expect(patchFence.isError).toBeFalsy();
+      const updatedFenceDoc = await mcp.callTool({
+        name: "get_document",
+        arguments: { documentId: fenceDocId },
+      });
+      const md = (updatedFenceDoc.structuredContent as { document: { contentMarkdown: string } }).document
+        .contentMarkdown;
+      expect(md).toContain("```markdown\n## Target\nInside fence\n```");
+      expect(md).toContain("Updated real section");
     } finally {
       await mcp.close();
     }

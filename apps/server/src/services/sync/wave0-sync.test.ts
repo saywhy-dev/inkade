@@ -3,6 +3,7 @@ import {
   asDocumentId,
   createClientDeterministicId,
   ID_PREFIXES,
+  sha256Hex,
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
@@ -16,8 +17,13 @@ import {
   startTestServer,
 } from "../../test/harness.ts";
 import { SyncPushService } from "./sync-push-service.ts";
+import type { SyncBlobReader } from "./types.ts";
 
 registerAutoCleanup();
+
+const noopBlobReader: SyncBlobReader = {
+  readAssembledUtf8: () => Promise.resolve(null),
+};
 
 let mutSeq = 1;
 
@@ -29,7 +35,7 @@ async function pushSyncOps(
 ) {
   return service.push(principal, {
     clientId,
-    protocolVersion: 1,
+    protocolVersion: 2,
     mutations: ops.map((item) => ({
       mutationId: `mut_w0_${mutSeq++}`,
       clientId,
@@ -42,21 +48,31 @@ async function pushSyncOps(
 }
 
 function makeService(harness: Awaited<ReturnType<typeof createTestApp>>) {
+  const { repos, services, sseHub } = harness.instance;
   return new SyncPushService({
-    tx: harness.instance.repos.tx,
-    syncRepo: harness.instance.repos.sync,
-    spaceRepo: harness.instance.repos.space,
-    documentRepo: harness.instance.repos.document,
-    outlineRepo: harness.instance.repos.outline,
-    revisionLinkRepo: harness.instance.repos.revisionLink,
-    propertySchemaRepo: harness.instance.repos.propertySchema,
-    workspaceRepo: harness.instance.repos.workspace,
-    preferencesRepo: harness.instance.repos.preferences,
-    attachmentRepo: harness.instance.repos.attachment,
-    tagRepo: harness.instance.repos.tag,
-    sseHub: harness.instance.sseHub,
-    documentService: harness.instance.services.document,
-    outlineService: harness.instance.services.outline,
+    tx: repos.tx,
+    syncRepo: repos.sync,
+    spaceRepo: repos.space,
+    documentRepo: repos.document,
+    outlineRepo: repos.outline,
+    revisionRepo: repos.revision,
+    taskRepo: repos.task,
+    projectRepo: repos.project,
+    workflowStateRepo: repos.workflowState,
+    entityCommentRepo: repos.entityComment,
+    entityLinkRepo: repos.entityLink,
+    entityTagRepo: repos.entityTag,
+    entityAttachmentRepo: repos.entityAttachment,
+    entityPropertyRepo: repos.entityProperty,
+    savedViewRepo: repos.savedView,
+    workspaceRepo: repos.workspace,
+    preferencesRepo: repos.preferences,
+    attachmentRepo: repos.attachment,
+    tagRepo: repos.tag,
+    sseHub,
+    documentService: services.document,
+    outlineService: services.outline,
+    blobReader: noopBlobReader,
   });
 }
 
@@ -132,27 +148,31 @@ describe("Wave 0A sync protocol extensions", () => {
     expect(allowlistTargetDenied.results[0]?.status).toBe("rejected");
     expect(allowlistTargetDenied.results[0]?.errorCode).toBe("FORBIDDEN");
 
-    // allowedKinds restriction rejects renaming a tag attached to a clip doc
-    await harness.instance.services.document.createDocument(owner, {
+    // allowedEntityTypes restriction rejects renaming a tag attached to a task
+    const taggedTask = await harness.instance.repos.task.createTask(DEFAULT_WORKSPACE_ID, {
       spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "clip",
-      title: "Clip With Sync Tag",
-      contentMarkdown: "Clipped #sync-src",
+      title: "Task With Sync Tag",
       tags: ["sync-src"],
     });
-    const articleOnlyWriter = makeScopedPrincipal({
+    await harness.instance.repos.entityTag.attachTag(
+      DEFAULT_WORKSPACE_ID,
+      DEFAULT_SPACE_IDS.research,
+      { entityType: "task", entityId: taggedTask.id },
+      "sync-src",
+    );
+    const docOnlyWriter = makeScopedPrincipal({
       permission: "write",
       spaceIds: "*",
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document"],
     });
-    const kindDenied = await pushSyncOps(service, articleOnlyWriter, "cli_tag_kind", [
+    const entityTypeDenied = await pushSyncOps(service, docOnlyWriter, "cli_tag_kind", [
       {
         partitionKey: "tag:sync-src",
         op: { kind: "tag.upsert_meta", entityId: "sync-src", input: { renameTo: "sync-dst" } },
       },
     ]);
-    expect(kindDenied.results[0]?.status).toBe("rejected");
-    expect(kindDenied.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(entityTypeDenied.results[0]?.status).toBe("rejected");
+    expect(entityTypeDenied.results[0]?.errorCode).toBe("FORBIDDEN");
 
     // In-scope write principal can rename a tag used exclusively inside its accessible space
     await harness.instance.services.document.createDocument(owner, {
@@ -213,7 +233,7 @@ describe("Wave 0A sync protocol extensions", () => {
     expect(updatedDoc?.tags).toEqual(["sync-dst"]);
   });
 
-  test("attachment.bind_document binds orphan attachments, rejects conflicts, and supports doc aliases", async () => {
+  test("attachment.bind_entity binds attachments idempotently, unbinds, rejects conflicts, and supports doc aliases", async () => {
     const harness = await createTestApp({ prefix: "inkade-w0-sync-att-", inMemory: true });
     const service = makeService(harness);
     const owner = makeOwnerPrincipal();
@@ -225,13 +245,17 @@ describe("Wave 0A sync protocol extensions", () => {
       title: "Other Doc",
       contentMarkdown: "Body",
     });
-    const att = await harness.instance.services.attachment.uploadAttachment(owner, {
-      id: createClientDeterministicId(ID_PREFIXES.attachment),
-      documentId: null,
+    const attId = createClientDeterministicId(ID_PREFIXES.attachment);
+    const att = await harness.instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
+      id: attId,
       filename: "asset.png",
       mimeType: "image/png",
-      bytes: TINY_PNG_BYTES,
+      byteSize: TINY_PNG_BYTES.byteLength,
+      sha256: sha256Hex(TINY_PNG_BYTES),
+      storageKey: `${DEFAULT_WORKSPACE_ID}/${attId}`,
     });
+    const bindId = createClientDeterministicId(ID_PREFIXES.entityAttachment);
+    const conflictingBindId = createClientDeterministicId(ID_PREFIXES.entityAttachment);
 
     // Offline create document + bind attachment in same sync push
     const pushRes = await pushSyncOps(service, owner, "cli_att_1", [
@@ -251,58 +275,69 @@ describe("Wave 0A sync protocol extensions", () => {
         },
       },
       {
-        partitionKey: att.attachment.id,
+        partitionKey: att.id,
         op: {
-          kind: "attachment.bind_document",
-          entityId: att.attachment.id,
-          documentId: docAId,
+          kind: "attachment.bind_entity",
+          entityId: bindId,
+          attachmentId: att.id,
+          targetType: "document",
+          targetId: docAId,
+          role: "companion",
         },
       },
     ]);
     expect(pushRes.results[0]?.status).toBe("applied");
     expect(pushRes.results[1]?.status).toBe("applied");
 
-    const reloaded = await harness.instance.repos.attachment.getAttachmentById(
+    const bindings = await harness.instance.repos.entityAttachment.listBindingsForAttachment(
       DEFAULT_WORKSPACE_ID,
-      att.attachment.id,
+      att.id,
     );
-    expect(reloaded?.documentId).toBe(docAId);
+    expect(bindings.some((b) => b.entityType === "document" && b.entityId === docAId)).toBe(true);
 
-    // Idempotent rebind to same doc succeeds cleanly with mutated=false
+    // Idempotent rebind to same doc succeeds cleanly
     const sameDocRes = await pushSyncOps(service, owner, "cli_att_1", [
       {
-        partitionKey: att.attachment.id,
+        partitionKey: att.id,
         op: {
-          kind: "attachment.bind_document",
-          entityId: att.attachment.id,
-          documentId: docAId,
+          kind: "attachment.bind_entity",
+          entityId: bindId,
+          attachmentId: att.id,
+          targetType: "document",
+          targetId: docAId,
+          role: "companion",
         },
       },
     ]);
     expect(sameDocRes.results[0]?.status).toBe("applied");
 
-    // Rebind attempt to a different doc rejects with CONFLICT
-    const conflict = await pushSyncOps(service, owner, "cli_att_1", [
+    // Multi-target bind works cleanly for another document
+    const secondBindRes = await pushSyncOps(service, owner, "cli_att_1", [
       {
-        partitionKey: att.attachment.id,
+        partitionKey: att.id,
         op: {
-          kind: "attachment.bind_document",
-          entityId: att.attachment.id,
-          documentId: otherDoc.id,
+          kind: "attachment.bind_entity",
+          entityId: conflictingBindId,
+          attachmentId: att.id,
+          targetType: "document",
+          targetId: otherDoc.id,
+          role: "companion",
         },
       },
     ]);
-    expect(conflict.results[0]?.status).toBe("rejected");
-    expect(conflict.results[0]?.errorCode).toBe("CONFLICT");
+    expect(secondBindRes.results[0]?.status).toBe("applied");
 
-    // Binding to a missing/trashed doc rejects with NOT_FOUND
+    // Binding to a missing doc rejects with NOT_FOUND
     const missingDocRes = await pushSyncOps(service, owner, "cli_att_1", [
       {
-        partitionKey: att.attachment.id,
+        partitionKey: att.id,
         op: {
-          kind: "attachment.bind_document",
-          entityId: att.attachment.id,
-          documentId: asDocumentId("doc_missing_sync_01"),
+          kind: "attachment.bind_entity",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+          attachmentId: att.id,
+          targetType: "document",
+          targetId: asDocumentId("doc_missing_sync_01"),
+          role: "companion",
         },
       },
     ]);
@@ -310,7 +345,7 @@ describe("Wave 0A sync protocol extensions", () => {
     expect(missingDocRes.results[0]?.errorCode).toBe("NOT_FOUND");
   });
 
-  test("/api/v1/sync/pull replicates document icon/docStatus, document highlights, and workspace_tag entities", async () => {
+  test("/api/v1/sync/pull V2 replicates document icon/docStatus, entity_comment, and workspace_tag entities", async () => {
     const harness = await startTestServer({ prefix: "inkade-w0-sync-pull-", inMemory: true });
     const owner = createInkadeClient({ baseUrl: harness.baseUrl });
 
@@ -322,9 +357,31 @@ describe("Wave 0A sync protocol extensions", () => {
       icon: "🛰️",
       docStatus: "evergreen",
     });
-    const hl = await owner.highlights.create(doc.id, {
-      anchorKind: "document",
-      noteMarkdown: "Pull check note",
+    const commentId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await owner.sync.push({
+      clientId: "cli_pull_probe",
+      protocolVersion: 2,
+      mutations: [
+        {
+          mutationId: `mut_cmt_init_${mutSeq++}`,
+          clientId: "cli_pull_probe",
+          clientSeq: mutSeq,
+          partitionKey: doc.id,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "entity_comment.create",
+            entityId: commentId,
+            targetType: "document",
+            targetId: doc.id,
+            input: {
+              targetType: "document",
+              targetId: doc.id,
+              anchorKind: "entity",
+              bodyMarkdown: "Pull check note",
+            },
+          },
+        },
+      ],
     });
     await owner.tags.update("sync-pull-tag", {
       displayName: "Pull Tag",
@@ -333,35 +390,36 @@ describe("Wave 0A sync protocol extensions", () => {
 
     const pullRes = await owner.sync.pull({
       clientId: "cli_pull_probe",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
+    expect(pullRes.protocolVersion).toBe(2);
     const pulledDoc = pullRes.entries.find(
       (c) => c.entityType === "document" && c.entityId === doc.id,
     );
-    const pulledHl = pullRes.entries.find(
-      (c) => c.entityType === "document_highlight" && c.entityId === hl.id,
+    const pulledComment = pullRes.entries.find(
+      (c) => c.entityType === "entity_comment" && c.entityId === commentId,
     );
     const pulledTag = pullRes.entries.find(
       (c) => c.entityType === "workspace_tag" && c.entityId === "sync-pull-tag",
     );
 
     const docData = pulledDoc?.op === "put" && !pulledDoc.oversize ? pulledDoc.data : null;
-    const hlData = pulledHl?.op === "put" && !pulledHl.oversize ? pulledHl.data : null;
+    const commentData = pulledComment?.op === "put" && !pulledComment.oversize ? pulledComment.data : null;
     const tagData = pulledTag?.op === "put" && !pulledTag.oversize ? pulledTag.data : null;
 
     expect((docData as { icon?: string; docStatus?: string } | null)?.icon).toBe("🛰️");
     expect((docData as { docStatus?: string } | null)?.docStatus).toBe("evergreen");
-    expect((hlData as { anchorKind?: string } | null)?.anchorKind).toBe("document");
+    expect((commentData as { anchorKind?: string } | null)?.anchorKind).toBe("entity");
     expect((tagData as { color?: string } | null)?.color).toBe("#ef4444");
 
-    // Verify patch_meta updates icon and docStatus cleanly via SyncPushService
-    const hlSyncId = createClientDeterministicId(ID_PREFIXES.highlight);
+    // Verify patch_meta updates icon and docStatus cleanly via V2 SyncPushService
+    const commentSyncId2 = createClientDeterministicId(ID_PREFIXES.entityComment);
     const pushRes = await owner.sync.push({
       clientId: "cli_pull_probe",
-      protocolVersion: 1,
+      protocolVersion: 2,
       mutations: [
         {
           mutationId: `mut_patch_meta_${mutSeq++}`,
@@ -376,17 +434,22 @@ describe("Wave 0A sync protocol extensions", () => {
           },
         },
         {
-          mutationId: `mut_hl_create_${mutSeq++}`,
+          mutationId: `mut_cmt_create_${mutSeq++}`,
           clientId: "cli_pull_probe",
           clientSeq: mutSeq,
           partitionKey: doc.id,
           createdAt: new Date().toISOString(),
           op: {
-            kind: "highlight.create",
-            entityId: hlSyncId,
-            documentId: doc.id,
-            baseDocVersion: doc.version,
-            input: { anchorKind: "document", noteMarkdown: "Synced doc-level highlight" },
+            kind: "entity_comment.create",
+            entityId: commentSyncId2,
+            targetType: "document",
+            targetId: doc.id,
+            input: {
+              targetType: "document",
+              targetId: doc.id,
+              anchorKind: "entity",
+              bodyMarkdown: "Synced doc-level comment",
+            },
           },
         },
       ],

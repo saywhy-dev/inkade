@@ -115,7 +115,7 @@ describe("M0 DB & serializer permanent static gates", () => {
     expect(auditPersistedShape(REPO_ROOT).passed).toBe(true);
     const orphans = auditOrphans(REPO_ROOT);
     expect(orphans.passed).toBe(true);
-    expect(orphans.appliedMigrations).toBe(10);
+    expect(orphans.appliedMigrations).toBe(2);
     const fts = auditFtsSchema(REPO_ROOT);
     expect(fts.passed).toBe(true);
     expect(fts.schema.allColumns).toHaveLength(10);
@@ -147,18 +147,18 @@ describe("M0 DB & serializer permanent static gates", () => {
 
 describe("M0 persisted-shape, orphans, and FTS5 permanent static gates", () => {
   it("check-persisted-shape rejects task_legacy_shim, SQL/inline drift, and invalid v2 transitions", () => {
-    const preRepo = createTempRepo();
-    writeRepoFile(preRepo, "scripts/kernel-gate-config.json", JSON.stringify({ phase: "pre-v2", legacySerializerAllowlist: [], legacyMemoryPaginationAllowlist: [] }));
-    cpSync(resolve(REPO_ROOT, "packages/db/drizzle"), join(preRepo, "packages/db/drizzle"), { recursive: true });
-    cpSync(resolve(REPO_ROOT, "packages/db/src/migrations-inline.ts"), join(preRepo, "packages/db/src/migrations-inline.ts"));
-    cpSync(resolve(REPO_ROOT, "packages/sync-engine/src/idb/replica-helpers.ts"), join(preRepo, "packages/sync-engine/src/idb/replica-helpers.ts"));
-    cpSync(resolve(REPO_ROOT, "packages/sync-engine/src/sqlite/schema.ts"), join(preRepo, "packages/sync-engine/src/sqlite/schema.ts"));
-    cpSync(resolve(REPO_ROOT, "apps/mobile/src/storage"), join(preRepo, "apps/mobile/src/storage"), { recursive: true });
-    expect(auditPersistedShape(preRepo).passed).toBe(true);
+    const liveCopy = createTempRepo();
+    writeRepoFile(liveCopy, "scripts/kernel-gate-config.json", JSON.stringify({ phase: "v2", legacySerializerAllowlist: [], legacyMemoryPaginationAllowlist: [] }));
+    cpSync(resolve(REPO_ROOT, "packages/db/drizzle"), join(liveCopy, "packages/db/drizzle"), { recursive: true });
+    cpSync(resolve(REPO_ROOT, "packages/db/src/migrations-inline.ts"), join(liveCopy, "packages/db/src/migrations-inline.ts"));
+    cpSync(resolve(REPO_ROOT, "packages/sync-engine/src/idb/replica-helpers.ts"), join(liveCopy, "packages/sync-engine/src/idb/replica-helpers.ts"));
+    cpSync(resolve(REPO_ROOT, "packages/sync-engine/src/sqlite/schema.ts"), join(liveCopy, "packages/sync-engine/src/sqlite/schema.ts"));
+    cpSync(resolve(REPO_ROOT, "apps/mobile/src/storage"), join(liveCopy, "apps/mobile/src/storage"), { recursive: true });
+    expect(auditPersistedShape(liveCopy).passed).toBe(true);
 
-    const initPath = join(preRepo, "packages/db/drizzle/0000_init.sql");
-    writeFileSync(initPath, readFileSync(initPath, "utf8").replace("`task_priority` text,", "`task_priority` text,\n\t`task_legacy_shim` text,"), "utf8");
-    const injected = auditPersistedShape(preRepo);
+    const initPath = join(liveCopy, "packages/db/drizzle/0000_enterprise_kernel.sql");
+    writeFileSync(initPath, `${readFileSync(initPath, "utf8")}\nCREATE TABLE \`task_legacy_shim\` (\`id\` text PRIMARY KEY NOT NULL);\n`, "utf8");
+    const injected = auditPersistedShape(liveCopy);
     expect(injected.passed).toBe(false);
     expect(injected.violations.some((v) => v.rule === "forbidden-ddl" && v.detail.includes("task_legacy_shim"))).toBe(true);
     expect(injected.violations.some((v) => v.rule === "migration-parity")).toBe(true);
@@ -173,20 +173,23 @@ describe("M0 persisted-shape, orphans, and FTS5 permanent static gates", () => {
     expect(badDexie.violations.some((v) => v.rule === "dexie-schema" && v.detail.includes("version(2)"))).toBe(true);
   });
 
-  it("check-orphans executes live SQLite cascade probes in both pre-v2 and v2 and fails on broken cascades", () => {
-    const preRepo = createTempRepo();
-    writeRepoFile(preRepo, "scripts/kernel-gate-config.json", JSON.stringify({ phase: "pre-v2", legacySerializerAllowlist: [], legacyMemoryPaginationAllowlist: [] }));
-    cpSync(resolve(REPO_ROOT, "packages/db/drizzle"), join(preRepo, "packages/db/drizzle"), { recursive: true });
-    const initPath = join(preRepo, "packages/db/drizzle/0000_init.sql");
+  it("check-orphans executes live SQLite cascade probes in both live v2 and synthetic repos and fails on broken cascades", () => {
+    const liveBroken = createTempRepo();
+    writeRepoFile(liveBroken, "scripts/kernel-gate-config.json", JSON.stringify({ phase: "v2", legacySerializerAllowlist: [], legacyMemoryPaginationAllowlist: [] }));
+    cpSync(resolve(REPO_ROOT, "packages/db/drizzle"), join(liveBroken, "packages/db/drizzle"), { recursive: true });
+    const initPath = join(liveBroken, "packages/db/drizzle/0000_enterprise_kernel.sql");
     writeFileSync(
       initPath,
       readFileSync(initPath, "utf8").replaceAll(
-        "FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade",
-        "FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`)",
+        "ON DELETE CASCADE",
+        "ON DELETE RESTRICT",
+      ).replaceAll(
+        "ON DELETE cascade",
+        "ON DELETE restrict",
       ),
       "utf8",
     );
-    expect(auditOrphans(preRepo).passed).toBe(false);
+    expect(auditOrphans(liveBroken).passed).toBe(false);
 
     const v2Good = createTempRepo();
     seedCleanV2KernelRepo(v2Good, true);

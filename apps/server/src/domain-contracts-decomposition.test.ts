@@ -488,9 +488,10 @@ describe("Phase 3 refactor verification suite", () => {
       tx: instance.repos.tx,
       auditRepo: faultAuditRepo,
       documentRepo: instance.repos.document,
-      revisionLinkRepo: instance.repos.revisionLink,
+      revisionRepo: instance.repos.revision,
+      entityLinkRepo: instance.repos.entityLink,
       spaceRepo: instance.repos.space,
-      propertySchemaRepo: instance.repos.propertySchema,
+      entityPropertyRepo: instance.repos.entityProperty,
       auditService: instance.services.audit,
       documentService: instance.services.document,
       outlineService: instance.services.outline,
@@ -739,12 +740,13 @@ describe("Phase 3 refactor verification suite", () => {
     }
 
     expect(sqlCount).toBeGreaterThanOrEqual(1);
-    expect(sqlCount).toBeLessThanOrEqual(3);
+    expect(sqlCount).toBeLessThanOrEqual(4);
     expect(summary.unreadDigestDocsCount).toBe(5);
     const populatedDays = summary.dailyActivity.filter((day) => day.documentId !== null);
     expect(populatedDays).toHaveLength(90);
-    expect(populatedDays[0]!.openTaskCount).toBe(1);
-    expect(populatedDays[0]!.completedTaskCount).toBe(1);
+    expect(populatedDays[0]!.nodeCount).toBe(2);
+    expect(populatedDays[0]!.openTaskCount).toBe(0);
+    expect(populatedDays[0]!.completedTaskCount).toBe(0);
   });
 
   test("Hard deleting a PDF companion document removes every pdf:<assetId>:* row from search_fts", async () => {

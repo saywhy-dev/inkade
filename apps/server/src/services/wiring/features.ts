@@ -1,6 +1,5 @@
 import { ExportService } from "../export-service.ts";
 import { AiRewriteService } from "../ai-rewrite-service.ts";
-import { HighlightService } from "../highlight-service.ts";
 import { TemplateService } from "../template-service.ts";
 import { ShareService } from "../share-service.ts";
 import { SavedViewService } from "../saved-view-service.ts";
@@ -11,18 +10,20 @@ import { ClipperService } from "../clipper-service.ts";
 import { PreferencesService } from "../preferences-service.ts";
 import { TagService } from "../tag-service.ts";
 import { InboxFeedService } from "../inbox-feed-service.ts";
-import { TaskService } from "../task-service.ts";
 import { CalendarService } from "../calendar-service.ts";
 import { ViewQueryService } from "../view-query-service.ts";
 import { AskService } from "../ask-service.ts";
 import { ContextPackService } from "../context-pack-service.ts";
 import type { CreateInkadeServicesDeps } from "./types.ts";
 import type { CoreServices } from "./core.ts";
+import {
+  createEntityKernelServices,
+  type EntityKernelServices,
+} from "./entity-kernel.ts";
 
-export interface FeatureServices {
+export interface FeatureServices extends EntityKernelServices {
   readonly exportService: ExportService;
   readonly aiRewrite: AiRewriteService;
-  readonly highlight: HighlightService;
   readonly template: TemplateService;
   readonly share: ShareService;
   readonly savedView: SavedViewService;
@@ -33,7 +34,6 @@ export interface FeatureServices {
   readonly preferences: PreferencesService;
   readonly tag: TagService;
   readonly inboxFeed: InboxFeedService;
-  readonly task: TaskService;
   readonly calendar: CalendarService;
   readonly viewQuery: ViewQueryService;
   readonly ask: AskService;
@@ -46,7 +46,6 @@ function createContentFeatures(
 ) {
   const {
     audit,
-    wake,
     outline,
     document,
     attachment,
@@ -55,7 +54,7 @@ function createContentFeatures(
     deps.repos.document,
     deps.repos.outline,
     deps.repos.space,
-    deps.repos.propertySchema,
+    deps.repos.entityProperty,
     document,
     audit,
     attachment,
@@ -64,15 +63,6 @@ function createContentFeatures(
     { aiConfigRepo: deps.repos.aiConfig, documentRepo: deps.repos.document, spaceRepo: deps.repos.space },
     audit,
     deps.aiRewriteTransport,
-  );
-  const highlight = new HighlightService(
-    deps.repos.revisionLink,
-    deps.repos.document,
-    deps.repos.space,
-    deps.sseHub,
-    wake,
-    deps.repos.threadBinding,
-    { documentService: document, aiRewriteService: aiRewrite },
   );
   const template = new TemplateService(
     {
@@ -89,13 +79,19 @@ function createContentFeatures(
   const share = new ShareService(
     deps.repos.space,
     deps.repos.share,
-    deps.repos.propertySchema,
+    deps.repos.entityProperty,
     deps.repos.document,
     deps.repos.outline,
     deps.sseHub,
     deps.repos.attachment,
   );
-  const savedView = new SavedViewService(deps.repos.workspace, deps.repos.space, deps.sseHub);
+  const savedView = new SavedViewService({
+    tx: deps.repos.tx,
+    savedViewRepo: deps.repos.savedView,
+    spaceRepo: deps.repos.space,
+    sseHub: deps.sseHub,
+    auditService: audit,
+  });
   const workspaceStats = new WorkspaceStatsService({
     documentRepo: deps.repos.document,
     threadBindingRepo: deps.repos.threadBinding,
@@ -103,39 +99,40 @@ function createContentFeatures(
     storageStatsRepo: deps.repos.storageStats,
     spaceRepo: deps.repos.space,
   });
-  const graph = new GraphService(
-    {
-      documentRepo: deps.repos.document,
-      outlineRepo: deps.repos.outline,
-      revisionLinkRepo: deps.repos.revisionLink,
-      spaceRepo: deps.repos.space,
-      ragIndexRepo: deps.repos.ragIndex,
-      searchFtsRepo: deps.repos.searchFts,
-    },
-    document,
-  );
-  return { exportService, aiRewrite, highlight, template, share, savedView, workspaceStats, graph };
+  const graph = new GraphService({
+    documentRepo: deps.repos.document,
+    outlineRepo: deps.repos.outline,
+    entityLinkRepo: deps.repos.entityLink,
+    taskRepo: deps.repos.task,
+    projectRepo: deps.repos.project,
+    entityTagRepo: deps.repos.entityTag,
+    spaceRepo: deps.repos.space,
+    searchFtsRepo: deps.repos.searchFts,
+    ragIndexRepo: deps.repos.ragIndex,
+  });
+  return { exportService, aiRewrite, template, share, savedView, workspaceStats, graph };
 }
 
 function createIntegrationFeatures(
   deps: CreateInkadeServicesDeps,
   core: CoreServices,
 ) {
-  const { audit, document, outline, attachment, semanticSearch } = core;
+  const { audit, document, attachment, semanticSearch } = core;
   const publicSite = new PublicSiteService({
     spaceRepo: deps.repos.space,
     publicSiteRepo: deps.repos.publicSite,
-    propertySchemaRepo: deps.repos.propertySchema,
+    entityPropertyRepo: deps.repos.entityProperty,
     workspaceRepo: deps.repos.workspace,
+    savedViewRepo: deps.repos.savedView,
     documentRepo: deps.repos.document,
     outlineRepo: deps.repos.outline,
-    revisionLinkRepo: deps.repos.revisionLink,
+    entityLinkRepo: deps.repos.entityLink,
     attachmentRepo: deps.repos.attachment,
   });
   const clipper = new ClipperService({
     spaceRepo: deps.repos.space,
     documentRepo: deps.repos.document,
-    revisionLinkRepo: deps.repos.revisionLink,
+    entityCommentRepo: deps.repos.entityComment,
     threadBindingRepo: deps.repos.threadBinding,
     logger: deps.logger,
     documentService: document,
@@ -144,53 +141,59 @@ function createIntegrationFeatures(
     fetchFn: deps.clipperFetch,
   });
   const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
-  const tag = new TagService(
-    deps.repos.tag,
-    deps.repos.space,
-    deps.sseHub,
-    audit,
-    core.notifyDocumentChanged,
-  );
+  const tag = new TagService({
+    tx: deps.repos.tx,
+    tagRepo: deps.repos.tag,
+    entityTagRepo: deps.repos.entityTag,
+    entityPropertyRepo: deps.repos.entityProperty,
+    spaceRepo: deps.repos.space,
+    documentRepo: deps.repos.document,
+    taskRepo: deps.repos.task,
+    projectRepo: deps.repos.project,
+    outlineRepo: deps.repos.outline,
+    sseHub: deps.sseHub,
+    auditService: audit,
+    onDocumentChanged: core.notifyDocumentChanged,
+  });
   const inboxFeed = new InboxFeedService(
     deps.repos.space,
     deps.repos.document,
     deps.repos.threadBinding,
-    deps.repos.revisionLink,
+    deps.repos.entityComment,
+    deps.repos.task,
+    deps.repos.entityTag,
   );
-  const task = new TaskService(
-    {
-      tx: deps.repos.tx,
-      outlineRepo: deps.repos.outline,
-      documentRepo: deps.repos.document,
-      revisionLinkRepo: deps.repos.revisionLink,
-      spaceRepo: deps.repos.space,
-      threadBindingRepo: deps.repos.threadBinding,
-    },
-    outline,
-    document,
-  );
-  const calendar = new CalendarService(
-    { calendarRepo: deps.repos.calendar, spaceRepo: deps.repos.space },
-    deps.sseHub,
-    {
-      fetchFn: deps.calendarFetch ?? deps.clipperFetch,
-      resolveDns: deps.calendarResolveDns ?? deps.clipperResolveDns,
-    },
-  );
-  const viewQuery = new ViewQueryService(
-    deps.repos.document,
-    deps.repos.space,
-    deps.repos.propertySchema,
-  );
+  const calendar = new CalendarService({
+    calendarRepo: deps.repos.calendar,
+    spaceRepo: deps.repos.space,
+    taskRepo: deps.repos.task,
+    sseHub: deps.sseHub,
+    fetchFn: deps.calendarFetch ?? deps.clipperFetch,
+    resolveDns: deps.calendarResolveDns ?? deps.clipperResolveDns,
+  });
+  const viewQuery = new ViewQueryService({
+    documentRepo: deps.repos.document,
+    taskRepo: deps.repos.task,
+    projectRepo: deps.repos.project,
+    workflowStateRepo: deps.repos.workflowState,
+    entityCommentRepo: deps.repos.entityComment,
+    entityLinkRepo: deps.repos.entityLink,
+    entityPropertyRepo: deps.repos.entityProperty,
+    entityTagRepo: deps.repos.entityTag,
+    spaceRepo: deps.repos.space,
+  });
   const ask = new AskService(
     {
       aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      revisionLinkRepo: deps.repos.revisionLink,
-      workspaceRepo: deps.repos.workspace,
+      savedViewRepo: deps.repos.savedView,
       semanticSearch,
       viewQuery,
+      taskRepo: deps.repos.task,
+      projectRepo: deps.repos.project,
+      entityCommentRepo: deps.repos.entityComment,
+      entityTagRepo: deps.repos.entityTag,
     },
     audit,
     deps.askTransport ?? deps.aiRewriteTransport,
@@ -200,12 +203,17 @@ function createIntegrationFeatures(
       contextPackRepo: deps.repos.contextPack,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
-      revisionLinkRepo: deps.repos.revisionLink,
+      entityLinkRepo: deps.repos.entityLink,
+      savedViewRepo: deps.repos.savedView,
       spaceRepo: deps.repos.space,
       workspaceRepo: deps.repos.workspace,
       tokenRuleRepo: deps.repos.tokenRule,
       auditRepo: deps.repos.audit,
       viewQuery,
+      taskRepo: deps.repos.task,
+      projectRepo: deps.repos.project,
+      entityCommentRepo: deps.repos.entityComment,
+      entityTagRepo: deps.repos.entityTag,
     },
     deps.sseHub,
     audit,
@@ -217,7 +225,6 @@ function createIntegrationFeatures(
     preferences,
     tag,
     inboxFeed,
-    task,
     calendar,
     viewQuery,
     ask,
@@ -229,6 +236,7 @@ export function createFeatureServices(
   deps: CreateInkadeServicesDeps,
   core: CoreServices,
 ): FeatureServices {
+  const entityKernel = createEntityKernelServices(deps, core);
   const content = createContentFeatures(deps, core);
-  return { ...content, ...createIntegrationFeatures(deps, core) };
+  return { ...entityKernel, ...content, ...createIntegrationFeatures(deps, core) };
 }

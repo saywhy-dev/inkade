@@ -1,6 +1,8 @@
 import {
+  CONTENT_TRUST_TIERS,
   deduplicateTags,
   InkadeError,
+  isPlainRecord,
   normalizeTagKey,
   type ContentTrustTier,
   type EntityCommentRecord,
@@ -123,11 +125,20 @@ function extractSortableString(row: Readonly<Record<string, unknown>>, sortField
 function summarizeTrustResponse(
   items: readonly Readonly<Record<string, unknown>>[],
 ): { readonly trustTier?: ContentTrustTier | undefined; readonly untrustedDataNotice?: string | undefined } {
-  const tiers = items
-    .map((item) => item.trustTier)
-    .filter((t): t is ContentTrustTier => typeof t === "string");
-  if (tiers.length === 0) return {};
-  const summary = summarizeCollectionTrust(tiers);
+  const trustItems: Array<{
+    readonly trustTier: ContentTrustTier;
+    readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  }> = [];
+  for (const item of items) {
+    const tier = CONTENT_TRUST_TIERS.find((t) => t === item.trustTier);
+    if (!tier) continue;
+    trustItems.push({
+      trustTier: tier,
+      ...(isPlainRecord(item.sourceMeta) ? { sourceMeta: item.sourceMeta } : {}),
+    });
+  }
+  if (trustItems.length === 0) return {};
+  const summary = summarizeCollectionTrust(trustItems);
   return {
     trustTier: summary.trustTier,
     ...(summary.untrustedDataNotice ? { untrustedDataNotice: summary.untrustedDataNotice } : {}),
@@ -152,7 +163,15 @@ async function filterEntityIdsByProperties(
       scope,
     });
     const ids = new Set(rows.map((r) => r.entityId));
-    matched = matched ? new Set([...matched].filter((id) => ids.has(id))) : ids;
+    if (matched === null) {
+      matched = ids;
+    } else {
+      const nextMatched = new Set<string>();
+      for (const id of matched) {
+        if (ids.has(id)) nextMatched.add(id);
+      }
+      matched = nextMatched;
+    }
     if (matched.size === 0) return matched;
   }
   return matched;
@@ -300,9 +319,9 @@ export async function queryEntitiesOp(
     );
   }
 
-  const requestedTypes = (
-    input.entityTypes?.length ? input.entityTypes : ["document"]
-  ).filter((t) => QUERYABLE_ENTITY_TYPES.includes(t));
+  const baseTypes: readonly EntityType[] =
+    input.entityTypes?.length ? input.entityTypes : ["document"];
+  const requestedTypes = baseTypes.filter((t) => QUERYABLE_ENTITY_TYPES.includes(t));
 
   if (requestedTypes.length === 1 && requestedTypes[0]) {
     const batch = await fetchSliceForType(

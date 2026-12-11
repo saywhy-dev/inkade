@@ -6,7 +6,10 @@ import {
   asApprovalId,
   asAuditBatchId,
   asUserId,
+  createId,
+  ID_PREFIXES,
   INKADE_EMBED_PROTOCOL,
+  sha256Hex,
   todayLocalDateString,
   type ApiTokenId,
   type TokenScope,
@@ -210,26 +213,52 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       checked: false,
     });
 
-    const allowedAtt = await adminSdk.attachments.upload({
-      documentId: allowedArticle.id,
+    const allowedAttRecord = await instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
+      id: createId(ID_PREFIXES.attachment),
       filename: "allowed.txt",
       mimeType: "text/plain",
-      data: new TextEncoder().encode("allowed bytes"),
+      byteSize: 13,
+      sha256: sha256Hex("allowed bytes"),
+      storageKey: `${DEFAULT_WORKSPACE_ID}/allowed.txt`,
     });
-    const secretAtt = await adminSdk.attachments.upload({
-      documentId: secretArticle.id,
+    await instance.repos.entityAttachment.bindEntityAttachment(DEFAULT_WORKSPACE_ID, {
+      spaceId: spcAllowed.id,
+      entityType: "document",
+      entityId: allowedArticle.id,
+      attachmentId: allowedAttRecord.id,
+      role: "inline",
+    });
+    const allowedAtt = { attachment: allowedAttRecord };
+
+    const secretAttRecord = await instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
+      id: createId(ID_PREFIXES.attachment),
       filename: "secret.txt",
       mimeType: "text/plain",
-      data: new TextEncoder().encode(`secret bytes ${SECRET_CANARY}`),
+      byteSize: 16,
+      sha256: sha256Hex(`secret bytes ${SECRET_CANARY}`),
+      storageKey: `${DEFAULT_WORKSPACE_ID}/secret.txt`,
     });
-    const orphanAtt = await adminSdk.attachments.upload({
+    await instance.repos.entityAttachment.bindEntityAttachment(DEFAULT_WORKSPACE_ID, {
+      spaceId: spcSecret.id,
+      entityType: "document",
+      entityId: secretArticle.id,
+      attachmentId: secretAttRecord.id,
+      role: "inline",
+    });
+    const secretAtt = { attachment: secretAttRecord };
+
+    const orphanAttRecord = await instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
+      id: createId(ID_PREFIXES.attachment),
       filename: "orphan-matrix.txt",
       mimeType: "text/plain",
-      data: new TextEncoder().encode(`orphan bytes ${SECRET_CANARY}`),
+      byteSize: 16,
+      sha256: sha256Hex(`orphan bytes ${SECRET_CANARY}`),
+      storageKey: `${DEFAULT_WORKSPACE_ID}/orphan-matrix.txt`,
     });
+    const orphanAtt = { attachment: orphanAttRecord };
 
     const allowedBinding = await adminSdk.threadBindings.upsert({
-      documentId: allowedArticle.id,
+      target: { entityType: "document", entityId: allowedArticle.id },
       adeKind: "codex",
       externalThreadId: "thr_matrix_allowed",
       title: "Allowed Thread",
@@ -241,7 +270,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       },
     });
     const secretBinding = await adminSdk.threadBindings.upsert({
-      documentId: secretArticle.id,
+      target: { entityType: "document", entityId: secretArticle.id },
       adeKind: "codex",
       externalThreadId: "thr_matrix_secret",
       title: `Secret Thread ${SECRET_CANARY}`,
@@ -253,13 +282,25 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       },
     });
 
-    const allowedHighlight = await adminSdk.highlights.create(allowedArticle.id, {
-      quote: "Public workspace notes.",
+    const allowedComment = await adminSdk.comments.create({
+      targetType: "document",
+      targetId: allowedArticle.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Public workspace notes." },
       color: "amber",
+      bodyMarkdown: "Allowed comment",
     });
-    const secretHighlight = await adminSdk.highlights.create(secretArticle.id, {
-      quote: `Confidential payroll ${SECRET_CANARY}.`,
+    const secretComment = await adminSdk.comments.create({
+      targetType: "document",
+      targetId: secretArticle.id,
+      anchorKind: "text_quote",
+      anchor: { quote: `Confidential payroll ${SECRET_CANARY}.` },
       color: "rose",
+      bodyMarkdown: `Secret review comment ${SECRET_CANARY}`,
+    });
+    const secretTask = await adminSdk.tasks.create({
+      spaceId: spcSecret.id,
+      title: `Secret Task ${SECRET_CANARY}`,
     });
 
     const ownerPrincipal: Principal = {
@@ -278,12 +319,53 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       actorId: asUserId("usr_local_owner"),
     };
 
-    const secretCommentRes = await instance.services.highlight.addComment(
+    const secretReply = await adminSdk.comments.reply(secretComment.id, {
+      bodyMarkdown: `Secret reply ${SECRET_CANARY}`,
+    });
+    expect(secretReply.id).toBeTruthy();
+
+    const secretProject = await instance.services.project.createProject(ownerPrincipal, {
+      spaceId: spcSecret.id,
+      name: `Secret Project ${SECRET_CANARY}`,
+      keyPrefix: "SEC",
+    });
+    const secretMilestone = await instance.services.project.createMilestone(
       ownerPrincipal,
-      secretHighlight.id,
-      { bodyMarkdown: `Secret review comment ${SECRET_CANARY}` },
+      secretProject.id,
+      { name: `Secret Milestone ${SECRET_CANARY}` },
     );
-    expect(secretCommentRes.comment.id).toBeTruthy();
+    const secretWorkflowState = await instance.services.workflowState.createState(ownerPrincipal, {
+      scopeType: "space",
+      scopeId: spcSecret.id,
+      name: `Secret State ${SECRET_CANARY}`,
+      category: "started",
+      color: "slate",
+      isDefault: false,
+    });
+    const secretEntityLink = await instance.services.entityLink.createLink(ownerPrincipal, {
+      srcType: "document",
+      srcId: secretArticle.id,
+      dstType: "task",
+      dstId: secretTask.id,
+      relationKind: "relates_to",
+    });
+    const secretPropertySchema = await instance.services.entityPropertySchema.upsertSchema(
+      ownerPrincipal,
+      {
+        entityType: "document",
+        scopeType: "space",
+        scopeId: spcSecret.id,
+        fields: [{ key: "stage", label: "Stage", type: "text", requiredByAgent: false }],
+      },
+    );
+    const secretReminder = await instance.services.task.createReminder(ownerPrincipal, secretTask.id, {
+      fireAt: "2026-12-31T10:00:00.000Z",
+      channel: "in_app",
+    });
+    const secretFocusSession = await instance.services.task.startFocusSession(ownerPrincipal, {
+      taskId: secretTask.id,
+      mode: "pomodoro",
+    });
 
     const secretArtifactRes = await instance.services.artifact.createArtifact(
       ownerPrincipal,
@@ -324,13 +406,13 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     const articleTemplates = await adminSdk.templates.list("article");
     const defaultArticleTemplateId = articleTemplates[0]!.id;
 
-    // Create a Context Pack pinning BOTH allowed and secret docs
+    // Create a Context Pack scoping BOTH allowed and secret spaces
     const matrixPack = await adminSdk.contextPacks.create({
       name: "Matrix Mixed Pack",
       slug: "matrix-mixed-pack",
       maxTokens: 1000,
       rules: {
-        pinnedDocIds: [secretArticle.id, allowedArticle.id],
+        spaceIds: [spcSecret.id, spcAllowed.id],
         recentDays: 30,
         excludeSystem: true,
       },
@@ -345,12 +427,33 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     });
 
     // Seed additional domain entities in spcSecret for 100% /api/v1/* route coverage
-    const secretPdfUpload = await instance.services.pdf.uploadPdfWorkspace(ownerPrincipal, {
+    const secretPdfAtt = await instance.repos.attachment.createAttachment(DEFAULT_WORKSPACE_ID, {
+      id: createId(ID_PREFIXES.attachment),
       filename: "secret-matrix.pdf",
-      bytes: buildMinimalPdfBytes(`Secret PDF ${SECRET_CANARY}`),
-      spaceId: spcSecret.id,
-      title: `Secret PDF ${SECRET_CANARY}`,
+      mimeType: "application/pdf",
+      byteSize: 64,
+      sha256: sha256Hex(`Secret PDF ${SECRET_CANARY}`),
+      storageKey: `${DEFAULT_WORKSPACE_ID}/secret-matrix.pdf`,
     });
+    await instance.repos.entityAttachment.bindEntityAttachment(DEFAULT_WORKSPACE_ID, {
+      spaceId: spcSecret.id,
+      entityType: "document",
+      entityId: secretOutline.id,
+      attachmentId: secretPdfAtt.id,
+      role: "source_pdf",
+    });
+    const secretPdfUpload = {
+      document: secretOutline,
+      attachment: secretPdfAtt,
+      asset: await instance.repos.attachment.createDocumentAsset(DEFAULT_WORKSPACE_ID, {
+        attachmentId: secretPdfAtt.id,
+        companionDocumentId: secretOutline.id,
+        assetKind: "pdf",
+        pageCount: 1,
+        annotations: [],
+        extractedPages: [{ page: 1, text: `Secret PDF ${SECRET_CANARY}` }],
+      }),
+    };
     const secretPdfAnnotation = await instance.services.pdf.createAnnotation(
       ownerPrincipal,
       secretPdfUpload.asset.id,
@@ -410,14 +513,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       secretBriefingJob.id,
       { simulateError: "simulated_matrix_seed", triggerKind: "manual" },
     );
-    const secretWakeRes = await instance.services.highlight.sendHighlightToAgent(
+    const secretWakeRes = await instance.services.entityComment.dispatchCommentToAgent(
       ownerPrincipal,
-      secretHighlight.id,
+      secretComment.id,
       {
+        bindingId: secretBinding.id,
         promptOverride: `Inspect ${SECRET_CANARY}`,
       },
     );
-    const secretWakeId = secretWakeRes.wakeEvent.id;
+    const secretWakeId = secretWakeRes.wakeEvent?.id ?? "wke_missing";
+    expect(secretWakeRes.wakeEvent?.id).toBeTruthy();
     const sampleDocx = await instance.services.export.exportDocumentDocx(
       ownerPrincipal,
       allowedArticle.id,
@@ -456,11 +561,11 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       includeDescendants: true,
       denyHardDelete: true,
     });
-    const wrongKindTok = await issueToken("matrix-wrong-kind-clip-only", {
+    const wrongKindTok = await issueToken("matrix-wrong-entity-task-only", {
       permission: "write",
       spaceIds: [spcAllowed.id],
       includeDescendants: true,
-      allowedKinds: ["clip"],
+      allowedEntityTypes: ["task"],
       denyHardDelete: true,
     });
     const revokedTok = await issueToken("matrix-revoked", {
@@ -527,7 +632,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "GET allowed article with wrongKind (clip-only)",
+        name: "GET allowed article with wrongKind (task-only)",
         method: "GET",
         path: `/api/v1/documents/${allowedArticle.id}`,
         actors: ["wrongKind", "revoked"],
@@ -687,10 +792,17 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "PATCH /attachments/:id bind to secret article",
-        method: "PATCH",
-        path: `/api/v1/attachments/${orphanAtt.attachment.id}`,
-        body: { documentId: secretArticle.id },
+        name: "POST /attachments/:id/bind to secret article",
+        method: "POST",
+        path: `/api/v1/attachments/${orphanAtt.attachment.id}/bind`,
+        body: { entityType: "document", entityId: secretArticle.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /attachments/:id/unbind from secret article",
+        method: "POST",
+        path: `/api/v1/attachments/${secretAtt.attachment.id}/unbind`,
+        body: { entityType: "document", entityId: secretArticle.id },
         actors: ALL_ACTORS,
       },
       {
@@ -727,45 +839,56 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "PUT secret space schema",
+        name: "PUT secret property schema",
         method: "PUT",
-        path: `/api/v1/spaces/${spcSecret.id}/schema`,
-        body: { fields: [] },
+        path: "/api/v1/property-schemas",
+        body: {
+          entityType: "document",
+          scopeType: "space",
+          scopeId: spcSecret.id,
+          fields: [],
+        },
         actors: ALL_ACTORS,
       },
       // Tasks
       {
-        name: "POST task on secret outline",
+        name: "POST task in secret space",
         method: "POST",
         path: "/api/v1/tasks",
-        body: { documentId: secretOutline.id, contentMarkdown: "hack task" },
+        body: { spaceId: spcSecret.id, title: "hack task" },
         actors: ALL_ACTORS,
       },
       {
         name: "POST reschedule task on secret node",
         method: "POST",
         path: "/api/v1/tasks/reschedule",
-        body: { nodeId: secretNode.id, scheduledDate: "2026-12-31" },
+        body: { taskId: secretTask.id, scheduledDate: "2026-12-31" },
         actors: ALL_ACTORS,
       },
-      // Highlights & comments
+      // Entity comments
       {
-        name: "GET highlights on secret article",
+        name: "GET comment threads on secret article",
         method: "GET",
-        path: `/api/v1/documents/${secretArticle.id}/highlights`,
+        path: `/api/v1/comments/threads?targetType=document&targetId=${secretArticle.id}`,
         actors: ALL_ACTORS,
       },
       {
-        name: "POST highlight on secret article",
+        name: "POST comment on secret article",
         method: "POST",
-        path: `/api/v1/documents/${secretArticle.id}/highlights`,
-        body: { quote: SECRET_CANARY, color: "amber" },
+        path: "/api/v1/comments",
+        body: {
+          targetType: "document",
+          targetId: secretArticle.id,
+          anchorKind: "text_quote",
+          anchor: { quote: SECRET_CANARY },
+          color: "amber",
+        },
         actors: ALL_ACTORS,
       },
       {
-        name: "DELETE allowed highlight (readOnly/appendOnly/wrongKind)",
+        name: "DELETE allowed comment (readOnly/appendOnly/wrongKind)",
         method: "DELETE",
-        path: `/api/v1/highlights/${allowedHighlight.id}`,
+        path: `/api/v1/comments/${allowedComment.id}`,
         actors: ALL_ACTORS,
       },
       // Artifacts
@@ -895,10 +1018,10 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "POST saved-view (admin-only)",
+        name: "POST saved-view targeting secret space",
         method: "POST",
         path: "/api/v1/saved-views",
-        body: { name: "Rogue View" },
+        body: { name: "Rogue View", filter: { spaceId: spcSecret.id } },
         actors: ALL_ACTORS,
       },
       {
@@ -933,12 +1056,15 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       },
       // Additional fail-closed routes covering 100% of /api/v1/*
       {
-        name: "POST /ask targeting secret documentIds",
+        name: "POST /ask targeting secret entities",
         method: "POST",
         path: "/api/v1/ask",
         body: {
           question: `What is ${SECRET_CANARY}?`,
-          context: { mode: "documents", documentIds: [secretArticle.id] },
+          context: {
+            mode: "entities",
+            entities: [{ entityType: "document", entityId: secretArticle.id }],
+          },
         },
         actors: ALL_ACTORS,
       },
@@ -1265,12 +1391,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "GET /documents/:id/comment-threads on secret article",
-        method: "GET",
-        path: `/api/v1/documents/${secretArticle.id}/comment-threads`,
-        actors: ALL_ACTORS,
-      },
-      {
         name: "GET /documents/:id/related on secret article",
         method: "GET",
         path: `/api/v1/documents/${secretArticle.id}/related`,
@@ -1296,49 +1416,30 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "GET /highlights/:id/comments on secret highlight",
+        name: "GET /comments/:id on secret comment",
         method: "GET",
-        path: `/api/v1/highlights/${secretHighlight.id}/comments`,
+        path: `/api/v1/comments/${secretComment.id}`,
         actors: ALL_ACTORS,
       },
       {
-        name: "POST /highlights/:id/comments on secret highlight",
+        name: "POST /comments/:id/replies on secret comment",
         method: "POST",
-        path: `/api/v1/highlights/${secretHighlight.id}/comments`,
+        path: `/api/v1/comments/${secretComment.id}/replies`,
         body: { bodyMarkdown: "hack" },
         actors: ALL_ACTORS,
       },
       {
-        name: "PATCH /highlights/:id on secret highlight",
+        name: "PATCH /comments/:id on secret comment",
         method: "PATCH",
-        path: `/api/v1/highlights/${secretHighlight.id}`,
-        body: { color: "blue" },
+        path: `/api/v1/comments/${secretComment.id}`,
+        body: { color: "rose" },
         actors: ALL_ACTORS,
       },
       {
-        name: "POST /highlights/:id/resolve on secret highlight",
+        name: "POST /comments/:id/dispatch on secret comment",
         method: "POST",
-        path: `/api/v1/highlights/${secretHighlight.id}/resolve`,
-        actors: ALL_ACTORS,
-      },
-      {
-        name: "POST /highlights/:id/reopen on secret highlight",
-        method: "POST",
-        path: `/api/v1/highlights/${secretHighlight.id}/reopen`,
-        actors: ALL_ACTORS,
-      },
-      {
-        name: "POST /highlights/:id/send-to-agent on secret highlight",
-        method: "POST",
-        path: `/api/v1/highlights/${secretHighlight.id}/send-to-agent`,
-        body: { instruction: "exfiltrate" },
-        actors: ALL_ACTORS,
-      },
-      {
-        name: "POST /documents/:id/highlights/batch-send on secret article",
-        method: "POST",
-        path: `/api/v1/documents/${secretArticle.id}/highlights/batch-send`,
-        body: { highlightIds: [secretHighlight.id], instruction: "exfiltrate" },
+        path: `/api/v1/comments/${secretComment.id}/dispatch`,
+        body: { promptOverride: "exfiltrate" },
         actors: ALL_ACTORS,
       },
       {
@@ -1451,12 +1552,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "GET /spaces/:id/schema for secret space",
-        method: "GET",
-        path: `/api/v1/spaces/${spcSecret.id}/schema`,
-        actors: ALL_ACTORS,
-      },
-      {
         name: "PATCH /spaces/:id for secret space",
         method: "PATCH",
         path: `/api/v1/spaces/${spcSecret.id}`,
@@ -1470,17 +1565,315 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "PATCH /tasks/:taskId on secret node",
+        name: "PATCH /tasks/:id on secret task",
         method: "PATCH",
-        path: `/api/v1/tasks/${secretNode.id}`,
-        body: { checked: true },
+        path: `/api/v1/tasks/${secretTask.id}`,
+        body: { title: "Tampered Task" },
         actors: ALL_ACTORS,
       },
       {
-        name: "POST /tasks/batch-update on secret node",
+        name: "POST /tasks/batch on secret task",
         method: "POST",
-        path: "/api/v1/tasks/batch-update",
-        body: { nodeIds: [secretNode.id], checked: true },
+        path: "/api/v1/tasks/batch",
+        body: { taskIds: [secretTask.id], title: "Tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /tasks/:id on secret task",
+        method: "GET",
+        path: `/api/v1/tasks/${secretTask.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /tasks/:id on secret task",
+        method: "DELETE",
+        path: `/api/v1/tasks/${secretTask.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/complete on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/complete`,
+        body: { completed: true },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/reorder on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/reorder`,
+        body: { orderKey: "a0" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/delegate on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/delegate`,
+        body: { adeKind: "codex" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/release-delegate on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/release-delegate`,
+        body: { reason: "done" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/cancel-delegate on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/cancel-delegate`,
+        body: { force: true },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /tasks/:id/subtasks on secret task",
+        method: "GET",
+        path: `/api/v1/tasks/${secretTask.id}/subtasks`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /tasks/:id/assignments on secret task",
+        method: "GET",
+        path: `/api/v1/tasks/${secretTask.id}/assignments`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/assignments on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/assignments`,
+        body: { assigneeId: "usr_local_owner" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/unassign on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/unassign`,
+        body: { reason: "reassigned" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /tasks/:id/reminders on secret task",
+        method: "GET",
+        path: `/api/v1/tasks/${secretTask.id}/reminders`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/reminders on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/reminders`,
+        body: { fireAt: "2026-12-31T10:00:00.000Z", channel: "in_app" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /task-reminders/:id on secret reminder",
+        method: "DELETE",
+        path: `/api/v1/task-reminders/${secretReminder.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /tasks/:id/focus-sessions on secret task",
+        method: "GET",
+        path: `/api/v1/tasks/${secretTask.id}/focus-sessions`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/:id/focus-sessions on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/focus-sessions`,
+        body: { mode: "pomodoro" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /focus-sessions/:id/stop on secret focus session",
+        method: "POST",
+        path: `/api/v1/focus-sessions/${secretFocusSession.id}/stop`,
+        body: { actualSeconds: 60, completed: true },
+        actors: ALL_ACTORS,
+      },
+      // Projects & Milestones & Workflow states & Entity Kernel routes
+      {
+        name: "GET /projects/:id on secret project",
+        method: "GET",
+        path: `/api/v1/projects/${secretProject.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /projects in secret space",
+        method: "POST",
+        path: "/api/v1/projects",
+        body: { spaceId: spcSecret.id, name: "Hack Project" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /projects/:id on secret project",
+        method: "PATCH",
+        path: `/api/v1/projects/${secretProject.id}`,
+        body: { name: "Tampered Project" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /projects/:id/archive on secret project",
+        method: "POST",
+        path: `/api/v1/projects/${secretProject.id}/archive`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /projects/:id on secret project",
+        method: "DELETE",
+        path: `/api/v1/projects/${secretProject.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /projects/:id/milestones on secret project",
+        method: "GET",
+        path: `/api/v1/projects/${secretProject.id}/milestones`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /projects/:id/milestones on secret project",
+        method: "POST",
+        path: `/api/v1/projects/${secretProject.id}/milestones`,
+        body: { name: "Hack Milestone" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /milestones/:id on secret milestone",
+        method: "PATCH",
+        path: `/api/v1/milestones/${secretMilestone.id}`,
+        body: { name: "Tampered Milestone" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /milestones/:id on secret milestone",
+        method: "DELETE",
+        path: `/api/v1/milestones/${secretMilestone.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /projects/:id/guidance on secret project",
+        method: "GET",
+        path: `/api/v1/projects/${secretProject.id}/guidance`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /workflow-states on secret space",
+        method: "POST",
+        path: "/api/v1/workflow-states",
+        body: { scopeType: "space", scopeId: spcSecret.id, name: "Hack", category: "started" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /workflow-states/reorder on secret state",
+        method: "POST",
+        path: "/api/v1/workflow-states/reorder",
+        body: { stateIds: [secretWorkflowState.id] },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /workflow-states/:id on secret state",
+        method: "GET",
+        path: `/api/v1/workflow-states/${secretWorkflowState.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /workflow-states/:id on secret state",
+        method: "PATCH",
+        path: `/api/v1/workflow-states/${secretWorkflowState.id}`,
+        body: { name: "Tampered State" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /workflow-states/:id on secret state",
+        method: "DELETE",
+        path: `/api/v1/workflow-states/${secretWorkflowState.id}`,
+        body: { fallbackStateId: "wst_fallback_matrix1" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /entity-links targeting secret article",
+        method: "POST",
+        path: "/api/v1/entity-links",
+        body: {
+          srcType: "document",
+          srcId: secretArticle.id,
+          dstType: "task",
+          dstId: secretTask.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /entity-links/:id on secret link",
+        method: "PATCH",
+        path: `/api/v1/entity-links/${secretEntityLink.id}`,
+        body: { relationKind: "blocks" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /entity-links/:id on secret link",
+        method: "DELETE",
+        path: `/api/v1/entity-links/${secretEntityLink.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /entity-tags on secret article",
+        method: "POST",
+        path: "/api/v1/entity-tags",
+        body: { entityType: "document", entityId: secretArticle.id, tagKey: "hack" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /entity-tags on secret article",
+        method: "DELETE",
+        path: "/api/v1/entity-tags",
+        body: { entityType: "document", entityId: secretArticle.id, tagKey: "secret" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PUT /entity-tags/replace on secret article",
+        method: "PUT",
+        path: "/api/v1/entity-tags/replace",
+        body: { targetType: "document", targetId: secretArticle.id, tags: ["hack"] },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /property-schemas on secret space",
+        method: "POST",
+        path: "/api/v1/property-schemas",
+        body: { entityType: "document", scopeType: "space", scopeId: spcSecret.id, fields: [] },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /property-schemas/:id on secret schema",
+        method: "DELETE",
+        path: `/api/v1/property-schemas/${secretPropertySchema.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/attest on secret article",
+        method: "POST",
+        path: `/api/v1/documents/${secretArticle.id}/attest`,
+        body: {},
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings/:id/activities on secret binding",
+        method: "POST",
+        path: `/api/v1/thread-bindings/${secretBinding.id}/activities`,
+        body: { kind: "thought", summary: "hack" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings/:id/release on secret binding",
+        method: "POST",
+        path: `/api/v1/thread-bindings/${secretBinding.id}/release`,
+        body: { status: "completed" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings/:id/cancel on secret binding",
+        method: "POST",
+        path: `/api/v1/thread-bindings/${secretBinding.id}/cancel`,
+        body: { reason: "hack" },
         actors: ALL_ACTORS,
       },
       {
@@ -1515,7 +1908,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         method: "POST",
         path: "/api/v1/thread-bindings",
         body: {
-          documentId: secretArticle.id,
+          target: { entityType: "document", entityId: secretArticle.id },
           adeKind: "codex",
           externalThreadId: "thr_matrix_hack",
           title: "Hack",
@@ -1546,7 +1939,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         name: "POST /thread-bindings/request-decision on secret article",
         method: "POST",
         path: "/api/v1/thread-bindings/request-decision",
-        body: { documentId: secretArticle.id, question: "Leak?" },
+        body: { targetType: "document", targetId: secretArticle.id, question: "Leak?" },
         actors: ALL_ACTORS,
       },
       {
@@ -1708,8 +2101,10 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     ]);
     const hiddenResourceNotFoundActors: ReadonlyMap<string, ReadonlySet<ActorKey>> = new Map([
       ["GET secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["GET allowed article with wrongKind (clip-only)", new Set(["wrongKind"])],
+      ["GET allowed article with wrongKind (task-only)", new Set(["wrongKind"])],
+      ["PATCH allowed article (readOnly/appendOnly/wrongKind/revoked)", new Set(["wrongKind"])],
       ["DELETE allowed article soft_delete", new Set(["wrongKind"])],
+      ["DELETE allowed clip hard_delete (denyHardDelete)", new Set(["wrongKind"])],
       ["GET revisions of secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET outline nodes of secret outline", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST trash secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
@@ -1722,12 +2117,14 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["GET orphan attachment metadata (P1-4 fail-closed)", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET secret attachment download", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET orphan attachment download (P1-4 fail-closed)", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST upload attachment to secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST upload attachment to secret article", new Set(["appendOnly", "wrongKind"])],
       ["GET secret space", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST task on secret outline", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["GET highlights on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST highlight on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["DELETE allowed highlight (readOnly/appendOnly/wrongKind)", new Set(["wrongKind"])],
+      ["PUT secret property schema", new Set(["appendOnly", "wrongKind"])],
+      ["POST task in secret space", new Set(["appendOnly", "wrongKind"])],
+      ["POST reschedule task on secret node", new Set(["appendOnly", "wrongKind"])],
+      ["GET comment threads on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST comment on secret article", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE allowed comment (readOnly/appendOnly/wrongKind)", new Set(["wrongKind"])],
       ["GET artifacts on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST artifact on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
@@ -1736,8 +2133,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST approve secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST ai rewrite stream with readOnly on allowed doc", new Set(["wrongKind"])],
       ["POST ai rewrite stream targeting secret doc", new Set(["appendOnly", "wrongKind"])],
+      ["POST audit log rollback on secret doc", RESTRICTED_SCOPE_ACTORS],
       ["POST audit batch rollback on secret batch", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /ask targeting secret documentIds", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST saved-view targeting secret space", new Set(["appendOnly", "wrongKind"])],
+      ["PATCH /saved-views/:id (admin-only)", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /saved-views/:id (admin-only)", new Set(["appendOnly", "wrongKind"])],
+      ["POST /ask targeting secret entities", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /maintenance/health-apply targeting secret space/doc", new Set(["appendOnly", "wrongKind"])],
       ["GET /documents/:id/pdf-asset for secret PDF doc", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /wake/:id/ack on secret wake event", new Set(["readOnly", "appendOnly", "wrongKind"])],
@@ -1745,21 +2146,17 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["DELETE /artifacts/:id on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /artifacts/:id/sandbox-ticket on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /artifacts/:id/comments on secret artifact", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["GET /documents/:id/comment-threads on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET /documents/:id/related on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET /documents/:id/revisions/diff on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /documents/:id/read-agent-update on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["GET /highlights/:id/comments on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /highlights/:id/comments on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["PATCH /highlights/:id on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /highlights/:id/resolve on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /highlights/:id/reopen on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /highlights/:id/send-to-agent on secret highlight", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /documents/:id/highlights/batch-send on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["GET /comments/:id on secret comment", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["POST /comments/:id/replies on secret comment", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /comments/:id on secret comment", new Set(["appendOnly", "wrongKind"])],
+      ["POST /comments/:id/dispatch on secret comment", new Set(["appendOnly", "wrongKind"])],
       ["POST /outline-nodes/:id/promote on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET /share-links (governance/secret doc)", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["PATCH /tasks/:taskId on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
-      ["POST /tasks/batch-update on secret node", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      ["PATCH /tasks/:id on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/batch on secret task", new Set(["appendOnly", "wrongKind"])],
       ["POST /thread-bindings on secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["PATCH /thread-bindings/:id on secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["DELETE /thread-bindings/:id on secret binding", new Set(["readOnly", "appendOnly", "wrongKind"])],
@@ -1779,7 +2176,48 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["GET /pdf-assets/:assetId/file for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["GET secret briefing job", RESTRICTED_SCOPE_ACTORS],
       ["GET secret space summary", RESTRICTED_SCOPE_ACTORS],
-      ["PATCH /attachments/:id bind to secret article", RESTRICTED_SCOPE_ACTORS],
+      ["POST /attachments/:id/bind to secret article", new Set(["appendOnly", "wrongKind"])],
+      ["POST /attachments/:id/unbind from secret article", new Set(["appendOnly", "wrongKind"])],
+      ["GET /tasks/:id on secret task", RESTRICTED_SCOPE_ACTORS],
+      ["DELETE /tasks/:id on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/complete on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/reorder on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/delegate on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/release-delegate on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/cancel-delegate on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["GET /tasks/:id/subtasks on secret task", RESTRICTED_SCOPE_ACTORS],
+      ["GET /tasks/:id/assignments on secret task", RESTRICTED_SCOPE_ACTORS],
+      ["POST /tasks/:id/assignments on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/unassign on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["GET /tasks/:id/reminders on secret task", RESTRICTED_SCOPE_ACTORS],
+      ["POST /tasks/:id/reminders on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["GET /tasks/:id/focus-sessions on secret task", RESTRICTED_SCOPE_ACTORS],
+      ["GET /projects/:id on secret project", RESTRICTED_SCOPE_ACTORS],
+      ["POST /projects in secret space", new Set(["appendOnly", "wrongKind"])],
+      ["PATCH /projects/:id on secret project", new Set(["appendOnly", "wrongKind"])],
+      ["POST /projects/:id/archive on secret project", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /projects/:id on secret project", new Set(["appendOnly", "wrongKind"])],
+      ["GET /projects/:id/milestones on secret project", RESTRICTED_SCOPE_ACTORS],
+      ["POST /projects/:id/milestones on secret project", new Set(["appendOnly", "wrongKind"])],
+      ["PATCH /milestones/:id on secret milestone", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /milestones/:id on secret milestone", new Set(["appendOnly", "wrongKind"])],
+      ["GET /projects/:id/guidance on secret project", RESTRICTED_SCOPE_ACTORS],
+      ["POST /workflow-states on secret space", new Set(["appendOnly", "wrongKind"])],
+      ["POST /workflow-states/reorder on secret state", RESTRICTED_SCOPE_ACTORS],
+      ["GET /workflow-states/:id on secret state", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH /workflow-states/:id on secret state", RESTRICTED_SCOPE_ACTORS],
+      ["DELETE /workflow-states/:id on secret state", RESTRICTED_SCOPE_ACTORS],
+      ["POST /entity-links targeting secret article", new Set(["appendOnly", "wrongKind"])],
+      ["PATCH /entity-links/:id on secret link", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /entity-links/:id on secret link", new Set(["appendOnly", "wrongKind"])],
+      ["POST /entity-tags on secret article", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /entity-tags on secret article", new Set(["appendOnly", "wrongKind"])],
+      ["PUT /entity-tags/replace on secret article", new Set(["appendOnly", "wrongKind"])],
+      ["POST /property-schemas on secret space", new Set(["appendOnly", "wrongKind"])],
+      ["DELETE /property-schemas/:id on secret schema", RESTRICTED_SCOPE_ACTORS],
+      ["POST /thread-bindings/:id/activities on secret binding", RESTRICTED_SCOPE_ACTORS],
+      ["POST /thread-bindings/:id/release on secret binding", RESTRICTED_SCOPE_ACTORS],
+      ["POST /thread-bindings/:id/cancel on secret binding", new Set(["appendOnly", "wrongKind"])],
       ["PATCH /briefings/jobs/:id on secret briefing job", RESTRICTED_SCOPE_ACTORS],
       ["PATCH /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["PATCH secret clip", RESTRICTED_SCOPE_ACTORS],
@@ -1799,7 +2237,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST create doc in secret space / wrongKind article", RESTRICTED_SCOPE_ACTORS],
       ["POST outline node on secret outline", RESTRICTED_SCOPE_ACTORS],
       ["POST patch-section on secret article", RESTRICTED_SCOPE_ACTORS],
-      ["POST reschedule task on secret node", RESTRICTED_SCOPE_ACTORS],
       ["POST restore revision on secret article", RESTRICTED_SCOPE_ACTORS],
       ["POST scaffold doc in secret space", RESTRICTED_SCOPE_ACTORS],
     ]);
@@ -1825,7 +2262,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           continue;
         }
         if (hiddenNotFound) {
-          const body = (await res.json()) as { readonly error?: { readonly code?: string } };
+          const rawText = await res.text();
+          let body: { readonly error?: { readonly code?: string } } | null = null;
+          try {
+            body = JSON.parse(rawText) as { readonly error?: { readonly code?: string } };
+          } catch {
+            breaches.push(
+              `existence leak [${testCase.name}] actor=${actor}: non-JSON 404 body (${rawText})`,
+            );
+            continue;
+          }
           if (body.error?.code !== "NOT_FOUND") {
             breaches.push(
               `existence leak [${testCase.name}] actor=${actor}: expected NOT_FOUND, got ${String(body.error?.code)}`,
@@ -1848,7 +2294,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       expect(parsed.renderedMarkdown).not.toContain(secretArticle.id);
       expect(parsed.items.some((i) => i.docId === secretArticle.id)).toBe(false);
       if (actor === "wrongKind") {
-        expect(parsed.items.every((i) => i.kind === "clip")).toBe(true);
+        expect(parsed.items).toEqual([]);
       }
     };
 
@@ -1887,7 +2333,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           const parsed = JSON.parse(raw) as { hits: Array<{ spaceId: string; kind: string }> };
           expect(parsed.hits.every((h) => h.spaceId === spcAllowed.id)).toBe(true);
           if (actor === "wrongKind") {
-            expect(parsed.hits.every((h) => h.kind === "clip")).toBe(true);
+            expect(parsed.hits).toEqual([]);
           }
         },
       },
@@ -1902,7 +2348,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           const parsed = JSON.parse(raw) as { hits: Array<{ spaceId: string; kind: string }> };
           expect(parsed.hits.every((h) => h.spaceId === spcAllowed.id)).toBe(true);
           if (actor === "wrongKind") {
-            expect(parsed.hits.every((h) => h.kind === "clip")).toBe(true);
+            expect(parsed.hits).toEqual([]);
           }
         },
       },
@@ -1983,7 +2429,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         method: "GET",
         path: "/api/v1/context-packs/matrix-mixed-pack",
         actors: ACTIVE_RESTRICTED,
-        assertClean: assertContextPackClean,
+        expectedStatuses: [200, 403],
+        assertClean: (raw, actor, status) => {
+          if (actor === "wrongKind") {
+            expect(status).toBe(403);
+            expect(raw).not.toContain(SECRET_CANARY);
+            return;
+          }
+          expect(status).toBe(200);
+          assertContextPackClean(raw, actor);
+        },
       },
       {
         name: "GET /viewer-context (P1-7b out_of_scope)",
@@ -2087,13 +2542,13 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         },
       },
       {
-        name: "GET /highlights leaks zero secret highlights",
+        name: "GET /comments leaks zero secret comments",
         method: "GET",
-        path: "/api/v1/highlights",
+        path: "/api/v1/comments",
         actors: ACTIVE_RESTRICTED,
         assertClean: (raw) => {
           assertNoSecretLeak(raw);
-          expect(raw).not.toContain(secretHighlight.id);
+          expect(raw).not.toContain(secretComment.id);
         },
       },
       {
@@ -2169,9 +2624,11 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         method: "GET",
         path: "/api/v1/scope-rules",
         actors: ACTIVE_RESTRICTED,
-        assertClean: (raw) => {
+        expectedStatuses: [200, 403],
+        assertClean: (raw, actor, status) => {
           expect(raw).not.toContain(SECRET_CANARY);
           expect(raw).not.toContain("sk-matrix-secret-9911");
+          if (actor === "wrongKind") expect(status).toBe(403);
         },
       },
       {
@@ -2180,8 +2637,10 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/scope-rules/match",
         body: { repoName: "public-repo" },
         actors: ACTIVE_RESTRICTED,
-        assertClean: (raw) => {
+        expectedStatuses: [200, 403],
+        assertClean: (raw, actor, status) => {
           assertNoSecretLeak(raw);
+          if (actor === "wrongKind") expect([200, 403]).toContain(status);
         },
       },
       {
@@ -2204,9 +2663,19 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         },
       },
       {
-        name: "GET /spaces/schemas leaks zero secret space schemas",
+        name: "GET /schema/discover leaks zero secret space schemas",
         method: "GET",
-        path: "/api/v1/spaces/schemas",
+        path: "/api/v1/schema/discover",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(spcSecret.id);
+        },
+      },
+      {
+        name: "GET /property-schemas leaks zero secret space schemas",
+        method: "GET",
+        path: `/api/v1/property-schemas?entityType=document&scopeType=space&scopeId=${spcSecret.id}`,
         actors: ACTIVE_RESTRICTED,
         assertClean: (raw) => {
           assertNoSecretLeak(raw);
@@ -2344,8 +2813,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/sync/pull",
         body: {
           clientId: "cli_matrix_pull",
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "bootstrap_full",
           lastSeq: 0,
           maxBytes: 524288,
@@ -2355,8 +2824,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           const parsed = JSON.parse(raw) as {
             entries: Array<{ entityType: string; entityId: string; data?: unknown }>;
           };
-          // Workspace-global templates have no spaceId column (same as GET /templates),
-          // but must still obey allowedKinds; every other entity must leak zero secrets.
+          // Workspace-global templates follow allowedEntityTypes; every other entity must leak zero secrets.
           const nonTemplateRaw = JSON.stringify(
             parsed.entries.filter((e) => e.entityType !== "document_template"),
           );
@@ -2364,6 +2832,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           expect(raw).not.toContain(secretClip.id);
           expect(raw).not.toContain(secretSavedView.id);
           expect(raw).not.toContain(secretArticle.id);
+          expect(raw).not.toContain(secretTask.id);
           if (actor === "wrongKind") {
             expect(raw).not.toContain(allowedArticle.id);
             expect(raw).not.toContain(allowedOutline.id);
@@ -2392,8 +2861,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/sync/push",
         buildBody: (actor) => ({
           clientId: `cli_matrix_push_${actor}`,
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             {
               mutationId: `mut_matrix_${actor}_1`,
@@ -2411,12 +2879,14 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         }),
         actors: ACTIVE_RESTRICTED,
         assertClean: (raw) => {
-          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(SECRET_CANARY);
+          expect(raw).not.toContain("sk-matrix-secret-9911");
           const parsed = JSON.parse(raw) as {
-            results: Array<{ status: string; errorCode?: string }>;
+            results: Array<{ status: string; errorCode?: string; entity?: unknown }>;
           };
           expect(parsed.results).toHaveLength(1);
           expect(parsed.results[0]?.status).toBe("rejected");
+          expect(parsed.results[0]?.entity).toBeUndefined();
           expect(["FORBIDDEN", "NOT_FOUND"]).toContain(parsed.results[0]?.errorCode ?? "");
         },
       },
@@ -2434,6 +2904,76 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           } else {
             expect([200, 201]).toContain(status);
           }
+        },
+      },
+      {
+        name: "GET /projects leaks zero secret projects",
+        method: "GET",
+        path: "/api/v1/projects",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretProject.id);
+        },
+      },
+      {
+        name: "GET /workflow-states leaks zero secret states",
+        method: "GET",
+        path: "/api/v1/workflow-states",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretWorkflowState.id);
+        },
+      },
+      {
+        name: "GET /entity-links leaks zero secret links",
+        method: "GET",
+        path: "/api/v1/entity-links",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretEntityLink.id);
+        },
+      },
+      {
+        name: "GET /entity-tags leaks zero secret tags",
+        method: "GET",
+        path: "/api/v1/entity-tags",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain('"secret"');
+        },
+      },
+      {
+        name: "GET /entity-attachments leaks zero secret bindings",
+        method: "GET",
+        path: "/api/v1/entity-attachments",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /entities/query leaks zero secret entities",
+        method: "POST",
+        path: "/api/v1/entities/query",
+        body: { limit: 50 },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretTask.id);
+          expect(raw).not.toContain(secretProject.id);
+        },
+      },
+      {
+        name: "GET /guidance/resolve leaks zero secret guidance",
+        method: "GET",
+        path: "/api/v1/guidance/resolve",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
         },
       },
       {
@@ -2640,7 +3180,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           tool: "manage_thread_binding",
           args: {
             action: "bind",
-            documentId: secretArticle.id,
+            targetType: "document",
+            targetId: secretArticle.id,
             adeKind: "codex",
             externalThreadId: "thr_mcp_hack",
             title: "Hack",
@@ -2673,23 +3214,30 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "upsert_task",
-          args: { taskId: secretNode.id, scheduledDate: "2026-12-31" },
+          tool: "manage_task",
+          args: { action: "update", taskId: secretTask.id, scheduledDate: "2026-12-31" },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "upsert_task",
-          args: { documentId: secretOutline.id, title: "hack task" },
+          tool: "manage_task",
+          args: { action: "create", spaceId: spcSecret.id, title: "hack task" },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "list_highlights",
-          args: { documentId: secretArticle.id },
+          tool: "manage_comment",
+          args: { action: "list", targetType: "document", targetId: secretArticle.id },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "create_highlight",
-          args: { documentId: secretArticle.id, quote: SECRET_CANARY, color: "amber" },
+          tool: "manage_comment",
+          args: {
+            action: "create",
+            targetType: "document",
+            targetId: secretArticle.id,
+            anchorKind: "text_quote",
+            anchor: { quote: SECRET_CANARY },
+            color: "amber",
+          },
           actors: ACTIVE_RESTRICTED,
         },
         {
@@ -2708,28 +3256,48 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "get_space_schema",
+          tool: "discover_schema",
           args: { spaceId: spcSecret.id },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "upsert_space_schema",
-          args: { spaceId: spcSecret.id, fields: [] },
+          tool: "manage_project",
+          args: {
+            action: "update",
+            projectId: secretProject.id,
+            name: "Tampered Secret Project",
+          },
+          actors: ACTIVE_RESTRICTED,
+        },
+        {
+          tool: "manage_project",
+          args: {
+            action: "create",
+            spaceId: spcSecret.id,
+            name: "Hack Project",
+          },
+          actors: ACTIVE_RESTRICTED,
+        },
+        {
+          tool: "manage_entity_link",
+          args: {
+            action: "create",
+            srcType: "document",
+            srcId: secretArticle.id,
+            dstType: "document",
+            dstId: allowedArticle.id,
+            relationKind: "relates_to",
+          },
           actors: ACTIVE_RESTRICTED,
         },
         {
           tool: "request_human_decision",
-          args: { documentId: secretArticle.id, question: "Allow leak?" },
-          actors: ACTIVE_RESTRICTED,
-        },
-        {
-          tool: "list_highlights",
-          args: { documentId: secretArticle.id, includeComments: true },
+          args: { targetType: "document", targetId: secretArticle.id, question: "Allow leak?" },
           actors: ACTIVE_RESTRICTED,
         },
         {
           tool: "reply_comment_thread",
-          args: { highlightId: secretHighlight.id, bodyMarkdown: "hack" },
+          args: { commentId: secretComment.id, bodyMarkdown: "hack" },
           actors: ACTIVE_RESTRICTED,
         },
         {
@@ -2777,11 +3345,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         }
       }
 
+      const MCP_DOC_READERS: readonly Exclude<ActorKey, "revoked">[] = ["readOnly", "appendOnly"];
       const mcpIsolatedCases: readonly McpIsolatedCase[] = [
         {
           tool: "list_spaces",
           args: {},
-          actors: ACTIVE_RESTRICTED,
+          actors: MCP_DOC_READERS,
           assertClean: (text) => {
             expect(text).not.toContain(spcSecret.id);
             expect(text).not.toContain("Secret Space");
@@ -2790,19 +3359,15 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         {
           tool: "search_documents",
           args: { q: SECRET_CANARY, mode: "keyword" },
-          actors: ACTIVE_RESTRICTED,
+          actors: MCP_DOC_READERS,
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
           tool: "list_documents",
           args: {},
-          actors: ACTIVE_RESTRICTED,
-          assertClean: (text, actor) => {
+          actors: MCP_DOC_READERS,
+          assertClean: (text) => {
             assertNoSecretLeak(text);
-            if (actor === "wrongKind") {
-              expect(text).not.toContain(allowedArticle.id);
-              expect(text).not.toContain(allowedOutline.id);
-            }
           },
         },
         {
@@ -2812,27 +3377,27 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
-          tool: "list_tasks",
-          args: {},
+          tool: "query_entities",
+          args: { entityTypes: ["task"] },
           actors: ACTIVE_RESTRICTED,
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
           tool: "search_documents",
           args: { q: SECRET_CANARY, mode: "hybrid" },
-          actors: ACTIVE_RESTRICTED,
+          actors: MCP_DOC_READERS,
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
           tool: "get_context_pack",
           args: { slug: "matrix-mixed-pack", maxTokens: 1000 },
-          actors: ACTIVE_RESTRICTED,
+          actors: MCP_DOC_READERS,
           assertClean: assertContextPackClean,
         },
         {
           tool: "get_viewer_context",
           args: {},
-          actors: ACTIVE_RESTRICTED,
+          actors: MCP_DOC_READERS,
           assertClean: (text) => {
             assertNoSecretLeak(text);
             expect(JSON.parse(text)).toEqual({ visible: false, reason: "out_of_scope" });
@@ -2874,13 +3439,17 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           .map((item) => ("text" in item ? item.text : ""))
           .join("\n");
         expect(scopeText).not.toContain(spcSecret.id);
-        expect(scopeText).toContain(spcAllowed.id);
         const parsedScope = JSON.parse(scopeText) as {
           readonly activeToolsets: string[];
           readonly visibleSpaces: Array<{ id: string }>;
         };
         expect(parsedScope.activeToolsets.length).toBeGreaterThan(0);
-        expect(parsedScope.visibleSpaces.every((s) => s.id === spcAllowed.id)).toBe(true);
+        if (actor === "wrongKind") {
+          expect(parsedScope.visibleSpaces).toEqual([]);
+        } else {
+          expect(scopeText).toContain(spcAllowed.id);
+          expect(parsedScope.visibleSpaces.every((s) => s.id === spcAllowed.id)).toBe(true);
+        }
 
         // 2. inkade://daily/today MUST fail closed with ZERO side-effect (no daily outline created)
         let dailyThrew = false;
@@ -2905,17 +3474,27 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         }
         expect(secretDocThrew).toBe(true);
 
-        // 4. inkade://pack/matrix-mixed-pack MUST filter secret docs and respect allowedKinds
-        const packRes = await mcpClients[actor].readResource({
-          uri: "inkade://pack/matrix-mixed-pack",
-        });
-        const packText = packRes.contents
-          .map((item) => ("text" in item ? item.text : ""))
-          .join("\n");
-        expect(packText).not.toContain(SECRET_CANARY);
-        expect(packText).not.toContain(secretArticle.id);
+        // 4. inkade://pack/matrix-mixed-pack MUST filter secret docs and respect allowedEntityTypes
         if (actor === "wrongKind") {
-          expect(packText).not.toContain(allowedArticle.id);
+          let wrongPackThrew = false;
+          try {
+            await mcpClients[actor].readResource({
+              uri: "inkade://pack/matrix-mixed-pack",
+            });
+          } catch (err) {
+            wrongPackThrew = true;
+            expect(err instanceof Error ? err.message : String(err)).not.toContain(SECRET_CANARY);
+          }
+          expect(wrongPackThrew).toBe(true);
+        } else {
+          const packRes = await mcpClients[actor].readResource({
+            uri: "inkade://pack/matrix-mixed-pack",
+          });
+          const packText = packRes.contents
+            .map((item) => ("text" in item ? item.text : ""))
+            .join("\n");
+          expect(packText).not.toContain(SECRET_CANARY);
+          expect(packText).not.toContain(secretArticle.id);
         }
       }
 
@@ -2927,20 +3506,20 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         includeDescendants: true,
         denyHardDelete: true,
       });
-      const dailyClipOnlyTok = await issueToken("matrix-daily-clip-only", {
+      const dailyTaskOnlyTok = await issueToken("matrix-daily-task-only", {
         permission: "write",
         spaceIds: [DEFAULT_SPACE_IDS.daily],
         includeDescendants: true,
-        allowedKinds: ["clip"],
+        allowedEntityTypes: ["task"],
         denyHardDelete: true,
       });
       const dailyReadClient = new Client({ name: "matrix-daily-read", version: "1.0.0" });
       const dailyReadTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${dailyReadOnlyTok.rawToken}` } },
       });
-      const dailyClipClient = new Client({ name: "matrix-daily-clip", version: "1.0.0" });
+      const dailyClipClient = new Client({ name: "matrix-daily-task-only", version: "1.0.0" });
       const dailyClipTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-        requestInit: { headers: { authorization: `Bearer ${dailyClipOnlyTok.rawToken}` } },
+        requestInit: { headers: { authorization: `Bearer ${dailyTaskOnlyTok.rawToken}` } },
       });
       transports.push(dailyReadTransport, dailyClipTransport);
       await dailyReadClient.connect(dailyReadTransport);
@@ -3150,7 +3729,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       };
       const namesAfterHijack = listAfterHijack.result.tools.map((t) => t.name);
       expect(namesAfterHijack).toContain("list_documents");
-      expect(namesAfterHijack).not.toContain("list_tasks");
+      expect(namesAfterHijack).not.toContain("manage_task");
 
       // --- X-Inkade-Mcp-Ui: 1 header enables show_inkade_view without experimental capability ---
       const uiHeaderClient = new Client({ name: "matrix-mcp-ui-header", version: "1.0.0" });

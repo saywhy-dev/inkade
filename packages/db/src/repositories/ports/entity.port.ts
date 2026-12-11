@@ -292,6 +292,7 @@ export interface EntityCommentRepo {
     workspaceId: WorkspaceId,
     commentId: EntityCommentId,
     input: UpdateEntityCommentInput,
+    options?: { readonly resolvedByType?: ActorType | null | undefined },
   ): Promise<EntityCommentRecord>;
   deleteComment(workspaceId: WorkspaceId, commentId: EntityCommentId): Promise<void>;
   markCommentsSentToAgent(

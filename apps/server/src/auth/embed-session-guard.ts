@@ -133,13 +133,46 @@ export interface EmbedMessageTarget {
   readonly target: EntityRef | null;
 }
 
-/**
- * Extracts explicit or path-encoded document/task/project/space targets from an embed bridge
- * message so both `/embed/command` and `/embed/shell-event` enforce fail-closed scope boundaries.
- */
-export function extractEmbedMessageTarget(
-  message: HostToInkadeMessage | InkadeToHostMessage,
-): EmbedMessageTarget {
+interface RawEmbedFields {
+  rawDocId: string | null;
+  rawSpaceId: string | null;
+  rawPath: string | null;
+  explicitTarget: EntityRef | null;
+  rawTaskId: string | null;
+  rawProjectId: string | null;
+}
+
+const PATH_TARGET_KINDS: Readonly<Record<string, "doc" | "space" | "task" | "project">> = {
+  documents: "doc",
+  docs: "doc",
+  spaces: "space",
+  tasks: "task",
+  projects: "project",
+};
+
+function parseExplicitEmbedRef(entityType: unknown, entityId: unknown): EntityRef | null {
+  if (!entityType || !entityId) return null;
+  const parsed = entityRefSchema.safeParse({ entityType, entityId });
+  if (!parsed.success) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid embed target entity reference");
+  }
+  return parsed.data;
+}
+
+function parseBrandedIdOrThrow<T extends string>(
+  schema: { readonly safeParse: (v: unknown) => { readonly success: true; readonly data: string } | { readonly success: false } },
+  raw: string,
+  fieldLabel: string,
+  brand: (v: string) => T,
+): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new InkadeError("VALIDATION_ERROR", `Invalid embed target ${fieldLabel} "${raw}"`);
+  }
+  return brand(parsed.data);
+}
+
+function extractRawEmbedFields(message: HostToInkadeMessage | InkadeToHostMessage): RawEmbedFields {
   let rawDocId: string | null = null;
   let rawSpaceId: string | null = null;
   let rawPath: string | null = null;
@@ -148,16 +181,7 @@ export function extractEmbedMessageTarget(
   switch (message.type) {
     case "host.goto_anchor":
       rawDocId = message.payload.documentId ?? null;
-      if (message.payload.entityType && message.payload.entityId) {
-        const parsedRef = entityRefSchema.safeParse({
-          entityType: message.payload.entityType,
-          entityId: message.payload.entityId,
-        });
-        if (!parsedRef.success) {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid embed target entity reference");
-        }
-        explicitTarget = parsedRef.data;
-      }
+      explicitTarget = parseExplicitEmbedRef(message.payload.entityType, message.payload.entityId);
       break;
     case "host.navigate":
       rawPath = message.payload.path;
@@ -169,16 +193,7 @@ export function extractEmbedMessageTarget(
       break;
     case "inkade.place_changed":
       rawDocId = message.payload.documentId ?? null;
-      if (message.payload.entityType && message.payload.entityId) {
-        const parsedRef = entityRefSchema.safeParse({
-          entityType: message.payload.entityType,
-          entityId: message.payload.entityId,
-        });
-        if (!parsedRef.success) {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid embed target entity reference");
-        }
-        explicitTarget = parsedRef.data;
-      }
+      explicitTarget = parseExplicitEmbedRef(message.payload.entityType, message.payload.entityId);
       if ("spaceId" in message.payload && typeof message.payload.spaceId === "string") {
         rawSpaceId = message.payload.spaceId;
       }
@@ -195,70 +210,62 @@ export function extractEmbedMessageTarget(
       break;
   }
 
-  let rawTaskId: string | null =
-    explicitTarget?.entityType === "task" ? explicitTarget.entityId : null;
-  let rawProjectId: string | null =
-    explicitTarget?.entityType === "project" ? explicitTarget.entityId : null;
-  if (!rawDocId && explicitTarget?.entityType === "document") {
-    rawDocId = explicitTarget.entityId;
-  }
-  if (!rawSpaceId && explicitTarget?.entityType === "space") {
-    rawSpaceId = explicitTarget.entityId;
-  }
+  return {
+    rawDocId: rawDocId ?? (explicitTarget?.entityType === "document" ? explicitTarget.entityId : null),
+    rawSpaceId: rawSpaceId ?? (explicitTarget?.entityType === "space" ? explicitTarget.entityId : null),
+    rawPath,
+    explicitTarget,
+    rawTaskId: explicitTarget?.entityType === "task" ? explicitTarget.entityId : null,
+    rawProjectId: explicitTarget?.entityType === "project" ? explicitTarget.entityId : null,
+  };
+}
 
-  if (rawPath) {
-    const pathnameOnly = rawPath.split(/[?#]/, 1)[0] ?? "";
-    const decodedPath = safeDecodeUriComponent(pathnameOnly);
-    const segments = decodedPath.split("/").filter(Boolean);
-    for (let i = 0; i < segments.length - 1; i += 1) {
-      const seg = segments[i];
-      const next = segments[i + 1];
-      if (!next) continue;
-      if (!rawDocId && (seg === "documents" || seg === "docs")) {
-        rawDocId = next;
-      } else if (!rawSpaceId && seg === "spaces") {
-        rawSpaceId = next;
-      } else if (!rawTaskId && seg === "tasks") {
-        rawTaskId = next;
-      } else if (!rawProjectId && seg === "projects") {
-        rawProjectId = next;
-      }
-    }
+function mergePathTargets(fields: RawEmbedFields): void {
+  if (!fields.rawPath) return;
+  const pathnameOnly = fields.rawPath.split(/[?#]/, 1)[0] ?? "";
+  const segments = safeDecodeUriComponent(pathnameOnly).split("/").filter(Boolean);
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    const seg = segments[i];
+    const next = segments[i + 1];
+    const kind = seg ? PATH_TARGET_KINDS[seg] : undefined;
+    if (!next || !kind) continue;
+    if (kind === "doc" && !fields.rawDocId) fields.rawDocId = next;
+    else if (kind === "space" && !fields.rawSpaceId) fields.rawSpaceId = next;
+    else if (kind === "task" && !fields.rawTaskId) fields.rawTaskId = next;
+    else if (kind === "project" && !fields.rawProjectId) fields.rawProjectId = next;
   }
+}
 
-  let documentId: DocumentId | null = null;
-  if (rawDocId) {
-    const parsedDoc = documentIdSchema.safeParse(rawDocId);
-    if (!parsedDoc.success) {
-      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target documentId "${rawDocId}"`);
-    }
-    documentId = asDocumentId(parsedDoc.data);
-  }
+/**
+ * Extracts explicit or path-encoded document/task/project/space targets from an embed bridge
+ * message so both `/embed/command` and `/embed/shell-event` enforce fail-closed scope boundaries.
+ */
+export function extractEmbedMessageTarget(
+  message: HostToInkadeMessage | InkadeToHostMessage,
+): EmbedMessageTarget {
+  const fields = extractRawEmbedFields(message);
+  mergePathTargets(fields);
 
-  let spaceId: SpaceId | null = null;
-  if (rawSpaceId) {
-    const parsedSpace = spaceIdSchema.safeParse(rawSpaceId);
-    if (!parsedSpace.success) {
-      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target spaceId "${rawSpaceId}"`);
-    }
-    spaceId = asSpaceId(parsedSpace.data);
-  }
+  const documentId = fields.rawDocId
+    ? parseBrandedIdOrThrow(documentIdSchema, fields.rawDocId, "documentId", asDocumentId)
+    : null;
+  const spaceId = fields.rawSpaceId
+    ? parseBrandedIdOrThrow(spaceIdSchema, fields.rawSpaceId, "spaceId", asSpaceId)
+    : null;
 
-  let resolvedTarget: EntityRef | null = explicitTarget;
+  let resolvedTarget: EntityRef | null = fields.explicitTarget;
   if (!resolvedTarget && documentId) {
     resolvedTarget = { entityType: "document", entityId: documentId };
-  } else if (!resolvedTarget && rawTaskId) {
-    const parsedTask = taskIdSchema.safeParse(rawTaskId);
-    if (!parsedTask.success) {
-      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target taskId "${rawTaskId}"`);
-    }
-    resolvedTarget = { entityType: "task", entityId: asTaskId(parsedTask.data) };
-  } else if (!resolvedTarget && rawProjectId) {
-    const parsedProj = projectIdSchema.safeParse(rawProjectId);
-    if (!parsedProj.success) {
-      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target projectId "${rawProjectId}"`);
-    }
-    resolvedTarget = { entityType: "project", entityId: asProjectId(parsedProj.data) };
+  } else if (!resolvedTarget && fields.rawTaskId) {
+    resolvedTarget = {
+      entityType: "task",
+      entityId: parseBrandedIdOrThrow(taskIdSchema, fields.rawTaskId, "taskId", asTaskId),
+    };
+  } else if (!resolvedTarget && fields.rawProjectId) {
+    resolvedTarget = {
+      entityType: "project",
+      entityId: parseBrandedIdOrThrow(projectIdSchema, fields.rawProjectId, "projectId", asProjectId),
+    };
   } else if (!resolvedTarget && spaceId) {
     resolvedTarget = { entityType: "space", entityId: spaceId };
   }

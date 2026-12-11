@@ -1,3 +1,4 @@
+import { PrincipalResolver } from "../../auth/principal-resolver.ts";
 import { ArtifactService, resolveSandboxRuntimeConfig } from "../artifact-service.ts";
 import { ImportService } from "../import-service.ts";
 import { PdfService } from "../pdf-service.ts";
@@ -48,13 +49,22 @@ function createPipelineServices(
     document,
     attachment,
     threadBinding,
+    wake,
   } = core;
-  const { aiRewrite, highlight, contextPack, viewQuery } = features;
+  const { aiRewrite, entityComment, contextPack, viewQuery } = features;
+  const principalResolver =
+    deps.principalResolver ??
+    new PrincipalResolver({
+      tokenRuleRepo: deps.repos.tokenRule,
+      workspaceRepo: deps.repos.workspace,
+    });
   const importHub = new ImportService({
     documentRepo: deps.repos.document,
-    revisionLinkRepo: deps.repos.revisionLink,
+    revisionRepo: deps.repos.revision,
+    entityLinkRepo: deps.repos.entityLink,
+    entityTagRepo: deps.repos.entityTag,
     spaceRepo: deps.repos.space,
-    propertySchemaRepo: deps.repos.propertySchema,
+    entityPropertyRepo: deps.repos.entityProperty,
     documentService: document,
     outlineRepo: deps.repos.outline,
     attachmentService: attachment,
@@ -108,7 +118,12 @@ function createPipelineServices(
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
       tokenRuleRepo: deps.repos.tokenRule,
-      revisionLinkRepo: deps.repos.revisionLink,
+      revisionRepo: deps.repos.revision,
+      taskRepo: deps.repos.task,
+      projectRepo: deps.repos.project,
+      entityTagRepo: deps.repos.entityTag,
+      workspaceRepo: deps.repos.workspace,
+      principalResolver,
       documentService: document,
       outlineService: outline,
       contextPackService: contextPack,
@@ -116,6 +131,7 @@ function createPipelineServices(
       threadBindingService: threadBinding,
       auditService: audit,
       sseHub: deps.sseHub,
+      logger: deps.logger,
       onDocumentChanged: notifyDocumentChanged,
     },
     deps.briefingTransport,
@@ -136,20 +152,33 @@ function createPipelineServices(
       runtimeConfig: deps.sandboxRuntimeConfig ?? resolveSandboxRuntimeConfig(),
       viewQueryService: viewQuery,
       attachmentService: attachment,
-      highlightService: highlight,
+      entityCommentService: entityComment,
       documentService: document,
       auditService: audit,
+      wakeService: wake,
     },
   );
 
   return { importHub, pdf, ingest, briefing, viewerContext, artifact };
 }
 
-function createInfrastructureServices(deps: CreateInkadeServicesDeps, core: CoreServices) {
+function createInfrastructureServices(
+  deps: CreateInkadeServicesDeps,
+  core: CoreServices,
+  features: FeatureServices,
+) {
   const { document, outline, audit } = core;
+  const {
+    task: taskService,
+    project: projectService,
+    workflowState: workflowStateService,
+    entityComment: entityCommentService,
+    entityLink: entityLinkService,
+  } = features;
   const workspaceHealth = new WorkspaceHealthService({
     documentService: document,
-    revisionLinkRepo: deps.repos.revisionLink,
+    entityLinkRepo: deps.repos.entityLink,
+    revisionRepo: deps.repos.revision,
     auditService: audit,
   });
   const workspaceSaas = new WorkspaceSaasService({
@@ -167,8 +196,16 @@ function createInfrastructureServices(deps: CreateInkadeServicesDeps, core: Core
     spaceRepo: deps.repos.space,
     documentRepo: deps.repos.document,
     outlineRepo: deps.repos.outline,
-    revisionLinkRepo: deps.repos.revisionLink,
-    propertySchemaRepo: deps.repos.propertySchema,
+    revisionRepo: deps.repos.revision,
+    taskRepo: deps.repos.task,
+    projectRepo: deps.repos.project,
+    workflowStateRepo: deps.repos.workflowState,
+    entityCommentRepo: deps.repos.entityComment,
+    entityLinkRepo: deps.repos.entityLink,
+    entityTagRepo: deps.repos.entityTag,
+    entityAttachmentRepo: deps.repos.entityAttachment,
+    entityPropertyRepo: deps.repos.entityProperty,
+    savedViewRepo: deps.repos.savedView,
     workspaceRepo: deps.repos.workspace,
     preferencesRepo: deps.repos.preferences,
     attachmentRepo: deps.repos.attachment,
@@ -176,6 +213,11 @@ function createInfrastructureServices(deps: CreateInkadeServicesDeps, core: Core
     sseHub: deps.sseHub,
     documentService: document,
     outlineService: outline,
+    taskService,
+    projectService,
+    workflowStateService,
+    entityCommentService,
+    entityLinkService,
     blobReader: syncBlobStore,
   });
   const syncPull = new SyncPullService({
@@ -197,5 +239,8 @@ export function createAdvancedServices(
   core: CoreServices,
   features: FeatureServices,
 ): AdvancedServices {
-  return { ...createPipelineServices(deps, core, features), ...createInfrastructureServices(deps, core) };
+  return {
+    ...createPipelineServices(deps, core, features),
+    ...createInfrastructureServices(deps, core, features),
+  };
 }

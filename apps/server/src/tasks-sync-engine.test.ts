@@ -1,120 +1,213 @@
 import { describe, expect, test } from "bun:test";
-import { createSqliteDatabase, DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import {
+  asUserId,
+  createClientDeterministicId,
+  DEFAULT_LOCAL_OWNER_ID,
+  ID_PREFIXES,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+  type TaskRecord,
+} from "@inkade/core";
+import { createSqliteDatabase, DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "./test/harness.ts";
 
 registerAutoCleanup();
 
-describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
-  test("indexes Markdown article tasks into /api/v1/tasks, writes back via AST without clobbering prose, and creates revision", async () => {
-    const customDocBody = [
-      "# Backend Specs",
-      "",
-      "Intro prose line must remain verbatim.",
-      "",
-      "```markdown",
-      "- [ ] Ignored code block item",
-      "```",
-      "",
-      "- [ ] Migrate SQLite indexes !p1",
-      "- [x] Ship Phase 40",
-    ].join("\n");
-
+describe("V2 Task Sync Engine Push/Pull/Conflict, TokenScope & Read-Only ICS Calendar API", () => {
+  test("pushes task.create/task.update/task.delete via sync engine, reconciles recurrence, rejects stale baseVersion, and pulls across clients", async () => {
     const {
-      instance: { app, repos },
+      instance: { app },
     } = await createTestApp({ inMemory: true, localAutoAuth: true });
 
-    const createDocRes = await app.request("/api/v1/documents", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
-        title: "Storage Migration RFC",
-        contentMarkdown: customDocBody,
-        tags: ["eng"],
-      }),
+    const fetchInProcess = (input: string | URL | Request, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      return Promise.resolve(app.request(req));
+    };
+    const clientA = createInkadeClient({
+      baseUrl: "http://inkade.test",
+      fetch: fetchInProcess,
     });
-    expect(createDocRes.status).toBe(201);
-    const { document: doc } = (await createDocRes.json()) as {
-      document: { id: string; version: number };
-    };
-
-    const mdTasksRes = await app.request("/api/v1/tasks?sourceEngine=markdown");
-    expect(mdTasksRes.status).toBe(200);
-    const { tasks: mdTasks } = (await mdTasksRes.json()) as {
-      tasks: Array<{
-        taskId: string;
-        sourceEngine: string;
-        node: { id: string; contentText: string; checked: boolean; priority?: string };
-        document: { id: string; kind: string };
-      }>;
-    };
-    expect(mdTasks).toHaveLength(2);
-    const openMd = mdTasks.find((t) => t.node.contentText === "Migrate SQLite indexes");
-    expect(openMd).toBeDefined();
-    expect(openMd!.sourceEngine).toBe("markdown");
-    expect(openMd!.document.kind).toBe("article");
-    expect(openMd!.node.priority).toBe("p1");
-
-    // Drag / update via PATCH /api/v1/tasks/:taskId (schedule timeblock + dueDate + complete toggle)
-    const patchRes = await app.request(`/api/v1/tasks/${openMd!.taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        checked: true,
-        scheduledDate: "2026-11-26",
-        scheduledStartMin: 14 * 60 + 30,
-        durationMin: 90,
-        dueDate: "2026-11-29",
-      }),
+    const clientB = createInkadeClient({
+      baseUrl: "http://inkade.test",
+      fetch: fetchInProcess,
     });
-    expect(patchRes.status).toBe(200);
-    const patchPayload = (await patchRes.json()) as {
-      node: { checked: boolean; scheduledStartMin: number; durationMin: number; dueDate: string };
-      document: { version: number; contentMarkdown: string };
-    };
-    expect(patchPayload.node.checked).toBe(true);
-    expect(patchPayload.node.scheduledStartMin).toBe(870);
-    expect(patchPayload.node.durationMin).toBe(90);
-    expect(patchPayload.node.dueDate).toBe("2026-11-29");
-    expect(patchPayload.document.version).toBe(2);
-    expect(patchPayload.document.contentMarkdown).toContain(
-      "Intro prose line must remain verbatim.",
-    );
-    expect(patchPayload.document.contentMarkdown).toContain(
-      "- [x] Migrate SQLite indexes 📅2026-11-26 ⏰14:30-16:00 ⏳2026-11-29 !p1",
-    );
 
-    const revs = await repos.revisionLink.listRevisions(doc.id);
-    expect(revs.some((r) => r.changeSummary === "Updated task via task board")).toBe(true);
+    const deterministicTaskId = createClientDeterministicId(ID_PREFIXES.task);
+
+    // Offline replay & sync.push: create task -> complete + timeblock update
+    const push1 = await clientA.sync.push({
+      clientId: "cli_sync_tasks_a",
+      mutations: [
+        {
+          mutationId: "mut_tsk_create_1",
+          clientId: "cli_sync_tasks_a",
+          clientSeq: 1,
+          partitionKey: `task:${deterministicTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.create",
+            entityId: deterministicTaskId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "Migrate SQLite indexes",
+              priority: "p1",
+              recurrenceRule: "weekly",
+              parseQuickSyntax: false,
+            },
+          },
+        },
+        {
+          mutationId: "mut_tsk_complete_1",
+          clientId: "cli_sync_tasks_a",
+          clientSeq: 2,
+          partitionKey: `task:${deterministicTaskId}`,
+          dependsOn: ["mut_tsk_create_1"],
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.update",
+            entityId: deterministicTaskId,
+            baseVersion: 1,
+            patch: {
+              completed: true,
+              scheduledDate: "2026-11-26",
+              scheduledStartMin: 14 * 60 + 30,
+              durationMin: 90,
+              dueDate: "2026-11-29",
+            },
+          },
+        },
+      ],
+    });
+    expect(push1.results).toHaveLength(2);
+    expect(push1.results[0]?.status).toBe("applied");
+    expect(push1.results[1]?.status).toBe("applied");
+    // Completing recurring task increments version for the update + recurrence link update (1 -> 3)
+    expect(push1.results[1]?.newVersion).toBe(3);
+
+    const syncedTask = await clientA.tasks.get(deterministicTaskId);
+    expect(syncedTask.version).toBe(3);
+    expect(syncedTask.completedAt).not.toBeNull();
+    expect(syncedTask.scheduledStartMin).toBe(870);
+    expect(syncedTask.durationMin).toBe(90);
+    expect(syncedTask.dueDate).toBe("2026-11-29");
+    expect(syncedTask.spawnedNextTaskId).toMatch(/^tsk_/);
+
+    // Replaying exact mutationId is idempotent
+    const replay = await clientA.sync.push({
+      clientId: "cli_sync_tasks_a",
+      mutations: [
+        {
+          mutationId: "mut_tsk_complete_1",
+          clientId: "cli_sync_tasks_a",
+          clientSeq: 2,
+          partitionKey: `task:${deterministicTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.update",
+            entityId: deterministicTaskId,
+            baseVersion: 1,
+            patch: { completed: true },
+          },
+        },
+      ],
+    });
+    expect(replay.results[0]?.status).toBe("applied");
+    expect(replay.results[0]?.idempotentReplay).toBe(true);
+
+    // Offline Client B pushing stale baseVersion=1 gets VERSION_CONFLICT rejection, then succeeds with baseVersion=2
+    const conflictPush = await clientB.sync.push({
+      clientId: "cli_sync_tasks_b",
+      mutations: [
+        {
+          mutationId: "mut_tsk_conflict_1",
+          clientId: "cli_sync_tasks_b",
+          clientSeq: 1,
+          partitionKey: `task:${deterministicTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.update",
+            entityId: deterministicTaskId,
+            baseVersion: 1,
+            patch: { priority: "p3" },
+          },
+        },
+      ],
+    });
+    expect(conflictPush.results[0]?.status).toBe("rejected");
+    expect(conflictPush.results[0]?.errorCode).toBe("VERSION_CONFLICT");
+
+    const pullRes = await clientB.sync.pull({
+      clientId: "cli_sync_tasks_b",
+      minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+    });
+    const pulledTaskIds = pullRes.entries
+      .filter((r) => r.entityType === "task" && r.op === "put")
+      .map((r) => r.entityId);
+    expect(pulledTaskIds).toContain(deterministicTaskId);
+    expect(pulledTaskIds).toContain(syncedTask.spawnedNextTaskId!);
+
+    const resolvedPush = await clientB.sync.push({
+      clientId: "cli_sync_tasks_b",
+      mutations: [
+        {
+          mutationId: "mut_tsk_retry_1",
+          clientId: "cli_sync_tasks_b",
+          clientSeq: 2,
+          partitionKey: `task:${deterministicTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.update",
+            entityId: deterministicTaskId,
+            baseVersion: 3,
+            patch: { priority: "p2" },
+          },
+        },
+        {
+          mutationId: "mut_tsk_delete_spawned",
+          clientId: "cli_sync_tasks_b",
+          clientSeq: 3,
+          partitionKey: `task:${syncedTask.spawnedNextTaskId!}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.delete",
+            entityId: syncedTask.spawnedNextTaskId!,
+          },
+        },
+      ],
+    });
+    expect(resolvedPush.results[0]?.status).toBe("applied");
+    expect(resolvedPush.results[1]?.status).toBe("applied");
+    const updatedAfterConflict = await clientA.tasks.get(deterministicTaskId);
+    expect(updatedAfterConflict.priority).toBe("p2");
+    expect(updatedAfterConflict.version).toBe(4);
   });
 
-  test("enforces TokenScope on cross-engine /api/v1/tasks queries and mutations", async () => {
+  test("enforces TokenScope across /api/v1/tasks queries, mutations, and sync task ops", async () => {
     const {
-      instance: { app, repos, services },
+      instance: { app, services },
     } = await createTestApp({
       inMemory: true,
       localAutoAuth: false,
     });
-    const defaultWorkspaceId = DEFAULT_WORKSPACE_ID;
-    await repos.document.createDocument(defaultWorkspaceId, {
+    const adminPrincipal = makeOwnerPrincipal();
+    const secretTask = await services.task.createTask(adminPrincipal, {
       spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Secret Research Doc",
-      contentMarkdown: "- [ ] Confidential item\n",
+      title: "Confidential item",
       tags: ["secret"],
-      pinned: false,
+      parseQuickSyntax: false,
     });
-    await repos.document.createDocument(defaultWorkspaceId, {
+    await services.task.createTask(adminPrincipal, {
       spaceId: DEFAULT_SPACE_IDS.projects,
-      kind: "outline",
-      title: "Public Project Plan",
-      contentMarkdown: "",
+      title: "Public project task",
       tags: ["public"],
-      pinned: false,
+      parseQuickSyntax: false,
     });
 
-    const tokenRes = await services.token.createToken(makeOwnerPrincipal(), {
+    const projectsReadToken = await services.token.createToken(adminPrincipal, {
       name: "Projects Read Token",
       scope: {
         permission: "read",
@@ -123,31 +216,68 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
         denyHardDelete: true,
       },
     });
+    const projectsWriteToken = await services.token.createToken(adminPrincipal, {
+      name: "Projects Write Token",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.projects],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
 
     const scopedListRes = await app.request("/api/v1/tasks", {
-      headers: { Authorization: `Bearer ${tokenRes.rawToken}` },
+      headers: { Authorization: `Bearer ${projectsReadToken.rawToken}` },
     });
     expect(scopedListRes.status).toBe(200);
     const { tasks } = (await scopedListRes.json()) as {
-      tasks: Array<{ node: { contentText: string } }>;
+      tasks: Array<TaskRecord>;
     };
-    expect(tasks.some((t) => t.node.contentText === "Confidential item")).toBe(false);
+    expect(tasks.some((t) => t.title === "Confidential item")).toBe(false);
+    expect(tasks.some((t) => t.title === "Public project task")).toBe(true);
 
-    // Get secret task ID with unrestricted doc lookup
-    const mdRows = await repos.outline.listDocumentTasks(defaultWorkspaceId, {
-      sourceEngine: "markdown",
-    });
-    const secretTaskId = mdRows[0]!.task.id;
-
-    const deniedPatchRes = await app.request(`/api/v1/tasks/${secretTaskId}`, {
+    const deniedPatchRes = await app.request(`/api/v1/tasks/${secretTask.id}`, {
       method: "PATCH",
       headers: {
-        Authorization: `Bearer ${tokenRes.rawToken}`,
+        Authorization: `Bearer ${projectsWriteToken.rawToken}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ scheduledDate: "2026-11-27" }),
     });
     expect(deniedPatchRes.status).toBe(404);
+
+    // Sync push targeting unauthorized research space is rejected
+    const scopedClient = createInkadeClient({
+      baseUrl: "http://inkade.test",
+      token: projectsWriteToken.rawToken,
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        return Promise.resolve(app.request(req));
+      },
+    });
+    const blockedSyncTaskId = createClientDeterministicId(ID_PREFIXES.task);
+    const deniedPush = await scopedClient.sync.push({
+      clientId: "cli_scoped_projects",
+      mutations: [
+        {
+          mutationId: "mut_denied_research_tsk",
+          clientId: "cli_scoped_projects",
+          clientSeq: 1,
+          partitionKey: `task:${blockedSyncTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            kind: "task.create",
+            entityId: blockedSyncTaskId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "Unauthorized research write",
+              parseQuickSyntax: false,
+            },
+          },
+        },
+      ],
+    });
+    expect(deniedPush.results[0]?.status).toBe("rejected");
   });
 
   test("parses ICS calendar subscription, honors 304 ETag cache, expands RRULE with EXDATE, and exposes read-only events", async () => {
@@ -212,14 +342,12 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
     expect(subscription.etag).toBe('"v1"');
     expect(subscription.lastError).toBeNull();
 
-    // Refresh again -> hits 304 Not Modified cleanly
     const refreshRes = await app.request(`/api/v1/calendar-subscriptions/${subscription.id}/refresh`, {
       method: "POST",
     });
     expect(refreshRes.status).toBe(200);
     expect(fetchCount).toBe(2);
 
-    // List events across Nov 24 - Nov 27 -> 4 days minus Nov 25 EXDATE = 3 events!
     const eventsRes = await app.request(
       "/api/v1/calendar-events?start=2026-11-24&end=2026-11-27",
     );
@@ -298,7 +426,6 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       },
     });
 
-    // Narrow single-space write token cannot read or write workspace-global calendars
     expect(
       (
         await app.request("/api/v1/calendar-subscriptions", {
@@ -329,7 +456,6 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       ).status,
     ).toBe(403);
 
-    // Workspace-wide read token can read subscriptions/events but cannot write
     expect(
       (
         await app.request("/api/v1/calendar-subscriptions", {
@@ -360,7 +486,6 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       ).status,
     ).toBe(403);
 
-    // Workspace-wide write token can create, refresh, update, and delete
     const createdRes = await app.request("/api/v1/calendar-subscriptions", {
       method: "POST",
       headers: {
@@ -400,63 +525,69 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
     ).toBe(200);
   });
 
-  test("P1-10: batchUpdateTasks rolls back outline node changes when markdown document hits 409 conflict", async () => {
+  test("enforces transactional batch task rollback and independent Linear dual-track human/agent delegation", async () => {
     const dbBundle = createSqliteDatabase(":memory:");
     try {
       const {
-        instance: { app, repos },
+        instance: { app, repos, services },
       } = await createTestApp({ dbBundle, localAutoAuth: true });
+      const sdk = createInkadeClient({
+        baseUrl: "http://inkade.test",
+        fetch: (input: string | URL | Request, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          return Promise.resolve(app.request(req));
+        },
+      });
+      const adminPrincipal = makeOwnerPrincipal();
 
-      const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+      const taskA = await services.task.createTask(adminPrincipal, {
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "outline",
-        title: "Batch Atomic Outline",
-        contentMarkdown: "",
-        tags: [],
-        pinned: false,
+        title: "Batch task alpha",
+        parseQuickSyntax: false,
       });
-      const outlineNode = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
-        documentId: outlineDoc.id,
-        contentMarkdown: "Outline task in batch",
-        checked: false,
-      });
-
-      const mdDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+      const taskB = await services.task.createTask(adminPrincipal, {
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
-        title: "Batch Atomic Markdown",
-        contentMarkdown: "- [ ] Markdown task in batch\n",
-        tags: [],
-        pinned: false,
+        title: "Batch task beta",
+        parseQuickSyntax: false,
       });
 
-      const mdTasks = await repos.outline.listDocumentTasks(DEFAULT_WORKSPACE_ID, {
-        sourceEngine: "markdown",
-      });
-      const mdTask = mdTasks.find((t) => t.task.docId === mdDoc.id);
-      expect(mdTask).toBeDefined();
-
-      // Update the underlying SQLite document row concurrently before task index refresh
-      // so TaskService.batchUpdateTasks hits a real 409 CONFLICT inside the SQLite transaction.
-      dbBundle.sqlite
-        .prepare("UPDATE documents SET content_markdown = ?, version = version + 1 WHERE id = ?")
-        .run("# Rewritten concurrently without the original checkbox line\n", mdDoc.id);
-
-      const batchRes = await app.request("/api/v1/tasks/batch-update", {
+      // Unknown workflow statusId in POST /api/v1/tasks/batch aborts cleanly without partial updates
+      const badBatchRes = await app.request("/api/v1/tasks/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          nodeIds: [outlineNode.id, mdTask!.task.id],
-          checked: true,
+          taskIds: [taskA.id, taskB.id],
+          priority: "p1",
+          statusId: "wst_nonexistent",
         }),
       });
-      expect(batchRes.status).toBe(409);
-      const conflictBody = (await batchRes.json()) as { error?: { code?: string } };
-      expect(conflictBody.error?.code).toBe("CONFLICT");
+      expect(badBatchRes.status).toBe(404);
+      const afterBadBatchA = await sdk.tasks.get(taskA.id);
+      const afterBadBatchB = await sdk.tasks.get(taskB.id);
+      expect(afterBadBatchA.priority).toBe("none");
+      expect(afterBadBatchB.priority).toBe("none");
 
-      // Outline node change MUST have been completely rolled back!
-      const nodeAfter = await repos.outline.getOutlineNodeById(outlineDoc.id, outlineNode.id);
-      expect(nodeAfter?.checked).toBe(false);
+      // Linear dual-track: human assigneeId & agent delegatedBindingId operate independently
+      const ownerId = asUserId(DEFAULT_LOCAL_OWNER_ID);
+      await sdk.tasks.assign(taskA.id, { assigneeId: ownerId });
+      const delegated = await sdk.tasks.delegate(taskA.id, {
+        adeKind: "claude-code",
+        externalThreadId: "cc_linear_dual_track_1",
+        title: "Dual-track agent worker",
+      });
+      expect(delegated.task.assigneeId).toBe(ownerId);
+      expect(delegated.task.delegatedBindingId).toBe(delegated.binding.id);
+
+      const assignments = await sdk.tasks.listAssignments(taskA.id);
+      expect(assignments.length).toBeGreaterThanOrEqual(1);
+
+      const released = await sdk.tasks.releaseDelegate(taskA.id, { reason: "user_revoked" });
+      expect(released.delegatedBindingId).toBeNull();
+      expect(released.assigneeId).toBe(ownerId);
+
+      // Clean DB repo state remains readable
+      const repoCheck = await repos.task.getTaskById(taskA.workspaceId, taskA.id);
+      expect(repoCheck?.assigneeId).toBe(ownerId);
     } finally {
       dbBundle.sqlite.close();
     }

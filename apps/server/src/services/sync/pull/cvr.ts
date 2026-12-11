@@ -1,12 +1,15 @@
 import {
-  asDocumentId,
   asSpaceId,
   createClientDeterministicId,
+  CVR_ROOT_ENTITY_TYPES,
+  ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   InkadeError,
+  type SyncEntityType,
   type SyncPullCvrRoots,
   type SyncPullRequest,
   type SyncPullResponse,
+  type WorkspaceId,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -16,56 +19,85 @@ import type {
   PullRequestContext,
   SyncPullServiceDeps,
 } from "./types.ts";
-import { PLAN_TTL_MS, buildCvrCacheKey, isZeroSpaceScope } from "./types.ts";
+import { PLAN_TTL_MS, buildCvrCacheKey } from "./types.ts";
 import {
+  cvrPutTierRank,
   decodeCursor,
   encodeCursor,
+  isEmptySyncScope,
   setBoundedCacheEntry,
-  cvrPutTierRank,
 } from "./scope.ts";
 import { buildRebootstrapResponse, packPlanItems } from "./helpers.ts";
 
+function buildRootIdMap(slices: readonly { readonly entityType: SyncEntityType; readonly entityIds: readonly string[] }[]): Map<SyncEntityType, Set<string>> {
+  const byType = new Map<SyncEntityType, Set<string>>();
+  for (const rootType of CVR_ROOT_ENTITY_TYPES) {
+    byType.set(rootType, new Set<string>());
+  }
+  for (const slice of slices) {
+    const existing = byType.get(slice.entityType) ?? new Set<string>();
+    for (const id of slice.entityIds) existing.add(id);
+    byType.set(slice.entityType, existing);
+  }
+  return byType;
+}
+
 async function buildCvrPlanItemsCore(
   deps: SyncPullServiceDeps,
-  wsId: string,
+  wsId: WorkspaceId,
   scopeFilter: PullRequestContext["scopeFilter"],
   snapshotSeq: number,
   cvrRoots: SyncPullCvrRoots,
 ): Promise<PullPlanItem[]> {
-  const serverRoots = isZeroSpaceScope(scopeFilter)
-    ? { spaceIds: [], documentIds: [] }
+  const serverRoots = isEmptySyncScope(scopeFilter)
+    ? { spaceIds: [], roots: [] }
     : await deps.syncRepo.listVisibleRootIds(wsId, scopeFilter);
-  const serverSpaceSet = new Set(serverRoots.spaceIds);
-  const serverDocSet = new Set(serverRoots.documentIds);
-  const clientSpaceSet = new Set(cvrRoots.spaceIds);
-  const clientDocSet = new Set(cvrRoots.documentIds);
+  const serverByType = buildRootIdMap(serverRoots.roots);
+  const clientByType = buildRootIdMap(cvrRoots.roots);
+  const allRootTypes = new Set<SyncEntityType>([...serverByType.keys(), ...clientByType.keys()]);
 
-  const revokedSpaceIds = [...clientSpaceSet].filter((id) => !serverSpaceSet.has(id)).sort();
-  const revokedDocIds = [...clientDocSet].filter((id) => !serverDocSet.has(id)).sort();
   const items: PullPlanItem[] = [];
-  for (const spaceId of revokedSpaceIds) {
-    items.push({ op: "del", entityType: "space", entityId: spaceId, syncSeq: snapshotSeq, spaceId, documentId: null });
-  }
-  for (const documentId of revokedDocIds) {
-    items.push({ op: "del", entityType: "document", entityId: documentId, syncSeq: snapshotSeq, spaceId: null, documentId });
+  const addedByType = new Map<SyncEntityType, Set<string>>();
+  let hasAnyAdded = false;
+
+  for (const rootType of allRootTypes) {
+    const serverSet = serverByType.get(rootType) ?? new Set<string>();
+    const clientSet = clientByType.get(rootType) ?? new Set<string>();
+    const revokedIds = [...clientSet].filter((id) => !serverSet.has(id)).sort();
+    for (const entityId of revokedIds) {
+      items.push({
+        op: "del",
+        entityType: rootType,
+        entityId,
+        syncSeq: snapshotSeq,
+        scopeRootType: rootType,
+        scopeRootId: entityId,
+        spaceId: rootType === "space" ? asSpaceId(entityId) : null,
+      });
+    }
+    const addedSet = new Set<string>([...serverSet].filter((id) => !clientSet.has(id)));
+    addedByType.set(rootType, addedSet);
+    if (addedSet.size > 0) hasAnyAdded = true;
   }
 
-  const addedSpaceSet = new Set(serverRoots.spaceIds.filter((id) => !clientSpaceSet.has(id)));
-  const addedDocSet = new Set(serverRoots.documentIds.filter((id) => !clientDocSet.has(id)));
-  if (addedSpaceSet.size > 0 || addedDocSet.size > 0) {
+  const addedSpaceSet = addedByType.get("space") ?? new Set<string>();
+  if (hasAnyAdded) {
     const snapshot = await deps.syncRepo.getBootstrapSnapshot(wsId, scopeFilter, {
       mode: "bootstrap_full",
     });
     const addedCandidates = snapshot.candidates
       .filter((cand) => {
-        if (cand.entityType === "space" && addedSpaceSet.has(asSpaceId(cand.entityId))) return true;
-        if (
-          cand.entityType === "space_property_schema" &&
-          cand.spaceId !== null &&
-          addedSpaceSet.has(asSpaceId(cand.spaceId))
-        ) return true;
-        if (cand.entityType === "document" && addedDocSet.has(asDocumentId(cand.entityId))) return true;
-        return cand.documentId !== null && addedDocSet.has(asDocumentId(cand.documentId));
+        if (addedByType.get(cand.entityType)?.has(cand.entityId)) return true;
+        if (addedByType.get(cand.scopeRootType)?.has(cand.scopeRootId)) return true;
+        if (cand.spaceId !== null && addedSpaceSet.has(cand.spaceId)) {
+          return (
+            cand.entityType === "workflow_state" ||
+            cand.entityType === "entity_property_schema" ||
+            cand.entityType === "saved_view" ||
+            cand.entityType === "project_milestone"
+          );
+        }
+        return false;
       })
       .sort((a, b) => {
         const rankDiff = cvrPutTierRank(a.entityType) - cvrPutTierRank(b.entityType);
@@ -92,7 +124,7 @@ interface CvrPlanSetup {
 async function resolveCvrPlan(
   deps: SyncPullServiceDeps,
   caches: BootstrapCaches,
-  wsId: string,
+  wsId: WorkspaceId,
   req: SyncPullRequest,
   state: SyncWorkspaceStateRecord,
   ctx: PullRequestContext,
@@ -117,7 +149,7 @@ async function resolveCvrPlan(
         wsId,
         ctx.scopeFilter,
         state.currentSeq,
-        req.cvrRoots ?? { spaceIds: [], documentIds: [] },
+        req.cvrRoots ?? { roots: [] },
       ),
       rebootstrap: false,
     };
@@ -212,6 +244,7 @@ export async function pullCvrReconcileCore(
     );
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: state.currentSeq,
@@ -232,6 +265,7 @@ export async function pullCvrReconcileCore(
   caches.cvrPlanCache.delete(setup.planCacheKey);
   return {
     protocolVersion: ctx.protocolVersion,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: ctx.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: state.currentSeq,

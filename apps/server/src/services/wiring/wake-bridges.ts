@@ -1,0 +1,121 @@
+import {
+  apiTokenIdSchema,
+  asUserId,
+  DEFAULT_LOCAL_OWNER_ID,
+  InkadeError,
+  type TokenScope,
+  type TokenScopeInput,
+  type WakeEnvelope,
+  type WorkspaceId,
+} from "@inkade/core";
+import type { Principal } from "../../types.ts";
+import type { CommentMentionWakeEvent } from "../entity-comment-service.ts";
+import type { TaskWakeEvent } from "../task/types.ts";
+import type { WakeService } from "../wake-service.ts";
+
+const INTERNAL_WAKE_ADMIN_SCOPE: TokenScope = {
+  permission: "admin",
+  spaceIds: "*",
+  includeDescendants: true,
+  denyHardDelete: true,
+} satisfies TokenScopeInput & TokenScope;
+
+function buildInternalWakePrincipal(
+  workspaceId: WorkspaceId,
+  actorType: "human" | "agent",
+  actorId: string | null | undefined,
+): Principal {
+  if (actorType === "agent" && actorId) {
+    const parsedToken = apiTokenIdSchema.safeParse(actorId);
+    if (parsedToken.success) {
+      return {
+        kind: "token",
+        tokenId: parsedToken.data,
+        tokenName: "delegated-worker",
+        workspaceId,
+        scope: INTERNAL_WAKE_ADMIN_SCOPE,
+        actorType: "agent",
+        actorId: parsedToken.data,
+      };
+    }
+  }
+  const userId = asUserId(actorId?.trim() || DEFAULT_LOCAL_OWNER_ID);
+  return {
+    kind: "user",
+    userId,
+    workspaceId,
+    workspaceRole: "owner",
+    scope: INTERNAL_WAKE_ADMIN_SCOPE,
+    actorType: "human",
+    actorId: userId,
+  };
+}
+
+function isSwallowableWakeError(err: unknown): boolean {
+  return err instanceof InkadeError && err.code === "RATE_LIMITED";
+}
+
+export function createTaskWakeEventBridge(
+  wake: WakeService,
+): (event: TaskWakeEvent) => Promise<void> {
+  return async (event) => {
+    const actorType = event.triggerActorType === "agent" ? "agent" : "human";
+    const principal = buildInternalWakePrincipal(
+      event.workspaceId,
+      actorType,
+      event.triggerActorId,
+    );
+    const title =
+      typeof event.payload.title === "string" && event.payload.title.trim().length > 0
+        ? event.payload.title.trim()
+        : event.target.entityId;
+    const isCancel = event.eventType === "cancel_requested";
+    const summary = isCancel
+      ? `Task delegation canceled: ${title}`.slice(0, 120)
+      : `Task delegated: ${title}`.slice(0, 120);
+    const messageText = isCancel
+      ? event.reason?.trim() || `Cancel requested for delegated task "${title}".`
+      : event.prompt?.trim() || `Delegated task "${title}" is ready for execution.`;
+
+    try {
+      await wake.enqueueWake(principal, {
+        target: event.target,
+        bindingId: event.bindingId,
+        reason: event.eventType,
+        senderKind: actorType === "agent" ? "system" : "owner",
+        senderName: actorType === "agent" ? "Agent" : "Owner",
+        summary,
+        messageText,
+      });
+    } catch (err) {
+      if (!isSwallowableWakeError(err)) throw err;
+    }
+  };
+}
+
+export function createCommentMentionWakeBridge(
+  wake: WakeService,
+): (event: CommentMentionWakeEvent) => Promise<WakeEnvelope | null> {
+  return (event) => {
+    const actorType = event.senderType === "agent" ? "agent" : "human";
+    const principal = buildInternalWakePrincipal(
+      event.workspaceId,
+      actorType,
+      event.comment.authorId,
+    );
+    const summary = `Mention on "${event.targetTitle}" by ${event.senderName}`.slice(0, 120);
+    const messageText =
+      event.prompt?.trim() || event.comment.bodyMarkdown.trim() || summary;
+
+    return wake.enqueueWake(principal, {
+      target: event.target,
+      bindingId: event.binding.id,
+      commentId: event.comment.id,
+      reason: "comment_mention",
+      senderKind: event.senderType === "agent" ? "system" : event.senderType,
+      senderName: event.senderName,
+      summary,
+      messageText,
+    });
+  };
+}

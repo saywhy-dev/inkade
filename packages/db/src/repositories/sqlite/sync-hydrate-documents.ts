@@ -41,6 +41,7 @@ import {
   loadAllowedDocumentMeta,
   loadAllowedTargetRoots,
   loadRowsByIds,
+  type AllowedTargetRootInfo,
   type SyncHydrateContext,
   type SyncSeqMap,
 } from "./sync-hydrate-core.ts";
@@ -118,14 +119,15 @@ function hydrateTargetScopedChildren<TRow extends { readonly id: string }>(
   const allowed = loadAllowedTargetRoots(hydrate, rows.map(getTarget));
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
-    if (!isEntityTypeAllowed(entityType, getSubtype(row), hydrate.scope)) continue;
+    const syncSeq = seqMap.get(row.id);
+    if (syncSeq === undefined || !isEntityTypeAllowed(entityType, getSubtype(row), hydrate.scope)) continue;
     const target = getTarget(row);
     const root = allowed.get(`${target.entityType}:${target.entityId}`);
     if (!root) continue;
     results.push({
       entityType,
       entityId: row.id,
-      syncSeq: seqMap.get(row.id)!,
+      syncSeq,
       scopeRootType: root.scopeRootType,
       scopeRootId: root.scopeRootId,
       spaceId: root.spaceId,
@@ -144,12 +146,14 @@ export function hydrateDocumentEntities(hydrate: SyncHydrateContext, docMap: Syn
     const tagsMap = loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "document", rowIds);
     const triageMap = loadDocumentTriageMap(hydrate, rowIds);
     for (const row of rows) {
+      const syncSeq = docMap.get(row.id);
+      if (syncSeq === undefined) continue;
       const tags = tagsMap.get(row.id) ?? [];
       if (!isDocAllowedByScope(row, tags, hydrate.scope)) continue;
       results.push({
         entityType: "document",
         entityId: row.id,
-        syncSeq: docMap.get(row.id)!,
+        syncSeq,
         scopeRootType: "document",
         scopeRootId: row.id,
         spaceId: asSpaceId(row.spaceId),
@@ -168,11 +172,12 @@ export function hydrateOutlineNodeEntities(hydrate: SyncHydrateContext, nodeMap:
   const allowedDocs = loadAllowedDocumentMeta(hydrate, rows.map((r) => r.documentId));
   return rows.flatMap((row): SyncHydratedEntityItem[] => {
     const docMeta = allowedDocs.get(row.documentId);
-    if (!docMeta) return [];
+    const syncSeq = nodeMap.get(row.id);
+    if (!docMeta || syncSeq === undefined) return [];
     return [{
       entityType: "outline_node",
       entityId: row.id,
-      syncSeq: nodeMap.get(row.id)!,
+      syncSeq,
       scopeRootType: "document",
       scopeRootId: row.documentId,
       spaceId: asSpaceId(docMeta.spaceId),
@@ -228,13 +233,14 @@ export function hydrateEntityLinkEntities(hydrate: SyncHydrateContext, linkMap: 
   );
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
-    if (!isEntityTypeAllowed("entity_link", row.relationKind, hydrate.scope)) continue;
+    const syncSeq = linkMap.get(row.id);
+    if (syncSeq === undefined || !isEntityTypeAllowed("entity_link", row.relationKind, hydrate.scope)) continue;
     const srcRoot = allowed.get(`${row.srcType}:${row.srcId}`);
     if (!srcRoot || (row.dstId && !allowed.has(`${row.dstType}:${row.dstId}`))) continue;
     results.push({
       entityType: "entity_link",
       entityId: row.id,
-      syncSeq: linkMap.get(row.id)!,
+      syncSeq,
       scopeRootType: srcRoot.scopeRootType,
       scopeRootId: srcRoot.scopeRootId,
       spaceId: srcRoot.spaceId,
@@ -263,16 +269,24 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
 
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
+    const syncSeq = attMap.get(row.id);
+    if (syncSeq === undefined) continue;
     const attBindings = bindingsByAtt.get(row.id) ?? [];
     if (attBindings.length === 0) {
       if (hydrate.scope.allowedSpaceIds !== "*") continue;
-      results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq: attMap.get(row.id)!, scopeRootType: "attachment_meta", scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row) });
+      results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: "attachment_meta", scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row) });
       continue;
     }
-    const visible = attBindings.find((b) => allowedTargets.has(`${b.entityType}:${b.entityId}`));
-    if (!visible) continue;
-    const root = allowedTargets.get(`${visible.entityType}:${visible.entityId}`)!;
-    results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq: attMap.get(row.id)!, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row) });
+    let root: AllowedTargetRootInfo | undefined;
+    for (const b of attBindings) {
+      const candidate = allowedTargets.get(`${b.entityType}:${b.entityId}`);
+      if (candidate) {
+        root = candidate;
+        break;
+      }
+    }
+    if (!root) continue;
+    results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row) });
   }
   return results;
 }
@@ -291,13 +305,15 @@ export function hydrateDocumentAssetEntities(hydrate: SyncHydrateContext, assetM
 
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
+    const syncSeq = assetMap.get(row.id);
+    if (syncSeq === undefined) continue;
     const docMeta = row.companionDocumentId ? allowedDocs.get(row.companionDocumentId) : null;
     if ((row.companionDocumentId && !docMeta) || (!row.companionDocumentId && !isEntitySpaceAllowed(null, hydrate.scope))) continue;
     const att = attById.get(row.attachmentId);
     results.push({
       entityType: "document_asset",
       entityId: row.id,
-      syncSeq: assetMap.get(row.id)!,
+      syncSeq,
       scopeRootType: docMeta ? "document" : "document_asset",
       scopeRootId: row.companionDocumentId ?? row.id,
       spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null,
@@ -326,11 +342,12 @@ export function hydrateDocumentArtifactEntities(hydrate: SyncHydrateContext, art
   const allowedDocs = loadAllowedDocumentMeta(hydrate, rows.map((r) => r.documentId));
   return rows.flatMap((row): SyncHydratedEntityItem[] => {
     const docMeta = allowedDocs.get(row.documentId);
-    if (!docMeta) return [];
+    const syncSeq = artMap.get(row.id);
+    if (!docMeta || syncSeq === undefined) return [];
     return [{
       entityType: "document_artifact",
       entityId: row.id,
-      syncSeq: artMap.get(row.id)!,
+      syncSeq,
       scopeRootType: "document",
       scopeRootId: row.documentId,
       spaceId: asSpaceId(docMeta.spaceId),

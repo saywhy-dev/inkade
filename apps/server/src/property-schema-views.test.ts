@@ -12,13 +12,17 @@ import {
 
 afterEach(cleanupAllTestServers);
 
-describe("Phase 42: Space property schemas, SavedView layouts, view queries, Frontmatter export & public share isolation", () => {
-  test("manages Space property schemas via REST/MCP, enforces property validation, and exports schema Frontmatter", async () => {
+describe("V2 Entity Property Schemas, Cursor Query, Zero-Body Schema Discovery, SavedViews & PublicShare Isolation", () => {
+  test("manages entityPropertySchemas via REST/MCP, validates document properties, discovers zero-body guidance metadata, and exports schema Frontmatter", async () => {
     const { baseUrl } = await startTestServer();
     const adminSdk = createInkadeClient({ baseUrl });
 
-    // Upsert 8-type schema on Research space
-    const schema = await adminSdk.spaces.upsertSchema(DEFAULT_SPACE_IDS.research, {
+    // Upsert space-scoped document property schema via client.propertySchemas
+    const schema = await adminSdk.propertySchemas.upsert({
+      entityType: "document",
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.research,
+      spaceId: DEFAULT_SPACE_IDS.research,
       fields: [
         {
           key: "status",
@@ -73,10 +77,18 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
         },
       ],
     });
+    expect(schema.entityType).toBe("document");
+    expect(schema.scopeType).toBe("space");
+    expect(schema.scopeId).toBe(DEFAULT_SPACE_IDS.research);
     expect(schema.spaceId).toBe(DEFAULT_SPACE_IDS.research);
     expect(schema.fields).toHaveLength(5);
 
-    const loaded = await adminSdk.spaces.getSchema(DEFAULT_SPACE_IDS.research);
+    const listedSchemas = await adminSdk.propertySchemas.list({
+      entityType: "document",
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.research,
+    });
+    const loaded = listedSchemas.find((s) => s.id === schema.id);
     expect(loaded?.id).toBe(schema.id);
     expect(loaded?.fields.map((f) => f.key)).toEqual([
       "status",
@@ -85,6 +97,50 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       "approved",
       "specUrl",
     ]);
+
+    // Also create a task property schema to test multi-entity schema CRUD + deletion
+    const taskSchema = await adminSdk.propertySchemas.upsert({
+      entityType: "task",
+      scopeType: "workspace",
+      scopeId: null,
+      fields: [
+        {
+          key: "storyPoints",
+          label: "Story Points",
+          type: "number",
+          options: [],
+          showInTable: true,
+          showInCard: true,
+          requiredByAgent: false,
+        },
+      ],
+    });
+    expect(taskSchema.entityType).toBe("task");
+
+    // Seed space guidance doc whose body MUST NOT leak into discoverSchema zero-body metadata
+    const guidanceDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Research Authoring Guidance",
+      contentMarkdown: "SECRET_GUIDANCE_BODY_DO_NOT_INLINE_IN_DISCOVER_SCHEMA",
+    });
+    await adminSdk.documents.attestOwner(guidanceDoc.id);
+    await adminSdk.spaces.update(DEFAULT_SPACE_IDS.research, {
+      guidanceDocId: guidanceDoc.id,
+    });
+
+    const discovered = await adminSdk.entities.discoverSchema({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      includeGuidanceMeta: true,
+      includeWorkflowStates: true,
+      includePropertySchemas: true,
+    });
+    expect(discovered.spaces.some((s) => s.id === DEFAULT_SPACE_IDS.research)).toBe(true);
+    expect(discovered.propertySchemas?.some((s) => s.id === schema.id)).toBe(true);
+    expect(discovered.guidanceDocs?.some((g) => g.guidanceDocId === guidanceDoc.id)).toBe(true);
+    expect(JSON.stringify(discovered)).not.toContain(
+      "SECRET_GUIDANCE_BODY_DO_NOT_INLINE_IN_DISCOVER_SCHEMA",
+    );
 
     // Invalid property types fail server-side validation
     const invalidRes = await fetch(`${baseUrl}/api/v1/documents`, {
@@ -142,7 +198,7 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
     expect(reimported.properties.budget).toBe(4200);
     expect(reimported.properties.approved).toBe(true);
 
-    // Scoped agent token with MCP can read/write space schema within scope and create typed docs
+    // Scoped agent token with MCP uses discover_schema + query_entities + upsert_document
     const tokenRes = await adminSdk.tokens.create({
       name: "research-schema-agent",
       scope: {
@@ -159,14 +215,31 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
     const mcpClient = mcpConn.client;
     try {
       const schemaTool = await mcpClient.callTool({
-        name: "get_space_schema",
-        arguments: { spaceId: DEFAULT_SPACE_IDS.research },
+        name: "discover_schema",
+        arguments: {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          entityType: "document",
+          includeGuidanceMeta: true,
+          includePropertySchemas: true,
+        },
       });
       expect(schemaTool.isError).not.toBe(true);
-      const parsedSchema = JSON.parse(readMcpToolText(schemaTool)) as {
-        schema: { fields: Array<{ key: string }> } | null;
+      const rawSchemaText = readMcpToolText(schemaTool);
+      expect(rawSchemaText).not.toContain("SECRET_GUIDANCE_BODY_DO_NOT_INLINE_IN_DISCOVER_SCHEMA");
+      const parsedSchema = JSON.parse(rawSchemaText) as {
+        propertySchemas?: Array<{ id: string; fields: Array<{ key: string }> }>;
+        guidanceDocs?: Array<{ guidanceDocId: string; ownerAttested: boolean }>;
       };
-      expect(parsedSchema.schema?.fields.some((f) => f.key === "status")).toBe(true);
+      expect(
+        parsedSchema.propertySchemas?.some(
+          (s) => s.id === schema.id && s.fields.some((f) => f.key === "status"),
+        ),
+      ).toBe(true);
+      expect(
+        parsedSchema.guidanceDocs?.some(
+          (g) => g.guidanceDocId === guidanceDoc.id && g.ownerAttested === true,
+        ),
+      ).toBe(true);
 
       const mcpDocTool = await mcpClient.callTool({
         name: "upsert_document",
@@ -180,51 +253,78 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       });
       expect(mcpDocTool.isError).not.toBe(true);
       const createdPayload = JSON.parse(readMcpToolText(mcpDocTool)) as {
-        document: { properties: Record<string, unknown> };
+        document: { id: string; properties: Record<string, unknown> };
         schemaValidation?: { missingRequired: string[] };
       };
       expect(createdPayload.document.properties.status).toBe("review");
       expect(createdPayload.schemaValidation).toBeUndefined();
 
-      // Unauthorized Inbox space schema access fails with scope error
+      // Unauthorized Inbox space schema discovery fails with scope error
       const deniedSchema = await mcpClient.callTool({
-        name: "get_space_schema",
+        name: "discover_schema",
         arguments: { spaceId: DEFAULT_SPACE_IDS.inbox },
       });
       expect(deniedSchema.isError).toBe(true);
     } finally {
       await mcpConn.close();
     }
+
+    // Delete schema clears fields on that scope schema
+    await adminSdk.propertySchemas.delete(taskSchema.id);
+    const taskSchemasAfter = await adminSdk.propertySchemas.list({ entityType: "task" });
+    const deletedSchema = taskSchemasAfter.find((s) => s.id === taskSchema.id);
+    expect(deletedSchema?.fields ?? []).toEqual([]);
   });
 
-  test("persists SavedView table/board layouts, enforces Scope in /views/query, and isolates PublicShare embedded views", async () => {
+  test("supports cursor pagination on entities.query and multi-entity SavedView layouts with Scope & PublicShare isolation", async () => {
     const { baseUrl } = await startTestServer();
     const adminSdk = createInkadeClient({ baseUrl });
 
-    // Extended SavedView round-trip
-    const saved = await adminSdk.savedViews.create({
+    // Multi-entity SavedViews: document board view + task/project SavedViews
+    const savedDocView = await adminSdk.savedViews.create({
+      targetEntityType: "document",
       name: "Research Kanban Board",
       displayMode: "board",
       groupByField: "status",
       visibleColumns: ["title", "status", "budget"],
       columnWidths: { title: 320, status: 140, budget: 120 },
       sortRules: [{ field: "budget", dir: "desc" }],
-      filter: { spaceId: DEFAULT_SPACE_IDS.research, viewMode: "board" },
+      filter: { targetEntityType: "document", spaceId: DEFAULT_SPACE_IDS.research, viewMode: "board" },
     });
-    expect(saved.displayMode).toBe("board");
-    expect(saved.groupByField).toBe("status");
-    expect(saved.visibleColumns).toEqual(["title", "status", "budget"]);
-    expect(saved.columnWidths).toEqual({ title: 320, status: 140, budget: 120 });
-    expect(saved.sortRules).toEqual([{ field: "budget", dir: "desc" }]);
+    expect(savedDocView.targetEntityType).toBe("document");
+    expect(savedDocView.displayMode).toBe("board");
+    expect(savedDocView.groupByField).toBe("status");
+    expect(savedDocView.visibleColumns).toEqual(["title", "status", "budget"]);
+    expect(savedDocView.columnWidths).toEqual({ title: 320, status: 140, budget: 120 });
+    expect(savedDocView.sortRules).toEqual([{ field: "budget", dir: "desc" }]);
 
-    const updatedView = await adminSdk.savedViews.update(saved.id, {
+    const updatedView = await adminSdk.savedViews.update(savedDocView.id, {
       displayMode: "table",
       columnWidths: { title: 400 },
     });
     expect(updatedView.displayMode).toBe("table");
     expect(updatedView.columnWidths).toEqual({ title: 400 });
 
-    // Seed Research + Inbox docs and active/revoked share links
+    const savedTaskView = await adminSdk.savedViews.create({
+      targetEntityType: "task",
+      name: "Research Sprint Tasks",
+      displayMode: "table",
+      filter: {
+        targetEntityType: "task",
+        taskFilter: { spaceId: DEFAULT_SPACE_IDS.research, status: "open" },
+      },
+    });
+    expect(savedTaskView.targetEntityType).toBe("task");
+
+    const savedProjectView = await adminSdk.savedViews.create({
+      targetEntityType: "project",
+      name: "Active Research Projects",
+      displayMode: "grid",
+      filter: { targetEntityType: "project", spaceId: DEFAULT_SPACE_IDS.research },
+    });
+    expect(savedProjectView.targetEntityType).toBe("project");
+
+    // Seed Research + Inbox entities (docs, tasks, project) and active/revoked share links
     const docShared = await adminSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -256,6 +356,20 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       contentMarkdown: "Inbox only",
       properties: { budget: 777 },
     });
+    const projectResearch = await adminSdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Research Kernel Project",
+      keyPrefix: "RKP",
+    });
+    const taskResearch = await adminSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      projectId: projectResearch.id,
+      title: "Validate queryEntities pagination",
+    });
+    const taskInbox = await adminSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Private Inbox Task",
+    });
 
     const viewYaml = `mode: table\nspaceId: ${DEFAULT_SPACE_IDS.research}\ntag: public-item\ncolumns:\n  - title\n  - status\n  - budget`;
     const docHost = await adminSdk.documents.create({
@@ -281,6 +395,40 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: researchToken.rawToken });
+
+    // Cursor pagination across research docs via entities.query (limit = 2)
+    const page1 = await scopedSdk.entities.query({
+      entityTypes: ["document"],
+      spaceId: DEFAULT_SPACE_IDS.research,
+      limit: 2,
+    });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = await scopedSdk.entities.query({
+      entityTypes: ["document"],
+      spaceId: DEFAULT_SPACE_IDS.research,
+      cursor: page1.nextCursor ?? undefined,
+      limit: 10,
+    });
+    const combinedDocIds = [
+      ...page1.items.map((item) => item.id),
+      ...page2.items.map((item) => item.id),
+    ];
+    expect(combinedDocIds).toContain(docShared.id);
+    expect(combinedDocIds).toContain(docPrivate.id);
+    expect(combinedDocIds).not.toContain(docInbox.id);
+
+    // Multi-entity query returns authorized Research tasks & projects while hiding Inbox items
+    const multiEntity = await scopedSdk.entities.query({
+      entityTypes: ["task", "project"],
+      limit: 20,
+    });
+    const multiIds = multiEntity.items.map((item) => item.id);
+    expect(multiIds).toContain(projectResearch.id);
+    expect(multiIds).toContain(taskResearch.id);
+    expect(multiIds).not.toContain(taskInbox.id);
+
     const scopedQuery = await scopedSdk.views.query({ mode: "table" });
     const scopedIds = scopedQuery.documents.map((d) => d.id);
     expect(scopedIds).toContain(docShared.id);
@@ -288,8 +436,8 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
     expect(scopedIds).not.toContain(docInbox.id);
 
     await expectInkadeError(scopedSdk.views.query({ spaceId: DEFAULT_SPACE_IDS.inbox }), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
 
     // PublicShare MUST only include docShared (active share link), never docPrivate or docRevoked

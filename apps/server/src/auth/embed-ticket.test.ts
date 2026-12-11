@@ -2,13 +2,17 @@ import { describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asDocumentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   asUserId,
   asWorkspaceId,
   INKADE_EMBED_PROTOCOL,
   InkadeError,
   resolveScopeForWorkspaceRole,
   type ApiTokenRecord,
+  type ProjectRecord,
+  type TaskRecord,
   type WorkspaceMembershipSummary,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, type TokenRuleRepo, type WorkspaceRepo } from "@inkade/db";
@@ -23,12 +27,14 @@ import {
 } from "./principal.ts";
 import {
   assertEmbedPrincipalActive,
+  authorizeEmbedMessageTarget,
   extractEmbedMessageTarget,
   resolveAuthorizedEmbedSessionId,
 } from "./embed-session-guard.ts";
 import { sha256Hex } from "./tokens.ts";
 import {
   createCookieFetch,
+  expectInkadeError,
   makeOwnerPrincipal,
   makeScopedPrincipal,
   registerAutoCleanup,
@@ -1137,5 +1143,164 @@ describe("embed session guard ownership and target parsing", () => {
       spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
       target: { entityType: "space", entityId: asSpaceId(DEFAULT_SPACE_IDS.research) },
     });
+  });
+
+  test("extractEmbedMessageTarget and authorizeEmbedMessageTarget resolve and enforce task/project targets and space alignment", async () => {
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    const owner = makeOwnerPrincipal();
+
+    // Missing entityId or entityType ignores partial explicit ref cleanly
+    expect(
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.goto_anchor",
+        payload: { entityType: "task" },
+      } as never),
+    ).toEqual({ documentId: null, spaceId: null, target: null });
+    expect(
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.goto_anchor",
+        payload: { entityId: taskId },
+      } as never),
+    ).toEqual({ documentId: null, spaceId: null, target: null });
+
+    // Path extraction resolves task and project targets and ignores unmatched segments
+    expect(
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.navigate",
+        payload: { path: `/unknown/segment/tasks/${taskId}?tab=details` },
+      } as never),
+    ).toEqual({
+      documentId: null,
+      spaceId: null,
+      target: { entityType: "task", entityId: taskId },
+    });
+    expect(
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.navigate",
+        payload: { path: `/projects/${projectId}#board` },
+      } as never),
+    ).toEqual({
+      documentId: null,
+      spaceId: null,
+      target: { entityType: "project", entityId: projectId },
+    });
+
+    // Explicit target wins over path target; invalid taskId/projectId rejected
+    expect(() =>
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.navigate",
+        payload: { path: "/tasks/not-a-valid-task" },
+      } as never),
+    ).toThrow(InkadeError);
+    expect(() =>
+      extractEmbedMessageTarget({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.navigate",
+        payload: { path: "/projects/not-a-valid-project" },
+      } as never),
+    ).toThrow(InkadeError);
+
+    const stubSpace = { id: DEFAULT_SPACE_IDS.research } as never;
+    const stubTask = { id: taskId, spaceId: DEFAULT_SPACE_IDS.projects } as TaskRecord;
+    const stubProject = { id: projectId, spaceId: DEFAULT_SPACE_IDS.projects } as ProjectRecord;
+
+    // Missing getTask / getProject handler fails closed with FORBIDDEN
+    await expectInkadeError(
+      authorizeEmbedMessageTarget(
+        {
+          getDocument: () => Promise.reject(new Error("unused")),
+          getSpace: () => Promise.resolve(stubSpace),
+        },
+        owner,
+        { protocol: INKADE_EMBED_PROTOCOL, type: "host.navigate", payload: { path: `/tasks/${taskId}` } },
+      ),
+      { code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      authorizeEmbedMessageTarget(
+        {
+          getDocument: () => Promise.reject(new Error("unused")),
+          getSpace: () => Promise.resolve(stubSpace),
+        },
+        owner,
+        { protocol: INKADE_EMBED_PROTOCOL, type: "host.navigate", payload: { path: `/projects/${projectId}` } },
+      ),
+      { code: "FORBIDDEN" },
+    );
+
+    // Cross-space mismatch fails closed for both task and project
+    await expectInkadeError(
+      authorizeEmbedMessageTarget(
+        {
+          getDocument: () => Promise.reject(new Error("unused")),
+          getSpace: () => Promise.resolve(stubSpace),
+          getTask: () => Promise.resolve(stubTask),
+        },
+        owner,
+        {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.place_changed",
+          payload: { entityType: "task", entityId: taskId, spaceId: DEFAULT_SPACE_IDS.research },
+        } as never,
+      ),
+      { code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      authorizeEmbedMessageTarget(
+        {
+          getDocument: () => Promise.reject(new Error("unused")),
+          getSpace: () => Promise.resolve(stubSpace),
+          getProject: () => Promise.resolve(stubProject),
+        },
+        owner,
+        {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.place_changed",
+          payload: { entityType: "project", entityId: projectId, spaceId: DEFAULT_SPACE_IDS.research },
+        } as never,
+      ),
+      { code: "FORBIDDEN" },
+    );
+
+    // Matching space succeeds and propagates entity spaceId
+    const okTask = await authorizeEmbedMessageTarget(
+      {
+        getDocument: () => Promise.reject(new Error("unused")),
+        getSpace: () => Promise.resolve({ id: DEFAULT_SPACE_IDS.projects } as never),
+        getTask: () => Promise.resolve(stubTask),
+      },
+      owner,
+      {
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "inkade.place_changed",
+        payload: { entityType: "task", entityId: taskId, spaceId: DEFAULT_SPACE_IDS.projects },
+      } as never,
+    );
+    expect(okTask.spaceId).toBe(DEFAULT_SPACE_IDS.projects);
+    expect(okTask.target).toEqual({ entityType: "task", entityId: taskId });
+
+    // Invalid taskId inside explicit target fails validation before getTask
+    await expectInkadeError(
+      authorizeEmbedMessageTarget(
+        {
+          getDocument: () => Promise.reject(new Error("unused")),
+          getSpace: () => Promise.resolve(stubSpace),
+          getTask: () => Promise.resolve(stubTask),
+        },
+        owner,
+        {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.request.spawn_thread",
+          payload: { target: { entityType: "task", entityId: "bad_id" } },
+        } as never,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
   });
 });

@@ -5,8 +5,8 @@ import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
-describe("Wave 2 — G2B Global Highlights Feed, G4 Contextual Related & G5A Transparent ContextPack", () => {
-  test("G2B: GET /api/v1/highlights filters by space/tag/color/status/query and enforces SQL Scope Pushdown", async () => {
+describe("Wave 2 — G2B Global EntityComments Feed, G4 Contextual Related & G5A Transparent ContextPack", () => {
+  test("G2B: GET /api/v1/comments filters by space/tag/color/status/query and enforces SQL Scope Pushdown", async () => {
     const { baseUrl } = await startTestServer({
       prefix: "inkade-wave2-g2b-",
       localAutoAuth: true,
@@ -34,39 +34,49 @@ describe("Wave 2 — G2B Global Highlights Feed, G4 Contextual Related & G5A Tra
       contentMarkdown: "# Old\n\nObsolete highlight.\n",
     });
 
-    const hlResearch = await sdk.highlights.create(researchDoc.id, {
-      quote: "WAL checkpoint tuning prevents write stalls.",
+    const cmtResearch = await sdk.comments.create({
+      targetType: "document",
+      targetId: researchDoc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "WAL checkpoint tuning prevents write stalls." },
       color: "emerald",
-      noteMarkdown: "Benchmark under 1000 concurrent ops",
+      bodyMarkdown: "Benchmark under 1000 concurrent ops",
     });
-    await sdk.highlights.create(inboxDoc.id, {
-      quote: "Secret inbox highlight quote.",
+    await sdk.comments.create({
+      targetType: "document",
+      targetId: inboxDoc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Secret inbox comment quote." },
       color: "rose",
-      noteMarkdown: "Confidential",
+      bodyMarkdown: "Confidential",
     });
-    await sdk.highlights.create(trashedDoc.id, {
-      quote: "Obsolete highlight.",
+    await sdk.comments.create({
+      targetType: "document",
+      targetId: trashedDoc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Obsolete comment." },
       color: "amber",
+      bodyMarkdown: "Trashed quote",
     });
     await sdk.documents.trash(trashedDoc.id);
 
-    // Owner sees non-trashed highlights across spaces, excludes trashed doc highlights
-    const allFeed = await sdk.highlights.listAll({});
+    // Owner sees non-trashed comments across spaces, excludes trashed doc comments
+    const allFeed = await sdk.comments.listPage({});
     expect(allFeed.total).toBe(2);
-    expect(allFeed.highlights.some((h) => h.documentId === trashedDoc.id)).toBe(false);
+    expect(allFeed.comments.some((c) => c.targetId === trashedDoc.id)).toBe(false);
 
     // Filter by color + tag + query
-    const filtered = await sdk.highlights.listAll({
+    const filtered = await sdk.comments.listPage({
       color: "emerald",
       tag: "sqlite",
       query: "checkpoint",
     });
     expect(filtered.total).toBe(1);
-    expect(filtered.highlights[0]?.id).toBe(hlResearch.id);
-    expect(filtered.highlights[0]?.documentTitle).toBe("SQLite Storage Notes");
-    expect(filtered.highlights[0]?.documentTags).toContain("sqlite");
+    expect(filtered.comments[0]?.id).toBe(cmtResearch.id);
+    expect(filtered.comments[0]?.targetId).toBe(researchDoc.id);
+    expect(filtered.comments[0]?.targetTitle).toBe("SQLite Storage Notes");
 
-    // Scoped token restricted to research space never sees inbox highlight & fails closed on inbox spaceId
+    // Scoped token restricted to research space never sees inbox comment & fails closed on inbox spaceId
     const tokenRes = await sdk.tokens.create({
       name: "research-only",
       scope: {
@@ -77,18 +87,18 @@ describe("Wave 2 — G2B Global Highlights Feed, G4 Contextual Related & G5A Tra
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: tokenRes.rawToken });
-    const scopedFeed = await scopedSdk.highlights.listAll({});
+    const scopedFeed = await scopedSdk.comments.listPage({});
     expect(scopedFeed.total).toBe(1);
-    expect(scopedFeed.highlights[0]?.id).toBe(hlResearch.id);
+    expect(scopedFeed.comments[0]?.id).toBe(cmtResearch.id);
 
     let forbiddenErr: unknown = null;
     try {
-      await scopedSdk.highlights.listAll({ spaceId: DEFAULT_SPACE_IDS.inbox });
+      await scopedSdk.comments.listPage({ spaceId: DEFAULT_SPACE_IDS.inbox });
     } catch (err) {
       forbiddenErr = err;
     }
     expect(forbiddenErr).toBeInstanceOf(InkadeApiError);
-    expect((forbiddenErr as InkadeApiError).status).toBe(403);
+    expect((forbiddenErr as InkadeApiError).status).toBe(404);
   });
 
   test("G4: POST /api/v1/search/contextual-related returns <=3 grounded hits excluding current/linked docs and out-of-scope spaces", async () => {
@@ -183,9 +193,12 @@ describe("Wave 2 — G2B Global Highlights Feed, G4 Contextual Related & G5A Tra
       contentMarkdown: "# Noise\n\nShould never appear in rendered pack.\n",
     });
 
-    await sdk.highlights.create(docSummary.id, {
-      quote: "Short abstract.",
-      noteMarkdown: "Keep this core takeaway",
+    await sdk.comments.create({
+      targetType: "document",
+      targetId: docSummary.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Short abstract." },
+      bodyMarkdown: "Keep this core takeaway",
     });
 
     const pack = await sdk.contextPacks.create({
@@ -194,22 +207,22 @@ describe("Wave 2 — G2B Global Highlights Feed, G4 Contextual Related & G5A Tra
       maxTokens: 2000,
       rules: {
         spaceIds: [DEFAULT_SPACE_IDS.research],
-        pinnedDocIds: [docFull.id],
-        summaryOnlyDocIds: [docSummary.id],
-        excludedDocIds: [docExcluded.id],
+        pinnedEntities: [{ entityType: "document", entityId: docFull.id }],
+        summaryOnlyEntities: [{ entityType: "document", entityId: docSummary.id }],
+        excludedEntities: [{ entityType: "document", entityId: docExcluded.id }],
         excludeSystem: true,
       },
     });
 
-    expect(pack.rules.summaryOnlyDocIds).toEqual([docSummary.id]);
-    expect(pack.rules.excludedDocIds).toEqual([docExcluded.id]);
+    expect(pack.rules.summaryOnlyEntities).toEqual([{ entityType: "document", entityId: docSummary.id }]);
+    expect(pack.rules.excludedEntities).toEqual([{ entityType: "document", entityId: docExcluded.id }]);
 
     const rendered = await sdk.contextPacks.getBySlug("transparent-pack");
     expect(rendered.renderedMarkdown).toContain("Always include full architectural spec.");
     expect(rendered.renderedMarkdown).toContain("Keep this core takeaway");
     expect(rendered.renderedMarkdown).not.toContain("Should never appear in rendered pack.");
 
-    const byId = new Map(rendered.breakdown.map((b) => [b.docId, b]));
+    const byId = new Map(rendered.breakdown.map((b) => [b.target.entityId, b]));
     expect(byId.get(docFull.id)?.status).toBe("included");
     expect(byId.get(docSummary.id)?.status).toBe("summary_only");
     expect(byId.get(docExcluded.id)?.status).toBe("excluded");

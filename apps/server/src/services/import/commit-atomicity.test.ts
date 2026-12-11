@@ -34,7 +34,7 @@ describe("Import commit atomicity", () => {
           spaceIds: [vaultId],
           includeDescendants: true,
           tagAllowlist: ["allowed"],
-          allowedKinds: ["article"],
+          allowedEntityTypes: ["document"],
           denyHardDelete: true,
         },
       }),

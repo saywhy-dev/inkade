@@ -22,8 +22,8 @@ describe("Phase 1 open host model and atomic claiming", () => {
     });
 
     const pendingOne = await client.threadBindings.upsert({
-      documentId: doc.id,
-      nodeId: null,
+      target: { entityType: "document", entityId: doc.id },
+      anchor: null,
       adeKind: DEFAULT_HOST_KIND,
       externalThreadId: "thr_pending_open_1",
       title: "Pending task 1",
@@ -43,8 +43,8 @@ describe("Phase 1 open host model and atomic claiming", () => {
     expect(claimedCursor.status).toBe("running");
 
     const pendingTwo = await client.threadBindings.upsert({
-      documentId: doc.id,
-      nodeId: null,
+      target: { entityType: "document", entityId: doc.id },
+      anchor: null,
       adeKind: DEFAULT_HOST_KIND,
       externalThreadId: "thr_pending_open_2",
       title: "Pending task 2",
@@ -76,8 +76,8 @@ describe("Phase 1 open host model and atomic claiming", () => {
 
     // Arbitrary dotted/hyphenated host slug is also accepted directly
     const customBinding = await client.threadBindings.upsert({
-      documentId: doc.id,
-      nodeId: null,
+      target: { entityType: "document", entityId: doc.id },
+      anchor: null,
       adeKind: "custom.ade-1",
       externalThreadId: "ext_custom_1",
       title: "Custom ADE run",
@@ -86,7 +86,10 @@ describe("Phase 1 open host model and atomic claiming", () => {
     });
     expect(customBinding.adeKind).toBe("custom.ade-1");
 
-    const listed = await client.threadBindings.list({ documentId: doc.id });
+    const listed = await client.threadBindings.list({
+      targetType: "document",
+      targetId: doc.id,
+    });
     expect(listed.map((b) => b.adeKind).sort()).toEqual(["cursor", "custom.ade-1", "opencode"]);
   });
 });

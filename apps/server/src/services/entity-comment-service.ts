@@ -455,7 +455,14 @@ export class EntityCommentService {
       await this.resolveActiveBinding(principal, parsed.bindingId, target.allSpaces);
     }
     const updated = await this.deps.tx.runInTx(() =>
-      this.deps.entityCommentRepo.updateComment(principal.workspaceId, commentId, parsed),
+      this.deps.entityCommentRepo.updateComment(principal.workspaceId, commentId, parsed, {
+        resolvedByType:
+          parsed.status === "resolved"
+            ? (principal.actorType as ActorType)
+            : parsed.status === "open"
+              ? null
+              : undefined,
+      }),
     );
     this.publishCommentEvent(principal, "updated", updated, ctx);
     return updated;
