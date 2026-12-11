@@ -378,3 +378,56 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun run build:web && bun run build:plugins && bun run check:artifacts && bun -e 'console.log("M7_G8_ARTIFACTS_PARITY_OK")'
   EXPECT: M7_G8_ARTIFACTS_PARITY_OK
   EVIDENCE: automatic-evidence=v1; definition-sha256=a934b9a87dfcf3715893c7e152e2673d364adbe2c82ea25416c6779095e5d601; exit=0; EXPECT=matched; output-sha256=6c1a2d9fc59185fdddce5e64e8c7ad4c4aea8bdfcca967bb15cf95ba5420f0a3; output-bytes=62028; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M8 · Zero-Legacy Kill List, Full E2E, Coverage Lift, Docs & Independent Audit #4 (G6)
+
+- [x] M8-G1: all four §3 Class 1A-1D Zero-Legacy Kill List scans return zero matches across packages/, apps/, and e2e/
+  CHECK: bun -e 'import { spawnSync } from "node:child_process"; const checks = [["1A", ["-e", "\\bdocument_tasks\\b", "-e", "\\bdocument_tags\\b", "-e", "\\bdocument_links\\b", "-e", "\\bdocument_highlights\\b", "-e", "\\bhighlight_comments\\b", "-e", "\\bspace_property_schemas\\b", "-e", "\\bdocument_chunks\\b"]], ["1B", ["-e", "tasks_inbox", "-e", "getOrCreateTasksInboxDocument", "-e", "tasksInbox"]], ["1C", ["-e", "toMarkdownOutlineNode", "-e", "TaskTargetId", "-e", "TASK_SOURCE_ENGINES", "-e", "MarkdownTaskEngineAdapter", "-e", "OutlineTaskEngineAdapter", "-e", "DocumentTaskRecord", "-e", "markdown_task\\.patch", "-e", "taskScheduledDate", "-e", "taskSpawnedNextNodeId"]], ["1D", ["-e", "\\ballowedKinds\\b", "-e", "inkade\\.wake\\.v1", "-e", "attachment\\.bind_document", "-e", "targets tasks, not documents"]]]; for (const [name, args] of checks) { const rg = spawnSync("rg", ["-n", ...args, "packages/", "apps/", "e2e/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error(`Kill List ${name} matches:\n${rg.stdout}`); process.exit(1); } } console.log("M8_G1_FOUR_CLASS_KILL_LIST_ZERO");'
+  EXPECT: M8_G1_FOUR_CLASS_KILL_LIST_ZERO
+  EVIDENCE: automatic-evidence=v1; definition-sha256=ade25dba49e0d577473f31893a54247086f03514c319184ea5c6b77975c994fd; exit=0; EXPECT=matched; output-sha256=8f3f6fa46e085f6c3d8bf136b2c98f014e3dfa1e5de247fb09c9b4a63e5fb251; output-bytes=32; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G2: full bun run check:static (all static gates including check:knip deadExports <= 75) passes cleanly
+  CHECK: bun run check:static && bun -e 'console.log("M8_G2_CHECK_STATIC_ALL_PASS")'
+  EXPECT: M8_G2_CHECK_STATIC_ALL_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=9356cc1c2f79b2c03280a256dc24c8455aac2b0913630cec64d5fb401c5253c5; exit=0; EXPECT=matched; output-sha256=ca4c1a315ea9adf90a31cb76922046295c8f479cb2b13b3ce98d958d22776edd; output-bytes=755; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G3: full bun run typecheck (all 15 workspaces, scripts, e2e, and apps/server/tsconfig.verify.json) passes cleanly
+  CHECK: bun run typecheck && bunx tsc -p apps/server/tsconfig.verify.json --noEmit && bun -e 'console.log("M8_G3_FULL_TYPECHECK_PASS")'
+  EXPECT: M8_G3_FULL_TYPECHECK_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8176d18ff7287e13fa8b5f7fb8c0fa2e1b3b98e94e45abaeae50956021768648; exit=0; EXPECT=matched; output-sha256=cd8221c893589893b2d83392df34a65a268de43bc29694b79948d8a7105c3a97; output-bytes=198; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G4: full uncached bun run lint across entire workspace and strict code-health baseline pass cleanly
+  CHECK: bun run lint && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=18798ce62f3559aaa01952ec96402ba960b4012d6ab6d634893b8e25cc1bbaf7; exit=0; EXPECT=matched; output-sha256=9f0b93746c1003b9f6befc9366f6952afca421c494d9d2a807875192588c9d9c; output-bytes=5028; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G5: full bun run test (Phase A sharded unit/integration suite + Phase B isolated perf-1000-docs.test.ts) passes cleanly
+  CHECK: bun run test && bun -e 'console.log("M8_G5_FULL_TEST_PASS")'
+  EXPECT: M8_G5_FULL_TEST_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=1335ebe4af21a5cc8de7f7b73db7fde83ea1fcecbafbcb00a38ee6d10596cef5; exit=0; EXPECT=matched; output-sha256=6ddf5c1c5dac87eb254ad26e4175f62b5290d6f134854456c110282889cdfd54; output-bytes=1057; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G6: full test coverage and coverage ratchets (incl. required V2 services and lifted >= 65% editor/tasks/projects floors) pass cleanly
+  CHECK: bun run test:coverage && bun run check:coverage
+  EXPECT: [check:coverage] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=0467ba242610f0a6914b0c99f60ff45375614e92650e84faaa18abadbd8032ae; exit=0; EXPECT=matched; output-sha256=84d2eb29701c9ec71c2a406e1cadedc0a5909df7a74e5758ae6137840ebeace4; output-bytes=8257; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G7: full mutation testing suite and TLA+ TLC SyncProtocol model verification (0 violations) pass cleanly
+  CHECK: bun run test:mutation && /Users/euanguo/.bb/runtime/global-skills/8be358b06c1ef85d51629a9533cc20b1129dc0a9fb888eeecf3b71620e063391/skills/statechart/scripts/statechart .agents/skills/verify-sync-protocol/spec/SyncProtocol.tla --config .agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg --view .agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs --out /Users/euanguo/.bb/thread-storage/thr_3ihg34viav/tlc-m8-final && bun -e 'console.log("M8_G7_MUTATION_AND_TLC_PASS")'
+  EXPECT: M8_G7_MUTATION_AND_TLC_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=504f4a49ce40fa0471fc7b6168b623c61b33ca90f29b8702f91ef59214039c31; exit=0; EXPECT=matched; output-sha256=390ee2e7f9b9530320a29421e87efc020d4b88e1526b62275f3aaa2e6c165bb1; output-bytes=9435; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G8: full Playwright E2E suite (including enterprise-kernel.spec.ts, a11y, uiux-craft-gates, layout-craft-gates) passes cleanly
+  CHECK: bun run test:e2e && bun -e 'console.log("M8_G8_FULL_E2E_PASS")'
+  EXPECT: M8_G8_FULL_E2E_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=5c59fa3182c33f931cbf2a2853ea9ed14ac667659dd283b7a726fb7bd6636d4b; exit=0; EXPECT=matched; output-sha256=f7cafa9f6bcb4359fa0dff400bdbf771b84f2b17b6ad1411f92b8f7b13a044f2; output-bytes=30073; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G9: full JS/Web/Mobile-Editor/Clipper/CLI/ADE-Plugins artifacts rebuild, check:artifacts SHA-256 parity, and 5/5 FRESH freshness contract (0 stale/partially-stale) pass cleanly
+  CHECK: bun run build:web && bun run build:mobile-editor && bun run --cwd apps/mobile sync:web-dist && bun run --cwd apps/clipper build && bun run build:plugins && bun run check:artifacts && bun -e 'import { auditArtifactFreshness } from "./scripts/check-artifacts.ts"; const required = new Set(["web-dist", "clipper-dist", "cli-dist", "ade-plugins", "mobile-web-dist"]); const items = auditArtifactFreshness(); for (const item of items) { if (required.has(item.id) && (item.status !== "fresh" || item.staleFiles > 0)) { console.error(`Required artifact not fresh: ${item.id} (${item.status}): ${item.detail}`); process.exit(1); } if (!required.has(item.id) && (item.status === "stale" || item.status === "partially-stale")) { console.error(`Native artifact stale: ${item.id} (${item.status}): ${item.detail}`); process.exit(1); } } console.log("M8_G9_ARTIFACTS_FRESH_AND_PARITY_PASS");'
+  EXPECT: M8_G9_ARTIFACTS_FRESH_AND_PARITY_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=cbb4b47958b978d1b25a73e822923e8b994d7052f26bcd91c3a0c0f41751e323; exit=0; EXPECT=matched; output-sha256=36042eedbad44205522be308ee76060a24f91ca066d0799e052fd6907ee363f2; output-bytes=75104; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M8-G10: Independent Read-Only Audit #4 (G6: full security, TLA+ line mapping, 4-viewport visual QA) signed off with 0 P0 and 0 P1 findings
+  CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m8-audit-4.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #4 missing PASS verdict"); process.exit(1); } console.log("M8_G10_AUDIT_4_PASS");'
+  EXPECT: M8_G10_AUDIT_4_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=0b605dea965a48a4924f23e925f242d84f1bf66a48d7cc9ee3f634b0919d211d; exit=0; EXPECT=matched; output-sha256=c1de6948fa6e522c6b56c6a92a7bab393949bba540f0461a5d52566a1e387a47; output-bytes=20; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
