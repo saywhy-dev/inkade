@@ -73,3 +73,45 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun -e 'import { spawnSync } from "node:child_process"; const st = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8" }); if (st.status !== 0 || st.stdout.trim() !== "") { console.error("Dirty tree:\n" + st.stdout); process.exit(1); } const df = spawnSync("git", ["diff", "--name-only", "8c6d5e06..HEAD", "--", "docs/", "*.md"], { encoding: "utf8" }); const files = df.stdout.trim().split(/\r?\n/).filter(Boolean).sort(); if (df.status !== 0 || JSON.stringify(files) !== JSON.stringify(["GATES.md", "docs/ENTERPRISE-KERNEL-V2-PLAN.md"])) { console.error("Unexpected docs diff:", files); process.exit(1); } console.log("M0_G13_CLEAN_TREE_VERIFIED");'
   EXPECT: M0_G13_CLEAN_TREE_VERIFIED
   EVIDENCE: automatic-evidence=v1; definition-sha256=e4b7a23af1ddfe5eaa298868e4d8d5882a44f4f116ae62892c748476b2f77ed2; exit=0; EXPECT=matched; output-sha256=da7332ba4e0b30c6d4e6ced8bd2880689cbb4bf9b1ead039f57730bc6c64e99b; output-bytes=27; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+## M1 · @inkade/core Kernel, Sync Protocol V2 & AI-Native Contracts
+
+- [x] M1-G1: EntityRegistry, assertRegistryComplete, protocol-lite subpath, and deterministic manifest hash are active
+  CHECK: bun -e 'import { assertRegistryComplete, ENTITY_REGISTRY, ENTITY_TYPE_MANIFEST_HASH, SYNC_CLASS_A_ENTITY_TYPES, SYNC_CLASS_B_ENTITY_TYPES } from "./packages/core/src/index.ts"; import { PROTOCOL_LITE_ENTITY_TYPES, PROTOCOL_LITE_ID_PREFIXES } from "./packages/core/src/protocol-lite.ts"; assertRegistryComplete(); if (SYNC_CLASS_A_ENTITY_TYPES.length !== 17 || SYNC_CLASS_B_ENTITY_TYPES.length !== 8 || !ENTITY_TYPE_MANIFEST_HASH || PROTOCOL_LITE_ENTITY_TYPES.length < 17 || !PROTOCOL_LITE_ID_PREFIXES.task || Object.keys(ENTITY_REGISTRY).length < 17) process.exit(1); console.log("M1_G1_REGISTRY_VERIFIED");'
+  EXPECT: M1_G1_REGISTRY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=1a8e2d6894a1e55180a578a638c013f96ee136eda0b93f575794f688d4c499e7; exit=0; EXPECT=matched; output-sha256=469b54385a9b65fa9407f189791798159aa7f1495fdcdd3efd15eb4c09a890f3; output-bytes=24; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [ ] M1-G2: zero legacy symbols or deleted files remain inside packages/core
+  CHECK: bun -e 'import { existsSync } from "node:fs"; import { spawnSync } from "node:child_process"; const bannedFiles = ["packages/core/src/markdown-tasks.ts", "packages/core/src/types/highlights.ts", "packages/core/src/highlights.ts", "packages/core/src/mcp/tools/highlights.ts"]; for (const f of bannedFiles) { if (existsSync(f)) { console.error("Banned file exists:", f); process.exit(1); } } const rg = spawnSync("rg", ["-n", "-e", "tasks_inbox", "-e", "TaskTargetId", "-e", "TASK_SOURCE_ENGINES", "-e", "DocumentTaskRecord", "-e", "toMarkdownOutlineNode", "-e", "markdown_task\\.patch", "-e", "\\ballowedKinds\\b", "-e", "inkade\\.wake\\.v1", "-e", "attachment\\.bind_document", "packages/core/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy symbols found:\n" + rg.stdout); process.exit(1); } console.log("M1_G2_CORE_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M1_G2_CORE_ZERO_LEGACY_VERIFIED
+  EVIDENCE: pending
+
+- [ ] M1-G3: Sync Protocol V2 breaking version, schema version, and generalized CVR/assignedFields contracts are locked
+  CHECK: bun -e 'import { SYNC_MIN_PROTOCOL_VERSION, SYNC_MAX_PROTOCOL_VERSION, SYNC_SCHEMA_VERSION, syncPullRequestSchema, syncPushMutationResultSchema } from "./packages/core/src/index.ts"; const pullOk = syncPullRequestSchema.safeParse({ minProtocolVersion: 2, maxProtocolVersion: 2, mode: "cvr_reconcile", cvrRoots: { roots: [{ entityType: "task", entityIds: ["tsk_1"] }] } }).success; const pushOk = syncPushMutationResultSchema.safeParse({ mutationId: "m1", status: "applied", assignedFields: { sequenceNumber: 42, taskKey: "INK-42" } }).success; if (SYNC_MIN_PROTOCOL_VERSION !== 2 || SYNC_MAX_PROTOCOL_VERSION !== 2 || SYNC_SCHEMA_VERSION !== 2 || !pullOk || !pushOk) process.exit(1); console.log("M1_G3_SYNC_V2_VERIFIED");'
+  EXPECT: M1_G3_SYNC_V2_VERIFIED
+  EVIDENCE: pending
+
+- [x] M1-G4: @inkade/core and @inkade/i18n pass TypeScript typecheck cleanly
+  CHECK: bun run --filter @inkade/core --filter @inkade/i18n typecheck && bun -e 'console.log("M1_G4_CORE_I18N_TYPECHECK_OK")'
+  EXPECT: M1_G4_CORE_I18N_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=75a8f5fd457c00d03b36110c5233430ceaf3f8e8e57ff26360944f02caf6c5fa; exit=0; EXPECT=matched; output-sha256=689b43de6b572a972c3aa64c024b6a774ae45a804317608be3a2d31b059fda9e; output-bytes=115; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M1-G5: @inkade/i18n entities catalog is symmetric with zero unused keys
+  CHECK: bun run check:i18n
+  EXPECT: 0 unused keys
+  EVIDENCE: automatic-evidence=v1; definition-sha256=60b6f384e4656661d64a5230b78100f3dd1991729a08e1709e7d729cc4a63f00; exit=0; EXPECT=matched; output-sha256=fe630aab27085d4c4fcd294595e00ad076605770c3748ef628d15fea3ad8efc6; output-bytes=124; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M1-G6: all @inkade/core unit and property-based tests succeed
+  CHECK: bun test packages/core
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=97bdd5a33e82213962b07fd4d90d270e3a159d3ce49dbbf357b77b2f0986be55; exit=0; EXPECT=matched; output-sha256=3deef9216d6dba1ee28ef2e3d3d29bc766ce3a87b3aecb0b2c41760dc5c39fd5; output-bytes=47989; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M1-G7: uncached lint on packages/core and packages/i18n passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- packages/core packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=e8f91036b8bc0bb2b18160c4d738f71afbc37c8761cfbebf9ad0dcd252889485; exit=0; EXPECT=matched; output-sha256=037f92290082e01c8c7f95d0389613a64e7968e721a1450125be45805cd9ff28; output-bytes=5072; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M1-G8: core mutation testing and gate integrity succeed with retired markdown-tasks target
+  CHECK: bun run test:mutation -- --mutate packages/core/src/scope.ts,packages/core/src/filter-rules.ts,packages/core/src/agent-control.ts,packages/core/src/guidance.ts,packages/core/src/entity-registry.ts && bun run check:gate-integrity
+  EXPECT: [check:gate-integrity] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=e93a21ffb544e4f918afd96d0185bf4e8a1e8d44cae16cb64b955515d43cc63a; exit=0; EXPECT=matched; output-sha256=dbccd27a70ff60d7443c313d3b6e8bb58b3a4cb804f607454aa4ba4ad675be1c; output-bytes=1693; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
