@@ -33,7 +33,7 @@ test.describe("Inbox Triage & URL Clipper Ingest", () => {
     });
 
     await page.goto("/inbox?tab=clips");
-    await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "收件箱", exact: true })).toBeVisible();
 
     const btnOne = page.locator("button", { hasText: clipOneTitle }).first();
     const btnTwo = page.locator("button", { hasText: clipTwoTitle }).first();
@@ -60,8 +60,8 @@ test.describe("Inbox Triage & URL Clipper Ingest", () => {
     // Test QuickCapture URL ingest against local ephemeral mock HTTP fixture server
     // (Unified creation composer `C`: Inbox no longer renders a duplicate `+ 新增快记` button)
     await page.locator('[data-testid="sidebar-unified-create-btn"]').click();
-    await expect(page.getByText("快记 Capture")).toBeVisible();
-    await page.getByRole("tab", { name: "保存到 Inbox" }).click();
+    await expect(page.getByTestId("quick-capture-dialog")).toBeVisible();
+    await page.getByRole("tab", { name: "保存到收件箱" }).click();
 
     await page.getByRole("button", { name: "添加链接" }).click();
     await page.getByPlaceholder("https://...").fill(E2E_FIXTURE_URL);
@@ -96,7 +96,7 @@ test.describe("Inbox Triage & URL Clipper Ingest", () => {
 
     await page.keyboard.press("e");
     await expect(clipCards).toHaveCount(preClipCount);
-    await expect(page.getByText("已归档出 Inbox")).toBeVisible();
+    await expect(page.getByText("已归档出收件箱")).toBeVisible();
 
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect(clipCards).toHaveCount(preClipCount + 1);

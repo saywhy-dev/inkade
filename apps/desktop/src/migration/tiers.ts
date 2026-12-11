@@ -4,7 +4,7 @@ import type { MigrationContext, MigratedEntitiesBreakdown } from "./types.ts";
 import { pushCoreEntityTiers } from "./tiers-core.ts";
 import { pushDetailEntityTiers } from "./tiers-detail.ts";
 
-const TOTAL_ENTITY_TIERS = 9;
+const TOTAL_ENTITY_TIERS = 10;
 
 export async function pushAllEntityTiers(
   ctx: MigrationContext,

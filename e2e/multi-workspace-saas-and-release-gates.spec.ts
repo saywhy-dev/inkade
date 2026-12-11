@@ -204,7 +204,14 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
       await expect(paletteInput).toBeVisible();
       await paletteInput.fill(secretTitle);
       await waitForTwoFrames(pageB);
-      await expect(palette.getByText(secretTitle)).toHaveCount(0);
+      // Client-side quick-create fallback echoes the typed query; assert zero document hit or snippet leakage.
+      await expect(
+        palette
+          .getByRole("option")
+          .filter({ hasText: secretTitle })
+          .filter({ hasNotText: /新建文章|Create article/i }),
+      ).toHaveCount(0);
+      await expect(palette.getByText(secretCanary)).toHaveCount(0);
       await pageB.keyboard.press("Escape");
       await expect(palette).toBeHidden();
 
@@ -400,16 +407,16 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
 
     await page.goto("/daily", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/日记|Daily/);
+    await expect(page).toHaveTitle(/今日|日记|Daily/);
     await expect(page).toHaveTitle(/Inkade/);
 
     await page.goto("/library", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/文档库|Library/);
+    await expect(page).toHaveTitle(/知识库|文档库|Library/);
 
     await page.goto("/tasks", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/任务|Tasks/);
+    await expect(page).toHaveTitle(/待办|任务|Tasks/);
 
     await page.goto("/settings/workspace", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });

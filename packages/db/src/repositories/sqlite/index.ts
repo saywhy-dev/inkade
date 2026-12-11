@@ -22,6 +22,7 @@ import { SqliteShareRepo } from "./share.repo.ts";
 import { SqliteSpaceRepo } from "./space.repo.ts";
 import { SqliteStorageStatsRepo } from "./storage-stats.repo.ts";
 import { SqliteSyncRepo } from "./sync.repo.ts";
+import { SqliteTagRepo } from "./tag.repo.ts";
 import { SqliteThreadBindingRepo } from "./thread-binding.repo.ts";
 import { SqliteTokenRuleRepo } from "./token-rule.repo.ts";
 import { SqliteTransactionRunner } from "./transaction.ts";
@@ -56,6 +57,7 @@ export function createSqliteRepositories(
     audit: new SqliteAuditRepo(ctx),
     storageStats: new SqliteStorageStatsRepo(ctx),
     sync: new SqliteSyncRepo(ctx),
+    tag: new SqliteTagRepo(ctx),
     attachment: new SqliteAttachmentRepo(ctx),
     searchFts: new SqliteSearchFtsRepo(ctx),
     ragIndex: new SqliteRagIndexRepo(ctx),

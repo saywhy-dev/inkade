@@ -62,7 +62,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark-dimmed");
 
-    await pickOption("四阶明暗外观", "深色 Dark");
+    await pickOption("四阶明暗外观", "深色");
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
 
@@ -70,7 +70,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light-dimmed");
 
-    await pickOption("四阶明暗外观", "亮色 Light");
+    await pickOption("四阶明暗外观", "亮色");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
 
@@ -193,7 +193,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     const peekSidebar = page.locator("aside.fixed");
     await expect(peekSidebar).toBeVisible();
     await expect(peekSidebar).toHaveAttribute("data-open", "true");
-    await expect(peekSidebar.getByText("Today", { exact: true })).toBeVisible();
+    await expect(peekSidebar.getByText("今日", { exact: true })).toBeVisible();
 
     // Restore pinned sidebar
     await page.getByRole("button", { name: "固定展开侧栏" }).click();
@@ -207,9 +207,9 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
 
     for (const [route, readyLocator] of [
       ["/daily", page.locator(".inkade-pm-outliner")],
-      ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "Inbox" })],
-      ["/library", page.getByRole("heading", { name: "Library" })],
-      ["/tasks", page.getByRole("heading", { name: "全局待办中心" })],
+      ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
+      ["/library", page.getByRole("heading", { name: "知识库" })],
+      ["/tasks", page.getByRole("heading", { name: "待办", exact: true })],
       ["/settings/appearance", page.getByRole("heading", { name: "外观与主题" })],
     ] as const) {
       await page.goto(route);
@@ -223,7 +223,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(mobileNav.getByText("今日")).toBeVisible();
     await expect(mobileNav.getByText("收件箱")).toBeVisible();
     await expect(mobileNav.getByText("知识库")).toBeVisible();
-    await expect(mobileNav.getByText("会话")).toBeVisible();
+    await expect(mobileNav.getByText("AI 线程")).toBeVisible();
 
     // Floating Quick Capture button opens Quick Capture drawer/dialog cleanly
     const fab = page.getByRole("button", { name: "快速记录" });
@@ -239,7 +239,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await page.getByRole("button", { name: "打开导航菜单" }).click();
     const dialogDrawer = page.getByRole("dialog", { name: "导航菜单" });
     await expect(dialogDrawer).toBeVisible();
-    await expect(dialogDrawer.getByText("待办中心")).toBeVisible();
+    await expect(dialogDrawer.getByText("待办")).toBeVisible();
     await page.keyboard.press("Escape");
   });
 });

@@ -5,6 +5,7 @@ import {
   asAuditBatchId,
   asDocumentId,
   asProjectRuleId,
+  asShareLinkId,
   asSpaceId,
   asWorkspaceId,
   type ApiTokenRecord,
@@ -12,7 +13,10 @@ import {
   type ImportCommitResult,
   type ImportPreviewResult,
   type ProjectScopeRule,
+  type ShareLink,
   type StorageBucketsResponse,
+  type WorkspaceMember,
+  type WorkspaceTagEntry,
 } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -27,15 +31,19 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import { BackupImportTab } from "./BackupImportTab.tsx";
-import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
+import { OfflineSyncSections, OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
 import { resolveLegacyMirrorRedirect } from "../SettingsPage.tsx";
 import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
+import { ShareLinksSettings } from "./ShareLinksSettings.tsx";
 import { StorageAndDataSettings } from "./StorageAndDataSettings.tsx";
+import { StorageSettings } from "./StorageSettings.tsx";
 import { SyncAndMirrorSettings } from "./SyncAndMirrorSettings.tsx";
 import { SpacesSettings } from "./SpacesSettings.tsx";
 import { TagsTemplatesSettings } from "./TagsTemplatesSettings.tsx";
 import { TokensAndScopeSettings } from "./TokensAndScopeSettings.tsx";
+import { WorkspaceInvitationsCard } from "./WorkspaceInvitationsCard.tsx";
+import { WorkspaceMembersCard } from "./WorkspaceMembersCard.tsx";
 
 interface RecordedFetch {
   readonly method: string;
@@ -550,7 +558,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(<OfflineSyncSettings embedded />, { container, client });
+    mounted = await renderWithApp(<OfflineSyncSections />, { container, client });
     await flushUi(8);
 
     expect(container.textContent).not.toContain("inkade-yjs:");
@@ -793,6 +801,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     const mirrorPanel = container.querySelector('[data-testid="desktop-markdown-mirror-panel"]');
     const runMirrorBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-run-now-btn"]');
     expect(mirrorPanel).not.toBeNull();
+    expect(mirrorPanel?.getAttribute("data-control-ui")).toBeNull();
     expect(runMirrorBtn).not.toBeNull();
     // Embedded offline-sync block owns no page-level <h1> of its own.
     expect(container.querySelector('[data-setting-id="sync-clear-cache"]')).not.toBeNull();
@@ -816,9 +825,44 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       if (url.includes("/api/v1/workspace/summary")) {
         return Promise.resolve(jsonResponse({ spaces: [], tags: [{ tag: "research", count: 2 }], dailyActivity: [] }));
       }
+      if (url.includes("/api/v1/tags")) {
+        return Promise.resolve(
+          jsonResponse({
+            tags: [
+              {
+                workspaceId: "ws_default",
+                tagKey: "research",
+                displayName: "research",
+                color: "emerald",
+                icon: null,
+                description: "",
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+                count: 2,
+              },
+            ],
+          }),
+        );
+      }
       if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates: [] }));
       if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
+      if (url.includes("/api/v1/audit-logs")) return Promise.resolve(jsonResponse({ auditLogs: [] }));
       if (url.includes("/api/v1/audit")) return Promise.resolve(jsonResponse({ logs: [], entries: [], total: 0 }));
+      if (url.includes("/api/v1/connect/status")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            serverVersion: "0.0.0",
+            mcpEndpoint: "/mcp",
+            totalTools: 0,
+            principalKind: "user",
+            activeTokensCount: 0,
+            contextPacksCount: 0,
+            recentMcpCalls: [],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/ingest-webhooks")) return Promise.resolve(jsonResponse({ webhooks: [] }));
       if (url.includes("/api/v1/artifacts/runtime-config")) {
         return Promise.resolve(
           jsonResponse({
@@ -848,13 +892,14 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
         );
       }
       if (url.includes("/api/v1/context-packs")) return Promise.resolve(jsonResponse({ packs: [] }));
-      if (url.includes("/api/v1/bridge-sessions")) {
+      if (url.includes("/api/v1/bridge-sessions") || url.includes("/api/v1/wake/sessions")) {
         return Promise.resolve(jsonResponse({ sessions: [] }));
       }
       if (url.includes("/api/v1/rss")) return Promise.resolve(jsonResponse({ feeds: [], items: [] }));
       if (url.includes("/api/v1/tokens")) return Promise.resolve(jsonResponse({ tokens: [] }));
       if (url.includes("/api/v1/attachments")) return Promise.resolve(jsonResponse({ attachments: [] }));
-      if (url.includes("/api/v1/share-links")) return Promise.resolve(jsonResponse({ links: [] }));
+      if (url.includes("/api/v1/share-links")) return Promise.resolve(jsonResponse({ shareLinks: [] }));
+      if (url.includes("/api/v1/public-sites")) return Promise.resolve(jsonResponse({ sites: [] }));
       if (url.includes("/api/v1/workspace/storage-buckets")) {
         return Promise.resolve(
           jsonResponse({
@@ -900,6 +945,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       ["tags-templates", <TagsTemplatesSettings />],
       ["sync", <SyncAndMirrorSettings />],
       ["storage-data", <StorageAndDataSettings />],
+      ["storage-standalone", <StorageSettings />],
       ["integrations", <IntegrationsSettings />],
     ];
 
@@ -930,8 +976,10 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       expect({ page: label, h1: page!.querySelectorAll("h1").length }).toEqual({ page: label, h1: 1 });
     }
 
-    // Storage & Data keeps the migration wizard while owning a single page header.
-    expect(container.querySelector('[data-testid="desktop-migration-wizard"]')).not.toBeNull();
+    // Storage & Data keeps the bare migration wizard while owning a single page header.
+    const bareMigrationWizard = container.querySelector('[data-testid="desktop-migration-wizard"]');
+    expect(bareMigrationWizard).not.toBeNull();
+    expect(bareMigrationWizard?.getAttribute("data-control-ui")).toBeNull();
     expect(container.querySelector('[data-setting-id="security-audit-logs"]')).not.toBeNull();
     expect(container.querySelector('[data-setting-id="tags-management"]')).not.toBeNull();
     expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
@@ -984,17 +1032,23 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     mounted = await renderWithApp(wrapInMemoryRouter(<SpacesSettings />), { container, client });
     await flushUi(8);
 
-    // Archived Spaces start collapsed and only reveal rows after the trigger is clicked.
-    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="archived-spaces-toggle"]');
+    // Archived Spaces use SettingsDisclosure, start collapsed, and reveal inert content when clicked.
+    const disclosure = container.querySelector<HTMLElement>(
+      '[data-setting-id="archive-space"][data-slot="settings-disclosure"]',
+    );
+    expect(disclosure).not.toBeNull();
+    expect(disclosure!.getAttribute("data-open")).toBe("false");
+    const toggle = disclosure!.querySelector<HTMLButtonElement>("button");
     expect(toggle).not.toBeNull();
     expect(toggle!.textContent ?? "").toContain("1");
-    expect(container.querySelector('[data-archived-space="spc_archived"]')).toBeNull();
+    expect(toggle!.getAttribute("aria-expanded")).toBe("false");
 
     await act(async () => {
       toggle!.click();
       await Promise.resolve();
     });
     await flushUi(6);
+    expect(disclosure!.getAttribute("data-open")).toBe("true");
     expect(container.querySelector('[data-archived-space="spc_archived"]')).not.toBeNull();
 
     // Archived row menu offers a real "Unarchive Space" action.
@@ -1041,5 +1095,341 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     await flushUi(8);
 
     expect(container.querySelector('[data-testid="desktop-mode-onboarding"]')).not.toBeNull();
+  });
+
+  it("TagsTemplatesSettings uses /api/v1/tags, filters & expands 40+ tags, and governs via atomic server API + 10-hue color swatches", async () => {
+    const requests: RecordedFetch[] = [];
+    const makeTag = (idx: number, overrides: Partial<WorkspaceTagEntry> = {}): WorkspaceTagEntry => ({
+      workspaceId: asWorkspaceId("ws_default"),
+      tagKey: `tag-${idx}`,
+      displayName: `tag-${idx}`,
+      color: idx === 0 ? "emerald" : null,
+      icon: null,
+      description: "",
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+      count: 50 - idx,
+      ...overrides,
+    });
+    let tagsStore: WorkspaceTagEntry[] = Array.from({ length: 45 }, (_, i) => makeTag(i));
+
+    const fetchImpl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+
+      if (url.endsWith("/api/v1/tags") && method === "GET") {
+        return Promise.resolve(jsonResponse({ tags: tagsStore }));
+      }
+      if (url.includes("/api/v1/tags/") && method === "PATCH") {
+        const targetKey = decodeURIComponent(url.split("/api/v1/tags/")[1] ?? "");
+        const renameTo = typeof body?.renameTo === "string" ? body.renameTo : undefined;
+        const nextColor = body && "color" in body ? (body.color as string | null) : undefined;
+        tagsStore = tagsStore.map((entry) =>
+          entry.tagKey === targetKey
+            ? {
+                ...entry,
+                tagKey: renameTo ?? entry.tagKey,
+                displayName: renameTo ?? entry.displayName,
+                color: nextColor !== undefined ? nextColor : entry.color,
+              }
+            : entry,
+        );
+        const updated = tagsStore.find((entry) => entry.tagKey === (renameTo ?? targetKey)) ?? tagsStore[0]!;
+        return Promise.resolve(jsonResponse({ tag: updated, affectedDocumentCount: 12 }));
+      }
+      if (url.includes("/api/v1/tags/") && method === "DELETE") {
+        const targetKey = decodeURIComponent(url.split("/api/v1/tags/")[1] ?? "");
+        tagsStore = tagsStore.filter((entry) => entry.tagKey !== targetKey);
+        return Promise.resolve(jsonResponse({ deleted: true, tag: targetKey, affectedDocumentCount: 8 }));
+      }
+      if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates: [] }));
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+
+    globalThis.fetch = fetchImpl as unknown as typeof fetch;
+    resetInkadeClient();
+    const client = createTestInkadeClient(fetchImpl);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<TagsTemplatesSettings />), { container, client });
+    await flushUi(8);
+
+    // Zero exposed ⋯ manage buttons beside tag pills
+    expect(container.querySelector("[data-tag-manage]")).toBeNull();
+    // Initial cap of 40 tags with Show all button
+    const initialPills = container.querySelectorAll('[data-slot="tag-pill"]');
+    expect(initialPills).toHaveLength(40);
+    expect(initialPills[0]?.getAttribute("data-tag-color")).toBe("emerald");
+
+    const showAllBtn = container.querySelector<HTMLButtonElement>('[data-testid="tags-show-all-btn"]');
+    expect(showAllBtn).not.toBeNull();
+    await act(async () => {
+      showAllBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(container.querySelectorAll('[data-slot="tag-pill"]')).toHaveLength(45);
+
+    // Filter tags from SettingsGroup action input
+    const filterInput = container.querySelector<HTMLInputElement>('input[placeholder="Filter tags…"]');
+    expect(filterInput).not.toBeNull();
+    await act(async () => {
+      setNativeInputValue(filterInput!, "tag-0");
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(container.querySelectorAll('[data-slot="tag-pill"]')).toHaveLength(1);
+
+    // Clicking tag opens TagGovernanceDialog directly
+    const tagBtn = container.querySelector<HTMLButtonElement>('button[data-slot="tag-pill"]');
+    expect(tagBtn).not.toBeNull();
+    await act(async () => {
+      tagBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    // Selecting rose swatch calls atomic PATCH /api/v1/tags/tag-0 with { color: "rose" }
+    const roseSwatch = document.body.querySelector<HTMLButtonElement>('[data-tag-color-swatch="rose"]');
+    expect(roseSwatch).not.toBeNull();
+    await act(async () => {
+      roseSwatch!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    const colorPatch = requests.find((r) => r.method === "PATCH" && r.url.includes("/api/v1/tags/tag-0"));
+    expect(colorPatch).toBeDefined();
+    expect(colorPatch!.body).toEqual({ color: "rose" });
+
+    // Renaming calls atomic PATCH /api/v1/tags/tag-0 without looping /api/v1/documents
+    const renameInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New tag name"]');
+    expect(renameInput).not.toBeNull();
+    await act(async () => {
+      setNativeInputValue(renameInput!, "tag-renamed");
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const reviewBtn = findButton(document.body, (label) => label.includes("Review changes"));
+    expect(reviewBtn).toBeDefined();
+    await act(async () => {
+      reviewBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    await confirmDialogAction(document.body, "Rewrite tag", "tag-governance-confirm");
+
+    const renamePatch = requests.find(
+      (r) => r.method === "PATCH" && (r.body as { renameTo?: string } | undefined)?.renameTo === "tag-renamed",
+    );
+    expect(renamePatch).toBeDefined();
+    expect(requests.some((r) => r.url.includes("/api/v1/documents"))).toBe(false);
+
+    // Clear remaining filter & delete a tag via atomic DELETE /api/v1/tags/:tag
+    await act(async () => {
+      setNativeInputValue(filterInput!, "tag-1");
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const tag1Btn = container.querySelector<HTMLButtonElement>('button[data-slot="tag-pill"]');
+    await act(async () => {
+      tag1Btn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    const clearModeBtn = document.body.querySelector<HTMLButtonElement>('[data-tag-governance-mode="clear"]');
+    await act(async () => {
+      clearModeBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const reviewClearBtn = findButton(document.body, (label) => label.includes("Review changes"));
+    await act(async () => {
+      reviewClearBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    await confirmDialogAction(document.body, "Remove tag", "tag-governance-confirm");
+    expect(requests.some((r) => r.method === "DELETE" && r.url.includes("/api/v1/tags/tag-1"))).toBe(true);
+  });
+
+  it("TagsTemplatesSettings switches tag sort order between count desc and name asc deterministically", async () => {
+    const unsortedTags: readonly WorkspaceTagEntry[] = [
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "zeta",
+        displayName: "zeta",
+        color: null,
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 15,
+      },
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "alpha",
+        displayName: "alpha",
+        color: "blue",
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 3,
+      },
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "middle",
+        displayName: "middle",
+        color: null,
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 8,
+      },
+    ];
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/tags")) return Promise.resolve(jsonResponse({ tags: unsortedTags }));
+      if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates: [] }));
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<TagsTemplatesSettings />), { container, client });
+    await flushUi(8);
+
+    const readTagNames = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-slot="tag-pill"]')).map((el) =>
+        (el.textContent ?? "").replace(/\d+$/, "").trim(),
+      );
+
+    expect(readTagNames()).toEqual(["zeta", "middle", "alpha"]);
+
+    const sortNameBtn = container.querySelector<HTMLButtonElement>('[data-testid="tags-sort-name"]');
+    expect(sortNameBtn).not.toBeNull();
+    await act(async () => {
+      sortNameBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(sortNameBtn!.getAttribute("aria-pressed")).toBe("true");
+    expect(readTagNames()).toEqual(["alpha", "middle", "zeta"]);
+
+    const sortCountBtn = container.querySelector<HTMLButtonElement>('[data-testid="tags-sort-count"]');
+    expect(sortCountBtn).not.toBeNull();
+    await act(async () => {
+      sortCountBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(sortCountBtn!.getAttribute("aria-pressed")).toBe("true");
+    expect(readTagNames()).toEqual(["zeta", "middle", "alpha"]);
+  });
+
+  it("ShareLinksSettings eliminates duplicate DangerZone list and revokes via row menu ConfirmActionDialog", async () => {
+    const requests: RecordedFetch[] = [];
+    const activeLink: ShareLink = {
+      id: asShareLinkId("shr_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: asDocumentId("doc_pub_1"),
+      token: "tok_pub_secret",
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: WEB_TEST_ISO,
+    };
+
+    const fetchImpl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      requests.push({ method, url, body: undefined });
+      if (url.includes("/api/v1/share-links/shr_1") && method === "DELETE") {
+        return Promise.resolve(jsonResponse({ shareLink: { ...activeLink, revokedAt: WEB_TEST_ISO } }));
+      }
+      if (url.includes("/api/v1/share-links")) {
+        return Promise.resolve(jsonResponse({ shareLinks: [activeLink] }));
+      }
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(
+          jsonResponse({ documents: [{ id: asDocumentId("doc_pub_1"), title: "Public Spec" }], total: 1 }),
+        );
+      }
+      if (url.includes("/api/v1/public-sites")) {
+        return Promise.resolve(jsonResponse({ sites: [] }));
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+
+    globalThis.fetch = fetchImpl as unknown as typeof fetch;
+    resetInkadeClient();
+    const client = createTestInkadeClient(fetchImpl);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<ShareLinksSettings />), { container, client });
+    await flushUi(8);
+
+    // No DangerZone duplicate rendering of "Public Spec"
+    expect(container.textContent?.match(/Public Spec/g)).toHaveLength(1);
+    expect(container.textContent).not.toContain("Danger Zone");
+
+    const rowMenuTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="More actions"], button[aria-label="更多操作"]',
+    );
+    expect(rowMenuTrigger).not.toBeNull();
+    await act(async () => {
+      rowMenuTrigger!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+    expect(document.body.textContent).toContain("Open public page");
+    await clickMenuItem("Revoke");
+    await confirmDialogAction(document.body, "Revoke");
+
+    expect(requests.some((r) => r.method === "DELETE" && r.url.includes("/api/v1/share-links/shr_1"))).toBe(true);
+  });
+
+  it("WorkspaceMembersCard renders fallback owner name + initials avatar and WorkspaceInvitationsCard renders compact empty hint", async () => {
+    const localOwner: WorkspaceMember = {
+      workspaceId: asWorkspaceId("ws_default"),
+      userId: "usr_local" as WorkspaceMember["userId"],
+      email: "",
+      name: "",
+      role: "owner",
+      joinedAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/members")) return Promise.resolve(jsonResponse({ members: [localOwner] }));
+      if (url.includes("/invitations")) return Promise.resolve(jsonResponse({ invitations: [] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <>
+        <WorkspaceMembersCard
+          currentRole="owner"
+          currentUserId={localOwner.userId}
+          workspaceId={asWorkspaceId("ws_default")}
+        />
+        <WorkspaceInvitationsCard currentRole="owner" workspaceId={asWorkspaceId("ws_default")} />
+      </>,
+      { container, client },
+    );
+    await flushUi(8);
+
+    expect(container.querySelector('[data-slot="identity-avatar"]')).not.toBeNull();
+    expect(container.textContent).toContain("Workspace owner");
+    expect(container.querySelector('[data-testid="workspace-invites-empty"]')).not.toBeNull();
   });
 });

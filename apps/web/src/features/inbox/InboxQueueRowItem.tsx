@@ -1,6 +1,7 @@
 import {
   formatRelativeTime,
   type AgentPendingApproval,
+  type InboxFeedHighlightReplyItem,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -18,7 +19,7 @@ import {
   EmptyTitle,
   TagList,
 } from "@inkade/ui";
-import { AlertTriangleIcon, ClockIcon, InboxIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, ArrowUpRightIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { MasterListRow } from "../shell/MasterListPane.tsx";
@@ -270,68 +271,96 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
           "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
           isExiting && "pointer-events-none -translate-x-2 opacity-0",
         )}
-        data-glide-item
-        data-inbox-kind={item.kind}
-        data-index={index}
-        density="comfortable"
-        elementRef={measureElement}
-        glideManaged
-        onClick={() => onSelectItem(item.id)}
-        selected={isSelected && !isExiting}
+        data-glide-item data-inbox-kind={item.kind} data-index={index}
+        density="comfortable" elementRef={measureElement} glideManaged
+        onClick={() => onSelectItem(item.id)} selected={isSelected && !isExiting}
         style={{ transform: `translateY(${start}px)` }}
       >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)} />
-          {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
-          <span className={cn("truncate text-xs text-foreground", item.unread ? "font-semibold" : "font-medium")}>
-            {item.title}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)} />
+            {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
+            <span className={cn("truncate text-xs text-foreground", item.unread ? "font-semibold" : "font-medium")}>{item.title}</span>
+          </div>
+          <span className="shrink-0 font-mono text-[10px] text-foreground/70 tabular-nums">{formatRelativeTime(item.sortAt, { locale })}</span>
         </div>
-        <span className="shrink-0 font-mono text-[10px] text-foreground/70 tabular-nums">
-          {formatRelativeTime(item.sortAt, { locale })}
-        </span>
-      </div>
-
-      {vm.subtitle && <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>}
-
-      <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-foreground/85">
-          {vm.kindLabel}
-        </span>
-        {vm.domain && (
-          <>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
-              ·
-            </span>
-            <span
-              className="inline-flex min-w-0 max-w-44 items-center gap-1"
-              title={t("inbox.clipDomainAria", { domain: vm.domain })}
-            >
-              <ClipFavicon className="size-3.5" domain={vm.domain} faviconUrl={vm.faviconUrl} />
-              <span className="truncate">{vm.domain}</span>
-            </span>
-          </>
-        )}
-        {item.snoozedUntil && (
-          <Badge className="shrink-0" size="sm" variant="outline">
-            <ClockIcon className="size-2.5" />
-            <span>{t("inbox.snoozedUntilBadge", { until: formatSnoozeUntilShort(item.snoozedUntil) })}</span>
-          </Badge>
-        )}
-      </div>
-
-      {vm.tags.length > 0 && (
-        <div className="pl-3.5">
-          <TagList
-            formatOverflow={(count) => t("library.moreTagsCount", { count })}
-            maxFallbackVisible={3}
-            size="sm"
-            tags={vm.tags}
-          />
+        {vm.subtitle && <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>}
+        <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
+          <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-foreground/85">{vm.kindLabel}</span>
+          {vm.domain && (
+            <>
+              <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">·</span>
+              <span className="inline-flex min-w-0 max-w-44 items-center gap-1" title={t("inbox.clipDomainAria", { domain: vm.domain })}>
+                <ClipFavicon className="size-3.5" domain={vm.domain} faviconUrl={vm.faviconUrl} />
+                <span className="truncate">{vm.domain}</span>
+              </span>
+            </>
+          )}
+          {item.snoozedUntil && (
+            <Badge className="shrink-0" size="sm" variant="outline">
+              <ClockIcon className="size-2.5" />
+              <span>{t("inbox.snoozedUntilBadge", { until: formatSnoozeUntilShort(item.snoozedUntil) })}</span>
+            </Badge>
+          )}
         </div>
-      )}
+        {vm.tags.length > 0 && (
+          <div className="pl-3.5">
+            <TagList formatOverflow={(count) => t("library.moreTagsCount", { count })} maxFallbackVisible={3} size="sm" tags={vm.tags} />
+          </div>
+        )}
       </MasterListRow>
     </EntityContextMenu>
+  );
+}
+
+/** Compact row card for unified `highlight_reply` feed events (quote + reply snippet + direct jump). */
+export function InboxHighlightReplyRowItem({
+  reply,
+  onOpenHighlight,
+}: {
+  readonly reply: InboxFeedHighlightReplyItem;
+  readonly onOpenHighlight: (reply: InboxFeedHighlightReplyItem) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const authorLabel =
+    reply.authorName.trim() ||
+    (reply.authorType === "agent"
+      ? t("reader.authorAgent")
+      : reply.authorType === "collaborator"
+        ? t("reader.authorCollaborator")
+        : t("reader.authorOwner"));
+  const quoteLabel = reply.quote.trim() || t("document.discussionsTitle");
+
+  return (
+    <MasterListRow
+      as="button"
+      className="rounded-lg border border-border/60 bg-background/90 hover:bg-muted/50"
+      data-inbox-kind="highlight_reply"
+      data-testid={`inbox-highlight-reply-${reply.id}`}
+      density="comfortable"
+      onClick={() => onOpenHighlight(reply)}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", reply.isRead ? "bg-muted-foreground/35" : "bg-primary")} />
+          <HighlighterIcon className="size-3.5 shrink-0 text-amber-500" />
+          <DocumentKindIcon kind={reply.documentKind} size="xs" />
+          <span className={cn("truncate text-xs text-foreground", reply.isRead ? "font-medium" : "font-semibold")}>
+            {reply.documentTitle || t("common.untitled")}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {reply.highlightStatus === "resolved" && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+          <span className="font-mono text-[10px] text-muted-foreground tabular-nums">{formatRelativeTime(reply.updatedAt, { locale })}</span>
+          <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
+        </div>
+      </div>
+      <p className="line-clamp-1 border-l-2 border-amber-500/50 pl-2 text-[11px] italic text-muted-foreground">{quoteLabel}</p>
+      <p className="line-clamp-1 pl-3.5 text-xs text-foreground/85">
+        <span className="font-medium text-foreground">{authorLabel}: </span>
+        <span>{reply.bodyMarkdown}</span>
+      </p>
+    </MasterListRow>
   );
 }

@@ -1,10 +1,11 @@
 import {
   asDocumentId,
+  type DocumentId,
   type DocumentRecord,
-  type HighlightColor,
-  type SelectionAnchor,
+  type HighlightId,
   type ViewQueryRequestInput,
 } from "@inkade/core";
+import type { MarginaliaAnchorPosition } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
@@ -18,16 +19,29 @@ import {
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
+import {
+  buildDocumentRailMarginaliaProps,
+  buildSharedHighlightContext,
+  type LinkedHighlightTaskSummary,
+} from "./document-marginalia-bridge.ts";
 import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
-import { EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
+
+export { buildDocumentRailMarginaliaProps, buildSharedHighlightContext };
 
 export interface DocumentDetailStageProps {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
+  readonly hoveredHighlightId?: HighlightId | null | undefined;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly marginRailActive?: boolean | undefined;
+  readonly shouldSubmitReplyOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
+  readonly onHoverHighlight?: ((hlId: HighlightId | null) => void) | undefined;
+  readonly onReaderAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
   readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
@@ -69,60 +83,42 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
   }
 }
 
-function buildSharedHighlightContext(state: DocumentDetailState, doc: DocumentRecord) {
-  const { t, stage, review } = state;
-  const askForAnchor = (anchor: SelectionAnchor): void =>
-    state.openDispatch({
-      documentId: doc.id,
-      documentTitle: doc.title,
-      selectionAnchor: anchor,
-      excerpt: anchor.quote,
-      defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-    });
-
-  const onCreate = (input: {
-    readonly quote: string;
-    readonly prefixContext: string;
-    readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string | undefined;
-  }) =>
-    review.createHighlightMutation.mutate({
-      quote: input.quote,
-      prefixContext: input.prefixContext,
-      suffixContext: input.suffixContext,
-      color: input.color,
-      ...(input.noteMarkdown !== undefined ? { noteMarkdown: input.noteMarkdown } : {}),
-    });
-
-  const highlightActions = {
-    onAddComment: review.handleAddHighlightComment,
-    onCreate,
-    onDelete: (id: Parameters<typeof review.deleteHighlightMutation.mutate>[0]) => review.deleteHighlightMutation.mutate(id),
-    onReopen: (highlightId: Parameters<typeof review.reopenHighlightMutation.mutate>[0]["highlightId"]) =>
-      review.reopenHighlightMutation.mutate({ highlightId, documentId: doc.id }),
-    onResolve: (highlightId: Parameters<typeof review.resolveHighlightMutation.mutate>[0]["highlightId"]) =>
-      review.resolveHighlightMutation.mutate({ highlightId, documentId: doc.id }),
-    onSelect: (hlId: Parameters<typeof stage.setActiveHighlightId>[0]) => stage.setActiveHighlightId(hlId),
-    onSelectionQuoteChange: stage.setSelectedReaderQuote,
-    onStatusFilterChange: stage.setHighlightStatusFilter,
-    onUpdate: (
-      highlightId: Parameters<typeof review.updateHighlightMutation.mutate>[0]["highlightId"],
-      patch: Parameters<typeof review.updateHighlightMutation.mutate>[0]["patch"],
-    ) => review.updateHighlightMutation.mutate({ highlightId, patch }),
-  };
-
-  return {
-    askForAnchor,
-    highlightActions,
-    sharedBindings: review.bindingsQuery.data ?? EMPTY_BINDINGS,
-    sharedHighlights: review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS,
-    replyingHighlightId: review.addCommentMutation.isPending ? (review.addCommentMutation.variables?.highlightId ?? null) : null,
-    sendingHighlightId: review.sendHighlightToAgentMutation.isPending ? (review.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null,
-  };
+function resolveWikilinkTargetId(state: DocumentDetailState, targetSlugOrTitle: string): DocumentId | null {
+  const cleanTitle = (targetSlugOrTitle.split("#")[0] ?? targetSlugOrTitle).trim().toLowerCase();
+  if (!cleanTitle) return null;
+  const match = state.workspaceDocs.find(
+    (item) =>
+      item.slug.toLowerCase() === cleanTitle ||
+      item.title.trim().toLowerCase() === cleanTitle ||
+      item.id.toLowerCase() === cleanTitle,
+  );
+  return match?.id ?? null;
 }
 
-function DocumentArticleEditBridge({
+function handleDocStageWikilinkClick(
+  state: DocumentDetailState,
+  targetSlugOrTitle: string,
+  event?: React.MouseEvent,
+): void {
+  const wantsSidePeek = Boolean(
+    event &&
+      (event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        (event.currentTarget instanceof HTMLElement && event.currentTarget.dataset.sidePeek === "true")),
+  );
+  if (wantsSidePeek) {
+    const matchedId = resolveWikilinkTargetId(state, targetSlugOrTitle);
+    if (matchedId) {
+      useWorkspaceShellStore.getState().openSidePeek(matchedId);
+      return;
+    }
+  }
+  state.stage.handleOpenWikilink(targetSlugOrTitle, event);
+}
+
+function buildArticleEditBridgeActions({
   state,
   doc,
   offlineEngine,
@@ -132,7 +128,7 @@ function DocumentArticleEditBridge({
   onOpenSecuritySettings,
 }: DocumentDetailStageProps & {
   readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
-}): React.ReactElement {
+}): React.ComponentProps<typeof DocumentArticleEditStage>["actions"] {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
   const ctx = buildSharedHighlightContext(state, doc);
 
@@ -157,64 +153,127 @@ function DocumentArticleEditBridge({
     return uploaded;
   };
 
+  return {
+    onAddHighlightComment: ctx.highlightActions.onAddComment,
+    onAiRewriteStream: ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
+      client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal }),
+    onAskAgent: ctx.askForAnchor,
+    onAskFromHighlight: (hl) => ctx.askForAnchor({ quote: hl.quote }),
+    onBatchSendHighlights: review.handleBatchSendHighlights,
+    onBindAdeThread: (query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title }),
+    onChangeMarkdown: draft.handleDraftMarkdownChange,
+    onConvertToTask: (hl) => review.handleConvertHighlightToTask(hl, doc.spaceId),
+    onCreateHighlight: ctx.highlightActions.onCreate,
+    onCreateLinkedDocument: handleCreateLinkedDocument,
+    onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
+    onDeleteHighlight: ctx.highlightActions.onDelete,
+    onDirtyChange: () => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } },
+    onDispatchAde: ({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) }),
+    onExtractBlockToDocument: (payload) => {
+      void (async () => {
+        const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
+        await state.extractArticleSelectionToDoc({
+          sourceDoc, markdown: payload.markdown, titleHint: payload.titleHint, replaceRange: payload.replaceRange,
+          onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink?.(range, target),
+        });
+      })();
+    },
+    onFindOpenChange: stage.setFindOpen,
+    onFocusTitle: () => stage.titleRef.current?.focusEnd(),
+    onHighlightSelection: ({ quote, color }) => ctx.highlightActions.onCreate({ quote, prefixContext: "", suffixContext: "", color }),
+    onIssueArtifactTicket,
+    onModeChange: stage.setEditorMode,
+    onOpenAiSettings: () => navigation.openSettings?.("rag"),
+    onOpenBinding: (binding) => state.openBindingTarget(binding),
+    onOpenDocument: (targetId) => navigation.openDocument(targetId),
+    onOpenSecuritySettings,
+    onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
+    onQueryInkadeView,
+    onReopenHighlight: ctx.highlightActions.onReopen,
+    onResolveConflict: () => state.openInspectorTarget("revisions"),
+    onResolveHighlight: ctx.highlightActions.onResolve,
+    onSave: stage.handleImmediateSave,
+    onScrollToHighlight: stage.scrollToHighlight,
+    onSelectHighlight: ctx.highlightActions.onSelect,
+    onSendToAgent: review.handleSendHighlightToAgent,
+    onShowToolbarChange: stage.setShowFormatBar,
+    onStatusFilterChange: ctx.highlightActions.onStatusFilterChange,
+    onSubmitArtifactComment,
+    onToggleLinkedTask: review.handleToggleLinkedTask,
+    onUpdateHighlight: ctx.highlightActions.onUpdate,
+    onUploadError: (error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error),
+    onUploadFile: handleUploadFile,
+  };
+}
+
+function DocumentArticleEditBridge(
+  props: DocumentDetailStageProps & {
+    readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+  },
+): React.ReactElement {
+  const { state, doc } = props;
+  const { draft, stage, review } = state;
+  const ctx = buildSharedHighlightContext(state, doc);
+  const actions = buildArticleEditBridgeActions(props);
+
   return (
     <DocumentArticleEditStage
-      activeHighlightId={stage.activeHighlightId} autosaveStatus={draft.autosaveStatus}
-      batchSendingHighlights={review.batchSendHighlightsMutation.isPending} bindings={ctx.sharedBindings}
-      bridgeSessions={stage.onlineBridgeSessions} commentsByHighlightId={review.commentsByHighlightId}
-      deliveryReceipts={review.deliveryReceipts} doc={doc} editorAnchorPositions={stage.editorAnchorPositions}
-      editorHostRef={stage.editorHostRef} editorMode={stage.editorMode} editorRef={stage.editorRef}
-      editorSessionKey={stage.editorSessionKey} effectiveTheme={stage.effectiveTheme} findOpen={stage.findOpen}
-      hasConflict={review.hasConflict} highlights={ctx.sharedHighlights} highlightStatusFilter={stage.highlightStatusFilter}
-      isDirty={draft.isDirty} isReadOnly={state.isReadOnly} onAddHighlightComment={ctx.highlightActions.onAddComment}
-      onAiRewriteStream={({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
-        client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal })
-      }
-      onAskAgent={ctx.askForAnchor} onAskFromHighlight={(hl) => ctx.askForAnchor({ quote: hl.quote })}
-      onBatchSendHighlights={review.handleBatchSendHighlights}
-      onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
-      onChangeMarkdown={draft.handleDraftMarkdownChange} onCreateHighlight={ctx.highlightActions.onCreate}
-      onCreateLinkedDocument={handleCreateLinkedDocument} onCreateMissingDoc={(title) => review.createMissingDocMutation.mutate(title)}
-      onDeleteHighlight={ctx.highlightActions.onDelete}
-      onDirtyChange={() => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } }}
-      onDispatchAde={({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
-      onExtractBlockToDocument={(payload) => {
-        void (async () => {
-          const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
-          await state.extractArticleSelectionToDoc({
-            sourceDoc, markdown: payload.markdown, titleHint: payload.titleHint, replaceRange: payload.replaceRange,
-            onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink?.(range, target),
-          });
-        })();
+      actions={actions}
+      marginalia={{
+        activeHighlightId: stage.activeHighlightId,
+        anchorPositions: stage.editorAnchorPositions,
+        batchSending: review.batchSendHighlightsMutation.isPending,
+        bindings: ctx.sharedBindings,
+        bridgeSessions: stage.onlineBridgeSessions,
+        commentsByHighlightId: review.commentsByHighlightId,
+        deliveryReceipts: review.deliveryReceipts,
+        highlights: ctx.sharedHighlights,
+        linkedTasksByHighlightId: props.linkedTasksByHighlightId,
+        marginRailActive: props.marginRailActive,
+        replyingHighlightId: ctx.replyingHighlightId,
+        sendingHighlightId: ctx.sendingHighlightId,
+        statusFilter: stage.highlightStatusFilter,
       }}
-      onFindOpenChange={stage.setFindOpen} onFocusTitle={() => stage.titleRef.current?.focusEnd()}
-      onHighlightSelection={({ quote, color }) => ctx.highlightActions.onCreate({ quote, prefixContext: "", suffixContext: "", color })}
-      onIssueArtifactTicket={onIssueArtifactTicket} onModeChange={stage.setEditorMode}
-      onOpenAiSettings={() => navigation.openSettings?.("rag")} onOpenBinding={(binding) => state.openBindingTarget(binding)}
-      onOpenDocument={(targetId) => navigation.openDocument(targetId)} onOpenSecuritySettings={onOpenSecuritySettings}
-      onOpenWikilink={stage.handleOpenWikilink} onQueryInkadeView={onQueryInkadeView}
-      onReopenHighlight={ctx.highlightActions.onReopen} onResolveConflict={() => state.openInspectorTarget("revisions")}
-      onResolveHighlight={ctx.highlightActions.onResolve} onSave={stage.handleImmediateSave}
-      onScrollToHighlight={stage.scrollToHighlight} onSelectHighlight={ctx.highlightActions.onSelect}
-      onSendToAgent={review.handleSendHighlightToAgent} onShowToolbarChange={stage.setShowFormatBar}
-      onStatusFilterChange={ctx.highlightActions.onStatusFilterChange} onSubmitArtifactComment={onSubmitArtifactComment}
-      onUpdateHighlight={ctx.highlightActions.onUpdate}
-      onUploadError={(error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error)}
-      onUploadFile={handleUploadFile} replyingHighlightId={ctx.replyingHighlightId} saving={review.saveMutation.isPending}
-      sendingHighlightId={ctx.sendingHighlightId} showFormatBar={stage.showFormatBar}
-      showInlineMarginalia={state.anyRightRailOpen || state.isSplitOpen || !state.isXlUp}
-      showRailMarginalia={!state.anyRightRailOpen && !state.isSplitOpen} spaces={state.spaces}
-      templates={state.dialogs.templatesQuery.data ?? []} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
+      session={{
+        autosaveStatus: draft.autosaveStatus,
+        doc,
+        editorHostRef: stage.editorHostRef,
+        editorMode: stage.editorMode,
+        editorRef: stage.editorRef,
+        editorSessionKey: stage.editorSessionKey,
+        effectiveTheme: stage.effectiveTheme,
+        findOpen: stage.findOpen,
+        hasConflict: review.hasConflict,
+        isDirty: draft.isDirty,
+        isReadOnly: state.isReadOnly,
+        saving: review.saveMutation.isPending,
+        showFormatBar: stage.showFormatBar,
+        typographyPrefs: stage.typographyPrefs,
+      }}
+      workspace={{
+        spaces: state.spaces,
+        templates: state.dialogs.templatesQuery.data ?? [],
+        workspaceDocs: state.workspaceDocs,
+      }}
     />
   );
 }
 
 export function DocumentDetailStage(props: DocumentDetailStageProps): React.ReactElement {
-  const { state, doc, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = props;
+  const {
+    state,
+    doc,
+    hoveredHighlightId,
+    onHoverHighlight,
+    onReaderAnchorPositionsChange,
+    onQueryInkadeView,
+    onIssueArtifactTicket,
+    onSubmitArtifactComment,
+    onOpenSecuritySettings,
+  } = props;
   const { client, navigation, stage, review } = state;
   const webSync = useOptionalWebSyncContext();
   const offlineEngine = webSync?.runtime.engine ?? null;
-  // Edit and read-only surfaces must agree on the same body while a restored conflict draft is active.
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
   const displayDoc = useMemo<DocumentRecord>(() => {
     const restored = state.documentId
@@ -268,18 +327,33 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
       artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
       bindings={ctx.sharedBindings} bridgeSessions={stage.onlineBridgeSessions}
       commentsByHighlightId={review.commentsByHighlightId} deliveryReceipts={review.deliveryReceipts}
-      document={{ ...displayDoc, unreadAgentUpdate: false }} enableKeyboardNav={!review.showAgentDiff}
-      hideTitleHeader hideTypographyControl highlightActions={ctx.highlightActions} highlights={ctx.sharedHighlights}
+      document={{ ...displayDoc, unreadAgentUpdate: false }} embeddedInCanvas
+      enableKeyboardNav={!review.showAgentDiff}
+      hideTitleHeader hideTypographyControl
+      highlightActions={{
+        ...ctx.highlightActions,
+        onAnchorPositionsChange: onReaderAnchorPositionsChange,
+      }}
+      highlights={ctx.sharedHighlights}
+      hoveredHighlightId={hoveredHighlightId}
+      linkedTasksByHighlightId={props.linkedTasksByHighlightId}
+      marginRailActive={props.marginRailActive}
       navigationActions={{
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
         onExcerptToDaily: (anchor, mdQuote) => void review.handleExcerptToDaily(anchor, mdQuote),
         onOpenDocument: (targetId) => navigation.openDocument(targetId),
-        onOpenSecuritySettings, onOpenWikilink: stage.handleOpenWikilink,
+        onOpenSecuritySettings,
+        onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
       }}
-      onChangeTypographyPrefs={stage.handleTypographyChange} readerFont={stage.typographyPrefs.fontFamily}
+      onChangeTypographyPrefs={stage.handleTypographyChange}
+      onConvertToTask={(hl) => review.handleConvertHighlightToTask(hl, doc.spaceId)}
+      onHoverHighlight={onHoverHighlight}
+      onToggleLinkedTask={review.handleToggleLinkedTask}
+      readerFont={stage.typographyPrefs.fontFamily}
       readerFontSize={stage.typographyPrefs.fontSize} readerMeasure={stage.typographyPrefs.measure}
       readOnly={state.isReadOnly} replyingHighlightId={ctx.replyingHighlightId} sendingHighlightId={ctx.sendingHighlightId}
-      showMarginaliaRail={!state.anyRightRailOpen && !state.isSplitOpen} showToc={false}
+      shouldSubmitReplyOnKeyDown={props.shouldSubmitReplyOnKeyDown}
+      showMarginaliaRail={false} showToc={false}
       spaces={state.spaces} statusFilter={stage.highlightStatusFilter} suppressInnerSepiaBox
       theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
     />

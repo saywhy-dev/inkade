@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentRecord, ShareLinkId, SpaceId } from "@inkade/core";
+import type { DocumentId, DocumentRecord, DocumentStatus, ShareLinkId, SpaceId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -23,7 +23,12 @@ import {
 } from "./document-mutation-helpers.ts";
 import { computeExpiryIso, type ShareExpiryPreset } from "./inspector/helpers.ts";
 
-export interface DocumentDraftMetaPatch {
+export interface DocumentIdentityPatch {
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
+}
+
+export interface DocumentDraftMetaPatch extends DocumentIdentityPatch {
   readonly spaceId?: SpaceId | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
@@ -32,6 +37,7 @@ export interface DocumentDraftMetaPatch {
 export interface UseDocumentMetaMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly documentId?: DocumentId | undefined;
+  readonly ensureMaterializedDoc?: (() => Promise<DocumentRecord | null>) | undefined;
   readonly onUpdateDraftMeta?: ((patch: DocumentDraftMetaPatch) => void) | undefined;
   readonly shareExpiry?: ShareExpiryPreset | undefined;
 }
@@ -140,32 +146,61 @@ function useDocumentMoveSpaceMutation({
   );
 }
 
-export function useDocumentMetaMutations({
+function useDocumentIdentityMutation({
+  t,
+  documentId,
+  ensureMaterializedDoc,
+  onUpdateDraftMeta,
+  recoverMetaConflict,
+}: Pick<UseDocumentMetaMutationsOptions, "t" | "documentId" | "ensureMaterializedDoc" | "onUpdateDraftMeta"> & {
+  readonly recoverMetaConflict: (err: unknown) => Promise<boolean>;
+}) {
+  const queryClient = useQueryClient();
+  return useInkadeMutation<DocumentRecord | null, DocumentIdentityPatch>(
+    {
+      mutationFn: async (client, patch) => {
+        let targetDocId = documentId;
+        if (!targetDocId) {
+          const materialized = ensureMaterializedDoc ? await ensureMaterializedDoc() : null;
+          if (!materialized) {
+            onUpdateDraftMeta?.(patch);
+            return null;
+          }
+          targetDocId = materialized.id;
+        }
+        const version = readCachedDocumentVersion(queryClient, targetDocId);
+        return client.documents.update(targetDocId, {
+          ...patch,
+          ...(version !== undefined ? { expectedVersion: version } : {}),
+        });
+      },
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+    },
+    {
+      networkMode: "always",
+      onError: async (err) => {
+        if (await recoverMetaConflict(err)) return;
+        inkadeNotifier.error(t("document.saveFailed"), err);
+      },
+    },
+  );
+}
+
+function useDocumentPropsMutation({
   t,
   documentId,
   onUpdateDraftMeta,
-  shareExpiry,
-}: UseDocumentMetaMutationsOptions) {
+  expectedVersion,
+  recoverMetaConflict,
+}: Pick<UseDocumentMetaMutationsOptions, "t" | "documentId" | "onUpdateDraftMeta"> & {
+  readonly expectedVersion: () => number | undefined;
+  readonly recoverMetaConflict: (err: unknown) => Promise<boolean>;
+}) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
-  const sdkClient = useInkadeClient();
   const queryClient = useQueryClient();
 
-  const expectedVersion = (): number | undefined =>
-    documentId ? readCachedDocumentVersion(queryClient, documentId) : undefined;
-
-  const recoverMetaConflict = async (err: unknown): Promise<boolean> => {
-    if (!documentId || !isDocumentVersionConflict(err)) return false;
-    await recoverFromDocumentVersionConflict({
-      queryClient,
-      documentId,
-      t,
-      fetchLatest: () => sdkClient.documents.get(documentId),
-    });
-    return true;
-  };
-
-  const updatePropsMutation = useInkadeMutation<DocumentRecord | null, Record<string, unknown> | null>(
+  return useInkadeMutation<DocumentRecord | null, Record<string, unknown> | null>(
     {
       mutationFn: async (client, properties) => {
         if (!documentId) {
@@ -204,6 +239,41 @@ export function useDocumentMetaMutations({
       },
     },
   );
+}
+
+export function useDocumentMetaMutations({
+  t,
+  documentId,
+  ensureMaterializedDoc,
+  onUpdateDraftMeta,
+  shareExpiry,
+}: UseDocumentMetaMutationsOptions) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const sdkClient = useInkadeClient();
+  const queryClient = useQueryClient();
+
+  const expectedVersion = (): number | undefined =>
+    documentId ? readCachedDocumentVersion(queryClient, documentId) : undefined;
+
+  const recoverMetaConflict = async (err: unknown): Promise<boolean> => {
+    if (!documentId || !isDocumentVersionConflict(err)) return false;
+    await recoverFromDocumentVersionConflict({
+      queryClient,
+      documentId,
+      t,
+      fetchLatest: () => sdkClient.documents.get(documentId),
+    });
+    return true;
+  };
+
+  const updatePropsMutation = useDocumentPropsMutation({
+    t,
+    documentId,
+    onUpdateDraftMeta,
+    expectedVersion,
+    recoverMetaConflict,
+  });
 
   const updateTagsMutation = useInkadeMutation<DocumentRecord | null, readonly string[]>(
     {
@@ -249,10 +319,18 @@ export function useDocumentMetaMutations({
   );
 
   const moveSpaceMutation = useDocumentMoveSpaceMutation({ t, documentId, onUpdateDraftMeta });
+  const updateIdentityMutation = useDocumentIdentityMutation({
+    t,
+    documentId,
+    ensureMaterializedDoc,
+    onUpdateDraftMeta,
+    recoverMetaConflict,
+  });
 
   return {
     updatePropsMutation,
     updateTagsMutation,
+    updateIdentityMutation,
     moveSpaceMutation,
     ...useDocumentShareMutations(t, documentId, shareExpiry),
   };

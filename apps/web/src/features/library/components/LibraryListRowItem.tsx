@@ -14,6 +14,7 @@ import { formatTimestamp } from "../../shell/dates.ts";
 import { EntityContextMenu } from "../../shell/EntityContextMenu.tsx";
 import type { EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";
+import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { formatLibraryCompactDate, type LibraryCardViewModel } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";
@@ -136,7 +137,15 @@ export function LibraryListRowItem({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:underline"
-              onClick={onSelectRow}
+              onClick={(event) => {
+                if (event.shiftKey || event.altKey) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  useWorkspaceShellStore.getState().openSidePeek(doc.id);
+                  return;
+                }
+                onSelectRow(event);
+              }}
               title={doc.title}
               type="button"
             >

@@ -1,3 +1,4 @@
+import type { InboxFeedHighlightReplyItem } from "@inkade/core";
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import {
   Button,
@@ -13,9 +14,9 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@inkade/ui";
-import { AlertTriangleIcon, CalendarIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CalendarIcon, ChatIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import {
@@ -27,6 +28,8 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
+import { InboxFeedPaginationContext } from "./InboxQueuePane.tsx";
+import { InboxHighlightReplyRowItem } from "./InboxQueueRowItem.tsx";
 import { InboxQueueSection } from "./InboxQueueSection.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams, UnifiedInboxItem } from "./types.ts";
 import { useInboxTriage } from "./useInboxTriage.ts";
@@ -124,6 +127,35 @@ function InboxHeaderActions({
   );
 }
 
+function InboxHighlightRepliesStrip({
+  replies,
+  title,
+  onOpenHighlight,
+}: {
+  readonly replies: readonly InboxFeedHighlightReplyItem[];
+  readonly title: string;
+  readonly onOpenHighlight: (reply: InboxFeedHighlightReplyItem) => void;
+}): React.ReactElement | null {
+  if (replies.length === 0) return null;
+  return (
+    <div
+      className="flex max-h-48 shrink-0 flex-col gap-1.5 overflow-y-auto border-b border-border/60 bg-muted/20 px-3 py-2"
+      data-testid="inbox-highlight-replies"
+    >
+      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+        <ChatIcon className="size-3.5 text-primary" />
+        <span>{title}</span>
+        <span className="font-mono tabular-nums">{replies.length}</span>
+      </div>
+      <div className="grid grid-cols-1 gap-1.5 lg:grid-cols-2">
+        {replies.map((reply) => (
+          <InboxHighlightReplyRowItem key={reply.id} onOpenHighlight={onOpenHighlight} reply={reply} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const [customSnoozeItem, setCustomSnoozeItem] = useState<UnifiedInboxItem | null>(null);
@@ -132,8 +164,27 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const filterDimensions = useInboxFilterDimensions(triage.spaces, getDocumentKindLabels(t));
 
+  const visibleHighlightReplies =
+    triage.activeTab === "snoozed" ? [] : triage.filteredHighlightReplies;
+  const hasVisibleHighlightReplies = visibleHighlightReplies.length > 0;
+  const isEmptyInboxZero =
+    triage.isEmptyInboxZero && triage.filteredHighlightReplies.length === 0 && !triage.hasMoreFeed;
+  const { hasMoreFeed, loadingMoreFeed, loadMoreFeed } = triage;
+  const feedPagination = useMemo(
+    () => ({
+      hasMoreFeed,
+      loadingMoreFeed,
+      onLoadMoreFeed: () => {
+        void loadMoreFeed();
+      },
+    }),
+    [hasMoreFeed, loadMoreFeed, loadingMoreFeed],
+  );
   const hasEmptyQueueError =
-    triage.isQueueSourcesError && triage.unifiedItems.length === 0 && triage.snoozedItems.length === 0;
+    triage.isQueueSourcesError &&
+    triage.unifiedItems.length === 0 &&
+    triage.snoozedItems.length === 0 &&
+    triage.highlightReplies.length === 0;
   const hasFilteredOutItems = triage.filteredItems.length === 0 && triage.unifiedItems.length > 0;
 
   const header = (
@@ -149,7 +200,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">{t("inbox.title")}</h1>
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-            {triage.isEmptyInboxZero ? 0 : triage.filteredItems.length}
+            {isEmptyInboxZero ? 0 : triage.filteredItems.length + visibleHighlightReplies.length}
           </span>
         </div>
       }
@@ -166,36 +217,49 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           rules={triage.filterRules}
           testId="inbox-active-filter-chips"
         />
-        {triage.isEmptyInboxZero || hasEmptyQueueError ? (
+        {isEmptyInboxZero || hasEmptyQueueError ? (
           <InboxEmptyOrErrorState
             hasEmptyQueueError={hasEmptyQueueError}
             openQuickCapture={openQuickCapture}
             triage={triage}
           />
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-            <InboxQueueSection
-              filterSlot={
-                <UnifiedFilterTrigger
-                  compact
-                  dimensions={filterDimensions}
-                  onChangeRules={triage.setFilterRules}
-                  rules={triage.filterRules}
-                  testId="inbox-filter-trigger"
+          <div className="flex min-h-0 flex-1 flex-col">
+            {hasVisibleHighlightReplies && (
+              <InboxHighlightRepliesStrip
+                onOpenHighlight={(reply) =>
+                  triage.navigation.openDocument(reply.documentId, { highlight: reply.highlightId })
+                }
+                replies={visibleHighlightReplies}
+                title={t("reader.marginaliaTitle")}
+              />
+            )}
+            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+              <InboxFeedPaginationContext.Provider value={feedPagination}>
+                <InboxQueueSection
+                  filterSlot={
+                    <UnifiedFilterTrigger
+                      compact
+                      dimensions={filterDimensions}
+                      onChangeRules={triage.setFilterRules}
+                      rules={triage.filterRules}
+                      testId="inbox-filter-trigger"
+                    />
+                  }
+                  hasFilteredOutItems={hasFilteredOutItems}
+                  onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
+                  scrollToIndexRef={scrollToIndexRef}
+                  triage={triage}
                 />
-              }
-              hasFilteredOutItems={hasFilteredOutItems}
-              onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
-              scrollToIndexRef={scrollToIndexRef}
-              triage={triage}
-            />
-            <section
-              className={`min-w-0 flex-1 overflow-hidden ${
-                triage.selectedItemId ? "flex flex-col" : "hidden md:flex md:flex-col"
-              }`}
-            >
-              <InboxDetailPane triage={triage} />
-            </section>
+              </InboxFeedPaginationContext.Provider>
+              <section
+                className={`min-w-0 flex-1 overflow-hidden ${
+                  triage.selectedItemId ? "flex flex-col" : "hidden md:flex md:flex-col"
+                }`}
+              >
+                <InboxDetailPane triage={triage} />
+              </section>
+            </div>
           </div>
         )}
         <DispatchAdeDialog onClose={() => triage.setDispatchTarget(null)} target={triage.dispatchTarget} />

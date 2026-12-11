@@ -7,6 +7,7 @@ import { cn, createInkadeSkin, InkadeSkinBoundary } from "@inkade/ui/primitives"
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
+import { filterQuoteHighlights } from "./mobile-editor-mappers.ts";
 import {
   isPreloadDocId,
   resolveMobileCanvasSkinId,
@@ -26,6 +27,7 @@ function MobileArticleReadStage({
   readonly bridge: MobileEditorBridgeController;
 }): React.ReactElement {
   const { theme, effectiveTheme, docRecord, highlights, bindings } = bridge;
+  const quoteHighlights = useMemo(() => filterQuoteHighlights(highlights), [highlights]);
   const readerTypographyPrefs = useMemo(
     () => ({
       fontFamily: theme.readerFont,
@@ -52,11 +54,12 @@ function MobileArticleReadStage({
           onCreate: (input) => bridge.handleDispatchSelection(input.quote, "highlight"),
           onSelect: (hlId) => bridge.handleOpenMarginaliaSheet(hlId),
         }}
-        highlights={highlights}
+        highlights={quoteHighlights}
         navigationActions={{
           onCopyQuoteLink: (anchor) => bridge.handleCopyText(anchor.quote),
           onOpenWikilink: (target) => bridge.handleNavigateWikilink(target),
         }}
+        hideMarginaliaSurface
         showMarginaliaRail={false}
         showToc={false}
         suppressInnerSepiaBox
@@ -83,6 +86,7 @@ function MobileEditorCanvasBody({
     focusRootId,
     isDirty,
   } = bridge;
+  const quoteHighlights = useMemo(() => filterQuoteHighlights(highlights), [highlights]);
 
   if (!state.hasReceivedDocument || isPreloadDocId(state.documentId)) {
     return null;
@@ -122,7 +126,7 @@ function MobileEditorCanvasBody({
           editorSessionKey={docRecord.id}
           fontSize={theme.fontSize}
           hideTopChrome
-          highlights={highlights}
+          highlights={quoteHighlights}
           isDirty={isDirty}
           onAskAgent={(anchor) => bridge.handleDispatchSelection(anchor.quote, "ask_agent")}
           onChangeMarkdown={bridge.handleArticleChangeMarkdown}

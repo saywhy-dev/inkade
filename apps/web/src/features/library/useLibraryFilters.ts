@@ -1,30 +1,40 @@
 import type {
   DocumentId,
+  LegacyScalarFilterParams,
   SavedView,
   SavedViewId,
   SortDirection,
   SpaceId,
 } from "@inkade/core";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 import {
+  toActiveFilterRules,
+  useViewFilterController,
+  type FilterRuleInput,
+  type ViewFilterControllerCommit,
+} from "../shell/use-view-filter-controller.ts";
+import { useLibraryRuleControls } from "./library-filter-controls.ts";
+import {
   buildLibraryFilterSeedKey,
   buildLibraryRuleUrlPatch,
-  buildLibraryUrlSyncKey,
   type LibraryFilterSeedOptions,
   resolveLibraryFilterSeedValues,
-  useLibraryFilterUrlSync,
-  useLibraryRuleState,
   useLibrarySearchText,
-  useLibrarySeedRules,
 } from "./library-filter-persistence.ts";
-import { deriveLibraryFilterSingles } from "./library-filter-rules.ts";
-import { useLibraryRuleControls } from "./library-filter-controls.ts";
 import {
   useLibraryDocProjection,
   useLibraryServerFilter,
 } from "./library-filter-projection.ts";
+import {
+  deriveLibraryFilterSingles,
+  encodeLibraryFilterParam,
+  LIBRARY_PINNED_VALUE,
+  LIBRARY_RULE_PINNED,
+  LIBRARY_RULE_UNREAD,
+  LIBRARY_UNREAD_VALUE,
+} from "./library-filter-rules.ts";
 import { useLibraryDocsQuery, useLibrarySpacesMeta } from "./library-queries.ts";
 import type { LibraryDisplayOptions, LibraryViewUrlState } from "./types.ts";
 
@@ -80,11 +90,64 @@ function resolveHasExtraFilters(params: {
   });
 }
 
+function useLibraryRuleLayer(options: UseLibraryFiltersOptions) {
+  const { activeSavedView, isSavedViewSession, isUrlSearchControlled, onUrlStateChange } = options;
+  const seedValues = resolveLibraryFilterSeedValues(options);
+  const seedKey = buildLibraryFilterSeedKey(options);
+
+  const legacyScalars = useMemo<LegacyScalarFilterParams>(
+    () => ({
+      spaceId: seedValues.spaceFilterId,
+      kind: seedValues.kindFilter === "all" ? undefined : seedValues.kindFilter,
+      tag: seedValues.tagFilter ?? undefined,
+    }),
+    [seedValues.kindFilter, seedValues.spaceFilterId, seedValues.tagFilter],
+  );
+
+  const extraSeedRules = useMemo<readonly FilterRuleInput[]>(() => {
+    const extras: FilterRuleInput[] = [];
+    if (isSavedViewSession && activeSavedView?.filter.rules) {
+      extras.push(...activeSavedView.filter.rules);
+    }
+    if (seedValues.pinnedOnly) {
+      extras.push({ dimId: LIBRARY_RULE_PINNED, operator: "is", values: [LIBRARY_PINNED_VALUE] });
+    }
+    if (seedValues.unreadOnly) {
+      extras.push({ dimId: LIBRARY_RULE_UNREAD, operator: "is", values: [LIBRARY_UNREAD_VALUE] });
+    }
+    return extras;
+  }, [activeSavedView?.filter.rules, isSavedViewSession, seedValues.pinnedOnly, seedValues.unreadOnly]);
+
+  const handleSyncUrl = useCallback(
+    (commit: ViewFilterControllerCommit) => {
+      if (isUrlSearchControlled) {
+        onUrlStateChange?.(buildLibraryRuleUrlPatch(toActiveFilterRules(commit.rules)));
+      }
+    },
+    [isUrlSearchControlled, onUrlStateChange],
+  );
+
+  const controller = useViewFilterController({
+    isUrlControlled: isUrlSearchControlled,
+    filterParam: seedValues.filterParam,
+    legacyScalars,
+    extraSeedRules,
+    seedKey,
+    encodeParam: encodeLibraryFilterParam,
+    onSyncUrl: handleSyncUrl,
+  });
+
+  const rules = useMemo(() => toActiveFilterRules(controller.rules), [controller.rules]);
+  const singles = useMemo(() => deriveLibraryFilterSingles(rules), [rules]);
+  return { controller, rules, singles };
+}
+
 /** Pure-derived library filters, URL reset, server filter pushdown, and schema/document queries. */
 export function useLibraryFilters(options: UseLibraryFiltersOptions) {
   const {
     spaceId,
     activeSavedView,
+    isSavedViewSession,
     isUrlSearchControlled,
     onUrlStateChange,
     displayOptions,
@@ -93,23 +156,10 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
     docIdsWithBindings,
   } = options;
   const navigation = useAppNavigation();
-
-  const seedValues = resolveLibraryFilterSeedValues(options);
-  const seedKey = buildLibraryFilterSeedKey(options);
   const viewSeed = options.activeViewId ?? "";
-  const seedRules = useLibrarySeedRules(seedValues);
+  const { controller, rules, singles } = useLibraryRuleLayer(options);
 
-  const { rules, setOverride } = useLibraryRuleState(seedRules, seedKey);
-  const singles = useMemo(() => deriveLibraryFilterSingles(rules), [rules]);
-
-  const markLocalChange = useLibraryFilterUrlSync({
-    isUrlSearchControlled,
-    urlKey: seedValues.urlKey,
-    derivedKey: buildLibraryUrlSyncKey(buildLibraryRuleUrlPatch(rules)),
-    setOverride,
-  });
-
-  const savedQuery = options.isSavedViewSession ? activeSavedView?.filter.query : undefined;
+  const savedQuery = isSavedViewSession ? activeSavedView?.filter.query : undefined;
   const {
     searchText,
     commitSearchText,
@@ -146,13 +196,10 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
   });
 
   const controls = useLibraryRuleControls({
-    rules,
-    seedKey,
+    controller,
     spaceId,
     isUrlSearchControlled,
     onUrlStateChange,
-    setOverride,
-    markLocalChange,
     commitSearchText,
     resetDebouncedSearch,
     openLibrary: () => navigation.openLibrary(),

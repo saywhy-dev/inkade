@@ -23,6 +23,7 @@ const TASK_FILTER_KEYS = [
   "status",
   "sourceEngine",
   "spaceId",
+  "docId",
   "tag",
   "priority",
   "bucket",

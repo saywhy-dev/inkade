@@ -19,6 +19,7 @@ import {
   setUnsavedNavigationBlocker,
 } from "../../features/shell/workspace-shell-store.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -51,6 +52,7 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
 
   afterEach(() => {
     clearUnsavedNavigationBlocker();
+    sessionConnectivityStore.resetForTests();
     if (origTauriDesc) {
       Object.defineProperty(globalThis, "__TAURI__", origTauriDesc);
     } else {
@@ -409,6 +411,83 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       else delete (globalThis as Record<string, unknown>).__TAURI__;
       if (prevInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", prevInternals);
       else delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
+    }
+  });
+
+  it("syncs SSE realtime state into sessionConnectivityStore, pauses on syncAuthAction, and reconnects after relogin", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs", locale: "en-US" });
+    Object.defineProperty(globalThis, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+    window.scrollTo = () => {};
+    let sseOpenAttempts = 0;
+    let sseMode: "fatal_403" | "open" = "fatal_403";
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/v1/events")) {
+        sseOpenAttempts += 1;
+        if (sseMode === "fatal_403") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "403" } }), {
+              status: 403,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(new ReadableStream(), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    let lifecycleApi!: ReturnType<typeof useAppShellLifecycle>;
+    const router = createTestShellRouter("/docs", (api) => {
+      lifecycleApi = api;
+    });
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient: createTestQueryClient(),
+    });
+
+    try {
+      await waitForCondition(
+        () =>
+          Boolean(lifecycleApi) &&
+          lifecycleApi.realtime.state === "fatal" &&
+          sessionConnectivityStore.getState().realtimeState === "fatal",
+        { label: "fatal SSE state synced into sessionConnectivityStore" },
+      );
+      expect(sessionConnectivityStore.getState().phase).toBe("auth_expired");
+      const attemptsBeforeRelogin = sseOpenAttempts;
+
+      // Relogin clears fatal -> connecting, triggering SSE to reopen cleanly
+      sseMode = "open";
+      act(() => {
+        sessionConnectivityStore.resetAfterRelogin();
+      });
+      await waitForCondition(
+        () =>
+          sseOpenAttempts > attemptsBeforeRelogin &&
+          sessionConnectivityStore.getState().realtimeState === "connected",
+        { label: "SSE reconnected cleanly after resetAfterRelogin()" },
+      );
+      expect(sessionConnectivityStore.getState().phase).toBe("online");
+    } finally {
+      await handle.unmount();
     }
   });
 });

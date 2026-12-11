@@ -16,6 +16,7 @@ export interface UseHighlightDomSyncOptions {
   readonly bindings: readonly AdeThreadBinding[];
   readonly renderedMarkdown: string;
   readonly prefs: ReaderTypographyPrefs;
+  readonly hoveredHighlightId?: HighlightId | null | undefined;
 }
 
 export function useHighlightDomSync({
@@ -24,10 +25,13 @@ export function useHighlightDomSync({
   bindings,
   renderedMarkdown,
   prefs,
+  hoveredHighlightId: controlledHoveredHighlightId,
 }: UseHighlightDomSyncOptions) {
   const [anchorPositions, setAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
   const [activeHighlightId, setActiveHighlightId] = useState<HighlightId | null>(null);
   const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
+  const effectiveHoveredHighlightId =
+    controlledHoveredHighlightId !== undefined ? controlledHoveredHighlightId : hoveredHighlightId;
 
   useLayoutEffect(() => {
     const container = proseRef.current;
@@ -66,7 +70,7 @@ export function useHighlightDomSync({
   useEffect(() => {
     const container = proseRef.current;
     if (!container) return;
-    const focusedId = hoveredHighlightId ?? activeHighlightId;
+    const focusedId = effectiveHoveredHighlightId ?? activeHighlightId;
     for (const mark of container.querySelectorAll<HTMLElement>("mark[data-highlight-id]")) {
       const hlId = mark.getAttribute("data-highlight-id");
       if (!hlId) continue;
@@ -81,7 +85,7 @@ export function useHighlightDomSync({
         mark.removeAttribute("data-dimmed");
       }
     }
-  }, [activeHighlightId, bindings, highlights, hoveredHighlightId, proseRef, renderedMarkdown]);
+  }, [activeHighlightId, bindings, effectiveHoveredHighlightId, highlights, proseRef, renderedMarkdown]);
 
   const handleJumpToHighlight = useCallback(
     (highlightId: HighlightId): void => {
@@ -98,7 +102,7 @@ export function useHighlightDomSync({
     anchorPositions,
     activeHighlightId,
     setActiveHighlightId,
-    hoveredHighlightId,
+    hoveredHighlightId: effectiveHoveredHighlightId,
     setHoveredHighlightId,
     handleJumpToHighlight,
   };

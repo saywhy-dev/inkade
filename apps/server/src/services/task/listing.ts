@@ -15,7 +15,12 @@ import {
 } from "@inkade/core";
 import type { OutlineRepo } from "@inkade/db";
 import type { Principal } from "../../types.ts";
-import { assertScope, buildScopeFilter, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  buildScopeFilter,
+  getAllWorkspaceSpaces,
+  loadAuthorizedDocument,
+} from "../scope-guard.ts";
 import { toMarkdownOutlineNode } from "./markdown-patch.ts";
 import type { ListTasksServiceQuery, TaskServiceRepos } from "./types.ts";
 
@@ -129,6 +134,15 @@ export async function listTasksPageOp(
   query: ListTasksServiceQuery = {},
 ): Promise<PaginatedTaskListResponse> {
   const allSpaces = await getAllWorkspaceSpaces(repos.spaceRepo, principal.workspaceId);
+  if (query.docId) {
+    await loadAuthorizedDocument(
+      { documentRepo: repos.documentRepo, spaceRepo: repos.spaceRepo },
+      principal,
+      query.docId,
+      "read",
+      { allowTrashed: true },
+    );
+  }
   if (query.spaceId) {
     assertScope(principal.scope, "read", { spaceId: query.spaceId, resourceType: "space" }, allSpaces);
   }
@@ -140,6 +154,7 @@ export async function listTasksPageOp(
       : repos.outlineRepo.listDocumentTasks(principal.workspaceId, {
           status: query.status ?? "all",
           sourceEngine: query.sourceEngine,
+          documentId: query.docId,
           spaceId: query.spaceId,
           spaceIds: filter.spaceIds,
           allowedKinds: filter.allowedKinds,

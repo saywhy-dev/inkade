@@ -1,4 +1,4 @@
-import type { HighlightColor, SpaceId } from "@inkade/core";
+import type { HighlightAnchorKind, HighlightColor, SpaceId } from "@inkade/core";
 import { useInkadeWorkspaceHighlights } from "@inkade/sdk/react";
 import { useMemo } from "react";
 import { useAppStore } from "../../store/app-store.ts";
@@ -7,6 +7,7 @@ import { filterLibraryHighlights } from "./library-helpers.ts";
 export interface UseMobileHighlightsFeedOptions {
   readonly spaceId?: SpaceId | null | undefined;
   readonly color?: HighlightColor | null | undefined;
+  readonly anchorKind?: HighlightAnchorKind | null | undefined;
   readonly enabled?: boolean | undefined;
 }
 
@@ -17,6 +18,7 @@ export interface UseMobileHighlightsFeedOptions {
 export function useMobileHighlightsFeed({
   spaceId = null,
   color = null,
+  anchorKind = null,
   enabled = true,
 }: UseMobileHighlightsFeedOptions = {}) {
   const isConnected = useAppStore((s) => s.connection.status === "connected");
@@ -26,8 +28,8 @@ export function useMobileHighlightsFeed({
   );
 
   const items = useMemo(
-    () => filterLibraryHighlights(query.data?.highlights ?? [], { spaceId, color }),
-    [color, query.data?.highlights, spaceId],
+    () => filterLibraryHighlights(query.data?.highlights ?? [], { spaceId, color, anchorKind }),
+    [anchorKind, color, query.data?.highlights, spaceId],
   );
 
   return useMemo(

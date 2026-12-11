@@ -37,6 +37,8 @@ export interface InsertOutlineNodeRowInput {
   readonly authorType: "human" | "agent";
   readonly authorId: string | null;
   readonly sourceBindingId: ThreadBindingId | string | null;
+  readonly sourceDocId?: string | null | undefined;
+  readonly sourceHighlightId?: string | null | undefined;
   readonly mirrorOfNodeId: string | null;
   readonly priority?: TaskPriority | null | undefined;
   readonly scheduledDate?: string | null | undefined;
@@ -58,6 +60,8 @@ export interface UpdateOutlineNodeRowPatch {
   readonly checked?: boolean | null | undefined;
   readonly collapsed?: boolean | undefined;
   readonly sourceBindingId?: ThreadBindingId | string | null | undefined;
+  readonly sourceDocId?: string | null | undefined;
+  readonly sourceHighlightId?: string | null | undefined;
   readonly mirrorOfNodeId?: string | null | undefined;
   readonly rolledOverToDocId?: string | null | undefined;
   readonly priority?: TaskPriority | null | undefined;
@@ -294,6 +298,8 @@ export function insertOutlineNodeRowSync(
     authorType: input.authorType,
     authorId: input.authorId,
     sourceBindingId: input.sourceBindingId,
+    sourceDocId: input.sourceDocId ?? null,
+    sourceHighlightId: input.sourceHighlightId ?? null,
     mirrorOfNodeId: input.mirrorOfNodeId,
     rolledOverToDocId: null,
     taskPriority: input.priority ?? null,
@@ -345,6 +351,8 @@ export function updateOutlineNodeRowSync(
       ...(patch.checked !== undefined ? { checked: patch.checked } : {}),
       ...(patch.collapsed !== undefined ? { collapsed: patch.collapsed } : {}),
       ...(patch.sourceBindingId !== undefined ? { sourceBindingId: patch.sourceBindingId } : {}),
+      ...(patch.sourceDocId !== undefined ? { sourceDocId: patch.sourceDocId } : {}),
+      ...(patch.sourceHighlightId !== undefined ? { sourceHighlightId: patch.sourceHighlightId } : {}),
       ...(patch.mirrorOfNodeId !== undefined ? { mirrorOfNodeId: patch.mirrorOfNodeId } : {}),
       ...(patch.rolledOverToDocId !== undefined ? { rolledOverToDocId: patch.rolledOverToDocId } : {}),
       ...(patch.priority !== undefined ? { taskPriority: patch.priority } : {}),

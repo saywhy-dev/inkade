@@ -8,7 +8,19 @@ import {
   slugifyContextPackName,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, ConfirmActionDialog } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  ConfirmActionDialog,
+  CopyButton,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  cn,
+} from "@inkade/ui";
+import { MoreHorizontalIcon, PencilIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 
@@ -132,62 +144,80 @@ export function ContextPackList({
   const [pendingDeletePack, setPendingDeletePack] = useState<ContextPack | null>(null);
 
   return (
-    <div className="flex flex-col gap-2.5 lg:col-span-2">
+    <>
       {packs.map((pack) => {
         const active = selectedPackSlug === pack.slug;
         const uri = `inkade://pack/${pack.slug}`;
         return (
           <div
             className={cn(
-              "flex flex-col gap-2.5 rounded-xl border p-3.5 transition-[border-color,background-color,box-shadow] duration-[var(--duration-micro)]",
-              active
-                ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
-                : "border-border/80 bg-background/70 hover:border-foreground/20 hover:bg-background",
+              "flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors sm:px-5",
+              active ? "bg-primary/[0.04]" : "hover:bg-accent/25",
             )}
             key={pack.id}
           >
-            <div className="flex items-start justify-between gap-2">
-              <button
-                className="min-w-0 flex-1 cursor-pointer text-left"
-                onClick={() => onSelectPack(pack.slug)}
-                type="button"
-              >
-                <div className="truncate text-[13px] font-semibold text-foreground">{pack.name}</div>
-                <div className="truncate font-mono text-[11px] text-muted-foreground">{uri}</div>
-              </button>
-              <span
-                className={cn(
-                  "shrink-0 font-mono text-[11px] tabular-nums",
-                  active ? "font-medium text-primary" : "text-muted-foreground",
-                )}
-              >
-                {t("connect.packTokensShort", { count: pack.maxTokens.toLocaleString() })}
-              </span>
-            </div>
-            {pack.description ? (
-              <p className="text-xs leading-relaxed text-muted-foreground">{pack.description}</p>
-            ) : null}
-            {isAdmin ? (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <Button onClick={() => onEditPack(pack)} size="xs" type="button" variant="outline">
-                  {t("connect.editPackBtn")}
-                </Button>
-                <Button
-                  onClick={() => setPendingDeletePack(pack)}
-                  size="xs"
-                  type="button"
-                  variant="destructive-outline"
-                >
-                  {t("connect.deletePackBtn")}
-                </Button>
+            <button
+              aria-pressed={active}
+              className="min-w-0 flex-1 cursor-pointer text-left"
+              onClick={() => onSelectPack(pack.slug)}
+              type="button"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="truncate text-sm font-medium text-foreground">{pack.name}</span>
+                <code className="truncate font-mono text-[11px] text-muted-foreground">{uri}</code>
+                <Badge size="sm" variant={active ? "default" : "secondary"}>
+                  {t("connect.packTokensShort", { count: pack.maxTokens.toLocaleString() })}
+                </Badge>
               </div>
-            ) : null}
+              {pack.description ? (
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">{pack.description}</p>
+              ) : null}
+            </button>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <CopyButton
+                copiedLabel={t("connect.copiedUriToast", { uri })}
+                label={t("connect.copyUriBtn")}
+                size="xs"
+                value={uri}
+                variant="outline"
+              />
+              {isAdmin ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button
+                        aria-label={t("common.moreActions")}
+                        size="icon-xs"
+                        title={t("common.moreActions")}
+                        variant="ghost"
+                      />
+                    }
+                  >
+                    <MoreHorizontalIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={() => onEditPack(pack)}>
+                      <PencilIcon />
+                      <span>{t("connect.editPackBtn")}</span>
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem onClick={() => setPendingDeletePack(pack)} variant="destructive">
+                      <TrashIcon />
+                      <span>{t("connect.deletePackBtn")}</span>
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+            </div>
           </div>
         );
       })}
       <ConfirmActionDialog
         confirmLabel={t("connect.deletePackBtn")}
-        description={t("settings.contextPackDeleteConfirmDesc", { name: pendingDeletePack?.name ?? "" })}
+        description={t("settings.contextPackDeleteConfirmDesc", {
+          name: pendingDeletePack?.name ?? "",
+        })}
         destructive
         onConfirm={() => {
           if (!pendingDeletePack) return;
@@ -201,6 +231,6 @@ export function ContextPackList({
         testId="context-pack-delete-confirm"
         title={t("settings.contextPackDeleteConfirmTitle")}
       />
-    </div>
+    </>
   );
 }

@@ -7,6 +7,7 @@ import {
   type DocumentHighlight,
   type HighlightColor,
   type HighlightComment,
+  type HighlightId,
   type HighlightStatus,
   type HighlightWakeDeliveryTarget,
 } from "@inkade/core";
@@ -32,6 +33,29 @@ export function filterMarginaliaHighlights(
 ): readonly DocumentHighlight[] {
   if (filter === "all") return highlights;
   return highlights.filter((hl) => hl.status === filter);
+}
+
+/**
+ * Separates quote-anchored highlights (prose margin rail & orphan checks) from
+ * whole-document discussions (`anchorKind === "document"`), which never enter
+ * `orphanHighlights`.
+ */
+export function partitionMarginaliaHighlights(
+  highlights: readonly DocumentHighlight[],
+): {
+  readonly anchoredHighlights: readonly DocumentHighlight[];
+  readonly documentDiscussions: readonly DocumentHighlight[];
+} {
+  const anchoredHighlights: DocumentHighlight[] = [];
+  const documentDiscussions: DocumentHighlight[] = [];
+  for (const hl of highlights) {
+    if (hl.anchorKind === "document") {
+      documentDiscussions.push(hl);
+    } else {
+      anchoredHighlights.push(hl);
+    }
+  }
+  return { anchoredHighlights, documentDiscussions };
 }
 
 export function resolveHighlightBinding(
@@ -69,6 +93,7 @@ export interface EstimateMarginaliaHeightOptions {
   readonly hasReplyForm?: boolean | undefined;
   readonly hasReceipt?: boolean | undefined;
   readonly ignoreBoilerplateNote?: boolean | undefined;
+  readonly isExpanded?: boolean | undefined;
 }
 
 export function estimateMarginaliaCardHeight(
@@ -76,13 +101,20 @@ export function estimateMarginaliaCardHeight(
   comments: readonly HighlightComment[] = [],
   options?: EstimateMarginaliaHeightOptions,
 ): number {
-  if (highlight.status === "resolved") return 76;
+  if (highlight.status === "resolved" && !options?.isExpanded) return 76;
   if (!options) {
     return 124 + (highlight.noteMarkdown ? 44 : 24) + comments.length * 46;
   }
   const hasVisibleNote =
     Boolean(highlight.noteMarkdown) &&
     !(options.ignoreBoilerplateNote && isLegacyArtifactBoilerplateNote(highlight));
+
+  if (options.isExpanded === false) {
+    const previewHeight = hasVisibleNote ? 30 : 0;
+    const footerHeight = comments.length > 0 || options.hasReceipt ? 18 : 0;
+    return 52 + previewHeight + footerHeight;
+  }
+
   const noteHeight = hasVisibleNote
     ? Math.max(44, 18 + Math.ceil(highlight.noteMarkdown.length / 24) * 20)
     : options.hasReplyForm
@@ -126,23 +158,91 @@ export interface MarginaliaPositionedItem extends MarginaliaLayoutItem {
   readonly top: number;
 }
 
-/**
- * Collision-free vertical layout solver for right-rail marginalia cards.
- * Guarantees a minimum `gap` px between adjacent cards while staying as close as possible to `idealTop`.
- */
-export function resolveMarginaliaCollisions(
-  items: readonly MarginaliaLayoutItem[],
-  gap = 12,
+export interface ResolveMarginaliaCollisionOptions {
+  readonly gap?: number | undefined;
+  readonly activeId?: string | null | undefined;
+}
+
+function clampItemHeight(height: number): number {
+  return Math.max(48, height);
+}
+
+function resolveForwardCollisions(
+  sorted: readonly MarginaliaLayoutItem[],
+  gap: number,
 ): MarginaliaPositionedItem[] {
-  const sorted = [...items].sort((a, b) => a.idealTop - b.idealTop);
   const placed: MarginaliaPositionedItem[] = [];
   let cursorBottom = 0;
   for (const item of sorted) {
     const top = Math.max(0, item.idealTop, cursorBottom);
     placed.push({ ...item, top });
-    cursorBottom = top + Math.max(48, item.estimatedHeight) + gap;
+    cursorBottom = top + clampItemHeight(item.estimatedHeight) + gap;
   }
   return placed;
+}
+
+function resolveBidirectionalCollisions(
+  sorted: readonly MarginaliaLayoutItem[],
+  gap: number,
+  activeIndex: number,
+): MarginaliaPositionedItem[] {
+  const tops = Array.from({ length: sorted.length }, () => 0);
+  const activeItem = sorted[activeIndex];
+  if (!activeItem) return resolveForwardCollisions(sorted, gap);
+
+  const initialActiveTop = Math.max(0, activeItem.idealTop);
+  tops[activeIndex] = initialActiveTop;
+
+  let nextTopBound = initialActiveTop;
+  for (let i = activeIndex - 1; i >= 0; i -= 1) {
+    const prevItem = sorted[i];
+    if (!prevItem) continue;
+    const h = clampItemHeight(prevItem.estimatedHeight);
+    const candidate = Math.min(prevItem.idealTop, nextTopBound - gap - h);
+    const clamped = Math.max(0, candidate);
+    tops[i] = clamped;
+    nextTopBound = clamped;
+  }
+
+  let upperCursor = 0;
+  for (let i = 0; i < activeIndex; i += 1) {
+    const curItem = sorted[i];
+    if (!curItem) continue;
+    const resolvedTop = Math.max(upperCursor, tops[i] ?? 0);
+    tops[i] = resolvedTop;
+    upperCursor = resolvedTop + clampItemHeight(curItem.estimatedHeight) + gap;
+  }
+  const effectiveActiveTop = Math.max(initialActiveTop, upperCursor);
+  tops[activeIndex] = effectiveActiveTop;
+
+  let lowerCursor = effectiveActiveTop + clampItemHeight(activeItem.estimatedHeight) + gap;
+  for (let i = activeIndex + 1; i < sorted.length; i += 1) {
+    const nextItem = sorted[i];
+    if (!nextItem) continue;
+    const resolvedTop = Math.max(0, nextItem.idealTop, lowerCursor);
+    tops[i] = resolvedTop;
+    lowerCursor = resolvedTop + clampItemHeight(nextItem.estimatedHeight) + gap;
+  }
+
+  return sorted.map((item, idx) => ({ ...item, top: tops[idx] ?? 0 }));
+}
+
+/**
+ * Collision-free vertical layout solver for right-rail marginalia cards.
+ * Supports `(items, gap = 10)` and `(items, { gap, activeId })`: when `activeId`
+ * is set, locks it at `idealTop` and gently pushes crowded neighbors above upward
+ * (clamped >= 0) and below downward.
+ */
+export function resolveMarginaliaCollisions(
+  items: readonly MarginaliaLayoutItem[],
+  gapOrOptions: number | ResolveMarginaliaCollisionOptions = 10,
+): MarginaliaPositionedItem[] {
+  const gap = typeof gapOrOptions === "number" ? gapOrOptions : (gapOrOptions.gap ?? 10);
+  const activeId = typeof gapOrOptions === "number" ? null : (gapOrOptions.activeId ?? null);
+  const sorted = [...items].sort((a, b) => a.idealTop - b.idealTop);
+  const activeIndex = activeId ? sorted.findIndex((item) => item.id === activeId) : -1;
+  if (activeIndex < 0) return resolveForwardCollisions(sorted, gap);
+  return resolveBidirectionalCollisions(sorted, gap, activeIndex);
 }
 
 export const HIGHLIGHT_COLOR_SWATCHES: Readonly<
@@ -190,13 +290,17 @@ export function computeMarginaliaLayout(params: {
   readonly hasReplyForm: boolean;
   readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
   readonly bindings: readonly AdeThreadBinding[];
+  readonly activeHighlightId?: HighlightId | null | undefined;
+  readonly editingHighlightId?: HighlightId | null | undefined;
+  readonly expandedHighlightIds?: ReadonlySet<string> | undefined;
 }) {
   const posMap = new Map<string, number>();
   for (const pos of params.anchorPositions) posMap.set(`${pos.kind}:${pos.id}`, pos.top);
   const rawItems: AnchoredMarginaliaCardItem[] = [];
   const orphanHighlights: DocumentHighlight[] = [];
+  const { anchoredHighlights } = partitionMarginaliaHighlights(params.filteredHighlights);
 
-  for (const hl of params.filteredHighlights) {
+  for (const hl of anchoredHighlights) {
     const top = posMap.get(`highlight:${hl.id}`);
     if (top === undefined) {
       orphanHighlights.push(hl);
@@ -210,16 +314,22 @@ export function computeMarginaliaLayout(params: {
       bindings: params.bindings,
     });
     const cardKey = `highlight:${hl.id}`;
+    const isExpanded = Boolean(
+      params.editingHighlightId === hl.id ||
+        params.expandedHighlightIds?.has(hl.id) ||
+        (hl.status !== "resolved" && params.activeHighlightId === hl.id),
+    );
     const baseEstimated = estimateMarginaliaCardHeight(hl, comments, {
-      hasReplyForm: params.hasReplyForm,
+      hasReplyForm: params.hasReplyForm && isExpanded,
       hasReceipt: Boolean(receipt),
       ignoreBoilerplateNote: true,
+      isExpanded,
     });
     rawItems.push({
       id: cardKey,
       kind: "highlight",
       idealTop: top,
-      estimatedHeight: Math.max(baseEstimated, params.measuredHeights[cardKey] ?? 0),
+      estimatedHeight: isExpanded ? Math.max(baseEstimated, params.measuredHeights[cardKey] ?? 0) : baseEstimated,
       highlight: hl,
     });
   }
@@ -237,10 +347,16 @@ export function computeMarginaliaLayout(params: {
     });
   }
 
-  const laidOut = resolveMarginaliaCollisions(rawItems, 12);
+  const activeId = params.activeHighlightId ? `highlight:${params.activeHighlightId}` : null;
+  const laidOut = resolveMarginaliaCollisions(rawItems, { gap: 10, activeId });
   const byId = new Map(rawItems.map((item) => [item.id, item]));
+  const anchoredCards: Array<(typeof laidOut)[number] & { readonly item: AnchoredMarginaliaCardItem }> = [];
+  for (const pos of laidOut) {
+    const matched = byId.get(pos.id);
+    if (matched) anchoredCards.push({ ...pos, item: matched });
+  }
   return {
-    anchoredCards: laidOut.map((pos) => ({ ...pos, item: byId.get(pos.id)! })),
+    anchoredCards,
     orphanHighlights,
   };
 }

@@ -1,10 +1,11 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asDocumentId } from "@inkade/core";
+import { asAttachmentId, asDocumentId } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import { QueryClient } from "@tanstack/react-query";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
+import { bindQuickCaptureAttachments, formatUninsertedAttachmentLinks } from "./quick-capture/quick-capture-types.ts";
 import { attachCaptureAdeBinding } from "./useQuickCaptureMutations.ts";
 
 describe("attachCaptureAdeBinding", () => {
@@ -78,5 +79,59 @@ describe("attachCaptureAdeBinding", () => {
       title: "Captured note",
       unreadResult: false,
     });
+  });
+
+  test("formats uninserted attachment markdown links and binds all ready attachments safely", async () => {
+    const links = formatUninsertedAttachmentLinks([
+      {
+        localId: "1",
+        attachmentId: asAttachmentId("att_1"),
+        filename: "pic.png",
+        mimeType: "image/png",
+        byteSize: 100,
+        downloadUrl: "/api/v1/attachments/att_1/download",
+        insertedInline: true,
+      },
+      {
+        localId: "2",
+        attachmentId: asAttachmentId("att_2"),
+        filename: "spec.pdf",
+        mimeType: "application/pdf",
+        byteSize: 512,
+        downloadUrl: "/api/v1/attachments/att_2/download",
+        insertedInline: false,
+      },
+    ]);
+    expect(links).toBe("[spec.pdf](/api/v1/attachments/att_2/download)");
+
+    const bound: string[] = [];
+    const client = createTestInkadeClient();
+    client.attachments.bindDocument = (attId, docId) => {
+      bound.push(`${attId}->${docId}`);
+      if (attId === asAttachmentId("att_2")) return Promise.reject(new Error("fail"));
+      return Promise.resolve({} as Awaited<ReturnType<typeof client.attachments.bindDocument>>);
+    };
+    const failures = await bindQuickCaptureAttachments(client, asDocumentId("doc_1"), [
+      {
+        localId: "1",
+        attachmentId: asAttachmentId("att_1"),
+        filename: "pic.png",
+        mimeType: "image/png",
+        byteSize: 100,
+        downloadUrl: "/api/v1/attachments/att_1/download",
+        insertedInline: false,
+      },
+      {
+        localId: "2",
+        attachmentId: asAttachmentId("att_2"),
+        filename: "spec.pdf",
+        mimeType: "application/pdf",
+        byteSize: 512,
+        downloadUrl: "/api/v1/attachments/att_2/download",
+        insertedInline: false,
+      },
+    ]);
+    expect(bound).toEqual(["att_1->doc_1", "att_2->doc_1"]);
+    expect(failures).toBe(1);
   });
 });

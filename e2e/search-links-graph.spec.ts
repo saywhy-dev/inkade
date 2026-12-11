@@ -85,10 +85,12 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await expect(page.getByRole("heading", { name: targetTitle })).toBeVisible();
 
     // 3. Navigate back to source article, create persistent highlight + Marginalia note
+    // Use 1440px wide viewport (>= 1152px document canvas) so zero-squeeze outer Marginalia rail renders.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${sourceDocId}`);
     await expect(page.locator(".inkade-prose")).toContainText(highlightQuote);
 
-    // Ensure Inspector is closed so Marginalia right rail renders on 1360px wide viewport
+    // Ensure Inspector is closed so Marginalia outer right rail renders alongside prose
     const inspectorClose = page.getByRole("button", { name: "关闭 Inspector" });
     if (await inspectorClose.isVisible()) {
       await inspectorClose.click();
@@ -110,7 +112,7 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
 
     // 4. Open Inspector -> Relations -> Local Graph SVG
     await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
-    await page.getByRole("tab", { name: /^关联/ }).click();
+    await page.getByRole("tab", { name: /^关系/ }).click();
     await page.getByRole("button", { name: "局部图谱" }).click();
 
     const graphPanel = page.locator("svg").filter({ hasText: sourceTitle.slice(0, 12) }).first();
@@ -119,8 +121,8 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     expect(await graphPanel.locator("line").count()).toBeGreaterThanOrEqual(1);
     await expect(graphPanel).toContainText(targetTitle.slice(0, 12));
 
-    // 5. Switch to Properties tab -> Create Public Share Link and verify in a clean unauthenticated browser context
-    await page.getByRole("tab", { name: /^属性/ }).click();
+    // 5. Switch to Activity tab -> Create Public Share Link and verify in a clean unauthenticated browser context
+    await page.getByRole("tab", { name: /^动态与信息/ }).click();
     await page.getByRole("button", { name: /只读分享链接/ }).click();
     await page.getByRole("button", { name: "创建分享链接" }).click();
 

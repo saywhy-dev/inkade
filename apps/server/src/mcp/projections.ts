@@ -133,6 +133,8 @@ export const DOCUMENT_SUMMARY_MCP_FIELD_POLICY = {
   triage: "omitted:available_on_get_document_detailed",
   title: "concise",
   slug: "concise",
+  icon: "detailed",
+  docStatus: "detailed",
   dailyDate: "concise",
   excerpt: "concise",
   tags: "concise",
@@ -158,6 +160,8 @@ export const DOCUMENT_READ_MCP_FIELD_POLICY = {
   triage: "detailed",
   title: "concise",
   slug: "concise",
+  icon: "detailed",
+  docStatus: "detailed",
   dailyDate: "concise",
   excerpt: "detailed",
   tags: "concise",
@@ -189,6 +193,8 @@ export const OUTLINE_NODE_MCP_FIELD_POLICY = {
   authorType: "detailed",
   authorId: "detailed",
   sourceBindingId: "concise",
+  sourceDocId: "concise",
+  sourceHighlightId: "concise",
   mirrorOfNodeId: "omitted:internal_mirror_pointer",
   mirrorCount: "omitted:ui_badge_counter",
   rolledOverToDocId: "omitted:historical_rollover_pointer",
@@ -242,6 +248,7 @@ export const DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY = {
   id: "concise",
   workspaceId: "omitted:internal_tenant_id",
   documentId: "concise",
+  anchorKind: "concise",
   quote: "concise",
   prefixContext: "detailed",
   suffixContext: "detailed",
@@ -341,7 +348,10 @@ export function projectDocumentReceiptForMcp(
     | "properties"
     | "trashedAt"
     | "updatedAt"
-  > & { readonly contentMarkdown?: string | undefined },
+  > &
+    Partial<Pick<DocumentRecord, "icon" | "docStatus">> & {
+      readonly contentMarkdown?: string | undefined;
+    },
   options?: { readonly returnContent?: boolean | undefined },
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {
@@ -356,6 +366,8 @@ export function projectDocumentReceiptForMcp(
     updatedAt: doc.updatedAt,
     uri: `inkade://doc/${doc.id}`,
   };
+  if (doc.icon !== null && doc.icon !== undefined) out.icon = doc.icon;
+  if (doc.docStatus !== null && doc.docStatus !== undefined) out.docStatus = doc.docStatus;
   if (doc.dailyDate !== null) out.dailyDate = doc.dailyDate;
   if (doc.sourceUrl) out.sourceUrl = doc.sourceUrl;
   if (doc.properties && Object.keys(doc.properties).length > 0) out.properties = doc.properties;
@@ -372,6 +384,8 @@ export function projectDocumentSummaryForMcp(
 ): Record<string, unknown> {
   return projectEntityByPolicy(doc, DOCUMENT_SUMMARY_MCP_FIELD_POLICY, format, {
     shouldInclude: {
+      icon: isNonNull,
+      docStatus: isNonNull,
       dailyDate: isNonNull,
       properties: isNonEmptyRecord,
       trashedAt: isNonNull,
@@ -420,6 +434,8 @@ export function projectDocumentReadForMcp(
 
   return projectEntityByPolicy(doc, DOCUMENT_READ_MCP_FIELD_POLICY, options.format, {
     shouldInclude: {
+      icon: isNonNull,
+      docStatus: isNonNull,
       dailyDate: isNonNull,
       sourceUrl: isTruthy,
       properties: isNonEmptyRecord,
@@ -462,6 +478,8 @@ export function projectOutlineNodeForMcp(
       dueDate: isTruthy,
       recurrenceRule: isTruthy,
       sourceBindingId: isTruthy,
+      sourceDocId: isTruthy,
+      sourceHighlightId: isTruthy,
       scheduledSlot: isTruthy,
     },
   });

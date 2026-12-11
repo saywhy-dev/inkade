@@ -10,6 +10,7 @@ import {
 import {
   ACTOR_TYPES,
   ASSET_KINDS,
+  HIGHLIGHT_ANCHOR_KINDS,
   HIGHLIGHT_ANCHOR_STATUSES,
   HIGHLIGHT_COLORS,
   HIGHLIGHT_COMMENT_AUTHOR_TYPES,
@@ -203,6 +204,9 @@ export const documentHighlights = sqliteTable(
     documentId: text("document_id")
       .notNull()
       .references(() => documents.id, { onDelete: "cascade" }),
+    anchorKind: text("anchor_kind", { enum: HIGHLIGHT_ANCHOR_KINDS })
+      .notNull()
+      .default("quote"),
     quote: text("quote").notNull(),
     prefixContext: text("prefix_context").notNull().default(""),
     suffixContext: text("suffix_context").notNull().default(""),
@@ -222,6 +226,7 @@ export const documentHighlights = sqliteTable(
   },
   (table) => [
     index("idx_document_highlights_doc").on(table.workspaceId, table.documentId),
+    index("idx_document_highlights_doc_kind").on(table.documentId, table.anchorKind),
     index("idx_document_highlights_doc_status").on(
       table.workspaceId,
       table.documentId,

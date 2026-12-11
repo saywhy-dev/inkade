@@ -175,11 +175,11 @@ export function CommandPalette({
   urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onDispatchAde, className,
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const searchHeaderRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const {
     highlightedEntryId, setHighlightedEntryId, subPanel, suppressPointerHover, suppressPointerHoverRef,
     recordPointerCoords, handlePointerMoveCapture, clearPointerHoverSuppression, pushSubPanel, popSubPanel,
-  } = useCommandPaletteSubPanel(open, onQueryChange, searchHeaderRef);
+  } = useCommandPaletteSubPanel(open, onQueryChange, searchInputRef);
   const trimmedStart = query.trimStart();
   const isCommandMode = trimmedStart.startsWith("/");
   const normalizedFilter = isCommandMode ? trimmedStart.slice(1).trim().toLowerCase() : (filterText ?? query).trim().toLowerCase();
@@ -250,8 +250,8 @@ export function CommandPalette({
       description={t("command.dialogDescription")} onOpenChange={onOpenChange} open={open} title={t("command.dialogTitle")}
     >
       <CommandSearchHeader
-        activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags} headerRef={searchHeaderRef}
-        inSubPanel={subPanel !== null} isCommandMode={isCommandMode}
+        activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags}
+        inSubPanel={subPanel !== null} inputRef={searchInputRef} isCommandMode={isCommandMode}
         onQueryChange={onQueryChange} onSearchModeChange={onSearchModeChange} onToggleSpace={onToggleSpace}
         onToggleTag={onToggleTag} placeholder={resolvedPlaceholder} query={query}
         scopeLockChip={subPanel ? null : scopeLockChip} searchMode={searchMode} selectedSpaceId={subPanel ? null : selectedSpaceId}

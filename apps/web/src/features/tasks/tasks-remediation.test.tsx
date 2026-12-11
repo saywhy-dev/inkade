@@ -6,6 +6,8 @@ import {
   asSavedViewId,
   asSpaceId,
   asWorkspaceId,
+  decodeFilterRulesFromParam,
+  encodeFilterRulesToParam,
   type SavedView,
   type WorkspaceTaskItem,
 } from "@inkade/core";
@@ -137,10 +139,15 @@ describe("Tasks D6 remediation (SavedView rules, ring toggle, single-row density
     queryClient.setQueryData(inkadeQueryKeys.savedViews(), [savedView]);
     const urlPatches: Array<Partial<TasksViewUrlState>> = [];
 
+    const expectedCanonicalFilter = encodeFilterRulesToParam([
+      { dimId: "priority", operator: "is_any_of", values: ["p1", "p2"] },
+      { dimId: "status", operator: "is_not", values: ["completed"] },
+    ]);
+
     const handle = await renderWithApp(
       <TasksView
         onUrlStateChange={(patch) => urlPatches.push(patch)}
-        urlState={{ filter: "priority:is_any_of:p1,p2;status:is_not:completed", status: "all", group: "all" }}
+        urlState={{ filter: expectedCanonicalFilter, status: "all", group: "all" }}
       />,
       { container: harness.container, client, queryClient },
     );
@@ -184,13 +191,41 @@ describe("Tasks D6 remediation (SavedView rules, ring toggle, single-row density
       await waitForCondition(
         () =>
           urlPatches.some(
-            (p) => p.filter === "priority:is_any_of:p1,p2;status:is_not:completed",
+            (p) =>
+              p.filter === expectedCanonicalFilter &&
+              decodeFilterRulesFromParam(p.filter).length === 2,
           ),
-        { label: "SavedView emitted lossless ?filter= URL patch" },
+        { label: "SavedView emitted lossless canonical ?filter= URL patch" },
       );
     } finally {
       await queryClient.cancelQueries();
       await handle.unmount();
+    }
+
+    // Legacy semicolon bookmark URL remains read-only backward compatible
+    harness.reset();
+    const legacyHandle = await renderWithApp(
+      <TasksView
+        onUrlStateChange={(patch) => urlPatches.push(patch)}
+        urlState={{
+          filter: "priority:is_any_of:p1,p2;status:is_not:completed",
+          status: "all",
+          group: "all",
+        }}
+      />,
+      { container: harness.container, client, queryClient },
+    );
+    try {
+      await waitForCondition(
+        () => harness!.container.textContent?.includes("Critical P1") === true,
+        { label: "hydrated p1 task from legacy semicolon ?filter=" },
+      );
+      expect(harness.container.textContent).toContain("Important P2");
+      expect(harness.container.textContent).not.toContain("Low P4");
+      expect(harness.container.textContent).not.toContain("Done P1");
+    } finally {
+      await queryClient.cancelQueries();
+      await legacyHandle.unmount();
     }
   });
 

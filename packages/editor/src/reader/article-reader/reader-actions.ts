@@ -15,7 +15,7 @@ import type {
   ViewQueryResponse,
 } from "@inkade/core";
 import type React from "react";
-import type { MarginaliaStatusFilter } from "../../core/MarginaliaOverlay.tsx";
+import type { MarginaliaAnchorPosition, MarginaliaStatusFilter } from "../../core/MarginaliaOverlay.tsx";
 
 export interface ArticleReaderHighlightActions {
   readonly onCreate?: ((input: {
@@ -36,6 +36,7 @@ export interface ArticleReaderHighlightActions {
   readonly onSelect?: ((highlightId: HighlightId) => void) | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
   readonly onSelectionQuoteChange?: ((quote: string | null) => void) | undefined;
+  readonly onAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
 }
 
 export interface ArticleReaderAgentActions {

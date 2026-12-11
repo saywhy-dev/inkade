@@ -113,10 +113,14 @@ function collectOutlineReplicaTasks(
   subtasksByParent: ReadonlyMap<OutlineNodeId, readonly WorkspaceTaskSubtask[]>,
   activeDocs: ReadonlyMap<DocumentId, DocumentRecord>,
   predicates: ReplicaTaskFilterPredicates,
+  docIdFilter?: DocumentId,
 ): WorkspaceTaskItem[] {
   const items: WorkspaceTaskItem[] = [];
   for (const node of outlineNodes) {
     if (node.checked === null) continue;
+    if (docIdFilter !== undefined && node.documentId !== docIdFilter && node.sourceDocId !== docIdFilter) {
+      continue;
+    }
     const doc = activeDocs.get(node.documentId);
     if (!doc || !predicates.docMatches(doc)) continue;
     const effectiveScheduledDate = node.scheduledDate ?? doc.dailyDate ?? null;
@@ -151,9 +155,11 @@ function collectOutlineReplicaTasks(
 function collectMarkdownReplicaTasks(
   activeDocs: ReadonlyMap<DocumentId, DocumentRecord>,
   predicates: ReplicaTaskFilterPredicates,
+  docIdFilter?: DocumentId,
 ): WorkspaceTaskItem[] {
   const items: WorkspaceTaskItem[] = [];
   for (const doc of activeDocs.values()) {
+    if (docIdFilter !== undefined && doc.id !== docIdFilter) continue;
     if (doc.kind === "outline" || !predicates.docMatches(doc)) continue;
     const md = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
     if (!md.includes("[ ]") && !md.includes("[x]") && !md.includes("[X]")) continue;
@@ -260,10 +266,10 @@ export async function readReplicaTasks(
   const predicates = buildTaskFilterPredicates(params);
   const items: WorkspaceTaskItem[] = [
     ...(params.sourceEngine === undefined || params.sourceEngine === "outline"
-      ? collectOutlineReplicaTasks(outlineNodes, subtasksByParent, activeDocs, predicates)
+      ? collectOutlineReplicaTasks(outlineNodes, subtasksByParent, activeDocs, predicates, params.docId)
       : []),
     ...(params.sourceEngine === undefined || params.sourceEngine === "markdown"
-      ? collectMarkdownReplicaTasks(activeDocs, predicates)
+      ? collectMarkdownReplicaTasks(activeDocs, predicates, params.docId)
       : []),
   ];
 

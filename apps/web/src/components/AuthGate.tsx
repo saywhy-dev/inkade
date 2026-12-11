@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
+import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 import {
   AuthBootstrapErrorShell,
   AuthDesktopOnboardingShell,
@@ -20,7 +21,10 @@ const LazyFirstRunSetupView = lazyNamed(
 import { AuthLoadingSkeleton } from "./auth/AuthLoadingSkeleton.tsx";
 import { lazyNamed } from "../router/lazy-named.ts";
 import { useDesktopSidecarGate, useEmbedTicketExchange } from "./auth/useAuthBootstrapEffects.ts";
-import { useAuthOfflineFallback } from "./auth/useAuthOfflineFallback.ts";
+import {
+  isInPlaceSessionExpiredError,
+  useAuthOfflineFallback,
+} from "./auth/useAuthOfflineFallback.ts";
 
 function WhoamiErrorCard({
   error,
@@ -188,8 +192,7 @@ export function AuthGate({
     return (
       <AuthOfflineWorkspaceShell
         embed={embedConfig.embed}
-        onRetryOnline={() => void reverifyOnlineSession()}
-        showOfflineBanner
+        onRetryOnline={reverifyOnlineSession}
       >
         {children}
       </AuthOfflineWorkspaceShell>
@@ -219,6 +222,16 @@ export function AuthGate({
   }
   if (whoamiQuery.isPending) return <AuthLoadingSkeleton />;
   if (whoamiQuery.isError) {
+    if (whoamiQuery.data !== undefined && isInPlaceSessionExpiredError(whoamiQuery.error)) {
+      return (
+        <AuthOfflineWorkspaceShell
+          embed={embedConfig.embed}
+          onRetryOnline={reverifyOnlineSession}
+        >
+          {children}
+        </AuthOfflineWorkspaceShell>
+      );
+    }
     return (
       <AuthWhoamiFailureView
         allowSignup={bootstrapQuery.data.allowSignup ?? true}
@@ -227,6 +240,7 @@ export function AuthGate({
         error={whoamiQuery.error}
         onAuthenticated={() => {
           clearTicketError();
+          sessionConnectivityStore.resetAfterRelogin();
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
         }}
         onRetry={() => void whoamiQuery.refetch()}
@@ -238,8 +252,7 @@ export function AuthGate({
   return (
     <AuthOfflineWorkspaceShell
       embed={embedConfig.embed}
-      onRetryOnline={() => void reverifyOnlineSession()}
-      showOfflineBanner={false}
+      onRetryOnline={reverifyOnlineSession}
     >
       {children}
     </AuthOfflineWorkspaceShell>

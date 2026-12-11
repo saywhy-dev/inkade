@@ -1,6 +1,8 @@
-import type { ThreadBindingId } from "@inkade/core";
+import type { DocumentId, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
@@ -9,7 +11,16 @@ import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
-import { buildUnifiedInboxEntries, type UnifiedInboxCounts } from "./inbox-engine.ts";
+import {
+  buildUnifiedInboxEntries,
+  filterHighlightReplyEntries,
+  type UnifiedInboxCounts,
+} from "./inbox-engine.ts";
+import {
+  INBOX_RULE_KIND,
+  INBOX_RULE_SPACE,
+  useInboxFilterController,
+} from "./inbox-filter-rules.ts";
 import {
   useInboxDismissItem,
   useInboxDispatchItem,
@@ -139,6 +150,122 @@ function useInboxDerivedQueue(params: {
   return { unifiedItems, snoozedItems, tabCounts, activeTab, filteredItems, selectedItem };
 }
 
+function useInboxFilterControllerBinding(
+  urlState: InboxViewProps["urlState"],
+  onUrlStateChange: InboxViewProps["onUrlStateChange"],
+) {
+  const isUrlControlled = Boolean(onUrlStateChange);
+  const [localFilterParam, setLocalFilterParam] = useState<string | undefined>(() => urlState?.filter);
+  const activeFilterParam = isUrlControlled ? urlState?.filter : localFilterParam;
+  const handleFilterUrlPatch = useCallback(
+    (patch: { readonly filter: string | undefined }) => {
+      if (isUrlControlled) {
+        onUrlStateChange?.({ filter: patch.filter });
+        return;
+      }
+      setLocalFilterParam(patch.filter);
+    },
+    [isUrlControlled, onUrlStateChange],
+  );
+  return useInboxFilterController({
+    isUrlControlled: true,
+    filterParam: activeFilterParam,
+    onUrlPatch: handleFilterUrlPatch,
+  });
+}
+
+function useFilteredHighlightReplies(
+  entries: ReturnType<typeof useInboxSources>["highlightReplies"],
+  filterText: string,
+  unreadOnly: boolean,
+  filterRules: readonly ActiveFilterRule[],
+) {
+  return useMemo(() => {
+    const spaceRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_SPACE);
+    const kindRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_KIND);
+    return filterHighlightReplyEntries(entries, {
+      filterText,
+      unreadOnly,
+      spaceIds: spaceRule && spaceRule.operator !== "is_not" ? spaceRule.values : undefined,
+      excludeSpaceIds: spaceRule?.operator === "is_not" ? spaceRule.values : undefined,
+      docKinds: kindRule && kindRule.operator !== "is_not" ? kindRule.values : undefined,
+      excludeDocKinds: kindRule?.operator === "is_not" ? kindRule.values : undefined,
+    });
+  }, [entries, filterRules, filterText, unreadOnly]);
+}
+
+function useInboxActionHandlers(params: {
+  readonly isReadOnly: boolean;
+  readonly todayStr: string;
+  readonly sources: ReturnType<typeof useInboxSources>;
+  readonly url: ReturnType<typeof useInboxUrlState>;
+  readonly queue: ReturnType<typeof useInboxDerivedQueue>;
+  readonly popovers: ReturnType<typeof useInboxPopoverState>;
+  readonly review: ReturnType<typeof useInboxSelectedDocReview>;
+  readonly invalidateAllTriageQueries: (docId?: DocumentId) => void;
+  readonly setRecentApprovalIds: React.Dispatch<React.SetStateAction<ReadonlySet<ThreadBindingId>>>;
+  readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
+}) {
+  const {
+    isReadOnly,
+    todayStr,
+    sources,
+    url,
+    queue,
+    popovers,
+    review,
+    invalidateAllTriageQueries,
+    setRecentApprovalIds,
+    scrollToIndexRef,
+  } = params;
+  const mutations = useInboxTriageMutations({
+    spaces: sources.spaces,
+    inboxSpaceId: sources.inboxSpaceId,
+    researchSpaceId: sources.researchSpaceId,
+    selectedItem: queue.selectedItem,
+    selectedItemIdRef: url.selectedItemIdRef,
+    setSelectedItemId: url.setSelectedItemId,
+    filteredItems: queue.filteredItems,
+    unifiedItems: queue.unifiedItems,
+    snoozedItems: queue.snoozedItems,
+    invalidateAllTriageQueries,
+    animateTriageExit: popovers.animateTriageExit,
+    setSnoozePopoverOpen: popovers.setSnoozePopoverOpen,
+    setRollbackConflictPrompt: popovers.setRollbackConflictPrompt,
+  });
+  const agentControl = useInboxAgentControl({
+    selectedItem: queue.selectedItem,
+    filteredItems: queue.filteredItems,
+    unifiedItems: queue.unifiedItems,
+    snoozedItems: queue.snoozedItems,
+    advanceSelectionIfActive: mutations.advanceSelectionIfActive,
+    invalidateAllTriageQueries,
+    setRecentApprovalIds,
+  });
+  useInboxKeyboard({
+    isReadOnly,
+    targetSpaces: sources.targetSpaces,
+    onMoveToSpace: (doc, spaceId) => mutations.moveToSpaceMutation.mutate({ doc, spaceId }),
+    filteredItems: queue.filteredItems,
+    selectedItem: queue.selectedItem,
+    selectedDoc: review.selectedDoc,
+    selectedFullDoc: review.selectedFullDoc,
+    hasReviewDiff: review.hasReviewDiff,
+    todayStr,
+    scrollToIndexRef,
+    setSelectedItemId: url.setSelectedItemId,
+    ...popovers,
+    ...mutations,
+    ...agentControl,
+  });
+  const handleDismissItem = useInboxDismissItem({
+    isReadOnly,
+    agentControl,
+    archiveOutMutation: mutations.archiveOutMutation,
+  });
+  return { mutations, agentControl, handleDismissItem };
+}
+
 /** Coordinates inbox queue aggregation, snooze timer, selection, triage mutations, and shortcuts. */
 export function useInboxTriage({
   shareTarget,
@@ -165,7 +292,15 @@ export function useInboxTriage({
   const { preferences } = useUserPreferences();
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.min768);
   const todayStr = getTodayDailyDate();
-  const invalidateAllTriageQueries = useInboxQueryInvalidator();
+  const queryClient = useQueryClient();
+  const baseInvalidateAll = useInboxQueryInvalidator();
+  const invalidateAllTriageQueries = useCallback(
+    (docId?: DocumentId) => {
+      baseInvalidateAll(docId);
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.inboxFeedPrefix() });
+    },
+    [baseInvalidateAll, queryClient],
+  );
 
   const url = useInboxUrlState({ shareTarget, initialTab, initialQuery, initialItemId, urlState, onUrlStateChange, onClearShareTarget });
   const popovers = useInboxPopoverState({ todayStr, invalidateAllTriageQueries });
@@ -173,10 +308,8 @@ export function useInboxTriage({
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
   /** Real unread-only toggle: an independent projection, never a tab swap. */
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [filterRules, setFilterRulesState] = useState<readonly ActiveFilterRule[]>([]);
-  const setFilterRules = useCallback((next: readonly ActiveFilterRule[]) => {
-    setFilterRulesState(next);
-  }, []);
+  const filterController = useInboxFilterControllerBinding(urlState, onUrlStateChange);
+  const { filterRules, setFilterRules } = filterController;
 
   const queue = useInboxDerivedQueue({
     sources,
@@ -202,59 +335,31 @@ export function useInboxTriage({
     setLocalSelectedItemId: url.setLocalSelectedItemId,
   });
 
-  const mutations = useInboxTriageMutations({
-    spaces: sources.spaces,
-    inboxSpaceId: sources.inboxSpaceId,
-    researchSpaceId: sources.researchSpaceId,
-    selectedItem: queue.selectedItem,
-    selectedItemIdRef: url.selectedItemIdRef,
-    setSelectedItemId: url.setSelectedItemId,
-    filteredItems: queue.filteredItems,
-    unifiedItems: queue.unifiedItems,
-    snoozedItems: queue.snoozedItems,
-    invalidateAllTriageQueries,
-    animateTriageExit: popovers.animateTriageExit,
-    setSnoozePopoverOpen: popovers.setSnoozePopoverOpen,
-    setRollbackConflictPrompt: popovers.setRollbackConflictPrompt,
-  });
-  const agentControl = useInboxAgentControl({
-    selectedItem: queue.selectedItem,
-    filteredItems: queue.filteredItems,
-    unifiedItems: queue.unifiedItems,
-    snoozedItems: queue.snoozedItems,
-    advanceSelectionIfActive: mutations.advanceSelectionIfActive,
+  const { mutations, agentControl, handleDismissItem } = useInboxActionHandlers({
+    isReadOnly,
+    todayStr,
+    sources,
+    url,
+    queue,
+    popovers,
+    review,
     invalidateAllTriageQueries,
     setRecentApprovalIds,
-  });
-
-  useInboxKeyboard({
-    isReadOnly,
-    targetSpaces: sources.targetSpaces,
-    onMoveToSpace: (doc, spaceId) => mutations.moveToSpaceMutation.mutate({ doc, spaceId }),
-    filteredItems: queue.filteredItems,
-    selectedItem: queue.selectedItem,
-    selectedDoc: review.selectedDoc,
-    selectedFullDoc: review.selectedFullDoc,
-    hasReviewDiff: review.hasReviewDiff,
-    todayStr,
     scrollToIndexRef,
-    setSelectedItemId: url.setSelectedItemId,
-    ...popovers,
-    ...mutations,
-    ...agentControl,
-  });
-
-  const handleDismissItem = useInboxDismissItem({
-    isReadOnly,
-    agentControl,
-    archiveOutMutation: mutations.archiveOutMutation,
   });
   const handleDispatchItem = useInboxDispatchItem();
   const handleOpenWikilink = useInboxOpenWikilink({ navigation, allDocs: sources.allDocs });
+  const filteredHighlightReplies = useFilteredHighlightReplies(
+    sources.highlightReplies,
+    url.filterText,
+    unreadOnly,
+    filterRules,
+  );
 
   return {
     t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, handleOpenWikilink,
-    unreadOnly, setUnreadOnly, filterRules, setFilterRules, handleDismissItem, handleDispatchItem,
+    unreadOnly, setUnreadOnly, filterRules, setFilterRules, filteredHighlightReplies,
+    clearFilterRules: filterController.clearRules, handleDismissItem, handleDispatchItem,
     ...queue, ...queueStatus, ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
   };
 }

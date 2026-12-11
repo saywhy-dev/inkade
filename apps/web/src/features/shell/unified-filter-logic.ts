@@ -1,6 +1,18 @@
+import { tagMatchesHierarchyFilter, type CanonicalFilterRule, type FilterRuleOperator } from "@inkade/core";
 import type React from "react";
+import {
+  type FilterRuleInput,
+  type LegacyDimensionFilterRule,
+  setCanonicalRuleOperator,
+  toActiveFilterRules,
+  toCanonicalFilterRule,
+  toCanonicalFilterRules,
+  toggleCanonicalRuleOperator,
+  toggleCanonicalRuleValue,
+} from "./use-view-filter-controller.ts";
 
-export type FilterRuleOperator = "is" | "is_not" | "is_any_of";
+export type { FilterRuleOperator };
+export type ActiveFilterRule = LegacyDimensionFilterRule;
 
 export interface FilterDimensionOption {
   readonly value: string;
@@ -18,27 +30,20 @@ export interface FilterDimensionDefinition {
   readonly options: readonly FilterDimensionOption[];
 }
 
-export interface ActiveFilterRule {
-  readonly dimensionId: string;
-  readonly operator: FilterRuleOperator;
-  readonly values: readonly string[];
-}
-
-function resolveRuleOperator(
-  valuesCount: number,
-  current: FilterRuleOperator = "is",
-  allowMultiple = true,
-): FilterRuleOperator {
-  if (current === "is_not") return "is_not";
-  if (!allowMultiple) return "is";
-  return valuesCount > 1 ? "is_any_of" : "is";
-}
-
 export function findFilterRule(
   rules: readonly ActiveFilterRule[],
   dimensionId: string,
 ): ActiveFilterRule | undefined {
   return rules.find((rule) => rule.dimensionId === dimensionId);
+}
+
+export function indexFilterRules(
+  rules: readonly FilterRuleInput[],
+): ReadonlyMap<string, CanonicalFilterRule> {
+  return new Map(rules.map((rule) => {
+    const canonical = toCanonicalFilterRule(rule);
+    return [canonical.dimId, canonical] as const;
+  }));
 }
 
 export function toggleFilterRuleValue(
@@ -47,31 +52,12 @@ export function toggleFilterRuleValue(
   value: string,
   preferredOperator: "include" | "is_not" = "include",
 ): readonly ActiveFilterRule[] {
-  const existing = findFilterRule(rules, dimension.id);
-  const allowMulti = dimension.multiple !== false;
-
-  if (!existing) {
-    const initialOperator: FilterRuleOperator =
-      preferredOperator === "is_not" && dimension.allowExclude !== false ? "is_not" : "is";
-    return [...rules, { dimensionId: dimension.id, operator: initialOperator, values: [value] }];
-  }
-
-  let nextValues: string[];
-  if (allowMulti) {
-    nextValues = existing.values.includes(value)
-      ? existing.values.filter((v) => v !== value)
-      : [...existing.values, value];
-  } else {
-    nextValues = existing.values[0] === value ? [] : [value];
-  }
-
-  if (nextValues.length === 0) {
-    return rules.filter((r) => r.dimensionId !== dimension.id);
-  }
-
-  const nextOperator = resolveRuleOperator(nextValues.length, existing.operator, allowMulti);
-  return rules.map((r) =>
-    r.dimensionId === dimension.id ? { ...r, operator: nextOperator, values: nextValues } : r,
+  return toActiveFilterRules(
+    toggleCanonicalRuleValue(toCanonicalFilterRules(rules), dimension.id, value, {
+      multiple: dimension.multiple,
+      allowExclude: dimension.allowExclude,
+      preferredOperator,
+    }),
   );
 }
 
@@ -79,12 +65,7 @@ export function toggleFilterRuleOperator(
   rules: readonly ActiveFilterRule[],
   dimensionId: string,
 ): readonly ActiveFilterRule[] {
-  return rules.map((rule) => {
-    if (rule.dimensionId !== dimensionId) return rule;
-    const nextOp: FilterRuleOperator =
-      rule.operator === "is_not" ? resolveRuleOperator(rule.values.length, "is") : "is_not";
-    return { ...rule, operator: nextOp };
-  });
+  return toActiveFilterRules(toggleCanonicalRuleOperator(toCanonicalFilterRules(rules), dimensionId));
 }
 
 /**
@@ -97,11 +78,9 @@ export function setFilterRuleOperator(
   operator: FilterRuleOperator,
   allowMultiple = true,
 ): readonly ActiveFilterRule[] {
-  return rules.map((rule) => {
-    if (rule.dimensionId !== dimensionId) return rule;
-    const resolved = resolveRuleOperator(rule.values.length, operator, allowMultiple);
-    return { ...rule, operator: resolved };
-  });
+  return toActiveFilterRules(
+    setCanonicalRuleOperator(toCanonicalFilterRules(rules), dimensionId, operator, allowMultiple),
+  );
 }
 
 /**
@@ -109,13 +88,22 @@ export function setFilterRuleOperator(
  * `is` / `is_any_of` require membership, `is_not` requires absence.
  */
 export function matchesFilterValueRule(
-  rule: ActiveFilterRule | undefined,
+  rule: FilterRuleInput | undefined,
   value: string | null | undefined,
 ): boolean {
   if (!rule || rule.values.length === 0) return true;
   const hasValue = typeof value === "string" && rule.values.includes(value);
-  if (rule.operator === "is_not") return !hasValue;
-  return hasValue;
+  return rule.operator === "is_not" ? !hasValue : hasValue;
+}
+
+export function matchesTagHierarchyRule(
+  tags: readonly string[],
+  rule: FilterRuleInput | undefined,
+): boolean {
+  if (!rule || rule.values.length === 0) return true;
+  const wanted = rule.values.map((value) => value.replace(/^#/u, "").trim()).filter(Boolean);
+  const hit = tags.some((tag) => wanted.some((value) => tagMatchesHierarchyFilter(tag, value)));
+  return rule.operator === "is_not" ? !hit : hit;
 }
 
 export function formatRuleValuesSummary(
@@ -127,28 +115,4 @@ export function formatRuleValuesSummary(
   );
   if (labels.length <= 2) return labels.join(", ");
   return `${labels[0]} +${labels.length - 1}`;
-}
-
-export function serializeFilterRules(rules: readonly ActiveFilterRule[]): string {
-  return rules
-    .filter((rule) => rule.values.length > 0)
-    .map((rule) => `${rule.dimensionId}:${rule.operator}:${rule.values.join(",")}`)
-    .join(";");
-}
-
-export function parseFilterRules(raw: string | null | undefined): readonly ActiveFilterRule[] {
-  if (!raw) return [];
-  const parsed: ActiveFilterRule[] = [];
-  for (const chunk of raw.split(";")) {
-    const [dimensionId, operator, valuesRaw] = chunk.split(":");
-    if (!dimensionId || !operator || !valuesRaw) continue;
-    if (operator !== "is" && operator !== "is_not" && operator !== "is_any_of") continue;
-    const values = valuesRaw
-      .split(",")
-      .map((value) => value.trim())
-      .filter((value) => value.length > 0);
-    if (values.length === 0) continue;
-    parsed.push({ dimensionId, operator, values });
-  }
-  return parsed;
 }

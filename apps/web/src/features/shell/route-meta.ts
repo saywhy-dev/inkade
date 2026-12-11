@@ -9,11 +9,13 @@ import type { WorkspaceTabInput, WorkspaceTabRouteKind } from "./workspace-tabs-
 
 export type WorkspaceRightRailKind = "focus" | "inspector" | "toc" | "ask";
 
-export type InspectorPrimaryTab = "properties" | "relations" | "activity";
+export type InspectorPrimaryTab = "outline" | "annotations" | "properties" | "relations" | "activity";
 
 export type InspectorFocusSubTarget = "share" | "threads" | "revisions" | "all";
 
 export type InspectorOpenTarget =
+  | "outline"
+  | "annotations"
   | "properties"
   | "info"
   | "share"
@@ -191,6 +193,10 @@ export function mapInspectorOpenTarget(target: InspectorOpenTarget): {
   readonly subTarget: InspectorFocusSubTarget | null;
 } {
   switch (target) {
+    case "outline":
+      return { tab: "outline", subTarget: null };
+    case "annotations":
+      return { tab: "annotations", subTarget: null };
     case "properties":
     case "info":
       return { tab: "properties", subTarget: null };

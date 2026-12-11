@@ -47,11 +47,13 @@ export {
 } from "./collaboration.ts";
 export {
   useArchiveSpaceMutation,
+  useBindAttachmentMutation,
   useCreateBriefingJobMutation,
   useCreateSpaceMutation,
   useCreateTokenMutation,
   useDeleteBriefingJobMutation,
   useDeleteSavedViewMutation,
+  useDeleteTagMutation,
   useReindexSearchMutation,
   useRevokeTokenMutation,
   useRunBriefingJobNowMutation,
@@ -59,10 +61,13 @@ export {
   useUpdateAiSettingsMutation,
   useUpdateBriefingJobMutation,
   useUpdateSpaceMutation,
+  useUpdateTagMutation,
   useUpsertSpaceSchemaMutation,
+  type BindAttachmentVariables,
   type RunBriefingJobVariables,
   type UpdateBriefingJobVariables,
   type UpdateSpaceVariables,
+  type UpdateTagVariables,
   type UpsertSpaceSchemaVariables,
 } from "./workspace-admin.ts";
 export {

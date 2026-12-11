@@ -1,34 +1,31 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  CopyButton,
+  Badge,
   Form,
-  SettingsGroup,
+  SettingsDisclosure,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { ChevronDownIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { AiGatewaySection } from "./AiGatewaySection.tsx";
 import { EmbeddingConfigSection } from "./EmbeddingConfigSection.tsx";
-import { RagIndexStatusSection } from "./RagIndexStatusSection.tsx";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { RagDiagnosticsRows, RagIndexHealthGroup } from "./RagIndexStatusSection.tsx";
+import { useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
 import { useIntelligenceSettings } from "./useIntelligenceSettings.ts";
+
+const RAG_DIAGNOSTIC_SETTING_IDS = [
+  "rag-tech-diagnostics",
+  "rag-engine",
+  "rag-doc-count",
+] as const;
 
 export function IntelligenceSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
   const s = useIntelligenceSettings();
-  const [diagOpen, setDiagOpen] = useState(highlightedSettingId === "rag-reindex");
+  const [diagOpen, setDiagOpen] = useState(false);
+  const handleDiagAutoExpand = useCallback(() => setDiagOpen(true), []);
 
-  useEffect(() => {
-    if (highlightedSettingId === "rag-reindex") setDiagOpen(true);
-  }, [highlightedSettingId]);
-
-  const isDiagExpanded = diagOpen || highlightedSettingId === "rag-reindex";
+  useSettingsDisclosureAutoExpand(RAG_DIAGNOSTIC_SETTING_IDS, handleDiagAutoExpand);
 
   return (
     <div className="flex flex-col gap-6">
@@ -41,6 +38,7 @@ export function IntelligenceSettings(): React.ReactElement {
         <form className="flex flex-col gap-6" noValidate onSubmit={(e) => void s.onAiSubmit(e)}>
           <AiGatewaySection
             aiClearKey={s.aiClearKey}
+            aiEnabled={s.aiEnabled}
             aiProvider={s.aiProvider}
             aiSettings={s.aiSettings}
             canReindex={s.canReindex}
@@ -60,66 +58,54 @@ export function IntelligenceSettings(): React.ReactElement {
             lastEmbTest={s.lastEmbTest}
             onEmbeddingProviderChange={s.onEmbeddingProviderChange}
             onTestEmbedding={s.onTestEmbedding}
+            saveAiPending={s.saveAiPending}
             testEmbPending={s.testEmbPending}
           />
         </form>
       </Form>
 
-      <Collapsible onOpenChange={setDiagOpen} open={isDiagExpanded}>
-        <SettingsGroup>
-          <CollapsibleTrigger
-            render={
-              <button
-                className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5"
-                data-testid="rag-diagnostics-toggle"
-                type="button"
-              />
-            }
-          >
-            <span className="inline-flex items-center gap-2">
-              <SparklesIcon className="size-4 text-muted-foreground" />
-              <span>{t("settings.ragDiagnosticsToggle")}</span>
-            </span>
-            <ChevronDownIcon
-              className={cn("size-4 text-muted-foreground transition-transform", isDiagExpanded && "rotate-180")}
-            />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-4 border-t border-border/60 p-4 sm:p-5">
-            <RagIndexStatusSection
-              bucketSegments={s.bucketSegments}
-              bucketTotalDocs={s.bucketTotalDocs}
-              bucketsData={s.bucketsData}
-              canReindex={s.canReindex}
-              indexedChunks={s.indexedChunks}
-              indexedDimensions={s.indexedDimensions}
-              indexedDocs={s.indexedDocs}
-              lastIndexedAt={s.lastIndexedAt}
-              lastResult={s.lastResult}
-              modelName={s.modelName}
-              onReindex={s.onReindex}
-              permissionLabel={s.permissionLabel}
-              progressPct={s.progressPct}
-              providerName={s.providerName}
-              reindexPending={s.reindexPending}
-              reindexProgress={s.reindexProgress}
-              spaceCount={s.spaceCount}
-              summaryPending={s.summaryPending}
-              tagCount={s.tagCount}
-              totalDocs={s.totalDocs}
-            />
-            <div className="flex justify-end">
-              <CopyButton
-                copiedLabel={t("settings.diagnosticsCopied")}
-                label={t("settings.copyDiagnostics")}
-                showLabel
-                size="xs"
-                value={s.ragDiagnostics}
-                variant="outline"
-              />
-            </div>
-          </CollapsibleContent>
-        </SettingsGroup>
-      </Collapsible>
+      <RagIndexHealthGroup
+        bucketSegments={s.bucketSegments}
+        bucketTotalDocs={s.bucketTotalDocs}
+        bucketsData={s.bucketsData}
+        canReindex={s.canReindex}
+        indexedChunks={s.indexedChunks}
+        indexedDocs={s.indexedDocs}
+        lastIndexedAt={s.lastIndexedAt}
+        lastResult={s.lastResult}
+        onReindex={s.onReindex}
+        permissionLabel={s.permissionLabel}
+        progressPct={s.progressPct}
+        reindexPending={s.reindexPending}
+        reindexProgress={s.reindexProgress}
+      />
+
+      <SettingsDisclosure
+        badge={
+          <Badge className="font-mono tabular-nums" size="sm" variant="secondary">
+            {`${s.providerName} · ${s.indexedDimensions}d`}
+          </Badge>
+        }
+        description={t("settings.techDiagnosticsDesc")}
+        onOpenChange={setDiagOpen}
+        open={diagOpen}
+        settingId="rag-tech-diagnostics"
+        title={t("settings.techDiagnosticsTitle")}
+      >
+        <RagDiagnosticsRows
+          indexedChunks={s.indexedChunks}
+          indexedDimensions={s.indexedDimensions}
+          indexedDocs={s.indexedDocs}
+          lastIndexedAt={s.lastIndexedAt}
+          modelName={s.modelName}
+          providerName={s.providerName}
+          ragDiagnostics={s.ragDiagnostics}
+          spaceCount={s.spaceCount}
+          summaryPending={s.summaryPending}
+          tagCount={s.tagCount}
+          totalDocs={s.totalDocs}
+        />
+      </SettingsDisclosure>
     </div>
   );
 }

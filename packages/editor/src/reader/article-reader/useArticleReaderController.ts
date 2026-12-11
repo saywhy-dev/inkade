@@ -31,6 +31,7 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     highlights = EMPTY_HIGHLIGHTS,
     bindings = EMPTY_BINDINGS,
     activeHighlightId: controlledActiveHighlightId,
+    hoveredHighlightId,
     enableKeyboardNav = true,
     showToc = true,
     typographyPrefs: typographyPrefsProp,
@@ -85,6 +86,7 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     showToc,
     highlights,
     bindings,
+    hoveredHighlightId,
     prefs,
     enableKeyboardNav,
     rootRef,
@@ -96,10 +98,12 @@ export function useArticleReaderController(props: ArticleReaderProps) {
   });
 
   const onSelectionQuoteChangeRef = useRef(highlightActions?.onSelectionQuoteChange);
+  const onAnchorPositionsChangeRef = useRef(highlightActions?.onAnchorPositionsChange);
   const bindingByIdRef = useRef(bindingById);
   const onOpenBindingRef = useRef(agentActions?.onOpenBinding);
   useLayoutEffect(() => {
     onSelectionQuoteChangeRef.current = highlightActions?.onSelectionQuoteChange;
+    onAnchorPositionsChangeRef.current = highlightActions?.onAnchorPositionsChange;
     bindingByIdRef.current = bindingById;
     onOpenBindingRef.current = agentActions?.onOpenBinding;
   });
@@ -108,6 +112,10 @@ export function useArticleReaderController(props: ArticleReaderProps) {
   useEffect(() => {
     onSelectionQuoteChangeRef.current?.(selectionQuote);
   }, [selectionQuote]);
+
+  useEffect(() => {
+    onAnchorPositionsChangeRef.current?.(interactions.anchorPositions);
+  }, [interactions.anchorPositions]);
 
   const { setActiveHighlightId, handleJumpToHighlight } = interactions;
   const lastJumpedHighlightIdRef = useRef<HighlightId | null | undefined>(undefined);

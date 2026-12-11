@@ -102,15 +102,15 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     };
 
     // Shell layout: Classic Flush -> Inset Studio
-    await pickOption("工作区外壳布局", "Inset Studio（悬浮纸卡）");
+    await pickOption("工作区外壳布局", "悬浮纸卡");
     await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
 
     // 4-tier surface: light -> dark -> dark-dimmed -> light-dimmed
-    await pickOption("四阶明暗外观", "亮色 Light");
+    await pickOption("四阶明暗外观", "亮色");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await expect(page.locator("html")).not.toHaveClass(/dark/);
 
-    await pickOption("四阶明暗外观", "深色 Dark");
+    await pickOption("四阶明暗外观", "深色");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
     await expect(page.locator("html")).toHaveClass(/dark/);
 
@@ -128,11 +128,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await pickOption("默认阅读字体", "无衬线 Sans");
     await expect(page.locator("html")).toHaveAttribute("data-reader-font", "sans");
 
-    await pickOption("默认阅读栏宽", "65ch 窄版");
+    await pickOption("默认阅读栏宽", "专注窄栏 (672px)");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "65ch");
-    await pickOption("默认阅读栏宽", "88ch 宽版");
+    await pickOption("默认阅读栏宽", "宽幅文档 (960px)");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "88ch");
-    await pickOption("默认阅读栏宽", "72ch 标准");
+    await pickOption("默认阅读栏宽", "标准阅读 (768px)");
     await expect(page.locator("html")).toHaveAttribute("data-reader-measure", "72ch");
 
     // Close modal and check alignment under Classic Flush
@@ -144,7 +144,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     await expect(modal).toBeVisible();
     await modal.locator('aside[aria-label="设置导航"]').getByRole("button", { name: "外观与主题", exact: true }).click();
-    await pickOption("工作区外壳布局", "Classic Flush（无框平铺）");
+    await pickOption("工作区外壳布局", "经典平铺");
     await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
@@ -196,9 +196,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // Workspace Intelligence / Hybrid RAG is a full-page track; index diagnostics fold into a disclosure
     await page.goto("/settings/ai");
     await expect(page.getByRole("heading", { name: "语义检索与索引" })).toBeVisible();
-    await page.getByTestId("rag-diagnostics-toggle").click();
+    await page.locator('[data-setting-id="rag-tech-diagnostics"] button[aria-expanded]').click();
     await expect(page.getByText("Orama 混合检索引擎")).toBeVisible();
-    await expect(page.getByText(/\d+ 篇文档 · \d+ 个 Space · \d+ 个标签/)).toBeVisible();
+    await expect(page.getByText(/\d+ 篇文档 · \d+ 个空间 · \d+ 个标签/)).toBeVisible();
 
     // Trigger POST /api/v1/search/reindex
     const reindexPromise = page.waitForResponse(
@@ -215,8 +215,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     // Misleading Yjs offline sync switch & status indicator were removed in Phase 0
     await expect(page.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "校验并修复副本" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "复制同步状态" })).toBeVisible();
+    await page.locator('[data-setting-id="sync-diagnostics"] button[aria-expanded]').click();
+    await expect(page.getByRole("button", { name: "复制诊断信息" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "更多操作" }).first().click();
+    await expect(page.getByRole("menuitem", { name: "校验并修复副本" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "立即重建副本" })).toBeVisible();
   });
 
@@ -294,7 +297,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // Paste URL into Cmd+K -> trigger URL clip ingest banner
     await cmdInput.fill("http://e2e-fixture.inkade.test/article");
     const clipActionOption = page
-      .getByRole("option", { name: /剪藏此链接至 Inbox/ })
+      .getByRole("option", { name: /剪藏此链接至收件箱/ })
       .first();
     await expect(clipActionOption).toBeVisible();
     await expect(clipActionOption).toContainText("http://e2e-fixture.inkade.test/article");
@@ -541,7 +544,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/library");
-    await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "知识库" })).toBeVisible();
 
     // Filter to isolate our 2 deterministic docs through the unified tag filter (full-width list default)
     await expect(page.getByTestId("library-full-width-list")).toBeVisible();
@@ -757,27 +760,24 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
       .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
     await expect(inspectorAside).toBeVisible();
 
-    // Properties tab carries the exact word/char count + reading time that used to sit in the status bar
-    await inspectorAside.getByRole("tab", { name: /^属性/ }).click();
-    await expect(inspectorAside.getByText(/\d+ 词 · \d+ 字符/)).toBeVisible();
-    await expect(inspectorAside.getByText(/约 \d+ 分钟阅读/)).toBeVisible();
-
-    // Activity tab exposes the real revision history (v1) with no misleading Yjs/IndexedDB copy
-    const activityTab = inspectorAside.getByRole("tab", { name: /^动态/ });
+    // Activity tab carries the exact word/char count + reading time + real revision history + attachments
+    const activityTab = inspectorAside.getByRole("tab", { name: /^动态与信息/ });
     await activityTab.click();
     await expect(activityTab).toHaveAttribute("aria-selected", "true");
+    await expect(inspectorAside.getByText(/\d+ 词 · \d+ 字符/)).toBeVisible();
+    await expect(inspectorAside.getByText(/约 \d+ 分钟阅读/)).toBeVisible();
     await expect(inspectorAside.locator('[data-inspector-section="revisions"]')).toBeVisible();
     await expect(inspectorAside.locator("[data-revision-version]").first()).toBeVisible();
     await expect(inspectorAside).not.toContainText("Yjs/IndexedDB 本地同步");
 
     // Switch Inspector to Relations tab -> verify Related via Semantic Embedding
-    await inspectorAside.getByRole("tab", { name: /^关联/ }).click();
+    await inspectorAside.getByRole("tab", { name: /^关系/ }).click();
     await expect(inspectorAside.getByText("相关语义推荐")).toBeVisible();
     await expect(inspectorAside.getByText(siblingTitle).first()).toBeVisible({ timeout: 10_000 });
     await expect(inspectorAside.getByText(/\d+%/).first()).toBeVisible();
 
-    // Switch Inspector to Properties tab -> verify Attachments collapsible
-    await inspectorAside.getByRole("tab", { name: /^属性/ }).click();
+    // Switch Inspector to Activity tab -> verify Attachments collapsible
+    await inspectorAside.getByRole("tab", { name: /^动态与信息/ }).click();
     const attachmentsTrigger = inspectorAside.getByRole("button", { name: /文档附件/ });
     await expect(attachmentsTrigger).toBeVisible();
     await attachmentsTrigger.click();

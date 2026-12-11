@@ -123,6 +123,8 @@ const DOMAIN_TO_MCP_INPUT_RULES: readonly DomainToMcpInputRule[] = [
       authorType: "Server-enforced as 'agent' on MCP calls",
       authorId: "Derived server-side from authenticated principal",
       mirrorOfNodeId: "Outline mirror pointers managed via UI/REST",
+      sourceDocId: "Use upsert_task when attaching document provenance to a follow-up task",
+      sourceHighlightId: "Use upsert_task when attaching highlight provenance to a follow-up task",
     },
   },
   {

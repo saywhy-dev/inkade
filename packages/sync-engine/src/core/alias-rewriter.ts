@@ -311,6 +311,10 @@ export function rewriteOpWithAliases(
       };
     case "pdf_annotation.delete":
       return { ...op, documentId: resolveDocId(aliases, op.documentId) };
+    case "tag.upsert_meta":
+      return op;
+    case "attachment.bind_document":
+      return { ...op, documentId: resolveDocId(aliases, op.documentId) };
   }
 }
 
@@ -352,5 +356,9 @@ export function inferSyncEntityTypeFromOp(op: SyncMutationOp): SyncEntityType {
     case "pdf_annotation.upsert":
     case "pdf_annotation.delete":
       return "document_asset";
+    case "tag.upsert_meta":
+      return "workspace_tag";
+    case "attachment.bind_document":
+      return "attachment_meta";
   }
 }

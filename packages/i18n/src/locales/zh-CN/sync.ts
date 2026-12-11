@@ -116,9 +116,9 @@ export const zhCNSync = {
     settingsPersistGrantedToast: "已开启浏览器持久化存储保护",
     settingsPersistDeniedToast:
       "浏览器未授予持久化权限（可在站点设置中手动开启或安装为 PWA）",
-    settingsEngineTitle: "SyncEngine 运行状态",
+    settingsEngineTitle: "离线同步状态",
     settingsEngineDesc:
-      "实时查看双区存储（inkade_outbox + inkade_replica）命名空间、服务端序列号、队列与诊断日志。",
+      "实时查看本地双区存储（待推送队列与离线只读副本）命名空间、服务端序列号、队列与诊断日志。",
     settingsNamespaceLabel: "命名空间",
     settingsEpochSeqLabel: "同步纪元 / 序列",
     settingsEpochSeqValue: "{{epoch}} · seq #{{seq}}",
@@ -148,5 +148,19 @@ export const zhCNSync = {
     phasePausedSessionExpired: "会话过期已暂停",
     phaseRevoked: "凭证已吊销",
     phaseDegradedQuota: "存储空间降级",
+  },
+  connectivity: {
+    reauthModalTitle: "重新登录以恢复同步",
+    reauthModalDesc:
+      "你的所有本地草稿与离线修改均已安全保留，重新认证后将自动恢复同步与实时连接。",
+    reauthSignInBtn: "立即重登",
+    offlineLocalBanner: "当前离线，正在浏览本地离线副本；网络恢复后将自动重连。",
+    serverUnreachableBanner: "暂无法连接到 Inkade 服务，本地更改已安全保留。",
+    reconnectingBanner: "实时连接已断开，正在重连（第 {{attempt}} 次）…",
+    authExpiredBanner: "登录会话已过期，本地草稿已安全保留。",
+    authRevokedBanner: "访问凭证已被吊销，当前已锁定只读，请导出逃生包或切换账号。",
+    retryNowBtn: "重试连接",
+    reloginResumeBtn: "重新登录并恢复同步",
+    exportEscapeBtn: "导出逃生包",
   },
 } as const;

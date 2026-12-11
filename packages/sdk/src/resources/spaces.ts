@@ -3,6 +3,7 @@ import type {
   Space,
   SpaceId,
   SpacePropertySchema,
+  SpaceSummaryResponse,
   TemplateId,
   UpdateSpaceInput,
   UpsertSpacePropertySchemaInput,
@@ -12,6 +13,7 @@ import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 export interface SpacesResource {
   list(options?: { readonly includeArchived?: boolean | undefined }): Promise<readonly Space[]>;
   get(spaceId: SpaceId): Promise<Space>;
+  getSummary(spaceId: SpaceId): Promise<SpaceSummaryResponse>;
   create(input: CreateSpaceInput): Promise<Space>;
   update(spaceId: SpaceId, input: UpdateSpaceInput): Promise<Space>;
   archive(spaceId: SpaceId): Promise<Space>;
@@ -41,6 +43,12 @@ export function createSpacesResource(transport: InkadeHttpTransport): SpacesReso
         `/api/v1/spaces/${encodeURIComponent(spaceId)}`,
       );
       return res.space;
+    },
+
+    getSummary(spaceId) {
+      return transport.requestJson<SpaceSummaryResponse>(
+        `/api/v1/spaces/${encodeURIComponent(spaceId)}/summary`,
+      );
     },
 
     async create(input) {

@@ -162,13 +162,25 @@ export function EditorMarqueeSelection({
       const contentBottom = lastChild ? lastChild.getBoundingClientRect().bottom : pmRect.bottom;
       const minActiveTop = Math.max(contentTop - 16, pmRect.top - 16);
 
+      const inHorizontalMargin = e.clientX < contentLeft - 2 || e.clientX > contentRight + 2;
       const startedInMargin =
         e.clientY >= minActiveTop &&
-        (e.clientX < contentLeft - 2 ||
-          e.clientX > contentRight + 2 ||
-          e.clientY > contentBottom + 8);
+        (inHorizontalMargin || e.clientY > contentBottom + 8);
 
-      if (!startedInMargin) return;
+      if (!startedInMargin) {
+        // Plain click in blank outer margin beside the hero/header still collapses an active
+        // ProseMirror selection so BubbleMenu dismisses deterministically instead of sticking open.
+        if (
+          inHorizontalMargin &&
+          !editor.state.selection.empty &&
+          !targetEl?.closest("[data-testid='document-hero'], [data-slot='marginalia-rail']")
+        ) {
+          const { doc, tr, selection } = editor.state;
+          tr.setSelection(TextSelection.near(doc.resolve(Math.min(selection.from, doc.content.size))));
+          editor.view.dispatch(tr);
+        }
+        return;
+      }
 
       e.preventDefault();
       e.stopPropagation();

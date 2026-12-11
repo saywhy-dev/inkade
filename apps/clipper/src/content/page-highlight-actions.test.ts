@@ -2,14 +2,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asDocumentId, asHighlightId, asWorkspaceId } from "@inkade/core";
 import type { DocumentHighlight } from "@inkade/core/clipper-lite";
 import { initInkadeI18n, t } from "@inkade/i18n/clipper";
+import { JSDOM } from "jsdom";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
-import { deleteHighlightWithUndo } from "./page-highlight-actions.ts";
+import { computeHighlightGeometries } from "./highlight-renderer.ts";
+import { deleteHighlightWithUndo, scrollToHighlightInPage } from "./page-highlight-actions.ts";
 import type { ToastInput } from "./page-actions.ts";
 
 const HIGHLIGHT: DocumentHighlight = {
   id: asHighlightId("hl_delete_regression"),
   workspaceId: asWorkspaceId("ws_1"),
   documentId: asDocumentId("doc_1"),
+  anchorKind: "quote",
   quote: "Quoted sentence",
   prefixContext: "",
   suffixContext: "",
@@ -91,5 +94,50 @@ describe("@inkade/clipper page highlight delete acknowledgement", () => {
 
     expect(run.highlights.at(-1)).toEqual([]);
     expect(run.toasts.some((toast) => toast.kind === "error")).toBe(false);
+  });
+
+  test("computeHighlightGeometries and scrollToHighlightInPage skip anchorKind='document' safely", () => {
+    const dom = new JSDOM("<!doctype html><html><body><p>Quoted sentence in DOM</p></body></html>");
+    const docHighlight: DocumentHighlight = {
+      ...HIGHLIGHT,
+      id: asHighlightId("hl_doc_discussion"),
+      anchorKind: "document",
+      quote: "",
+      noteMarkdown: "Whole-document note",
+    };
+
+    const geoms = computeHighlightGeometries(dom.window.document, [docHighlight]);
+    expect(geoms).toEqual([]);
+
+    const hadDoc = Object.prototype.hasOwnProperty.call(globalThis, "document");
+    const prevDoc = globalThis.document;
+    Object.defineProperty(globalThis, "document", {
+      value: dom.window.document,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const scrolled = scrollToHighlightInPage({
+        highlights: [docHighlight],
+        highlightId: docHighlight.id,
+        readerOpen: false,
+        readerArticleEl: null,
+        onPulse: () => {
+          throw new Error("should not pulse document-level discussion");
+        },
+      });
+      expect(scrolled).toBe(false);
+    } finally {
+      if (hadDoc) {
+        Object.defineProperty(globalThis, "document", {
+          value: prevDoc,
+          configurable: true,
+          writable: true,
+        });
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
+      dom.window.close();
+    }
   });
 });

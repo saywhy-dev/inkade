@@ -223,3 +223,23 @@ export const idempotencyKeys = sqliteTable(
     index("idx_idempotency_keys_pending_expires_at").on(table.pendingExpiresAt),
   ],
 );
+
+export const workspaceTags = sqliteTable(
+  "workspace_tags",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tagKey: text("tag_key").notNull(),
+    displayName: text("display_name").notNull(),
+    color: text("color"),
+    icon: text("icon"),
+    description: text("description").notNull().default(""),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.tagKey] }),
+    index("idx_workspace_tags_ws").on(table.workspaceId),
+  ],
+);

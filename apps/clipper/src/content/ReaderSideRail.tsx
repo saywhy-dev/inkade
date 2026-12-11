@@ -76,19 +76,26 @@ export function ReaderSideRail({
 
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {highlights.map((hl) => (
-          <button
-            className="ink-reader-hl-item"
-            key={hl.id}
-            onClick={() => onSelectHighlight(hl.id)}
-            type="button"
-          >
-            <span className={`ink-reader-hl-quote ${hl.color}`}>{hl.quote}</span>
-            {hl.noteMarkdown.trim() ? (
-              <span className="ink-reader-hl-note">{hl.noteMarkdown}</span>
-            ) : null}
-          </button>
-        ))}
+        {highlights.map((hl) => {
+          const isDiscussion = hl.anchorKind === "document" || hl.quote.trim().length === 0;
+          return (
+            <button
+              className="ink-reader-hl-item"
+              key={hl.id}
+              onClick={() => {
+                if (!isDiscussion) onSelectHighlight(hl.id);
+              }}
+              type="button"
+            >
+              <span className={`ink-reader-hl-quote ${hl.color}`}>
+                {isDiscussion ? t("document.discussionsTitle") : hl.quote}
+              </span>
+              {hl.noteMarkdown.trim() ? (
+                <span className="ink-reader-hl-note">{hl.noteMarkdown}</span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
     );
   };

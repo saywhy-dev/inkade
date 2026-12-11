@@ -85,7 +85,7 @@ function AppearanceDeviceSelectRows({
           }}
           value={currentThemeMode}
         >
-          <SelectTrigger aria-label={t("settings.appearanceSurfaceTitle")} className="w-44" size="sm">
+          <SelectTrigger aria-label={t("settings.appearanceSurfaceTitle")} className="min-w-52 max-w-56" size="sm">
             <SelectValue>{themeLabels[currentThemeMode]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -104,7 +104,7 @@ function AppearanceDeviceSelectRows({
           title={t("settings.appearanceShellTitle")}
         >
           <Select<ShellStyle> onValueChange={(next) => { if (next) setShellStyle(next); }} value={shellStyle}>
-            <SelectTrigger aria-label={t("settings.appearanceShellTitle")} className="w-44" size="sm">
+            <SelectTrigger aria-label={t("settings.appearanceShellTitle")} className="min-w-52 max-w-56" size="sm">
               <SelectValue>{shellLabels[shellStyle]}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -122,7 +122,7 @@ function AppearanceDeviceSelectRows({
         title={t("settings.appearanceAccentTitle")}
       >
         <Select<AccentPreset> onValueChange={(next) => { if (next) setAccent(next); }} value={accent}>
-          <SelectTrigger aria-label={t("settings.appearanceAccentTitle")} className="w-44" size="sm">
+          <SelectTrigger aria-label={t("settings.appearanceAccentTitle")} className="min-w-52 max-w-56" size="sm">
             <SelectValue>{accentLabels[accent]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -140,7 +140,7 @@ function AppearanceDeviceSelectRows({
         title={t("settings.appearanceTypesetLabel")}
       >
         <Select<TypesetPreset> onValueChange={(next) => { if (next) setTypesetPreset(next); }} value={typesetPreset}>
-          <SelectTrigger aria-label={t("settings.appearanceTypesetLabel")} className="w-44" size="sm">
+          <SelectTrigger aria-label={t("settings.appearanceTypesetLabel")} className="min-w-52 max-w-56" size="sm">
             <SelectValue>{typesetLabels[typesetPreset]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>

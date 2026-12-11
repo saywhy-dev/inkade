@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
 import {
-  Badge,
   Button,
   Card,
   CardDescription,
@@ -10,7 +9,7 @@ import {
   CardTitle,
 } from "@inkade/ui";
 import type React from "react";
-import { Suspense } from "react";
+import { createContext, Suspense, useContext } from "react";
 import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
 import {
   applyRemoteDesktopConnection,
@@ -49,38 +48,33 @@ export function isAuthRejection(error: unknown): boolean {
   return error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
 }
 
+const AuthOnlineRetryContext = createContext<(() => void | Promise<void>) | undefined>(
+  undefined,
+);
+
+export function useOptionalAuthRetryOnline(): (() => void | Promise<void>) | undefined {
+  return useContext(AuthOnlineRetryContext);
+}
+
 export function AuthOfflineWorkspaceShell({
   embed,
-  showOfflineBanner,
   onRetryOnline,
   children,
 }: {
   readonly embed: boolean;
-  readonly showOfflineBanner: boolean;
-  readonly onRetryOnline: () => void;
+  readonly onRetryOnline: () => void | Promise<void>;
   readonly children: React.ReactNode;
 }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  if (embed) return <>{children}</>;
   return (
-    <div className="flex h-svh flex-col overflow-hidden bg-background">
-      {showOfflineBanner ? (
-        <div
-          className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border/70 bg-warning/10 px-4 py-1.5 text-xs text-warning-text"
-          data-testid="auth-offline-banner"
-          role="status"
-        >
-          <Badge size="sm" variant="warning">
-            {t("auth.offlineModeBadge")}
-          </Badge>
-          <span>{t("auth.offlineModeDescription")}</span>
-          <Button onClick={onRetryOnline} size="xs" variant="ghost">
-            {t("auth.retryConnect")}
-          </Button>
+    <AuthOnlineRetryContext.Provider value={onRetryOnline}>
+      {embed ? (
+        children
+      ) : (
+        <div className="flex h-svh flex-col overflow-hidden bg-background">
+          <div className="min-h-0 flex-1 overflow-hidden [&>*]:h-full">{children}</div>
         </div>
-      ) : null}
-      <div className="min-h-0 flex-1 overflow-hidden [&>*]:h-full">{children}</div>
-    </div>
+      )}
+    </AuthOnlineRetryContext.Provider>
   );
 }
 

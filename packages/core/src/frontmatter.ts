@@ -6,9 +6,11 @@ import { extractTypedFenceBlocks } from "./markdown/fence.ts";
 import { stripTagPrefix } from "./normalizers.ts";
 import {
   documentKindSchema,
+  documentStatusSchema,
   inkadeViewSpecSchema,
   type DocumentKind,
   type DocumentRecord,
+  type DocumentStatus,
   type InkadeViewSpec,
   type PropertyFieldDefinition,
 } from "./types/index.ts";
@@ -19,6 +21,8 @@ export const SYSTEM_FRONTMATTER_KEYS = [
   "id",
   "title",
   "kind",
+  "icon",
+  "docStatus",
   "space",
   "slug",
   "dailyDate",
@@ -249,6 +253,8 @@ export function buildDocumentExportFrontmatter(
     | "id"
     | "title"
     | "kind"
+    | "icon"
+    | "docStatus"
     | "slug"
     | "dailyDate"
     | "tags"
@@ -271,6 +277,12 @@ export function buildDocumentExportFrontmatter(
     space: spacePath,
     slug: doc.slug,
   };
+  if (doc.icon) {
+    frontmatter.icon = doc.icon;
+  }
+  if (doc.docStatus) {
+    frontmatter.docStatus = doc.docStatus;
+  }
   if (doc.dailyDate) {
     frontmatter.dailyDate = doc.dailyDate;
   }
@@ -307,6 +319,8 @@ export function buildDocumentExportFrontmatter(
     "id",
     "title",
     "kind",
+    "icon",
+    "docStatus",
     "space",
     "slug",
     "dailyDate",
@@ -325,6 +339,8 @@ export function buildDocumentExportFrontmatter(
 export interface ImportedMarkdownDocumentData {
   readonly title?: string | undefined;
   readonly kind?: DocumentKind | undefined;
+  readonly icon?: string | undefined;
+  readonly docStatus?: DocumentStatus | undefined;
   readonly space?: string | undefined;
   readonly slug?: string | undefined;
   readonly dailyDate?: string | undefined;
@@ -383,9 +399,21 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
   const parsedKind = documentKindSchema.safeParse(kindRaw);
   const kind: DocumentKind | undefined = parsedKind.success ? parsedKind.data : undefined;
 
+  const iconRaw = typeof fm.icon === "string" ? fm.icon.trim() : "";
+  const icon = iconRaw.length >= 1 && iconRaw.length <= 32 ? iconRaw : undefined;
+
+  const docStatusRaw =
+    typeof fm.docStatus === "string" ? fm.docStatus.trim().toLowerCase() : undefined;
+  const parsedDocStatus = documentStatusSchema.safeParse(docStatusRaw);
+  const docStatus: DocumentStatus | undefined = parsedDocStatus.success
+    ? parsedDocStatus.data
+    : undefined;
+
   return {
     title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : undefined,
     kind,
+    ...(icon !== undefined ? { icon } : {}),
+    ...(docStatus !== undefined ? { docStatus } : {}),
     createdAt: normalizeImportedIsoTimestamp(fm.createdAt),
     updatedAt: normalizeImportedIsoTimestamp(fm.updatedAt),
     space: typeof fm.space === "string" && fm.space.trim() ? fm.space.trim() : undefined,

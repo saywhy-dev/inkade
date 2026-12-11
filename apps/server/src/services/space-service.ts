@@ -6,6 +6,7 @@ import {
   type Space,
   type SpaceId,
   type SpacePropertySchema,
+  type SpaceSummaryResponse,
   type TemplateId,
   type UpdateSpaceInput,
   type UpsertSpacePropertySchemaInput,
@@ -13,7 +14,12 @@ import {
 import type { ListSpacesOptions, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertScope,
+  buildScopeFilter,
+  getAllWorkspaceSpaces,
+} from "./scope-guard.ts";
 import { publishSpaceEntityChanged } from "../realtime/entity-events.ts";
 
 export class SpaceService {
@@ -57,6 +63,36 @@ export class SpaceService {
     }
     assertScope(principal.scope, "read", { spaceId: space.id, resourceType: "space" }, allSpaces);
     return space;
+  }
+
+  async getSpaceSummary(
+    principal: Principal,
+    spaceId: SpaceId,
+  ): Promise<SpaceSummaryResponse> {
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.spaceRepo,
+      principal.workspaceId,
+    );
+    const space = allSpaces.find((item) => item.id === spaceId);
+    if (!space) {
+      throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
+    }
+    assertScope(principal.scope, "read", { spaceId: space.id, resourceType: "space" }, allSpaces);
+
+    const filter = buildScopeFilter(principal, allSpaces);
+    if (filter.isEmpty) {
+      return {
+        spaceId,
+        documentCount: 0,
+        openTaskCount: 0,
+        completedTaskCount: 0,
+        activeThreadCount: 0,
+        waitingThreadCount: 0,
+        openHighlightCount: 0,
+        pinnedDocuments: [],
+      };
+    }
+    return this.spaceRepo.getSpaceSummary(principal.workspaceId, spaceId, filter);
   }
 
   async createSpace(principal: Principal, input: CreateSpaceInput): Promise<Space> {

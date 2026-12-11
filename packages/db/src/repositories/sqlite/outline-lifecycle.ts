@@ -230,6 +230,8 @@ export function upsertOutlineNodeFromSnapshotSync(
     checked: snap.checked,
     collapsed: snap.collapsed,
     sourceBindingId: snap.sourceBindingId,
+    sourceDocId: snap.sourceDocId ?? null,
+    sourceHighlightId: snap.sourceHighlightId ?? null,
     mirrorOfNodeId: snap.mirrorOfNodeId ?? null,
     rolledOverToDocId: snap.rolledOverToDocId ?? null,
     taskPriority: snap.priority ?? null,

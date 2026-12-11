@@ -323,13 +323,13 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     const docB = makeTestDocument({ id: asDocumentId("doc_hl_b"), spaceId: spcB, title: "Beta Notes", tags: ["Design"] });
     const hl1: DocumentHighlight = {
       id: asHighlightId("hl_1"), workspaceId: asWorkspaceId("ws_default"), documentId: docA.id,
-      quote: "Zero DOM hooks", prefixContext: "", suffixContext: "", color: "amber", noteMarkdown: "important",
+      anchorKind: "quote", quote: "Zero DOM hooks", prefixContext: "", suffixContext: "", color: "amber", noteMarkdown: "important",
       bindingId: null, status: "open", anchorStatus: "anchored", resolvedAt: null, resolvedByType: null,
       commentCount: 0, createdAt: "2026-12-02T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z",
     };
     const hl2: DocumentHighlight = {
       id: asHighlightId("hl_2"), workspaceId: asWorkspaceId("ws_default"), documentId: docB.id,
-      quote: "Other highlight", prefixContext: "", suffixContext: "", color: "blue", noteMarkdown: "",
+      anchorKind: "quote", quote: "Other highlight", prefixContext: "", suffixContext: "", color: "blue", noteMarkdown: "",
       bindingId: null, status: "resolved", anchorStatus: "anchored", resolvedAt: FIXED_TEST_ISO, resolvedByType: "human",
       commentCount: 0, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
     };

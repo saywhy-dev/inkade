@@ -39,6 +39,7 @@ const MOBILE_CORE_SHIKI_LANGS = new Set([
 const VIRTUAL_OMITTED_SHIKI = "\0inkade-mobile-omitted-shiki";
 const VIRTUAL_NOOP_SKIN = "\0inkade-mobile-noop-skin";
 const VIRTUAL_NOOP_SKETCH_RUNTIME = "\0inkade-mobile-noop-sketch-runtime";
+const VIRTUAL_NOOP_READER_MARGINALIA = "\0inkade-mobile-noop-reader-marginalia";
 const VIRTUAL_OMITTED_MERMAID_LAYOUT = "\0inkade-mobile-omitted-mermaid-layout";
 const VIRTUAL_OMITTED_MERMAID_DIAGRAM = "\0inkade-mobile-omitted-mermaid-diagram";
 
@@ -95,6 +96,13 @@ function mobileEditorOptimizationPlugin(): PluginOption {
         return VIRTUAL_NOOP_SKETCH_RUNTIME;
       }
       if (
+        normalizedSource.endsWith("/ReaderMarginaliaSlot.tsx") ||
+        normalizedSource === "./ReaderMarginaliaSlot.tsx" ||
+        normalizedSource === "./article-reader/ReaderMarginaliaSlot.tsx"
+      ) {
+        return VIRTUAL_NOOP_READER_MARGINALIA;
+      }
+      if (
         importer?.replace(/\\/g, "/").includes("/mermaid/dist/") &&
         normalizedSource.includes("cose-bilkent-")
       ) {
@@ -117,6 +125,13 @@ function mobileEditorOptimizationPlugin(): PluginOption {
       }
       if (id === VIRTUAL_NOOP_SKETCH_RUNTIME) {
         return "export function SketchStrokeRuntime() { return null; }";
+      }
+      if (id === VIRTUAL_NOOP_READER_MARGINALIA) {
+        return [
+          "export function ReaderMarginaliaSlot() { return null; }",
+          "export function ReaderTopMarginaliaDrawerTrigger() { return null; }",
+          "export function ReaderInlineMarginaliaLayer() { return null; }",
+        ].join("\n");
       }
       if (id === VIRTUAL_OMITTED_MERMAID_LAYOUT) {
         return 'export const render = () => { throw new Error("cose-bilkent layout omitted in mobile-editor"); };';

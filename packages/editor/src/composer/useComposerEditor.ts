@@ -1,21 +1,12 @@
 "use client";
 
-import {
-  sanitizeSerializedMarkdown,
-  unescapeTemplateMustaches,
-  type DocumentId,
-} from "@inkade/core";
+import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, toastManager } from "@inkade/ui";
-import {
-  type Editor,
-  type Extensions,
-  useEditor,
-  useEditorState,
-} from "@tiptap/react";
+import Image from "@tiptap/extension-image";
+import { type Editor, type Extensions, useEditor } from "@tiptap/react";
 import type React from "react";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { BareUrlPastePayload } from "../core/extensions/index.ts";
+import { useCallback, useMemo } from "react";
 import { createInkadeBaseExtensions } from "../core/extensions/create-base-extensions.ts";
 import { normalizeExternalUrl } from "../core/url-utils.ts";
 import {
@@ -26,136 +17,202 @@ import type {
   RichMarkdownComposerHandle,
   RichMarkdownComposerProps,
 } from "./RichMarkdownComposer.tsx";
+import { useComposerLinkActions } from "./useComposerLinkActions.ts";
+import {
+  type ComposerCallbacksSnapshot,
+  normalizeComposerMarkdown,
+  useComposerHandlerRefs,
+  useComposerInstanceSync,
+  useComposerSelectionState,
+} from "./useComposerSync.ts";
 import { useComposerTriggers } from "./useComposerTriggers.ts";
-
-export function normalizeComposerMarkdown(raw: string, preserveMustaches: boolean): string {
-  const sanitized = sanitizeSerializedMarkdown(raw);
-  return preserveMustaches ? unescapeTemplateMustaches(sanitized) : sanitized;
-}
 
 export interface UseComposerEditorOptions {
   readonly props: RichMarkdownComposerProps;
   readonly composerRef: React.ForwardedRef<RichMarkdownComposerHandle>;
 }
 
+interface BuildEditorConfigParams {
+  readonly id?: string | undefined;
+  readonly value: string;
+  readonly readOnly: boolean;
+  readonly autoFocus: boolean;
+  readonly isInline: boolean;
+  readonly ariaLabel?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly editorClassName?: string | undefined;
+  readonly composerAriaLabel: string;
+  readonly extensions: Extensions;
+  readonly editorRef: React.RefObject<Editor | null>;
+  readonly lastEmittedRef: React.MutableRefObject<string>;
+  readonly callbacksRef: React.RefObject<ComposerCallbacksSnapshot>;
+  readonly triggersRef: React.RefObject<ReturnType<typeof useComposerTriggers> | null>;
+  readonly setLinkEditOpen: (open: boolean) => void;
+  readonly setLinkError: (error: string | null) => void;
+}
+
+function buildComposerEditorConfig(params: BuildEditorConfigParams) {
+  const {
+    id, value, readOnly, autoFocus, isInline, ariaLabel, placeholder,
+    editorClassName, composerAriaLabel, extensions, editorRef, lastEmittedRef,
+    callbacksRef, triggersRef, setLinkEditOpen, setLinkError,
+  } = params;
+  const autofocus: "end" | false =
+    autoFocus && typeof requestAnimationFrame === "function" ? "end" : false;
+  return {
+    immediatelyRender: false,
+    editable: !readOnly,
+    autofocus,
+    extensions,
+    content: value,
+    contentType: "markdown" as const,
+    editorProps: {
+      attributes: {
+        ...(id ? { id } : {}),
+        class: cn(
+          "inkade-composer-prose w-full outline-none focus:outline-none",
+          "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted/80 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em] [&_mark]:rounded-sm [&_mark]:bg-amber-500/20 [&_mark]:px-0.5",
+          !isInline &&
+            "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:my-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:my-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:my-1 [&_h3]:text-sm [&_h3]:font-medium",
+          editorClassName,
+        ),
+        "aria-label": ariaLabel || placeholder || composerAriaLabel,
+      },
+      handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
+        if (event.isComposing || event.keyCode === 229) return false;
+        const activeEd = editorRef.current;
+        if (triggersRef.current?.handleTriggerKeyDown(event)) return true;
+        if (event.key === "Escape" && callbacksRef.current.onCancel) {
+          event.preventDefault();
+          callbacksRef.current.onCancel();
+          return true;
+        }
+        const submitCb = callbacksRef.current.onSubmit;
+        if (submitCb && activeEd && !activeEd.isDestroyed) {
+          const submitInline = isInline && event.key === "Enter" && !event.shiftKey && !event.altKey;
+          const submitBlock = !isInline && event.key === "Enter" && (event.metaKey || event.ctrlKey);
+          if (submitInline || submitBlock) {
+            event.preventDefault();
+            const markdown = normalizeComposerMarkdown(
+              activeEd.getMarkdown(),
+              callbacksRef.current.preserveTemplateMustaches,
+            );
+            const mentionedDocIds = extractMentionedDocIds(activeEd, callbacksRef.current.workspaceDocs);
+            submitCb({ markdown, mentionedDocIds });
+            return true;
+          }
+        }
+        return false;
+      },
+    },
+    onUpdate({ editor: activeEditor }: { editor: Editor }) {
+      triggersRef.current?.syncTriggerFromEditor(activeEditor);
+      const md = normalizeComposerMarkdown(
+        activeEditor.getMarkdown(),
+        callbacksRef.current.preserveTemplateMustaches,
+      );
+      lastEmittedRef.current = md;
+      callbacksRef.current.onChange(md);
+      callbacksRef.current.onMentionedDocsChange?.(
+        extractMentionedDocIds(activeEditor, callbacksRef.current.workspaceDocs),
+      );
+    },
+    onSelectionUpdate({ editor: activeEditor }: { editor: Editor }) {
+      triggersRef.current?.syncTriggerFromEditor(activeEditor);
+      if (activeEditor.state.selection.empty) {
+        setLinkEditOpen(false);
+        setLinkError(null);
+      }
+    },
+    onBlur({ editor: activeEditor }: { editor: Editor }) {
+      const blurCb = callbacksRef.current.onBlur;
+      if (!blurCb || activeEditor.isDestroyed) return;
+      const markdown = normalizeComposerMarkdown(
+        activeEditor.getMarkdown(),
+        callbacksRef.current.preserveTemplateMustaches,
+      );
+      const mentionedDocIds = extractMentionedDocIds(activeEditor, callbacksRef.current.workspaceDocs);
+      blurCb({ markdown, mentionedDocIds });
+    },
+  };
+}
+
+const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+
+function isImageUploadFile(file: File, filename: string): boolean {
+  return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_EXT_RE.test(filename);
+}
+
+async function uploadAndInsertComposerFiles(params: {
+  readonly files: readonly File[];
+  readonly callbacksRef: React.RefObject<ComposerCallbacksSnapshot>;
+  readonly editorRef: React.MutableRefObject<Editor | null>;
+  readonly fallbackErrorMessage: string;
+}): Promise<void> {
+  const { files, callbacksRef, editorRef, fallbackErrorMessage } = params;
+  const upload = callbacksRef.current.onUploadFile;
+  const activeEd = editorRef.current;
+  if (!upload || !activeEd || activeEd.isDestroyed || callbacksRef.current.readOnly) return;
+  for (const file of files) {
+    try {
+      const uploaded = await upload(file);
+      if (activeEd.isDestroyed) return;
+      const safeUrl = normalizeExternalUrl(uploaded.url);
+      if (!safeUrl) continue;
+      const resolvedName = uploaded.filename.trim() || file.name.trim();
+      const content =
+        isImageUploadFile(file, resolvedName) && activeEd.schema.nodes.image
+          ? [{ type: "image", attrs: { src: safeUrl, alt: resolvedName || "image" } }, { type: "text", text: " " }]
+          : [
+              { type: "text", text: resolvedName || "attachment", marks: [{ type: "link", attrs: { href: safeUrl } }] },
+              { type: "text", text: " " },
+            ];
+      activeEd.chain().focus().insertContent(content).run();
+    } catch (err) {
+      console.warn("[RichMarkdownComposer] File upload failed:", err);
+      callbacksRef.current.onUploadError?.(err, file);
+      toastManager.add({ title: err instanceof Error ? err.message : fallbackErrorMessage, type: "error" });
+    }
+  }
+}
+
 export function useComposerEditor({ props, composerRef }: UseComposerEditorOptions) {
   const {
-    id,
-    value,
-    onChange,
-    preset = "composer",
-    placeholder,
-    readOnly = false,
-    docId,
-    workspaceDocs = [],
-    spaces = [],
-    templates = [],
-    prompts = [],
-    onSubmit,
-    onBlur,
-    onCancel,
-    onUploadFile,
-    onUploadError,
-    onIngestUrl,
-    onFetchUrlTitle,
-    onMentionedDocsChange,
-    onOpenDocument,
-    onOpenWikilink,
-    preserveTemplateMustaches = true,
-    autoFocus = false,
-    ariaLabel,
-    editorClassName,
+    id, value, onChange, preset = "composer", placeholder, readOnly = false, docId,
+    workspaceDocs = [], spaces = [], templates = [], prompts = [], onSubmit, onBlur, onCancel,
+    onUploadFile, onUploadError, onIngestUrl, onFetchUrlTitle, onMentionedDocsChange,
+    onOpenDocument, onOpenWikilink, preserveTemplateMustaches = true, autoFocus = false,
+    ariaLabel, editorClassName,
   } = props;
 
   const { t } = useInkadeTranslation();
   const isInline = preset === "inline";
-  const [bareUrlPrompt, setBareUrlPrompt] = useState<BareUrlPastePayload | null>(null);
-  const [bareUrlBusy, setBareUrlBusy] = useState(false);
-  const [linkEditOpen, setLinkEditOpen] = useState(false);
-  const [linkEditValue, setLinkEditValue] = useState("");
-  const [linkError, setLinkError] = useState<string | null>(null);
-
-  const lastEmittedRef = useRef<string>(normalizeComposerMarkdown(value, preserveTemplateMustaches));
-  const placeholderRef = useRef(placeholder ?? "");
-  const editorRef = useRef<Editor | null>(null);
-  const callbacksRef = useRef({
-    readOnly,
-    onChange,
-    onSubmit,
-    onBlur,
-    onCancel,
-    onUploadFile,
-    onUploadError,
-    onIngestUrl,
-    onFetchUrlTitle,
-    onMentionedDocsChange,
-    onOpenDocument,
-    onOpenWikilink,
-    preserveTemplateMustaches,
-    workspaceDocs,
+  const { lastEmittedRef, placeholderRef, editorRef, callbacksRef, triggersRef } = useComposerHandlerRefs({
+    initialValue: value,
+    placeholder: placeholder ?? "",
+    callbacks: {
+      readOnly, onChange, onSubmit, onBlur, onCancel, onUploadFile, onUploadError,
+      onIngestUrl, onFetchUrlTitle, onMentionedDocsChange, onOpenDocument, onOpenWikilink,
+      preserveTemplateMustaches, workspaceDocs,
+    },
   });
-
-  useEffect(() => {
-    placeholderRef.current = placeholder ?? "";
-    callbacksRef.current = {
-      readOnly,
-      onChange,
-      onSubmit,
-      onBlur,
-      onCancel,
-      onUploadFile,
-      onUploadError,
-      onIngestUrl,
-      onFetchUrlTitle,
-      onMentionedDocsChange,
-      onOpenDocument,
-      onOpenWikilink,
-      preserveTemplateMustaches,
-      workspaceDocs,
-    };
-  });
-
   const triggers = useComposerTriggers({
-    editorRef,
-    docId,
-    isInline,
-    workspaceDocs,
-    spaces,
-    prompts,
-    templates,
+    editorRef, docId, isInline, workspaceDocs, spaces, prompts, templates,
   });
-
-  const triggersRef = useRef(triggers);
-  useEffect(() => {
-    triggersRef.current = triggers;
+  const linkActions = useComposerLinkActions({
+    editorRef, readOnly, onFetchUrlTitle, onIngestUrl,
   });
+  const { setBareUrlPrompt, setLinkEditOpen, setLinkError } = linkActions;
 
   const insertUploadedFiles = useCallback(
-    async (files: File[]): Promise<void> => {
-      const upload = callbacksRef.current.onUploadFile;
-      const activeEd = editorRef.current;
-      if (!upload || !activeEd || activeEd.isDestroyed || callbacksRef.current.readOnly) return;
-
-      for (const file of files) {
-        if (!file.type.startsWith("image/")) continue;
-        try {
-          const uploaded = await upload(file);
-          if (activeEd.isDestroyed) return;
-          const safeUrl = normalizeExternalUrl(uploaded.url);
-          if (!safeUrl) continue;
-          const label = uploaded.filename.trim() || "image";
-          activeEd.chain().focus().insertContent(`![${label}](${safeUrl}) `).run();
-        } catch (err) {
-          console.warn("[RichMarkdownComposer] Image upload failed:", err);
-          callbacksRef.current.onUploadError?.(err, file);
-          toastManager.add({
-            title: err instanceof Error ? err.message : t("common.unknownError"),
-            type: "error",
-          });
-        }
-      }
-    },
-    [t],
+    (files: File[]) =>
+      uploadAndInsertComposerFiles({
+        files,
+        callbacksRef,
+        editorRef,
+        fallbackErrorMessage: t("common.unknownError"),
+      }),
+    [callbacksRef, editorRef, t],
   );
 
   const extensions = useMemo<Extensions>(
@@ -180,303 +237,37 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
         }),
         onOpenWikilink: (target, event) => callbacksRef.current.onOpenWikilink?.(target, event),
         extraExtensions: [
+          ...(isInline ? [] : [Image.configure({ inline: true, allowBase64: true })]),
           InkadeDocMentionExtension.configure({
             onOpenDocument: (targetDocId: DocumentId) =>
               callbacksRef.current.onOpenDocument?.(targetDocId),
           }),
         ],
       }),
-    [insertUploadedFiles, isInline],
+    [callbacksRef, insertUploadedFiles, isInline, placeholderRef, setBareUrlPrompt],
   );
 
   const editor = useEditor(
-    {
-      immediatelyRender: false,
-      editable: !readOnly,
-      autofocus: autoFocus && typeof requestAnimationFrame === "function" ? "end" : false,
-      extensions,
-      content: value,
-      contentType: "markdown",
-      editorProps: {
-        attributes: {
-          ...(id ? { id } : {}),
-          class: cn(
-            "inkade-composer-prose w-full outline-none focus:outline-none",
-            "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted/80 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em] [&_mark]:rounded-sm [&_mark]:bg-amber-500/20 [&_mark]:px-0.5",
-            !isInline &&
-              "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:my-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:my-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:my-1 [&_h3]:text-sm [&_h3]:font-medium",
-            editorClassName,
-          ),
-          "aria-label": ariaLabel || placeholder || t("editor.composerAria"),
-        },
-        handleKeyDown: (_view, event) => {
-          if (event.isComposing || event.keyCode === 229) return false;
-          const activeEd = editorRef.current;
-
-          if (triggersRef.current.handleTriggerKeyDown(event)) {
-            return true;
-          }
-
-          if (event.key === "Escape" && callbacksRef.current.onCancel) {
-            event.preventDefault();
-            callbacksRef.current.onCancel();
-            return true;
-          }
-
-          const submitCb = callbacksRef.current.onSubmit;
-          if (submitCb && activeEd && !activeEd.isDestroyed) {
-            const shouldSubmitInline =
-              isInline &&
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.altKey;
-            const shouldSubmitBlock =
-              !isInline && event.key === "Enter" && (event.metaKey || event.ctrlKey);
-
-            if (shouldSubmitInline || shouldSubmitBlock) {
-              event.preventDefault();
-              const markdown = normalizeComposerMarkdown(
-                activeEd.getMarkdown(),
-                callbacksRef.current.preserveTemplateMustaches,
-              );
-              const mentionedDocIds = extractMentionedDocIds(
-                activeEd,
-                callbacksRef.current.workspaceDocs,
-              );
-              submitCb({ markdown, mentionedDocIds });
-              return true;
-            }
-          }
-          return false;
-        },
-      },
-      onUpdate({ editor: activeEditor }) {
-        triggersRef.current.syncTriggerFromEditor(activeEditor);
-        const md = normalizeComposerMarkdown(
-          activeEditor.getMarkdown(),
-          callbacksRef.current.preserveTemplateMustaches,
-        );
-        lastEmittedRef.current = md;
-        callbacksRef.current.onChange(md);
-        callbacksRef.current.onMentionedDocsChange?.(
-          extractMentionedDocIds(activeEditor, callbacksRef.current.workspaceDocs),
-        );
-      },
-      onSelectionUpdate({ editor: activeEditor }) {
-        triggersRef.current.syncTriggerFromEditor(activeEditor);
-        if (activeEditor.state.selection.empty) {
-          setLinkEditOpen(false);
-          setLinkError(null);
-        }
-      },
-      onBlur({ editor: activeEditor }) {
-        const blurCb = callbacksRef.current.onBlur;
-        if (!blurCb || activeEditor.isDestroyed) return;
-        const markdown = normalizeComposerMarkdown(
-          activeEditor.getMarkdown(),
-          callbacksRef.current.preserveTemplateMustaches,
-        );
-        const mentionedDocIds = extractMentionedDocIds(
-          activeEditor,
-          callbacksRef.current.workspaceDocs,
-        );
-        blurCb({ markdown, mentionedDocIds });
-      },
-    },
+    buildComposerEditorConfig({
+      id, value, readOnly, autoFocus, isInline, ariaLabel, placeholder, editorClassName,
+      composerAriaLabel: t("editor.composerAria"), extensions, editorRef, lastEmittedRef,
+      callbacksRef, triggersRef, setLinkEditOpen, setLinkError,
+    }),
     [extensions, isInline],
   );
 
-  useEffect(() => {
-    editorRef.current = editor;
-  }, [editor]);
-
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    if (editor.isEditable !== !readOnly) {
-      editor.setEditable(!readOnly);
-    }
-  }, [editor, readOnly]);
-
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    const normalizedProp = normalizeComposerMarkdown(value, preserveTemplateMustaches);
-    if (normalizedProp === lastEmittedRef.current) return;
-    const currentNormalized = normalizeComposerMarkdown(
-      editor.getMarkdown(),
-      preserveTemplateMustaches,
-    );
-    if (normalizedProp === currentNormalized) {
-      lastEmittedRef.current = normalizedProp;
-      return;
-    }
-    lastEmittedRef.current = normalizedProp;
-    editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
-    callbacksRef.current.onMentionedDocsChange?.(
-      extractMentionedDocIds(editor, callbacksRef.current.workspaceDocs),
-    );
-  }, [editor, preserveTemplateMustaches, value]);
-
-  useImperativeHandle(
-    composerRef,
-    () => ({
-      focus: () => {
-        editor?.chain().focus("end").run();
-      },
-      clear: () => {
-        if (!editor || editor.isDestroyed) return;
-        lastEmittedRef.current = "";
-        editor.commands.clearContent(false);
-        setBareUrlPrompt(null);
-        callbacksRef.current.onChange("");
-        callbacksRef.current.onMentionedDocsChange?.([]);
-      },
-      flushMarkdown: () => {
-        if (!editor || editor.isDestroyed) return lastEmittedRef.current;
-        return normalizeComposerMarkdown(
-          editor.getMarkdown(),
-          callbacksRef.current.preserveTemplateMustaches,
-        );
-      },
-      setContent: (markdown: string) => {
-        if (!editor || editor.isDestroyed) return;
-        lastEmittedRef.current = normalizeComposerMarkdown(
-          markdown,
-          callbacksRef.current.preserveTemplateMustaches,
-        );
-        editor.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false });
-        callbacksRef.current.onMentionedDocsChange?.(
-          extractMentionedDocIds(editor, callbacksRef.current.workspaceDocs),
-        );
-      },
-      insertText: (text: string) => {
-        editor?.chain().focus().insertContent(text).run();
-      },
-      getMentionedDocIds: () =>
-        extractMentionedDocIds(editor, callbacksRef.current.workspaceDocs),
-    }),
-    [editor],
-  );
-
-  const editorState = useEditorState({
-    editor,
-    selector: (ctx) => {
-      if (!ctx.editor) {
-        return {
-          hasSelection: false,
-          bold: false,
-          italic: false,
-          underline: false,
-          strike: false,
-          code: false,
-          highlight: false,
-          link: false,
-          linkHref: "",
-        };
-      }
-      const { empty } = ctx.editor.state.selection;
-      return {
-        hasSelection: !empty && ctx.editor.isFocused,
-        bold: ctx.editor.isActive("bold"),
-        italic: ctx.editor.isActive("italic"),
-        underline: ctx.editor.isActive("underline"),
-        strike: ctx.editor.isActive("strike"),
-        code: ctx.editor.isActive("code"),
-        highlight: ctx.editor.isActive("inkadeHighlight"),
-        link: ctx.editor.isActive("link"),
-        linkHref: String(ctx.editor.getAttributes("link").href ?? ""),
-      };
-    },
+  useComposerInstanceSync({
+    editor, composerRef, triggers, value, readOnly, preserveTemplateMustaches,
+    editorRef, lastEmittedRef, callbacksRef, triggersRef, setBareUrlPrompt,
   });
 
-  const handleFetchTitleAction = async (): Promise<void> => {
-    if (!bareUrlPrompt || !onFetchUrlTitle || !editor || editor.isDestroyed || readOnly) return;
-    setBareUrlBusy(true);
-    try {
-      const res = await onFetchUrlTitle(bareUrlPrompt.url);
-      const cleanTitle = res?.title.trim();
-      if (cleanTitle && !editor.isDestroyed) {
-        const docSize = editor.state.doc.content.size;
-        const safeFrom = Math.max(0, Math.min(bareUrlPrompt.from, docSize));
-        const safeTo = Math.max(safeFrom, Math.min(bareUrlPrompt.to, docSize));
-        const textAtRange = editor.state.doc.textBetween(safeFrom, safeTo, "");
-        if (textAtRange === bareUrlPrompt.url) {
-          editor
-            .chain()
-            .focus()
-            .deleteRange({ from: safeFrom, to: safeTo })
-            .insertContent({
-              type: "text",
-              text: cleanTitle,
-              marks: [{ type: "link", attrs: { href: bareUrlPrompt.url } }],
-            })
-            .run();
-        }
-      }
-    } catch (err) {
-      console.warn("[RichMarkdownComposer] Failed to fetch URL bookmark title:", err);
-      toastManager.add({
-        title: err instanceof Error ? err.message : t("common.unknownError"),
-        type: "error",
-      });
-    } finally {
-      setBareUrlBusy(false);
-      setBareUrlPrompt(null);
-    }
-  };
-
-  const handleIngestUrlAction = async (): Promise<void> => {
-    if (!bareUrlPrompt || !onIngestUrl || readOnly) return;
-    setBareUrlBusy(true);
-    try {
-      await onIngestUrl(bareUrlPrompt.url);
-    } catch (err) {
-      console.warn("[RichMarkdownComposer] Failed to ingest URL:", err);
-      toastManager.add({
-        title: err instanceof Error ? err.message : t("common.unknownError"),
-        type: "error",
-      });
-    } finally {
-      setBareUrlBusy(false);
-      setBareUrlPrompt(null);
-    }
-  };
-
-  const handleApplyInlineLink = (e: React.FormEvent): void => {
-    e.preventDefault();
-    if (!editor || editor.isDestroyed || readOnly) return;
-    const trimmed = linkEditValue.trim();
-    if (!trimmed) {
-      editor.chain().focus().unsetLink().run();
-      setLinkError(null);
-      setLinkEditOpen(false);
-      return;
-    }
-    const safeUrl = normalizeExternalUrl(trimmed);
-    if (!safeUrl) {
-      setLinkError(t("validation.urlInvalid"));
-      return;
-    }
-    editor.chain().focus().setLink({ href: safeUrl }).run();
-    setLinkError(null);
-    setLinkEditOpen(false);
-  };
+  const editorState = useComposerSelectionState(editor);
 
   return {
     editor,
     editorState,
     callbacksRef,
-    bareUrlPrompt,
-    setBareUrlPrompt,
-    bareUrlBusy,
-    linkEditOpen,
-    setLinkEditOpen,
-    linkEditValue,
-    setLinkEditValue,
-    linkError,
-    setLinkError,
+    ...linkActions,
     triggers,
-    handleFetchTitleAction,
-    handleIngestUrlAction,
-    handleApplyInlineLink,
   };
 }

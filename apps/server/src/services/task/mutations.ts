@@ -1,6 +1,7 @@
 import {
   defaultStartMinForSlot,
   InkadeError,
+  isInkadeError,
   isPrefixedId,
   parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
@@ -19,6 +20,7 @@ import {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
+  loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   resolveOutlineNodeDocumentId,
   type LoadAuthorizedDocumentDeps,
@@ -102,27 +104,80 @@ export async function createTaskOp(params: {
     documentRepo: repos.documentRepo,
     spaceRepo: repos.spaceRepo,
   };
-  const fields = resolveTaskMutationFields(input);
+
+  let resolvedSourceDocId = input.sourceDocId ?? null;
+  const resolvedSourceHighlightId = input.sourceHighlightId ?? null;
+  if (resolvedSourceDocId) {
+    await loadAuthorizedActiveDocument(authDeps, principal, resolvedSourceDocId, "read");
+  }
+  if (resolvedSourceHighlightId && repos.revisionLinkRepo) {
+    const hl = await repos.revisionLinkRepo.getDocumentHighlightById(
+      principal.workspaceId,
+      resolvedSourceHighlightId,
+    );
+    if (!hl) {
+      throw new InkadeError("NOT_FOUND", `Highlight "${resolvedSourceHighlightId}" not found`);
+    }
+    try {
+      await loadAuthorizedActiveDocument(authDeps, principal, hl.documentId, "read");
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        throw new InkadeError("NOT_FOUND", `Highlight "${resolvedSourceHighlightId}" not found`);
+      }
+      throw err;
+    }
+    if (resolvedSourceDocId && resolvedSourceDocId !== hl.documentId) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "sourceHighlightId does not belong to the specified sourceDocId",
+      );
+    }
+    resolvedSourceDocId = resolvedSourceDocId ?? hl.documentId;
+  }
+
+  const effectiveInput: CreateTaskInput = {
+    ...input,
+    ...(resolvedSourceDocId !== null ? { sourceDocId: resolvedSourceDocId } : {}),
+    ...(resolvedSourceHighlightId !== null ? { sourceHighlightId: resolvedSourceHighlightId } : {}),
+  };
+
+  const fields = resolveTaskMutationFields(effectiveInput);
   let targetDoc: DocumentRecord;
 
-  if (input.documentId) {
+  if (effectiveInput.documentId) {
     targetDoc = (
-      await loadAuthorizedDocument(authDeps, principal, input.documentId, "append", {
+      await loadAuthorizedDocument(authDeps, principal, effectiveInput.documentId, "append", {
         allowTrashed: true,
       })
     ).doc;
     if (targetDoc.kind !== "outline") {
       const mdAdapter = new MarkdownTaskEngineAdapter(repos.outlineRepo, documentService);
-      return mdAdapter.createInDocument({ principal, targetDoc, fields, rawInput: input, ctx });
+      return mdAdapter.createInDocument({
+        principal,
+        targetDoc,
+        fields,
+        rawInput: effectiveInput,
+        ctx,
+      });
     }
   } else if (fields.scheduledDate) {
     targetDoc = (await outlineService.getOrCreateDailyOutline(principal, fields.scheduledDate)).document;
   } else {
-    targetDoc = await documentService.getOrCreateTasksInboxDocument(principal, input.spaceId, ctx);
+    targetDoc = await documentService.getOrCreateTasksInboxDocument(
+      principal,
+      effectiveInput.spaceId,
+      ctx,
+    );
   }
 
   const outlineAdapter = new OutlineTaskEngineAdapter(repos.outlineRepo, outlineService);
-  return outlineAdapter.createInDocument({ principal, targetDoc, fields, rawInput: input, ctx });
+  return outlineAdapter.createInDocument({
+    principal,
+    targetDoc,
+    fields,
+    rawInput: effectiveInput,
+    ctx,
+  });
 }
 
 export async function updateTaskOp(params: {

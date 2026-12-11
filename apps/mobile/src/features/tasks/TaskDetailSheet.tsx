@@ -9,6 +9,7 @@ import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-ri
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
+import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -32,6 +33,7 @@ import {
 
 export interface TaskDetailSheetProps {
   readonly task: WorkspaceTaskItem | null;
+  readonly sourceDocTitle?: string | null | undefined;
   readonly visible: boolean;
   readonly onClose: () => void;
   readonly onToggleDone: (task: WorkspaceTaskItem) => void;
@@ -197,19 +199,25 @@ function TaskDetailNotesSection({ noteMarkdown }: { readonly noteMarkdown: strin
 }
 
 function TaskDetailDocLinkCard({
-  docTitle,
+  eyebrow,
+  title,
+  icon,
+  testID,
   onPress,
 }: {
-  readonly docTitle: string;
+  readonly eyebrow: string;
+  readonly title: string;
+  readonly icon: React.ReactNode;
+  readonly testID?: string | undefined;
   readonly onPress: () => void;
 }): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={t("mobile.threads.openLinkedDoc")}
+      accessibilityLabel={`${eyebrow}: ${title}`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.docLinkCard,
@@ -219,7 +227,7 @@ function TaskDetailDocLinkCard({
         },
       ]}
     >
-      <DocumentTextIcon size={20} color={theme.colors.actionTint} />
+      {icon}
       <View style={styles.docLinkText}>
         <Text
           numberOfLines={1}
@@ -230,7 +238,7 @@ function TaskDetailDocLinkCard({
             color: theme.colors.mutedForeground,
           }}
         >
-          {t("mobile.threads.openLinkedDoc")}
+          {eyebrow}
         </Text>
         <Text
           numberOfLines={1}
@@ -242,7 +250,7 @@ function TaskDetailDocLinkCard({
             color: theme.colors.foreground,
           }}
         >
-          {docTitle}
+          {title}
         </Text>
       </View>
       <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
@@ -252,6 +260,7 @@ function TaskDetailDocLinkCard({
 
 export function TaskDetailSheet({
   task,
+  sourceDocTitle,
   visible,
   onClose,
   onToggleDone,
@@ -275,6 +284,12 @@ export function TaskDetailSheet({
   const isCompleted = task.node.checked === true;
   const overdue = isTaskOverdue(task, todayIso);
   const docTitle = resolveDocumentDisplayTitle({ title: task.document.title }, t("document.untitledPlaceholder"));
+  const sourceDocId =
+    task.node.sourceDocId && task.node.sourceDocId !== task.document.id
+      ? task.node.sourceDocId
+      : null;
+  const resolvedSourceTitle =
+    sourceDocTitle?.trim() || t("inkadeArtifact.sourceKindDocument");
   const titleMarkdown = task.node.contentMarkdown || task.node.contentText;
   const noteMarkdown = task.node.noteMarkdown?.trim() ?? "";
 
@@ -314,13 +329,29 @@ export function TaskDetailSheet({
           </View>
         </View>
         <TaskDetailDocLinkCard
-          docTitle={docTitle}
+          testID="task-detail-doc-link"
+          eyebrow={t("mobile.threads.openLinkedDoc")}
+          title={docTitle}
+          icon={<DocumentTextIcon size={20} color={theme.colors.actionTint} />}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onClose();
             onOpenDocument(task.document.id);
           }}
         />
+        {sourceDocId ? (
+          <TaskDetailDocLinkCard
+            testID="task-detail-source-doc-link"
+            eyebrow={t("mirrorNode.openSourceDocLabel")}
+            title={resolvedSourceTitle}
+            icon={<LinkRoundIcon size={20} color={theme.colors.actionTint} />}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onClose();
+              onOpenDocument(sourceDocId);
+            }}
+          />
+        ) : null}
         <TaskDetailDueAndPriority
           task={task}
           todayIso={todayIso}

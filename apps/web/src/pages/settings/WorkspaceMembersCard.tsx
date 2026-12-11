@@ -26,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
   SettingRow,
-  SettingsEmptyCard,
   SettingsGroup,
 } from "@inkade/ui";
 import { TrashIcon, UsersIcon } from "@inkade/ui/icons";
@@ -34,6 +33,7 @@ import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
+import { IdentityAvatar } from "./AccountSecurityCards.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 export interface WorkspaceMembersCardProps {
@@ -84,6 +84,9 @@ function WorkspaceMemberRow({
   onRequestRemove,
 }: WorkspaceMemberRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const displayName =
+    member.name?.trim() || member.email?.trim() || t("settings.localOwnerFallbackName");
+  const displayEmail = member.email?.trim() || undefined;
   return (
     <SettingRow
       badge={
@@ -93,10 +96,15 @@ function WorkspaceMemberRow({
           </Badge>
         ) : undefined
       }
-      description={member.email}
+      description={displayEmail}
       highlighted={highlighted && isFirst}
       settingId={isFirst ? "workspace-members" : undefined}
-      title={member.name || member.email}
+      title={
+        <span className="inline-flex min-w-0 items-center gap-2.5">
+          <IdentityAvatar name={displayName} />
+          <span className="truncate">{displayName}</span>
+        </span>
+      }
     >
       <div className="flex shrink-0 items-center gap-2">
         {editable ? (
@@ -182,10 +190,10 @@ export function WorkspaceMembersCard({
         title={t("settings.workspaceMembersTitle")}
       >
         {members.length === 0 ? (
-          <SettingsEmptyCard
-            icon={<UsersIcon className="size-4" />}
-            title={t("settings.workspaceMembersEmpty")}
-          />
+          <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+            <UsersIcon className="size-4 shrink-0 text-muted-foreground/70" />
+            <span>{t("settings.workspaceMembersEmpty")}</span>
+          </div>
         ) : (
           members.map((member, index) => (
             <WorkspaceMemberRow
@@ -219,7 +227,10 @@ export function WorkspaceMembersCard({
             <AlertDialogTitle>{t("settings.workspaceRemoveMemberTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("settings.workspaceRemoveMemberDesc", {
-                name: pendingRemove?.name || pendingRemove?.email || "",
+                name:
+                  pendingRemove?.name?.trim() ||
+                  pendingRemove?.email?.trim() ||
+                  t("settings.localOwnerFallbackName"),
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>

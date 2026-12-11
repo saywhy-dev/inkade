@@ -20,6 +20,13 @@ import type {
   MarginaliaRichTextSlotProps,
 } from "./marginalia-slots.tsx";
 
+/** Linked task summary surfaced directly on a highlight card. */
+export interface LinkedHighlightTaskSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly completed: boolean;
+}
+
 /**
  * Public contract of the marginalia rail/inline surface. Declared in its own module so the
  * overlay, the card renderer and the batch-selection hook can share it without a cycle.
@@ -50,6 +57,9 @@ export interface MarginaliaOverlayProps {
   readonly onReopenHighlight?: ((highlightId: HighlightId) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onAskFromHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
+  readonly onConvertToTask?: ((highlight: DocumentHighlight) => void | Promise<unknown>) | undefined;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly docTitle?: string | undefined;
   readonly docMarkdown?: string | undefined;
   readonly batchSending?: boolean | undefined;

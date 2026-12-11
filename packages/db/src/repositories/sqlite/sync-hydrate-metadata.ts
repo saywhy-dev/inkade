@@ -5,6 +5,7 @@ import {
   jsonRecordSchema,
   parseJsonWithSchema,
   parseUserPreferences,
+  tagMatchesHierarchyFilter,
 } from "@inkade/core";
 import {
   calendarEventsCache,
@@ -13,6 +14,7 @@ import {
   savedViews,
   spacePropertySchemas,
   userPreferences,
+  workspaceTags,
 } from "../../schema/sqlite.ts";
 import type { SyncHydratedEntityItem } from "../ports/sync.port.ts";
 import {
@@ -21,6 +23,7 @@ import {
   mapSavedViewRow,
   mapSpacePropertySchemaRow,
   mapTemplateRow,
+  mapWorkspaceTagRow,
 } from "./mappers/index.ts";
 import {
   loadRowsByIds,
@@ -162,6 +165,37 @@ export function hydrateUserPreferencesEntity(
       },
     },
   ];
+}
+
+export function hydrateWorkspaceTagEntities(
+  hydrate: SyncHydrateContext,
+  tagMap: SyncSeqMap | undefined,
+): SyncHydratedEntityItem[] {
+  if (!tagMap || tagMap.size === 0) return [];
+  const rows = loadRowsByIds([...tagMap.keys()], (chunk) =>
+    hydrate.ctx.db
+      .select()
+      .from(workspaceTags)
+      .where(
+        and(eq(workspaceTags.workspaceId, hydrate.workspaceId), inArray(workspaceTags.tagKey, chunk)),
+      )
+      .all(),
+  );
+  const allowlist = hydrate.scope.tagAllowlist;
+  return rows
+    .filter((row) =>
+      allowlist === undefined
+        ? true
+        : allowlist.some((pattern) => tagMatchesHierarchyFilter(row.tagKey, pattern)),
+    )
+    .map((row) => ({
+      entityType: "workspace_tag",
+      entityId: row.tagKey,
+      syncSeq: tagMap.get(row.tagKey)!,
+      spaceId: null,
+      documentId: null,
+      data: mapWorkspaceTagRow(row),
+    }));
 }
 
 /** Hydrates `calendar_event` cache rows windowed to +/- 60 days around now. */

@@ -3,6 +3,7 @@ import {
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
   attachmentJsonBodySchema,
+  bindAttachmentDocumentInputSchema,
   documentIdSchema,
   InkadeError,
   isInkadeError,
@@ -213,6 +214,22 @@ export function registerAttachmentRoutes(
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
   });
+
+  router.patch(
+    "/attachments/:id",
+    zValidate("param", attachmentIdParamSchema),
+    zValidate("json", bindAttachmentDocumentInputSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      const attachmentId = c.req.valid("param").id;
+      const attachment = await services.attachment.bindDocument(
+        principal,
+        attachmentId,
+        c.req.valid("json").documentId,
+      );
+      return c.json({ attachment });
+    },
+  );
 
   router.post(
     "/attachments/:id/extract-text",

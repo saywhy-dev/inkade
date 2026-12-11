@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { asSpaceId, type WorkspaceTaskItem } from "@inkade/core";
+import {
+  asSpaceId,
+  decodeFilterRulesFromParam,
+  encodeFilterRulesToParam,
+  type WorkspaceTaskItem,
+} from "@inkade/core";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import {
   DEFAULT_TASK_FILTER_STATE,
@@ -132,14 +137,27 @@ describe("tasks status rule <-> scalar contract", () => {
     expect(restored.resolvedStatus).toBe("all");
   });
 
-  it("encodes and decodes ActiveFilterRule[] via URL ?filter= including special tag characters", () => {
+  it("encodes and decodes ActiveFilterRule[] via canonical @inkade/core ?filter= while keeping legacy semicolon decode compatible", () => {
     const rules: readonly ActiveFilterRule[] = [
       { dimensionId: TASK_RULE_PRIORITY, operator: "is_any_of", values: ["p1", "p2"] },
       { dimensionId: "tag", operator: "is_not", values: ["ops:v1,hot"] },
     ];
     const encoded = serializeTaskFilterUrlParam(rules);
-    expect(encoded).toBe("priority:is_any_of:p1,p2;tag:is_not:ops%3Av1%2Chot");
+    expect(encoded).toBe(
+      encodeFilterRulesToParam([
+        { dimId: TASK_RULE_PRIORITY, operator: "is_any_of", values: ["p1", "p2"] },
+        { dimId: "tag", operator: "is_not", values: ["ops:v1,hot"] },
+      ]),
+    );
+    expect(decodeFilterRulesFromParam(encoded)).toEqual([
+      { dimId: TASK_RULE_PRIORITY, operator: "is_any_of", values: ["p1", "p2"] },
+      { dimId: "tag", operator: "is_not", values: ["ops:v1,hot"] },
+    ]);
     expect(parseTaskFilterUrlParam(encoded)).toEqual(rules);
+    expect(parseTaskFilterUrlParam("priority:is_any_of:p1,p2;tag:is_not:ops%3Av1%2Chot")).toEqual(
+      rules,
+    );
+    expect(serializeTaskFilterUrlParam([statusRule(["open"])])).toBeUndefined();
     expect(parseTaskFilterUrlParam("[]")).toEqual([]);
   });
 

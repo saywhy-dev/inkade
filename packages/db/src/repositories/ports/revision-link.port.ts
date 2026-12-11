@@ -16,6 +16,7 @@ import type {
   HighlightCommentId,
   HighlightId,
   HighlightStatus,
+  InboxFeedHighlightReplyItem,
   OutlineNode,
   RevisionId,
   SpaceId,
@@ -25,6 +26,7 @@ import type {
   WorkspaceHighlightsPageResponse,
   WorkspaceId,
 } from "@inkade/core";
+import type { DocumentScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
 
 export interface ListWorkspaceHighlightsRepoOptions {
   readonly spaceId?: SpaceId | string | undefined;
@@ -199,4 +201,8 @@ export interface RevisionLinkRepo {
       readonly resolvedByType: ActorType | null;
     },
   ): Promise<DocumentHighlight>;
+  listInboxHighlightReplies(
+    workspaceId: WorkspaceId,
+    options?: DocumentScopePushdownFilter & { readonly limit?: number | undefined },
+  ): Promise<readonly InboxFeedHighlightReplyItem[]>;
 }

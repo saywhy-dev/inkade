@@ -50,16 +50,51 @@ describe("tag-pill", () => {
       React.createElement(TagPill, { tag: "#research", count: 7 }),
     );
     expect(staticHtml.startsWith("<span")).toBe(true);
-    expect(staticHtml).toContain('data-tone="neutral"');
+    expect(staticHtml).toContain('data-tone="tinted"');
+    expect(staticHtml).toContain("rounded-full");
+    expect(staticHtml).toContain("h-5 px-2 text-[11px]");
+    expect(staticHtml).toContain("bg-emerald-500/10");
+    expect(staticHtml).toContain("border-emerald-500/20");
+    expect(staticHtml).toContain("text-emerald-700");
+    expect(staticHtml).toContain("inkade-tinted-tag");
     expect(staticHtml).toContain("data-tag-icon=\"Microscope\"");
     expect(staticHtml).toContain("research");
     expect(staticHtml).toContain("7");
 
-    const tintedHtml = renderToStaticMarkup(
-      React.createElement(TagPill, { tag: "#research", tone: "tinted", count: 3 }),
+    const mediumHtml = renderToStaticMarkup(
+      React.createElement(TagPill, { tag: "#research", size: "md" }),
     );
-    expect(tintedHtml).toContain('data-tone="tinted"');
-    expect(tintedHtml).toContain("bg-emerald-500/10");
+    expect(mediumHtml).toContain("h-6 px-2.5 text-xs");
+
+    const neutralHtml = renderToStaticMarkup(
+      React.createElement(TagPill, { tag: "#research", tone: "neutral", count: 3 }),
+    );
+    expect(neutralHtml).toContain('data-tone="neutral"');
+    expect(neutralHtml).toContain("bg-muted/65");
+    expect(neutralHtml).not.toContain("inkade-tinted-tag");
+
+    const customColorHtml = renderToStaticMarkup(
+      React.createElement(TagPill, { tag: "#research", color: "rose" }),
+    );
+    expect(customColorHtml).toContain('data-tag-color="rose"');
+    expect(customColorHtml).toContain("bg-rose-500/10");
+    expect(customColorHtml).toContain("text-rose-700");
+
+    const invalidColorHtml = renderToStaticMarkup(
+      React.createElement(TagPill, {
+        tag: "#research",
+        color: "constructor" as unknown as undefined,
+      }),
+    );
+    expect(invalidColorHtml).toContain('data-tag-color="emerald"');
+
+    const hierarchicalHtml = renderToStaticMarkup(
+      React.createElement(TagPill, { tag: "research/ux/notes" }),
+    );
+    expect(hierarchicalHtml).toContain('<span class="opacity-65">research</span>');
+    expect(hierarchicalHtml).toContain('<span class="opacity-65">ux</span>');
+    expect(hierarchicalHtml).toContain('<span class="font-medium">notes</span>');
+    expect(hierarchicalHtml).toContain(">/<");
 
     const btnHtml = renderToStaticMarkup(
       React.createElement(TagPill, {
@@ -69,6 +104,8 @@ describe("tag-pill", () => {
       }),
     );
     expect(btnHtml.startsWith("<button")).toBe(true);
+    expect(btnHtml).toContain('data-tone="tinted"');
+    expect(btnHtml).toContain('data-active="true"');
     expect(btnHtml).toContain("aria-pressed=\"true\"");
     expect(btnHtml).toContain("data-tag-icon=\"Bug\"");
   });

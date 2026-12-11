@@ -11,6 +11,7 @@ import {
   type ContentTrustTier,
   type CreateDocumentInput,
   type DocumentRecord,
+  type DocumentStatus,
   type DocumentVisibility,
 } from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
@@ -58,6 +59,8 @@ function buildDocumentInsertRow(params: {
   readonly spaceId: string;
   readonly kind: CreateDocumentInput["kind"];
   readonly title: string;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
   readonly slug: string;
   readonly dailyDate: string | null;
   readonly visibility: DocumentVisibility;
@@ -79,6 +82,8 @@ function buildDocumentInsertRow(params: {
     spaceId: params.spaceId,
     kind: params.kind,
     title: params.title,
+    icon: params.icon ?? null,
+    docStatus: params.docStatus ?? null,
     slug: params.slug,
     dailyDate: params.dailyDate,
     visibility: params.visibility,
@@ -202,6 +207,8 @@ export function createDocumentSync(
     spaceId: input.spaceId,
     kind: input.kind,
     title: normalizedTitle,
+    icon: input.icon ?? null,
+    docStatus: input.docStatus ?? null,
     slug: computeUniqueDocumentSlugSync(
       ctx.sqlite,
       workspaceId,

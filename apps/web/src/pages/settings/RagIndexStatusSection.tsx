@@ -1,6 +1,6 @@
 import { formatBytes, type ReindexSearchResult, type StorageBucketsResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, SettingRow, SettingsGroup, Skeleton } from "@inkade/ui";
+import { Badge, Button, CopyButton, SettingRow, SettingsGroup, Skeleton } from "@inkade/ui";
 import {
   CheckCircleIcon,
   CpuIcon,
@@ -38,61 +38,29 @@ export interface RagIndexStatusSectionProps {
   } | undefined;
   readonly progressPct: number;
   readonly lastResult: ReindexSearchResult | null;
+  readonly ragDiagnostics: string;
   readonly onReindex: () => void;
 }
 
-function ReindexActionRow({
-  canReindex,
-  permissionLabel,
+function RagReindexFeedback({
   reindexPending,
   reindexProgress,
   bucketTotalDocs,
   indexedChunks,
   progressPct,
   lastResult,
-  onReindex,
 }: Pick<
   RagIndexStatusSectionProps,
-  | "canReindex"
-  | "permissionLabel"
   | "reindexPending"
   | "reindexProgress"
   | "bucketTotalDocs"
   | "indexedChunks"
   | "progressPct"
   | "lastResult"
-  | "onReindex"
->): React.ReactElement {
+>): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-
   return (
-    <SettingRow
-      description={t("settings.ragReindexDesc")}
-      layout="vertical"
-      title={t("settings.ragReindexTitle")}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {!canReindex ? (
-          <p className="text-xs text-warning-text">
-            {t("settings.ragAdminRequiredHint", { permission: permissionLabel })}
-          </p>
-        ) : (
-          <div />
-        )}
-        <Button
-          disabled={!canReindex}
-          loading={reindexPending}
-          onClick={onReindex}
-          size="sm"
-          variant="outline"
-        >
-          <RefreshIcon className={reindexPending ? "animate-spin" : undefined} />
-          <span>
-            {reindexPending ? t("settings.ragReindexingAction") : t("settings.ragReindexAction")}
-          </span>
-        </Button>
-      </div>
-
+    <>
       {reindexPending || reindexProgress?.active ? (
         <div className="flex flex-col gap-1.5 pt-1" role="status">
           <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
@@ -130,107 +98,200 @@ function ReindexActionRow({
           </span>
         </div>
       ) : null}
-    </SettingRow>
+    </>
   );
 }
 
-export function RagIndexStatusSection(props: RagIndexStatusSectionProps): React.ReactElement {
+export function RagIndexHealthGroup({
+  bucketsData,
+  bucketSegments,
+  indexedDocs,
+  bucketTotalDocs,
+  lastIndexedAt,
+  canReindex,
+  permissionLabel,
+  reindexPending,
+  reindexProgress,
+  indexedChunks,
+  progressPct,
+  lastResult,
+  onReindex,
+}: Pick<
+  RagIndexStatusSectionProps,
+  | "bucketsData"
+  | "bucketSegments"
+  | "indexedDocs"
+  | "bucketTotalDocs"
+  | "lastIndexedAt"
+  | "canReindex"
+  | "permissionLabel"
+  | "reindexPending"
+  | "reindexProgress"
+  | "indexedChunks"
+  | "progressPct"
+  | "lastResult"
+  | "onReindex"
+>): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
-  const {
-    bucketsData,
-    bucketSegments,
-    summaryPending,
-    totalDocs,
-    spaceCount,
-    tagCount,
-    providerName,
-    modelName,
-    indexedDocs,
-    bucketTotalDocs,
-    indexedChunks,
-    indexedDimensions,
-    lastIndexedAt,
-  } = props;
+
+  return (
+    <SettingsGroup title={t("settings.ragBucketsSummaryTitle")}>
+      <SettingRow
+        badge={
+          <Badge className="tabular-nums" size="sm" variant="secondary">
+            {t("settings.ragIndexedCoverage", { indexed: indexedDocs, total: bucketTotalDocs })}
+          </Badge>
+        }
+        description={
+          lastIndexedAt
+            ? t("settings.ragLastIndexedAt", { time: formatTimestamp(lastIndexedAt) })
+            : t("settings.ragNotIndexedYet")
+        }
+        highlighted={highlightedSettingId === "rag-reindex"}
+        layout="vertical"
+        settingId="rag-reindex"
+        title={t("settings.ragReindexTitle")}
+      >
+        {bucketsData ? (
+          <BucketMeter
+            ariaLabel={t("settings.bucketMeterAria")}
+            capacity={bucketsData.quotaLimitBytes}
+            formatValue={(bytes) => formatBytes(bytes)}
+            highWatermarkRatio={0.85}
+            scaleMode="auto"
+            segments={bucketSegments}
+          />
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          {!canReindex ? (
+            <p className="text-xs text-warning-text">
+              {t("settings.ragAdminRequiredHint", { permission: permissionLabel })}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("settings.ragReindexDesc")}</p>
+          )}
+          <Button
+            disabled={!canReindex}
+            loading={reindexPending}
+            onClick={onReindex}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <RefreshIcon className={reindexPending ? "animate-spin" : undefined} />
+            <span>
+              {reindexPending ? t("settings.ragReindexingAction") : t("settings.ragReindexAction")}
+            </span>
+          </Button>
+        </div>
+
+        <RagReindexFeedback
+          bucketTotalDocs={bucketTotalDocs}
+          indexedChunks={indexedChunks}
+          lastResult={lastResult}
+          progressPct={progressPct}
+          reindexPending={reindexPending}
+          reindexProgress={reindexProgress}
+        />
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
+
+export function RagDiagnosticsRows({
+  summaryPending,
+  totalDocs,
+  spaceCount,
+  tagCount,
+  providerName,
+  modelName,
+  indexedDocs,
+  indexedChunks,
+  indexedDimensions,
+  lastIndexedAt,
+  ragDiagnostics,
+}: Pick<
+  RagIndexStatusSectionProps,
+  | "summaryPending"
+  | "totalDocs"
+  | "spaceCount"
+  | "tagCount"
+  | "providerName"
+  | "modelName"
+  | "indexedDocs"
+  | "indexedChunks"
+  | "indexedDimensions"
+  | "lastIndexedAt"
+  | "ragDiagnostics"
+>): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
 
   return (
     <>
-      {bucketsData ? (
-        <SettingsGroup title={t("settings.ragBucketsSummaryTitle")}>
-          <SettingRow
-            badge={
-              <Badge size="sm" variant="secondary">
-                {t("settings.ragIndexedCoverage", { indexed: indexedDocs, total: bucketTotalDocs })}
-              </Badge>
-            }
-            description={t("settings.storageQuotaCardDesc")}
-            layout="vertical"
-            title={t("settings.storageQuotaCardTitle")}
-          >
-            <BucketMeter
-              ariaLabel={t("settings.bucketMeterAria")}
-              capacity={bucketsData.quotaLimitBytes}
-              formatValue={(bytes) => formatBytes(bytes)}
-              highWatermarkRatio={0.85}
-              scaleMode="auto"
-              segments={bucketSegments}
-            />
-          </SettingRow>
-        </SettingsGroup>
-      ) : null}
+      <SettingRow
+        badge={
+          <Badge size="sm" variant="secondary">
+            <SparklesIcon className="size-3 text-primary" />
+            {t("settings.ragStatusReady")}
+          </Badge>
+        }
+        description={t("settings.ragEngineDesc")}
+        highlighted={highlightedSettingId === "rag-engine"}
+        settingId="rag-engine"
+        title={t("settings.ragModeEngineLabel")}
+      >
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+          {t("settings.ragChunksStat", {
+            docs: indexedDocs,
+            chunks: indexedChunks,
+            dimensions: indexedDimensions,
+          })}
+        </span>
+      </SettingRow>
 
-      <SettingsGroup>
-        <SettingRow
-          badge={
-            <Badge size="sm" variant="secondary">
-              <SparklesIcon className="size-3 text-primary" />
-              {t("settings.ragStatusReady")}
-            </Badge>
-          }
-          description={t("settings.ragEngineDesc")}
-          title={t("settings.ragModeEngineLabel")}
-        >
-          <span className="font-mono text-xs text-muted-foreground">
-            {t("settings.ragChunksStat", {
-              docs: indexedDocs,
-              chunks: indexedChunks,
-              dimensions: indexedDimensions,
-            })}
-          </span>
-        </SettingRow>
+      <SettingRow
+        description={t("settings.ragDocCountDesc")}
+        highlighted={highlightedSettingId === "rag-doc-count"}
+        settingId="rag-doc-count"
+        title={t("settings.ragDocCountTitle")}
+      >
+        {summaryPending ? (
+          <Skeleton className="h-5 w-40" />
+        ) : (
+          <div className="flex flex-col items-end gap-0.5 text-right">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground tabular-nums">
+              <DatabaseIcon className="size-3.5 text-muted-foreground" />
+              {t("settings.ragDocCountStat", { docs: totalDocs, spaces: spaceCount, tags: tagCount })}
+            </span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {lastIndexedAt
+                ? t("settings.ragLastIndexedAt", { time: formatTimestamp(lastIndexedAt) })
+                : t("settings.ragNotIndexedYet")}
+            </span>
+          </div>
+        )}
+      </SettingRow>
 
-        <SettingRow
-          description={t("settings.ragDocCountDesc")}
-          highlighted={highlightedSettingId === "rag-reindex"}
-          settingId="rag-reindex"
-          title={t("settings.ragDocCountTitle")}
-        >
-          {summaryPending ? (
-            <Skeleton className="h-5 w-40" />
-          ) : (
-            <div className="flex flex-col items-end gap-0.5 text-right">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground tabular-nums">
-                <DatabaseIcon className="size-3.5 text-muted-foreground" />
-                {t("settings.ragDocCountStat", { docs: totalDocs, spaces: spaceCount, tags: tagCount })}
-              </span>
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                {lastIndexedAt
-                  ? t("settings.ragLastIndexedAt", { time: formatTimestamp(lastIndexedAt) })
-                  : t("settings.ragNotIndexedYet")}
-              </span>
-            </div>
-          )}
-        </SettingRow>
+      <SettingRow description={t("settings.ragModelDesc")} title={t("settings.ragModelTitle")}>
+        <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">
+          <CpuIcon className="size-3.5 text-muted-foreground" />
+          <span>{`${providerName} / ${modelName}`}</span>
+        </span>
+      </SettingRow>
 
-        <SettingRow description={t("settings.ragModelDesc")} title={t("settings.ragModelTitle")}>
-          <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">
-            <CpuIcon className="size-3.5 text-muted-foreground" />
-            <span>{`${providerName} / ${modelName}`}</span>
-          </span>
-        </SettingRow>
-
-        <ReindexActionRow {...props} />
-      </SettingsGroup>
+      <div className="flex justify-end px-4 py-3 sm:px-5">
+        <CopyButton
+          copiedLabel={t("settings.diagnosticsCopied")}
+          label={t("settings.copyDiagnostics")}
+          showLabel
+          size="xs"
+          value={ragDiagnostics}
+          variant="outline"
+        />
+      </div>
     </>
   );
 }

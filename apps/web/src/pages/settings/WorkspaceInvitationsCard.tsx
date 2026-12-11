@@ -22,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
   SettingRow,
-  SettingsEmptyCard,
   SettingsGroup,
 } from "@inkade/ui";
 import { Link2Icon, MailIcon, TrashIcon } from "@inkade/ui/icons";
@@ -264,10 +263,10 @@ export function WorkspaceInvitationsCard({
         description={t("settings.workspaceInvitationsDesc")}
         title={t("settings.workspaceInvitationsTitle")}
       >
-        <SettingsEmptyCard
-          icon={<MailIcon className="size-4" />}
-          title={t("settings.workspaceAdminOnlyHint")}
-        />
+        <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+          <MailIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          <span>{t("settings.workspaceAdminOnlyHint")}</span>
+        </div>
       </SettingsGroup>
     );
   }
@@ -315,10 +314,13 @@ export function WorkspaceInvitationsCard({
       />
 
       {invitations.length === 0 ? (
-        <SettingsEmptyCard
-          icon={<Link2Icon className="size-4" />}
-          title={t("settings.workspaceInvitesEmpty")}
-        />
+        <div
+          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+          data-testid="workspace-invites-empty"
+        >
+          <Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />
+          <span>{t("settings.workspaceInvitesEmpty")}</span>
+        </div>
       ) : (
         invitations.map((inv) => (
           <InvitationListItem

@@ -1,4 +1,4 @@
-import { isValidOrderKey } from "@inkade/core";
+import { asDocumentId, asHighlightId, isValidOrderKey } from "@inkade/core";
 import type { DocumentId, OutlineNode, OutlineNodeId, SyncOutlineBatchOperation } from "@inkade/core";
 import { rewriteAttachmentUrlsInText } from "./attachments.ts";
 
@@ -24,6 +24,15 @@ export function toOutlineBatchCreateOp(
   mappedMirrorId: OutlineNodeId | null,
   idMap: ReadonlyMap<string, string>,
 ): SyncOutlineBatchOperation {
+  const mappedSourceDocId =
+    node.sourceDocId !== undefined && node.sourceDocId !== null
+      ? asDocumentId(idMap.get(node.sourceDocId) ?? node.sourceDocId)
+      : node.sourceDocId;
+  const mappedSourceHighlightId =
+    node.sourceHighlightId !== undefined && node.sourceHighlightId !== null
+      ? asHighlightId(idMap.get(node.sourceHighlightId) ?? node.sourceHighlightId)
+      : node.sourceHighlightId;
+
   return {
     op: "create",
     id: mappedNodeId,
@@ -54,6 +63,8 @@ export function toOutlineBatchCreateOp(
     ...(node.recurrenceRule !== null && node.recurrenceRule !== undefined
       ? { recurrenceRule: node.recurrenceRule }
       : {}),
+    ...(mappedSourceDocId !== undefined ? { sourceDocId: mappedSourceDocId } : {}),
+    ...(mappedSourceHighlightId !== undefined ? { sourceHighlightId: mappedSourceHighlightId } : {}),
     ...(mappedMirrorId !== null ? { mirrorOfNodeId: mappedMirrorId } : {}),
   };
 }

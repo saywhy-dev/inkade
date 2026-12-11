@@ -429,49 +429,59 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       expect(metaBox!.height).toBeLessThanOrEqual(36);
       await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82", { exact: true })).toBeVisible();
 
-      // 2. Unified Editable 3-Tab Inspector Gate + Reload Persistence
+      // 2. Hero Metadata Persistence + Orthogonal 4-Tab Inspector Gate
+      const tagPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await metaStrip.getByTestId("doc-meta-add-tag-btn").click();
+      const tagInput = page.getByTestId("doc-meta-tag-input");
+      await expect(tagInput).toBeVisible();
+      await tagInput.fill("v82persisted");
+      await tagInput.press("Enter");
+      await tagPatch;
+      await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
+
+      const propPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await metaStrip.getByTestId("doc-meta-props-toggle").click();
+      const propsAddForm = hero.getByTestId("doc-props-add-form");
+      await expect(propsAddForm).toBeVisible();
+      await propsAddForm.getByPlaceholder("属性名，如 status").fill("reviewer");
+      await propsAddForm.getByPlaceholder("属性值，如 reviewed").fill("v82-ok");
+      await propsAddForm.getByRole("button", { name: "添加", exact: true }).click();
+      await propPatch;
+      await expect(hero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
+
       await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
       const inspectorAside = page
         .locator("aside")
         .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
       await expect(inspectorAside).toBeVisible();
 
-      const propsTab = inspectorAside.getByRole("tab", { name: /^属性/ });
-      const relTab = inspectorAside.getByRole("tab", { name: /^关联/ });
-      const activityTab = inspectorAside.getByRole("tab", { name: /^动态/ });
-      await expect(propsTab).toHaveAttribute("aria-selected", "true");
+      const outlineTab = inspectorAside.locator('[data-inspector-tab="outline"]');
+      const annotationsTab = inspectorAside.locator('[data-inspector-tab="annotations"]');
+      const relTab = inspectorAside.locator('[data-inspector-tab="relations"]');
+      const activityTab = inspectorAside.locator('[data-inspector-tab="activity"]');
+      await expect(outlineTab).toHaveAttribute("aria-selected", "true");
+      await expect(annotationsTab).toBeVisible();
       await expect(relTab).toBeVisible();
       await expect(activityTab).toBeVisible();
+      await expect(inspectorAside.locator('[data-inspector-tab="properties"]')).toHaveCount(0);
 
-      const tagPatch = page.waitForResponse(
-        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
-      );
-      await inspectorAside.getByRole("button", { name: "添加标签" }).click();
-      const tagInput = inspectorAside.getByPlaceholder("添加标签…");
-      await tagInput.fill("v82persisted");
-      await tagInput.press("Enter");
-      await tagPatch;
-      await expect(inspectorAside.getByText("v82persisted")).toBeVisible();
-
-      const propPatch = page.waitForResponse(
-        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
-      );
-      await inspectorAside.getByRole("button", { name: "添加属性" }).click();
-      await inspectorAside.getByPlaceholder("属性名，如 status").fill("reviewer");
-      await inspectorAside.getByPlaceholder("属性值，如 reviewed").fill("v82-ok");
-      await inspectorAside.getByRole("button", { name: "添加", exact: true }).click();
-      await propPatch;
-      await expect(inspectorAside.getByText("v82-ok")).toBeVisible();
-
+      await annotationsTab.click();
+      await expect(annotationsTab).toHaveAttribute("aria-selected", "true");
       await relTab.click();
       await expect(relTab).toHaveAttribute("aria-selected", "true");
       await activityTab.click();
       await expect(activityTab).toHaveAttribute("aria-selected", "true");
 
       await page.reload();
+      const reloadedHero = page.getByTestId("document-hero");
+      await expect(reloadedHero.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
+      await expect(reloadedHero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
       await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
-      await expect(inspectorAside.getByText("v82persisted")).toBeVisible();
-      await expect(inspectorAside.getByText("v82-ok")).toBeVisible();
+      await expect(inspectorAside).toBeVisible();
 
       // 3. Adaptive 3/4-Column Layout Gate
       await page.setViewportSize({ width: 1600, height: 900 });
@@ -927,7 +937,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/daily");
-      const threadsNavLink = page.locator("aside").getByRole("link", { name: "Threads" });
+      const threadsNavLink = page.locator("aside").getByRole("link", { name: "AI 线程" });
 
       // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar and really persists
       // through PATCH /api/v1/preferences: switching Threads to "always" shows it and survives reload.
@@ -945,7 +955,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       const showThreadsPatch = page.waitForResponse(
         (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
       );
-      await threadsItem.getByRole("combobox", { name: "Threads" }).click();
+      await threadsItem.getByRole("combobox", { name: "AI 线程" }).click();
       await page.getByRole("option", { name: "始终显示", exact: true }).click();
       expect((await showThreadsPatch).status()).toBe(200);
       await page.keyboard.press("Escape");
@@ -965,7 +975,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       const hideThreadsPatch = page.waitForResponse(
         (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
       );
-      await resetThreadsItem.getByRole("combobox", { name: "Threads" }).click();
+      await resetThreadsItem.getByRole("combobox", { name: "AI 线程" }).click();
       await page.getByRole("option", { name: "有动态时显示", exact: true }).click();
       expect((await hideThreadsPatch).status()).toBe(200);
       await page.keyboard.press("Escape");

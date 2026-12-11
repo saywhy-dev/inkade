@@ -2,15 +2,18 @@
 
 import {
   asDocumentId,
+  formatRelativeTime,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
+  resolveDocumentDisplayTitle,
   safeDecodeUriComponent,
   type AdeThreadBinding,
   type ArtifactSandboxTicket,
   type DocumentArtifactId,
   type DocumentId,
+  type DocumentStatus,
   type ReaderPaperModePref,
   type SendHighlightToAgentResult,
   type Space,
@@ -19,24 +22,33 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import {
+  Badge,
+  Button,
   Checkbox,
   cn,
+  DocumentKindIcon,
   PreviewCard,
   PreviewCardPopup,
   PreviewCardTrigger,
+  SpaceIcon,
+  TagPill,
 } from "@inkade/ui";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
+  ExternalLinkIcon,
   InfoCircleIcon,
   LightbulbIcon,
   ShieldWarningIcon,
+  SidebarRightIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
-import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from "react";
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
+import { InkadeInlineMarkdown } from "../../render/InkadeInlineMarkdown.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
 import { InkadeViewBlock } from "../../core/blocks/InkadeViewBlock.tsx";
@@ -68,6 +80,7 @@ export interface MemoizedProseProps {
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onOpenBindingById?: ((bindingId: string) => void) | undefined;
 }
@@ -89,6 +102,7 @@ const markdownUrlTransform = createInkadeMarkdownUrlTransform();
 interface MarkdownCallbacks {
   readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
+  readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenBindingById?: ((bindingId: string) => void) | undefined;
@@ -284,6 +298,196 @@ function MarkdownInput(
   return null;
 }
 
+const READER_STATUS_BADGE_MAP: Readonly<
+  Record<
+    DocumentStatus,
+    {
+      readonly key: "document.statusDraft" | "document.statusActive" | "document.statusEvergreen" | "document.statusArchived";
+      readonly variant: "outline" | "info" | "success" | "secondary";
+    }
+  >
+> = {
+  draft: { key: "document.statusDraft", variant: "outline" },
+  active: { key: "document.statusActive", variant: "info" },
+  evergreen: { key: "document.statusEvergreen", variant: "success" },
+  archived: { key: "document.statusArchived", variant: "secondary" },
+} as const;
+
+function readReaderDocMeta(doc: object): {
+  readonly icon: string | null;
+  readonly docStatus: DocumentStatus | null;
+  readonly updatedAt: string | null;
+} {
+  const rec: Readonly<Record<string, unknown>> = { ...doc };
+  const icon = typeof rec.icon === "string" && rec.icon.trim() ? rec.icon.trim() : null;
+  const raw = rec.docStatus;
+  const docStatus =
+    raw === "draft" || raw === "active" || raw === "evergreen" || raw === "archived" ? raw : null;
+  const updatedAt = typeof rec.updatedAt === "string" ? rec.updatedAt : null;
+  return { icon, docStatus, updatedAt };
+}
+
+function ResolvedWikilinkPreviewContent({
+  matchedDoc,
+  matchedSpace,
+  onOpenPreviewDoc,
+  onSidePeek,
+}: {
+  readonly matchedDoc: ReaderWorkspaceDoc;
+  readonly matchedSpace?: Pick<Space, "id" | "name" | "color" | "icon"> | undefined;
+  readonly onOpenPreviewDoc?: ((docId: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onSidePeek?: ((event?: React.MouseEvent) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const { icon, docStatus, updatedAt } = readReaderDocMeta(matchedDoc);
+  const statusMeta = docStatus ? READER_STATUS_BADGE_MAP[docStatus] : null;
+  const displayTitle = resolveDocumentDisplayTitle(matchedDoc, t("common.untitled"));
+  const updatedLabel = updatedAt ? formatRelativeTime(updatedAt, { locale, maxRelativeDays: 30 }) : "";
+  const rawExcerpt = matchedDoc.excerpt?.trim() ?? "";
+  const normalizedTitle = displayTitle.trim().replace(/\s+/g, " ").toLowerCase();
+  const normalizedExcerpt = rawExcerpt.replace(/^#+\s+/, "").trim().replace(/\s+/g, " ").toLowerCase();
+  const distinctExcerpt = rawExcerpt.length > 0 && normalizedExcerpt !== normalizedTitle ? rawExcerpt : "";
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-2" data-slot="doc-hover-preview">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Badge className="shrink-0" size="sm" variant="secondary">
+            <DocumentKindIcon kind={matchedDoc.kind} size="xs" />
+            <span>{formatDocumentKindLabel(matchedDoc.kind, t)}</span>
+          </Badge>
+          {statusMeta && <Badge className="shrink-0" size="sm" variant={statusMeta.variant}>{t(statusMeta.key)}</Badge>}
+          {matchedSpace && (
+            <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+              <SpaceIcon color={matchedSpace.color} icon={matchedSpace.icon} size="xs" />
+              <span className="truncate">{matchedSpace.name}</span>
+            </span>
+          )}
+        </div>
+        {updatedLabel && <span className="shrink-0 text-[10.5px] text-muted-foreground tabular-nums">{updatedLabel}</span>}
+      </div>
+      <p className="flex items-center gap-1.5 text-sm leading-snug font-semibold text-foreground [overflow-wrap:anywhere]">
+        {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
+        <span>{displayTitle}</span>
+      </p>
+      {distinctExcerpt ? (
+        <div className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
+        </div>
+      ) : !rawExcerpt ? (
+        <p className="text-xs italic text-muted-foreground">{t("outline.noExcerpt")}</p>
+      ) : null}
+      {matchedDoc.tags && matchedDoc.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {matchedDoc.tags.slice(0, 4).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
+        </div>
+      )}
+      {(onSidePeek || onOpenPreviewDoc) && (
+        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+          {onSidePeek && (
+            <Button data-side-peek="true" onClick={onSidePeek} size="xs" type="button" variant="ghost">
+              <SidebarRightIcon className="size-3.5" />{t("document.openInSidePeek")}
+            </Button>
+          )}
+          {onOpenPreviewDoc && (
+            <Button onClick={(e) => { e.stopPropagation(); onOpenPreviewDoc(matchedDoc.id, e); }} size="xs" type="button" variant="outline">
+              <ExternalLinkIcon className="size-3.5" />{t("reader.openDocumentAction")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WikilinkPreviewAnchor({
+  fullTarget,
+  ctx,
+  children,
+}: {
+  readonly fullTarget: string;
+  readonly ctx: MarkdownRenderContextValue;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const targetTitle = (fullTarget.split("#")[0] ?? fullTarget).trim();
+  const matchedDoc = lookupDocByKey(ctx.docsByKey, targetTitle);
+  const matchedSpace = matchedDoc ? ctx.spaceById.get(matchedDoc.spaceId) : undefined;
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && typeof document !== "undefined" && document.documentElement?.dataset?.hoverPeek === "false") {
+      return;
+    }
+    setOpen(nextOpen);
+  };
+
+  if (matchedDoc) {
+    const callbacks = ctx.callbacksRef.current;
+    const onOpenPreviewDoc = callbacks.onOpenWikilink
+      ? (_docId: string, e?: React.MouseEvent) => callbacks.onOpenWikilink?.(fullTarget, e)
+      : callbacks.onOpenDocument
+        ? (id: string) => callbacks.onOpenDocument?.(asDocumentId(id))
+        : undefined;
+    const onSidePeek = callbacks.onSidePeekDocument
+      ? (e?: React.MouseEvent) => { e?.stopPropagation(); setOpen(false); callbacks.onSidePeekDocument?.(matchedDoc.id); }
+      : callbacks.onOpenWikilink
+        ? (e?: React.MouseEvent) => { e?.stopPropagation(); setOpen(false); callbacks.onOpenWikilink?.(fullTarget, e); }
+        : undefined;
+
+    return (
+      <PreviewCard onOpenChange={handleOpenChange} open={open}>
+        <PreviewCardTrigger
+          delay={250}
+          render={
+            <button
+              className="inline cursor-pointer rounded bg-brand-subtle/60 px-1 py-0.5 font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-3 [box-decoration-break:clone] hover:bg-brand-subtle hover:decoration-primary"
+              data-wikilink={fullTarget}
+              data-wikilink-state="resolved"
+              onClick={(e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)}
+              type="button"
+            />
+          }
+        >
+          {children}
+        </PreviewCardTrigger>
+        <PreviewCardPopup align="start" className="w-80 flex-col gap-2.5 p-3.5">
+          <ResolvedWikilinkPreviewContent
+            matchedDoc={matchedDoc}
+            matchedSpace={matchedSpace}
+            onOpenPreviewDoc={onOpenPreviewDoc}
+            onSidePeek={onSidePeek}
+          />
+        </PreviewCardPopup>
+      </PreviewCard>
+    );
+  }
+
+  return (
+    <PreviewCard onOpenChange={handleOpenChange} open={open}>
+      <PreviewCardTrigger
+        delay={250}
+        render={
+          <button
+            className="inline cursor-pointer rounded border-b border-dashed border-muted-foreground/60 px-0.5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            data-wikilink={fullTarget}
+            data-wikilink-state="unresolved"
+            onClick={(e) => {
+              if (ctx.callbacksRef.current.onCreateMissingDoc) ctx.callbacksRef.current.onCreateMissingDoc(targetTitle);
+              else ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e);
+            }}
+            type="button"
+          />
+        }
+      >
+        {children}
+      </PreviewCardTrigger>
+      <PreviewCardPopup align="start" className="w-72 flex-col gap-2 p-3">
+        <DocumentHoverPreviewCard compact missingTargetTitle={targetTitle} onCreateMissingDoc={ctx.callbacksRef.current.onCreateMissingDoc} />
+      </PreviewCardPopup>
+    </PreviewCard>
+  );
+}
+
 function MarkdownAnchor({
   href,
   children,
@@ -307,73 +511,10 @@ function MarkdownAnchor({
   }
 
   if (href?.startsWith("wikilink:") && ctx) {
-    const fullTarget = safeDecodeUriComponent(href.slice("wikilink:".length));
-    const targetTitle = (fullTarget.split("#")[0] ?? fullTarget).trim();
-    const matchedDoc = lookupDocByKey(ctx.docsByKey, targetTitle);
-    const matchedSpace = matchedDoc ? ctx.spaceById.get(matchedDoc.spaceId) : undefined;
-    const onOpenPreviewDoc = ctx.callbacksRef.current.onOpenWikilink
-      ? (_docId: string, e?: React.MouseEvent) =>
-          ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)
-      : ctx.callbacksRef.current.onOpenDocument
-        ? (id: string) => ctx.callbacksRef.current.onOpenDocument?.(asDocumentId(id))
-        : undefined;
-
-    if (matchedDoc) {
-      return (
-        <PreviewCard>
-          <PreviewCardTrigger
-            render={
-              <button
-                className="inline cursor-pointer rounded bg-brand-subtle/60 px-1 py-0.5 font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-3 [box-decoration-break:clone] hover:bg-brand-subtle hover:decoration-primary"
-                data-wikilink={fullTarget}
-                data-wikilink-state="resolved"
-                onClick={(e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)}
-                type="button"
-              />
-            }
-          >
-            {children}
-          </PreviewCardTrigger>
-          <PreviewCardPopup align="start" className="w-80 flex-col gap-2.5 p-3.5">
-            <DocumentHoverPreviewCard
-              doc={matchedDoc}
-              onOpenDocument={onOpenPreviewDoc}
-              space={matchedSpace}
-            />
-          </PreviewCardPopup>
-        </PreviewCard>
-      );
-    }
-
     return (
-      <PreviewCard>
-        <PreviewCardTrigger
-          render={
-            <button
-              className="inline cursor-pointer rounded border-b border-dashed border-muted-foreground/60 px-0.5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-              data-wikilink={fullTarget}
-              data-wikilink-state="unresolved"
-              onClick={(e) => {
-                if (ctx.callbacksRef.current.onCreateMissingDoc) {
-                  ctx.callbacksRef.current.onCreateMissingDoc(targetTitle);
-                } else {
-                  ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e);
-                }
-              }}
-              type="button"
-            />
-          }
-        >
-          {children}
-        </PreviewCardTrigger>
-        <PreviewCardPopup align="start" className="w-72 flex-col gap-2 p-3">
-          <DocumentHoverPreviewCard
-            compact
-            missingTargetTitle={targetTitle}
-            onCreateMissingDoc={ctx.callbacksRef.current.onCreateMissingDoc}
-          />
-        </PreviewCardPopup>
-      </PreviewCard>
+      <WikilinkPreviewAnchor ctx={ctx} fullTarget={safeDecodeUriComponent(href.slice("wikilink:".length))}>
+        {children}
+      </WikilinkPreviewAnchor>
     );
   }
 
@@ -513,6 +654,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
   onOpenSecuritySettings,
   onOpenDocument,
   onOpenWikilink,
+  onSidePeekDocument,
   onCreateMissingDoc,
   onOpenBindingById,
 }: MemoizedProseProps): React.ReactElement {
@@ -520,6 +662,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
   const callbacksRef = useRef<MarkdownCallbacks>({
     onOpenWikilink,
     onOpenDocument,
+    onSidePeekDocument,
     onCreateMissingDoc,
     onOpenBinding,
     onOpenBindingById,
@@ -532,6 +675,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     callbacksRef.current = {
       onOpenWikilink,
       onOpenDocument,
+      onSidePeekDocument,
       onCreateMissingDoc,
       onOpenBinding,
       onOpenBindingById,

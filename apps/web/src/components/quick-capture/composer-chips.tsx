@@ -24,12 +24,12 @@ import type React from "react";
 import { useMemo } from "react";
 import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
 import { EntityPickerPopover } from "../../features/shell/EntityPickerPopover.tsx";
-import type { QuickCaptureIngest } from "../useQuickCaptureIngest.ts";
+import { useQuickCaptureActions, useQuickCaptureDraft } from "./quick-capture-context.tsx";
 import {
   type ComposerSchedulePresetId,
   mergeTagText,
   resolveSchedulePreset,
-} from "./quick-capture-presets.ts";
+} from "./quick-capture-types.ts";
 
 const SCHEDULE_PRESET_LABEL_KEYS = {
   today: "tasks.whenToday",
@@ -80,18 +80,19 @@ export function ComposerChip({
   );
 }
 
-export function SpaceChip({ ingest, selectedSpaceId }: { readonly ingest: QuickCaptureIngest; readonly selectedSpaceId: SpaceId }): React.ReactElement | null {
+export function SpaceChip({ selectedSpaceId }: { readonly selectedSpaceId: SpaceId }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
   const selectedSpace = useMemo(
-    () => ingest.activeSpaces.find((s) => s.id === selectedSpaceId) ?? null,
-    [ingest.activeSpaces, selectedSpaceId],
+    () => draft.activeSpaces.find((s) => s.id === selectedSpaceId) ?? null,
+    [draft.activeSpaces, selectedSpaceId],
   );
-  if (ingest.activeSpaces.length === 0) return null;
+  if (draft.activeSpaces.length === 0) return null;
   return (
     <EntityPickerPopover<SpaceId>
       align="start"
-      onChange={(val) => ingest.form.setValue("spaceId", val, { shouldDirty: true })}
-      options={ingest.activeSpaces.map((s) => ({
+      onChange={(val) => draft.form.setValue("spaceId", val, { shouldDirty: true })}
+      options={draft.activeSpaces.map((s) => ({
         value: s.id,
         label: s.name,
         icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
@@ -120,27 +121,28 @@ export function SpaceChip({ ingest, selectedSpaceId }: { readonly ingest: QuickC
   );
 }
 
-export function ScheduleChip({ ingest }: { readonly ingest: QuickCaptureIngest }): React.ReactElement {
+export function ScheduleChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
   const activePreset = useMemo<ComposerSchedulePresetId | null>(() => {
-    if (!ingest.watchedScheduledDate) return null;
+    if (!draft.scheduledDate) return null;
     const match = (Object.keys(SCHEDULE_PRESET_LABEL_KEYS) as ComposerSchedulePresetId[]).find((preset) => {
       const resolved = resolveSchedulePreset(preset);
-      return resolved.scheduledDate === ingest.watchedScheduledDate && resolved.scheduledSlot === ingest.watchedScheduledSlot;
+      return resolved.scheduledDate === draft.scheduledDate && resolved.scheduledSlot === draft.scheduledSlot;
     });
     return match ?? null;
-  }, [ingest.watchedScheduledDate, ingest.watchedScheduledSlot]);
+  }, [draft.scheduledDate, draft.scheduledSlot]);
   const label = activePreset
     ? t(SCHEDULE_PRESET_LABEL_KEYS[activePreset])
-    : ingest.watchedScheduledDate || t("composer.scheduleChip");
+    : draft.scheduledDate || t("composer.scheduleChip");
 
   return (
     <EntityPickerPopover<ComposerSchedulePresetId>
       align="start"
       onChange={(preset) => {
         const resolved = resolveSchedulePreset(preset);
-        ingest.form.setValue("scheduledDate", resolved.scheduledDate, { shouldDirty: true });
-        ingest.form.setValue("scheduledSlot", resolved.scheduledSlot, { shouldDirty: true });
+        draft.form.setValue("scheduledDate", resolved.scheduledDate, { shouldDirty: true });
+        draft.form.setValue("scheduledSlot", resolved.scheduledSlot, { shouldDirty: true });
       }}
       options={(Object.keys(SCHEDULE_PRESET_LABEL_KEYS) as ComposerSchedulePresetId[]).map((preset) => ({
         value: preset,
@@ -159,13 +161,14 @@ export function ScheduleChip({ ingest }: { readonly ingest: QuickCaptureIngest }
   );
 }
 
-export function PriorityChip({ ingest }: { readonly ingest: QuickCaptureIngest }): React.ReactElement {
+export function PriorityChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const active = ingest.watchedPriority !== "none";
+  const draft = useQuickCaptureDraft();
+  const active = draft.priority !== "none";
   return (
     <EntityPickerPopover<TaskPriority>
       align="start"
-      onChange={(priority) => ingest.form.setValue("priority", priority, { shouldDirty: true })}
+      onChange={(priority) => draft.form.setValue("priority", priority, { shouldDirty: true })}
       options={TASK_PRIORITIES.map((priority) => ({
         value: priority,
         label: t(PRIORITY_LABEL_KEYS[priority]),
@@ -175,22 +178,23 @@ export function PriorityChip({ ingest }: { readonly ingest: QuickCaptureIngest }
         <Button aria-label={t("composer.priorityChip")} size="xs" type="button" variant={active ? "secondary" : "outline"}>
           <FlagIcon className="size-3" />
           <span className="max-w-28 truncate">
-            {active ? t(PRIORITY_LABEL_KEYS[ingest.watchedPriority]) : t("composer.priorityChip")}
+            {active ? t(PRIORITY_LABEL_KEYS[draft.priority]) : t("composer.priorityChip")}
           </span>
         </Button>
       }
-      value={ingest.watchedPriority}
+      value={draft.priority}
     />
   );
 }
 
-export function DocKindChip({ ingest }: { readonly ingest: QuickCaptureIngest }): React.ReactElement {
+export function DocKindChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isOutline = ingest.watchedDocKind === "outline";
+  const draft = useQuickCaptureDraft();
+  const isOutline = draft.docKind === "outline";
   return (
     <Button
       aria-label={t("composer.docKindChip")}
-      onClick={() => ingest.form.setValue("docKind", isOutline ? "article" : "outline", { shouldDirty: true })}
+      onClick={() => draft.form.setValue("docKind", isOutline ? "article" : "outline", { shouldDirty: true })}
       size="xs"
       type="button"
       variant={isOutline ? "secondary" : "outline"}
@@ -201,12 +205,12 @@ export function DocKindChip({ ingest }: { readonly ingest: QuickCaptureIngest })
   );
 }
 
-export function TemplateChip({ ingest }: { readonly ingest: QuickCaptureIngest }): React.ReactElement {
+export function TemplateChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (ingest.composerTemplates.length === 0) {
-    return (
-      <ComposerChip icon={<FileTextIcon />} label={t("composer.templateChip")} />
-    );
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  if (draft.composerTemplates.length === 0) {
+    return <ComposerChip icon={<FileTextIcon />} label={t("composer.templateChip")} />;
   }
   return (
     <Menu>
@@ -219,11 +223,11 @@ export function TemplateChip({ ingest }: { readonly ingest: QuickCaptureIngest }
         }
       />
       <MenuPopup align="start" side="top">
-        {ingest.composerTemplates.map((template) => (
+        {draft.composerTemplates.map((template) => (
           <MenuItem
             data-testid={`composer-template-${template.id}`}
             key={template.id}
-            onClick={() => ingest.applyTemplate(template.id)}
+            onClick={() => actions.applyTemplate(template.id)}
           >
             <FileTextIcon />
             <span className="min-w-0 flex-1 truncate">{template.name}</span>
@@ -234,16 +238,17 @@ export function TemplateChip({ ingest }: { readonly ingest: QuickCaptureIngest }
   );
 }
 
-export function TagsPickerChip({ ingest, tagOptions }: { readonly ingest: QuickCaptureIngest; readonly tagOptions: readonly string[] }): React.ReactElement {
+export function TagsPickerChip({ tagOptions }: { readonly tagOptions: readonly string[] }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const selectedTags = useMemo(() => parseCaptureTags(ingest.watchedTagsText), [ingest.watchedTagsText]);
+  const draft = useQuickCaptureDraft();
+  const selectedTags = useMemo(() => parseCaptureTags(draft.tagsText), [draft.tagsText]);
   return (
     <EntityPickerPopover<string>
       align="start"
       multiple
-      onChange={(values) => ingest.form.setValue("tagsText", values.join(", "), { shouldDirty: true })}
+      onChange={(values) => draft.form.setValue("tagsText", values.join(", "), { shouldDirty: true })}
       onCreateOption={(query) => {
-        ingest.form.setValue("tagsText", mergeTagText(ingest.watchedTagsText, query), { shouldDirty: true });
+        draft.form.setValue("tagsText", mergeTagText(draft.tagsText, query), { shouldDirty: true });
       }}
       options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
       side="top"
@@ -251,7 +256,7 @@ export function TagsPickerChip({ ingest, tagOptions }: { readonly ingest: QuickC
         <Button aria-label={t("composer.tagPickerChip")} size="xs" type="button" variant={selectedTags.length > 0 ? "secondary" : "outline"}>
           <HashtagIcon className="size-3" />
           <span className="max-w-28 truncate">
-            {selectedTags.length > 0 ? t("composer.tagPickerChip") + ` · ${selectedTags.length}` : t("composer.tagPickerChip")}
+            {selectedTags.length > 0 ? `${t("composer.tagPickerChip")} · ${selectedTags.length}` : t("composer.tagPickerChip")}
           </span>
         </Button>
       }

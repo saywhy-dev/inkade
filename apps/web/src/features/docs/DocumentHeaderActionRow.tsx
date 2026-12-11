@@ -1,15 +1,21 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeRelatedDocuments, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { Button } from "@inkade/ui";
 import {
+  ChatIcon,
   Code2Icon,
   GitDiffIcon,
   ListIcon,
   PencilIcon,
   ShareIcon,
+  SparklesIcon,
 } from "@inkade/ui/icons";
+import { QueryClientContext } from "@tanstack/react-query";
 import type React from "react";
+import { useContext } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 
@@ -25,26 +31,18 @@ export interface DocumentHeaderActionRowProps {
   readonly anchorRef: React.RefObject<HTMLDivElement | null>;
 }
 
-/**
- * Calm 3-slot document header actions: Share + conditional Diff/Clip-unlock + overflow `⋯` menu.
- * Secondary controls (read lock, dispatch ADE, source mode, typography, export) live inside `⋯`.
- */
-export function DocumentHeaderActionRow({
+function buildHeaderMenuProps({
   doc,
   space,
-  draftIsUnmaterialized,
   view,
   save,
   onOpenTypography,
-  navActions,
   docActions,
-  anchorRef,
-}: DocumentHeaderActionRowProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
-  const isClip = !DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsYjs && supportsDirectMarkdown;
-
-  const menuProps: DocumentHeaderMenuProps = {
+}: Pick<
+  DocumentHeaderActionRowProps,
+  "doc" | "space" | "view" | "save" | "onOpenTypography" | "docActions"
+>): DocumentHeaderMenuProps {
+  return {
     doc,
     isReadOnly: view.isReadOnly,
     editing: view.editing,
@@ -75,6 +73,50 @@ export function DocumentHeaderActionRow({
     onPrintPdf: docActions.onPrintPdf,
     onTrash: docActions.onTrash,
   };
+}
+
+function ConnectedRelatedNotesHintButton({
+  docId,
+}: {
+  readonly docId: DocumentRecord["id"];
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const relatedQuery = useInkadeRelatedDocuments(docId, 8);
+  const count = relatedQuery.data?.length ?? 0;
+  if (count === 0) return null;
+
+  return (
+    <Button
+      aria-label={t("document.relatedNotesHint", { count })}
+      className="gap-1 text-muted-foreground hover:text-foreground"
+      data-testid="doc-header-related-notes-hint"
+      data-touch-expand="true"
+      onClick={() => useWorkspaceShellStore.getState().openInspectorTab("relations")}
+      size="sm"
+      title={t("document.relatedNotesHint", { count })}
+      type="button"
+      variant="ghost"
+    >
+      <SparklesIcon className="size-3.5" />
+      <span className="font-mono text-[11px] tabular-nums">{count}</span>
+    </Button>
+  );
+}
+
+/**
+ * Calm top header actions: conditional Diff/Mode + Annotations drawer shortcut +
+ * Share + overflow `⋯` menu.
+ */
+export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): React.ReactElement {
+  const { doc, space, draftIsUnmaterialized, view, save, onOpenTypography, navActions, docActions, anchorRef } = props;
+  const { t } = useInkadeTranslation();
+  const queryClient = useContext(QueryClientContext);
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const canQueryRelated = Boolean(!draftIsUnmaterialized && doc.id && queryClient && sdkCtx);
+  const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
+  const isClip = !DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsYjs && supportsDirectMarkdown;
+  const annotationsCount = view.annotationsCount ?? 0;
+  const menuProps = buildHeaderMenuProps({ doc, space, view, save, onOpenTypography, docActions });
 
   return (
     <div
@@ -98,33 +140,20 @@ export function DocumentHeaderActionRow({
         </Button>
       ) : null}
       {supportsDirectMarkdown && !view.isReadOnly && !view.editing ? (
-        <Button
-          aria-label={isClip ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-          className="gap-1.5 text-foreground"
-          data-touch-expand="true"
-          onClick={docActions.onEnterEditMode}
-          size="sm"
-          title={isClip ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-          type="button"
-          variant="secondary"
-        >
+        <Button aria-label={isClip ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")} className="gap-1.5 text-foreground" data-touch-expand="true" onClick={docActions.onEnterEditMode} size="sm" title={isClip ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")} type="button" variant="secondary">
           <PencilIcon className="size-3.5" />
-          <span className="hidden @[36rem]/header:inline">
-            {isClip ? t("editor.clipReadModePill") : t("editor.readingModePill")}
-          </span>
+          <span className="hidden @[36rem]/header:inline">{isClip ? t("editor.clipReadModePill") : t("editor.readingModePill")}</span>
+        </Button>
+      ) : null}
+      {canQueryRelated ? <ConnectedRelatedNotesHintButton docId={doc.id} /> : null}
+      {!draftIsUnmaterialized && navActions.onOpenAnnotations ? (
+        <Button aria-label={annotationsCount > 0 ? `${t("inspector.tabAnnotations")} ${annotationsCount}` : t("inspector.tabAnnotations")} className="gap-1 text-muted-foreground hover:text-foreground" data-testid="doc-header-annotations-btn" data-touch-expand="true" onClick={navActions.onOpenAnnotations} size={annotationsCount > 0 ? "sm" : "icon-sm"} title={t("inspector.tabAnnotations")} type="button" variant="ghost">
+          <ChatIcon className="size-3.5" />
+          {annotationsCount > 0 ? <span className="font-mono text-[11px] tabular-nums">{annotationsCount}</span> : null}
         </Button>
       ) : null}
       {!draftIsUnmaterialized ? (
-        <Button
-          aria-label={t("document.shareAction")}
-          className="text-muted-foreground hover:text-foreground"
-          data-touch-expand="true"
-          onClick={docActions.onOpenShare}
-          size="sm"
-          title={t("document.shareAction")}
-          type="button"
-          variant="ghost"
-        >
+        <Button aria-label={t("document.shareAction")} className="text-muted-foreground hover:text-foreground" data-touch-expand="true" onClick={docActions.onOpenShare} size="sm" title={t("document.shareAction")} type="button" variant="ghost">
           <ShareIcon className="size-3.5" />
           <span className="hidden @[40rem]/header:inline">{t("document.shareAction")}</span>
         </Button>

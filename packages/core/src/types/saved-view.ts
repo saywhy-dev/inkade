@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  canonicalFilterRuleOperatorSchema,
+  canonicalFilterRuleSchema,
+  type CanonicalFilterRule,
+  type FilterRuleOperator,
+} from "../filter-rules.ts";
 import { spaceIdSchema, type SavedViewId, type WorkspaceId } from "../ids.ts";
 import {
   documentKindSchema,
@@ -12,15 +18,11 @@ export const SAVED_VIEW_TARGETS = ["documents", "tasks"] as const;
 export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS)[number];
 export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS);
 
-export const savedViewFilterRuleOperatorSchema = z.enum(["is", "is_any_of", "is_not"]);
-export type SavedViewFilterRuleOperator = z.infer<typeof savedViewFilterRuleOperatorSchema>;
+export const savedViewFilterRuleOperatorSchema = canonicalFilterRuleOperatorSchema;
+export type SavedViewFilterRuleOperator = FilterRuleOperator;
 
-export const savedViewFilterRuleSchema = z.object({
-  dimId: z.string().min(1).max(64),
-  operator: savedViewFilterRuleOperatorSchema,
-  values: z.array(z.string().min(1).max(200)).min(1).max(50),
-});
-export type SavedViewFilterRule = z.infer<typeof savedViewFilterRuleSchema>;
+export const savedViewFilterRuleSchema = canonicalFilterRuleSchema;
+export type SavedViewFilterRule = CanonicalFilterRule;
 
 export const savedViewTaskFilterSchema = z.object({
   viewMode: z.enum(["list", "board", "agenda"]).optional(),

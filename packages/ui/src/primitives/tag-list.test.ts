@@ -47,8 +47,18 @@ describe("tag-list", () => {
     );
 
     expect(singleOverflowHtml).toContain('data-testid="tag-list-overflow"');
-    expect(singleOverflowHtml).toContain("bg-muted/65");
+    expect(singleOverflowHtml).toContain('data-tone="tinted"');
     expect(singleOverflowHtml).not.toContain("border-input");
+
+    const neutralOverflowHtml = renderToStaticMarkup(
+      React.createElement(TagList, {
+        tags: ["very-long-design-system-tag", "second-tag"],
+        maxFallbackVisible: 1,
+        tone: "neutral",
+      }),
+    );
+    expect(neutralOverflowHtml).toContain('data-tone="neutral"');
+    expect(neutralOverflowHtml).toContain("bg-muted/65");
 
     const tagPillMatches = [
       ...singleOverflowHtml.matchAll(/class="([^"]+)"[^>]*data-slot="tag-pill"/g),

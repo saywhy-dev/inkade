@@ -23,6 +23,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
+import { SidePeekDrawer } from "../../features/shell/SidePeekDrawer.tsx";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
 import {
@@ -196,6 +197,7 @@ export function ShellDialogsRegistry({ unsavedBlocker }: ShellDialogsRegistryPro
       <LazyDialogGate open={settingsModalOpen}>
         <LazySettingsModal initialSection={settingsModalSection} onOpenChange={setSettingsModalOpen} open={settingsModalOpen} />
       </LazyDialogGate>
+      <SidePeekDrawer />
       <UnsavedBlockerAlertDialog unsavedBlocker={unsavedBlocker} />
     </>
   );

@@ -115,7 +115,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
       .locator("aside")
       .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
     await expect(inspectorAside).toBeVisible();
-    await inspectorAside.getByRole("tab", { name: /^关联/ }).click();
+    await inspectorAside.getByRole("tab", { name: /^关系/ }).click();
     await expect(inspectorAside.getByText("相关语义推荐")).toBeVisible();
     await expect(inspectorAside.getByText(doc2Title).first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "关闭 Inspector" }).click();
@@ -232,7 +232,6 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     // 1. G5A Transparent Context Pack budget meter & per-doc breakdown updates with pinned docs
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/connect");
-    await page.locator('[data-connect-tab="packs"]').click();
     const packBtn = page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) });
     await expect(packBtn).toBeVisible();
     await packBtn.click();

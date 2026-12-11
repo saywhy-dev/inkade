@@ -45,7 +45,8 @@ export function SidePanelHighlightsCard({
       {highlights.length > 0 ? (
         highlights.map((hl, index) => {
           const saveState = noteSaveStates[hl.id];
-          const isDrifted = driftedHighlightIds.includes(hl.id);
+          const isDiscussion = hl.anchorKind === "document" || hl.quote.trim().length === 0;
+          const isDrifted = !isDiscussion && driftedHighlightIds.includes(hl.id);
           let saveStateLabel = "";
           if (saveState === "saving") saveStateLabel = t("clipper.noteSaving");
           else if (saveState === "saved") saveStateLabel = t("clipper.noteSaved");
@@ -60,7 +61,9 @@ export function SidePanelHighlightsCard({
                   className="mt-1.5 size-1.5 shrink-0 rounded-full"
                   style={{ background: HIGHLIGHT_SWATCH_CSS[hl.color] }}
                 />
-                <span className="min-w-0 flex-1">{hl.quote}</span>
+                <span className={isDiscussion ? "min-w-0 flex-1 font-medium" : "min-w-0 flex-1"}>
+                  {isDiscussion ? t("document.discussionsTitle") : hl.quote}
+                </span>
               </div>
               {isDrifted ? (
                 <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1">
@@ -88,15 +91,17 @@ export function SidePanelHighlightsCard({
                   {saveStateLabel ? (
                     <span className="text-[10.5px] text-muted-foreground">{saveStateLabel}</span>
                   ) : null}
-                  <Button
-                    aria-label={t("clipper.sidePanelLocateHighlight")}
-                    onClick={() => onLocate(hl.id)}
-                    size="icon-xs"
-                    title={t("clipper.sidePanelLocateHighlight")}
-                    variant="outline"
-                  >
-                    <MapPinIcon className="size-3" />
-                  </Button>
+                  {!isDiscussion ? (
+                    <Button
+                      aria-label={t("clipper.sidePanelLocateHighlight")}
+                      onClick={() => onLocate(hl.id)}
+                      size="icon-xs"
+                      title={t("clipper.sidePanelLocateHighlight")}
+                      variant="outline"
+                    >
+                      <MapPinIcon className="size-3" />
+                    </Button>
+                  ) : null}
                   <Button
                     aria-label={t("clipper.sidePanelDeleteHighlight")}
                     disabled={busyHlId === hl.id}

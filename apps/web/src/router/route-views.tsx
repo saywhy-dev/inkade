@@ -1,4 +1,4 @@
-import type { DocumentKind, OutlineNodeId, SavedViewId } from "@inkade/core";
+import type { DocumentKind, OutlineNodeId, SavedViewId, SpaceId } from "@inkade/core";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
@@ -9,6 +9,8 @@ import type {
   LibraryViewUrlState,
 } from "../features/library/DocumentListView.tsx";
 import type { LibrarySearchParams } from "../features/shell/route-search.ts";
+import type { SpaceSearchParams } from "../features/spaces/space-search.ts";
+import type { SpaceHubTab } from "../features/spaces/types.ts";
 import type { TasksViewUrlState } from "../features/tasks/TasksView.tsx";
 import type { ThreadsViewUrlState } from "../features/threads/ThreadsView.tsx";
 import { lazyNamed } from "./lazy-named.ts";
@@ -24,6 +26,10 @@ const LazyTasksView = lazyNamed(
 const LazyDocumentListView = lazyNamed(
   () => import("../features/library/DocumentListView.tsx"),
   "DocumentListView",
+);
+const LazySpaceHubView = lazyNamed(
+  () => import("../features/spaces/SpaceHubView.tsx"),
+  "SpaceHubView",
 );
 export const LazyDocumentWorkspaceHost = lazyNamed(
   () => import("../features/docs/DocumentWorkspaceHost.tsx"),
@@ -178,17 +184,69 @@ export function LibraryRouteView(props: DocumentListViewProps): React.ReactEleme
 
 export function TasksRouteView({
   urlState,
+  onUrlStateChange,
 }: {
   readonly urlState?: TasksViewUrlState | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
 }): React.ReactElement {
   const navigate = useNavigate();
   const handleUrlStateChange = useCallback(
     (patch: Partial<TasksViewUrlState>) => {
+      if (onUrlStateChange) {
+        onUrlStateChange(patch);
+        return;
+      }
       void navigate({ to: "/tasks", search: buildPatchedSearch(urlState, patch), replace: true });
     },
-    [navigate, urlState],
+    [navigate, onUrlStateChange, urlState],
   );
   return <LazyTasksView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
+}
+
+export function SpaceHubRouteView({
+  spaceId,
+  tab,
+  activeViewId,
+  urlState,
+}: {
+  readonly spaceId: SpaceId;
+  readonly tab?: SpaceHubTab | undefined;
+  readonly activeViewId?: SavedViewId | undefined;
+  readonly urlState?: LibraryViewUrlState | undefined;
+}): React.ReactElement {
+  const navigate = useNavigate();
+  const handleTabChange = useCallback(
+    (nextTab: SpaceHubTab) => {
+      const baseSearch = mergeLibrarySearchPatch({ spaceId, activeViewId, urlState }, {});
+      const nextSearch: SpaceSearchParams = {
+        ...baseSearch,
+        ...(nextTab === "docs" ? {} : { tab: nextTab }),
+      };
+      void navigate({
+        to: "/spaces/$spaceId",
+        params: { spaceId },
+        search: nextSearch,
+        replace: true,
+      });
+    },
+    [activeViewId, navigate, spaceId, urlState],
+  );
+
+  return (
+    <LazySpaceHubView
+      activeViewId={activeViewId}
+      onTabChange={handleTabChange}
+      renderDocsTab={() => (
+        <LibraryRouteView activeViewId={activeViewId} spaceId={spaceId} urlState={urlState} />
+      )}
+      renderTasksTab={(taskUrlState, onTaskUrlStateChange) => (
+        <TasksRouteView onUrlStateChange={onTaskUrlStateChange} urlState={taskUrlState} />
+      )}
+      spaceId={spaceId}
+      tab={tab}
+      urlState={urlState}
+    />
+  );
 }
 
 export function ThreadsRouteView({
@@ -204,6 +262,29 @@ export function ThreadsRouteView({
     [navigate, urlState],
   );
   return <LazyThreadsView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
+}
+
+function buildInboxRouteSearch(
+  urlState: InboxViewUrlState | undefined,
+  patch: Partial<InboxViewUrlState>,
+  shareTarget?: ShareTargetParams,
+) {
+  const merged = {
+    ...(shareTarget?.title ? { title: shareTarget.title } : {}),
+    ...(shareTarget?.text ? { text: shareTarget.text } : {}),
+    ...(shareTarget?.url ? { url: shareTarget.url } : {}),
+    ...urlState,
+    ...patch,
+  };
+  return {
+    ...(merged.title ? { title: merged.title } : {}),
+    ...(merged.text ? { text: merged.text } : {}),
+    ...(merged.url ? { url: merged.url } : {}),
+    ...(merged.tab ? { tab: merged.tab } : {}),
+    ...(merged.q ? { q: merged.q } : {}),
+    ...(merged.item ? { item: merged.item } : {}),
+    ...(merged.filter ? { filter: merged.filter } : {}),
+  };
 }
 
 export function InboxRouteView({
@@ -224,20 +305,14 @@ export function InboxRouteView({
     (patch: Partial<InboxViewUrlState>) => {
       void navigate({
         to: "/inbox",
-        search: {
-          ...(shareTarget?.title ? { title: shareTarget.title } : {}),
-          ...(shareTarget?.text ? { text: shareTarget.text } : {}),
-          ...(shareTarget?.url ? { url: shareTarget.url } : {}),
-          ...urlState,
-          ...patch,
-        },
+        search: buildInboxRouteSearch(urlState, patch, shareTarget),
         replace: true,
       });
     },
-    [navigate, shareTarget?.text, shareTarget?.title, shareTarget?.url, urlState],
+    [navigate, shareTarget, urlState],
   );
   const handleClearShareTarget = useCallback(() => {
-    void navigate({ to: "/inbox", search: { ...urlState }, replace: true });
+    void navigate({ to: "/inbox", search: buildInboxRouteSearch(urlState, {}), replace: true });
   }, [navigate, urlState]);
 
   return (

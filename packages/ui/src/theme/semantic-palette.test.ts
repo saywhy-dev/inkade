@@ -2,7 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { HOST_TONE_STYLES, type UiHostBadgeTone } from "../primitives/domain-badges.tsx";
 import { PROPERTY_OPTION_COLOR_STYLES } from "../primitives/property-option-pill.tsx";
 import { SPACE_COLOR_NAMES, SPACE_COLOR_PALETTE } from "../primitives/space-icon.tsx";
-import { getSemanticHueEntry, SEMANTIC_HUES, SEMANTIC_PALETTE } from "./semantic-palette.ts";
+import {
+  getSemanticHueEntry,
+  isSemanticHue,
+  SEMANTIC_HUES,
+  SEMANTIC_PALETTE,
+} from "./semantic-palette.ts";
 
 describe("semantic-palette SSOT", () => {
   it("exposes 10 hues consistently across Space, PropertyOption, and HostBadge maps", () => {
@@ -37,7 +42,12 @@ describe("semantic-palette SSOT", () => {
     }
   });
 
-  it("falls back to slate for unknown or null hues", () => {
+  it("falls back to slate for unknown or null hues and validates with isSemanticHue", () => {
+    expect(isSemanticHue("teal")).toBe(true);
+    expect(isSemanticHue("missing")).toBe(false);
+    expect(isSemanticHue("constructor")).toBe(false);
+    expect(isSemanticHue(null)).toBe(false);
+    expect(isSemanticHue(undefined)).toBe(false);
     expect(getSemanticHueEntry("missing").id).toBe("slate");
     expect(getSemanticHueEntry(null).id).toBe("slate");
     expect(getSemanticHueEntry("teal").id).toBe("teal");

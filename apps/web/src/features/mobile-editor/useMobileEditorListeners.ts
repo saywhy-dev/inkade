@@ -33,7 +33,9 @@ export function syncReadModeHighlightNoteDots(
   highlights: readonly DocumentHighlight[],
 ): void {
   const idsWithNotes = new Set<string>(
-    highlights.filter((hl) => hl.noteMarkdown.trim().length > 0).map((hl) => hl.id),
+    highlights
+      .filter((hl) => hl.anchorKind !== "document" && hl.noteMarkdown.trim().length > 0)
+      .map((hl) => hl.id),
   );
   const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
   const lastMarkByHighlightId = new Map<string, HTMLElement>();

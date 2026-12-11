@@ -77,6 +77,7 @@ export interface AttachmentsResource {
   }): Promise<readonly AttachmentRecord[]>;
   cleanupOrphans(): Promise<CleanupOrphanAttachmentsResponse>;
   upload(input: UploadAttachmentInput): Promise<UploadAttachmentResponse>;
+  bindDocument(attachmentId: AttachmentId, documentId: DocumentId): Promise<AttachmentRecord>;
   setExtractedText(attachmentId: AttachmentId, extractedText: string): Promise<AttachmentRecord>;
   get(attachmentId: AttachmentId): Promise<AttachmentRecord>;
   download(attachmentId: AttachmentId): Promise<Uint8Array>;
@@ -249,6 +250,17 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
         {
           method: "POST",
           body: JSON.stringify({ extractedText }),
+        },
+      );
+      return res.attachment;
+    },
+
+    async bindDocument(attachmentId, documentId) {
+      const res = await transport.requestJson<{ readonly attachment: AttachmentRecord }>(
+        `/api/v1/attachments/${encodeURIComponent(attachmentId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ documentId }),
         },
       );
       return res.attachment;

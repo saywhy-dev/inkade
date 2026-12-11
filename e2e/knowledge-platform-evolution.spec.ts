@@ -604,10 +604,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     // /settings/intelligence redirects into the unified /settings/ai page: Embedding + Chat AI forms
     await page.goto("/settings/intelligence");
     await expect(page).toHaveURL(/\/settings\/ai$/);
-    await expect(page.getByRole("button", { name: "测试 Embedding 连通性" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "保存网关配置" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "测试向量连通性" })).toBeVisible();
 
     // The AI gateway switch persists instantly through PUT /api/v1/ai/settings (keep it enabled)
+    // and progressively reveals the provider / credentials / save button form.
     const aiGatewaySwitch = page.getByRole("switch", { name: "启用 AI 改写代理" });
     await expect(aiGatewaySwitch).toBeVisible();
     const toggleAiGateway = async (): Promise<number> => {
@@ -625,6 +625,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       expect(await toggleAiGateway()).toBe(200);
     }
     await expect(aiGatewaySwitch).toBeChecked();
+    await expect(page.getByRole("button", { name: "保存网关配置" })).toBeVisible();
 
     // /ask grounded question -> [1] citation -> jump to source document
     await page.goto("/ask");
@@ -661,7 +662,6 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(preBlock).toContainText("mcp_servers");
     await page.getByRole("button", { name: "Claude Code" }).click();
 
-    await page.locator('[data-connect-tab="packs"]').click();
     await page.getByRole("button", { name: "新建 Context Pack" }).click();
     await page.getByPlaceholder("例如：Core Architecture Context").fill(`Pack-${suffix}`);
     const packSlug = `pack-${suffix}`;
@@ -730,6 +730,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     });
 
     await page.goto("/settings/backup");
+    await page.getByRole("button", { name: "导入外部数据…" }).click();
     await page.locator('input[type="file"][accept*=".zip"]').setInputFiles({
       name: `obsidian-${suffix}.zip`,
       mimeType: "application/zip",

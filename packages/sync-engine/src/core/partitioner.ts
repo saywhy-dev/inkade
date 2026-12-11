@@ -61,6 +61,10 @@ export function derivePartitionKey(op: SyncMutationOp): string {
       return `view:${op.entityId}`;
     case "preferences.patch":
       return "prefs:self";
+    case "tag.upsert_meta":
+      return `tag:${op.entityId}`;
+    case "attachment.bind_document":
+      return `doc:${op.documentId}`;
   }
 }
 
@@ -96,6 +100,8 @@ export function getOpTier(op: SyncMutationOp): SyncOpTier {
     case "preferences.patch":
     case "pdf_annotation.upsert":
     case "pdf_annotation.delete":
+    case "tag.upsert_meta":
+    case "attachment.bind_document":
       return 4;
   }
 }

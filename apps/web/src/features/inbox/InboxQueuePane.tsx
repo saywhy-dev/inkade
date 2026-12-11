@@ -3,7 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input, ScrollArea } from "@inkade/ui";
 import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { hasActiveOverlayInDom, isEditableEventTarget } from "../../lib/shortcuts.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
@@ -18,6 +18,14 @@ import {
 } from "./InboxQueueRowItem.tsx";
 import { InboxQueueVirtualRows } from "./InboxQueueVirtualRows.tsx";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
+
+export interface InboxFeedPaginationState {
+  readonly hasMoreFeed: boolean;
+  readonly loadingMoreFeed: boolean;
+  readonly onLoadMoreFeed: () => void;
+}
+
+export const InboxFeedPaginationContext = createContext<InboxFeedPaginationState | null>(null);
 
 export interface InboxQueuePaneProps {
   readonly selectedItemId: string | null;
@@ -50,9 +58,10 @@ export interface InboxQueuePaneProps {
   readonly onTrashItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
-  readonly onApproveItem?:
-    | ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void)
-    | undefined;
+  readonly onApproveItem?: ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void) | undefined;
+  readonly hasMoreFeed?: boolean | undefined;
+  readonly loadingMoreFeed?: boolean | undefined;
+  readonly onLoadMoreFeed?: (() => void) | undefined;
   readonly scrollToIndexRef: React.MutableRefObject<((index: number) => void) | null>;
 }
 
@@ -214,28 +223,51 @@ function InboxQueueSearch({
   );
 }
 
-function InboxQueueScrollContent({
-  props,
-  filterTabs,
-  scrollViewportRef,
+function InboxQueueFooter({
+  isLoading,
+  filteredCount,
+  hasMoreFeed,
+  loadingMoreFeed,
+  onLoadMoreFeed,
 }: {
+  readonly isLoading: boolean;
+  readonly filteredCount: number;
+  readonly hasMoreFeed: boolean;
+  readonly loadingMoreFeed: boolean;
+  readonly onLoadMoreFeed: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (isLoading) return null;
+  if (hasMoreFeed && onLoadMoreFeed) {
+    return (
+      <div className="flex justify-center px-4 py-3">
+        <Button data-testid="inbox-feed-load-more" disabled={loadingMoreFeed} loading={loadingMoreFeed} onClick={onLoadMoreFeed} size="xs" variant="outline">
+          {loadingMoreFeed ? t("library.loadingMore") : t("library.loadMore")}
+        </Button>
+      </div>
+    );
+  }
+  if (filteredCount > 0) {
+    return (
+      <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
+        {t("inbox.queueEndSummary", { count: filteredCount })}
+      </p>
+    );
+  }
+  return null;
+}
+
+function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
   readonly props: InboxQueuePaneProps;
   readonly filterTabs: readonly InboxFilterTabDescriptor[];
   readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const {
-    filteredItems,
-    isLoading,
-    isError = false,
-    onRetry,
-    activeTab,
-    filterText,
-    snoozedCount,
-    onChangeTab,
-    onChangeFilterText,
-    scrollToIndexRef,
-  } = props;
+  const paginationCtx = useContext(InboxFeedPaginationContext);
+  const { filteredItems, isLoading, isError = false, onRetry, activeTab, filterText, snoozedCount, onChangeTab, onChangeFilterText, scrollToIndexRef } = props;
+  const hasMoreFeed = props.hasMoreFeed ?? paginationCtx?.hasMoreFeed ?? false;
+  const loadingMoreFeed = props.loadingMoreFeed ?? paginationCtx?.loadingMoreFeed ?? false;
+  const onLoadMoreFeed = props.onLoadMoreFeed ?? paginationCtx?.onLoadMoreFeed;
 
   const virtualizer = useListVirtualizer({
     count: filteredItems.length,
@@ -303,11 +335,7 @@ function InboxQueueScrollContent({
           />
         </MasterListBody>
       )}
-      {!isLoading && filteredItems.length > 0 ? (
-        <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
-          {t("inbox.queueEndSummary", { count: filteredItems.length })}
-        </p>
-      ) : null}
+      <InboxQueueFooter filteredCount={filteredItems.length} hasMoreFeed={hasMoreFeed} isLoading={isLoading} loadingMoreFeed={loadingMoreFeed} onLoadMoreFeed={onLoadMoreFeed} />
     </ScrollArea>
   );
 }
@@ -335,27 +363,13 @@ export function InboxQueuePane(props: InboxQueuePaneProps): React.ReactElement {
           />
         ) : undefined
       }
-      header={
-        <InboxQueueSearch
-          filterSlot={props.filterSlot}
-          onChange={props.onChangeFilterText}
-          onToggleUnreadOnly={props.onToggleUnreadOnly}
-          unreadOnly={props.unreadOnly}
-          value={props.filterText}
-        />
-      }
+      header={<InboxQueueSearch filterSlot={props.filterSlot} onChange={props.onChangeFilterText} onToggleUnreadOnly={props.onToggleUnreadOnly} unreadOnly={props.unreadOnly} value={props.filterText} />}
       hideOnMobileWhenSelected={Boolean(props.selectedItemId)}
       maxWidth={480}
       minWidth={272}
       pane="inboxList"
       resizeAriaLabel={t("inbox.resizeQueueAria")}
-      secondaryFilters={
-        <InboxQueuePillTabs
-          activeTab={props.activeTab}
-          filterTabs={filterTabs}
-          onChangeTab={props.onChangeTab}
-        />
-      }
+      secondaryFilters={<InboxQueuePillTabs activeTab={props.activeTab} filterTabs={filterTabs} onChangeTab={props.onChangeTab} />}
       testId="inbox-list-pane"
     >
       <InboxQueueScrollContent filterTabs={filterTabs} props={props} scrollViewportRef={scrollViewportRef} />

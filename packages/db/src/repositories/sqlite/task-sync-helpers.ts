@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import {
   createId,
   extractMarkdownTasks,
@@ -74,6 +74,8 @@ function buildOutlineTaskInsertRow(
     durationMin: node.taskDurationMin,
     dueDate: node.taskDueDate,
     recurrenceRule: node.taskRecurrenceRule,
+    sourceDocId: node.sourceDocId ?? null,
+    sourceHighlightId: node.sourceHighlightId ?? null,
     spaceId: doc.spaceId,
     tagsJson,
     updatedAt: node.updatedAt,
@@ -122,6 +124,8 @@ function upsertDocumentTasksDiffSync(
           durationMin: row.durationMin,
           dueDate: row.dueDate,
           recurrenceRule: row.recurrenceRule,
+          sourceDocId: row.sourceDocId ?? null,
+          sourceHighlightId: row.sourceHighlightId ?? null,
           spaceId: row.spaceId,
           tagsJson: row.tagsJson,
           updatedAt: row.updatedAt,
@@ -171,6 +175,8 @@ export function upsertOutlineNodeTaskSync(
         durationMin: row.durationMin,
         dueDate: row.dueDate,
         recurrenceRule: row.recurrenceRule,
+        sourceDocId: row.sourceDocId ?? null,
+        sourceHighlightId: row.sourceHighlightId ?? null,
         spaceId: row.spaceId,
         tagsJson: row.tagsJson,
         updatedAt: row.updatedAt,
@@ -282,6 +288,8 @@ export function syncDocumentTasksForDocumentSync(
     durationMin: item.durationMin,
     dueDate: item.dueDate,
     recurrenceRule: item.recurrenceRule,
+    sourceDocId: null,
+    sourceHighlightId: null,
     spaceId: doc.spaceId,
     tagsJson,
     updatedAt: doc.updatedAt,
@@ -289,6 +297,27 @@ export function syncDocumentTasksForDocumentSync(
 
   upsertDocumentTasksDiffSync(ctx, doc.id, mdRows);
   return mdRows.map((r) => mapDocumentTaskRow(r as typeof documentTasks.$inferSelect));
+}
+
+const INDEXED_TASK_COLUMNS = {
+  task: documentTasks,
+  documentTitle: documents.title,
+  documentKind: documents.kind,
+  documentDailyDate: documents.dailyDate,
+} as const;
+
+function mapIndexedTaskRow(row: {
+  readonly task: typeof documentTasks.$inferSelect;
+  readonly documentTitle: string;
+  readonly documentKind: typeof documents.$inferSelect["kind"];
+  readonly documentDailyDate: string | null;
+}): IndexedDocumentTaskRow {
+  return {
+    task: mapDocumentTaskRow(row.task),
+    documentTitle: row.documentTitle,
+    documentKind: row.documentKind,
+    documentDailyDate: row.documentDailyDate,
+  };
 }
 
 export function listDocumentTasksSync(
@@ -305,60 +334,28 @@ export function listDocumentTasksSync(
   });
   if (!conds) return [];
 
-  if (filter?.status === "open") {
-    conds.push(eq(documentTasks.completed, false));
-  } else if (filter?.status === "completed") {
-    conds.push(eq(documentTasks.completed, true));
-  }
-  if (filter?.sourceEngine) {
-    conds.push(eq(documentTasks.sourceEngine, filter.sourceEngine));
-  }
+  if (filter?.status === "open") conds.push(eq(documentTasks.completed, false));
+  else if (filter?.status === "completed") conds.push(eq(documentTasks.completed, true));
+  if (filter?.sourceEngine) conds.push(eq(documentTasks.sourceEngine, filter.sourceEngine));
   if (filter?.documentId) {
-    conds.push(eq(documentTasks.docId, filter.documentId));
+    const docMatch = or(eq(documentTasks.docId, filter.documentId), eq(documentTasks.sourceDocId, filter.documentId));
+    if (docMatch) conds.push(docMatch);
   }
-  if (filter?.priority) {
-    conds.push(eq(documentTasks.priority, filter.priority));
-  }
-  if (filter?.scheduledDate) {
-    conds.push(eq(documentTasks.scheduledDate, filter.scheduledDate));
-  }
-  if (filter?.dueDate) {
-    conds.push(eq(documentTasks.dueDate, filter.dueDate));
-  }
-  if (filter?.includeAnytime === false) {
-    conds.push(isNotNull(documentTasks.scheduledDate));
-  }
+  if (filter?.priority) conds.push(eq(documentTasks.priority, filter.priority));
+  if (filter?.scheduledDate) conds.push(eq(documentTasks.scheduledDate, filter.scheduledDate));
+  if (filter?.dueDate) conds.push(eq(documentTasks.dueDate, filter.dueDate));
+  if (filter?.includeAnytime === false) conds.push(isNotNull(documentTasks.scheduledDate));
 
   let query = ctx.db
-    .select({
-      task: documentTasks,
-      documentTitle: documents.title,
-      documentKind: documents.kind,
-      documentDailyDate: documents.dailyDate,
-    })
+    .select(INDEXED_TASK_COLUMNS)
     .from(documentTasks)
     .innerJoin(documents, eq(documentTasks.docId, documents.id))
     .where(and(...conds))
-    .orderBy(
-      asc(documentTasks.completed),
-      asc(documentTasks.scheduledDate),
-      asc(documentTasks.scheduledStartMin),
-      asc(documentTasks.lineIndex),
-      asc(documentTasks.id),
-    )
+    .orderBy(asc(documentTasks.completed), asc(documentTasks.scheduledDate), asc(documentTasks.scheduledStartMin), asc(documentTasks.lineIndex), asc(documentTasks.id))
     .$dynamic();
 
-  if (filter?.limit !== undefined) {
-    query = query.limit(filter.limit).offset(filter.offset ?? 0);
-  }
-
-  const rows = query.all();
-  return rows.map((row) => ({
-    task: mapDocumentTaskRow(row.task),
-    documentTitle: row.documentTitle,
-    documentKind: row.documentKind,
-    documentDailyDate: row.documentDailyDate,
-  }));
+  if (filter?.limit !== undefined) query = query.limit(filter.limit).offset(filter.offset ?? 0);
+  return query.all().map(mapIndexedTaskRow);
 }
 
 export function getDocumentTaskByIdSync(
@@ -367,27 +364,10 @@ export function getDocumentTaskByIdSync(
   taskId: string,
 ): IndexedDocumentTaskRow | null {
   const row = ctx.db
-    .select({
-      task: documentTasks,
-      documentTitle: documents.title,
-      documentKind: documents.kind,
-      documentDailyDate: documents.dailyDate,
-    })
+    .select(INDEXED_TASK_COLUMNS)
     .from(documentTasks)
     .innerJoin(documents, eq(documentTasks.docId, documents.id))
-    .where(
-      and(
-        eq(documentTasks.workspaceId, workspaceId),
-        eq(documentTasks.id, taskId),
-        isNull(documents.trashedAt),
-      ),
-    )
+    .where(and(eq(documentTasks.workspaceId, workspaceId), eq(documentTasks.id, taskId), isNull(documents.trashedAt)))
     .get();
-  if (!row) return null;
-  return {
-    task: mapDocumentTaskRow(row.task),
-    documentTitle: row.documentTitle,
-    documentKind: row.documentKind,
-    documentDailyDate: row.documentDailyDate,
-  };
+  return row ? mapIndexedTaskRow(row) : null;
 }

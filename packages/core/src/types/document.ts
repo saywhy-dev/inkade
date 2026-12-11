@@ -33,6 +33,12 @@ export const DOCUMENT_VISIBILITIES = ["user", "system_hidden", "tasks_inbox"] as
 export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
 export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES);
 
+export const DOCUMENT_STATUSES = ["draft", "active", "evergreen", "archived"] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+export const documentStatusSchema = z.enum(DOCUMENT_STATUSES);
+
+export const documentIconSchema = z.string().trim().min(1).max(32);
+
 export interface DocumentTriageState {
   readonly archived: boolean;
   readonly snoozedUntil: string | null;
@@ -56,6 +62,8 @@ export interface DocumentSummaryBase {
   readonly trustTier?: ContentTrustTier | undefined;
   readonly triage?: DocumentTriageState | undefined;
   readonly title: string;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
   readonly slug: string;
   readonly dailyDate: string | null;
   readonly excerpt: string;
@@ -259,6 +267,8 @@ export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
   title: z.string().trim().max(300).default(""),
+  icon: documentIconSchema.nullable().optional(),
+  docStatus: documentStatusSchema.nullable().optional(),
   slug: z.string().trim().min(1).max(160).optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).default(""),
@@ -274,6 +284,8 @@ export type ParsedCreateDocumentInput = z.infer<typeof createDocumentInputSchema
 export const updateDocumentInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
   title: z.string().trim().max(300).optional(),
+  icon: documentIconSchema.nullable().optional(),
+  docStatus: documentStatusSchema.nullable().optional(),
   slug: z.string().trim().min(1).max(160).optional(),
   contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
   tags: z.array(z.string().trim().min(1)).optional(),

@@ -55,6 +55,8 @@ export function mapDocumentSummaryRow(
     trustTier: row.trustTier,
     ...(triage ? { triage } : {}),
     title: row.title,
+    ...(row.icon !== null && row.icon !== undefined ? { icon: row.icon } : {}),
+    ...(row.docStatus !== null && row.docStatus !== undefined ? { docStatus: row.docStatus } : {}),
     slug: row.slug,
     dailyDate: row.dailyDate,
     excerpt: row.excerpt,
@@ -99,6 +101,10 @@ export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): Outlin
     authorType: row.authorType,
     authorId: row.authorId ? asActorId(row.authorId) : null,
     sourceBindingId: row.sourceBindingId ? asThreadBindingId(row.sourceBindingId) : null,
+    ...(row.sourceDocId !== null ? { sourceDocId: asDocumentId(row.sourceDocId) } : {}),
+    ...(row.sourceHighlightId !== null
+      ? { sourceHighlightId: asHighlightId(row.sourceHighlightId) }
+      : {}),
     mirrorOfNodeId: row.mirrorOfNodeId ? asOutlineNodeId(row.mirrorOfNodeId) : null,
     rolledOverToDocId: row.rolledOverToDocId ? asDocumentId(row.rolledOverToDocId) : null,
     ...(row.taskPriority !== null ? { priority: row.taskPriority } : {}),
@@ -158,6 +164,7 @@ export function mapHighlightRow(
     id: asHighlightId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
     documentId: asDocumentId(row.documentId),
+    anchorKind: row.anchorKind ?? "quote",
     quote: row.quote,
     prefixContext: row.prefixContext,
     suffixContext: row.suffixContext,
@@ -198,6 +205,10 @@ export function mapDocumentTaskRow(row: typeof documentTasks.$inferSelect): Docu
     workspaceId: asWorkspaceId(row.workspaceId),
     sourceEngine: row.sourceEngine,
     docId: asDocumentId(row.docId),
+    ...(row.sourceDocId !== null ? { sourceDocId: asDocumentId(row.sourceDocId) } : {}),
+    ...(row.sourceHighlightId !== null
+      ? { sourceHighlightId: asHighlightId(row.sourceHighlightId) }
+      : {}),
     blockKey: row.blockKey,
     lineIndex: row.lineIndex,
     title: row.title,

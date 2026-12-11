@@ -49,6 +49,7 @@ export function createTasksResource(transport: InkadeHttpTransport): TasksResour
       status: params.status,
       sourceEngine: params.sourceEngine,
       spaceId: params.spaceId,
+      docId: params.docId,
       tag: params.tag,
       priority: params.priority,
       bucket: params.bucket,

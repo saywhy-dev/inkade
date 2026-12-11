@@ -45,6 +45,7 @@ import {
 export type { DesktopWorkspaceMode };
 
 export interface DesktopModeOnboardingProps {
+  readonly bare?: boolean | undefined;
   readonly initialMode?: DesktopWorkspaceMode | undefined;
   readonly initialDataDir?: string | undefined;
   readonly initialRemoteUrl?: string | undefined;
@@ -221,6 +222,65 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
     props.onModeSelected?.(nextMode);
   };
 
+  const body = (
+    <>
+      <SegmentedControl aria-label={t("desktop.onboardingTitle")}>
+        <SegmentedControlItem data-testid="desktop-mode-local-btn" onClick={() => handleSelectMode("local")} pressed={state.mode === "local"}>
+          <DatabaseIcon className="size-3.5" /><span>{t("desktop.localModeTitle")}</span>
+        </SegmentedControlItem>
+        <SegmentedControlItem data-testid="desktop-mode-remote-btn" onClick={() => handleSelectMode("remote")} pressed={state.mode === "remote"}>
+          <ServerIcon className="size-3.5" /><span>{t("desktop.remoteModeTitle")}</span>
+        </SegmentedControlItem>
+      </SegmentedControl>
+      {state.mode === "local" ? (
+        <LocalModePanel
+          busy={state.busy} cloudSyncResult={state.cloudSyncResult} dataDir={state.dataDir}
+          onCheckDataDir={() => void handleCheckDataDir()}
+          onDataDirChange={(value) => setState((prev) => ({ ...prev, dataDir: value, cloudSyncResult: null }))}
+          onStartLocal={() => void handleStartLocal()} onStopLocal={() => void handleStopLocal()} status={state.status}
+        />
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">{t("desktop.remoteModeDescription")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-64 flex-1">
+              <Input
+                aria-label={t("desktop.remoteUrlLabel")}
+                onChange={(event) => setState((prev) => ({ ...prev, remoteUrl: event.target.value }))}
+                placeholder={t("desktop.remoteUrlPlaceholder")} type="url" value={state.remoteUrl}
+              />
+            </div>
+            <Button data-testid="desktop-connect-remote-btn" disabled={state.busy || !state.remoteUrl.trim()} onClick={() => void handleConnectRemote()} size="sm">
+              <GlobeIcon className="size-3.5" /><span>{t("desktop.remoteConnectAction")}</span>
+            </Button>
+          </div>
+        </div>
+      )}
+      {state.errorMessage ? (
+        <InlineCallout icon={<AlertCircleIcon className="size-4" />} testId="desktop-onboarding-error" tone="danger">
+          {t("desktop.statusErrorPrefix", { message: state.errorMessage })}
+        </InlineCallout>
+      ) : null}
+    </>
+  );
+
+  if (props.bare) {
+    return (
+      <div className="space-y-4 p-4 sm:p-5" data-testid="desktop-mode-onboarding">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MonitorIcon className="size-4 text-muted-foreground" />
+            <span className="text-sm font-medium text-foreground">{t("desktop.onboardingTitle")}</span>
+          </div>
+          <Badge data-testid="desktop-sidecar-status-badge" variant={state.status.running ? "success" : "secondary"}>
+            {state.status.running ? t("desktop.sidecarStatusRunning", { port: state.status.port ?? 0 }) : t("desktop.sidecarStatusStopped")}
+          </Badge>
+        </div>
+        {body}
+      </div>
+    );
+  }
+
   return (
     <Card data-testid="desktop-mode-onboarding">
       <CardHeader>
@@ -235,45 +295,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
         </div>
         <CardDescription>{t("desktop.onboardingSubtitle")}</CardDescription>
       </CardHeader>
-      <CardPanel className="space-y-4">
-        <SegmentedControl aria-label={t("desktop.onboardingTitle")}>
-          <SegmentedControlItem data-testid="desktop-mode-local-btn" onClick={() => handleSelectMode("local")} pressed={state.mode === "local"}>
-            <DatabaseIcon className="size-3.5" /><span>{t("desktop.localModeTitle")}</span>
-          </SegmentedControlItem>
-          <SegmentedControlItem data-testid="desktop-mode-remote-btn" onClick={() => handleSelectMode("remote")} pressed={state.mode === "remote"}>
-            <ServerIcon className="size-3.5" /><span>{t("desktop.remoteModeTitle")}</span>
-          </SegmentedControlItem>
-        </SegmentedControl>
-        {state.mode === "local" ? (
-          <LocalModePanel
-            busy={state.busy} cloudSyncResult={state.cloudSyncResult} dataDir={state.dataDir}
-            onCheckDataDir={() => void handleCheckDataDir()}
-            onDataDirChange={(value) => setState((prev) => ({ ...prev, dataDir: value, cloudSyncResult: null }))}
-            onStartLocal={() => void handleStartLocal()} onStopLocal={() => void handleStopLocal()} status={state.status}
-          />
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">{t("desktop.remoteModeDescription")}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-64 flex-1">
-                <Input
-                  aria-label={t("desktop.remoteUrlLabel")}
-                  onChange={(event) => setState((prev) => ({ ...prev, remoteUrl: event.target.value }))}
-                  placeholder={t("desktop.remoteUrlPlaceholder")} type="url" value={state.remoteUrl}
-                />
-              </div>
-              <Button data-testid="desktop-connect-remote-btn" disabled={state.busy || !state.remoteUrl.trim()} onClick={() => void handleConnectRemote()} size="sm">
-                <GlobeIcon className="size-3.5" /><span>{t("desktop.remoteConnectAction")}</span>
-              </Button>
-            </div>
-          </div>
-        )}
-        {state.errorMessage ? (
-          <InlineCallout icon={<AlertCircleIcon className="size-4" />} testId="desktop-onboarding-error" tone="danger">
-            {t("desktop.statusErrorPrefix", { message: state.errorMessage })}
-          </InlineCallout>
-        ) : null}
-      </CardPanel>
+      <CardPanel className="space-y-4">{body}</CardPanel>
     </Card>
   );
 }

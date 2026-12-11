@@ -5,6 +5,7 @@ import {
   isSystemSpaceId,
 } from "@inkade/core";
 import type {
+  CanonicalFilterRule,
   DocumentRecord,
   OutlineNode,
   PropertyFieldDefinition,
@@ -113,6 +114,18 @@ export function topologicallySortOutlineNodes(nodes: readonly OutlineNode[]): Ou
   return sorted;
 }
 
+function mapFilterRulesSpaceIds(
+  rules: readonly CanonicalFilterRule[] | undefined,
+  idMap: ReadonlyMap<string, string>,
+): CanonicalFilterRule[] | undefined {
+  if (!rules) return undefined;
+  return rules.map((rule) =>
+    rule.dimId === "space"
+      ? { ...rule, values: rule.values.map((val) => idMap.get(val) ?? val) }
+      : rule,
+  );
+}
+
 export function mapSavedViewFilter(
   filter: SavedViewFilter,
   idMap: ReadonlyMap<string, string>,
@@ -120,17 +133,21 @@ export function mapSavedViewFilter(
   const remappedSpaceId = filter.spaceId
     ? asSpaceId(idMap.get(filter.spaceId) ?? filter.spaceId)
     : undefined;
+  const remappedRules = mapFilterRulesSpaceIds(filter.rules, idMap);
+  const remappedTaskRules = mapFilterRulesSpaceIds(filter.taskFilter?.rules, idMap);
   const remappedTaskFilter = filter.taskFilter
     ? {
         ...filter.taskFilter,
         ...(filter.taskFilter.spaceId !== undefined
           ? { spaceId: asSpaceId(idMap.get(filter.taskFilter.spaceId) ?? filter.taskFilter.spaceId) }
           : {}),
+        ...(remappedTaskRules !== undefined ? { rules: remappedTaskRules } : {}),
       }
     : undefined;
   return {
     ...filter,
     ...(remappedSpaceId !== undefined ? { spaceId: remappedSpaceId } : {}),
+    ...(remappedRules !== undefined ? { rules: remappedRules } : {}),
     ...(remappedTaskFilter !== undefined ? { taskFilter: remappedTaskFilter } : {}),
   };
 }

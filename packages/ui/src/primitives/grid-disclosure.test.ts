@@ -14,6 +14,7 @@ describe("grid-disclosure", () => {
 
     expect(html).toContain('data-slot="grid-disclosure"');
     expect(html).toContain('data-open="false"');
+    expect(html).toContain("duration-[var(--duration-fast)]");
     expect(html).toContain("grid-template-rows:0fr");
     expect(html).toContain("opacity:0");
     expect(html).toContain('aria-hidden="true"');
@@ -21,15 +22,17 @@ describe("grid-disclosure", () => {
     expect(html).toContain("Hidden body");
   });
 
-  it("renders 1fr expanded state without inert when open", () => {
+  it("renders 1fr expanded state without inert when open and supports quick duration", () => {
     const html = renderToStaticMarkup(
       React.createElement(GridDisclosure, {
         open: true,
+        duration: "quick",
         children: React.createElement("div", null, "Expanded body"),
       }),
     );
 
     expect(html).toContain('data-open="true"');
+    expect(html).toContain("duration-[var(--duration-quick)]");
     expect(html).toContain("grid-template-rows:1fr");
     expect(html).toContain("opacity:1");
     expect(html).not.toContain('aria-hidden="true"');

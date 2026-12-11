@@ -12,11 +12,20 @@ import {
 } from "@inkade/core";
 import { initInkadeI18n, useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
   makeTestBinding,
+  makeTestDoc,
   makeTestNode,
   makeTestSpace,
 } from "../../test-utils/factories.ts";
@@ -24,6 +33,7 @@ import { createTestQueryClient, renderWithApp } from "../../test-utils/render-wi
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
 import { TopHeaderBar } from "../../components/TopHeaderBar.tsx";
+import { DailyOutlineView } from "./DailyOutlineView.tsx";
 import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-menu-entries.tsx";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { buildVisibleScheduleGroups, indexSpacesById } from "./selectors.ts";
@@ -347,6 +357,67 @@ describe("useThreadBindingControlMutations", () => {
       ).not.toBeNull();
     } finally {
       await inboxTop.unmount();
+    }
+  });
+
+  it("wraps non-kanban DailyOutlineView in DocumentCanvasFrame while keeping kanban full-width", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevScrollTo = globalThis.scrollTo;
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: () => {} });
+    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, value: () => {} });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = url.includes("/api/v1/daily/")
+        ? { document: makeTestDoc({ kind: "outline", dailyDate: "2026-12-11" }), nodes: [] }
+        : url.includes("/api/v1/workspaces/summary")
+          ? { docCount: 1, taskCount: 0, inboxCount: 0 }
+          : [];
+      return Promise.resolve(
+        new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const mountDailyMode = async (view: "tasks" | "kanban") => {
+      const rootRoute = createRootRoute({ component: () => <Outlet /> });
+      const dailyRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/",
+        component: () => <DailyOutlineView date="2026-12-11" embedded hideHeader urlState={{ view }} />,
+      });
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([dailyRoute]),
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      });
+      return renderWithApp(<RouterProvider router={router} />, {
+        container: harness?.container,
+        client,
+      });
+    };
+
+    const tasksHandle = await mountDailyMode("tasks");
+    try {
+      const bodyContainer = harness.container.querySelector('[data-testid="daily-body-container"]');
+      expect(bodyContainer).not.toBeNull();
+      const canvas = bodyContainer?.querySelector('[data-slot="document-canvas"]');
+      expect(canvas).not.toBeNull();
+      expect(canvas?.getAttribute("data-has-margin-rail")).toBe("false");
+    } finally {
+      await tasksHandle.unmount();
+    }
+
+    const kanbanHandle = await mountDailyMode("kanban");
+    try {
+      const bodyContainer = harness.container.querySelector('[data-testid="daily-body-container"]');
+      expect(bodyContainer).not.toBeNull();
+      expect(bodyContainer?.className).toContain("max-w-none");
+      expect(bodyContainer?.querySelector('[data-slot="document-canvas"]')).toBeNull();
+    } finally {
+      await kanbanHandle.unmount();
+      if (prevScrollTo === undefined) {
+        delete (globalThis as Record<string, unknown>)["scrollTo"];
+      } else {
+        Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: prevScrollTo });
+      }
     }
   });
 });

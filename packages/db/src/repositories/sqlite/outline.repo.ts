@@ -127,6 +127,8 @@ export class SqliteOutlineRepo implements OutlineRepo {
         authorType: input.authorType ?? "human",
         authorId: input.authorId ?? null,
         sourceBindingId: input.sourceBindingId ?? null,
+        sourceDocId: input.sourceDocId ?? null,
+        sourceHighlightId: input.sourceHighlightId ?? null,
         mirrorOfNodeId: input.mirrorOfNodeId ?? null,
         priority: input.priority ?? null,
         scheduledDate,

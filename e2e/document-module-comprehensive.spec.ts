@@ -605,7 +605,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       clientWidth: el.clientWidth,
     }));
     expect(popupMetrics.scrollWidth).toBeLessThanOrEqual(popupMetrics.clientWidth + 1);
-    for (const measureLabel of ["65ch 窄版", "72ch 标准", "88ch 宽版", "全宽铺满"]) {
+    for (const measureLabel of ["专注窄栏 (672px)", "标准阅读 (768px)", "宽幅文档 (960px)", "全宽画布"]) {
       const btn = prefsPanel.getByRole("button", { name: measureLabel });
       await expect(btn).toBeVisible();
       const btnBox = await btn.boundingBox();
@@ -854,6 +854,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
 
       // 5b. Cross-paragraph backward text drag: preserves non-collapsed visible TextSelection
       await page.mouse.click(pmBox.x + pmBox.width + 60, h2Box.y - 35);
+      await expect(bubbleMenu).toBeHidden();
       await page.mouse.move(p2Box.x + 180, p2Box.y + p2Box.height / 2);
       await page.mouse.down();
       await page.mouse.move(p1Box.x + 24, p1Box.y + p1Box.height / 2, { steps: 10 });
@@ -1030,7 +1031,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       const pillBar = touchPage.getByTestId("table-touch-pill-bar");
       await expect(pillBar).toBeVisible();
 
-      const headerRow = pm.locator("table thead").first();
+      const headerRow = pm.locator("table tr").first();
       const [pillBox, headerBox] = await Promise.all([
         pillBar.boundingBox(),
         headerRow.boundingBox(),

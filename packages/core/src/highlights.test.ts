@@ -10,6 +10,7 @@ function makeHighlight(
   return {
     workspaceId: asWorkspaceId("ws_1"),
     documentId: asDocumentId("doc_1"),
+    anchorKind: "quote",
     prefixContext: "",
     suffixContext: "",
     color: "amber",

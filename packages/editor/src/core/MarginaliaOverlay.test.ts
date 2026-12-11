@@ -10,14 +10,17 @@ import {
   type HighlightComment,
 } from "@inkade/core";
 import {
+  computeMarginaliaLayout,
+  DocumentCanvasFrame,
   estimateMarginaliaCardHeight,
   filterMarginaliaHighlights,
   formatThreadReceiptInfo,
   MarginaliaOverlay,
   matchHighlightAnchor,
+  partitionMarginaliaHighlights,
   resolveHighlightBinding,
   resolveMarginaliaCollisions,
-} from "./MarginaliaOverlay.tsx";
+} from "./index.ts";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -87,6 +90,7 @@ function makeHighlight(
     id: asHighlightId(id),
     workspaceId: asWorkspaceId("ws_default"),
     documentId: asDocumentId("doc_1"),
+    anchorKind: "quote",
     quote: "Quote",
     prefixContext: "",
     suffixContext: "",
@@ -253,5 +257,123 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).toContain("min-w-0");
     expect(html).toContain("[overflow-wrap:anywhere]");
     expect(html).toContain("break-all");
+  });
+
+  it("partitions anchorKind=document discussions out of anchored rail and orphanHighlights", () => {
+    const docDiscussion = makeHighlight("hlt_doc", {
+      anchorKind: "document",
+      quote: "",
+      noteMarkdown: "Whole document feedback",
+    });
+    const orphanQuote = makeHighlight("hlt_orphan", {
+      anchorKind: "quote",
+      quote: "Vanished paragraph",
+    });
+
+    const partitioned = partitionMarginaliaHighlights([docDiscussion, orphanQuote]);
+    expect(partitioned.documentDiscussions).toEqual([docDiscussion]);
+    expect(partitioned.anchoredHighlights).toEqual([orphanQuote]);
+
+    const layout = computeMarginaliaLayout({
+      filteredHighlights: [docDiscussion, orphanQuote],
+      anchoredBindings: [],
+      anchorPositions: [],
+      commentsByHighlightId: {},
+      measuredHeights: {},
+      hasReplyForm: true,
+      deliveryReceipts: {},
+      bindings: [],
+    });
+    expect(layout.orphanHighlights.map((h) => h.id)).toEqual([orphanQuote.id]);
+    expect(layout.anchoredCards).toHaveLength(0);
+  });
+
+  it("locks activeId to idealTop and nudges neighbors bidirectionally without overlap", () => {
+    const laidOut = resolveMarginaliaCollisions(
+      [
+        { id: "c1", idealTop: 180, estimatedHeight: 84 },
+        { id: "c2", idealTop: 220, estimatedHeight: 190 },
+        { id: "c3", idealTop: 260, estimatedHeight: 84 },
+      ],
+      { gap: 10, activeId: "c2" },
+    );
+
+    expect(laidOut.map((item) => item.id)).toEqual(["c1", "c2", "c3"]);
+    expect(laidOut[1]?.top).toBe(220);
+    expect(laidOut[0]?.top).toBe(126); // 220 - 10 - 84
+    expect(laidOut[2]?.top).toBe(420); // 220 + 190 + 10
+  });
+
+  it("keeps folded resting card height compact without reserving 104px reply box", () => {
+    const openHl = makeHighlight("hlt_open", { noteMarkdown: "Concise note" });
+    const comments = [makeComment("cmt_1"), makeComment("cmt_2")];
+    const foldedHeight = estimateMarginaliaCardHeight(openHl, comments, {
+      isExpanded: false,
+      hasReplyForm: false,
+      ignoreBoilerplateNote: true,
+    });
+    const expandedHeight = estimateMarginaliaCardHeight(openHl, comments, {
+      isExpanded: true,
+      hasReplyForm: true,
+      ignoreBoilerplateNote: true,
+    });
+    expect(foldedHeight).toBeLessThanOrEqual(108);
+    expect(expandedHeight - foldedHeight).toBeGreaterThanOrEqual(104);
+  });
+
+  it("renders DocumentCanvasFrame with 3-track grid classes and data attributes", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(DocumentCanvasFrame, {
+        measure: "72ch",
+        hasMarginRail: true,
+        header: React.createElement("div", null, "Hero"),
+        marginRail: React.createElement("div", null, "Rail"),
+        children: React.createElement("div", null, "Prose"),
+      }),
+    );
+    expect(html).toContain('data-slot="document-canvas"');
+    expect(html).toContain('data-doc-measure="72ch"');
+    expect(html).toContain('data-has-margin-rail="true"');
+    expect(html).toContain("inkade-doc-canvas-grid");
+    expect(html).toContain("inkade-doc-canvas-main");
+    expect(html).toContain("inkade-doc-canvas-rail");
+  });
+
+  it("renders convert-to-task actions and live linked task checkboxes on highlight cards", () => {
+    initInkadeI18n("en-US");
+    const highlight = makeHighlight("hlt_task_link", {
+      quote: "Actionable highlight quote",
+      noteMarkdown: "Follow up on sync protocol",
+    });
+    const overlayNode = React.createElement(MarginaliaOverlay, {
+      highlights: [highlight],
+      anchorPositions: [
+        {
+          kind: "highlight",
+          id: highlight.id,
+          top: 40,
+        },
+      ],
+      onConvertToTask: () => undefined,
+      onToggleLinkedTask: () => undefined,
+      linkedTasksByHighlightId: {
+        [highlight.id]: [
+          { id: "nod_task_1", title: "Audit sync push path", completed: false },
+          { id: "nod_task_2", title: "Ship Wave 3B badge", completed: true },
+        ],
+      },
+      mode: "inline",
+    });
+    const html = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: overlayNode,
+      }),
+    );
+    expect(html).toContain(`data-testid="marginalia-convert-task-${highlight.id}"`);
+    expect(html).toContain(`data-testid="marginalia-footer-convert-task-${highlight.id}"`);
+    expect(html).toContain(`data-testid="marginalia-linked-tasks-${highlight.id}"`);
+    expect(html).toContain("Audit sync push path");
+    expect(html).toContain("Ship Wave 3B badge");
   });
 });

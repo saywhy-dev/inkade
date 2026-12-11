@@ -8,6 +8,7 @@ import type {
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  useInkadeAttachments,
   useInkadeBridgeSessions,
   useInkadeClient,
   useInkadeCommentThreads,
@@ -159,6 +160,7 @@ export function useDocumentSecondaryQueries({
   const activeHighlights = highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
   const commentThreadsQuery = useInkadeCommentThreads(documentId, "all");
   const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: !isReadOnly });
+  const attachmentsQuery = useInkadeAttachments(documentId ? { documentId } : {}, { enabled: Boolean(documentId) });
   const commentsByHighlightId = useMemo<Readonly<Record<string, readonly HighlightComment[]>>>(() => {
     const threads = commentThreadsQuery.data ?? [];
     if (threads.length === 0) return {};
@@ -186,6 +188,7 @@ export function useDocumentSecondaryQueries({
   return {
     spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, bindingsQuery, highlightsQuery,
     activeHighlights, commentsByHighlightId, onlineBridgeSessions: bridgeSessionsQuery.data ?? [],
+    attachmentsQuery, attachments: attachmentsQuery.data ?? [],
     allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj,
     spaceName: spaceObj?.name ?? doc?.spaceId ?? "",
     activeSpaces: spaces.filter((s) => s.archivedAt === null),

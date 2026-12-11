@@ -17,7 +17,7 @@ export function scrollToHighlightInPage(params: {
 }): boolean {
   const { highlights, highlightId, readerOpen, readerArticleEl, readerScrollEl, onPulse } = params;
   const target = highlights.find((h) => h.id === highlightId);
-  if (!target) return false;
+  if (!target || target.anchorKind === "document" || target.quote.trim().length === 0) return false;
   const scopeRoot = readerOpen && readerArticleEl ? readerArticleEl : document.body;
   const located = locateHighlightRange(
     document,

@@ -13,6 +13,7 @@ export interface InboxViewUrlState {
   readonly tab?: InboxFilterTab | undefined;
   readonly q?: string | undefined;
   readonly item?: string | undefined;
+  readonly filter?: string | undefined;
 }
 
 export interface InboxViewProps {

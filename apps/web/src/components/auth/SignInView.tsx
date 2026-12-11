@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys, type InkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { useInkadeMutation } from "@inkade/sdk/react";
 import {
   Button,
@@ -21,6 +22,7 @@ import {
   TabsTab,
 } from "@inkade/ui";
 import { KeyIcon, LoginIcon, UserPlusIcon } from "@inkade/ui/icons";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -28,10 +30,13 @@ import { z } from "zod";
 import {
   getInkadeClient,
   getStoredBearerToken,
+  setActiveWorkspaceId,
   setStoredBearerToken,
   signInWithEmail,
   signUpWithEmail,
 } from "../../lib/api.ts";
+import { clearCachedSessionSnapshot } from "../../lib/session-snapshot.ts";
+import { invokeRegisteredWebSyncSessionPurge } from "../../lib/sync-session-purge.ts";
 import { AuthEntrySplitLayout } from "./AuthEntrySplitLayout.tsx";
 
 type SignInTab = "signin" | "signup" | "token";
@@ -193,10 +198,76 @@ function SignInTabPanels({
   );
 }
 
+function isSamePrincipal(
+  previous: WhoAmIScopeResponse | undefined,
+  next: WhoAmIScopeResponse,
+): boolean {
+  if (!previous) return true;
+  return previous.userId === next.userId && previous.workspaceId === next.workspaceId;
+}
+
+async function finalizeCrossAccountRelogin(queryClient: QueryClient): Promise<void> {
+  await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+  setActiveWorkspaceId(null);
+  clearCachedSessionSnapshot();
+  queryClient.clear();
+}
+
+async function executeSignInSubmission(params: {
+  readonly client: InkadeClient;
+  readonly queryClient: QueryClient;
+  readonly values: SignInFormValues;
+  readonly preserveSessionOnRelogin: boolean;
+  readonly enterTokenError: string;
+}): Promise<void> {
+  const { client, queryClient, values, preserveSessionOnRelogin, enterTokenError } = params;
+  const previousWhoami = preserveSessionOnRelogin
+    ? queryClient.getQueryData<WhoAmIScopeResponse>(inkadeQueryKeys.whoami())
+    : undefined;
+
+  if (values.tab === "signin") {
+    if (!preserveSessionOnRelogin) {
+      await signInWithEmail(values.email.trim(), values.password);
+      return;
+    }
+    await client.auth.signInEmail({ email: values.email.trim(), password: values.password });
+    let activeClient = client;
+    if (getStoredBearerToken()) {
+      setStoredBearerToken(null);
+      activeClient = getInkadeClient();
+    }
+    const freshWhoami = await activeClient.auth.whoami();
+    if (isSamePrincipal(previousWhoami, freshWhoami)) {
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
+    } else {
+      await finalizeCrossAccountRelogin(queryClient);
+    }
+    return;
+  }
+
+  if (values.tab === "signup") {
+    await signUpWithEmail(values.name.trim(), values.email.trim(), values.password);
+    return;
+  }
+
+  const clean = values.token.trim();
+  if (!clean) throw new Error(enterTokenError);
+  setStoredBearerToken(clean);
+  const freshWhoami = await getInkadeClient().auth.whoami();
+  if (preserveSessionOnRelogin) {
+    if (isSamePrincipal(previousWhoami, freshWhoami)) {
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
+    } else {
+      await finalizeCrossAccountRelogin(queryClient);
+    }
+  }
+}
+
 export interface SignInViewProps {
-  readonly onAuthenticated: () => void;
+  readonly onAuthenticated: () => void | Promise<void>;
   readonly compact?: boolean | undefined;
   readonly embedded?: boolean | undefined;
+  readonly preserveSessionOnRelogin?: boolean | undefined;
   readonly initialError?: string | null | undefined;
   readonly allowSignup?: boolean | undefined;
 }
@@ -205,10 +276,12 @@ export function SignInView({
   onAuthenticated,
   compact = false,
   embedded = false,
+  preserveSessionOnRelogin = false,
   initialError = null,
   allowSignup = true,
 }: SignInViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const schema = useMemo(() => createSignInSchema(t), [t]);
 
   const form = useForm<SignInFormValues>({
@@ -219,23 +292,19 @@ export function SignInView({
 
   const authMutation = useInkadeMutation(
     {
-      mutationFn: async (_client, values: SignInFormValues) => {
-        if (values.tab === "signin") {
-          await signInWithEmail(values.email.trim(), values.password);
-          return;
-        }
-        if (values.tab === "signup") {
-          await signUpWithEmail(values.name.trim(), values.email.trim(), values.password);
-          return;
-        }
-        const clean = values.token.trim();
-        if (!clean) throw new Error(t("auth.enterApiToken"));
-        setStoredBearerToken(clean);
-        await getInkadeClient().auth.whoami();
-      },
+      mutationFn: (client, values: SignInFormValues) =>
+        executeSignInSubmission({
+          client,
+          queryClient,
+          values,
+          preserveSessionOnRelogin,
+          enterTokenError: t("auth.enterApiToken"),
+        }),
     },
     {
-      onSuccess: () => onAuthenticated(),
+      onSuccess: () => {
+        void onAuthenticated();
+      },
       onError: (_err, variables) => {
         if (variables.tab === "token") setStoredBearerToken(null);
       },
@@ -249,40 +318,44 @@ export function SignInView({
     token: t("auth.enterWithToken"),
   };
 
+  const tabsFormElement = (
+    <Tabs
+      className="gap-4"
+      onValueChange={(next) => {
+        if (!isSignInTab(next, allowSignup)) return;
+        form.setValue("tab", next);
+        form.clearErrors();
+      }}
+      value={tab}
+    >
+      <TabsList className="w-full">
+        <TabsTab value="signin"><LoginIcon />{t("auth.tabSignIn")}</TabsTab>
+        {allowSignup && <TabsTab value="signup"><UserPlusIcon />{t("auth.tabSignUp")}</TabsTab>}
+        <TabsTab value="token"><KeyIcon />{t("auth.tabToken")}</TabsTab>
+      </TabsList>
+      <Form {...form}>
+        <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
+          <SignInTabPanels allowSignup={allowSignup} embedded={embedded} form={form} />
+          {(authMutation.error || initialError) && (
+            <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
+              {authMutation.error instanceof Error ? authMutation.error.message : initialError ?? t("auth.authFailed")}
+            </p>
+          )}
+          <Button loading={authMutation.isPending} type="submit">{submitLabels[tab]}</Button>
+        </form>
+      </Form>
+    </Tabs>
+  );
+
+  if (embedded && compact) return tabsFormElement;
+
   const cardElement = (
     <Card className="w-full max-w-md">
       <CardHeader>
         <CardTitle>{t("auth.signInTitle")}</CardTitle>
         <CardDescription>{t("auth.signInDescription")}</CardDescription>
       </CardHeader>
-      <CardPanel>
-        <Tabs
-          className="gap-4"
-          onValueChange={(next) => {
-            if (!isSignInTab(next, allowSignup)) return;
-            form.setValue("tab", next);
-            form.clearErrors();
-          }}
-          value={tab}
-        >
-          <TabsList className="w-full">
-            <TabsTab value="signin"><LoginIcon />{t("auth.tabSignIn")}</TabsTab>
-            {allowSignup && <TabsTab value="signup"><UserPlusIcon />{t("auth.tabSignUp")}</TabsTab>}
-            <TabsTab value="token"><KeyIcon />{t("auth.tabToken")}</TabsTab>
-          </TabsList>
-          <Form {...form}>
-            <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
-              <SignInTabPanels allowSignup={allowSignup} embedded={embedded} form={form} />
-              {(authMutation.error || initialError) && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
-                  {authMutation.error instanceof Error ? authMutation.error.message : initialError ?? t("auth.authFailed")}
-                </p>
-              )}
-              <Button loading={authMutation.isPending} type="submit">{submitLabels[tab]}</Button>
-            </form>
-          </Form>
-        </Tabs>
-      </CardPanel>
+      <CardPanel>{tabsFormElement}</CardPanel>
     </Card>
   );
 

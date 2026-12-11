@@ -64,7 +64,16 @@ export {
   type GlideRect,
 } from "./glide-highlight.tsx";
 export {
+  getSemanticHueEntry,
+  isSemanticHue,
+  SEMANTIC_HUES,
+  SEMANTIC_PALETTE,
+  type SemanticHue,
+  type SemanticPaletteEntry,
+} from "../theme/semantic-palette.ts";
+export {
   GridDisclosure,
+  type GridDisclosureDuration,
   type GridDisclosureProps,
 } from "./grid-disclosure.tsx";
 export {

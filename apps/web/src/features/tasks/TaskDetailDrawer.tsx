@@ -1,21 +1,33 @@
-import type {
-  AdeThreadBinding,
-  DocumentId,
-  DocumentSummary,
-  Space,
-  UpdateTaskInput,
-  WorkspaceTaskItem,
+import {
+  extractWikilinks,
+  resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
+  type DocumentId,
+  type DocumentSummary,
+  type HighlightId,
+  type OutlineNodeId,
+  type Space,
+  type UpdateTaskInput,
+  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
-import { AdeThreadChip } from "@inkade/editor/core";
+import { AdeThreadChip, findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Drawer, DrawerPanel, DrawerPopup } from "@inkade/ui";
+import { Button, DocumentKindIcon, Drawer, DrawerPanel, DrawerPopup } from "@inkade/ui";
+import { Link2Icon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
+import { useAppNavigation } from "../shell/navigation.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskDetailHeader } from "./components/TaskDetailHeader.tsx";
-import { TaskDetailNotesPanel } from "./components/TaskDetailNotesPanel.tsx";
+import {
+  extractFallbackHighlightQuote,
+  TaskDetailNotesPanel,
+  TaskDetailSubtasksSection,
+  TaskSourceProvenanceCard,
+} from "./components/TaskDetailNotesPanel.tsx";
 import { TaskDetailPropertyStrip } from "./components/TaskDetailPropertyStrip.tsx";
 import { useTaskDraftAutosave } from "./hooks/useTaskDraftAutosave.ts";
 
@@ -41,6 +53,58 @@ export interface TaskDetailDrawerProps {
     | ((item: WorkspaceTaskItem, noteMarkdown: string) => Promise<string | null>)
     | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void | Promise<unknown>) | undefined;
+}
+
+function collectLinkedWorkspaceDocs(
+  texts: readonly string[],
+  workspaceDocs: readonly DocumentSummary[],
+): readonly DocumentSummary[] {
+  if (workspaceDocs.length === 0) return [];
+  const seen = new Set<string>();
+  const matched: DocumentSummary[] = [];
+  for (const text of texts) {
+    if (!text.includes("[[")) continue;
+    for (const link of extractWikilinks(text)) {
+      const target = link.targetSlugOrTitle.trim();
+      if (!target || target.startsWith("ade:")) continue;
+      const doc = findWorkspaceDocByTarget(workspaceDocs, target, (d) => resolveDocumentDisplayTitle(d, ""));
+      if (!doc || seen.has(doc.id)) continue;
+      seen.add(doc.id);
+      matched.push(doc);
+    }
+  }
+  return matched;
+}
+
+function TaskLinkedDocumentsStrip({
+  linkedDocs,
+  onOpen,
+  onSidePeek,
+}: {
+  readonly linkedDocs: readonly DocumentSummary[];
+  readonly onOpen: (docId: DocumentId) => void;
+  readonly onSidePeek: (docId: DocumentId) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (linkedDocs.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="task-detail-linked-docs">
+      <Link2Icon aria-label={t("inspector.outboundRelations")} className="size-3.5 shrink-0 text-muted-foreground" />
+      {linkedDocs.map((doc) => (
+        <div className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/70 bg-muted/30 py-0.5 pr-1 pl-2 text-xs" key={doc.id}>
+          <button className="flex min-w-0 cursor-pointer items-center gap-1 text-left text-foreground hover:underline" data-testid={`task-linked-doc-${doc.id}`} onClick={() => onOpen(doc.id)} type="button">
+            <DocumentKindIcon className="shrink-0 text-muted-foreground" kind={doc.kind} size="xs" />
+            <span className="max-w-44 truncate">{resolveDocumentDisplayTitle(doc, t("common.untitled"))}</span>
+          </button>
+          <Button aria-label={t("document.openInSidePeek")} data-testid={`task-linked-doc-side-peek-${doc.id}`} onClick={() => onSidePeek(doc.id)} size="icon-xs" title={t("document.openInSidePeek")} type="button" variant="ghost">
+            <SidebarRightIcon className="size-3" />
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function TaskDetailTitleField({
@@ -104,13 +168,22 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     item, open, todayDate, readonly = false, pending = false, deleting = false,
     convertingNoteToDoc = false, space, spaces = [], workspaceDocs = [],
     onOpenChange, onSave, onToggleComplete, onDispatchAde, onOpenBinding,
-    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument,
+    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onToggleSubtask,
   } = props;
+  const navigation = useAppNavigation();
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const autosave = useTaskDraftAutosave({
     item, open, todayDate, readonly, onSave, onDelete, onConvertNoteToDoc,
     onClose: () => onOpenChange(false),
   });
+  const linkedDocs = useMemo(
+    () => collectLinkedWorkspaceDocs([autosave.titleDraft, autosave.noteDraft], workspaceDocs),
+    [autosave.noteDraft, autosave.titleDraft, workspaceDocs],
+  );
+  const fallbackQuote = useMemo(
+    () => extractFallbackHighlightQuote(autosave.noteDraft || item?.node.noteMarkdown),
+    [autosave.noteDraft, item?.node.noteMarkdown],
+  );
 
   const handleDrawerOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
@@ -129,6 +202,15 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
   }
 
   const isMarkdownEngine = isMarkdownTaskItem(item);
+  const openLinkedDoc = (docId: DocumentId, highlightId?: HighlightId | null): void => {
+    autosave.flushPendingTextEdits();
+    onOpenDocument?.(docId);
+    navigation.openDocument(docId, highlightId ? { highlight: highlightId } : undefined);
+  };
+  const openDocInSidePeek = (docId: DocumentId): void => {
+    autosave.flushPendingTextEdits();
+    useWorkspaceShellStore.getState().openSidePeek(docId);
+  };
 
   return (
     <Drawer onOpenChange={handleDrawerOpenChange} open={open} side="right">
@@ -166,12 +248,26 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
             recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft}
             startTimeDraft={autosave.startTimeDraft} todayDate={todayDate}
           />
+          <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
+          <TaskSourceProvenanceCard
+            fallbackQuote={fallbackQuote}
+            fallbackTitle={item.document.title}
+            onJump={() => { if (item.node.sourceDocId) openLinkedDoc(item.node.sourceDocId, item.node.sourceHighlightId); }}
+            onSidePeek={() => { if (item.node.sourceDocId) openDocInSidePeek(item.node.sourceDocId); }}
+            open={open}
+            sourceDocId={item.node.sourceDocId}
+            sourceHighlightId={item.node.sourceHighlightId}
+            workspaceDocs={workspaceDocs}
+          />
           {item.bindings.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {item.bindings.map((binding) => (
                 <AdeThreadChip binding={binding} key={binding.id} onOpenInAde={onOpenBinding} />
               ))}
             </div>
+          )}
+          {item.subtasks && item.subtasks.length > 0 && (
+            <TaskDetailSubtasksSection key={item.node.id} onExternalToggle={onToggleSubtask} readonly={readonly} subtasks={item.subtasks} />
           )}
           <TaskDetailNotesPanel
             docId={item.document.id} isMarkdownEngine={isMarkdownEngine} nodeId={item.node.id}

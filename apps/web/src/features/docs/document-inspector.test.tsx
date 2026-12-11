@@ -4,23 +4,30 @@ import {
   asAttachmentId,
   asDocumentAssetId,
   asDocumentId,
+  asHighlightId,
   asLinkId,
   asShareLinkId,
   asSpaceId,
   asSpacePropertySchemaId,
   asWorkspaceId,
+  type AttachmentRecord,
   type DocumentAsset,
+  type DocumentHighlight,
   type DocumentLink,
   type DocumentRecord,
   type PropertyFieldDefinition,
   type RelatedDocumentHit,
   type ShareLink,
   type SpacePropertySchema,
+  type WorkspaceTagEntry,
 } from "@inkade/core";
+import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
+import { InkadeI18nProvider, initInkadeI18n, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { Tabs } from "@inkade/ui";
-import { act } from "react";
+import { act, createRef } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -39,6 +46,10 @@ import {
   filterRelatedDocuments,
   InspectorRelationsTab,
 } from "./inspector/InspectorRelationsTab.tsx";
+import { DocumentHeaderBar } from "./DocumentHeaderBar.tsx";
+import { DocumentInspectorPanel } from "./DocumentInspectorPanel.tsx";
+import { DocumentPropertiesGrid } from "./DocumentPropertiesGrid.tsx";
+import { InlineTagPillEditor } from "./InlineTagPillEditor.tsx";
 import { uploadDocumentAttachmentWithOfflineFallback } from "./DocumentDetailStage.tsx";
 import { notifyAttachmentMetaReady } from "../../lib/attachment-resolver.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
@@ -522,6 +533,317 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       expect(toggle?.getAttribute("aria-pressed")).toBe("true");
       expect(harness.container.textContent).not.toContain("Same Tag Note");
       expect(harness.container.textContent).toContain("Cross Topic Serendipity");
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("renders soft-tinted TagPills with workspace colors and Combo Picker suggestions without gray wrappers", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const dom = harness;
+    const docId = asDocumentId("doc_tag_combo");
+    const spaceId = asSpaceId("spc_tag_combo");
+    const doc = makeTestDoc({ id: docId, spaceId, tags: ["architecture"], properties: {} });
+    const workspaceTags: readonly WorkspaceTagEntry[] = [
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "architecture",
+        displayName: "architecture",
+        color: "blue",
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 4,
+      },
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "convergence",
+        displayName: "convergence",
+        color: "emerald",
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 9,
+      },
+    ];
+    let updatedTags: readonly string[] = doc.tags;
+    let clickedTag: string | null = null;
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.tags(), workspaceTags);
+    const client = createTestInkadeClient();
+    client.tags.list = () => Promise.resolve(workspaceTags);
+
+    const app = await renderWithApp(
+      <InlineTagPillEditor
+        addButtonTestId="doc-meta-add-tag-btn"
+        inputTestId="doc-meta-tag-input"
+        listTestId="doc-meta-tags"
+        onNavigateTag={(tag) => {
+          clickedTag = tag;
+        }}
+        onUpdateTags={(next) => {
+          updatedTags = next;
+        }}
+        tags={doc.tags}
+        variant="strip"
+      />,
+      { container: dom.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(
+        () => dom.container.querySelector('[data-slot="tag-pill"]')?.getAttribute("data-tag-color") === "blue",
+      );
+      const pill = dom.container.querySelector<HTMLElement>('[data-slot="tag-pill"]');
+      expect(pill).not.toBeNull();
+      expect(pill?.getAttribute("data-tag-color")).toBe("blue");
+      expect(pill?.getAttribute("data-tone")).toBe("tinted");
+      expect(pill?.className).not.toContain("bg-transparent");
+      expect(pill?.parentElement?.className).not.toContain("bg-muted/45");
+
+      act(() => {
+        pill?.click();
+      });
+      expect(clickedTag as unknown).toBe("architecture");
+
+      const addBtn = dom.container.querySelector<HTMLButtonElement>('[data-testid="doc-meta-add-tag-btn"]');
+      expect(addBtn).not.toBeNull();
+      act(() => {
+        addBtn?.click();
+      });
+      await waitForCondition(() => Boolean(document.querySelector('[data-testid="doc-meta-tag-input"]')));
+      const comboOption = Array.from(document.querySelectorAll('[role="option"]')).find((el) =>
+        el.textContent?.includes("convergence"),
+      ) as HTMLElement | undefined;
+      expect(comboOption).not.toBeUndefined();
+      act(() => {
+        comboOption?.click();
+      });
+      expect(updatedTags).toEqual(["architecture", "convergence"]);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("keeps blank notes at 0px properties, shows top 4 schema fields with overflow disclosure, and removes hero warning banner", () => {
+    initInkadeI18n("zh-CN");
+    const blankDoc = makeTestDoc({ id: asDocumentId("doc_blank_props"), properties: {} });
+    const blankHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <DocumentPropertiesGrid
+          addComposerOpen={false}
+          doc={blankDoc}
+          isReadOnly={false}
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={[]}
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(blankHtml).toBe("");
+
+    const manyFields: readonly PropertyFieldDefinition[] = [
+      makeField({ key: "owner", label: "Owner", type: "text", requiredByAgent: true }),
+      makeField({ key: "priority", label: "Priority", type: "text" }),
+      makeField({ key: "phase", label: "Phase", type: "text" }),
+      makeField({ key: "area", label: "Area", type: "text" }),
+      makeField({ key: "extra", label: "Extra", type: "text" }),
+    ];
+    const space = makeTestSpace({ id: blankDoc.spaceId });
+    const att: AttachmentRecord = {
+      id: asAttachmentId("att_hero_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: blankDoc.id,
+      filename: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 2048,
+      storageKey: "att/diagram.png",
+      sha256: "abc",
+      extractedText: null,
+      createdAt: WEB_TEST_ISO,
+    };
+
+    const heroHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <DocumentHeaderBar
+          attachments={{ items: [att], baseUrl: "http://127.0.0.1:4173" }}
+          doc={{ ...blankDoc, icon: "🧪", docStatus: "evergreen" }}
+          docActions={{
+            onEnterEditMode: () => {},
+            onExportDocx: () => {},
+            onExportHtml: () => {},
+            onExportMd: () => {},
+            onImmediateSave: () => {},
+            onLockReadMode: () => {},
+            onMoveSpace: () => {},
+            onOpenDispatch: () => {},
+            onOpenPresentation: () => {},
+            onOpenShare: () => {},
+            onPrintPdf: () => {},
+            onSetEditorMode: () => {},
+            onToggleAgentDiff: () => {},
+            onToggleFind: () => {},
+            onToggleFormatBar: () => {},
+            onTogglePin: () => {},
+            onToggleShareViewerContext: () => {},
+            onToggleSplitPane: () => {},
+            onToggleSyncBacklinks: () => {},
+            onTrash: () => {},
+            onUpdateProps: () => {},
+            onUpdateTags: () => {},
+          }}
+          draft={{ onCommitTitle: () => {}, titleRef: createRef() }}
+          navActions={{
+            onNavigateDocument: () => {},
+            onNavigateLibrary: () => {},
+            onNavigateSpace: () => {},
+            onOpenInspectorProperties: () => {},
+            onOpenMobileToc: () => {},
+          }}
+          part="hero"
+          save={{ autosaveStatus: "idle", hasConflict: false, isDirty: false, pending: false, syncBacklinks: true }}
+          space={{ activeSpaces: [space], current: space, name: space.name, schemaFields: manyFields, workspaceDocs: [] }}
+          typography={{ onChange: () => {}, onOpenChange: () => {}, open: false, prefs: DEFAULT_TYPOGRAPHY_PREFS }}
+          view={{
+            editing: true,
+            editorMode: "rich",
+            embeddedInList: false,
+            hideHeaderActions: false,
+            isLgUp: true,
+            isReadOnly: false,
+            listPaneHidden: false,
+            shareViewerContext: false,
+            showAgentDiff: false,
+            showFormatBar: false,
+            splitMode: "closed",
+            tocCount: 0,
+          }}
+        />
+      </InkadeI18nProvider>,
+    );
+
+    expect(heroHtml).not.toContain("hero-required-props-banner");
+    expect(heroHtml).toContain("prop-required-dot-owner");
+    expect(heroHtml).toContain("doc-props-overflow-toggle");
+    expect(heroHtml).toContain("doc-hero-attachments-pill");
+    expect(heroHtml).toContain("🧪");
+  });
+
+  it("renders orthogonal 4-tab Inspector without duplicate property editors and creates anchorKind=document discussions", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const dom = harness;
+    const docId = asDocumentId("doc_insp_4tab");
+    const doc = makeTestDoc({
+      id: docId,
+      contentMarkdown: "# Top Title\n\n## Alpha Section\n\nBody copy",
+      properties: { owner: "Euan" },
+    });
+    const docDiscussion: DocumentHighlight = {
+      id: asHighlightId("hlt_doc_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: docId,
+      anchorKind: "document",
+      quote: "",
+      prefixContext: "",
+      suffixContext: "",
+      color: "amber",
+      noteMarkdown: "Whole document feedback",
+      bindingId: null,
+      status: "open",
+      resolvedAt: null,
+      resolvedByType: null,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    let createdPayload: unknown = null;
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.document(docId), doc);
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: doc.spaceId })]);
+    queryClient.setQueryData(inkadeQueryKeys.spaceSchema(doc.spaceId), null);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: docId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.backlinks(docId), []);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.attachments({ documentId: docId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.shareLinks(docId), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.highlights(docId), [docDiscussion]);
+    queryClient.setQueryData(inkadeQueryKeys.commentThreads(docId, "all"), [
+      { highlight: docDiscussion, comments: [] },
+    ]);
+
+    const client = createTestInkadeClient();
+    client.documents.get = () => Promise.resolve(doc);
+    client.highlights.list = () => Promise.resolve([docDiscussion]);
+    client.highlights.listCommentThreads = () => Promise.resolve([{ highlight: docDiscussion, comments: [] }]);
+    client.highlights.create = (_id, input) => {
+      createdPayload = input;
+      return Promise.resolve(docDiscussion);
+    };
+
+    function LegacyKeysProbe(): null {
+      const { t } = useInkadeTranslation();
+      expect(t("inspector.tabProperties")).toBeTruthy();
+      expect(t("inspector.fillInProperties")).toBeTruthy();
+      return null;
+    }
+
+    const app = await renderWithApp(
+      <>
+        <LegacyKeysProbe />
+        <DocumentInspectorPanel activeTab="properties" documentId={docId} fallbackDoc={doc} open />
+      </>,
+      { container: dom.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(() =>
+        Boolean(dom.container.querySelector('[data-inspector-tab="outline"]')),
+      );
+      expect(dom.container.querySelector('[data-inspector-tab="outline"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-inspector-tab="annotations"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-inspector-tab="relations"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-inspector-tab="activity"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-inspector-tab="properties"]')).toBeNull();
+      expect(dom.container.textContent).toContain("Alpha Section");
+
+      const annotationsTab = dom.container.querySelector<HTMLButtonElement>('[data-inspector-tab="annotations"]');
+      act(() => {
+        annotationsTab?.click();
+      });
+      await waitForCondition(() =>
+        Boolean(dom.container.querySelector('[data-testid="inspector-annotations-panel"]')),
+      );
+      expect(dom.container.textContent).toContain("Whole document feedback");
+
+      const textarea = dom.container.querySelector<HTMLTextAreaElement>(
+        '[data-testid="inspector-doc-discussion-form"] textarea',
+      );
+      expect(textarea).not.toBeNull();
+      const postBtn = dom.container.querySelector<HTMLButtonElement>(
+        '[data-testid="inspector-post-discussion-btn"]',
+      );
+      act(() => {
+        if (!textarea) return;
+        Reflect.set(dom.window.HTMLTextAreaElement.prototype, "value", "New overall doc note", textarea);
+        textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      });
+      act(() => {
+        postBtn?.click();
+      });
+      await waitForCondition(() => createdPayload !== null);
+      expect(createdPayload).toMatchObject({
+        anchorKind: "document",
+        noteMarkdown: "New overall doc note",
+      });
     } finally {
       await app.unmount();
     }

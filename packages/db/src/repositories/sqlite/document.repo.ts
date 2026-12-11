@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import type {
   DocumentId,
   DocumentRecord,
@@ -12,6 +12,7 @@ import type {
   DocumentRepo,
   FindDocumentBySourceUrlOptions,
   ListDocumentsOptions,
+  ListInboxCandidateDocumentsOptions,
   UpdateDocumentOptions,
 } from "../ports/document.port.ts";
 import {
@@ -21,6 +22,7 @@ import {
 } from "./document-helpers.ts";
 import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers/index.ts";
+import { buildDrizzleDocumentScopeConditions } from "./scope-pushdown.ts";
 import { hydrateDocumentRowSync, hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
 import {
   buildDocumentUpdatePlan,
@@ -95,6 +97,54 @@ export class SqliteDocumentRepo implements DocumentRepo {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
       }
       return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentRow);
+    });
+  }
+
+  listInboxCandidateDocuments(
+    workspaceId: string,
+    options?: ListInboxCandidateDocumentsOptions,
+  ): Promise<readonly DocumentSummary[]> {
+    return syncToPromise(() => {
+      const conditions = buildDrizzleDocumentScopeConditions(
+        workspaceId,
+        {
+          spaceIds: options?.spaceIds,
+          allowedKinds: options?.allowedKinds,
+          tagAllowlist: options?.tagAllowlist,
+          includeSystem: false,
+          includeTrashed: false,
+        },
+        { allowedVisibilities: ["user"] },
+      );
+      if (!conditions) return [];
+
+      const eligibilityClauses: SQL[] = [
+        eq(documents.kind, "clip"),
+        eq(documents.unreadAgentUpdate, true),
+        sql`EXISTS (SELECT 1 FROM document_triage dt WHERE dt.document_id = ${documents.id} AND dt.workspace_id = ${workspaceId} AND (dt.marked_unread = 1 OR dt.snoozed_until IS NOT NULL OR dt.archived = 0))`,
+        sql`EXISTS (SELECT 1 FROM ade_thread_bindings tb WHERE tb.document_id = ${documents.id} AND tb.workspace_id = ${workspaceId} AND (tb.status = 'waiting_input' OR tb.pending_approval_json IS NOT NULL))`,
+      ];
+      if (options?.inboxSpaceId) {
+        eligibilityClauses.push(eq(documents.spaceId, options.inboxSpaceId));
+      }
+      if (options?.includeRead) {
+        eligibilityClauses.push(eq(documents.lastEditedByType, "agent"));
+      }
+      const inboxEligibility = or(...eligibilityClauses);
+      if (inboxEligibility) {
+        conditions.push(inboxEligibility);
+      }
+
+      let query = this.ctx.db
+        .select(DOCUMENT_SUMMARY_COLUMNS)
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(...buildDocumentListOrder())
+        .$dynamic();
+      if (typeof options?.limit === "number") {
+        query = query.limit(options.limit);
+      }
+      return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
     });
   }
 

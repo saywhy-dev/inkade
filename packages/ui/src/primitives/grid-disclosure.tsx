@@ -3,8 +3,16 @@
 import type * as React from "react";
 import { cn } from "../lib/utils.ts";
 
+export type GridDisclosureDuration = "quick" | "fast";
+
+const DISCLOSURE_DURATION_CLASS: Readonly<Record<GridDisclosureDuration, string>> = {
+  quick: "duration-[var(--duration-quick)]",
+  fast: "duration-[var(--duration-fast)]",
+};
+
 export interface GridDisclosureProps extends React.HTMLAttributes<HTMLDivElement> {
   readonly open: boolean;
+  readonly duration?: GridDisclosureDuration | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -14,6 +22,7 @@ export interface GridDisclosureProps extends React.HTMLAttributes<HTMLDivElement
  */
 export function GridDisclosure({
   open,
+  duration = "fast",
   className,
   children,
   style,
@@ -22,7 +31,8 @@ export function GridDisclosure({
   return (
     <div
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] motion-reduce:transition-none",
+        "grid transition-[grid-template-rows,opacity] ease-[var(--ease-out-strong)] motion-reduce:transition-none",
+        DISCLOSURE_DURATION_CLASS[duration],
         className,
       )}
       data-open={open ? "true" : "false"}

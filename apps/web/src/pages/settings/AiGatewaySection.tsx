@@ -12,6 +12,7 @@ import {
   FormField,
   FormItem,
   FormMessage,
+  GridDisclosure,
   Input,
   Select,
   SelectItem,
@@ -32,6 +33,7 @@ export interface AiGatewaySectionProps {
   readonly form: UseFormReturn<AiFormValues>;
   readonly canReindex: boolean;
   readonly permissionLabel: string;
+  readonly aiEnabled: boolean;
   readonly aiProvider: AiProviderPreset;
   readonly aiClearKey: boolean;
   readonly aiSettings: AiSettingsRecord | undefined;
@@ -169,7 +171,13 @@ function AiGatewayEndpointRow({
 export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
-  const { form, canReindex, aiProvider, isLlmConfigured, onProviderChange } = props;
+  const { form, canReindex, aiEnabled, aiProvider, isLlmConfigured, onProviderChange } = props;
+
+  const isGatewayExpanded =
+    aiEnabled ||
+    highlightedSettingId === "ai-provider" ||
+    highlightedSettingId === "ai-endpoint" ||
+    highlightedSettingId === "ai-api-key";
 
   const aiProviderLabels: Readonly<Record<AiProviderPreset, string>> = {
     openai: t("settings.aiProviderOpenAI"),
@@ -215,43 +223,47 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
         />
       </SettingRow>
 
-      <SettingRow
-        description={t("settings.aiProviderDesc")}
-        highlighted={highlightedSettingId === "ai-provider"}
-        settingId="ai-provider"
-        title={t("settings.aiProviderTitle")}
-      >
-        <FormField
-          control={form.control}
-          name="provider"
-          render={({ field }) => (
-            <Select<AiProviderPreset>
-              disabled={!canReindex}
-              onValueChange={(value) => {
-                if (value && (AI_PROVIDER_PRESETS as readonly string[]).includes(value)) {
-                  onProviderChange(value);
-                }
-              }}
-              value={field.value}
-            >
-              <SelectTrigger aria-label={t("settings.aiProviderTitle")} className="w-52" size="sm">
-                <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {AI_PROVIDER_PRESETS.map((preset) => (
-                  <SelectItem key={preset} value={preset}>
-                    {aiProviderLabels[preset]}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          )}
-        />
-      </SettingRow>
+      <GridDisclosure duration="quick" open={isGatewayExpanded}>
+        <div className="divide-y divide-border/70 border-t border-border/70">
+          <SettingRow
+            description={t("settings.aiProviderDesc")}
+            highlighted={highlightedSettingId === "ai-provider"}
+            settingId="ai-provider"
+            title={t("settings.aiProviderTitle")}
+          >
+            <FormField
+              control={form.control}
+              name="provider"
+              render={({ field }) => (
+                <Select<AiProviderPreset>
+                  disabled={!canReindex}
+                  onValueChange={(value) => {
+                    if (value && (AI_PROVIDER_PRESETS as readonly string[]).includes(value)) {
+                      onProviderChange(value);
+                    }
+                  }}
+                  value={field.value}
+                >
+                  <SelectTrigger aria-label={t("settings.aiProviderTitle")} className="w-52" size="sm">
+                    <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {AI_PROVIDER_PRESETS.map((preset) => (
+                      <SelectItem key={preset} value={preset}>
+                        {aiProviderLabels[preset]}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              )}
+            />
+          </SettingRow>
 
-      <AiGatewayEndpointRow aiProvider={aiProvider} canReindex={canReindex} form={form} />
+          <AiGatewayEndpointRow aiProvider={aiProvider} canReindex={canReindex} form={form} />
 
-      <AiGatewayCredentialsRow {...props} />
+          <AiGatewayCredentialsRow {...props} />
+        </div>
+      </GridDisclosure>
     </SettingsGroup>
   );
 }

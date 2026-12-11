@@ -8,9 +8,11 @@ import {
   ItemTitle,
 } from "@ctrl-ui/react/ui/item";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AlertTriangleIcon } from "../icons/index.ts";
+import { AlertTriangleIcon, ChevronRightIcon } from "../icons/index.ts";
 import type React from "react";
+import { useId, useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { GridDisclosure } from "../primitives/grid-disclosure.tsx";
 
 export interface SettingsSectionHeaderProps {
   readonly title: string;
@@ -41,6 +43,7 @@ export function SettingsSectionHeader({
 export interface SettingsGroupProps {
   readonly title?: string | undefined;
   readonly description?: string | undefined;
+  readonly action?: React.ReactNode | undefined;
   readonly children: React.ReactNode;
   readonly className?: string | undefined;
 }
@@ -48,21 +51,25 @@ export interface SettingsGroupProps {
 export function SettingsGroup({
   title,
   description,
+  action,
   children,
   className,
 }: SettingsGroupProps): React.ReactElement {
   return (
     <section className="flex flex-col gap-2.5">
-      {title || description ? (
-        <div className="space-y-0.5 px-0.5">
-          {title ? (
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {title}
-            </h2>
-          ) : null}
-          {description ? (
-            <p className="text-xs text-muted-foreground">{description}</p>
-          ) : null}
+      {title || description || action ? (
+        <div className="flex items-end justify-between gap-3 px-0.5">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {title ? (
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {title}
+              </h2>
+            ) : null}
+            {description ? (
+              <p className="text-xs text-muted-foreground">{description}</p>
+            ) : null}
+          </div>
+          {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
         </div>
       ) : null}
       <div
@@ -73,6 +80,90 @@ export function SettingsGroup({
       >
         {children}
       </div>
+    </section>
+  );
+}
+
+export interface SettingsDisclosureProps {
+  readonly title: string;
+  readonly description?: React.ReactNode | undefined;
+  readonly badge?: React.ReactNode | undefined;
+  readonly open?: boolean | undefined;
+  readonly defaultOpen?: boolean | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+  readonly settingId?: string | undefined;
+  readonly className?: string | undefined;
+  readonly children: React.ReactNode;
+}
+
+/**
+ * Collapsible settings group backed by GridDisclosure with unified SettingsGroup panel geometry.
+ */
+export function SettingsDisclosure({
+  title,
+  description,
+  badge,
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  settingId,
+  className,
+  children,
+}: SettingsDisclosureProps): React.ReactElement {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const contentId = useId();
+  const isControlled = open !== undefined;
+  const isOpen = isControlled ? open : internalOpen;
+  const rowId = settingId ? `setting-${settingId}` : undefined;
+
+  const handleToggle = (): void => {
+    const next = !isOpen;
+    if (!isControlled) {
+      setInternalOpen(next);
+    }
+    onOpenChange?.(next);
+  };
+
+  return (
+    <section
+      className={cn(
+        "overflow-hidden rounded-[var(--radius-panel)] border border-border/70 bg-card/30 text-card-foreground",
+        className,
+      )}
+      data-open={isOpen ? "true" : "false"}
+      data-setting-id={settingId}
+      data-slot="settings-disclosure"
+      id={rowId}
+    >
+      <button
+        aria-controls={contentId}
+        aria-expanded={isOpen}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)] sm:px-5"
+        onClick={handleToggle}
+        type="button"
+      >
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-foreground">{title}</span>
+            {badge}
+          </div>
+          {description ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          ) : null}
+        </div>
+        <ChevronRightIcon
+          aria-hidden="true"
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+            isOpen && "rotate-90",
+          )}
+        />
+      </button>
+      <GridDisclosure duration="quick" id={contentId} open={isOpen}>
+        <div className="divide-y divide-border/70 border-t border-border/70">
+          {children}
+        </div>
+      </GridDisclosure>
     </section>
   );
 }

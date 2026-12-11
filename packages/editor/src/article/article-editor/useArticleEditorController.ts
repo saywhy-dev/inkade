@@ -1,23 +1,21 @@
-import {
-  stripLeadingDuplicateTitle,
-  type AdeThreadBinding,
-  type ReaderFontSizePref,
-} from "@inkade/core";
+import { stripLeadingDuplicateTitle, type ReaderFontSizePref } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useResolvedTheme } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTriggerNavigation } from "../../core/triggers/useTriggerNavigation.ts";
 import type { AdeInlineActionMenuProps, AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
-import type { ArticleEditorHandle, ArticleEditorProps, MentionDocumentCandidate } from "../types.ts";
+import type { ArticleEditorHandle, ArticleEditorProps } from "../types.ts";
 import {
   useArticleEditorSync,
   type ArticleMarkdownEmitter,
 } from "./use-article-editor-sync.ts";
-import { useArticleEditorInstance } from "./useArticleEditorInstance.ts";
-import { resolveArticleMeasureClass, useArticleSurfaceEvents } from "./useArticleSurfaceEvents.ts";
 import { useArticleTriggers } from "./use-article-triggers.ts";
+import { useArticleEditorActions } from "./useArticleEditorActions.ts";
+import { useArticleEditorInstance } from "./useArticleEditorInstance.ts";
+import { useArticleEditorUiState } from "./useArticleEditorUiState.ts";
+import { resolveArticleMeasureClass, useArticleSurfaceEvents } from "./useArticleSurfaceEvents.ts";
 
 export interface ExtendedArticleEditorProps extends ArticleEditorProps {
   readonly fontSize?: ReaderFontSizePref | undefined;
@@ -28,116 +26,48 @@ export interface ExtendedArticleEditorProps extends ArticleEditorProps {
   readonly onFindOpenChange?: ((open: boolean) => void) | undefined;
 }
 
+function normalizeArticleEditorProps(props: ExtendedArticleEditorProps) {
+  return {
+    ...props,
+    bindings: props.bindings ?? [],
+    workspaceDocs: props.workspaceDocs ?? [],
+    spaces: props.spaces ?? [],
+    highlights: props.highlights ?? [],
+    activeHighlightId: props.activeHighlightId ?? null,
+    hasVersionConflict: props.hasVersionConflict ?? false,
+    isDirty: props.isDirty ?? false,
+    stripDuplicateTitle: props.stripDuplicateTitle ?? false,
+    defaultShowToolbar: props.defaultShowToolbar ?? false,
+    readerMeasure: props.readerMeasure ?? "72ch",
+    paperMode: props.paperMode ?? "default",
+    readOnly: props.readOnly ?? false,
+  };
+}
+
 export function useArticleEditorController(
-  props: ExtendedArticleEditorProps,
+  rawProps: ExtendedArticleEditorProps,
   ref: React.ForwardedRef<ArticleEditorHandle>,
 ) {
-  const {
-    document: doc,
-    editorSessionKey,
-    bindings = [],
-    workspaceDocs = [],
-    spaces = [],
-    highlights = [],
-    activeHighlightId = null,
-    mentionDocuments,
-    hasVersionConflict = false,
-    isDirty = false,
-    serverSyncToken,
-    onChangeMarkdown,
-    onDirtyChange,
-    onSave,
-    onUploadFile,
-    onUploadError,
-    onOpenBinding,
-    onOpenWikilink,
-    onOpenDocument,
-    onQueryInkadeView,
-    embeddedViewSnapshots,
-    onIssueArtifactTicket,
-    onSubmitArtifactComment,
-    onOpenSecuritySettings,
-    onCreateMissingDoc,
-    onSelectHighlight,
-    onDispatchAde,
-    onCreateLinkedDocument,
-    onBindAdeThread,
-    onFocusTitle,
-    stripDuplicateTitle = false,
-    mode: controlledMode,
-    onModeChange,
-    showToolbar: controlledShowToolbar,
-    onShowToolbarChange,
-    defaultShowToolbar = false,
-    readerMeasure = "72ch",
-    paperMode = "default",
-    findOpen: controlledFindOpen,
-    onFindOpenChange,
-    theme: explicitTheme,
-    readOnly = false,
-  } = props;
-
+  const props = normalizeArticleEditorProps(rawProps);
+  const { document: doc } = props;
   const { t } = useInkadeTranslation();
-  const [uncontrolledFindOpen, setUncontrolledFindOpen] = useState(false);
-  const effectiveFindOpen = controlledFindOpen ?? uncontrolledFindOpen;
-  const setFindOpen = useCallback(
-    (next: boolean) => {
-      if (controlledFindOpen === undefined) setUncontrolledFindOpen(next);
-      onFindOpenChange?.(next);
-    },
-    [controlledFindOpen, onFindOpenChange],
-  );
-
   const incomingMarkdown = useMemo(
-    () =>
-      stripDuplicateTitle
-        ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title)
-        : doc.contentMarkdown,
-    [doc.contentMarkdown, doc.title, stripDuplicateTitle],
+    () => (props.stripDuplicateTitle ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title) : doc.contentMarkdown),
+    [doc.contentMarkdown, doc.title, props.stripDuplicateTitle],
   );
 
-  const [uncontrolledMode, setUncontrolledMode] = useState<"rich" | "source">("rich");
-  const mode = controlledMode ?? uncontrolledMode;
-  const setMode = useCallback(
-    (next: "rich" | "source") => {
-      if (controlledMode === undefined) setUncontrolledMode(next);
-      onModeChange?.(next);
-    },
-    [controlledMode, onModeChange],
-  );
-
-  const [uncontrolledShowToolbar, setUncontrolledShowToolbar] = useState(defaultShowToolbar);
-  const showToolbar = controlledShowToolbar ?? uncontrolledShowToolbar;
-  const showToolbarCallbacksRef = useRef({ showToolbar, onShowToolbarChange });
-  useEffect(() => {
-    showToolbarCallbacksRef.current = { showToolbar, onShowToolbarChange };
+  const ui = useArticleEditorUiState({
+    incomingMarkdown,
+    controlledMode: props.mode,
+    onModeChange: props.onModeChange,
+    controlledShowToolbar: props.showToolbar,
+    onShowToolbarChange: props.onShowToolbarChange,
+    defaultShowToolbar: props.defaultShowToolbar,
+    controlledFindOpen: props.findOpen,
+    onFindOpenChange: props.onFindOpenChange,
   });
 
-  const setShowToolbar = useCallback(
-    (next: boolean | ((prev: boolean) => boolean)) => {
-      if (controlledShowToolbar === undefined) {
-        setUncontrolledShowToolbar((prev) => {
-          const resolved = typeof next === "function" ? next(prev) : next;
-          showToolbarCallbacksRef.current.onShowToolbarChange?.(resolved);
-          return resolved;
-        });
-        return;
-      }
-      const resolved =
-        typeof next === "function" ? next(showToolbarCallbacksRef.current.showToolbar) : next;
-      showToolbarCallbacksRef.current.onShowToolbarChange?.(resolved);
-    },
-    [controlledShowToolbar],
-  );
-
-  const [sourceDraft, setSourceDraft] = useState<string>(incomingMarkdown);
-  const [wikilinkOpen, setWikilinkOpen] = useState(false);
-  const [wikilinkFilter, setWikilinkFilter] = useState("");
-  const [chipPopoverOpen, setChipPopoverOpen] = useState(false);
-  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
-  const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [aiSelectionRange, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
-
   const editorSurfaceRef = useRef<HTMLDivElement | null>(null);
   const sourceTextareaRef = useRef<HTMLTextAreaElement>(null);
   const lastEmittedMarkdownRef = useRef<string>(incomingMarkdown);
@@ -146,13 +76,9 @@ export function useArticleEditorController(
   const flushMarkdownRef = useRef<() => string>(() => lastEmittedMarkdownRef.current);
   const editorHolderRef = useRef<Editor | null>(null);
   const modeSwitchRef = useRef<(nextMode: "rich" | "source") => void>(() => {});
-  const onOpenBindingSurfaceRef = useRef(onOpenBinding);
-  useEffect(() => {
-    onOpenBindingSurfaceRef.current = onOpenBinding;
-  });
+  const onOpenBindingSurfaceRef = useRef(props.onOpenBinding);
 
-  const resolvedTheme = useResolvedTheme(explicitTheme);
-
+  const resolvedTheme = useResolvedTheme(props.theme);
   const navigation = useTriggerNavigation({
     captureTab: false,
     isSuppressed: () => !editorHolderRef.current?.isEditable,
@@ -160,22 +86,22 @@ export function useArticleEditorController(
 
   const surfaceEvents = useArticleSurfaceEvents({
     editorRef: editorHolderRef,
-    readOnly,
+    readOnly: props.readOnly,
     theme: resolvedTheme,
-    paperMode,
-    workspaceDocs,
-    spaces,
-    bindings,
-    embeddedViewSnapshots,
+    paperMode: props.paperMode,
+    workspaceDocs: props.workspaceDocs,
+    spaces: props.spaces,
+    bindings: props.bindings,
+    embeddedViewSnapshots: props.embeddedViewSnapshots,
     onOpenBindingRef: onOpenBindingSurfaceRef,
-    onOpenWikilink,
-    onOpenDocument,
-    onCreateMissingDoc,
-    onQueryInkadeView,
-    onIssueArtifactTicket,
-    onSubmitArtifactComment,
-    onOpenSecuritySettings,
-    onSelectHighlight,
+    onOpenWikilink: props.onOpenWikilink,
+    onOpenDocument: props.onOpenDocument,
+    onCreateMissingDoc: props.onCreateMissingDoc,
+    onQueryInkadeView: props.onQueryInkadeView,
+    onIssueArtifactTicket: props.onIssueArtifactTicket,
+    onSubmitArtifactComment: props.onSubmitArtifactComment,
+    onOpenSecuritySettings: props.onOpenSecuritySettings,
+    onSelectHighlight: props.onSelectHighlight,
   });
 
   const { editor, latestPropsRef, onChangeMarkdownRef, openAiMenuAtSelection } =
@@ -183,13 +109,13 @@ export function useArticleEditorController(
       ref,
       incomingMarkdown,
       docVersion: doc.version,
-      bindings,
-      highlights,
-      activeHighlightId,
+      bindings: props.bindings,
+      highlights: props.highlights,
+      activeHighlightId: props.activeHighlightId,
       hoveredHighlightId: surfaceEvents.hoveredHighlightId,
-      readOnly,
-      mode,
-      sourceDraft,
+      readOnly: props.readOnly,
+      mode: ui.mode,
+      sourceDraft: ui.sourceDraft,
       t,
       lastEmittedMarkdownRef,
       markdownEmitterRef,
@@ -197,38 +123,34 @@ export function useArticleEditorController(
       sourceTextareaRef,
       syncTriggerFromEditor: navigation.syncTriggerFromEditor,
       handleTriggerKeyDown: navigation.handleTriggerKeyDown,
-      setFindOpen,
-      setShowToolbar,
+      setFindOpen: ui.setFindOpen,
+      setShowToolbar: ui.setShowToolbar,
       setAiSelectionRange,
       onSwitchMode: (next) => modeSwitchRef.current(next),
       flushMarkdownRef,
-      onChangeMarkdown,
-      onDirtyChange,
-      onSave,
-      onFocusTitle,
-      onOpenBinding,
-      onOpenWikilink,
+      onChangeMarkdown: props.onChangeMarkdown,
+      onDirtyChange: props.onDirtyChange,
+      onSave: props.onSave,
+      onFocusTitle: props.onFocusTitle,
+      onOpenBinding: props.onOpenBinding,
+      onOpenWikilink: props.onOpenWikilink,
     });
 
-  useEffect(() => {
-    editorHolderRef.current = editor;
-  }, [editor]);
-
   const sync = useArticleEditorSync({
-    docId: editorSessionKey ?? doc.id,
+    docId: props.editorSessionKey ?? doc.id,
     docVersion: doc.version,
     incomingMarkdown,
-    serverSyncToken,
-    hasVersionConflict,
-    isDirty,
-    readOnly,
-    mode,
-    sourceDraft,
-    setSourceDraft,
+    serverSyncToken: props.serverSyncToken,
+    hasVersionConflict: props.hasVersionConflict,
+    isDirty: props.isDirty,
+    readOnly: props.readOnly,
+    mode: ui.mode,
+    sourceDraft: ui.sourceDraft,
+    setSourceDraft: ui.setSourceDraft,
     editor,
-    onChangeMarkdown,
-    onUploadFile,
-    onUploadError,
+    onChangeMarkdown: props.onChangeMarkdown,
+    onUploadFile: props.onUploadFile,
+    onUploadError: props.onUploadError,
     onChangeMarkdownRef,
     lastEmittedMarkdownRef,
     markdownEmitterRef,
@@ -238,97 +160,41 @@ export function useArticleEditorController(
     setAiSelectionRange,
   });
 
+  const actions = useArticleEditorActions({
+    docId: doc.id,
+    editor,
+    mode: ui.mode,
+    setMode: ui.setMode,
+    sourceDraft: ui.sourceDraft,
+    setSourceDraft: ui.setSourceDraft,
+    sync,
+    lastEmittedMarkdownRef,
+    latestPropsRef,
+    setWikilinkOpen: ui.setWikilinkOpen,
+    setWikilinkFilter: ui.setWikilinkFilter,
+    setChipPopoverOpen: ui.setChipPopoverOpen,
+    setImageDialogOpen: ui.setImageDialogOpen,
+    setTemplatePickerOpen: ui.setTemplatePickerOpen,
+    wikilinkFilter: ui.wikilinkFilter,
+    mentionDocuments: props.mentionDocuments,
+    workspaceDocs: props.workspaceDocs,
+  });
+
   useEffect(() => {
+    editorHolderRef.current = editor;
     flushMarkdownRef.current = sync.flushMarkdown;
-  }, [sync.flushMarkdown]);
-
-  const handleSwitchMode = useCallback(
-    (nextMode: "rich" | "source"): void => {
-      if (nextMode === mode) return;
-      if (nextMode === "source" && editor) {
-        setSourceDraft(sync.flushMarkdown());
-      } else if (nextMode === "rich" && editor) {
-        lastEmittedMarkdownRef.current = sourceDraft;
-        editor.commands.setContent(sourceDraft, { contentType: "markdown", emitUpdate: false });
-      }
-      setMode(nextMode);
-    },
-    [editor, mode, setMode, sourceDraft, sync],
-  );
-
-  useEffect(() => {
-    modeSwitchRef.current = handleSwitchMode;
-  }, [handleSwitchMode]);
-
-  const handleInsertWikilink = (title: string): void => {
-    const token = `[[${title}]] `;
-    if (mode === "source") {
-      sync.handleSourceChange(
-        `${sourceDraft}${sourceDraft.endsWith(" ") || !sourceDraft ? "" : " "}${token}`,
-      );
-    } else if (editor) {
-      editor
-        .chain()
-        .focus()
-        .insertContent([{ type: "inkadeWikilink", attrs: { target: title } }, { type: "text", text: " " }])
-        .run();
-    }
-    setWikilinkOpen(false);
-    setWikilinkFilter("");
-  };
-
-  const handleInsertBindingChip = useCallback(
-    (binding: AdeThreadBinding): void => {
-      if (mode === "source") {
-        const next = `${sourceDraft}\n[[ade:${binding.id}:${binding.adeKind}|${binding.title}]]\n`;
-        setSourceDraft(next);
-        lastEmittedMarkdownRef.current = next;
-        latestPropsRef.current.onChangeMarkdown?.(next);
-      } else if (editor) {
-        editor
-          .chain()
-          .focus()
-          .insertContent({
-            type: "adeThreadChip",
-            attrs: {
-              bindingId: binding.id,
-              adeKind: binding.adeKind,
-              status: binding.status,
-              title: binding.title,
-              externalThreadId: binding.externalThreadId,
-            },
-          })
-          .run();
-      }
-      setChipPopoverOpen(false);
-    },
-    [editor, latestPropsRef, mode, sourceDraft],
-  );
-
-  const mentionCandidates = useMemo<readonly MentionDocumentCandidate[]>(
-    () => mentionDocuments ?? workspaceDocs,
-    [mentionDocuments, workspaceDocs],
-  );
-
-  const filteredDocs = useMemo(() => {
-    const q = wikilinkFilter.trim().toLowerCase();
-    return mentionCandidates
-      .filter((d) => d.id !== doc.id && (!q || d.title.toLowerCase().includes(q)))
-      .slice(0, 8);
-  }, [mentionCandidates, wikilinkFilter, doc.id]);
-
-  const handleOpenImageDialog = useCallback(() => setImageDialogOpen(true), []);
-  const handleOpenTemplatePicker = useCallback(() => setTemplatePickerOpen(true), []);
-  const handleOpenChipPicker = useCallback(() => setChipPopoverOpen(true), []);
+    modeSwitchRef.current = actions.handleSwitchMode;
+    onOpenBindingSurfaceRef.current = props.onOpenBinding;
+  }, [editor, sync.flushMarkdown, actions.handleSwitchMode, props.onOpenBinding]);
 
   const triggers = useArticleTriggers({
     editor,
     docId: doc.id,
     docTitle: doc.title,
-    mode,
-    sourceDraft,
-    bindings,
-    mentionCandidates,
+    mode: ui.mode,
+    sourceDraft: ui.sourceDraft,
+    bindings: props.bindings,
+    mentionCandidates: actions.mentionCandidates,
     t,
     triggerMatch: navigation.triggerMatch,
     setTriggerMatch: navigation.setTriggerMatch,
@@ -336,33 +202,19 @@ export function useArticleEditorController(
     triggerSelectedIdx: navigation.triggerSelectedIdx,
     setTriggerSelectedIdx: navigation.setTriggerSelectedIdx,
     triggerStateRef: navigation.triggerStateRef,
-    onOpenImageDialog: handleOpenImageDialog,
-    onOpenTemplatePicker: handleOpenTemplatePicker,
-    onOpenChipPicker: handleOpenChipPicker,
-    onInsertBindingChip: handleInsertBindingChip,
-    onBindAdeThread,
-    onDispatchAde,
-    onCreateLinkedDocument,
+    onOpenImageDialog: actions.handleOpenImageDialog,
+    onOpenTemplatePicker: actions.handleOpenTemplatePicker,
+    onOpenChipPicker: actions.handleOpenChipPicker,
+    onInsertBindingChip: actions.handleInsertBindingChip,
+    onBindAdeThread: props.onBindAdeThread,
+    onDispatchAde: props.onDispatchAde,
+    onCreateLinkedDocument: props.onCreateLinkedDocument,
   });
 
   return {
     doc,
     editor,
-    mode,
-    showToolbar,
-    effectiveFindOpen,
-    setFindOpen,
-    sourceDraft,
-    wikilinkOpen,
-    setWikilinkOpen,
-    wikilinkFilter,
-    setWikilinkFilter,
-    chipPopoverOpen,
-    setChipPopoverOpen,
-    templatePickerOpen,
-    setTemplatePickerOpen,
-    imageDialogOpen,
-    setImageDialogOpen,
+    ...ui,
     aiSelectionRange,
     setAiSelectionRange,
     editorSurfaceRef,
@@ -373,11 +225,10 @@ export function useArticleEditorController(
     surfaceEvents,
     sync,
     triggers,
-    filteredDocs,
-    handleSwitchMode,
-    setShowToolbar,
-    handleInsertWikilink,
-    handleInsertBindingChip,
-    measureMaxWidthClass: resolveArticleMeasureClass(readerMeasure),
+    filteredDocs: actions.filteredDocs,
+    handleSwitchMode: actions.handleSwitchMode,
+    handleInsertWikilink: actions.handleInsertWikilink,
+    handleInsertBindingChip: actions.handleInsertBindingChip,
+    measureMaxWidthClass: resolveArticleMeasureClass(props.readerMeasure),
   };
 }

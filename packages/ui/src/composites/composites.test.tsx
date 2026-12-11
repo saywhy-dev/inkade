@@ -15,6 +15,7 @@ import {
   KeyValueGrid,
   MonoPreviewBlock,
   SettingRow,
+  SettingsDisclosure,
   SettingsEmptyCard,
   SettingsGroup,
   SettingsSectionHeader,
@@ -64,13 +65,44 @@ describe("SettingRow family", () => {
     expect(headerHtml).toContain("<h1");
 
     const groupHtml = renderToStaticMarkup(
-      <SettingsGroup title="Group">
+      <SettingsGroup action={<button type="button">Add rule</button>} title="Group">
         <SettingRow description="row desc" title="Row" />
       </SettingsGroup>,
     );
     expect(groupHtml).toContain("Group");
+    expect(groupHtml).toContain("Add rule");
+    expect(groupHtml).toContain("justify-between");
     expect(groupHtml).toContain("Row");
     expect(groupHtml).toContain('data-control-ui="item"');
+
+    const closedDisclosureHtml = renderToStaticMarkup(
+      <SettingsDisclosure
+        badge={<span>Beta</span>}
+        description="Advanced options"
+        settingId="advanced-logs"
+        title="Diagnostics"
+      >
+        <SettingRow title="Raw trace" />
+      </SettingsDisclosure>,
+    );
+    expect(closedDisclosureHtml).toContain('data-slot="settings-disclosure"');
+    expect(closedDisclosureHtml).toContain('id="setting-advanced-logs"');
+    expect(closedDisclosureHtml).toContain('data-setting-id="advanced-logs"');
+    expect(closedDisclosureHtml).toContain('data-open="false"');
+    expect(closedDisclosureHtml).toContain('aria-expanded="false"');
+    expect(closedDisclosureHtml).toContain("Diagnostics");
+    expect(closedDisclosureHtml).toContain("Beta");
+    expect(closedDisclosureHtml).toContain("duration-[var(--duration-quick)]");
+    expect(closedDisclosureHtml).toContain('data-slot="grid-disclosure"');
+
+    const openDisclosureHtml = renderToStaticMarkup(
+      <SettingsDisclosure open title="Diagnostics">
+        <SettingRow title="Raw trace" />
+      </SettingsDisclosure>,
+    );
+    expect(openDisclosureHtml).toContain('data-open="true"');
+    expect(openDisclosureHtml).toContain('aria-expanded="true"');
+    expect(openDisclosureHtml).toContain("rotate-90");
 
     const verticalHtml = renderToStaticMarkup(
       <SettingRow highlighted layout="vertical" settingId="ai-model" title="Vertical">
@@ -183,9 +215,21 @@ describe("InlineCallout", () => {
       </InlineCallout>,
     );
     expect(html).toContain('data-tone="warning"');
+    expect(html).toContain("items-center");
+    expect(html).toContain("dark:bg-warning/15");
     expect(html).toContain("Heads up");
     expect(html).toContain("Retry");
     expect(html).toContain("关闭提示");
+
+    const dangerHtml = renderToStaticMarkup(
+      <InlineCallout title="Error" tone="danger">
+        failed
+      </InlineCallout>,
+    );
+    expect(dangerHtml).toContain('data-tone="danger"');
+    expect(dangerHtml).toContain("dark:border-destructive/40");
+    expect(dangerHtml).toContain("dark:bg-destructive/15");
+    expect(dangerHtml).toContain("var(--destructive-text)");
   });
 });
 

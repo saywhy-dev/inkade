@@ -3,7 +3,9 @@ import {
   formatRelativeTime,
   projectLibraryDocuments,
   type DocumentKind,
+  type DocumentStatus,
   type DocumentSummary,
+  type HighlightAnchorKind,
   type HighlightColor,
   type LibraryProjectionSortField,
   type Space,
@@ -69,6 +71,116 @@ export interface LibraryDocumentsFilter {
 export interface LibraryHighlightsFilter {
   readonly spaceId?: SpaceId | null | undefined;
   readonly color?: HighlightColor | null | undefined;
+  readonly anchorKind?: HighlightAnchorKind | null | undefined;
+}
+
+export type DocumentSolarIconName =
+  | "CalendarDays"
+  | "Inbox"
+  | "BookOpen"
+  | "FolderKanban"
+  | "Folder"
+  | "Rocket"
+  | "Cpu"
+  | "Sparkles"
+  | "FlaskConical"
+  | "Code2"
+  | "FileText"
+  | "Compass"
+  | "Layers"
+  | "Lightbulb"
+  | "Shield"
+  | "Bookmark"
+  | "Briefcase"
+  | "Globe"
+  | "Archive"
+  | "Heart"
+  | "Star"
+  | "Terminal"
+  | "Database"
+  | "Tag";
+
+const DOCUMENT_SOLAR_ICON_NAMES: ReadonlySet<string> = new Set<DocumentSolarIconName>([
+  "CalendarDays",
+  "Inbox",
+  "BookOpen",
+  "FolderKanban",
+  "Folder",
+  "Rocket",
+  "Cpu",
+  "Sparkles",
+  "FlaskConical",
+  "Code2",
+  "FileText",
+  "Compass",
+  "Layers",
+  "Lightbulb",
+  "Shield",
+  "Bookmark",
+  "Briefcase",
+  "Globe",
+  "Archive",
+  "Heart",
+  "Star",
+  "Terminal",
+  "Database",
+  "Tag",
+]);
+
+const EMOJI_LEADING_REGEX = /^[\p{Extended_Pictographic}\p{Emoji_Presentation}]/u;
+
+export type ResolvedDocumentIcon =
+  | { readonly kind: "solar"; readonly name: DocumentSolarIconName }
+  | { readonly kind: "emoji"; readonly glyph: string };
+
+/**
+ * Classifies optional `doc.icon` into either a known preset icon token or a leading emoji glyph.
+ */
+export function parseDocumentIcon(icon?: string | null): ResolvedDocumentIcon | null {
+  if (!icon) return null;
+  const trimmed = icon.trim();
+  if (!trimmed) return null;
+  if (DOCUMENT_SOLAR_ICON_NAMES.has(trimmed)) {
+    return { kind: "solar", name: trimmed as DocumentSolarIconName };
+  }
+  if (EMOJI_LEADING_REGEX.test(trimmed)) {
+    return { kind: "emoji", glyph: trimmed };
+  }
+  return null;
+}
+
+export type DocumentStatusLabelKey =
+  | "document.statusDraft"
+  | "document.statusActive"
+  | "document.statusEvergreen"
+  | "document.statusArchived";
+
+export type DocumentStatusBadgeTone = "muted" | "info" | "success";
+
+export interface DocumentStatusBadgeSpec {
+  readonly key: DocumentStatusLabelKey;
+  readonly tone: DocumentStatusBadgeTone;
+}
+
+const DOCUMENT_STATUS_BADGE_SPECS: Readonly<Record<DocumentStatus, DocumentStatusBadgeSpec>> = {
+  draft: { key: "document.statusDraft", tone: "muted" },
+  active: { key: "document.statusActive", tone: "info" },
+  evergreen: { key: "document.statusEvergreen", tone: "success" },
+  archived: { key: "document.statusArchived", tone: "muted" },
+};
+
+export function resolveDocumentStatusBadgeSpec(
+  status?: DocumentStatus | null,
+): DocumentStatusBadgeSpec | null {
+  if (!status) return null;
+  return DOCUMENT_STATUS_BADGE_SPECS[status] ?? null;
+}
+
+export function isDocumentDiscussionHighlight(hl: {
+  readonly anchorKind?: HighlightAnchorKind | undefined;
+  readonly quote: string;
+}): boolean {
+  return hl.anchorKind === "document" || hl.quote.trim().length === 0;
 }
 
 export interface DocumentRowMetaSignal {
@@ -126,10 +238,12 @@ export function filterLibraryHighlights(
 ): readonly WorkspaceHighlightItem[] {
   const spaceId = filter.spaceId ?? null;
   const color = filter.color ?? null;
+  const anchorKind = filter.anchorKind ?? null;
 
   const matched = highlights.filter((item) => {
     if (spaceId && item.spaceId !== spaceId) return false;
     if (color && item.color !== color) return false;
+    if (anchorKind && (item.anchorKind ?? "quote") !== anchorKind) return false;
     return true;
   });
 

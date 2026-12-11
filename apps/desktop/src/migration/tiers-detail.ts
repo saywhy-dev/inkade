@@ -24,6 +24,7 @@ export interface DetailTierResult {
   readonly highlights: number;
   readonly highlightComments: number;
   readonly savedViews: number;
+  readonly workspaceTags: number;
   readonly preferences: number;
 }
 
@@ -38,8 +39,16 @@ export async function pushDetailEntityTiers(
   const highlights = await pushHighlightTier(ctx, docPlan, advance);
   const highlightComments = await pushCommentTier(ctx, docPlan, advance);
   const savedViews = await pushSavedViewTier(ctx, advance);
+  const workspaceTags = await pushWorkspaceTagTier(ctx, advance);
   const preferences = await pushPreferencesTier(ctx, advance);
-  return { outlineNodes, highlights, highlightComments, savedViews, preferences };
+  return {
+    outlineNodes,
+    highlights,
+    highlightComments,
+    savedViews,
+    workspaceTags,
+    preferences,
+  };
 }
 
 async function pushOutlineTier(
@@ -108,6 +117,7 @@ async function pushHighlightTier(
     const mappedHlId = asHighlightId(mapId(hl.id));
     const mappedDocId = asDocumentId(mapId(hl.documentId));
     const hlInput: CreateDocumentHighlightInput = {
+      anchorKind: hl.anchorKind ?? "quote",
       quote: hl.quote,
       prefixContext: hl.prefixContext,
       suffixContext: hl.suffixContext,
@@ -223,6 +233,33 @@ async function pushSavedViewTier(
     ctx.state,
   );
   advance("saved_view");
+  return migrated;
+}
+
+async function pushWorkspaceTagTier(
+  ctx: MigrationContext,
+  advance: AdvanceProgress,
+): Promise<number> {
+  const envelopes = ctx.localBundle.workspaceTags.map((tag) =>
+    makeEnvelope(ctx.state, `mig_tag_${tag.tagKey}`, `tag:${tag.tagKey}`, ctx.nowIso, {
+      kind: "tag.upsert_meta",
+      entityId: tag.tagKey,
+      input: {
+        displayName: tag.displayName,
+        color: tag.color,
+        icon: tag.icon,
+        description: tag.description,
+      },
+    }),
+  );
+
+  const migrated = await pushTierEnvelopes(
+    "workspace_tag",
+    envelopes,
+    ctx.input.remoteClient,
+    ctx.state,
+  );
+  advance("workspace_tag");
   return migrated;
 }
 

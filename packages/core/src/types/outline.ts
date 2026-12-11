@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
   documentIdSchema,
+  highlightIdSchema,
   outlineNodeIdSchema,
   spaceIdSchema,
   taskTargetIdSchema,
   threadBindingIdSchema,
   type ApiTokenId,
   type DocumentId,
+  type HighlightId,
   type OutlineNodeId,
   type SpaceId,
   type TaskTargetId,
@@ -53,6 +55,8 @@ export interface OutlineNode {
   readonly authorType: "human" | "agent";
   readonly authorId: UserId | ApiTokenId | null;
   readonly sourceBindingId: ThreadBindingId | null;
+  readonly sourceDocId?: DocumentId | null | undefined;
+  readonly sourceHighlightId?: HighlightId | null | undefined;
   readonly mirrorOfNodeId?: OutlineNodeId | null | undefined;
   readonly mirrorCount?: number | undefined;
   readonly rolledOverToDocId?: DocumentId | null | undefined;
@@ -75,6 +79,8 @@ export interface DocumentTaskRecord {
   readonly workspaceId: WorkspaceId;
   readonly sourceEngine: TaskSourceEngine;
   readonly docId: DocumentId;
+  readonly sourceDocId?: DocumentId | null | undefined;
+  readonly sourceHighlightId?: HighlightId | null | undefined;
   readonly blockKey: string;
   readonly lineIndex: number | null;
   readonly title: string;
@@ -141,6 +147,8 @@ export const createOutlineNodeInputSchema = z.object({
   authorType: z.enum(["human", "agent"]).default("human"),
   authorId: z.string().min(1).nullable().optional(),
   sourceBindingId: threadBindingIdSchema.nullable().optional(),
+  sourceDocId: documentIdSchema.nullable().optional(),
+  sourceHighlightId: highlightIdSchema.nullable().optional(),
   mirrorOfNodeId: outlineNodeIdSchema.nullable().optional(),
   priority: taskPrioritySchema.nullable().optional(),
   scheduledDate: dailyDateSchema.nullable().optional(),
@@ -259,6 +267,7 @@ export interface BatchOutlineNodesResult {
 export const listTasksQuerySchema = z.object({
   status: z.enum(["open", "completed", "all"]).default("all"),
   sourceEngine: taskSourceEngineSchema.optional(),
+  docId: documentIdSchema.optional(),
   spaceId: spaceIdSchema.optional(),
   tag: z.string().min(1).optional(),
   priority: taskPrioritySchema.optional(),
@@ -279,6 +288,8 @@ export const createTaskInputSchema = z
     noteMarkdown: z.string().max(20000).optional(),
     documentId: documentIdSchema.optional(),
     spaceId: spaceIdSchema.optional(),
+    sourceDocId: documentIdSchema.nullable().optional(),
+    sourceHighlightId: highlightIdSchema.nullable().optional(),
     parentNodeId: outlineNodeIdSchema.nullable().optional(),
     priority: taskPrioritySchema.nullable().optional(),
     scheduledDate: dailyDateSchema.nullable().optional(),

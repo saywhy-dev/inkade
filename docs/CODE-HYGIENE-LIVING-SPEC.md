@@ -20,7 +20,10 @@ Core architectural primitives established and enforced by this Living Spec:
    - Zero-DOM / zero-`yjs` / zero-`idb` offline queue engine with Discriminated Union `OfflineQueuedMutation` (`pending | retry_wait | dead_letter | evicted`), `OfflineMutationGateway` narrow port, strategy handler map, single-flight serialization, and configurable `401` pause/retry policy.
 3. **Declarative Registries & Two-Layer Config Architecture**:
    - `DocumentKind Capability Registry` (Core capabilities + Server strategies + Web UI registry, retiring 67-file / 178-branch scattered `kind` checks and 21 duplicate label maps).
-   - `Settings` Two-Layer Hybrid Architecture (Single `SETTINGS_SECTION_REGISTRY` + 80% homogeneous `PreferenceSettingDescriptor` driving render & search from one source + 20% rich interactive CRUD sub-modules without JSON-form over-abstraction).
+   - `CanonicalFilterRule` & `useViewFilterController` SSOT (`packages/core/src/filter-rules.ts` + `apps/web/src/features/shell/use-view-filter-controller.ts`, consolidating URL-controlled & uncontrolled Library/Tasks filtering onto one canonical rule array & Base64URL codec).
+   - `Settings` Two-Layer Hybrid Architecture (`SETTINGS_SECTION_REGISTRY` + `PreferenceSettingDescriptor` + `SettingsSearchRegistryContext` / `useSettingsDisclosureAutoExpand` callback registration replacing imperative `MutationObserver` DOM scanning).
+   - `QuickCapture` Deep-Module 3-Slice Context (`apps/web/src/components/quick-capture/quick-capture-context.tsx` exporting `useQuickCaptureDraft`, `useQuickCaptureAttachments`, and `useQuickCaptureActions` from `QuickCaptureContextValue`).
+   - `CommandPalette` Explicit `inputRef` Forwarding (`CommandPalette.tsx` -> `CommandSearchHeader.tsx` -> `use-command-palette-subpanel.ts` focusing via `searchInputRef` instead of CSS/DOM queries).
    - `WorkspaceNav & Command Registry` (single source for Sidebar, Breadcrumb, Mobile switcher, Shortcuts bridge, Shortcuts dialog, Command Palette) + store-backed `ShellDialogsRegistry`.
    - `UnifiedInbox` 8-kind Registry + shared `<InboxDetailShell>`.
    - Runtime-active `*_MCP_FIELD_POLICY` projection engine (`apps/server/src/mcp/projections.ts`) + unified `application/audit-runner.ts` + Zod-validated route params.
@@ -60,8 +63,8 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 
 1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero dead tombstones, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
 2. **Stage 2 Anti-Rot Gates** (all must exit `0`):
-   - `bun run check:static`（8 项并发：`licenses`, `i18n`, `motion`, `css-tokens`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`）
-   - `bun run check:coverage`（7 核心目录 LCOV 棘轮）与 `bun run test:mutation`（11 核心/安全目标 AST 变异击杀率 `>= 85%`）
+   - `bun run check:static`（11 项并发：`licenses`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`）
+   - `bun run check:coverage`（21 核心目录 LCOV 棘轮）与 `bun run test:mutation`（含 4 项 Wave 0–3.5 新增受保护目标：`packages/core/src/filter-rules.ts` [>=80%]、`apps/server/src/services/tag-service.ts` [>=75%]、`apps/server/src/services/inbox-feed-service.ts` [>=70%]、`apps/server/src/services/sync/sync-push-tag-attachment.ts` [>=75%]）
    - `bun run lint` (uncached full workspace)
    - `bun run typecheck` (all packages + scripts + e2e)
    - `bun run test` (unit/integration + isolated perf)
@@ -88,3 +91,4 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 | Batch 3B · `W3-Web-CP` | `refactor/hyg-w3-web-cp` (merged `d90532c`) | `apps/web/src/{components,pages,features/capture,App.tsx}` (excl. `pages/settings`) | `done` | `WORKSPACE_NAV_ITEMS`/`WORKSPACE_SHORTCUT_SPECS`, `ShellDialogsRegistry` 34->1 prop, `features/capture/` unified offline queue, decomposed `GraphPage`/`CommandPalette`/`AuthGate` |
 | Post-3B Cleanup | `refactor/full-repo-hygiene` | Full-repo zero-shim atomic deletion + E2E sync | `done` | Deleted `lib/undo.ts`, `kanban/{task-styles,pragmatic-dnd}.ts`, `acknowledgeSilent` (server+SDK), outline 4-callback fallback, `usePaperMode` aliases, dead i18n key; `1341/1341` tests, `check:coverage` 7/7, E2E 5/5 PASS |
 | Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `done` | 统一 `scripts/lib/fs-walk.ts`、`eslint-plugins/architecture/*` (19 rules) + `i18n.ts`、`build-ade-plugins.ts`（零 `.mjs` 垫片）、`seed-showcase.ts` 991L→223L、`check-web-bundle-budget.ts` 498L→358L；`.dependency-cruiser.cjs` 19 条边界；第 8 项并发门禁 `check:mcp-ssot`（36 tools/39 prefixes）；11 目标 `test:mutation` 378/417 (`90.65%` ≥ 85%)；发布 `docs/DEVELOPMENT-STANDARDS.md` 并同步 `AGENTS.md`/`ARCHITECTURE.md` |
+| Convergence · `Wave 0–4A` | `feat/first-principles-convergence` | `packages/**`, `apps/**`, `scripts/run-mutation-tests.ts`, `docs/**` | `done` | `useViewFilterController` SSOT、`QuickCapture` 3-slice context、无 `MutationObserver` `SettingsSearchRegistry`、`CommandPalette` 显式 `inputRef`、4 项新受保护变异目标及全端原语对齐 |

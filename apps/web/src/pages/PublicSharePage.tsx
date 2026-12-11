@@ -1,4 +1,5 @@
 import { extractToc, stripLeadingDuplicateTitle, TYPESET_PRESETS } from "@inkade/core";
+import { DocumentCanvasFrame } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -98,6 +99,65 @@ function PublicShareFooter({ createdAt }: { readonly createdAt: string }): React
   );
 }
 
+function PublicShareMainContent({
+  shared,
+  docRecord,
+  outlineNodes,
+  typography,
+  setTypography,
+  paperMode,
+  navigationActions,
+  effectiveTheme,
+  toc,
+}: {
+  readonly shared: NonNullable<ReturnType<typeof useInkadePublicShare>["data"]>;
+  readonly docRecord: ReturnType<typeof toPublicShareDocumentRecord>;
+  readonly outlineNodes: ReturnType<typeof toPublicShareOutlineNodes>;
+  readonly typography: ReturnType<typeof useReaderTypography>["typography"];
+  readonly setTypography: ReturnType<typeof useReaderTypography>["setTypography"];
+  readonly paperMode: ReturnType<typeof usePaperMode>["paperMode"];
+  readonly navigationActions: { readonly onOpenDocument: (_docId: string, shareToken?: string | null) => void };
+  readonly effectiveTheme: "light" | "dark";
+  readonly toc: ReturnType<typeof extractToc>;
+}): React.ReactElement {
+  return (
+    <main className="w-full min-w-0">
+      {shared.document.kind === "outline" && outlineNodes.length > 0 ? (
+        <DocumentCanvasFrame
+          fontFamily={typography.fontFamily}
+          hasMarginRail={false}
+          header={
+            <h1 className="font-heading text-2xl font-bold tracking-tight">
+              {shared.document.title}
+            </h1>
+          }
+          measure={typography.measure}
+          paper={paperMode}
+        >
+          <ProseMirrorOutlineEditor
+            documentId={shared.document.id}
+            nodes={outlineNodes}
+            readOnly
+            rootTitle={shared.document.title}
+          />
+        </DocumentCanvasFrame>
+      ) : (
+        <ArticleReader
+          document={docRecord}
+          embeddedViewSnapshots={shared.embeddedViews}
+          enableKeyboardNav={false}
+          navigationActions={navigationActions}
+          onChangeTypographyPrefs={setTypography}
+          showToc
+          theme={effectiveTheme}
+          toc={toc}
+          typographyPrefs={typography}
+        />
+      )}
+    </main>
+  );
+}
+
 export function PublicSharePage({ token }: { readonly token: string }): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
@@ -185,31 +245,17 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
         typesetLabel={t(TYPESET_LABEL_KEYS[typesetPreset] as "settings.typesetStandard")}
       />
 
-      <main className="mx-auto max-w-5xl px-4 py-8 lg:px-8">
-        {shared.document.kind === "outline" && outlineNodes.length > 0 ? (
-          <div className="flex flex-col gap-4">
-            <h1 className="font-heading text-2xl font-bold tracking-tight">{shared.document.title}</h1>
-            <ProseMirrorOutlineEditor
-              documentId={shared.document.id}
-              nodes={outlineNodes}
-              readOnly
-              rootTitle={shared.document.title}
-            />
-          </div>
-        ) : (
-          <ArticleReader
-            document={docRecord}
-            embeddedViewSnapshots={shared.embeddedViews}
-            enableKeyboardNav={false}
-            navigationActions={navigationActions}
-            onChangeTypographyPrefs={setTypography}
-            showToc
-            theme={effectiveTheme}
-            toc={toc}
-            typographyPrefs={typography}
-          />
-        )}
-      </main>
+      <PublicShareMainContent
+        docRecord={docRecord}
+        effectiveTheme={effectiveTheme}
+        navigationActions={navigationActions}
+        outlineNodes={outlineNodes}
+        paperMode={paperMode}
+        setTypography={setTypography}
+        shared={shared}
+        toc={toc}
+        typography={typography}
+      />
 
       <PublicShareFooter createdAt={shared.shareLink.createdAt} />
     </div>

@@ -245,7 +245,13 @@ export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOp
   const client = useInkadeClient();
   const queryClient = useQueryClient();
 
-  const metaMutations = useDocumentMetaMutations({ t, documentId, onUpdateDraftMeta: options.onUpdateDraftMeta });
+  const ensureMaterializedDoc = options.ensureMaterializedDoc;
+  const metaMutations = useDocumentMetaMutations({
+    t,
+    documentId,
+    ensureMaterializedDoc: ensureMaterializedDoc ? () => ensureMaterializedDoc() : undefined,
+    onUpdateDraftMeta: options.onUpdateDraftMeta,
+  });
   const highlightMutations = useDocumentHighlightMutations({
     t,
     documentId,

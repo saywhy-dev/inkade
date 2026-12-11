@@ -1,7 +1,8 @@
 "use client";
 
+import type { HighlightId } from "@inkade/core";
 import type React from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { MarginaliaBatchBar } from "./MarginaliaBatchBar.tsx";
 import { MarginaliaBatchHeaderToggle } from "./MarginaliaStatusFilterBar.tsx";
 import { MarginaliaSurface } from "./marginalia-surfaces.tsx";
@@ -12,6 +13,7 @@ import {
   formatThreadReceiptInfo,
   HIGHLIGHT_COLOR_SWATCHES,
   matchHighlightAnchor,
+  partitionMarginaliaHighlights,
   resolveHighlightBinding,
   resolveMarginaliaCollisions,
   type AnchorMatchResult,
@@ -23,20 +25,32 @@ import {
   type MarginaliaPositionedItem,
   type MarginaliaReceiptSummary,
   type MarginaliaStatusFilter,
+  type ResolveMarginaliaCollisionOptions,
 } from "./marginalia-helpers.ts";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
 import { useMarginaliaCardMeasurements } from "./useMarginaliaCardMeasurements.ts";
 import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
 
-export type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
+export type {
+  LinkedHighlightTaskSummary,
+  MarginaliaOverlayProps,
+} from "./marginalia-overlay-props.ts";
 
 export {
+  MarginaliaInlineLayer,
+  resolveClickedHighlightMark,
+  type MarginaliaInlineAnchorTarget,
+} from "./MarginaliaInlinePopover.tsx";
+
+export {
+  computeMarginaliaLayout,
   estimateMarginaliaCardHeight,
   filterMarginaliaHighlights,
   formatThreadReceiptInfo,
   HIGHLIGHT_COLOR_SWATCHES,
   matchHighlightAnchor,
+  partitionMarginaliaHighlights,
   resolveHighlightBinding,
   resolveMarginaliaCollisions,
   type AnchorMatchResult,
@@ -48,11 +62,13 @@ export {
   type MarginaliaPositionedItem,
   type MarginaliaReceiptSummary,
   type MarginaliaStatusFilter,
+  type ResolveMarginaliaCollisionOptions,
 };
 
 /**
- * Marginalia rail (desktop right rail) and inline (mobile) surfaces. Layout, batch selection and
- * per-card draft state each live in their own hook so this component only arranges the surface.
+ * Marginalia rail (desktop outer margin column) and inline (mobile) surfaces.
+ * Rail surface filters out whole-document discussions (`anchorKind === "document"`),
+ * leaving them in Inspector Tab 2; mobile inline mode includes both.
  */
 export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactElement | null {
   const {
@@ -73,9 +89,18 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     mode = "rail",
     className,
   } = props;
+  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const { measuredHeights, getCardRefCallback } = useMarginaliaCardMeasurements();
+
+  const { anchoredHighlights } = useMemo(
+    () => partitionMarginaliaHighlights(highlights),
+    [highlights],
+  );
+  const surfaceHighlights = mode === "rail" ? anchoredHighlights : highlights;
+
   const selection = useMarginaliaSelection({
-    highlights,
+    highlights: surfaceHighlights,
     commentsByHighlightId,
     readOnly,
     statusFilter: props.statusFilter,
@@ -94,6 +119,15 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     [bindings],
   );
 
+  const toggleExpandedId = useCallback((highlightId: HighlightId, currentlyExpanded: boolean) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (currentlyExpanded) next.delete(highlightId);
+      else next.add(highlightId);
+      return next;
+    });
+  }, []);
+
   const { anchoredCards, orphanHighlights } = useMemo(
     () =>
       computeMarginaliaLayout({
@@ -105,8 +139,25 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
         hasReplyForm: !readOnly && Boolean(onAddComment || onSendToAgent),
         deliveryReceipts,
         bindings,
+        activeHighlightId: props.activeHighlightId,
+        editingHighlightId,
+        expandedHighlightIds: expandedIds,
       }),
-    [selection.filteredHighlights, anchoredBindings, anchorPositions, commentsByHighlightId, measuredHeights, readOnly, onAddComment, onSendToAgent, deliveryReceipts, bindings],
+    [
+      selection.filteredHighlights,
+      anchoredBindings,
+      anchorPositions,
+      commentsByHighlightId,
+      measuredHeights,
+      readOnly,
+      onAddComment,
+      onSendToAgent,
+      deliveryReceipts,
+      bindings,
+      props.activeHighlightId,
+      editingHighlightId,
+      expandedIds,
+    ],
   );
 
   const renderCard = useMarginaliaCardRenderer({
@@ -116,9 +167,13 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     selectable: selection.selectable,
     selectedIds: selection.selectedIds,
     onToggleSelected: selection.toggleSelectHighlight,
+    editingHighlightId,
+    onEditingHighlightChange: setEditingHighlightId,
+    expandedIds,
+    onToggleExpandedId: toggleExpandedId,
   });
 
-  if (highlights.length === 0 && anchoredBindings.length === 0) return null;
+  if (surfaceHighlights.length === 0 && anchoredBindings.length === 0) return null;
 
   const batchHeaderToggle = selection.selectable ? (
     <MarginaliaBatchHeaderToggle
@@ -149,7 +204,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
       className={className}
       filteredHighlights={selection.filteredHighlights}
       getCardRefCallback={getCardRefCallback}
-      highlights={highlights}
+      highlights={surfaceHighlights}
       mode={mode}
       onOpenBinding={onOpenBinding}
       onStatusFilterChange={selection.setStatusFilter}

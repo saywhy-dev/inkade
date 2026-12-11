@@ -49,6 +49,15 @@ export interface FindDocumentBySourceUrlOptions {
   readonly matchNormalized?: boolean | undefined;
 }
 
+export interface ListInboxCandidateDocumentsOptions {
+  readonly inboxSpaceId?: SpaceId | undefined;
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly includeRead?: boolean | undefined;
+  readonly limit?: number | null | undefined;
+}
+
 export interface CreateDocumentOptions {
   readonly id?: DocumentId | undefined;
   readonly actorType?: ActorType | undefined;
@@ -81,6 +90,10 @@ export interface DocumentRepo {
     workspaceId: WorkspaceId,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentRecord[]>;
+  listInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: ListInboxCandidateDocumentsOptions,
+  ): Promise<readonly DocumentSummary[]>;
   getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null>;
   getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null>;
   findDocumentBySourceUrl(

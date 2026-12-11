@@ -1,100 +1,56 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
 import { useCallback } from "react";
-import { type ActiveFilterRule, serializeFilterRules } from "../shell/unified-filter-logic.ts";
 import {
-  LIBRARY_RULE_KIND,
-  LIBRARY_RULE_TAG,
-} from "./library-filter-rules.ts";
-import {
-  buildLibraryResetUrlPatch,
-  buildLibraryRuleUrlPatch,
-  persistLibraryFilterRules,
-  type RuleOverrideState,
-} from "./library-filter-persistence.ts";
+  encodeViewFilterParam,
+  replaceSingleCanonicalRule,
+  type ViewFilterController,
+} from "../shell/use-view-filter-controller.ts";
+import { LIBRARY_RULE_KIND, LIBRARY_RULE_TAG } from "./library-filter-rules.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
 interface LibraryRuleControlsParams {
-  readonly rules: readonly ActiveFilterRule[];
-  readonly seedKey: string;
+  readonly controller: ViewFilterController;
   readonly spaceId: SpaceId | undefined;
   readonly isUrlSearchControlled: boolean;
   readonly onUrlStateChange: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
-  readonly setOverride: (next: RuleOverrideState | null) => void;
-  readonly markLocalChange: () => void;
   readonly commitSearchText: (next: string) => void;
   readonly resetDebouncedSearch: () => void;
   readonly openLibrary: () => void;
 }
 
-function withScalarRule(
-  rules: readonly ActiveFilterRule[],
-  dimensionId: string,
-  value: string | null,
-): readonly ActiveFilterRule[] {
-  const withoutDimension = rules.filter((rule) => rule.dimensionId !== dimensionId);
-  if (!value) return withoutDimension;
-  return [...withoutDimension, { dimensionId, operator: "is", values: [value] }];
-}
-
 /**
- * Every filter mutation shares one commit path: replace the local rule override, persist it for the
- * session, then tell the router that the upcoming URL echo is our own.
+ * Delegates all Library filter mutations onto the single-source `useViewFilterController`.
  */
 export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
   const {
-    rules,
-    seedKey,
+    controller,
     spaceId,
     isUrlSearchControlled,
     onUrlStateChange,
-    setOverride,
-    markLocalChange,
     commitSearchText,
     resetDebouncedSearch,
     openLibrary,
   } = params;
 
-  const commitRules = useCallback(
-    (next: readonly ActiveFilterRule[]) => {
-      setOverride({ seed: seedKey, rules: next });
-      persistLibraryFilterRules(next);
-      markLocalChange();
-    },
-    [markLocalChange, seedKey, setOverride],
-  );
-
-  const setFilterRules = useCallback(
-    (next: readonly ActiveFilterRule[]) => {
-      commitRules(next);
-      if (isUrlSearchControlled) onUrlStateChange?.(buildLibraryRuleUrlPatch(next));
-    },
-    [commitRules, isUrlSearchControlled, onUrlStateChange],
-  );
-
   const setKindFilter = useCallback(
     (next: "all" | DocumentKind) => {
-      const nextRules = withScalarRule(rules, LIBRARY_RULE_KIND, next === "all" ? null : next);
-      commitRules(nextRules);
-      if (isUrlSearchControlled) {
-        onUrlStateChange?.({
-          kind: next === "all" ? undefined : next,
-          filter: nextRules.length > 0 ? serializeFilterRules(nextRules) : undefined,
-        });
-      }
+      controller.replaceRules(
+        replaceSingleCanonicalRule(controller.rules, LIBRARY_RULE_KIND, next === "all" ? null : next),
+      );
     },
-    [commitRules, isUrlSearchControlled, onUrlStateChange, rules],
+    [controller],
   );
 
   const setTagFilter = useCallback(
     (next: string | null) => {
-      const nextRules = withScalarRule(rules, LIBRARY_RULE_TAG, next);
-      commitRules(nextRules);
+      const nextRules = replaceSingleCanonicalRule(controller.rules, LIBRARY_RULE_TAG, next);
+      controller.replaceRules(nextRules, { syncUrl: false });
       onUrlStateChange?.({
         tag: next ?? undefined,
-        filter: nextRules.length > 0 ? serializeFilterRules(nextRules) : undefined,
+        filter: encodeViewFilterParam(nextRules),
       });
     },
-    [commitRules, onUrlStateChange, rules],
+    [controller, onUrlStateChange],
   );
 
   const setSearchText = useCallback(
@@ -107,18 +63,36 @@ export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
 
   const handleResetFilters = useCallback((): void => {
     commitSearchText("");
-    commitRules([]);
+    controller.clearRules({ syncUrl: false });
     resetDebouncedSearch();
-    if (onUrlStateChange) onUrlStateChange(buildLibraryResetUrlPatch(spaceId));
-    else if (!spaceId) openLibrary();
+    if (onUrlStateChange) {
+      onUrlStateChange({
+        filter: undefined,
+        kind: undefined,
+        q: undefined,
+        tag: undefined,
+        pinnedOnly: undefined,
+        unreadOnly: undefined,
+        viewId: undefined,
+        ...(!spaceId ? { spaceId: undefined } : {}),
+      });
+    } else if (!spaceId) {
+      openLibrary();
+    }
   }, [
-    commitRules,
     commitSearchText,
+    controller,
     onUrlStateChange,
     openLibrary,
     resetDebouncedSearch,
     spaceId,
   ]);
 
-  return { setFilterRules, setKindFilter, setSearchText, setTagFilter, handleResetFilters };
+  return {
+    setFilterRules: controller.replaceRules,
+    setKindFilter,
+    setSearchText,
+    setTagFilter,
+    handleResetFilters,
+  };
 }

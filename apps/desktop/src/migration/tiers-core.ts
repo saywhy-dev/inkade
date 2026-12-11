@@ -206,6 +206,8 @@ function buildDocumentEnvelope(
     spaceId: mappedSpaceId,
     kind: doc.kind,
     title: doc.title,
+    ...(doc.icon !== undefined ? { icon: doc.icon } : {}),
+    ...(doc.docStatus !== undefined ? { docStatus: doc.docStatus } : {}),
     ...(doc.slug.trim() ? { slug: doc.slug } : {}),
     ...(doc.dailyDate ? { dailyDate: doc.dailyDate } : {}),
     contentMarkdown: contentBlobSha256 ? "" : contentMarkdown,

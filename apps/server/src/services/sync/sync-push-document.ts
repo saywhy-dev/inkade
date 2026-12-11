@@ -766,6 +766,8 @@ async function handleDocumentPatchMeta(
     doc.id,
     {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+      ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
       ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
       ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
       ...(patch.addTags !== undefined || patch.removeTags !== undefined

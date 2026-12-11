@@ -33,6 +33,8 @@ export { SearchService } from "./search-service.ts";
 export { SemanticSearchService } from "./semantic-search-service.ts";
 export { ShareService } from "./share-service.ts";
 export { SpaceService } from "./space-service.ts";
+export { TagService } from "./tag-service.ts";
+export { InboxFeedService } from "./inbox-feed-service.ts";
 export {
   SyncBlobStore,
   SyncChecksumsService,

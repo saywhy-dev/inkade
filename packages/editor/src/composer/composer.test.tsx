@@ -326,4 +326,74 @@ describe("@inkade/editor/composer", () => {
     expect(blockSubmits).toHaveLength(1);
     expect(blockSubmits[0]?.markdown).toContain("Block note body");
   });
+
+  it("uploads pasted non-image files (PDF, TXT) and inserts clean [filename](url) markdown links alongside images", async () => {
+    const container = domEnv!.container;
+    const root = createRoot(container);
+    mountedRoot = root;
+
+    const uploadedNames: string[] = [];
+    const composerRefBox: { current: RichMarkdownComposerHandle | null } = { current: null };
+    let seq = 0;
+
+    await act(async () => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <RichMarkdownComposer
+            onChange={() => {}}
+            onUploadFile={(file) => {
+              seq += 1;
+              uploadedNames.push(file.name);
+              return Promise.resolve({
+                url: `/api/v1/attachments/att_comp_${seq}/download`,
+                filename: file.name,
+              });
+            }}
+            preset="composer"
+            ref={(h) => {
+              composerRefBox.current = h;
+            }}
+            value=""
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const pm = await waitForCondition(
+      () => container.querySelector<HTMLElement>(".ProseMirror"),
+      { label: "composer ProseMirror mount" },
+    );
+
+    const pdfFile = new File(["%PDF-1.4"], "architecture-spec.pdf", { type: "application/pdf" });
+    const txtFile = new File(["plain notes"], "notes.txt", { type: "text/plain" });
+    const pngFile = new File(["png"], "diagram.png", { type: "image/png" });
+
+    const pasteEvent = new Event("paste", { bubbles: true, cancelable: true }) as unknown as ClipboardEvent;
+    Object.defineProperty(pasteEvent, "clipboardData", {
+      value: {
+        files: [pdfFile, txtFile, pngFile],
+        getData: () => "",
+      },
+    });
+    act(() => {
+      pm.dispatchEvent(pasteEvent);
+    });
+
+    const md = await waitForCondition(
+      () => {
+        const current = composerRefBox.current?.flushMarkdown() ?? "";
+        return current.includes("diagram.png") ? current : null;
+      },
+      { label: "all uploaded files inserted into markdown" },
+    );
+
+    expect(uploadedNames).toEqual(["architecture-spec.pdf", "notes.txt", "diagram.png"]);
+    expect(md).toContain("[architecture-spec.pdf](/api/v1/attachments/att_comp_1/download)");
+    expect(md).toContain("[notes.txt](/api/v1/attachments/att_comp_2/download)");
+    expect(md).toContain("![diagram.png](/api/v1/attachments/att_comp_3/download)");
+    expect(md).not.toContain("\\[architecture-spec.pdf");
+    const pdfLink = pm.querySelector<HTMLAnchorElement>('a[href="/api/v1/attachments/att_comp_1/download"]');
+    expect(pdfLink?.textContent).toBe("architecture-spec.pdf");
+  });
 });

@@ -7,6 +7,7 @@ import type {
   PropertySchemaRepo,
   RevisionLinkRepo,
   SpaceRepo,
+  TagRepo,
   WorkspaceRepo,
 } from "@inkade/db";
 
@@ -20,6 +21,7 @@ export interface SyncEntityHandlerDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly preferencesRepo: PreferencesRepo;
   readonly attachmentRepo: AttachmentRepo;
+  readonly tagRepo: TagRepo;
 }
 
 export type SyncEntityOp = Extract<
@@ -41,7 +43,9 @@ export type SyncEntityOp = Extract<
       | "saved_view.delete"
       | "preferences.patch"
       | "pdf_annotation.upsert"
-      | "pdf_annotation.delete";
+      | "pdf_annotation.delete"
+      | "tag.upsert_meta"
+      | "attachment.bind_document";
   }
 >;
 

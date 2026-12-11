@@ -1,71 +1,81 @@
-import type {
-  AdeThreadBinding,
-  ArtifactSandboxTicket,
-  BatchSendHighlightsMode,
-  BridgeSessionId,
-  BridgeSessionRecord,
-  DocumentArtifactId,
-  DocumentHighlight,
-  DocumentRecord,
-  DocumentSummary,
-  HighlightColor,
-  HighlightComment,
-  HighlightId,
-  SelectionAnchor,
-  SendHighlightToAgentResult,
-  Space,
-  SubmitArtifactCommentInput,
-  ThreadBindingId,
-  ViewQueryRequestInput,
-  ViewQueryResponse,
+import {
+  asHighlightId,
+  type AdeThreadBinding,
+  type ArtifactSandboxTicket,
+  type BatchSendHighlightsMode,
+  type BridgeSessionId,
+  type BridgeSessionRecord,
+  type DocumentArtifactId,
+  type DocumentHighlight,
+  type DocumentRecord,
+  type DocumentSummary,
+  type HighlightColor,
+  type HighlightComment,
+  type HighlightId,
+  type SelectionAnchor,
+  type SendHighlightToAgentResult,
+  type Space,
+  type SubmitArtifactCommentInput,
+  type ThreadBindingId,
+  type ViewQueryRequestInput,
+  type ViewQueryResponse,
 } from "@inkade/core";
 import { ArticleEditor, type ArticleEditorHandle } from "@inkade/editor/article";
 import {
-  MarginaliaOverlay,
+  MarginaliaInlineLayer,
+  partitionMarginaliaHighlights,
+  resolveClickedHighlightMark,
   type MarginaliaAnchorPosition,
   type MarginaliaDeliveryReceipt,
+  type MarginaliaInlineAnchorTarget,
   type MarginaliaStatusFilter,
+  type ReaderTypographyPrefs,
 } from "@inkade/editor/core";
-import type { ReaderTypographyPrefs } from "@inkade/editor/core";
+import type { LinkedHighlightTaskSummary } from "./document-marginalia-bridge.ts";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 
-export interface DocumentArticleEditStageProps {
+export interface DocumentArticleEditSessionProps {
   readonly doc: DocumentRecord;
   readonly editorSessionKey?: string | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
-  readonly activeHighlightId: HighlightId | null;
   readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
-  readonly bindings: readonly AdeThreadBinding[];
-  readonly highlights: readonly DocumentHighlight[];
-  readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>>;
-  readonly bridgeSessions: readonly BridgeSessionRecord[];
-  readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
-  readonly highlightStatusFilter: MarginaliaStatusFilter;
-  readonly replyingHighlightId: HighlightId | null;
-  readonly sendingHighlightId: HighlightId | null;
-  readonly batchSendingHighlights?: boolean | undefined;
-  readonly onBatchSendHighlights?: ((input: {
-    readonly highlightIds: readonly HighlightId[];
-    readonly mode: BatchSendHighlightsMode;
-  }) => void | Promise<unknown>) | undefined;
-  readonly editorAnchorPositions: readonly MarginaliaAnchorPosition[];
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
   readonly isDirty: boolean;
   readonly isReadOnly: boolean;
   readonly saving: boolean;
-  readonly showInlineMarginalia: boolean;
-  readonly showRailMarginalia: boolean;
   readonly editorMode: "rich" | "source";
   readonly showFormatBar: boolean;
   readonly typographyPrefs: ReaderTypographyPrefs;
   readonly effectiveTheme: "light" | "dark";
+}
+
+export interface DocumentArticleMarginaliaProps {
+  readonly highlights: readonly DocumentHighlight[];
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>>;
+  readonly bridgeSessions: readonly BridgeSessionRecord[];
+  readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
+  readonly anchorPositions: readonly MarginaliaAnchorPosition[];
+  readonly activeHighlightId: HighlightId | null;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly marginRailActive?: boolean | undefined;
+  readonly statusFilter: MarginaliaStatusFilter;
+  readonly replyingHighlightId: HighlightId | null;
+  readonly sendingHighlightId: HighlightId | null;
+  readonly batchSending?: boolean | undefined;
+}
+
+export interface DocumentArticleWorkspaceProps {
   readonly spaces: readonly Space[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly templates: React.ComponentProps<typeof ArticleEditor>["templates"];
+}
+
+export interface DocumentArticleEditActions {
   readonly onAiRewriteStream: NonNullable<React.ComponentProps<typeof ArticleEditor>["onAiRewriteStream"]>;
   readonly onAskAgent: (anchor: SelectionAnchor) => void;
   readonly onAskFromHighlight: (hl: DocumentHighlight) => void;
@@ -104,8 +114,14 @@ export interface DocumentArticleEditStageProps {
     },
   ) => void | Promise<unknown>;
   readonly onAddHighlightComment: (highlightId: HighlightId, bodyMarkdown: string) => void | Promise<unknown>;
+  readonly onBatchSendHighlights?: ((input: {
+    readonly highlightIds: readonly HighlightId[];
+    readonly mode: BatchSendHighlightsMode;
+  }) => void | Promise<unknown>) | undefined;
   readonly onShowToolbarChange: (show: boolean) => void;
   readonly onStatusFilterChange: (next: MarginaliaStatusFilter) => void;
+  readonly onConvertToTask?: ((hl: DocumentHighlight) => void | Promise<unknown>) | undefined;
+  readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onSubmitArtifactComment: (
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
@@ -118,117 +134,170 @@ export interface DocumentArticleEditStageProps {
   readonly onUploadFile: NonNullable<React.ComponentProps<typeof ArticleEditor>["onUploadFile"]>;
 }
 
-export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): React.ReactElement {
-  const { doc, highlights, bindings } = props;
+export interface DocumentArticleEditStageProps {
+  readonly session: DocumentArticleEditSessionProps;
+  readonly marginalia: DocumentArticleMarginaliaProps;
+  readonly workspace: DocumentArticleWorkspaceProps;
+  readonly actions: DocumentArticleEditActions;
+}
+
+function EditInlineMarginaliaLayer({
+  doc,
+  editorHostRef,
+  marginalia,
+  actions,
+  isReadOnly,
+  enabled,
+  typographyPrefs,
+  shouldSubmitReplyOnKeyDown,
+  target,
+  onTargetChange,
+}: {
+  readonly doc: DocumentRecord;
+  readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
+  readonly marginalia: DocumentArticleMarginaliaProps;
+  readonly actions: DocumentArticleEditActions;
+  readonly isReadOnly: boolean;
+  readonly enabled: boolean;
+  readonly typographyPrefs: ReaderTypographyPrefs;
+  readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
+  readonly target: MarginaliaInlineAnchorTarget | null;
+  readonly onTargetChange: (next: MarginaliaInlineAnchorTarget | null) => void;
+}): React.ReactElement {
+  return (
+    <MarginaliaInlineLayer
+      activeHighlightId={marginalia.activeHighlightId}
+      bindings={marginalia.bindings}
+      bridgeSessions={marginalia.bridgeSessions}
+      commentsByHighlightId={marginalia.commentsByHighlightId}
+      containerRef={editorHostRef}
+      deliveryReceipts={marginalia.deliveryReceipts}
+      docMarkdown={doc.contentMarkdown}
+      docTitle={doc.title}
+      enabled={enabled}
+      highlights={marginalia.highlights}
+      linkedTasksByHighlightId={marginalia.linkedTasksByHighlightId}
+      measureKey={`${doc.id}:${doc.version}:${doc.contentMarkdown.length}:${typographyPrefs.fontFamily}:${typographyPrefs.fontSize}:${typographyPrefs.measure}`}
+      onAddComment={actions.onAddHighlightComment}
+      onAskFromHighlight={actions.onAskFromHighlight}
+      onConvertToTask={actions.onConvertToTask}
+      onDeleteHighlight={actions.onDeleteHighlight}
+      onOpenBinding={actions.onOpenBinding}
+      onReopenHighlight={actions.onReopenHighlight}
+      onResolveHighlight={actions.onResolveHighlight}
+      onSelectHighlight={actions.onScrollToHighlight}
+      onSendToAgent={actions.onSendToAgent}
+      onTargetChange={onTargetChange}
+      onToggleLinkedTask={actions.onToggleLinkedTask}
+      onUpdateHighlight={actions.onUpdateHighlight}
+      readOnly={isReadOnly}
+      replyingHighlightId={marginalia.replyingHighlightId}
+      sendingHighlightId={marginalia.sendingHighlightId}
+      shouldSubmitOnKeyDown={shouldSubmitReplyOnKeyDown}
+      target={target}
+    />
+  );
+}
+
+function EditArticleEditorSurface({
+  session,
+  marginalia,
+  workspace,
+  actions,
+}: {
+  readonly session: DocumentArticleEditSessionProps;
+  readonly marginalia: DocumentArticleMarginaliaProps;
+  readonly workspace: DocumentArticleWorkspaceProps;
+  readonly actions: DocumentArticleEditActions;
+}): React.ReactElement {
+  const { doc } = session;
+  return (
+    <ArticleEditor
+      activeHighlightId={marginalia.activeHighlightId}
+      autosaveStatus={session.autosaveStatus} bindings={marginalia.bindings} borderless
+      defaultShowToolbar={false} document={doc}
+      editorSessionKey={session.editorSessionKey} findOpen={session.findOpen}
+      fontSize={session.typographyPrefs.fontSize} hasVersionConflict={session.hasConflict}
+      hideTopChrome highlights={marginalia.highlights} isDirty={session.isDirty} mentionDocuments={workspace.workspaceDocs}
+      mode={session.editorMode} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
+      onBindAdeThread={actions.onBindAdeThread} onChangeMarkdown={actions.onChangeMarkdown}
+      onCreateHighlight={actions.onCreateHighlight} onCreateLinkedDocument={actions.onCreateLinkedDocument}
+      onCreateMissingDoc={actions.onCreateMissingDoc} onDirtyChange={actions.onDirtyChange}
+      onDispatchAde={actions.onDispatchAde} onExtractBlockToDocument={actions.onExtractBlockToDocument}
+      onFindOpenChange={actions.onFindOpenChange} onFocusTitle={actions.onFocusTitle}
+      onHighlightSelection={actions.onHighlightSelection} onIssueArtifactTicket={actions.onIssueArtifactTicket}
+      onModeChange={actions.onModeChange} onOpenAiSettings={actions.onOpenAiSettings}
+      onOpenBinding={actions.onOpenBinding} onOpenDocument={actions.onOpenDocument}
+      onOpenSecuritySettings={actions.onOpenSecuritySettings} onOpenWikilink={actions.onOpenWikilink}
+      onQueryInkadeView={actions.onQueryInkadeView} onResolveConflict={actions.onResolveConflict}
+      onSave={actions.onSave} onSelectHighlight={actions.onSelectHighlight}
+      onShowToolbarChange={actions.onShowToolbarChange} onSubmitArtifactComment={actions.onSubmitArtifactComment}
+      onUploadError={actions.onUploadError} onUploadFile={actions.onUploadFile}
+      paperMode={session.typographyPrefs.paper} readerFont={session.typographyPrefs.fontFamily}
+      readerMeasure={session.typographyPrefs.measure} ref={session.editorRef} saving={session.saving}
+      serverSyncToken={doc.updatedAt} showToolbar={session.showFormatBar} spaces={workspace.spaces}
+      stripDuplicateTitle suppressInnerSepiaBox templates={workspace.templates}
+      theme={session.effectiveTheme} workspaceDocs={workspace.workspaceDocs}
+    />
+  );
+}
+
+export function DocumentArticleEditStage({
+  session,
+  marginalia,
+  workspace,
+  actions,
+}: DocumentArticleEditStageProps): React.ReactElement {
+  const { doc } = session;
   const sendMessageKey = useSendMessageKey();
-  // Highlight replies (document comment box) honor the shared "send message key" preference.
+  const [inlinePopoverTarget, setInlinePopoverTarget] = useState<MarginaliaInlineAnchorTarget | null>(null);
   const shouldSubmitReplyOnKeyDown = useCallback(
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
     [sendMessageKey],
   );
-  const hasMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
+  const { anchoredHighlights } = partitionMarginaliaHighlights(marginalia.highlights);
+  const inlineMarginaliaEnabled =
+    !marginalia.marginRailActive && session.editorMode === "rich" && anchoredHighlights.length > 0;
 
-  const sharedMarginaliaProps = {
-    activeHighlightId: props.activeHighlightId,
-    anchorPositions: props.editorAnchorPositions,
-    batchSending: props.batchSendingHighlights,
-    bindings,
-    bridgeSessions: props.bridgeSessions,
-    commentsByHighlightId: props.commentsByHighlightId,
-    deliveryReceipts: props.deliveryReceipts,
-    docMarkdown: doc.contentMarkdown,
-    docTitle: doc.title,
-    highlights,
-    onAddComment: props.onAddHighlightComment,
-    onAskFromHighlight: props.onAskFromHighlight,
-    onBatchSendHighlights: props.onBatchSendHighlights,
-    onDeleteHighlight: props.onDeleteHighlight,
-    onOpenBinding: props.onOpenBinding,
-    onReopenHighlight: props.onReopenHighlight,
-    onResolveHighlight: props.onResolveHighlight,
-    onSelectHighlight: props.onScrollToHighlight,
-    onSendToAgent: props.onSendToAgent,
-    onStatusFilterChange: props.onStatusFilterChange,
-    onUpdateHighlight: props.onUpdateHighlight,
-    readOnly: props.isReadOnly,
-    replyingHighlightId: props.replyingHighlightId,
-    shouldSubmitOnKeyDown: shouldSubmitReplyOnKeyDown,
-    sendingHighlightId: props.sendingHighlightId,
-    statusFilter: props.highlightStatusFilter,
-  };
+  const handleHostClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!inlineMarginaliaEnabled) return;
+      const markEl = resolveClickedHighlightMark(event.target);
+      if (!markEl) return;
+      const hlId = markEl.getAttribute("data-highlight-id")?.trim();
+      if (!hlId) return;
+      const parsedId = asHighlightId(hlId);
+      if (!anchoredHighlights.some((hl) => hl.id === parsedId)) return;
+      actions.onSelectHighlight(parsedId);
+      setInlinePopoverTarget({
+        highlightId: parsedId,
+        anchorRect: markEl.getBoundingClientRect(),
+        anchorElement: markEl,
+      });
+    },
+    [actions, anchoredHighlights, inlineMarginaliaEnabled],
+  );
 
   return (
-    <div className="flex min-w-0 max-w-full items-start gap-6">
-      <div className="min-w-0 max-w-full flex-1" ref={props.editorHostRef}>
-        <ArticleEditor
-          activeHighlightId={props.activeHighlightId}
-          autosaveStatus={props.autosaveStatus}
-          bindings={bindings}
-          borderless
-          defaultShowToolbar={false}
-          document={doc}
-          editorSessionKey={props.editorSessionKey}
-          findOpen={props.findOpen}
-          fontSize={props.typographyPrefs.fontSize}
-          hasVersionConflict={props.hasConflict}
-          hideTopChrome
-          highlights={highlights}
-          isDirty={props.isDirty}
-          mentionDocuments={props.workspaceDocs}
-          mode={props.editorMode}
-          onAiRewriteStream={props.onAiRewriteStream}
-          onAskAgent={props.onAskAgent}
-          onBindAdeThread={props.onBindAdeThread}
-          onChangeMarkdown={props.onChangeMarkdown}
-          onDirtyChange={props.onDirtyChange}
-          onCreateHighlight={props.onCreateHighlight}
-          onCreateLinkedDocument={props.onCreateLinkedDocument}
-          onCreateMissingDoc={props.onCreateMissingDoc}
-          onDispatchAde={props.onDispatchAde}
-          onExtractBlockToDocument={props.onExtractBlockToDocument}
-          onFindOpenChange={props.onFindOpenChange}
-          onFocusTitle={props.onFocusTitle}
-          onHighlightSelection={props.onHighlightSelection}
-          onIssueArtifactTicket={props.onIssueArtifactTicket}
-          onModeChange={props.onModeChange}
-          onOpenAiSettings={props.onOpenAiSettings}
-          onOpenBinding={props.onOpenBinding}
-          onOpenDocument={props.onOpenDocument}
-          onOpenSecuritySettings={props.onOpenSecuritySettings}
-          onOpenWikilink={props.onOpenWikilink}
-          onQueryInkadeView={props.onQueryInkadeView}
-          onResolveConflict={props.onResolveConflict}
-          onSave={props.onSave}
-          onSelectHighlight={props.onSelectHighlight}
-          onShowToolbarChange={props.onShowToolbarChange}
-          onSubmitArtifactComment={props.onSubmitArtifactComment}
-          onUploadError={props.onUploadError}
-          onUploadFile={props.onUploadFile}
-          paperMode={props.typographyPrefs.paper}
-          readerFont={props.typographyPrefs.fontFamily}
-          readerMeasure={props.typographyPrefs.measure}
-          ref={props.editorRef}
-          saving={props.saving}
-          serverSyncToken={doc.updatedAt}
-          showToolbar={props.showFormatBar}
-          spaces={props.spaces}
-          stripDuplicateTitle
-          suppressInnerSepiaBox
-          templates={props.templates}
-          theme={props.effectiveTheme}
-          workspaceDocs={props.workspaceDocs}
-        />
-
-        {props.showInlineMarginalia && hasMarginalia && (
-          <MarginaliaOverlay {...sharedMarginaliaProps} mode="inline" />
-        )}
-      </div>
-
-      {props.showRailMarginalia && hasMarginalia && (
-        <div className="hidden flex-col gap-6 xl:flex">
-          <MarginaliaOverlay {...sharedMarginaliaProps} mode="rail" />
-        </div>
-      )}
+    <div className="relative min-w-0 max-w-full" onClick={handleHostClick} ref={session.editorHostRef}>
+      <EditArticleEditorSurface
+        actions={actions}
+        marginalia={marginalia}
+        session={session}
+        workspace={workspace}
+      />
+      <EditInlineMarginaliaLayer
+        actions={actions}
+        doc={doc}
+        editorHostRef={session.editorHostRef}
+        enabled={inlineMarginaliaEnabled}
+        isReadOnly={session.isReadOnly}
+        marginalia={marginalia}
+        onTargetChange={setInlinePopoverTarget}
+        shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
+        target={inlinePopoverTarget}
+        typographyPrefs={session.typographyPrefs}
+      />
     </div>
   );
 }

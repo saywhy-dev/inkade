@@ -1,6 +1,6 @@
 import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input, cn } from "@inkade/ui";
+import { Button, DialogFooter, DialogPanel, Input, cn } from "@inkade/ui";
 import type React from "react";
 
 export interface ContextPackEditorFormProps {
@@ -27,15 +27,6 @@ export interface ContextPackEditorFormProps {
   readonly onSubmit: (e: React.FormEvent) => void;
 }
 
-interface ContextPackTargetSelectorsProps {
-  readonly spaces: readonly Space[];
-  readonly docs: readonly DocumentSummary[];
-  readonly packSpaceIds: readonly SpaceId[];
-  readonly packPinnedDocIds: readonly DocumentId[];
-  readonly onToggleSpace: (spaceId: SpaceId) => void;
-  readonly onTogglePinnedDoc: (docId: DocumentId) => void;
-}
-
 function ContextPackTargetSelectors({
   spaces,
   docs,
@@ -43,7 +34,14 @@ function ContextPackTargetSelectors({
   packPinnedDocIds,
   onToggleSpace,
   onTogglePinnedDoc,
-}: ContextPackTargetSelectorsProps): React.ReactElement {
+}: {
+  readonly spaces: readonly Space[];
+  readonly docs: readonly DocumentSummary[];
+  readonly packSpaceIds: readonly SpaceId[];
+  readonly packPinnedDocIds: readonly DocumentId[];
+  readonly onToggleSpace: (spaceId: SpaceId) => void;
+  readonly onTogglePinnedDoc: (docId: DocumentId) => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
     <>
@@ -128,95 +126,97 @@ export function ContextPackEditorForm({
   const { t } = useInkadeTranslation();
 
   return (
-    <form className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3.5" onSubmit={onSubmit}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packNameLabel")}</span>
-          <Input
-            aria-label={t("connect.packNameLabel")}
-            onChange={(e) => onChangeName(e.target.value)}
-            placeholder={t("connect.packNamePlaceholder")}
-            required
-            size="sm"
-            value={packName}
-          />
+    <form onSubmit={onSubmit}>
+      <DialogPanel className="flex flex-col gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packNameLabel")}</span>
+            <Input
+              aria-label={t("connect.packNameLabel")}
+              onChange={(e) => onChangeName(e.target.value)}
+              placeholder={t("connect.packNamePlaceholder")}
+              required
+              size="sm"
+              value={packName}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packSlugLabel")}</span>
+            <Input
+              aria-label={t("connect.packSlugLabel")}
+              onChange={(e) => onChangeSlug(e.target.value)}
+              placeholder={t("connect.packSlugPlaceholder")}
+              size="sm"
+              value={packSlug}
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packSlugLabel")}</span>
-          <Input
-            aria-label={t("connect.packSlugLabel")}
-            onChange={(e) => onChangeSlug(e.target.value)}
-            placeholder={t("connect.packSlugPlaceholder")}
-            size="sm"
-            value={packSlug}
-          />
-        </div>
-      </div>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packDescLabel")}</span>
-        <Input
-          aria-label={t("connect.packDescLabel")}
-          onChange={(e) => onChangeDesc(e.target.value)}
-          placeholder={t("connect.packDescPlaceholder")}
-          size="sm"
-          value={packDesc}
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packDescLabel")}</span>
+          <Input
+            aria-label={t("connect.packDescLabel")}
+            onChange={(e) => onChangeDesc(e.target.value)}
+            placeholder={t("connect.packDescPlaceholder")}
+            size="sm"
+            value={packDesc}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packBudgetLabel")}</span>
+            <Input
+              aria-label={t("connect.packBudgetLabel")}
+              max={200000}
+              min={500}
+              onChange={(e) => onChangeMaxTokens(e.target.value)}
+              size="sm"
+              type="number"
+              value={packMaxTokens}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packRecentDaysLabel")}</span>
+            <Input
+              aria-label={t("connect.packRecentDaysLabel")}
+              max={3650}
+              min={1}
+              onChange={(e) => onChangeRecentDays(e.target.value)}
+              size="sm"
+              type="number"
+              value={packRecentDays}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packTagsLabel")}</span>
+            <Input
+              aria-label={t("connect.packTagsLabel")}
+              onChange={(e) => onChangeTagsText(e.target.value)}
+              size="sm"
+              value={packTagsText}
+            />
+          </div>
+        </div>
+
+        <ContextPackTargetSelectors
+          docs={docs}
+          onTogglePinnedDoc={onTogglePinnedDoc}
+          onToggleSpace={onToggleSpace}
+          packPinnedDocIds={packPinnedDocIds}
+          packSpaceIds={packSpaceIds}
+          spaces={spaces}
         />
-      </div>
+      </DialogPanel>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packBudgetLabel")}</span>
-          <Input
-            aria-label={t("connect.packBudgetLabel")}
-            max={200000}
-            min={500}
-            onChange={(e) => onChangeMaxTokens(e.target.value)}
-            size="sm"
-            type="number"
-            value={packMaxTokens}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packRecentDaysLabel")}</span>
-          <Input
-            aria-label={t("connect.packRecentDaysLabel")}
-            max={3650}
-            min={1}
-            onChange={(e) => onChangeRecentDays(e.target.value)}
-            size="sm"
-            type="number"
-            value={packRecentDays}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packTagsLabel")}</span>
-          <Input
-            aria-label={t("connect.packTagsLabel")}
-            onChange={(e) => onChangeTagsText(e.target.value)}
-            size="sm"
-            value={packTagsText}
-          />
-        </div>
-      </div>
-
-      <ContextPackTargetSelectors
-        docs={docs}
-        onTogglePinnedDoc={onTogglePinnedDoc}
-        onToggleSpace={onToggleSpace}
-        packPinnedDocIds={packPinnedDocIds}
-        packSpaceIds={packSpaceIds}
-        spaces={spaces}
-      />
-
-      <div className="flex items-center justify-end gap-2 pt-1">
-        <Button onClick={onCancel} size="sm" type="button" variant="ghost">
+      <DialogFooter>
+        <Button onClick={onCancel} size="sm" type="button" variant="outline">
           {t("connect.cancelPackBtn")}
         </Button>
         <Button disabled={!packName.trim()} loading={saving} size="sm" type="submit">
           {t("connect.savePackBtn")}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

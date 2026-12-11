@@ -6,6 +6,7 @@ import {
   InlineCallout,
   KeyValueGrid,
   SettingRow,
+  SettingsDisclosure,
   SettingsGroup,
   SettingsSectionHeader,
   Skeleton,
@@ -18,7 +19,12 @@ import {
   ShieldWarningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { useCallback, useState } from "react";
+import {
+  useHighlightedSettingId,
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
 import type { SettingsTranslationKey } from "./types.ts";
 
 const SECURITY_CHECKLIST_KEYS: readonly SettingsTranslationKey[] = [
@@ -27,12 +33,6 @@ const SECURITY_CHECKLIST_KEYS: readonly SettingsTranslationKey[] = [
   "settings.securityCheckCsp",
   "settings.securityCheckCapabilities",
 ];
-
-interface SecurityStatusGroupProps {
-  readonly status: NonNullable<ReturnType<typeof useInkadeArtifactRuntimeConfig>["data"]>;
-  readonly isSameSite: boolean;
-  readonly highlightedSettingId: string | null;
-}
 
 function resolveDisplayedSecurityOrigins(
   statusAppOrigin: string,
@@ -58,39 +58,32 @@ function resolveDisplayedSecurityOrigins(
   };
 }
 
-function SecurityStatusGroup({
+function SecuritySandboxDetailsDisclosure({
   status,
-  isSameSite,
   highlightedSettingId,
-}: SecurityStatusGroupProps): React.ReactElement {
+  open,
+  onOpenChange,
+}: {
+  readonly status: NonNullable<ReturnType<typeof useInkadeArtifactRuntimeConfig>["data"]>;
+  readonly highlightedSettingId: string | null;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
   const displayedOrigins = resolveDisplayedSecurityOrigins(
     status.appOrigin,
     status.sandboxOriginPattern,
   );
+
   return (
-    <SettingsGroup>
-      <SettingRow
-        badge={
-          <Badge size="sm" variant={isSameSite ? "warning" : "success"}>
-            {isSameSite
-              ? t("settings.securityModeSameSiteLabel")
-              : t("settings.securityModeIsolatedLabel")}
-          </Badge>
-        }
-        description={t("settings.securityModeIsolatedSummary")}
-        layout="vertical"
-        title={
-          <span className="inline-flex items-center gap-2">
-            {isSameSite ? (
-              <ShieldWarningIcon className="size-4 text-warning-text" />
-            ) : (
-              <ShieldCheckIcon className="size-4 text-success-text" />
-            )}
-            <span>{t("settings.securityStatusHeading")}</span>
-          </span>
-        }
-      >
+    <SettingsDisclosure
+      onOpenChange={onOpenChange}
+      open={open}
+      settingId="security-sandbox"
+      title={t("settings.sandboxDetailsTitle")}
+    >
+      <SettingRow layout="vertical" title={t("settings.securityAppOriginLabel")}>
         <KeyValueGrid
           rows={[
             { label: t("settings.securityAppOriginLabel"), value: displayedOrigins.appOrigin, mono: true },
@@ -104,7 +97,7 @@ function SecurityStatusGroup({
             {
               label: t("settings.securityNetworkAllowlistLabel"),
               value:
-                status.allowedNetworkOrigins.length > 0
+                (status.allowedNetworkOrigins?.length ?? 0) > 0
                   ? status.allowedNetworkOrigins.join(", ")
                   : t("settings.securityNetworkNoneValue"),
               mono: true,
@@ -114,27 +107,132 @@ function SecurityStatusGroup({
         />
       </SettingRow>
 
-      <SettingRow
-        highlighted={highlightedSettingId === "security-mode"}
-        layout="vertical"
-        settingId="security-mode"
-        title={
-          <span className="inline-flex items-center gap-2">
-            <LockIcon className="size-4 text-primary" />
-            <span>{t("settings.securityChecklistHeading")}</span>
-          </span>
-        }
+      <div ref={(el) => registry?.registerSettingAnchor("security-mode", el)}>
+        <SettingRow
+          highlighted={highlightedSettingId === "security-mode"}
+          layout="vertical"
+          settingId="security-mode"
+          title={
+            <span className="inline-flex items-center gap-2">
+              <LockIcon className="size-4 text-primary" />
+              <span>{t("settings.securityChecklistHeading")}</span>
+            </span>
+          }
+        >
+          <ul className="flex flex-col gap-2 text-xs text-foreground">
+            {SECURITY_CHECKLIST_KEYS.map((key) => (
+              <li className="flex items-start gap-2" key={key}>
+                <CheckCircleIcon className="mt-0.5 size-3.5 shrink-0 text-success-text" />
+                <span>{t(key)}</span>
+              </li>
+            ))}
+          </ul>
+        </SettingRow>
+      </div>
+    </SettingsDisclosure>
+  );
+}
+
+const SECURITY_DISCLOSURE_SETTING_IDS = ["security-mode", "security-sandbox"] as const;
+
+export function SecurityRuntimeSection(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  const runtimeQuery = useInkadeArtifactRuntimeConfig();
+  const [detailsOpen, setDetailsOpen] = useState(
+    highlightedSettingId === "security-mode" || highlightedSettingId === "security-sandbox",
+  );
+  const expandSecurityDetails = useCallback(() => setDetailsOpen(true), []);
+
+  useSettingsDisclosureAutoExpand(SECURITY_DISCLOSURE_SETTING_IDS, expandSecurityDetails);
+
+  const status = runtimeQuery.data;
+  const isSameSite = status?.sameSite === true || status?.mode === "same_site";
+
+  const refreshAction = (
+    <Button
+      aria-label={t("inkadeArtifact.refreshAction")}
+      disabled={runtimeQuery.isFetching}
+      onClick={() => void runtimeQuery.refetch()}
+      size="icon-xs"
+      title={t("inkadeArtifact.refreshAction")}
+      type="button"
+      variant="ghost"
+    >
+      <RefreshIcon className={runtimeQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+    </Button>
+  );
+
+  if (runtimeQuery.isPending) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-24 w-full rounded-[var(--radius-panel)]" />
+        <Skeleton className="h-12 w-full rounded-[var(--radius-panel)]" />
+      </div>
+    );
+  }
+
+  if (runtimeQuery.isError || !status) {
+    return (
+      <SettingsGroup action={refreshAction} title={t("settings.securityPageTitle")}>
+        <div className="p-4 sm:px-5">
+          <InlineCallout tone="danger">
+            <span>{t("settings.securityLoadFailed")}</span>
+          </InlineCallout>
+        </div>
+      </SettingsGroup>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SettingsGroup
+        action={refreshAction}
+        description={t("settings.securityPageSubtitle")}
+        title={t("settings.securityPageTitle")}
       >
-        <ul className="flex flex-col gap-2.5 text-sm text-foreground">
-          {SECURITY_CHECKLIST_KEYS.map((key) => (
-            <li className="flex items-start gap-2" key={key}>
-              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-              <span>{t(key)}</span>
-            </li>
-          ))}
-        </ul>
-      </SettingRow>
-    </SettingsGroup>
+        {isSameSite ? (
+          <div className="px-4 py-3 sm:px-5">
+            <InlineCallout
+              icon={<ShieldWarningIcon />}
+              testId="same-site-security-warning"
+              title={t("settings.securitySameSiteWarningTitle")}
+              tone="warning"
+            >
+              {t("settings.securitySameSiteWarningBody")}
+            </InlineCallout>
+          </div>
+        ) : null}
+
+        <SettingRow
+          badge={
+            <Badge size="sm" variant={isSameSite ? "warning" : "success"}>
+              {isSameSite
+                ? t("settings.securityModeSameSiteLabel")
+                : t("settings.securityModeIsolatedLabel")}
+            </Badge>
+          }
+          description={t("settings.securityModeIsolatedSummary")}
+          title={
+            <span className="inline-flex items-center gap-2">
+              {isSameSite ? (
+                <ShieldWarningIcon className="size-4 text-warning-text" />
+              ) : (
+                <ShieldCheckIcon className="size-4 text-success-text" />
+              )}
+              <span>{t("settings.securityStatusHeading")}</span>
+            </span>
+          }
+        />
+      </SettingsGroup>
+
+      <SecuritySandboxDetailsDisclosure
+        highlightedSettingId={highlightedSettingId}
+        onOpenChange={setDetailsOpen}
+        open={detailsOpen}
+        status={status}
+      />
+    </div>
   );
 }
 
@@ -145,77 +243,18 @@ export interface SecuritySettingsProps {
 
 export function SecuritySettings({ embedded = false }: SecuritySettingsProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
-  const runtimeQuery = useInkadeArtifactRuntimeConfig();
-  const status = runtimeQuery.data;
-  const isSameSite = status?.sameSite === true || status?.mode === "same_site";
-
-  let body: React.ReactElement;
-  if (runtimeQuery.isPending) {
-    body = (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-28 w-full rounded-[var(--radius-panel)]" />
-        <Skeleton className="h-36 w-full rounded-[var(--radius-panel)]" />
-      </div>
-    );
-  } else if (runtimeQuery.isError || !status) {
-    body = (
-      <InlineCallout tone="danger">
-        <span>{t("settings.securityLoadFailed")}</span>
-      </InlineCallout>
-    );
-  } else {
-    body = (
-      <>
-        {isSameSite ? (
-          <InlineCallout
-            icon={<ShieldWarningIcon />}
-            testId="same-site-security-warning"
-            title={t("settings.securitySameSiteWarningTitle")}
-            tone="warning"
-          >
-            {t("settings.securitySameSiteWarningBody")}
-          </InlineCallout>
-        ) : null}
-        <SecurityStatusGroup
-          highlightedSettingId={highlightedSettingId}
-          isSameSite={isSameSite}
-          status={status}
-        />
-      </>
-    );
-  }
-
-  const refreshAction = (
-    <Button
-      disabled={runtimeQuery.isFetching}
-      onClick={() => void runtimeQuery.refetch()}
-      size="xs"
-      type="button"
-      variant="outline"
-    >
-      <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
-      {t("inkadeArtifact.refreshAction")}
-    </Button>
-  );
 
   if (embedded) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="flex justify-end">{refreshAction}</div>
-        {body}
-      </div>
-    );
+    return <SecurityRuntimeSection />;
   }
 
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
-        actions={refreshAction}
         description={t("settings.securityPageSubtitle")}
         title={t("settings.securityPageTitle")}
       />
-      {body}
+      <SecurityRuntimeSection />
     </div>
   );
 }

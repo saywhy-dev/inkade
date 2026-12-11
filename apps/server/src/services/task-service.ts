@@ -125,6 +125,8 @@ export class TaskService {
       readonly taskId?: TaskTargetId | undefined;
       readonly documentId?: DocumentId | undefined;
       readonly spaceId?: CreateTaskInput["spaceId"];
+      readonly sourceDocId?: CreateTaskInput["sourceDocId"];
+      readonly sourceHighlightId?: CreateTaskInput["sourceHighlightId"];
       readonly title?: string | undefined;
       readonly noteMarkdown?: string | undefined;
       readonly checked?: boolean | undefined;
@@ -166,6 +168,8 @@ export class TaskService {
         title: input.title,
         documentId: input.documentId,
         spaceId: input.spaceId,
+        sourceDocId: input.sourceDocId,
+        sourceHighlightId: input.sourceHighlightId,
         noteMarkdown: input.noteMarkdown,
         priority: input.priority,
         scheduledDate: input.scheduledDate,

@@ -9,6 +9,7 @@ import {
 } from "@inkade/core";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
+import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { formatLibraryCompactDate, presentLibraryCard } from "../document-presenters.ts";
 import type { LibraryDisplayOptions } from "../types.ts";
 import { LibraryListRowItem } from "./LibraryListRowItem.tsx";
@@ -70,6 +71,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     rendered = null;
     harness?.cleanup();
     harness = null;
+    useWorkspaceShellStore.setState({ sidePeekDocId: null });
   });
 
   it("renders one primary axis with a hover checkbox, no inline space switcher, and a right-click menu", async () => {
@@ -190,5 +192,50 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
 
     const checkboxWrapper = rendered.container.querySelector<HTMLElement>('[aria-label^="Select "]')?.parentElement;
     expect(checkboxWrapper?.className).toContain("opacity-100");
+  });
+
+  it("opens Side Peek on Shift+Click or Alt+Click without triggering row navigation", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const card = presentLibraryCard({
+      doc: DOC,
+      space: SPACE,
+      ade: null,
+      priorityField: null,
+    });
+    let selectClicks = 0;
+    rendered = await renderWithApp(
+      <LibraryListRowItem
+        card={card}
+        contextMenuItems={[...CONTEXT_ITEMS]}
+        displayOptions={DISPLAY_OPTIONS}
+        hasAnyBulkSelected={false}
+        isBulkSelected={false}
+        isCompact={false}
+        onSelectRow={() => {
+          selectClicks += 1;
+        }}
+        onToggleSelection={() => undefined}
+        rowRef={() => undefined}
+        virtualIndex={0}
+        virtualStart={0}
+      />,
+    );
+
+    const rowBtn = rendered.container.querySelector<HTMLButtonElement>(`button[title="${DOC.title}"]`);
+    if (!rowBtn) throw new Error("Expected row button");
+
+    rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }));
+    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(DOC.id);
+    expect(selectClicks).toBe(0);
+
+    useWorkspaceShellStore.getState().closeSidePeek();
+    rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(DOC.id);
+    expect(selectClicks).toBe(0);
+
+    useWorkspaceShellStore.getState().closeSidePeek();
+    rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBeNull();
+    expect(selectClicks).toBe(1);
   });
 });
