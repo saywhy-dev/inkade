@@ -282,7 +282,7 @@ async function hydrateOnlineNonDocDeltasAndInvalidate(params: {
       queryClient,
       replicaStore,
       changedNonDocEntityTypes,
-      setDataOpts,
+      { ...(setDataOpts ?? {}), skipUnsettled: true },
     );
   }
   invalidateOnlineDerivedCaches(queryClient, {

@@ -105,11 +105,39 @@ describe("Wave 0A sync protocol extensions", () => {
         op: {
           kind: "tag.upsert_meta",
           entityId: "sync-src",
-          input: { displayName: "Sync Src", color: "#3b82f6", icon: "tag" },
+          input: {
+            displayName: "Sync Src",
+            color: "#3b82f6",
+            icon: "tag",
+            description: "Initial sync description",
+          },
         },
       },
     ]);
     expect(metaRes.results[0]?.status).toBe("applied");
+    const fullMeta = await harness.instance.repos.tag.getTagMeta(DEFAULT_WORKSPACE_ID, "sync-src");
+    expect(fullMeta?.displayName).toBe("Sync Src");
+    expect(fullMeta?.color).toBe("#3b82f6");
+    expect(fullMeta?.icon).toBe("tag");
+    expect(fullMeta?.description).toBe("Initial sync description");
+
+    // Partial update omits color/icon/description and preserves existing metadata fields
+    const partialRes = await pushSyncOps(service, owner, "cli_tag_1", [
+      {
+        partitionKey: "tag:sync-src",
+        op: {
+          kind: "tag.upsert_meta",
+          entityId: "sync-src",
+          input: { displayName: "Sync Src Renamed" },
+        },
+      },
+    ]);
+    expect(partialRes.results[0]?.status).toBe("applied");
+    const afterPartial = await harness.instance.repos.tag.getTagMeta(DEFAULT_WORKSPACE_ID, "sync-src");
+    expect(afterPartial?.displayName).toBe("Sync Src Renamed");
+    expect(afterPartial?.color).toBe("#3b82f6");
+    expect(afterPartial?.icon).toBe("tag");
+    expect(afterPartial?.description).toBe("Initial sync description");
 
     // Read-only principal is rejected for tag.upsert_meta
     const readerPrincipal = makeScopedPrincipal({ permission: "read", spaceIds: "*" });

@@ -32,6 +32,15 @@ const DEFAULT_COMMENT_PAGE_SIZE = 100;
 
 export interface CacheSyncSetOptions {
   readonly updatedAt?: number | undefined;
+  /** Online background hydration skips error/unsettled queries so authoritative HTTP errors are never masked. */
+  readonly skipUnsettled?: boolean | undefined;
+}
+
+function shouldSkipSyncTarget(
+  query: { readonly state: { readonly status: string; readonly data: unknown } },
+  options?: CacheSyncSetOptions,
+): boolean {
+  return options?.skipUnsettled === true && (query.state.status === "error" || query.state.data === undefined);
 }
 
 function toSetDataOptions(opts?: CacheSyncSetOptions): { readonly updatedAt: number } | undefined {
@@ -109,6 +118,7 @@ export async function syncTaskCachesFromReplica(
   };
 
   for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.tasksPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined)) {
       const filter = (key[2] ?? {}) as ListTasksParams;
@@ -135,6 +145,7 @@ export async function syncTaskCachesFromReplica(
   for (const q of queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.taskSubtasksPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || typeof key[2] !== "string" || !key[2] || key[2].startsWith("__")) {
       continue;
@@ -157,6 +168,7 @@ export async function syncCommentCachesFromReplica(
   for (const q of queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.entityCommentsPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     const isListKey = key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined);
     const isPageKey =
@@ -206,6 +218,7 @@ export async function syncEntityLinkCachesFromReplica(
   for (const q of queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.entityLinksPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
     const filter = (key[2] ?? {}) as ReadReplicaEntityLinksParams;
@@ -250,6 +263,7 @@ export async function syncAttachmentCachesFromReplica(
   for (const q of queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.entityAttachmentsPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
     const filter = (key[2] ?? {}) as Partial<
@@ -262,6 +276,7 @@ export async function syncAttachmentCachesFromReplica(
   for (const q of queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.attachmentsPrefix() })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
     const filter = (key[2] ?? {}) as {

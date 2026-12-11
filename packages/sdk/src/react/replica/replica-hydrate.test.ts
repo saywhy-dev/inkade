@@ -3,10 +3,13 @@ import {
   asDocumentId,
   asEntityCommentId,
   asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
   asWorkspaceId,
   type DocumentRecord,
   type InboxFeedResponse,
   type Space,
+  type TaskRecord,
 } from "@inkade/core";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
@@ -334,5 +337,114 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       changedDocumentIds: [clipId],
     });
     expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.inboxFeedPrefix()));
+  });
+
+  test("online non-doc hydration preserves error and unsettled infinite task caches while hydrating settled and offline caches", async () => {
+    const store = new MemoryReplicaStore("hydrate-task-error");
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 5,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: null,
+    });
+    const taskId = asTaskId("tsk_hydrate_err_1");
+    const task: TaskRecord = {
+      id: taskId,
+      workspaceId: asWorkspaceId("ws_hydrate"),
+      spaceId: SPACE_ID,
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 1,
+      taskKey: "TSK-1",
+      orderKey: "a0",
+      title: "Replica Task",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("wfs_todo"),
+      cancelRevertStatusId: null,
+      priority: "none",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 1,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: "2026-12-09T10:00:00.000Z",
+      updatedAt: "2026-12-09T10:00:00.000Z",
+    };
+    await store.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord("task", taskId, task, {
+          spaceId: SPACE_ID,
+          scopeRootType: "task",
+          scopeRootId: taskId,
+          version: 1,
+          updatedAt: task.updatedAt,
+        }),
+        syncSeq: 5,
+      },
+    ]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const errorKey = [...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"] as const;
+    const settledKey = [...inkadeQueryKeys.tasks({ spaceId: SPACE_ID }), "infinite"] as const;
+
+    // Simulate an authoritative HTTP 500 error on the infinite tasks query.
+    await queryClient
+      .fetchInfiniteQuery({
+        queryKey: errorKey,
+        initialPageParam: 0,
+        queryFn: () => Promise.reject(new Error("Simulated tasks 500")),
+        getNextPageParam: () => undefined,
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(errorKey)?.status).toBe("error");
+    expect(queryClient.getQueryData(errorKey)).toBeUndefined();
+
+    // Seed a settled query that previously succeeded online.
+    queryClient.setQueryData(settledKey, {
+      pages: [{ tasks: [], total: 0, hasMore: false }],
+      pageParams: [0],
+    });
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    // Authoritative HTTP 500 error must NOT be masked into success by background replica hydration.
+    expect(queryClient.getQueryState(errorKey)?.status).toBe("error");
+    expect(queryClient.getQueryData(errorKey)).toBeUndefined();
+    // Settled online query receives the synced task update.
+    const settledData = queryClient.getQueryData<{ pages: Array<{ tasks: TaskRecord[] }> }>(settledKey);
+    expect(settledData?.pages[0]?.tasks.map((t) => t.id)).toEqual([taskId]);
+
+    // Offline hydration still serves replica tasks for previously errored/empty queries.
+    await hydrateQueryClientFromReplica(queryClient, store, { online: false });
+    const offlineData = queryClient.getQueryData<{ pages: Array<{ tasks: TaskRecord[] }> }>(errorKey);
+    expect(offlineData?.pages[0]?.tasks.map((t) => t.id)).toEqual([taskId]);
   });
 });

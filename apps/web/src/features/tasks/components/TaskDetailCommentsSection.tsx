@@ -70,6 +70,7 @@ export function TaskDetailCommentsSection({ task, bindings, readonly }: TaskDeta
   const [mentionBindingId, setMentionBindingId] = useState<string | null>(null);
 
   const activeBindings = useMemo(() => bindings.filter((b) => b.releasedAt === null && (b.status === "running" || b.status === "waiting_input" || b.status === "queued")), [bindings]);
+  const bindingOptions = useMemo(() => activeBindings.map((b) => ({ value: b.id, label: `@${b.adeKind} · ${b.title}` })), [activeBindings]);
   const comments = useMemo(() => (commentsQuery.data ?? []).filter((c) => c.deletedAt === null), [commentsQuery.data]);
 
   const handleSubmit = async (event: React.FormEvent): Promise<void> => {
@@ -104,8 +105,8 @@ export function TaskDetailCommentsSection({ task, bindings, readonly }: TaskDeta
             <Input aria-label={t("tasks.commentPlaceholder")} className="min-w-0 flex-1" data-testid="task-comment-input" onChange={(e) => setDraft(e.target.value)} placeholder={t("tasks.commentPlaceholder")} size="sm" value={draft} />
             <Button data-testid="task-comment-submit-btn" disabled={!draft.trim()} loading={createComment.isPending || dispatchComment.isPending} size="sm" type="submit" variant="secondary">{t("tasks.commentSubmitBtn")}</Button>
           </div>
-          {activeBindings.length > 0 ? (
-            <OptionalSelect ariaLabel={t("tasks.commentMentionAgentLabel")} className="h-7 text-xs" emptyLabel={t("tasks.commentNoAgentOption")} onValueChange={setMentionBindingId} options={activeBindings.map((b) => ({ value: b.id, label: `@${b.adeKind} · ${b.title}` }))} placeholder={t("tasks.commentMentionAgentLabel")} size="sm" value={mentionBindingId} />
+          {bindingOptions.length > 0 ? (
+            <OptionalSelect ariaLabel={t("tasks.commentMentionAgentLabel")} className="h-7 text-xs" emptyLabel={t("tasks.commentNoAgentOption")} onValueChange={setMentionBindingId} options={bindingOptions} placeholder={t("tasks.commentMentionAgentLabel")} size="sm" testId="task-comment-mention-select" value={mentionBindingId} />
           ) : null}
         </form>
       ) : null}

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { asApprovalId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -422,5 +423,167 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     const afterFeed = await owner.inbox.feed({ includeRead: true, kind: "thread_waiting" });
     expect(afterFeed.counts.thread_waiting).toBe(1);
     expect(afterFeed.items.map((i) => i.kind === "thread_waiting" ? i.target.entityId : null)).toEqual([prjActive.id]);
+  });
+
+  test("InboxFeedService validates cursor shape, paginates same-timestamp cross-stream ties, honors read/approval states, and filters outline_node targets", async () => {
+    const harness = await startTestServer({ prefix: "inkade-w0-inbox-edge-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+
+    // Non-object JSON cursor (array) must be rejected with 400 VALIDATION_ERROR
+    const arrayCursor = Buffer.from("[]", "utf8").toString("base64url");
+    await expectInkadeError(owner.inbox.feed({ cursor: arrayCursor }), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+
+    // Build same-timestamp triage + agent_update + comment_reply items to test cross-stream cursor ties
+    const tiedTs = "2026-06-01T12:00:00.000Z";
+    const tiedClip = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Tied Clip",
+      contentMarkdown: "Tied inbox clip",
+    });
+    const tiedAgentDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Tied Agent Doc",
+      contentMarkdown: "Initial",
+    });
+    const humanOnlyDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Human Edited Only Doc",
+      contentMarkdown: "Edited by human only",
+    });
+    const agentTok = await owner.tokens.create({
+      name: "edge-agent-writer",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+    });
+    const agentClient = createInkadeClient({ baseUrl: harness.baseUrl, token: agentTok.rawToken });
+    await agentClient.documents.update(tiedAgentDoc.id, {
+      expectedVersion: tiedAgentDoc.version,
+      contentMarkdown: "Agent edit",
+    });
+    const tiedComment = await owner.comments.create({
+      targetType: "document",
+      targetId: tiedAgentDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Tied comment",
+    });
+    harness.instance.sqlite
+      .query("UPDATE documents SET updated_at = ? WHERE id IN (?, ?)")
+      .run(tiedTs, tiedClip.id, tiedAgentDoc.id);
+    harness.instance.sqlite
+      .query("UPDATE entity_comments SET updated_at = ? WHERE id = ?")
+      .run(tiedTs, tiedComment.id);
+
+    // Walk limit=1 across tied timestamps: every item appears exactly once in deterministic desc order
+    const seenIds: string[] = [];
+    let cursor: string | undefined;
+    for (let step = 0; step < 6; step += 1) {
+      const page = await owner.inbox.feed({ limit: 1, ...(cursor ? { cursor } : {}) });
+      for (const item of page.items) seenIds.push(item.id);
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect(seenIds.length).toBe(3);
+    expect(new Set(seenIds).size).toBe(3);
+    expect(seenIds).toContain(`triage:${tiedClip.id}`);
+    expect(seenIds).toContain(`agent_update:${tiedAgentDoc.id}`);
+    expect(seenIds).toContain(tiedComment.id);
+
+    // Mark agent update read: hidden when includeRead=false, visible as isRead=true when includeRead=true;
+    // human-edited doc must never leak into agent_update even when includeRead=true.
+    await owner.documents.markAgentUpdateRead(tiedAgentDoc.id);
+    const unreadAgentFeed = await owner.inbox.feed({ kind: "agent_update", includeRead: false });
+    expect(unreadAgentFeed.items).toHaveLength(0);
+    const readAgentFeed = await owner.inbox.feed({ kind: "agent_update", includeRead: true });
+    expect(readAgentFeed.items.map((i) => i.kind === "agent_update" ? i.documentId : null)).toEqual([
+      tiedAgentDoc.id,
+    ]);
+    expect(readAgentFeed.items[0]?.isRead).toBe(true);
+    expect(readAgentFeed.items.some((i) => i.kind === "agent_update" && i.documentId === humanOnlyDoc.id)).toBe(false);
+
+    // Thread bindings with pendingApproval: undecided shows as unread; decided shows only when includeRead=true
+    const decidedBinding = await owner.threadBindings.upsert({
+      target: { entityType: "document", entityId: tiedAgentDoc.id },
+      title: "Decided Approval Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_decided_approval",
+      status: "running",
+      pendingApproval: {
+        id: asApprovalId("apr_decided_1"),
+        action: "Publish spec",
+        risk: "low",
+        decision: "approved",
+        decidedAt: "2026-06-01T12:05:00.000Z",
+      },
+    });
+    const pendingBinding = await owner.threadBindings.upsert({
+      target: { entityType: "document", entityId: tiedAgentDoc.id },
+      title: "Undecided Approval Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_undecided_approval",
+      status: "running",
+      pendingApproval: {
+        id: asApprovalId("apr_pending_1"),
+        action: "Deploy schema",
+        risk: "high",
+        decision: null,
+      },
+    });
+    const unreadWaiting = await owner.inbox.feed({ kind: "thread_waiting", includeRead: false });
+    expect(unreadWaiting.items.map((i) => i.kind === "thread_waiting" ? i.bindingId : null)).toEqual([
+      pendingBinding.id,
+    ]);
+    expect(unreadWaiting.items[0]?.isRead).toBe(false);
+
+    const allWaiting = await owner.inbox.feed({ kind: "thread_waiting", includeRead: true });
+    expect(allWaiting.items.some((i) => i.kind === "thread_waiting" && i.bindingId === decidedBinding.id && i.isRead)).toBe(true);
+    expect(allWaiting.items.some((i) => i.kind === "thread_waiting" && i.bindingId === pendingBinding.id && !i.isRead)).toBe(true);
+
+    // Outline node waiting bindings respect live node, soft-deleted node, and trashed host document
+    const outlineDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Outline Host",
+      contentMarkdown: "",
+    });
+    const activeNode = await owner.outlineNodes.create({
+      documentId: outlineDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Active outline task",
+    });
+    const deletedNode = await owner.outlineNodes.create({
+      documentId: outlineDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Deleted outline task",
+    });
+    const activeNodeBinding = await owner.threadBindings.upsert({
+      target: { entityType: "outline_node", entityId: activeNode.id },
+      title: "Active Outline Thread",
+      adeKind: "cursor",
+      externalThreadId: "ext_outline_active",
+      status: "waiting_input",
+    });
+    const deletedNodeBinding = await owner.threadBindings.upsert({
+      target: { entityType: "outline_node", entityId: deletedNode.id },
+      title: "Deleted Outline Thread",
+      adeKind: "cursor",
+      externalThreadId: "ext_outline_deleted",
+      status: "waiting_input",
+    });
+    harness.instance.sqlite
+      .query("UPDATE outline_nodes SET deleted_at = '2026-06-01T12:10:00.000Z' WHERE id = ?")
+      .run(deletedNode.id);
+
+    const withOutlineWaiting = await owner.inbox.feed({ kind: "thread_waiting", includeRead: false });
+    expect(withOutlineWaiting.items.some((i) => i.kind === "thread_waiting" && i.bindingId === activeNodeBinding.id)).toBe(true);
+    expect(withOutlineWaiting.items.some((i) => i.kind === "thread_waiting" && i.bindingId === deletedNodeBinding.id)).toBe(false);
+
+    await owner.documents.trash(outlineDoc.id);
+    const afterTrashOutline = await owner.inbox.feed({ kind: "thread_waiting", includeRead: false });
+    expect(afterTrashOutline.items.some((i) => i.kind === "thread_waiting" && i.bindingId === activeNodeBinding.id)).toBe(false);
   });
 });

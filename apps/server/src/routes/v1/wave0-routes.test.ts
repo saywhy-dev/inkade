@@ -269,6 +269,38 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
       documentOnlyWriter.tags.update("keep", { renameTo: "keep-renamed" }),
       { status: 403, code: "FORBIDDEN" },
     );
+
+    // Entity tags listing enforces space/tagAllowlist boundaries, validates spaceId, and handles partial query params
+    const allDocEntityTags = await owner.entityTags.list({ entityType: "document" });
+    expect(allDocEntityTags.some((row) => row.entityId === rDoc.id && row.tagKey === "keep")).toBe(true);
+    expect(allDocEntityTags.some((row) => row.entityId === projectOnly.id && row.tagKey === "projects-secret")).toBe(true);
+
+    const researchEntityTags = await owner.entityTags.list({ spaceId: DEFAULT_SPACE_IDS.research });
+    expect(researchEntityTags.every((row) => row.spaceId === DEFAULT_SPACE_IDS.research)).toBe(true);
+    expect(researchEntityTags.length).toBeGreaterThan(0);
+
+    await expectInkadeError(
+      owner.entityTags.list({ spaceId: asSpaceId("spc_missing_entity_tags") }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+    await expectInkadeError(
+      owner.entityTags.attach({
+        entityType: "outline_node",
+        entityId: "nod_missing_tag_target",
+        tagKey: "orphan",
+      }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+
+    const researchOnlyEntityTags = await researchOnlyWriter.entityTags.list();
+    expect(researchOnlyEntityTags.length).toBeGreaterThan(0);
+    expect(researchOnlyEntityTags.every((row) => row.spaceId === DEFAULT_SPACE_IDS.research)).toBe(true);
+    expect(researchOnlyEntityTags.some((row) => row.tagKey === "projects-secret")).toBe(false);
+
+    const allowlistEntityTags = await tagRestrictedWriter.entityTags.list();
+    expect(allowlistEntityTags.length).toBeGreaterThan(0);
+    expect(allowlistEntityTags.every((row) => row.tagKey === "keep")).toBe(true);
+    expect(allowlistEntityTags.some((row) => row.tagKey === "projects-secret")).toBe(false);
   });
 
   test("document icon/docStatus roundtrips and GET /api/v1/spaces/:id/summary returns scoped stats", async () => {
