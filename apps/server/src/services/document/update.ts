@@ -14,6 +14,7 @@ import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  isWorkspaceOwnerPrincipal,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import { syncRenamedDocumentBacklinks } from "./backlinks.ts";
@@ -50,7 +51,7 @@ function validateDocumentUpdateScopes(
     assertScope(
       principal.scope,
       "write",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
+      { entityType: "document", spaceId: current.spaceId, tags: current.tags },
       allSpaces,
     );
 
@@ -58,7 +59,7 @@ function validateDocumentUpdateScopes(
       assertScope(
         principal.scope,
         "write",
-        { spaceId: input.spaceId, kind: current.kind, tags: input.tags ?? current.tags },
+        { entityType: "document", spaceId: input.spaceId, tags: input.tags ?? current.tags },
         allSpaces,
       );
     }
@@ -68,8 +69,8 @@ function validateDocumentUpdateScopes(
         principal.scope,
         "write",
         {
+          entityType: "document",
           spaceId: input.spaceId ?? current.spaceId,
-          kind: current.kind,
           tags: input.tags,
         },
         allSpaces,
@@ -90,7 +91,7 @@ async function recordDocumentUpdateAudit(
   ctx?: ExecutionContext,
 ): Promise<void> {
   if (updated.version !== current.version) {
-    const afterRev = await deps.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
+    const afterRev = await deps.repos.revisionRepo.getRevision(updated.id, updated.version);
     await deps.auditService?.captureOrRecord(
       principal,
       {
@@ -156,11 +157,12 @@ export async function updateDocumentOp(
     sourceUrl: input.sourceUrl,
     sourceMeta: input.sourceMeta,
     properties: normalizedProperties,
+    isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
   });
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
   const { beforeRev, updated, updatedBacklinkSources } = await deps.repos.tx.runInTx(async () => {
-    const preRev = await deps.repos.revisionLinkRepo.getLatestRevision(documentId);
+    const preRev = await deps.repos.revisionRepo.getLatestRevision(documentId);
     const nextDoc = await deps.repos.documentRepo.updateDocument(
       principal.workspaceId,
       documentId,

@@ -1,37 +1,37 @@
 import {
-  BRIEFING_PRESET_TEMPLATES,
-  createBriefingJobInputSchema,
   InkadeError,
-  updateBriefingJobInputSchema,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type BriefingJobId,
   type BriefingRunId,
   type BriefingTriggerKind,
   type CreateBriefingJobInput,
-  type ParsedCreateBriefingJobInput,
   type UpdateBriefingJobInput,
   type WorkspaceId,
 } from "@inkade/core";
 import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { Cron } from "croner";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
 import { applySafeFetchTransport, createSafeFetchTransport } from "../lib/ssrf-fetch.ts";
 import type { Principal } from "../types.ts";
 import { executeBriefingJob } from "./briefing/execution.ts";
 import {
-  assertSourcesWithinScope,
-  creationAudit,
-  enrichJobNextRun,
-  filterVisibleBriefingJobs,
-  filterVisibleBriefingRuns,
+  assertJobTargetScopeOp,
+  createBriefingJobOp,
+  deleteBriefingJobOp,
+  dismissBriefingRunOp,
+  getBriefingJobOp,
+  listBriefingJobsOp,
+  listBriefingRunsOp,
+  resolveEffectiveJobTargetSpaceIdOp,
+  toTargetRepos,
+  updateBriefingJobOp,
+} from "./briefing/job-ops.ts";
+import {
   recordScheduledFailure,
   registerCronForBriefingJob,
   resolveScheduledPrincipal,
-  resolveTargetSpaceId,
   stopAndClearCronJobs,
-  validateScheduleConfig,
 } from "./briefing/schedule.ts";
 import type {
   BriefingLlmOverrideResult,
@@ -40,12 +40,7 @@ import type {
   BriefingServiceTransport,
   ListBriefingJobsResult,
 } from "./briefing/types.ts";
-import {
-  assertScope,
-  getAllWorkspaceSpaces,
-  rethrowAsResourceNotFound,
-} from "./scope-guard.ts";
-import { publishSpaceEntityChanged } from "../realtime/entity-events.ts";
+import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export type {
   BriefingLlmOverrideResult,
@@ -107,230 +102,47 @@ export class BriefingService {
     });
   }
 
-  async listJobs(principal: Principal): Promise<ListBriefingJobsResult> {
-    const [jobs, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-
-    return {
-      jobs: filterVisibleBriefingJobs(principal, jobs, allSpaces),
-      presets: BRIEFING_PRESET_TEMPLATES,
-    };
-  }
-
-  /**
-   * Job-scoped scope gate: a job living in a space the caller cannot read must be indistinguishable
-   * from an absent job (and must never surface the hidden id).
-   */
-  private assertJobTargetScope(
-    principal: Principal,
-    jobId: BriefingJobId,
-    action: "read" | "append" | "write",
-    targetSpaceId: Parameters<typeof assertScope>[2]["spaceId"],
-    allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>,
-  ): void {
-    try {
-      assertScope(
-        principal.scope,
-        action,
-        { spaceId: targetSpaceId, resourceType: "space" },
-        allSpaces,
-      );
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Briefing job "${jobId}" not found`);
-    }
-  }
-
-  async getJob(principal: Principal, jobId: BriefingJobId): Promise<AgentBriefingJobRecord> {
-    const [job, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    if (!job) {
-      throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
-    }
-    const targetSpaceId = resolveTargetSpaceId(job, allSpaces);
-    this.assertJobTargetScope(principal, jobId, "read", targetSpaceId, allSpaces);
-    return enrichJobNextRun(job);
-  }
-
-  async createJob(
-    principal: Principal,
-    rawInput: CreateBriefingJobInput,
-  ): Promise<AgentBriefingJobRecord> {
-    const input: ParsedCreateBriefingJobInput = createBriefingJobInputSchema.parse(rawInput);
-    validateScheduleConfig(input.cronExpr, input.timezone);
-
-    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
-    const targetSpaceId = resolveTargetSpaceId({ target: input.target }, allSpaces);
-    const requiredPerm = input.target.mode === "daily_section" ? "append" : "write";
-    assertScope(
-      principal.scope,
-      requiredPerm,
-      { spaceId: targetSpaceId, resourceType: "space" },
-      allSpaces,
-    );
-    assertSourcesWithinScope(principal.scope, input.sources, allSpaces);
-
-    if (input.executionPath === "external_ade" && input.bindingId) {
-      const binding = await this.deps.threadBindingRepo.getThreadBindingById(
-        principal.workspaceId,
-        input.bindingId,
-      );
-      if (!binding) {
-        throw new InkadeError("VALIDATION_ERROR", `Thread binding "${input.bindingId}" not found`);
-      }
-    }
-
-    const created = await this.deps.briefingRepo.createBriefingJob(
-      principal.workspaceId,
-      input,
-      creationAudit(principal),
-    );
-    const enriched = enrichJobNextRun(created);
-    this.scheduleSingleJob(enriched);
-
-    publishSpaceEntityChanged(this.deps.sseHub, principal, targetSpaceId, {
-      entity: "briefing_job",
-      action: "created",
-      entityId: enriched.id,
-    });
-
-    return enriched;
-  }
-
-  async updateJob(
-    principal: Principal,
-    jobId: BriefingJobId,
-    rawInput: UpdateBriefingJobInput,
-  ): Promise<AgentBriefingJobRecord> {
-    const input = updateBriefingJobInputSchema.parse(rawInput);
-    const [existing, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
-    }
-
-    const oldSpaceId = resolveTargetSpaceId(existing, allSpaces);
-    this.assertJobTargetScope(
-      principal,
-      jobId,
-      existing.target.mode === "daily_section" ? "append" : "write",
-      oldSpaceId,
-      allSpaces,
-    );
-
-    const nextTarget = input.target ?? existing.target;
-    const nextSpaceId = resolveTargetSpaceId({ target: nextTarget }, allSpaces);
-    this.assertJobTargetScope(
-      principal,
-      jobId,
-      nextTarget.mode === "daily_section" ? "append" : "write",
-      nextSpaceId,
-      allSpaces,
-    );
-
-    validateScheduleConfig(input.cronExpr ?? existing.cronExpr, input.timezone ?? existing.timezone);
-    // Validate the merged result so a partial update cannot widen the read surface.
-    assertSourcesWithinScope(principal.scope, input.sources ?? existing.sources, allSpaces);
-
-    const updated = await this.deps.briefingRepo.updateBriefingJob(
-      principal.workspaceId,
-      jobId,
-      { ...input, ...creationAudit(principal) },
-    );
-    const enriched = enrichJobNextRun(updated);
-    this.scheduleSingleJob(enriched);
-
-    publishSpaceEntityChanged(this.deps.sseHub, principal, nextSpaceId, {
-      entity: "briefing_job",
-      action: "updated",
-      entityId: enriched.id,
-    });
-
-    return enriched;
-  }
-
-  async deleteJob(principal: Principal, jobId: BriefingJobId): Promise<void> {
-    const [existing, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
-    }
-    const targetSpaceId = resolveTargetSpaceId(existing, allSpaces);
-    this.assertJobTargetScope(principal, jobId, "write", targetSpaceId, allSpaces);
-
-    await this.deps.briefingRepo.deleteBriefingJob(principal.workspaceId, jobId);
+  private stopCronJob(jobId: BriefingJobId): void {
     const liveCron = this.activeCronJobs.get(jobId);
     if (liveCron) {
       liveCron.stop();
       this.activeCronJobs.delete(jobId);
     }
-
-    publishSpaceEntityChanged(this.deps.sseHub, principal, targetSpaceId, {
-      entity: "briefing_job",
-      action: "deleted",
-      entityId: jobId,
-    });
   }
 
-  async listRuns(
+  listJobs(principal: Principal): Promise<ListBriefingJobsResult> {
+    return listBriefingJobsOp(this.deps, principal);
+  }
+
+  getJob(principal: Principal, jobId: BriefingJobId): Promise<AgentBriefingJobRecord> {
+    return getBriefingJobOp(this.deps, principal, jobId);
+  }
+
+  createJob(principal: Principal, rawInput: CreateBriefingJobInput): Promise<AgentBriefingJobRecord> {
+    return createBriefingJobOp(this.deps, principal, rawInput, (job) => this.scheduleSingleJob(job));
+  }
+
+  updateJob(
     principal: Principal,
-    options?: ListBriefingRunsOptions,
-  ): Promise<readonly AgentBriefingRunRecord[]> {
-    const [runs, jobs, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.listBriefingRuns(principal.workspaceId, options),
-      this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    return filterVisibleBriefingRuns(principal, runs, jobs, allSpaces);
-  }
-
-  async dismissRun(principal: Principal, runId: BriefingRunId): Promise<AgentBriefingRunRecord> {
-    const [existing, allSpaces] = await Promise.all([
-      this.deps.briefingRepo.getBriefingRunById(principal.workspaceId, runId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Briefing run "${runId}" not found`);
-    }
-
-    const job = await this.deps.briefingRepo.getBriefingJobById(
-      principal.workspaceId,
-      existing.jobId,
-    );
-    const spaceId = job
-      ? resolveTargetSpaceId(job, allSpaces)
-      : (resolveFallbackSpace(allSpaces, { preferredPresets: ["inbox"] })?.id ?? allSpaces[0]?.id);
-    if (!spaceId) {
-      throw new InkadeError("NOT_FOUND", "No workspace space available for briefing run");
-    }
-    assertScope(principal.scope, "append", { spaceId, resourceType: "space" }, allSpaces);
-
-    const updated = await this.deps.briefingRepo.dismissBriefingRun(
-      principal.workspaceId,
-      runId,
-    );
-
-    publishSpaceEntityChanged(this.deps.sseHub, principal, spaceId, {
-      entity: "briefing_run",
-      action: "dismissed",
-      entityId: updated.id,
-      meta: { jobId: updated.jobId },
-    });
-
-    return updated;
-  }
-
-  private async runExclusiveForJob<T>(
     jobId: BriefingJobId,
-    fn: () => Promise<T>,
-  ): Promise<T> {
+    rawInput: UpdateBriefingJobInput,
+  ): Promise<AgentBriefingJobRecord> {
+    return updateBriefingJobOp(this.deps, principal, jobId, rawInput, (job) => this.scheduleSingleJob(job));
+  }
+
+  deleteJob(principal: Principal, jobId: BriefingJobId): Promise<void> {
+    return deleteBriefingJobOp(this.deps, principal, jobId, (id) => this.stopCronJob(id));
+  }
+
+  listRuns(principal: Principal, options?: ListBriefingRunsOptions): Promise<readonly AgentBriefingRunRecord[]> {
+    return listBriefingRunsOp(this.deps, principal, options);
+  }
+
+  dismissRun(principal: Principal, runId: BriefingRunId): Promise<AgentBriefingRunRecord> {
+    return dismissBriefingRunOp(this.deps, principal, runId);
+  }
+
+  private async runExclusiveForJob<T>(jobId: BriefingJobId, fn: () => Promise<T>): Promise<T> {
     const prev = this.jobExecutionQueues.get(jobId) ?? Promise.resolve();
     const runPromise = prev.then(fn, fn);
     const settledTail = runPromise.then(
@@ -350,10 +162,7 @@ export class BriefingService {
   async runJobNow(
     principal: Principal,
     jobId: BriefingJobId,
-    options?: {
-      readonly simulateError?: string | undefined;
-      readonly triggerKind?: BriefingTriggerKind | undefined;
-    },
+    options?: { readonly simulateError?: string | undefined; readonly triggerKind?: BriefingTriggerKind | undefined },
     ctx?: ExecutionContext,
   ): Promise<AgentBriefingRunRecord> {
     return this.runExclusiveForJob(jobId, async () => {
@@ -364,15 +173,18 @@ export class BriefingService {
       if (!job) {
         throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
       }
-
-      const targetSpaceId = resolveTargetSpaceId(job, allSpaces);
+      const targetSpaceId = await resolveEffectiveJobTargetSpaceIdOp(this.deps, principal.workspaceId, job, allSpaces);
       const requiredTargetPerm =
-        job.executionPath === "external_ade"
-          ? "append"
-          : job.target.mode === "daily_section"
-            ? "append"
-            : "write";
-      this.assertJobTargetScope(principal, jobId, requiredTargetPerm, targetSpaceId, allSpaces);
+        job.executionPath === "external_ade" || job.target.mode === "daily_section" ? "append" : "write";
+      assertJobTargetScopeOp(
+        principal,
+        jobId,
+        requiredTargetPerm,
+        targetSpaceId,
+        allSpaces,
+        job.targetEntityType,
+        job.target.tags,
+      );
 
       return executeBriefingJob({
         deps: this.deps,
@@ -388,11 +200,9 @@ export class BriefingService {
     });
   }
 
-  /** Cron entry point: runs the job strictly as its creator, never as an admin. */
+  /** Cron entry point: re-resolves the creator's live Principal via `PrincipalResolver` fail-closed. */
   async executeScheduledJob(workspaceId: WorkspaceId, jobId: BriefingJobId): Promise<void> {
-    if (this.runningScheduledJobIds.has(jobId)) {
-      return;
-    }
+    if (this.runningScheduledJobIds.has(jobId)) return;
     this.runningScheduledJobIds.add(jobId);
     try {
       await this.runExclusiveForJob(jobId, async () => {
@@ -404,7 +214,12 @@ export class BriefingService {
           if (!job || !job.enabled) return;
 
           const scheduled = await resolveScheduledPrincipal(
-            this.deps.tokenRuleRepo,
+            {
+              principalResolver: this.deps.principalResolver,
+              tokenRuleRepo: this.deps.tokenRuleRepo,
+              workspaceRepo: this.deps.workspaceRepo,
+              targetRepos: toTargetRepos(this.deps),
+            },
             workspaceId,
             job,
             allSpaces,
@@ -414,7 +229,7 @@ export class BriefingService {
             return;
           }
 
-          const targetSpaceId = resolveTargetSpaceId(job, allSpaces);
+          const targetSpaceId = await resolveEffectiveJobTargetSpaceIdOp(this.deps, workspaceId, job, allSpaces);
           await executeBriefingJob({
             deps: this.deps,
             transport: this.transport,

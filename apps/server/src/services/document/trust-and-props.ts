@@ -1,6 +1,7 @@
 import {
+  computeGuidanceContentHash,
   InkadeError,
-  resolveAllowedSpaceIds,
+  intersectEntityTypePatterns,
   stripControlPlaneProperties,
   validatePropertiesAgainstSchema,
   type ActorType,
@@ -15,9 +16,16 @@ import {
 } from "@inkade/core";
 import type { ListDocumentsOptions } from "@inkade/db";
 import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../../lib/trust.ts";
+import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces, loadAuthorizedDocument } from "../scope-guard.ts";
-import { docAuthDeps, type DocumentServiceDeps } from "./types.ts";
+import {
+  assertScope,
+  buildScopeFilter,
+  getAllWorkspaceSpaces,
+  isWorkspaceOwnerPrincipal,
+  loadAuthorizedDocument,
+} from "../scope-guard.ts";
+import { docAuthDeps, type AttestOwnerDocumentInput, type DocumentServiceDeps } from "./types.ts";
 
 export function resolveUpdatedTrustTier(
   current: DocumentRecord,
@@ -26,15 +34,22 @@ export function resolveUpdatedTrustTier(
     readonly sourceUrl?: string | null | undefined;
     readonly sourceMeta?: Record<string, unknown> | null | undefined;
     readonly properties?: Record<string, unknown> | null | undefined;
+    readonly isWorkspaceOwner?: boolean | undefined;
   },
 ): ContentTrustTier {
-  const derived = deriveDocumentTrustTier({
-    kind: current.kind,
-    sourceUrl: overrides?.sourceUrl !== undefined ? overrides.sourceUrl : current.sourceUrl,
-    sourceMeta: overrides?.sourceMeta !== undefined ? overrides.sourceMeta : current.sourceMeta,
-    properties: overrides?.properties !== undefined ? overrides.properties : current.properties,
-    lastEditedByType: actorType,
-  });
+  const derived = deriveDocumentTrustTier(
+    {
+      entityType: "document",
+      kind: current.kind,
+      sourceUrl: overrides?.sourceUrl !== undefined ? overrides.sourceUrl : current.sourceUrl,
+      sourceMeta: overrides?.sourceMeta !== undefined ? overrides.sourceMeta : current.sourceMeta,
+      properties: overrides?.properties !== undefined ? overrides.properties : current.properties,
+      lastEditedByType: actorType,
+    },
+    overrides?.isWorkspaceOwner !== undefined
+      ? { isWorkspaceOwner: overrides.isWorkspaceOwner }
+      : undefined,
+  );
   return current.trustTier ? pickLeastTrustedTier([current.trustTier, derived]) : derived;
 }
 
@@ -46,7 +61,11 @@ export async function normalizePropertiesInput(
 ): Promise<Record<string, unknown> | null | undefined> {
   const sanitized = stripControlPlaneProperties(rawProperties);
   if (sanitized === undefined || sanitized === null) return sanitized;
-  const schema = await deps.repos.propertySchemaRepo.getSpacePropertySchema(workspaceId, { spaceId });
+  const schema = await deps.repos.entityPropertyRepo.getPropertySchema(workspaceId, {
+    entityType: "document",
+    scopeType: "space",
+    scopeId: spaceId,
+  });
   if (!schema || schema.fields.length === 0) {
     return { ...sanitized };
   }
@@ -67,8 +86,10 @@ export async function getSchemaValidationHintsOp(
   spaceId: SpaceId,
   properties: Readonly<Record<string, unknown>> | null | undefined,
 ): Promise<PropertySchemaValidationResult | null> {
-  const schema = await deps.repos.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
-    spaceId,
+  const schema = await deps.repos.entityPropertyRepo.getPropertySchema(principal.workspaceId, {
+    entityType: "document",
+    scopeType: "space",
+    scopeId: spaceId,
   });
   if (!schema || schema.fields.length === 0) {
     return null;
@@ -91,18 +112,34 @@ async function prepareListDocumentOptions(
     assertScope(
       principal.scope,
       "read",
-      { spaceId: options.spaceId, resourceType: "space" },
+      { entityType: "space", spaceId: options.spaceId },
       allSpaces,
     );
   }
 
-  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
-  if (
-    (spaceIds && spaceIds.length === 0) ||
-    (principal.scope.allowedKinds && principal.scope.allowedKinds.length === 0)
-  ) {
+  const scopeFilter = buildScopeFilter(principal, allSpaces);
+  if (scopeFilter.isEmpty) {
     return null;
+  }
+
+  let spaceIds = scopeFilter.spaceIds;
+  if (options?.spaceIds) {
+    if (options.spaceIds.length === 0) return null;
+    if (spaceIds) {
+      const allowedSet = new Set(spaceIds);
+      spaceIds = options.spaceIds.filter((id) => allowedSet.has(id));
+      if (spaceIds.length === 0) return null;
+    } else {
+      spaceIds = [...options.spaceIds];
+    }
+  }
+
+  let allowedEntityTypes = scopeFilter.allowedEntityTypes;
+  if (options?.allowedEntityTypes) {
+    allowedEntityTypes = allowedEntityTypes
+      ? intersectEntityTypePatterns(options.allowedEntityTypes, allowedEntityTypes)
+      : options.allowedEntityTypes;
+    if (allowedEntityTypes.length === 0) return null;
   }
 
   const query = options?.query ?? options?.q;
@@ -110,8 +147,8 @@ async function prepareListDocumentOptions(
     ...options,
     ...(query !== undefined ? { query } : {}),
     spaceIds,
-    allowedKinds: principal.scope.allowedKinds,
-    tagAllowlist: principal.scope.tagAllowlist,
+    allowedEntityTypes,
+    tagAllowlist: scopeFilter.tagAllowlist,
     limit: options?.limit === null ? null : (options?.limit ?? 100),
     offset: options?.offset ?? 0,
   };
@@ -154,4 +191,71 @@ export async function getDocumentOp(
     allowTrashed: true,
   });
   return doc;
+}
+
+/**
+ * Records explicit workspace-owner SHA-256 attestation over an active article so hierarchical
+ * procedural guidance only injects owner-verified instructions.
+ */
+export async function attestOwnerDocumentOp(
+  deps: DocumentServiceDeps,
+  principal: Principal,
+  documentId: DocumentId,
+  input?: AttestOwnerDocumentInput,
+): Promise<DocumentRecord> {
+  if (!isWorkspaceOwnerPrincipal(principal) || principal.kind !== "user") {
+    throw new InkadeError("FORBIDDEN", "Only the workspace owner may attest guidance documents");
+  }
+
+  const { doc } = await loadAuthorizedDocument(docAuthDeps(deps), principal, documentId, "write", {
+    allowTrashed: true,
+  });
+  if (doc.trashedAt !== null) {
+    throw new InkadeError("VALIDATION_ERROR", `Cannot attest trashed document "${documentId}"`);
+  }
+  if (doc.kind !== "article") {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Only article documents can be owner-attested (got "${doc.kind}")`,
+    );
+  }
+  if (doc.visibility !== "user") {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "System hidden documents cannot be owner-attested as guidance",
+    );
+  }
+
+  const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
+  if (
+    input?.expectedContentHash !== undefined &&
+    input.expectedContentHash.trim().toLowerCase() !== contentHash
+  ) {
+    throw new InkadeError(
+      "CONFLICT",
+      "Document content changed before owner attestation could be recorded",
+      {
+        expectedContentHash: input.expectedContentHash,
+        actualContentHash: contentHash,
+      },
+    );
+  }
+
+  const attested = await deps.repos.documentRepo.attestDocumentOwner(
+    principal.workspaceId,
+    documentId,
+    {
+      attestedBy: principal.userId,
+      attestedHash: contentHash,
+      expectedVersion: doc.version,
+    },
+  );
+
+  publishDocumentEntityChanged(deps.sseHub, principal, attested, {
+    entity: "document",
+    action: "updated",
+    entityId: attested.id,
+  });
+  deps.onDocumentChanged?.(principal.workspaceId, attested.id);
+  return attested;
 }

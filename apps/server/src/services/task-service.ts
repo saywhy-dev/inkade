@@ -1,190 +1,307 @@
-import {
-  InkadeError,
-  type BatchUpdateTasksInput,
-  type CreateTaskInput,
-  type DocumentId,
-  type DocumentRecord,
-  type DocumentTaskRecord,
-  type OutlineNode,
-  type PaginatedTaskListResponse,
-  type RescheduleTaskInput,
-  type TaskTargetId,
-  type UpdateTaskInput,
-  type WorkspaceTaskItem,
+import type {
+  AdeThreadBinding,
+  BatchUpdateTasksInput,
+  CancelTaskDelegationInput,
+  CompleteFocusSessionInput,
+  CreateFocusSessionInput,
+  CreateTaskReminderInput,
+  DelegateTaskInput,
+  FocusSessionId,
+  FocusSessionRecord,
+  ListTasksQuery,
+  PaginatedTaskListResponse,
+  RescheduleTaskInput,
+  TaskAssignmentRecord,
+  TaskAssignmentReleaseReason,
+  TaskId,
+  TaskRecord,
+  TaskReminderId,
+  TaskReminderRecord,
+  ThreadBindingId,
+  UpdateTaskInput,
+  UserId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
-import type { DocumentService } from "./document-service.ts";
-import type { OutlineService } from "./outline-service.ts";
-import { listTasksPageOp } from "./task/listing.ts";
 import {
   batchUpdateTasksOp,
-  createTaskOp,
+  deleteTaskOp,
   rescheduleTaskOp,
+  restoreTaskOp,
+} from "./task/batch-reschedule.ts";
+import {
+  assignTaskOp,
+  cancelDelegateOp,
+  delegateToAgentOp,
+  listAssignmentsOp,
+  releaseDelegateOp,
+  unassignTaskOp,
+} from "./task/delegation.ts";
+import {
+  getTaskByKeyOp,
+  getTaskOp,
+  listSubtasksOp,
+  listTasksOp,
+  listTasksPageOp,
+} from "./task/listing.ts";
+import {
+  completeTaskOp,
+  createTaskOp,
+  reorderTaskOp,
   updateTaskOp,
+  type CreateTaskServiceInput,
 } from "./task/mutations.ts";
+import {
+  completeFocusSessionOp,
+  createReminderOp,
+  deleteReminderOp,
+  listFocusSessionsOp,
+  listRemindersOp,
+  listUserFocusSessionsOp,
+  startFocusSessionOp,
+} from "./task/reminders-focus.ts";
 import type {
-  ListTasksServiceQuery,
-  TaskMutationResult,
-  TaskServiceRepos,
+  TaskBatchUpdateResult,
+  TaskCancelDelegateResult,
+  TaskDelegationResult,
+  TaskDeleteResult,
+  TaskReleaseDelegateResult,
+  TaskServiceDeps,
+  TaskWakeEvent,
 } from "./task/types.ts";
 
-export type { ListTasksServiceQuery, TaskMutationResult, TaskServiceRepos };
+export type {
+  CreateTaskServiceInput,
+  TaskBatchUpdateResult,
+  TaskCancelDelegateResult,
+  TaskDelegationResult,
+  TaskDeleteResult,
+  TaskReleaseDelegateResult,
+  TaskServiceDeps,
+  TaskWakeEvent,
+};
 
+/**
+ * First-class V2 Task domain service supporting SQL-pushed filtering & cursor pagination,
+ * recurrence progression, Linear-style dual-track human/agent delegation, reminders, and focus sessions.
+ */
 export class TaskService {
-  constructor(
-    private readonly repos: TaskServiceRepos,
-    private readonly outlineService: OutlineService,
-    private readonly documentService: DocumentService,
-  ) {}
+  constructor(private readonly deps: TaskServiceDeps) {}
 
-  async listTasks(
+  listTasksPage(
     principal: Principal,
-    query: ListTasksServiceQuery = {},
-  ): Promise<readonly WorkspaceTaskItem[]> {
-    const { tasks } = await this.listTasksPage(principal, query);
-    return tasks;
-  }
-
-  async listTasksPage(
-    principal: Principal,
-    query: ListTasksServiceQuery = {},
+    query?: ListTasksQuery,
   ): Promise<PaginatedTaskListResponse> {
-    return listTasksPageOp(this.repos, principal, query);
+    return listTasksPageOp(this.deps, principal, query);
   }
 
-  async createTask(
+  listTaskPage(
     principal: Principal,
-    input: CreateTaskInput,
+    query?: ListTasksQuery,
+  ): Promise<PaginatedTaskListResponse> {
+    return listTasksPageOp(this.deps, principal, query);
+  }
+
+  listTasks(principal: Principal, query?: ListTasksQuery): Promise<readonly TaskRecord[]> {
+    return listTasksOp(this.deps, principal, query);
+  }
+
+  getTask(
+    principal: Principal,
+    taskId: TaskId,
+    options?: { readonly includeTrashed?: boolean | undefined },
+  ): Promise<TaskRecord> {
+    return getTaskOp(this.deps, principal, taskId, options);
+  }
+
+  getTaskByKey(principal: Principal, taskKey: string): Promise<TaskRecord> {
+    return getTaskByKeyOp(this.deps, principal, taskKey);
+  }
+
+  listSubtasks(principal: Principal, taskId: TaskId): Promise<readonly TaskRecord[]> {
+    return listSubtasksOp(this.deps, principal, taskId);
+  }
+
+  createTask(
+    principal: Principal,
+    input: CreateTaskServiceInput,
     ctx?: ExecutionContext,
-  ): Promise<{
-    readonly node: OutlineNode;
-    readonly document: DocumentRecord;
-    readonly task?: DocumentTaskRecord | undefined;
-  }> {
-    return createTaskOp({
-      repos: this.repos,
-      outlineService: this.outlineService,
-      documentService: this.documentService,
-      principal,
-      input,
-      ctx,
-    });
+  ): Promise<TaskRecord> {
+    return createTaskOp(this.deps, principal, input, ctx);
   }
 
-  async updateTask(
+  updateTask(
     principal: Principal,
-    taskId: TaskTargetId,
+    taskId: TaskId,
     input: UpdateTaskInput,
     ctx?: ExecutionContext,
-  ): Promise<TaskMutationResult> {
-    return updateTaskOp({
-      repos: this.repos,
-      outlineService: this.outlineService,
-      documentService: this.documentService,
-      principal,
-      taskId,
-      input,
-      ctx,
-    });
+  ): Promise<TaskRecord> {
+    return updateTaskOp(this.deps, principal, taskId, input, ctx);
   }
 
-  async rescheduleTask(
+  completeTask(
     principal: Principal,
-    input: RescheduleTaskInput,
+    taskId: TaskId,
+    completed = true,
+    expectedVersion?: number,
     ctx?: ExecutionContext,
-  ): Promise<TaskMutationResult> {
-    return rescheduleTaskOp({
-      repos: this.repos,
-      outlineService: this.outlineService,
-      documentService: this.documentService,
-      principal,
-      input,
-      ctx,
-    });
+  ): Promise<TaskRecord> {
+    return completeTaskOp(this.deps, principal, taskId, completed, expectedVersion, ctx);
   }
 
-  async batchUpdateTasks(
+  reorderTask(
+    principal: Principal,
+    taskId: TaskId,
+    input: {
+      readonly orderKey: string;
+      readonly parentTaskId?: TaskId | null | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+    ctx?: ExecutionContext,
+  ): Promise<TaskRecord> {
+    return reorderTaskOp(this.deps, principal, taskId, input, ctx);
+  }
+
+  batchUpdateTasks(
     principal: Principal,
     input: BatchUpdateTasksInput,
     ctx?: ExecutionContext,
-  ): Promise<{ readonly updated: readonly OutlineNode[]; readonly spawned: readonly OutlineNode[] }> {
-    return batchUpdateTasksOp({
-      repos: this.repos,
-      outlineService: this.outlineService,
-      documentService: this.documentService,
-      principal,
-      input,
-      ctx,
-    });
+  ): Promise<TaskBatchUpdateResult> {
+    return batchUpdateTasksOp(this.deps, principal, input, ctx);
   }
 
-  async upsertTask(
+  rescheduleTask(
     principal: Principal,
-    input: {
-      readonly taskId?: TaskTargetId | undefined;
-      readonly documentId?: DocumentId | undefined;
-      readonly spaceId?: CreateTaskInput["spaceId"];
-      readonly sourceDocId?: CreateTaskInput["sourceDocId"];
-      readonly sourceHighlightId?: CreateTaskInput["sourceHighlightId"];
-      readonly title?: string | undefined;
-      readonly noteMarkdown?: string | undefined;
-      readonly checked?: boolean | undefined;
-      readonly priority?: CreateTaskInput["priority"];
-      readonly scheduledDate?: string | null | undefined;
-      readonly scheduledStartMin?: number | null | undefined;
-      readonly scheduledSlot?: CreateTaskInput["scheduledSlot"];
-      readonly dueDate?: string | null | undefined;
-      readonly durationMin?: number | null | undefined;
-      readonly recurrenceRule?: CreateTaskInput["recurrenceRule"];
+    input: RescheduleTaskInput,
+    ctx?: ExecutionContext,
+  ): Promise<TaskRecord> {
+    return rescheduleTaskOp(this.deps, principal, input, ctx);
+  }
+
+  deleteTask(
+    principal: Principal,
+    taskId: TaskId,
+    options?: { readonly hard?: boolean | undefined },
+    ctx?: ExecutionContext,
+  ): Promise<TaskDeleteResult> {
+    return deleteTaskOp(this.deps, principal, taskId, options, ctx);
+  }
+
+  restoreTask(
+    principal: Principal,
+    taskId: TaskId,
+    ctx?: ExecutionContext,
+  ): Promise<TaskRecord> {
+    return restoreTaskOp(this.deps, principal, taskId, ctx);
+  }
+
+  delegateToAgent(
+    principal: Principal,
+    taskId: TaskId,
+    input: DelegateTaskInput,
+    ctx?: ExecutionContext,
+  ): Promise<TaskDelegationResult> {
+    return delegateToAgentOp(this.deps, principal, taskId, input, ctx);
+  }
+
+  releaseDelegate(
+    principal: Principal,
+    taskId: TaskId,
+    input?: {
+      readonly reason?: string | undefined;
+      readonly expectedVersion?: number | undefined;
     },
     ctx?: ExecutionContext,
-  ): Promise<WorkspaceTaskItem | TaskMutationResult> {
-    if (input.taskId) {
-      return this.updateTask(
-        principal,
-        input.taskId,
-        {
-          title: input.title,
-          noteMarkdown: input.noteMarkdown,
-          checked: input.checked,
-          priority: input.priority,
-          scheduledDate: input.scheduledDate,
-          scheduledStartMin: input.scheduledStartMin,
-          scheduledSlot: input.scheduledSlot,
-          dueDate: input.dueDate,
-          durationMin: input.durationMin,
-          recurrenceRule: input.recurrenceRule,
-        },
-        ctx,
-      );
-    }
-    if (!input.title) {
-      throw new InkadeError("VALIDATION_ERROR", "title is required when creating a task");
-    }
-    const created = await this.createTask(
-      principal,
-      {
-        title: input.title,
-        documentId: input.documentId,
-        spaceId: input.spaceId,
-        sourceDocId: input.sourceDocId,
-        sourceHighlightId: input.sourceHighlightId,
-        noteMarkdown: input.noteMarkdown,
-        priority: input.priority,
-        scheduledDate: input.scheduledDate,
-        scheduledStartMin: input.scheduledStartMin,
-        scheduledSlot: input.scheduledSlot,
-        dueDate: input.dueDate,
-        durationMin: input.durationMin,
-        recurrenceRule: input.recurrenceRule,
-        parseQuickSyntax: false,
-      },
-      ctx,
-    );
-    if (input.checked === true) {
-      return this.updateTask(principal, created.node.id, { checked: true }, ctx);
-    }
-    return created;
+  ): Promise<TaskReleaseDelegateResult> {
+    return releaseDelegateOp(this.deps, principal, taskId, input, ctx);
+  }
+
+  cancelDelegate(
+    principal: Principal,
+    taskId: TaskId,
+    input?: CancelTaskDelegationInput & { readonly force?: boolean | undefined },
+    ctx?: ExecutionContext,
+  ): Promise<TaskCancelDelegateResult> {
+    return cancelDelegateOp(this.deps, principal, taskId, input, ctx);
+  }
+
+  listReminders(principal: Principal, taskId: TaskId): Promise<readonly TaskReminderRecord[]> {
+    return listRemindersOp(this.deps, principal, taskId);
+  }
+
+  createReminder(
+    principal: Principal,
+    taskId: TaskId,
+    input: CreateTaskReminderInput,
+  ): Promise<TaskReminderRecord> {
+    return createReminderOp(this.deps, principal, taskId, input);
+  }
+
+  deleteReminder(
+    principal: Principal,
+    reminderId: TaskReminderId,
+    taskId?: TaskId,
+  ): Promise<{ readonly deleted: true; readonly id: TaskReminderId }> {
+    return deleteReminderOp(this.deps, principal, reminderId, taskId);
+  }
+
+  listFocusSessions(principal: Principal, taskId: TaskId): Promise<readonly FocusSessionRecord[]> {
+    return listFocusSessionsOp(this.deps, principal, taskId);
+  }
+
+  listUserFocusSessions(
+    principal: Principal,
+    options?: { readonly activeOnly?: boolean | undefined; readonly limit?: number | undefined },
+  ): Promise<readonly FocusSessionRecord[]> {
+    return listUserFocusSessionsOp(this.deps, principal, options);
+  }
+
+  startFocusSession(
+    principal: Principal,
+    input: CreateFocusSessionInput,
+  ): Promise<FocusSessionRecord> {
+    return startFocusSessionOp(this.deps, principal, input);
+  }
+
+  completeFocusSession(
+    principal: Principal,
+    sessionId: FocusSessionId,
+    input?: CompleteFocusSessionInput,
+  ): Promise<FocusSessionRecord> {
+    return completeFocusSessionOp(this.deps, principal, sessionId, input);
+  }
+
+  listAssignments(principal: Principal, taskId: TaskId): Promise<readonly TaskAssignmentRecord[]> {
+    return listAssignmentsOp(this.deps, principal, taskId);
+  }
+
+  assignTask(
+    principal: Principal,
+    taskId: TaskId,
+    input: {
+      readonly assigneeId?: UserId | null | undefined;
+      readonly bindingId?: ThreadBindingId | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+    ctx?: ExecutionContext,
+  ): Promise<{
+    readonly task: TaskRecord;
+    readonly binding?: AdeThreadBinding | undefined;
+    readonly assignment?: TaskAssignmentRecord | undefined;
+  }> {
+    return assignTaskOp(this.deps, principal, taskId, input, ctx);
+  }
+
+  unassignTask(
+    principal: Principal,
+    taskId: TaskId,
+    input?: {
+      readonly releaseDelegate?: boolean | undefined;
+      readonly reason?: TaskAssignmentReleaseReason | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+    ctx?: ExecutionContext,
+  ): Promise<TaskRecord> {
+    return unassignTaskOp(this.deps, principal, taskId, input, ctx);
   }
 }

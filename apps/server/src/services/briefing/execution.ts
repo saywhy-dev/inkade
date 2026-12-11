@@ -78,6 +78,8 @@ async function recordFailedBriefingRun(params: {
           action: "briefing.run.failed",
           resource: `briefing-job:${job.id}`,
           spaceId: targetSpaceId,
+          entityType: job.targetEntityType ?? "space",
+          entityId: job.targetEntityId ?? targetSpaceId,
           decision: "allowed",
           summary: `Briefing "${job.name}" failed: ${errorMessage}`,
           reversible: false,
@@ -167,10 +169,9 @@ export async function executeBriefingJob(params: {
     effectiveScope,
     requiredTargetPerm,
     {
+      entityType: job.targetEntityType ?? "document",
       spaceId: targetSpaceId,
-      kind: job.target.mode === "daily_section" ? "outline" : "article",
       tags: job.target.tags,
-      resourceType: "space",
     },
     allSpaces,
   );

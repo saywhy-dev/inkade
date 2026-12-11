@@ -1,16 +1,17 @@
-import type {
-  DocumentChunkId,
-  DocumentChunkRecord,
-  DocumentId,
-  DocumentKind,
-  DocumentSummary,
-  SemanticSearchHit,
-  SpaceId,
+import {
+  asOutlineNodeId,
+  intersectEntityTypePatterns,
+  type ContentTrustTier,
+  type DocumentId,
+  type DocumentKind,
+  type EntityChunkRecord,
+  type EntityType,
+  type SpaceId,
 } from "@inkade/core";
-import { computeRrfFusion } from "../../lib/rag.ts";
+import type { EntityChunkVectorRow, ListEntityChunkVectorsFilter } from "@inkade/db";
 import type { Principal } from "../../types.ts";
-import type { OramaIndexService } from "../orama-index-service.ts";
-import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "../scope-guard.ts";
+import { assertScope, buildScopeFilter, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { formatOramaEntityKey } from "./orama-schema.ts";
 import type { ChunkSearchHit, SearchChunksInput, SemanticSearchRepos } from "./types.ts";
 
 export interface FtsChunkEntry {
@@ -18,91 +19,154 @@ export interface FtsChunkEntry {
   readonly chunkHit: ChunkSearchHit;
 }
 
-export async function resolveAuthorizedDocs(
+export interface ResolvedSqlSearchScope {
+  readonly isEmpty: boolean;
+  readonly searchSpaceIds: readonly SpaceId[] | undefined;
+  readonly vectorFilter: ListEntityChunkVectorsFilter;
+  readonly allowedEntityTypes: ReturnType<typeof buildScopeFilter>["allowedEntityTypes"];
+  readonly tagAllowlist: readonly string[] | undefined;
+}
+
+/**
+ * Translates caller `TokenScope` + search filters into fail-closed SQL pushdown predicates
+ * without ever materializing full workspace document ID arrays in memory.
+ */
+export async function resolveSearchScopePushdown(
   repos: SemanticSearchRepos,
   principal: Principal,
   input: {
     readonly spaceId?: SpaceId | undefined;
+    readonly projectId?: SearchChunksInput["projectId"] | undefined;
+    readonly entityType?: EntityType | undefined;
     readonly kind?: DocumentKind | undefined;
+    readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
     readonly tag?: string | undefined;
+    readonly entityIds?: readonly string[] | undefined;
     readonly documentIds?: readonly DocumentId[] | undefined;
   },
-): Promise<{
-  readonly allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>;
-  readonly searchSpaceIds: readonly SpaceId[] | undefined;
-  readonly authorizedDocs: readonly DocumentSummary[];
-}> {
+): Promise<ResolvedSqlSearchScope> {
   const allSpaces = await getAllWorkspaceSpaces(repos.spaceRepo, principal.workspaceId);
 
   if (input.spaceId) {
     assertScope(
       principal.scope,
       "read",
-      { spaceId: input.spaceId, resourceType: "space" },
+      { entityType: "space", spaceId: input.spaceId },
       allSpaces,
     );
   }
 
-  const docIdFilterSet =
-    input.documentIds !== undefined ? new Set<DocumentId>(input.documentIds) : null;
-  if (docIdFilterSet && docIdFilterSet.size === 0) {
-    const { spaceIds } = await listAuthorizedSummaries(
-      { documentRepo: repos.documentRepo, spaceRepo: repos.spaceRepo },
-      principal,
-      {
-        allSpaces,
-        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
-        limit: 0,
-      },
-    );
-    return { allSpaces, searchSpaceIds: spaceIds, authorizedDocs: [] };
+  const baseFilter = buildScopeFilter(principal, allSpaces);
+  if (baseFilter.isEmpty) {
+    return {
+      isEmpty: true,
+      searchSpaceIds: [],
+      vectorFilter: {},
+      allowedEntityTypes: baseFilter.allowedEntityTypes,
+      tagAllowlist: baseFilter.tagAllowlist,
+    };
   }
 
-  const { spaceIds: searchSpaceIds, documents: authorizedSummaries } =
-    await listAuthorizedSummaries(
-      { documentRepo: repos.documentRepo, spaceRepo: repos.spaceRepo },
-      principal,
-      {
-        allSpaces,
-        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
-        ...(input.kind !== undefined ? { kind: input.kind } : {}),
-        ...(input.tag !== undefined ? { tag: input.tag } : {}),
-      },
+  if (input.entityType && baseFilter.allowedEntityTypes) {
+    const intersection = intersectEntityTypePatterns(
+      [input.entityType],
+      baseFilter.allowedEntityTypes,
     );
+    if (intersection.length === 0) {
+      return {
+        isEmpty: true,
+        searchSpaceIds: [],
+        vectorFilter: {},
+        allowedEntityTypes: baseFilter.allowedEntityTypes,
+        tagAllowlist: baseFilter.tagAllowlist,
+      };
+    }
+  }
 
-  const authorizedDocs = docIdFilterSet
-    ? authorizedSummaries.filter((doc) => docIdFilterSet.has(doc.id))
-    : authorizedSummaries;
+  const requestedIds = input.entityIds ?? input.documentIds;
+  if (requestedIds && requestedIds.length === 0) {
+    return {
+      isEmpty: true,
+      searchSpaceIds: [],
+      vectorFilter: {},
+      allowedEntityTypes: baseFilter.allowedEntityTypes,
+      tagAllowlist: baseFilter.tagAllowlist,
+    };
+  }
 
-  return { allSpaces, searchSpaceIds, authorizedDocs };
+  const searchSpaceIds = input.spaceId ? [input.spaceId] : baseFilter.spaceIds;
+  if (searchSpaceIds && searchSpaceIds.length === 0) {
+    return {
+      isEmpty: true,
+      searchSpaceIds: [],
+      vectorFilter: {},
+      allowedEntityTypes: baseFilter.allowedEntityTypes,
+      tagAllowlist: baseFilter.tagAllowlist,
+    };
+  }
+
+  const vectorFilter: ListEntityChunkVectorsFilter = {
+    ...(searchSpaceIds !== undefined ? { spaceIds: searchSpaceIds } : {}),
+    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+    ...(input.entityType !== undefined ? { entityTypes: [input.entityType] } : {}),
+    ...(baseFilter.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: baseFilter.allowedEntityTypes }
+      : {}),
+    ...(input.allowedTrustTiers !== undefined
+      ? { allowedTrustTiers: input.allowedTrustTiers }
+      : {}),
+    ...(baseFilter.tagAllowlist !== undefined ? { tagAllowlist: baseFilter.tagAllowlist } : {}),
+    ...(input.tag !== undefined ? { tag: input.tag } : {}),
+    ...(requestedIds !== undefined ? { entityIds: requestedIds } : {}),
+    includeSystem: false,
+  };
+
+  return {
+    isEmpty: false,
+    searchSpaceIds,
+    vectorFilter,
+    allowedEntityTypes: baseFilter.allowedEntityTypes,
+    tagAllowlist: baseFilter.tagAllowlist,
+  };
 }
 
 export async function collectFtsChunkHits(params: {
   readonly repos: SemanticSearchRepos;
   readonly principal: Principal;
   readonly input: SearchChunksInput;
-  readonly searchSpaceIds: readonly SpaceId[] | undefined;
-  readonly authorizedDocMap: ReadonlyMap<DocumentId, DocumentSummary>;
-  readonly chunksByDocId: ReadonlyMap<DocumentId, readonly DocumentChunkRecord[]>;
+  readonly scope: ResolvedSqlSearchScope;
+  readonly authorizedEntityKeys: ReadonlySet<string>;
+  readonly chunksByEntityKey: ReadonlyMap<string, readonly EntityChunkRecord[]>;
 }): Promise<FtsChunkEntry[]> {
-  const { repos, principal, input, searchSpaceIds, authorizedDocMap, chunksByDocId } = params;
+  const { repos, principal, input, scope, authorizedEntityKeys, chunksByEntityKey } = params;
   const ftsEntries: FtsChunkEntry[] = [];
+  const requestedIds = input.entityIds ?? input.documentIds;
+  const requestedIdSet = requestedIds ? new Set<string>(requestedIds) : null;
+
   const ftsHits = await repos.searchFtsRepo.searchFts(principal.workspaceId, input.q, {
-    spaceIds: searchSpaceIds,
-    kind: input.kind,
-    allowedKinds: principal.scope.allowedKinds,
+    spaceIds: scope.searchSpaceIds,
+    projectId: input.projectId,
+    entityType: input.entityType,
+    allowedEntityTypes: scope.allowedEntityTypes,
+    entitySubtype: input.kind,
     tag: input.tag,
-    tagAllowlist: principal.scope.tagAllowlist,
+    tagAllowlist: scope.tagAllowlist,
+    allowedTrustTiers: input.allowedTrustTiers,
     includeSystem: false,
     limit: Math.min(Math.max(input.limit * 4, 40), 100),
   });
 
   for (const hit of ftsHits) {
-    const doc = authorizedDocMap.get(hit.documentId);
-    if (!doc) continue;
-    const docChunks = chunksByDocId.get(doc.id) ?? [];
+    if (requestedIdSet && !requestedIdSet.has(hit.entityId)) continue;
+    const entityKey = formatOramaEntityKey(hit.entityType, hit.entityId);
+    if (!authorizedEntityKeys.has(entityKey)) continue;
+    const entityChunks = chunksByEntityKey.get(entityKey) ?? [];
     const matchedChunk =
-      (hit.nodeId ? docChunks.find((c) => c.nodeId === hit.nodeId) : undefined) ?? docChunks[0];
+      (hit.nodeId
+        ? entityChunks.find(
+            (c) => c.entityType === "outline_node" && c.entityId === hit.nodeId,
+          )
+        : undefined) ?? entityChunks[0];
     if (!matchedChunk) continue;
     const chunkKey = matchedChunk.id;
     if (ftsEntries.some((e) => e.key === chunkKey)) continue;
@@ -110,237 +174,41 @@ export async function collectFtsChunkHits(params: {
       key: chunkKey,
       chunkHit: {
         chunkId: matchedChunk.id,
-        docId: doc.id,
-        spaceId: doc.spaceId,
-        kind: doc.kind,
-        title: doc.title,
+        entityType: hit.entityType,
+        entityId: hit.entityId,
+        scopeRootType: matchedChunk.scopeRootType,
+        scopeRootId: matchedChunk.scopeRootId,
+        documentId: hit.documentId,
+        projectId: hit.projectId ?? null,
+        spaceId: hit.spaceId,
+        kind: hit.kind ?? null,
+        trustTier: hit.trustTier ?? matchedChunk.trustTier,
+        title: hit.title,
         headingPath: matchedChunk.headingPath,
-        nodeId: hit.nodeId ?? matchedChunk.nodeId,
-        snippet: hit.snippet || matchedChunk.snippet || doc.excerpt || "",
+        nodeId:
+          hit.nodeId ??
+          (matchedChunk.entityType === "outline_node"
+            ? asOutlineNodeId(matchedChunk.entityId)
+            : null),
+        snippet: hit.snippet || matchedChunk.snippet || hit.title,
         contentText: matchedChunk.contentText,
-        tags: doc.tags,
+        tags: hit.tags,
         score: hit.score,
         keywordScore: hit.score,
         matchSource: "keyword",
-        updatedAt: doc.updatedAt,
+        updatedAt: hit.updatedAt,
       },
     });
   }
   return ftsEntries;
 }
 
-export async function searchKeywordWithFallback(params: {
-  readonly oramaIndex: OramaIndexService;
-  readonly principal: Principal;
-  readonly input: SearchChunksInput;
-  readonly modelKey: string;
-  readonly dimensions: number;
-  readonly authorizedDocIds: readonly DocumentId[];
-  readonly searchSpaceIds: readonly SpaceId[] | undefined;
-  readonly ftsEntries: readonly FtsChunkEntry[];
-}): Promise<readonly ChunkSearchHit[]> {
-  const {
-    oramaIndex,
-    principal,
-    input,
-    modelKey,
-    dimensions,
-    authorizedDocIds,
-    searchSpaceIds,
-    ftsEntries,
-  } = params;
-  if (ftsEntries.length >= input.limit) {
-    return ftsEntries.slice(0, input.limit).map((e) => e.chunkHit);
+export function extractAuthorizedKeysFromVectors(
+  rows: readonly EntityChunkVectorRow[],
+): string[] {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    seen.add(formatOramaEntityKey(row.entityType, row.entityId));
   }
-  const oramaTextHits = await oramaIndex.searchChunks({
-    workspaceId: principal.workspaceId,
-    modelKey,
-    dimensions,
-    mode: "keyword",
-    queryText: input.q,
-    queryVector: [],
-    authorizedDocIds,
-    spaceIds: searchSpaceIds,
-    kind: input.kind,
-    tag: input.tag,
-    limit: input.limit,
-  });
-  const seen = new Set(ftsEntries.map((e) => e.key));
-  const merged = ftsEntries.map((e) => e.chunkHit);
-  for (const oh of oramaTextHits) {
-    if (seen.has(oh.chunkId)) continue;
-    seen.add(oh.chunkId);
-    merged.push({
-      chunkId: oh.chunkId,
-      docId: oh.docId,
-      spaceId: oh.spaceId,
-      kind: oh.kind,
-      title: oh.title,
-      headingPath: oh.headingPath,
-      nodeId: oh.nodeId,
-      snippet: oh.snippet,
-      contentText: oh.contentText,
-      tags: oh.tags,
-      score: oh.score,
-      keywordScore: oh.score,
-      matchSource: "keyword",
-      updatedAt: oh.updatedAt,
-    });
-  }
-  return merged.slice(0, input.limit);
-}
-
-function fuseFtsAndOramaHits(
-  ftsEntries: readonly FtsChunkEntry[],
-  oramaHits: ReadonlyArray<{
-    readonly chunkId: DocumentChunkId;
-    readonly docId: DocumentId;
-    readonly spaceId: SpaceId;
-    readonly kind: DocumentKind;
-    readonly title: string;
-    readonly headingPath: string | null;
-    readonly nodeId: ChunkSearchHit["nodeId"];
-    readonly snippet: string;
-    readonly contentText: string;
-    readonly tags: readonly string[];
-    readonly score: number;
-    readonly updatedAt: string;
-  }>,
-  limit: number,
-): readonly ChunkSearchHit[] {
-  const ftsMap = new Map(ftsEntries.map((e) => [e.key, e.chunkHit]));
-  const oramaMap = new Map(oramaHits.map((oh) => [oh.chunkId, oh]));
-
-  const fused = computeRrfFusion<ChunkSearchHit>(
-    [
-      ftsEntries.map((e) => ({ key: e.key, item: e.chunkHit })),
-      oramaHits.map((oh) => ({
-        key: oh.chunkId,
-        item: {
-          chunkId: oh.chunkId,
-          docId: oh.docId,
-          spaceId: oh.spaceId,
-          kind: oh.kind,
-          title: oh.title,
-          headingPath: oh.headingPath,
-          nodeId: oh.nodeId,
-          snippet: oh.snippet,
-          contentText: oh.contentText,
-          tags: oh.tags,
-          score: oh.score,
-          semanticScore: oh.score,
-          matchSource: "semantic",
-          updatedAt: oh.updatedAt,
-        },
-      })),
-    ],
-    { k: 60 },
-  );
-
-  return fused.slice(0, limit).map((entry) => {
-    const kw = ftsMap.get(entry.key);
-    const sem = oramaMap.get(entry.key as DocumentChunkId);
-    const matchSource: SemanticSearchHit["matchSource"] =
-      kw && sem ? "hybrid" : sem ? "semantic" : "keyword";
-
-    return {
-      ...entry.item,
-      score: entry.score,
-      ...(kw ? { keywordScore: kw.score, snippet: kw.snippet } : {}),
-      ...(sem ? { semanticScore: sem.score } : {}),
-      matchSource,
-    };
-  });
-}
-
-export function deduplicateChunksToDocHits(
-  chunkHits: readonly ChunkSearchHit[],
-  limit: number,
-): SemanticSearchHit[] {
-  const bestByDoc = new Map<DocumentId, ChunkSearchHit>();
-  for (const chunkHit of chunkHits) {
-    if (!bestByDoc.has(chunkHit.docId)) {
-      bestByDoc.set(chunkHit.docId, chunkHit);
-    }
-  }
-
-  return [...bestByDoc.values()].slice(0, limit).map((chunkHit) => ({
-    documentId: chunkHit.docId,
-    spaceId: chunkHit.spaceId,
-    kind: chunkHit.kind,
-    title: chunkHit.title,
-    snippet: chunkHit.snippet,
-    tags: chunkHit.tags,
-    score: chunkHit.score,
-    ...(chunkHit.keywordScore !== undefined ? { keywordScore: chunkHit.keywordScore } : {}),
-    ...(chunkHit.semanticScore !== undefined ? { semanticScore: chunkHit.semanticScore } : {}),
-    matchSource: chunkHit.matchSource,
-    headingPath: chunkHit.headingPath,
-    nodeId: chunkHit.nodeId,
-    chunkId: chunkHit.chunkId,
-    updatedAt: chunkHit.updatedAt,
-  }));
-}
-
-export async function runSemanticOrHybridChunkSearch(params: {
-  readonly oramaIndex: OramaIndexService;
-  readonly principal: Principal;
-  readonly input: SearchChunksInput;
-  readonly modelKey: string;
-  readonly dimensions: number;
-  readonly authorizedDocIds: readonly DocumentId[];
-  readonly searchSpaceIds: readonly SpaceId[] | undefined;
-  readonly ftsEntries: readonly FtsChunkEntry[];
-  readonly queryVector: readonly number[];
-  readonly queryModelKey: string;
-}): Promise<readonly ChunkSearchHit[]> {
-  const {
-    oramaIndex,
-    principal,
-    input,
-    modelKey,
-    dimensions,
-    authorizedDocIds,
-    searchSpaceIds,
-    ftsEntries,
-    queryVector,
-    queryModelKey,
-  } = params;
-  const effectiveModelKey =
-    queryModelKey === modelKey || queryVector.length === dimensions ? modelKey : queryModelKey;
-
-  const oramaHits = await oramaIndex.searchChunks({
-    workspaceId: principal.workspaceId,
-    modelKey: effectiveModelKey,
-    dimensions: queryVector.length || dimensions,
-    mode: input.mode === "semantic" ? "semantic" : "hybrid",
-    queryText: input.q,
-    queryVector,
-    authorizedDocIds,
-    spaceIds: searchSpaceIds,
-    kind: input.kind,
-    tag: input.tag,
-    limit: Math.max(input.limit * 3, 40),
-  });
-
-  if (input.mode === "semantic") {
-    return oramaHits.slice(0, input.limit).map((oh) => ({
-      chunkId: oh.chunkId,
-      docId: oh.docId,
-      spaceId: oh.spaceId,
-      kind: oh.kind,
-      title: oh.title,
-      headingPath: oh.headingPath,
-      nodeId: oh.nodeId,
-      snippet: oh.snippet,
-      contentText: oh.contentText,
-      tags: oh.tags,
-      score: oh.score,
-      semanticScore: oh.score,
-      matchSource: "semantic",
-      updatedAt: oh.updatedAt,
-    }));
-  }
-
-  return fuseFtsAndOramaHits(ftsEntries, oramaHits, input.limit);
+  return [...seen];
 }

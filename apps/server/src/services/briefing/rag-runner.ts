@@ -157,15 +157,11 @@ async function writeDailySectionTarget(
   assertScope(
     principal.scope,
     "append",
-    {
-      spaceId: daily.document.spaceId,
-      kind: daily.document.kind,
-      tags: daily.document.tags,
-    },
+    { entityType: "document", spaceId: daily.document.spaceId, tags: daily.document.tags },
     allSpaces,
   );
 
-  const beforeRev = await deps.revisionLinkRepo.getLatestRevision(daily.document.id);
+  const beforeRev = await deps.revisionRepo.getLatestRevision(daily.document.id);
   const sectionTitle = renderTemplateTokens(
     job.target.mode === "daily_section" ? job.target.sectionHeading : job.name,
     job,
@@ -184,7 +180,7 @@ async function writeDailySectionTarget(
   );
   await markUnreadAndNotifyDoc(deps, principal, daily.document.id);
 
-  const afterRev = await deps.revisionLinkRepo.getLatestRevision(daily.document.id);
+  const afterRev = await deps.revisionRepo.getLatestRevision(daily.document.id);
   await deps.auditService.recordCapturedEvent(
     principal,
     {
@@ -193,6 +189,8 @@ async function writeDailySectionTarget(
       resource: `document:${daily.document.id}`,
       spaceId: daily.document.spaceId,
       documentId: daily.document.id,
+      entityType: "document",
+      entityId: daily.document.id,
       beforeRevisionId: beforeRev?.id ?? null,
       afterRevisionId: afterRev?.id ?? null,
       summary: `Briefing "${job.name}" wrote section to "${daily.document.title}" (${evidence.citations.length} citations)`,
@@ -227,11 +225,7 @@ async function writeNewArticleTarget(
   assertScope(
     principal.scope,
     "write",
-    {
-      spaceId: targetSpaceId,
-      kind: "article",
-      tags: job.target.tags,
-    },
+    { entityType: "document", spaceId: targetSpaceId, tags: job.target.tags },
     allSpaces,
   );
 
@@ -258,7 +252,7 @@ async function writeNewArticleTarget(
   );
   await markUnreadAndNotifyDoc(deps, principal, createdDoc.id);
 
-  const afterRev = await deps.revisionLinkRepo.getRevision(createdDoc.id, createdDoc.version);
+  const afterRev = await deps.revisionRepo.getRevision(createdDoc.id, createdDoc.version);
   await deps.auditService.recordCapturedEvent(
     principal,
     {
@@ -267,6 +261,9 @@ async function writeNewArticleTarget(
       resource: `document:${createdDoc.id}`,
       spaceId: createdDoc.spaceId,
       documentId: createdDoc.id,
+      entityType: "document",
+      entityId: createdDoc.id,
+      entityVersionAfter: createdDoc.version,
       beforeRevisionId: null,
       afterRevisionId: afterRev?.id ?? null,
       summary: `Briefing "${job.name}" created "${createdDoc.title}" (${evidence.citations.length} citations)`,
@@ -309,39 +306,12 @@ export async function runBuiltinRagBriefing(params: {
     }),
   );
 
-  const rawMarkdown = await synthesizeBriefingMarkdown(
-    deps,
-    runtimeTransport,
-    workspaceId,
-    job,
-    evidence,
-  );
+  const rawMarkdown = await synthesizeBriefingMarkdown(deps, runtimeTransport, workspaceId, job, evidence);
 
   const targetResult =
     job.target.mode === "daily_section"
-      ? await writeDailySectionTarget(
-          deps,
-          principal,
-          job,
-          batchId,
-          allSpaces,
-          evidence,
-          rawMarkdown,
-          suppressedCtx,
-          ctx,
-        )
-      : await writeNewArticleTarget(
-          deps,
-          principal,
-          job,
-          batchId,
-          targetSpaceId,
-          allSpaces,
-          evidence,
-          rawMarkdown,
-          suppressedCtx,
-          ctx,
-        );
+      ? await writeDailySectionTarget(deps, principal, job, batchId, allSpaces, evidence, rawMarkdown, suppressedCtx, ctx)
+      : await writeNewArticleTarget(deps, principal, job, batchId, targetSpaceId, allSpaces, evidence, rawMarkdown, suppressedCtx, ctx);
 
   const finishedAt = new Date().toISOString();
   const durationMs = Math.max(0, Date.now() - startedMs);
@@ -356,37 +326,19 @@ export async function runBuiltinRagBriefing(params: {
     durationMs,
     finishedAt,
   });
-  await deps.briefingRepo.updateBriefingJob(workspaceId, job.id, {
-    lastRunAt: finishedAt,
-    lastStatus: "succeeded",
-  });
+  await deps.briefingRepo.updateBriefingJob(workspaceId, job.id, { lastRunAt: finishedAt, lastStatus: "succeeded" });
 
   publishDocumentEntityChanged(
     deps.sseHub,
     { workspaceId, actorType: principal.actorType },
-    {
-      id: targetResult.documentId,
-      spaceId: targetResult.spaceId,
-      kind: targetResult.kind,
-      tags: targetResult.tags,
-    },
-    {
-      entity: "briefing_run",
-      action: "succeeded",
-      entityId: completedRun.id,
-      relatedDocumentId: targetResult.documentId ?? null,
-      meta: { jobId: completedRun.jobId },
-    },
+    { id: targetResult.documentId, spaceId: targetResult.spaceId, kind: targetResult.kind, tags: targetResult.tags },
+    { entity: "briefing_run", action: "succeeded", entityId: completedRun.id, relatedDocumentId: targetResult.documentId ?? null, meta: { jobId: completedRun.jobId } },
   );
   publishSpaceEntityChanged(
     deps.sseHub,
     { workspaceId, actorType: principal.actorType },
     targetResult.spaceId,
-    {
-      entity: "briefing_job",
-      action: "updated",
-      entityId: job.id,
-    },
+    { entity: "briefing_job", action: "updated", entityId: job.id },
   );
 
   return completedRun;

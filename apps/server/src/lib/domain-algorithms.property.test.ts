@@ -351,19 +351,30 @@ describe("server domain algorithms (property-based)", () => {
         fc.integer({ min: 100, max: 1800 }),
         fc.array(candidateSpecArb, { minLength: 0, maxLength: 10 }),
         (budget, specs) => {
-          const candidates: AssembleContextPackCandidate[] = specs.map((spec, idx) => ({
-            doc: makeTestDoc({
+          const candidates: AssembleContextPackCandidate[] = specs.map((spec, idx) => {
+            const doc = makeTestDoc({
               id: `doc_${idx}`,
               title: spec.title.trim() || `Doc ${idx}`,
               tags: spec.tags,
               pinned: spec.pinned,
               updatedAt: `2026-11-${String(spec.dayOffset).padStart(2, "0")}T12:00:00.000Z`,
-            }),
-            bodyText: spec.bodyWords.join(" "),
-            explicitPinned: spec.explicitPinned,
-            summaryOnly: spec.summaryOnly,
-            excluded: spec.excluded,
-          }));
+            });
+            return {
+              target: { entityType: "document", entityId: doc.id },
+              title: doc.title,
+              kind: doc.kind,
+              spaceId: doc.spaceId,
+              updatedAt: doc.updatedAt,
+              tags: doc.tags,
+              pinned: doc.pinned,
+              trustTier: "owner_authored",
+              bodyText: spec.bodyWords.join(" "),
+              hop: 0,
+              explicitPinned: spec.explicitPinned,
+              summaryOnly: spec.summaryOnly,
+              excluded: spec.excluded,
+            };
+          });
 
           const pack: ContextPack = {
             id: asContextPackId("pack_prop"),
@@ -371,7 +382,16 @@ describe("server domain algorithms (property-based)", () => {
             slug: "prop-pack",
             name: "Property Pack",
             description: "Budget test",
-            rules: { excludeSystem: true },
+            rules: {
+              pinnedEntities: [],
+              summaryOnlyEntities: [],
+              excludedEntities: [],
+              allowedTrustTiers: ["owner_authored", "agent_authored"],
+              includeLinkHops: 0,
+              includeOpenTasks: false,
+              includeRecentComments: false,
+              excludeSystem: true,
+            },
             maxTokens: budget,
             createdAt: "2026-11-01T00:00:00.000Z",
             updatedAt: "2026-11-01T00:00:00.000Z",
@@ -390,10 +410,10 @@ describe("server domain algorithms (property-based)", () => {
 
           // Excluded docs never appear in rendered items
           const excludedIds = new Set(
-            candidates.filter((c) => c.excluded).map((c) => c.doc.id),
+            candidates.filter((c) => c.excluded).map((c) => c.target.entityId),
           );
           for (const item of rendered.items) {
-            expect(excludedIds.has(item.docId)).toBe(false);
+            expect(excludedIds.has(item.target.entityId)).toBe(false);
           }
         },
       ),

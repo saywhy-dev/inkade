@@ -85,7 +85,10 @@ export function purgeDocumentWithinTxOp(
       documentId,
     );
     const attached =
-      (await deps.repos.attachmentRepo?.listAttachmentsByDocument(workspaceId, documentId)) ?? [];
+      (await deps.repos.entityAttachmentRepo?.listAttachmentsByEntity(workspaceId, {
+        entityType: "document",
+        entityId: documentId,
+      })) ?? [];
 
     for (const att of attached) {
       attachmentIds.add(att.id);
@@ -110,7 +113,11 @@ export function purgeDocumentWithinTxOp(
       await deps.repos.attachmentRepo?.deleteAttachment(workspaceId, asAttachmentId(attachmentId));
     }
 
-    await deps.repos.ragIndexRepo?.deleteDocumentChunks(workspaceId, documentId);
+    await deps.repos.ragIndexRepo?.deleteEntityChunks(workspaceId, {
+      entityType: "document",
+      entityId: documentId,
+    });
+    await deps.repos.searchFtsRepo?.deleteEntitySearchIndex("document", documentId);
     await deps.repos.documentRepo.hardDeleteDocument(workspaceId, documentId);
 
     return {

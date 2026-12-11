@@ -1104,7 +1104,11 @@ describe("embed session guard ownership and target parsing", () => {
         type: "inkade.place_changed",
         payload: { documentId: "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV", spaceId: 123 },
       } as never),
-    ).toEqual({ documentId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV"), spaceId: null });
+    ).toEqual({
+      documentId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+      spaceId: null,
+      target: { entityType: "document", entityId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV") },
+    });
 
     expect(
       extractEmbedMessageTarget({
@@ -1112,7 +1116,11 @@ describe("embed session guard ownership and target parsing", () => {
         type: "inkade.place_changed",
         payload: { spaceId: DEFAULT_SPACE_IDS.projects },
       } as never),
-    ).toEqual({ documentId: null, spaceId: asSpaceId(DEFAULT_SPACE_IDS.projects) });
+    ).toEqual({
+      documentId: null,
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.projects),
+      target: { entityType: "space", entityId: asSpaceId(DEFAULT_SPACE_IDS.projects) },
+    });
 
     // Explicit spaceId wins over a conflicting `/spaces/:id` path segment
     expect(
@@ -1124,6 +1132,10 @@ describe("embed session guard ownership and target parsing", () => {
           spaceId: DEFAULT_SPACE_IDS.research,
         },
       } as never),
-    ).toEqual({ documentId: null, spaceId: asSpaceId(DEFAULT_SPACE_IDS.research) });
+    ).toEqual({
+      documentId: null,
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      target: { entityType: "space", entityId: asSpaceId(DEFAULT_SPACE_IDS.research) },
+    });
   });
 });

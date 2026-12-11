@@ -1,80 +1,98 @@
 import {
   InkadeError,
-  asOutlineNodeId,
   type DocumentId,
+  type DocumentRecord,
   type OutlineNode,
+  type OutlineNodeId,
   type WorkspaceId,
 } from "@inkade/core";
 import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
-import { publishDocumentEntityChanged, type EntityChange } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
 import { syncMirrorClusterForNode } from "../outline-tx-workflows.ts";
-import type { OutlineServiceDeps, PendingOutlineEvent } from "./types.ts";
+import {
+  publishOutlineChanged,
+  type OutlineServiceDeps,
+  type PendingOutlineEvent,
+} from "./types.ts";
 
 export async function resolveCanonicalMirrorSource(
-  repos: OutlineServiceDeps["repos"],
+  repos: Pick<OutlineServiceDeps["repos"], "outlineRepo" | "documentRepo">,
   workspaceId: WorkspaceId,
-  candidateNodeId: string,
-  disallowNodeIds?: ReadonlySet<string>,
+  startNodeId: OutlineNodeId,
+  visited = new Set<string>(),
 ): Promise<WorkspaceOutlineNodeMatch> {
-  const visited = new Set<string>();
-  let current = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
+  const initial = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
     workspaceId,
-    asOutlineNodeId(candidateNodeId),
+    startNodeId,
   );
-  if (!current || current.node.deletedAt !== null) {
-    throw new InkadeError("NOT_FOUND", `Outline node "${candidateNodeId}" not found`);
+  if (!initial || initial.node.deletedAt !== null) {
+    throw new InkadeError("NOT_FOUND", `Outline node "${startNodeId}" not found`);
   }
-  while (true) {
-    if (disallowNodeIds?.has(current.node.id) || visited.has(current.node.id)) {
-      throw new InkadeError(
-        "INVALID_PARENT_CYCLE",
-        `Cyclic outline mirror reference detected around "${candidateNodeId}"`,
-      );
+  const initialDoc = await repos.documentRepo.getDocumentById(
+    workspaceId,
+    initial.documentId,
+  );
+  if (!initialDoc || initialDoc.trashedAt !== null) {
+    throw new InkadeError("NOT_FOUND", `Outline node "${startNodeId}" not found`);
+  }
+
+  let current = initial;
+  visited.add(current.node.id);
+  while (current.node.mirrorOfNodeId) {
+    if (visited.has(current.node.mirrorOfNodeId)) {
+      break;
     }
-    visited.add(current.node.id);
-    if (!current.node.mirrorOfNodeId) {
-      return current;
-    }
-    const next = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
+    visited.add(current.node.mirrorOfNodeId);
+    const parent = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
       workspaceId,
       current.node.mirrorOfNodeId,
     );
-    if (!next || next.node.deletedAt !== null) {
-      return current;
+    if (!parent || parent.node.deletedAt !== null) {
+      break;
     }
-    current = next;
+    const parentDoc = await repos.documentRepo.getDocumentById(
+      workspaceId,
+      parent.documentId,
+    );
+    if (!parentDoc || parentDoc.trashedAt !== null) {
+      break;
+    }
+    current = parent;
   }
+
+  return current;
 }
 
 export async function syncMirrorClusterOp(
   deps: OutlineServiceDeps,
   principal: Principal,
   changedNode: OutlineNode,
-  sourceDocumentId?: DocumentId,
   pendingEvents?: PendingOutlineEvent[],
-): Promise<boolean> {
-  let syncedSourceDocument = false;
+): Promise<DocumentId | null> {
+  let syncedSourceDocument: DocumentId | null = null;
   await syncMirrorClusterForNode(deps.repos, principal.workspaceId, changedNode, {
     actorType: principal.actorType,
     actorId: principal.actorId,
     spaceRepo: deps.repos.spaceRepo,
     scope: principal.scope,
-    enforceWriteScope: principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*",
-    onSynced: (siblingDoc, synced) => {
-      if (sourceDocumentId && siblingDoc.id === sourceDocumentId) {
-        syncedSourceDocument = true;
+    enforceWriteScope: true,
+    onSynced: (siblingDoc: DocumentRecord, syncedNode: OutlineNode) => {
+      if (!changedNode.mirrorOfNodeId || syncedNode.id === changedNode.mirrorOfNodeId) {
+        syncedSourceDocument = siblingDoc.id;
       }
-      const payload: EntityChange = {
-        entity: "outline",
-        action: "updated",
-        entityId: synced.id,
-        relatedDocumentId: siblingDoc.id,
-      };
       if (pendingEvents) {
-        pendingEvents.push({ doc: siblingDoc, payload });
+        pendingEvents.push({
+          doc: siblingDoc,
+          entity: "outline_node",
+          action: "updated",
+          entityId: syncedNode.id,
+        });
       } else {
-        publishDocumentEntityChanged(deps.sseHub, principal, siblingDoc, payload);
+        publishOutlineChanged(deps.sseHub, principal, siblingDoc, {
+          entity: "outline_node",
+          action: "updated",
+          entityId: syncedNode.id,
+        });
         deps.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
       }
     },

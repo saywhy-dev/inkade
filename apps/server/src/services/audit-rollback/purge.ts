@@ -7,24 +7,25 @@ import type {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import type { PurgedDocumentResources } from "../document-service.ts";
-import type { AuditRollbackServiceDeps, PendingSseEvent } from "./contracts.ts";
 import { recordRollbackAuditAndMarkReversed } from "./audit-stamp.ts";
+import type { AuditRollbackServiceDeps, PendingSseEvent } from "./contracts.ts";
 import { documentChangedEvent } from "./events.ts";
 
 /**
- * Undoes the creation of an imported document: deletes it (and its blobs) inside the caller's
- * transaction, records the irreversible `audit.batch_rollback` entry, marks the batch originals
- * reversed, and hands back the blob cleanup work and the SSE event to emit after commit.
+ * Undoes the creation of an imported or newly created document inside the caller's transaction,
+ * stamps the rollback audit entry, marks original logs/revisions reversed, and returns cleanup work.
  */
-export async function purgeImportedDocumentInTx(
+export async function purgeCreatedDocumentInTx(
   deps: AuditRollbackServiceDeps,
   principal: Principal,
   execCtx: ExecutionContext | undefined,
   input: {
-    readonly batchId: string;
+    readonly action?: "audit.rollback" | "audit.batch_rollback" | undefined;
+    readonly resource: string;
+    readonly summary: string;
     readonly doc: DocumentRecord;
-    readonly docBatchAuditIds: readonly AuditLogId[];
-    readonly docBatchAfterRevIds: readonly RevisionId[];
+    readonly reversedAuditIds: readonly AuditLogId[];
+    readonly reversedRevisionIds: readonly RevisionId[];
   },
 ): Promise<{
   readonly purged: PurgedDocumentResources;
@@ -37,20 +38,22 @@ export async function purgeImportedDocumentInTx(
   );
   const rollbackAuditLog = await recordRollbackAuditAndMarkReversed(deps, principal, execCtx, {
     event: {
-      action: "audit.batch_rollback",
-      resource: `audit-batch:${input.batchId}`,
+      action: input.action ?? "audit.batch_rollback",
+      resource: input.resource,
       spaceId: input.doc.spaceId,
       documentId: input.doc.id,
-      summary: `Batch-undid imported document "${input.doc.title}" (removed)`,
+      entityType: "document",
+      entityId: input.doc.id,
+      summary: input.summary,
       beforeRevisionId: null,
       afterRevisionId: null,
       reversible: false,
-      irreversibleReason: "Imported document creation was undone cleanly",
+      irreversibleReason: "Created document was purged cleanly on rollback",
       batchId: null,
       executionMode: "autonomous",
     },
-    reversedAuditIds: input.docBatchAuditIds,
-    reversedRevisionIds: input.docBatchAfterRevIds,
+    reversedAuditIds: input.reversedAuditIds,
+    reversedRevisionIds: input.reversedRevisionIds,
   });
   return {
     purged,

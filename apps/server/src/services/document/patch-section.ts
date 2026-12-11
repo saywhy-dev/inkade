@@ -1,9 +1,14 @@
 import {
   buildCompactDiffPreview,
   extractPendingBlocks,
+  extractToc,
+  extractTypedFenceBlocks,
   InkadeError,
+  parseInkadeTaskPayload,
+  parseInkadeViewBlock,
   patchMarkdownSection,
   replacePendingBlock,
+  scanMarkdownCodeStructure,
   type DocumentId,
   type DocumentRecord,
   type PatchDocumentSectionInput,
@@ -14,10 +19,111 @@ import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  isWorkspaceOwnerPrincipal,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import { resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
+
+function mergeFenceBlockIntervals(
+  markdown: string,
+): Array<{ readonly start: number; readonly end: number }> {
+  const { protectedRanges } = scanMarkdownCodeStructure(markdown);
+  const intervals: Array<{ start: number; end: number }> = [];
+  for (const range of protectedRanges) {
+    if (range.kind !== "fence") continue;
+    const prev = intervals.at(-1);
+    if (prev && range.start <= prev.end + 2) {
+      prev.end = Math.max(prev.end, range.end);
+    } else {
+      intervals.push({ start: range.start, end: range.end });
+    }
+  }
+  return intervals;
+}
+
+function findFenceContainingOffset(
+  markdown: string,
+  offset: number,
+): boolean {
+  const intervals = mergeFenceBlockIntervals(markdown);
+  if (intervals.some((range) => range.start < offset && offset < range.end)) {
+    return true;
+  }
+  const typedFences = [
+    ...extractTypedFenceBlocks(markdown, "task", (ctx) => ctx),
+    ...extractTypedFenceBlocks(markdown, "view", (ctx) => ctx),
+  ];
+  return typedFences.some((fence) => fence.startOffset < offset && offset < fence.endOffset);
+}
+
+function assertInkadeTypedFencesValid(patchMarkdown: string): void {
+  const taskBlocks = extractTypedFenceBlocks(patchMarkdown, "task", ({ rawBody }) =>
+    parseInkadeTaskPayload(rawBody),
+  );
+  if (taskBlocks.some((block) => !block.id.trim())) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Patch markdown contains an ```inkade-task fence block without a valid task id",
+    );
+  }
+  const viewBlocks = extractTypedFenceBlocks(patchMarkdown, "view", ({ rawBody }) =>
+    parseInkadeViewBlock(rawBody),
+  );
+  const invalidView = viewBlocks.find((parsed) => !parsed.ok);
+  if (invalidView && !invalidView.ok) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Patch markdown contains an invalid \`\`\`inkade-view fence block: ${invalidView.error}`,
+    );
+  }
+}
+
+function assertFencedCodeBlocksIntact(
+  currentMarkdown: string,
+  patchMarkdown: string,
+  nextMarkdown: string,
+  headingPath?: string | readonly string[],
+): void {
+  if (scanMarkdownCodeStructure(patchMarkdown).openFenceAtEnd !== null) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Patch markdown contains an unclosed or unpaired fenced code block",
+    );
+  }
+  assertInkadeTypedFencesValid(patchMarkdown);
+  const before = scanMarkdownCodeStructure(currentMarkdown);
+  const after = scanMarkdownCodeStructure(nextMarkdown);
+  if (before.openFenceAtEnd === null && after.openFenceAtEnd !== null) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Section patch would break or truncate fenced code block pairing",
+    );
+  }
+  if (headingPath) {
+    const sections = extractToc(currentMarkdown);
+    const rawSegments = typeof headingPath === "string" ? headingPath.split(">") : headingPath;
+    const segments = rawSegments
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const matched = sections.find((section) => {
+      if (section.path.length < segments.length) return false;
+      const tail = section.path.slice(-segments.length);
+      return tail.every((seg, i) => seg.toLowerCase() === segments[i]) ||
+        (segments.length === 1 && section.slug.toLowerCase() === segments[0]);
+    });
+    if (
+      matched &&
+      (findFenceContainingOffset(currentMarkdown, matched.startOffset) ||
+        findFenceContainingOffset(currentMarkdown, matched.endOffset))
+    ) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "Section boundary intersects a protected fenced code block",
+      );
+    }
+  }
+}
 
 function resolvePatchedSectionMarkdown(
   current: DocumentRecord,
@@ -52,9 +158,10 @@ function resolvePatchedSectionMarkdown(
       input.markdown,
       { createIfMissing: input.createIfMissing },
     );
-    const targetLabel = Array.isArray(input.headingPath)
-      ? input.headingPath.join(" > ")
-      : input.headingPath;
+    const targetLabel =
+      typeof input.headingPath === "string"
+        ? input.headingPath
+        : input.headingPath.join(" > ");
     return { nextMarkdown, targetLabel };
   }
 
@@ -93,7 +200,7 @@ export async function patchDocumentSectionOp(
     assertScope(
       principal.scope,
       "write",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
+      { entityType: "document", spaceId: current.spaceId, tags: current.tags },
       allSpaces,
     );
   } catch (err) {
@@ -109,9 +216,15 @@ export async function patchDocumentSectionOp(
   }
 
   const { nextMarkdown, targetLabel } = resolvePatchedSectionMarkdown(current, input);
+  assertFencedCodeBlocksIntact(
+    current.contentMarkdown,
+    input.markdown,
+    nextMarkdown,
+    input.headingPath,
+  );
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
-  const beforeRev = await deps.repos.revisionLinkRepo.getLatestRevision(documentId);
+  const beforeRev = await deps.repos.revisionRepo.getLatestRevision(documentId);
   const updated = await deps.repos.documentRepo.updateDocument(
     principal.workspaceId,
     documentId,
@@ -123,14 +236,16 @@ export async function patchDocumentSectionOp(
     {
       actorType: principal.actorType,
       actorId: principal.actorId,
-      trustTier: resolveUpdatedTrustTier(current, principal.actorType),
+      trustTier: resolveUpdatedTrustTier(current, principal.actorType, {
+        isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
+      }),
       batchId: batchCtx?.batchId,
       executionMode: batchCtx?.executionMode,
     },
   );
 
   if (updated.version !== current.version) {
-    const afterRev = await deps.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
+    const afterRev = await deps.repos.revisionRepo.getRevision(updated.id, updated.version);
     await deps.auditService?.captureOrRecord(
       principal,
       {

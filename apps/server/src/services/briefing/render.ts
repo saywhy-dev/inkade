@@ -85,12 +85,17 @@ export function buildOfflineBriefingMarkdown(
   }
 
   // Render referenced open tasks as read-only bullets (never `- [ ]` checkboxes) so
-  // synthesized briefing notes never re-index duplicate tasks into /tasks.
+  // synthesized briefing notes never duplicate task records.
   if (evidence.openTasks.length > 0) {
     const firstCiteIndex = evidence.citations[0]?.index;
     const taskLines = evidence.openTasks.slice(0, 6).map((task) => {
-      const docCite = evidence.citations.find((c) => c.docId === task.docId)?.index ?? firstCiteIndex;
-      const citeTag = docCite ? ` [${docCite}]` : "";
+      const matchedCite = evidence.citations.find(
+        (c) =>
+          (c.entityType === "task" && c.entityId === task.taskId) ||
+          (task.docId !== undefined && c.docId === task.docId),
+      );
+      const citeIndex = matchedCite?.index ?? firstCiteIndex;
+      const citeTag = citeIndex ? ` [${citeIndex}]` : "";
       const dueTag = task.dueDate
         ? isZh
           ? `（截止 ${task.dueDate}）`
@@ -118,7 +123,15 @@ export function appendReferencesFooter(
 ): string {
   if (citations.length === 0) return markdownBody.trim();
   const refs = citations
-    .map((cite) => `- [${cite.index}] [${cite.title}](inkade://doc/${cite.docId})${cite.url ? ` · ${cite.url}` : ""}`)
+    .map((cite) => {
+      const targetHref =
+        cite.entityType === "task"
+          ? `inkade://task/${cite.entityId ?? ""}`
+          : cite.entityType === "project"
+            ? `inkade://project/${cite.entityId ?? ""}`
+            : `inkade://doc/${cite.docId ?? cite.entityId ?? ""}`;
+      return `- [${cite.index}] [${cite.title}](${targetHref})${cite.url ? ` · ${cite.url}` : ""}`;
+    })
     .join("\n");
   if (/^##\s+(Citations|References|参考引用|引用来源)/m.test(markdownBody)) {
     return markdownBody.trim();
@@ -178,18 +191,15 @@ export function parseMarkdownLinesToOutlineNodes(
   };
   appendFlatEntries(parseIndentedMarkdownToOutlineEntries(markdown));
 
-  if (citations.length > 0) {
-    const refsSummary = citations
-      .slice(0, 8)
-      .map((c) => `[${c.index}] [[${c.title}]]`)
-      .join(" · ");
+  if (ops.length === 1) {
     ops.push({
       op: "create",
       parentNodeId: rootTempId,
-      contentMarkdown: `Sources (${batchId}): ${refsSummary}`,
+      contentMarkdown: markdown.trim() || "No updates for this briefing window.",
       authorType: "agent",
     });
   }
-
+  void batchId;
+  void citations;
   return ops;
 }

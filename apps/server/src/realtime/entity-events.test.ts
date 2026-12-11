@@ -3,6 +3,7 @@ import { asDocumentId, asSpaceId } from "@inkade/core";
 import { makeOwnerPrincipal, makeScopedPrincipal } from "../test/harness.ts";
 import {
   documentEntityChanged,
+  entityChanged,
   spaceEntityChanged,
   workspaceEntityChanged,
 } from "./entity-events.ts";
@@ -19,20 +20,22 @@ const doc = {
 describe("entity-events", () => {
   test("document events carry the full scope tuple that gates SSE visibility", () => {
     const event = documentEntityChanged(principal, doc, {
-      entity: "outline",
+      entity: "outline_node",
       action: "updated",
       entityId: "nod_1",
       relatedDocumentId: doc.id,
     });
 
     expect(event.type).toBe("entity.changed");
+    expect(event.entityType).toBe("document");
+    expect(event.entityId).toBe(doc.id);
     expect(event.spaceId).toBe(doc.spaceId);
     expect(event.documentId).toBe(doc.id);
     expect(event.documentKind).toBe("outline");
     expect(event.tags).toEqual(["#alpha", "#beta"]);
     expect(event.actorType).toBe("human");
     expect(event.payload).toEqual({
-      entity: "outline",
+      entity: "outline_node",
       action: "updated",
       entityId: "nod_1",
       relatedDocumentId: doc.id,
@@ -43,7 +46,7 @@ describe("entity-events", () => {
     const scopedPrincipal = makeScopedPrincipal({
       permission: "write",
       spaceIds: [doc.spaceId],
-      allowedKinds: ["outline"],
+      allowedEntityTypes: ["document"],
     });
     const event = documentEntityChanged(scopedPrincipal, doc, {
       entity: "document",
@@ -53,8 +56,22 @@ describe("entity-events", () => {
     expect(event.actorType).toBe("agent");
     expect(event.workspaceId).toBe(scopedPrincipal.workspaceId);
     expect(event.spaceId).toBe(doc.spaceId);
+    expect(event.entityType).toBe("document");
     expect(event.documentKind).toBe("outline");
     expect(event.tags).toEqual(["#alpha", "#beta"]);
+  });
+
+  test("generic entityChanged emits multi-entity scope tuple for tasks and projects", () => {
+    const event = entityChanged(
+      principal,
+      { entityType: "task", id: "tsk_1", spaceId: doc.spaceId, tags: ["#ops"] },
+      { entity: "task", action: "updated", taskId: "tsk_1" as never },
+    );
+    expect(event.entityType).toBe("task");
+    expect(event.entityId).toBe("tsk_1");
+    expect(event.spaceId).toBe(doc.spaceId);
+    expect(event.tags).toEqual(["#ops"]);
+    expect(event.payload.target).toEqual({ entityType: "task", entityId: "tsk_1" });
   });
 
   test("optional payload fields are omitted, never null-filled", () => {
@@ -101,11 +118,11 @@ describe("entity-events", () => {
 
   test("workspace events use a null space", () => {
     const event = workspaceEntityChanged(principal, {
-      entity: "token",
-      action: "revoked",
-      entityId: "tok_1",
+      entity: "workspace",
+      action: "updated",
+      entityId: "ws_1",
     });
     expect(event.spaceId).toBeNull();
-    expect(event.payload.entity).toBe("token");
+    expect(event.payload.entity).toBe("workspace");
   });
 });

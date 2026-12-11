@@ -1,10 +1,9 @@
 import {
   buildEmbeddingModelKey,
-  cleanDisplaySnippet,
-  type ContextualRelatedHit,
   type ContextualRelatedResponse,
   type DocumentId,
   type DocumentRecord,
+  type EntityRef,
   type OutlineNode,
   type ParsedContextualRelatedInput,
   type ReindexSearchResult,
@@ -28,37 +27,33 @@ import type { AuditService } from "./audit-service.ts";
 import { OramaIndexService } from "./orama-index-service.ts";
 import {
   assertAdminPrincipal,
+  buildEntityScopePushdown,
+  buildScopeFilter,
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 import {
+  buildRelatedDocumentHits,
   CentroidLruCache,
-  hydrateDocCentroids,
-  MAX_RELATED_CANDIDATES,
-  rankRelatedDocuments,
+  rankRelatedDocumentVectors,
 } from "./semantic/centroid-cache.ts";
+import { findContextualRelatedOp } from "./semantic/contextual-related.ts";
+import {
+  deduplicateChunksToEntityHits,
+  executeSqlPushdownChunkSearch,
+} from "./semantic/chunk-query.ts";
 import {
   createEmbeddingProviderFromEnv,
-  embedTextsWithFallback,
   LocalEmbeddingProvider,
   resolveActiveEmbedder,
   testEmbeddingConnectionConfig,
 } from "./semantic/embedding-providers.ts";
-import {
-  ensureHydratedAndIndexed,
-  indexSingleDocument,
-} from "./semantic/index-helpers.ts";
-import {
-  collectFtsChunkHits,
-  deduplicateChunksToDocHits,
-  resolveAuthorizedDocs,
-  runSemanticOrHybridChunkSearch,
-  searchKeywordWithFallback,
-} from "./semantic/search-helpers.ts";
+import { indexSingleDocument, loadAndIndexSingleEntity } from "./semantic/index-helpers.ts";
+import { formatOramaEntityKey } from "./semantic/orama-schema.ts";
 import {
   getWorkspaceSearchIndexStatus,
-  reindexWorkspaceDocuments,
+  reindexWorkspaceEntities,
 } from "./semantic/workspace-ops.ts";
 import type {
   ChunkSearchHit,
@@ -69,7 +64,9 @@ import type {
   SemanticRuntimeTransport,
   SemanticSearchRepos,
   SemanticSearchServiceOptions,
-} from "./semantic/types.ts";export type {
+} from "./semantic/types.ts";
+
+export type {
   ChunkSearchHit,
   EmbeddingFetchFn,
   EmbeddingProvider,
@@ -87,10 +84,10 @@ export class SemanticSearchService {
   private readonly logger: ServerLogger | undefined;
   readonly oramaIndex: OramaIndexService;
   private readonly pendingJobs = new Map<string, Promise<void>>();
-  private readonly dirtyDocsByWorkspace = new Map<WorkspaceId, Set<DocumentId>>();
-  private readonly docOpTails = new Map<string, Promise<void>>();
+  private readonly dirtyEntitiesByWorkspace = new Map<WorkspaceId, Set<string>>();
+  private readonly opTails = new Map<string, Promise<void>>();
   private readonly dirtyWorkspaces = new Set<WorkspaceId>();
-  private readonly postReindexDirtyDocs = new Map<WorkspaceId, Set<DocumentId>>();
+  private readonly postReindexDirtyKeys = new Map<WorkspaceId, Set<string>>();
   private readonly inFlightReindex = new Map<WorkspaceId, Promise<ReindexSearchResult>>();
   private readonly centroidCache = new CentroidLruCache();
   private readonly reindexProgress = new Map<WorkspaceId, ReindexProgressState>();
@@ -101,8 +98,7 @@ export class SemanticSearchService {
   ) {
     this.injectedProvider = options?.embeddingProvider;
     this.transport = createSafeFetchTransport(options);
-    const fetchFn = this.transport.fetchFn;
-    this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn);
+    this.envFallbackProvider = createEmbeddingProviderFromEnv(this.transport.fetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
@@ -162,86 +158,83 @@ export class SemanticSearchService {
     });
   }
 
-  private markDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): void {
-    let dirtySet = this.dirtyDocsByWorkspace.get(workspaceId);
-    if (!dirtySet) {
-      dirtySet = new Set<DocumentId>();
-      this.dirtyDocsByWorkspace.set(workspaceId, dirtySet);
-    }
-    dirtySet.add(documentId);
-  }
-
-  private clearDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): void {
-    const dirtySet = this.dirtyDocsByWorkspace.get(workspaceId);
-    if (!dirtySet) return;
-    dirtySet.delete(documentId);
-    if (dirtySet.size === 0) {
-      this.dirtyDocsByWorkspace.delete(workspaceId);
-    }
-  }
-
-  private isDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): boolean {
-    return this.dirtyDocsByWorkspace.get(workspaceId)?.has(documentId) ?? false;
-  }
-
-  private runSerializedDocOp<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.docOpTails.get(key) ?? Promise.resolve();
+  private runSerializedEntityOp<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.opTails.get(key) ?? Promise.resolve();
     const next = prev.then(fn, fn);
     const cleanup = next.then(
       () => undefined,
       () => undefined,
     );
-    this.docOpTails.set(key, cleanup);
+    this.opTails.set(key, cleanup);
     void cleanup
       .then(() => {
-        if (this.docOpTails.get(key) === cleanup) {
-          this.docOpTails.delete(key);
-        }
+        if (this.opTails.get(key) === cleanup) this.opTails.delete(key);
       })
       .catch((err) => {
-        this.logger?.warn({ err, key }, "Failed to release serialized document op tail");
+        this.logger?.warn({ err, key }, "Failed to release serialized entity op tail");
       });
     return next;
-  }
-
-  private async indexDocumentUnlocked(
-    doc: DocumentRecord,
-    outlineNodes?: readonly OutlineNode[],
-  ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
-    const embedder = await this.resolveActiveEmbedder(doc.workspaceId);
-    return indexSingleDocument({
-      repos: this.repos,
-      oramaIndex: this.oramaIndex,
-      centroidCache: this.centroidCache,
-      embedder,
-      fallbackProvider: this.fallbackProvider,
-      doc,
-      outlineNodes,
-      logger: this.logger,
-    });
   }
 
   async indexDocument(
     doc: DocumentRecord,
     outlineNodes?: readonly OutlineNode[],
   ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
-    const key = `${doc.workspaceId}:${doc.id}`;
-    return this.runSerializedDocOp(key, () => this.indexDocumentUnlocked(doc, outlineNodes));
+    const key = `${doc.workspaceId}:document:${doc.id}`;
+    return this.runSerializedEntityOp(key, async () => {
+      const embedder = await this.resolveActiveEmbedder(doc.workspaceId);
+      return indexSingleDocument({
+        repos: this.repos,
+        oramaIndex: this.oramaIndex,
+        centroidCache: this.centroidCache,
+        embedder,
+        fallbackProvider: this.fallbackProvider,
+        doc,
+        outlineNodes,
+        logger: this.logger,
+      });
+    });
   }
 
-  scheduleIndexDocument(workspaceId: WorkspaceId, documentId: DocumentId): void {
+  async indexEntity(
+    workspaceId: WorkspaceId,
+    target: EntityRef,
+  ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
+    const key = `${workspaceId}:${formatOramaEntityKey(target.entityType, target.entityId)}`;
+    return this.runSerializedEntityOp(key, async () => {
+      const embedder = await this.resolveActiveEmbedder(workspaceId);
+      return loadAndIndexSingleEntity({
+        repos: this.repos,
+        oramaIndex: this.oramaIndex,
+        centroidCache: this.centroidCache,
+        embedder,
+        fallbackProvider: this.fallbackProvider,
+        workspaceId,
+        target,
+        logger: this.logger,
+      });
+    });
+  }
+
+  scheduleIndexEntity(workspaceId: WorkspaceId, target: EntityRef): void {
+    const entityKey = formatOramaEntityKey(target.entityType, target.entityId);
     if (this.inFlightReindex.has(workspaceId)) {
-      let postDirty = this.postReindexDirtyDocs.get(workspaceId);
+      let postDirty = this.postReindexDirtyKeys.get(workspaceId);
       if (!postDirty) {
-        postDirty = new Set<DocumentId>();
-        this.postReindexDirtyDocs.set(workspaceId, postDirty);
+        postDirty = new Set<string>();
+        this.postReindexDirtyKeys.set(workspaceId, postDirty);
       }
-      postDirty.add(documentId);
+      postDirty.add(entityKey);
     }
 
-    const key = `${workspaceId}:${documentId}`;
-    if (this.pendingJobs.has(key)) {
-      this.markDocDirty(workspaceId, documentId);
+    const jobKey = `${workspaceId}:${entityKey}`;
+    if (this.pendingJobs.has(jobKey)) {
+      let dirtySet = this.dirtyEntitiesByWorkspace.get(workspaceId);
+      if (!dirtySet) {
+        dirtySet = new Set<string>();
+        this.dirtyEntitiesByWorkspace.set(workspaceId, dirtySet);
+      }
+      dirtySet.add(entityKey);
       return;
     }
 
@@ -249,30 +242,25 @@ export class SemanticSearchService {
       try {
         let shouldRun = true;
         while (shouldRun) {
-          this.clearDocDirty(workspaceId, documentId);
+          this.dirtyEntitiesByWorkspace.get(workspaceId)?.delete(entityKey);
           try {
-            await this.runSerializedDocOp(key, async () => {
-              const doc = await this.repos.documentRepo.getDocumentById(workspaceId, documentId);
-              if (!doc) {
-                await this.repos.ragIndexRepo.deleteDocumentChunks(workspaceId, documentId);
-                await this.oramaIndex.removeDocument(workspaceId, documentId);
-                this.centroidCache.evictDocument(workspaceId, documentId);
-                return;
-              }
-              await this.indexDocumentUnlocked(doc);
-            });
+            await this.indexEntity(workspaceId, target);
           } catch (err) {
-            this.logger?.warn({ err, workspaceId, documentId }, "Background embedding indexing failed");
+            this.logger?.warn({ err, workspaceId, target }, "Background embedding indexing failed");
           }
-          shouldRun = this.isDocDirty(workspaceId, documentId);
+          shouldRun = this.dirtyEntitiesByWorkspace.get(workspaceId)?.has(entityKey) ?? false;
         }
       } finally {
-        this.clearDocDirty(workspaceId, documentId);
-        this.pendingJobs.delete(key);
+        this.dirtyEntitiesByWorkspace.get(workspaceId)?.delete(entityKey);
+        this.pendingJobs.delete(jobKey);
       }
     })();
 
-    this.pendingJobs.set(key, job);
+    this.pendingJobs.set(jobKey, job);
+  }
+
+  scheduleIndexDocument(workspaceId: WorkspaceId, documentId: DocumentId): void {
+    this.scheduleIndexEntity(workspaceId, { entityType: "document", entityId: documentId });
   }
 
   async reindexWorkspace(principal: Principal): Promise<ReindexSearchResult> {
@@ -291,38 +279,31 @@ export class SemanticSearchService {
         do {
           this.dirtyWorkspaces.delete(principal.workspaceId);
           const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
-          lastResult = await reindexWorkspaceDocuments({
+          lastResult = await reindexWorkspaceEntities({
             repos: this.repos,
             principal,
             embedder,
             reindexProgress: this.reindexProgress,
             indexDoc: (doc) => this.indexDocument(doc),
+            indexEntity: (wsId, target) => this.indexEntity(wsId, target),
           });
-          const postDirty = this.postReindexDirtyDocs.get(principal.workspaceId);
+          const postDirty = this.postReindexDirtyKeys.get(principal.workspaceId);
           if (postDirty && postDirty.size > 0) {
-            const dirtyIds = [...postDirty];
+            const dirtyKeys = [...postDirty];
             postDirty.clear();
-            for (const docId of dirtyIds) {
-              await this.runSerializedDocOp(`${principal.workspaceId}:${docId}`, async () => {
-                const freshDoc = await this.repos.documentRepo.getDocumentById(
-                  principal.workspaceId,
-                  docId,
-                );
-                if (!freshDoc) {
-                  await this.repos.ragIndexRepo.deleteDocumentChunks(principal.workspaceId, docId);
-                  await this.oramaIndex.removeDocument(principal.workspaceId, docId);
-                  this.centroidCache.evictDocument(principal.workspaceId, docId);
-                  return;
-                }
-                await this.indexDocumentUnlocked(freshDoc);
-              });
+            for (const key of dirtyKeys) {
+              const idx = key.indexOf(":");
+              if (idx <= 0) continue;
+              const entityType = key.slice(0, idx) as EntityRef["entityType"];
+              const entityId = key.slice(idx + 1);
+              await this.indexEntity(principal.workspaceId, { entityType, entityId });
             }
           }
         } while (this.dirtyWorkspaces.has(principal.workspaceId));
         return lastResult;
       } finally {
         this.dirtyWorkspaces.delete(principal.workspaceId);
-        this.postReindexDirtyDocs.delete(principal.workspaceId);
+        this.postReindexDirtyKeys.delete(principal.workspaceId);
         this.inFlightReindex.delete(principal.workspaceId);
       }
     })();
@@ -335,71 +316,16 @@ export class SemanticSearchService {
     principal: Principal,
     input: SearchChunksInput,
   ): Promise<readonly ChunkSearchHit[]> {
-    const { searchSpaceIds, authorizedDocs } = await resolveAuthorizedDocs(
-      this.repos,
-      principal,
-      input,
-    );
-    if (authorizedDocs.length === 0) return [];
-
-    const authorizedDocMap = new Map(authorizedDocs.map((d) => [d.id, d]));
-    const authorizedDocIds = authorizedDocs.map((d) => d.id);
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
-
-    const { modelKey, dimensions, chunksByDocId } = await ensureHydratedAndIndexed({
+    return executeSqlPushdownChunkSearch({
       repos: this.repos,
       oramaIndex: this.oramaIndex,
-      workspaceId: principal.workspaceId,
-      authorizedDocs,
       embedder,
       fallbackProvider: this.fallbackProvider,
-      indexDoc: (doc) => this.indexDocument(doc),
-      scheduleIndex: (documentId) =>
-        this.scheduleIndexDocument(principal.workspaceId, documentId),
-    });
-
-    const ftsEntries =
-      input.mode === "keyword" || input.mode === "hybrid"
-        ? await collectFtsChunkHits({
-            repos: this.repos,
-            principal,
-            input,
-            searchSpaceIds,
-            authorizedDocMap,
-            chunksByDocId,
-          })
-        : [];
-
-    if (input.mode === "keyword") {
-      return searchKeywordWithFallback({
-        oramaIndex: this.oramaIndex,
-        principal,
-        input,
-        modelKey,
-        dimensions,
-        authorizedDocIds,
-        searchSpaceIds,
-        ftsEntries,
-      });
-    }
-
-    const queryEmbResult = await embedTextsWithFallback({
-      embedder,
-      fallbackProvider: this.fallbackProvider,
-      texts: [input.q],
-      logger: this.logger,
-    });
-    return runSemanticOrHybridChunkSearch({
-      oramaIndex: this.oramaIndex,
       principal,
       input,
-      modelKey,
-      dimensions,
-      authorizedDocIds,
-      searchSpaceIds,
-      ftsEntries,
-      queryVector: queryEmbResult.vectors[0] ?? [],
-      queryModelKey: queryEmbResult.modelKey,
+      indexEntity: (wsId, target) => this.indexEntity(wsId, target),
+      logger: this.logger,
     });
   }
 
@@ -435,7 +361,7 @@ export class SemanticSearchService {
     });
 
     return {
-      hits: deduplicateChunksToDocHits(chunkHits, input.limit),
+      hits: deduplicateChunksToEntityHits(chunkHits, input.limit),
       mode: input.mode,
       provider: embedder.providerName,
       model: embedder.model,
@@ -447,7 +373,7 @@ export class SemanticSearchService {
     documentId: DocumentId,
     limit = 10,
   ): Promise<readonly RelatedDocumentHit[]> {
-    const { doc: sourceDoc } = await loadAuthorizedActiveDocument(
+    const { doc: sourceDoc, allSpaces } = await loadAuthorizedActiveDocument(
       this.authDeps,
       principal,
       documentId,
@@ -455,178 +381,65 @@ export class SemanticSearchService {
       { excludeSystemInternal: true },
     );
 
-    const { authorizedDocs } = await resolveAuthorizedDocs(this.repos, principal, {});
-    if (authorizedDocs.length === 0) {
-      return [];
-    }
+    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    if (pushdown.isEmpty) return [];
+    const scopeFilter = buildScopeFilter(principal, allSpaces);
 
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-    const candidateDocs = authorizedDocs.slice(0, MAX_RELATED_CANDIDATES);
-    const bucket = await hydrateDocCentroids({
-      ragIndexRepo: this.repos.ragIndexRepo,
+    const vectorRows = await this.repos.ragIndexRepo.listEntityChunkVectors(principal.workspaceId, {
+      modelKey,
+      entityTypes: ["document"],
+      spaceIds: scopeFilter.spaceIds,
+      allowedEntityTypes: scopeFilter.allowedEntityTypes,
+      tagAllowlist: scopeFilter.tagAllowlist,
+      includeSystem: false,
+    });
+
+    const { sourceCentroid, scoredDocIds } = rankRelatedDocumentVectors({
       cache: this.centroidCache,
       workspaceId: principal.workspaceId,
       modelKey,
-      candidateDocs,
+      vectorRows,
       sourceDoc: { id: sourceDoc.id, updatedAt: sourceDoc.updatedAt },
+      limit,
     });
 
-    const sourceCentroid = bucket.get(sourceDoc.id)?.vector ?? null;
     if (!sourceCentroid || sourceCentroid.length === 0) {
       this.scheduleIndexDocument(principal.workspaceId, sourceDoc.id);
       return [];
     }
 
-    return rankRelatedDocuments({
-      bucket,
-      candidateDocs,
-      sourceDocId: sourceDoc.id,
-      sourceCentroid,
-      limit,
-    });
+    const docsById = new Map<DocumentId, DocumentRecord>();
+    await Promise.all(
+      scoredDocIds.map(async (entry) => {
+        const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, entry.docId);
+        if (doc) docsById.set(doc.id, doc);
+      }),
+    );
+    return buildRelatedDocumentHits(scoredDocIds, docsById);
   }
 
-  async findContextualRelated(
+  findContextualRelated(
     principal: Principal,
     input: ParsedContextualRelatedInput,
   ): Promise<ContextualRelatedResponse> {
-    const cleanText = input.text.trim();
-    if (cleanText.length < 10) {
-      return { hits: [] };
-    }
-    const querySeed = [
-      input.title?.trim() ?? "",
-      cleanText.length > 800
-        ? `${cleanText.slice(0, 360)} ${cleanText.slice(-360)}`
-        : cleanText,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .slice(0, 480);
-
-    const excludedIds = new Set<string>([
-      ...(input.excludeDocumentId ? [input.excludeDocumentId] : []),
-      ...(input.excludeLinkedIds ?? []),
-    ]);
-
-    const chunkHits = await this.searchChunks(principal, {
-      q: querySeed,
-      mode: "hybrid",
-      limit: 24,
+    return findContextualRelatedOp({
+      principal,
+      input,
+      searchChunks: (p, q) => this.searchChunks(p, q),
     });
-
-    const docHits = deduplicateChunksToDocHits(chunkHits, 12);
-    const byDocId = new Map<string, ContextualRelatedHit>();
-
-    const recordHits = (hits: readonly ReturnType<typeof deduplicateChunksToDocHits>[number][]) => {
-      for (const hit of hits) {
-        if (excludedIds.has(hit.documentId)) continue;
-        if (hit.score < input.minScore) continue;
-        const existing = byDocId.get(hit.documentId);
-        if (existing && existing.score >= hit.score) continue;
-        const excerpt =
-          cleanDisplaySnippet(hit.snippet, {
-            title: hit.title,
-            headingPath: hit.headingPath,
-            maxLength: 180,
-          }) || hit.title;
-        byDocId.set(hit.documentId, {
-          documentId: hit.documentId,
-          title: hit.title,
-          spaceId: hit.spaceId,
-          kind: hit.kind,
-          matchedExcerpt: excerpt,
-          matchReason:
-            hit.matchSource === "semantic"
-              ? "semantic"
-              : hit.matchSource === "keyword"
-                ? "keyword"
-                : (hit.semanticScore ?? 0) >= (hit.keywordScore ?? 0)
-                  ? "semantic"
-                  : "keyword",
-          score: hit.score,
-          updatedAt: hit.updatedAt,
-        });
-      }
-    };
-
-    recordHits(docHits);
-
-    // Fallback for long natural-language drafts when local FTS5 AND-query on the full paragraph
-    // misses notes that share specific key terms or headings.
-    if (byDocId.size < input.limit) {
-      const terms = extractDistinctiveContextualTerms(querySeed, 5);
-      for (const term of terms) {
-        if (byDocId.size >= input.limit * 2) break;
-        const termChunks = await this.searchChunks(principal, {
-          q: term,
-          mode: "keyword",
-          limit: 8,
-        });
-        recordHits(deduplicateChunksToDocHits(termChunks, 6));
-      }
-    }
-
-    const results = [...byDocId.values()]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, input.limit);
-
-    return { hits: results };
   }
 
   dispose(): void {
     this.pendingJobs.clear();
-    this.dirtyDocsByWorkspace.clear();
-    this.docOpTails.clear();
+    this.dirtyEntitiesByWorkspace.clear();
+    this.opTails.clear();
     this.dirtyWorkspaces.clear();
-    this.postReindexDirtyDocs.clear();
+    this.postReindexDirtyKeys.clear();
     this.inFlightReindex.clear();
     this.reindexProgress.clear();
     this.centroidCache.clear();
     this.oramaIndex.clearAll();
   }
-}
-
-const CONTEXTUAL_STOP_WORDS = new Set([
-  "the", "and", "for", "with", "that", "this", "from", "have", "will", "into",
-  "about", "your", "their", "what", "when", "where", "which", "while", "then",
-  "http", "https", "www", "com", "org", "true", "false", "null", "undefined",
-]);
-
-function extractDistinctiveContextualTerms(seed: string, maxTerms: number): string[] {
-  const cleaned = seed
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/[`#*>\[\]()_~]/g, " ");
-  const freq = new Map<string, { raw: string; count: number; weight: number }>();
-
-  const latinMatches = cleaned.match(/[A-Za-z][A-Za-z0-9_-]{3,40}/g) ?? [];
-  for (const token of latinMatches) {
-    const key = token.toLowerCase();
-    if (CONTEXTUAL_STOP_WORDS.has(key)) continue;
-    const isSpecificIdentifier = /[A-Z].*[A-Z]|\d|[_-]/.test(token);
-    const weight = (isSpecificIdentifier ? 3 : 1) + Math.min(token.length, 16) / 8;
-    const cur = freq.get(key);
-    if (cur) {
-      cur.count += 1;
-    } else {
-      freq.set(key, { raw: token, count: 1, weight });
-    }
-  }
-
-  const cjkRuns = cleaned.match(/[\u4e00-\u9fff]{2,12}/g) ?? [];
-  for (const run of cjkRuns) {
-    const token = run.length > 6 ? run.slice(0, 6) : run;
-    const cur = freq.get(token);
-    if (cur) {
-      cur.count += 1;
-    } else {
-      freq.set(token, { raw: token, count: 1, weight: 1 + token.length / 6 });
-    }
-  }
-
-  return [...freq.values()]
-    .sort((a, b) => b.weight * Math.log2(b.count + 1) - a.weight * Math.log2(a.count + 1))
-    .slice(0, maxTerms)
-    .map((entry) => entry.raw);
 }

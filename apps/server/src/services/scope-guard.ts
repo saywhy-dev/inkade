@@ -4,52 +4,102 @@ import {
   InkadeError,
   isInkadeError,
   isSystemInternalDocument,
+  matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   WORKSPACE_ROLE_RANK,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
+  type EntityType,
+  type EntityTypePattern,
   type OutlineNodeId,
+  type ProjectId,
+  type ProjectRecord,
   type ScopeAction,
   type ScopeTarget,
   type Space,
   type SpaceId,
+  type TaskId,
+  type TaskRecord,
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  EntityScopePushdownFilter,
+  EntityTagRepo,
   ListDocumentsOptions,
   OutlineRepo,
+  ProjectRepo,
   SpaceRepo,
+  TaskRepo,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
 declare const AUTHORIZED_SCOPE_BRAND: unique symbol;
 
-/**
- * Compile-time proof that a loaded DocumentRecord passed `assertScope` for `Action`.
- */
-export type AuthorizedDocument<A extends ScopeAction = ScopeAction> = DocumentRecord & {
+/** Compile-time proof that a loaded entity passed `assertScope` for `Action`. */
+export type AuthorizedEntity<T, A extends ScopeAction = ScopeAction> = T & {
   readonly [AUTHORIZED_SCOPE_BRAND]: A;
 };
+
+/** Compile-time proof that a loaded DocumentRecord passed `assertScope` for `Action`. */
+export type AuthorizedDocument<A extends ScopeAction = ScopeAction> = AuthorizedEntity<
+  DocumentRecord,
+  A
+>;
+
+export type AuthorizedTask<A extends ScopeAction = ScopeAction> = AuthorizedEntity<TaskRecord, A>;
+export type AuthorizedProject<A extends ScopeAction = ScopeAction> = AuthorizedEntity<
+  ProjectRecord,
+  A
+>;
 
 export interface LoadAuthorizedDocumentDeps {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
 }
 
+export interface LoadAuthorizedTaskDeps {
+  readonly taskRepo: TaskRepo;
+  readonly spaceRepo: SpaceRepo;
+}
+
+export interface LoadAuthorizedProjectDeps {
+  readonly projectRepo: ProjectRepo;
+  readonly spaceRepo: SpaceRepo;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
+}
+
 export interface LoadAuthorizedDocumentOptions {
   readonly allowTrashed?: boolean | undefined;
   readonly allSpaces?: readonly Space[] | undefined;
-  /** Treat workspace-internal documents (tasks inbox, system notes) as not found. */
   readonly excludeSystemInternal?: boolean | undefined;
+}
+
+export interface LoadAuthorizedEntityOptions {
+  readonly allowTrashed?: boolean | undefined;
+  readonly allSpaces?: readonly Space[] | undefined;
 }
 
 export interface LoadAuthorizedDocumentResult<A extends ScopeAction = ScopeAction> {
   readonly doc: AuthorizedDocument<A>;
   readonly allSpaces: readonly Space[];
+}
+
+export interface LoadAuthorizedTaskResult<A extends ScopeAction = ScopeAction> {
+  readonly task: AuthorizedTask<A>;
+  readonly allSpaces: readonly Space[];
+}
+
+export interface LoadAuthorizedProjectResult<A extends ScopeAction = ScopeAction> {
+  readonly project: AuthorizedProject<A>;
+  readonly allSpaces: readonly Space[];
+}
+
+export function isWorkspaceOwnerPrincipal(principal: Principal): boolean {
+  return principal.kind === "user" && principal.workspaceRole === "owner";
 }
 
 export async function getAllWorkspaceSpaces(
@@ -67,22 +117,23 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   return (
     principal.scope.permission === "admin" &&
     principal.scope.spaceIds === "*" &&
-    // `tagAllowlist: []` is the documented deny-all scope, never "unrestricted".
+    // `tagAllowlist: []` and `allowedEntityTypes: []` are deny-all scopes, never unrestricted.
     principal.scope.tagAllowlist === undefined &&
-    principal.scope.allowedKinds === undefined
+    principal.scope.allowedEntityTypes === undefined
   );
 }
 
 function hasEmptyWriteScope(principal: Principal): boolean {
   return (
     (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
-    (principal.scope.allowedKinds !== undefined && principal.scope.allowedKinds.length === 0)
+    (principal.scope.allowedEntityTypes !== undefined &&
+      principal.scope.allowedEntityTypes.length === 0)
   );
 }
 
 /**
- * Enforces that a non-document-bound write/upload action cannot be executed by a read-only
- * or zero-scope (`spaceIds: []` / `allowedKinds: []`) principal.
+ * Enforces that a non-entity-bound write/upload action cannot be executed by a read-only
+ * or zero-scope (`spaceIds: []` / `allowedEntityTypes: []`) principal.
  */
 export function assertNonEmptyWritePrincipal(
   principal: Principal,
@@ -96,22 +147,54 @@ export function assertNonEmptyWritePrincipal(
   }
 }
 
-export function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]): {
+export interface ResolvedScopeFilter {
   readonly spaceIds: SpaceId[] | undefined;
-  readonly allowedKinds: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist: readonly string[] | undefined;
   readonly isEmpty: boolean;
-} {
+}
+
+export function buildScopeFilter(
+  principal: Principal,
+  allSpaces: readonly Space[],
+): ResolvedScopeFilter {
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
-  const allowedKinds = principal.scope.allowedKinds;
+  const allowedEntityTypes = principal.scope.allowedEntityTypes;
   const tagAllowlist = principal.scope.tagAllowlist;
   const isEmpty =
     (spaceIds !== undefined && spaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0) ||
-    // Empty tag allowlist means "deny every document", so the scan must short-circuit to zero rows.
+    (allowedEntityTypes !== undefined && allowedEntityTypes.length === 0) ||
     (tagAllowlist !== undefined && tagAllowlist.length === 0);
-  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
+  return { spaceIds, allowedEntityTypes, tagAllowlist, isEmpty };
+}
+
+export function matchesAnyEntityType(
+  entityType: EntityType,
+  patterns: readonly EntityTypePattern[] | undefined,
+): boolean {
+  if (patterns === undefined) return true;
+  return patterns.some((pattern) => matchesEntityTypePattern(entityType, pattern));
+}
+
+export function buildEntityScopePushdown(
+  principal: Principal,
+  allSpaces: readonly Space[],
+  entityType: EntityType,
+  extra?: Partial<EntityScopePushdownFilter>,
+): { readonly filter: EntityScopePushdownFilter; readonly isEmpty: boolean } {
+  const base = buildScopeFilter(principal, allSpaces);
+  const entityAllowed = matchesAnyEntityType(entityType, base.allowedEntityTypes);
+  const isEmpty = base.isEmpty || !entityAllowed;
+  const filter: EntityScopePushdownFilter = {
+    ...(base.spaceIds !== undefined ? { spaceIds: base.spaceIds } : {}),
+    ...(base.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: base.allowedEntityTypes }
+      : {}),
+    ...(base.tagAllowlist !== undefined ? { tagAllowlist: base.tagAllowlist } : {}),
+    ...extra,
+  };
+  return { filter, isEmpty };
 }
 
 export async function loadDocumentMapByIds(
@@ -139,10 +222,6 @@ export function hasScopeAccess(
   return evaluateScopeAccess(scope, action, target, allSpaces).allowed;
 }
 
-/**
- * Normalizes any downstream NOT_FOUND into the same per-resource message used for genuinely
- * absent rows, so route handlers cannot leak whether a hidden resource exists.
- */
 export function rethrowAsResourceNotFound(err: unknown, message: string): never {
   if (
     isInkadeError(err) &&
@@ -175,18 +254,17 @@ export async function loadAuthorizedDocument<A extends ScopeAction>(
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
   }
 
-  const target: ScopeTarget = { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags };
-  // Existence-oracle guard: a restricted token that cannot even read the document must not be
-  // able to distinguish "exists but hidden" (previously 403) from "does not exist" (404).
+  const target: ScopeTarget = {
+    entityType: "document",
+    spaceId: doc.spaceId,
+    tags: doc.tags,
+  };
   if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
   }
   assertScope(principal.scope, action, target, allSpaces);
 
-  return {
-    doc: doc as AuthorizedDocument<A>,
-    allSpaces,
-  };
+  return { doc: doc as AuthorizedDocument<A>, allSpaces };
 }
 
 export async function loadAuthorizedActiveDocument<A extends ScopeAction>(
@@ -202,6 +280,66 @@ export async function loadAuthorizedActiveDocument<A extends ScopeAction>(
   });
 }
 
+export async function loadAuthorizedTask<A extends ScopeAction>(
+  deps: LoadAuthorizedTaskDeps,
+  principal: Principal,
+  taskId: TaskId,
+  action: A,
+  options: LoadAuthorizedEntityOptions = {},
+): Promise<LoadAuthorizedTaskResult<A>> {
+  const [task, allSpaces] = await Promise.all([
+    deps.taskRepo.getTaskById(principal.workspaceId, taskId),
+    options.allSpaces
+      ? Promise.resolve(options.allSpaces)
+      : getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId),
+  ]);
+  if (!task || (!options.allowTrashed && task.trashedAt !== null)) {
+    throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+  }
+  const target: ScopeTarget = {
+    entityType: "task",
+    spaceId: task.spaceId,
+    tags: task.tags,
+  };
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+  }
+  assertScope(principal.scope, action, target, allSpaces);
+  return { task: task as AuthorizedTask<A>, allSpaces };
+}
+
+export async function loadAuthorizedProject<A extends ScopeAction>(
+  deps: LoadAuthorizedProjectDeps,
+  principal: Principal,
+  projectId: ProjectId,
+  action: A,
+  options: LoadAuthorizedEntityOptions = {},
+): Promise<LoadAuthorizedProjectResult<A>> {
+  const [project, allSpaces] = await Promise.all([
+    deps.projectRepo.getProjectById(principal.workspaceId, projectId),
+    options.allSpaces
+      ? Promise.resolve(options.allSpaces)
+      : getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId),
+  ]);
+  if (!project) {
+    throw new InkadeError("NOT_FOUND", `Project "${projectId}" not found`);
+  }
+  const tags =
+    deps.entityTagRepo && principal.scope.tagAllowlist !== undefined
+      ? (await deps.entityTagRepo.listTagsForEntity(principal.workspaceId, "project", project.id))
+      : undefined;
+  const target: ScopeTarget = {
+    entityType: "project",
+    spaceId: project.spaceId,
+    ...(tags !== undefined ? { tags } : {}),
+  };
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Project "${projectId}" not found`);
+  }
+  assertScope(principal.scope, action, target, allSpaces);
+  return { project: project as AuthorizedProject<A>, allSpaces };
+}
+
 export function assertScope(
   scope: TokenScope,
   action: ScopeAction,
@@ -210,51 +348,35 @@ export function assertScope(
   options: { readonly hideUnseen?: boolean | undefined } = {},
 ): void {
   const decision = evaluateScopeAccess(scope, action, target, allSpaces);
-  if (!decision.allowed) {
-    const hideUnseen = options.hideUnseen === true;
-    // Only concrete resources can be probed for existence. Wildcard targets (e.g. "create a
-    // new space") keep their original 403 semantics and never disclose an entity.
-    if (target.spaceId !== "*") {
-      // Existence hiding is about *space* visibility: an out-of-scope space makes any resource it
-      // holds unknowable. Kind/tag narrowing is a policy answer for a space the caller can already
-      // see, so it keeps the explicit 403 reason (and never turns a denied create into a 404).
-      const spaceVisibleForRead = evaluateScopeAccess(
-        scope,
-        "read",
-        { spaceId: target.spaceId, resourceType: "space" },
-        allSpaces,
-      ).allowed;
-      if (!spaceVisibleForRead) {
-        if (hideUnseen) {
-          throw new InkadeError("NOT_FOUND", "Resource not found");
-        }
-        // Mark hidden-resource denials so REST/MCP boundary normalizers can turn them into
-        // 404s, while non-HTTP consumers (e.g. sync push) keep their existing 403 contract.
-        // `hiddenResourceType` lets the REST boundary hide *resource* existence (document and its
-        // child rows) without changing the established 403 contract for write denials that name a
-        // space the caller already knows about.
-        throw new InkadeError("FORBIDDEN", "Resource not found", {
-          hiddenResource: true,
-          hiddenResourceType: target.resourceType ?? "document",
-        });
+  if (decision.allowed) return;
+
+  const hideUnseen = options.hideUnseen === true;
+  if (target.spaceId !== null) {
+    const spaceVisibleForRead = evaluateScopeAccess(
+      scope,
+      "read",
+      { entityType: "space", spaceId: target.spaceId },
+      allSpaces,
+    ).allowed;
+    if (!spaceVisibleForRead) {
+      if (hideUnseen) {
+        throw new InkadeError("NOT_FOUND", "Resource not found");
       }
+      throw new InkadeError("FORBIDDEN", "Resource not found", {
+        hiddenResource: true,
+        hiddenResourceType: target.entityType,
+      });
     }
-    if (action === "hard_delete" && scope.denyHardDelete) {
-      throw new InkadeError(
-        "HARD_DELETE_BLOCKED",
-        decision.reason ?? "hard_delete is blocked by token policy",
-      );
-    }
-    throw new InkadeError("FORBIDDEN", decision.reason ?? `Access denied for "${action}"`);
   }
+  if (action === "hard_delete" && scope.denyHardDelete) {
+    throw new InkadeError(
+      "HARD_DELETE_BLOCKED",
+      decision.reason ?? "hard_delete is blocked by token policy",
+    );
+  }
+  throw new InkadeError("FORBIDDEN", decision.reason ?? `Access denied for "${action}"`);
 }
 
-/**
- * Enforces unrestricted workspace administration. Mirrors `isUnrestrictedAdmin` exactly: an admin
- * token that is narrowed by `tagAllowlist` (including the deny-all `[]`) or `allowedKinds` is NOT
- * unrestricted and must fail closed, otherwise admin-only read surfaces (audit logs, token list,
- * orphan attachments) would leak out-of-scope document bodies and metadata.
- */
 export function assertAdminPrincipal(
   principal: Principal,
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
@@ -265,13 +387,9 @@ export function assertAdminPrincipal(
       "Unrestricted admin permission across all spaces is required",
     );
   }
-  assertScope(principal.scope, "admin", { spaceId: "*", resourceType: "space" }, allSpaces);
+  assertScope(principal.scope, "admin", { entityType: "space", spaceId: null }, allSpaces);
 }
 
-/**
- * Enforces governance mutation privileges for both API tokens and workspace user roles
- * (rejects non-governance API tokens as well as `editor`/`viewer` workspace members).
- */
 export function assertPrincipalGovernanceAllowed(principal: Principal, action: string): void {
   assertGovernanceAllowed(principal.kind, principal.scope, action);
   if (
@@ -309,10 +427,6 @@ export interface IterateDocumentSummaryBatchesOptions
   readonly onTruncated?: (() => void) | undefined;
 }
 
-/**
- * Paginates `DocumentRepo.listDocumentSummaries` in bounded SQL batches so callers never issue
- * unbounded `limit: null` full-table scans.
- */
 export async function* iterateDocumentSummaryBatches(
   documentRepo: DocumentRepo,
   workspaceId: WorkspaceId,
@@ -348,9 +462,7 @@ export async function* iterateDocumentSummaryBatches(
       limit: pageLimit,
       offset,
     });
-    if (batch.length === 0) {
-      return;
-    }
+    if (batch.length === 0) return;
 
     const fresh: DocumentSummary[] = [];
     for (const doc of batch) {
@@ -358,15 +470,11 @@ export async function* iterateDocumentSummaryBatches(
       seenIds.add(doc.id);
       fresh.push(doc);
     }
-
     if (fresh.length > 0) {
       yieldedCount += fresh.length;
       yield fresh;
     }
-
-    if (batch.length < pageLimit) {
-      return;
-    }
+    if (batch.length < pageLimit) return;
     offset += batch.length;
     if (yieldedCount >= maxDocuments) {
       if (onTruncated) {
@@ -375,9 +483,7 @@ export async function* iterateDocumentSummaryBatches(
           limit: 1,
           offset,
         });
-        if (probe.length > 0) {
-          onTruncated();
-        }
+        if (probe.length > 0) onTruncated();
       }
       return;
     }
@@ -420,9 +526,7 @@ async function prepareAuthorizedSummaryQuery(
   query: ListAuthorizedSummariesQuery,
 ) {
   const allSpaces =
-    query.allSpaces ??
-    (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
-
+    query.allSpaces ?? (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
   const scopeFilter = buildScopeFilter(principal, allSpaces);
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   let resolvedSpaceIds: readonly SpaceId[] | undefined;
@@ -437,15 +541,16 @@ async function prepareAuthorizedSummaryQuery(
   } else {
     resolvedSpaceIds = scopeFilter.spaceIds;
   }
-
+  const docAllowed = matchesAnyEntityType("document", scopeFilter.allowedEntityTypes);
   const isEmpty =
     (resolvedSpaceIds !== undefined && resolvedSpaceIds.length === 0) ||
-    scopeFilter.isEmpty;
+    scopeFilter.isEmpty ||
+    !docAllowed;
 
   return {
     allSpaces,
     resolvedSpaceIds,
-    allowedKinds: scopeFilter.allowedKinds,
+    allowedEntityTypes: scopeFilter.allowedEntityTypes,
     tagAllowlist: scopeFilter.tagAllowlist,
     isEmpty,
   };
@@ -463,7 +568,7 @@ function filterAuthorizedBatch(
     return evaluateScopeAccess(
       principal.scope,
       "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
       allSpaces,
     ).allowed;
   });
@@ -495,7 +600,7 @@ async function collectAuthorizedSummaries(
     {
       spaceIds: prepared.resolvedSpaceIds,
       ...(query.kind !== undefined ? { kind: query.kind } : {}),
-      allowedKinds: prepared.allowedKinds,
+      allowedEntityTypes: prepared.allowedEntityTypes,
       ...(query.tag !== undefined ? { tag: query.tag } : {}),
       tagAllowlist: prepared.tagAllowlist,
       ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
@@ -507,17 +612,10 @@ async function collectAuthorizedSummaries(
           ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
           : query.batchSize,
       ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
-      ...(options.detectTruncation
-        ? {
-            onTruncated: () => {
-              truncated = true;
-            },
-          }
-        : {}),
+      ...(options.detectTruncation ? { onTruncated: () => { truncated = true; } } : {}),
     },
   )) {
-    const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
-    documents.push(...authorized);
+    documents.push(...filterAuthorizedBatch(batch, principal, prepared.allSpaces, query));
     if (explicitLimit !== undefined && documents.length >= explicitLimit) {
       return {
         allSpaces: prepared.allSpaces,
@@ -527,7 +625,6 @@ async function collectAuthorizedSummaries(
       };
     }
   }
-
   return {
     allSpaces: prepared.allSpaces,
     spaceIds: prepared.resolvedSpaceIds,

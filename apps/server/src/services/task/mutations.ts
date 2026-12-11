@@ -1,335 +1,442 @@
 import {
-  defaultStartMinForSlot,
+  createTaskInputSchema,
   InkadeError,
-  isInkadeError,
-  isPrefixedId,
-  parseIsoToLocalCalendarDate,
-  parseQuickTaskSyntax,
-  slotForScheduledStartMin,
-  type BatchUpdateTasksInput,
+  updateTaskInputSchema,
   type CreateTaskInput,
-  type DocumentId,
-  type DocumentRecord,
-  type DocumentTaskRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type RescheduleTaskInput,
-  type TaskTargetId,
+  type Space,
+  type SpaceId,
+  type TaskId,
+  type TaskRecord,
   type UpdateTaskInput,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
 import {
-  loadAuthorizedActiveDocument,
-  loadAuthorizedDocument,
-  resolveOutlineNodeDocumentId,
-  type LoadAuthorizedDocumentDeps,
+  assertNonEmptyWritePrincipal,
+  assertScope,
+  getAllWorkspaceSpaces,
+  loadAuthorizedProject,
+  loadAuthorizedTask,
 } from "../scope-guard.ts";
-import { MarkdownTaskEngineAdapter } from "./markdown-adapter.ts";
+import { reconcileTaskRecurrenceOnUpdate } from "./recurrence.ts";
 import {
-  applyBatchOutlineUpdatesOp,
-  OutlineTaskEngineAdapter,
-  updateOutlineTaskNode,
-} from "./outline-adapter.ts";
-import type {
-  ResolvedTaskFields,
-  TaskDocumentPort,
-  TaskMutationResult,
-  TaskOutlinePort,
-  TaskServiceRepos,
+  collectEffectiveCreateTags,
+  isWorkflowStateAllowedForTask,
+  pickApplicableWorkflowState,
+  pickMinimumTrustTier,
+  publishTaskEvent,
+  recordTaskAudit,
+  resolveReporterId,
+  resolveTaskAuthorTrustTier,
+  resolveVisibleSpacesMap,
+  type TaskServiceDeps,
 } from "./types.ts";
 
-function resolveTaskMutationFields(input: CreateTaskInput): ResolvedTaskFields {
-  const rawText = (input.title ?? input.contentMarkdown ?? "").trim();
-  if (!rawText) {
-    throw new InkadeError("VALIDATION_ERROR", "Task title or contentMarkdown is required");
-  }
-  const useQuickSyntax = input.parseQuickSyntax !== false;
-  const parsed = useQuickSyntax
-    ? parseQuickTaskSyntax(rawText, parseIsoToLocalCalendarDate(input.referenceDate))
-    : { title: rawText };
+export type CreateTaskServiceInput = Omit<CreateTaskInput, "spaceId"> & {
+  readonly spaceId?: SpaceId | undefined;
+};
 
-  const scheduledDate = input.scheduledDate !== undefined ? input.scheduledDate : (parsed.scheduledDate ?? null);
-  let scheduledStartMin: number | null = null;
-  if (input.scheduledStartMin !== undefined) {
-    scheduledStartMin = input.scheduledStartMin;
-  } else if (parsed.scheduledStartMin !== undefined) {
-    scheduledStartMin = parsed.scheduledStartMin;
-  } else if (input.scheduledSlot) {
-    scheduledStartMin = defaultStartMinForSlot(input.scheduledSlot);
-  } else if (parsed.scheduledSlot) {
-    scheduledStartMin = defaultStartMinForSlot(parsed.scheduledSlot);
-  }
-  const priority = input.priority !== undefined ? input.priority : (parsed.priority ?? null);
-  let scheduledSlot: CreateTaskInput["scheduledSlot"] | null = null;
-  if (input.scheduledSlot !== undefined) {
-    scheduledSlot = input.scheduledSlot;
-  } else if (parsed.scheduledSlot !== undefined) {
-    scheduledSlot = parsed.scheduledSlot;
-  } else if (scheduledStartMin !== null) {
-    scheduledSlot = slotForScheduledStartMin(scheduledStartMin);
-  }
-  const durationMin =
-    input.durationMin !== undefined ? input.durationMin : (parsed.durationMin ?? null);
-  const dueDate = input.dueDate !== undefined ? input.dueDate : (parsed.dueDate ?? null);
-  const recurrenceRule =
-    input.recurrenceRule !== undefined ? input.recurrenceRule : (parsed.recurrenceRule ?? null);
-
-  return {
-    title: parsed.title,
-    priority,
-    scheduledDate,
-    scheduledSlot,
-    scheduledStartMin,
-    durationMin,
-    dueDate,
-    recurrenceRule,
-  };
-}
-
-export async function createTaskOp(params: {
-  readonly repos: TaskServiceRepos;
-  readonly outlineService: TaskOutlinePort;
-  readonly documentService: TaskDocumentPort;
-  readonly principal: Principal;
-  readonly input: CreateTaskInput;
-  readonly ctx?: ExecutionContext | undefined;
-}): Promise<{
-  readonly node: OutlineNode;
-  readonly document: DocumentRecord;
-  readonly task?: DocumentTaskRecord | undefined;
-}> {
-  const { repos, outlineService, documentService, principal, input, ctx } = params;
-  const authDeps: LoadAuthorizedDocumentDeps = {
-    documentRepo: repos.documentRepo,
-    spaceRepo: repos.spaceRepo,
-  };
-
-  let resolvedSourceDocId = input.sourceDocId ?? null;
-  const resolvedSourceHighlightId = input.sourceHighlightId ?? null;
-  if (resolvedSourceDocId) {
-    await loadAuthorizedActiveDocument(authDeps, principal, resolvedSourceDocId, "read");
-  }
-  if (resolvedSourceHighlightId && repos.revisionLinkRepo) {
-    const hl = await repos.revisionLinkRepo.getDocumentHighlightById(
-      principal.workspaceId,
-      resolvedSourceHighlightId,
+async function resolveTargetSpaceForTask(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  requestedSpaceId: SpaceId | undefined,
+  projectId: string | null | undefined,
+): Promise<SpaceId> {
+  const spaceMap = resolveVisibleSpacesMap(allSpaces);
+  if (projectId) {
+    const { project } = await loadAuthorizedProject(
+      {
+        projectRepo: deps.projectRepo,
+        spaceRepo: deps.spaceRepo,
+        entityTagRepo: deps.entityTagRepo,
+      },
+      principal,
+      projectId as Parameters<typeof loadAuthorizedProject>[2],
+      "write",
     );
-    if (!hl) {
-      throw new InkadeError("NOT_FOUND", `Highlight "${resolvedSourceHighlightId}" not found`);
-    }
-    try {
-      await loadAuthorizedActiveDocument(authDeps, principal, hl.documentId, "read");
-    } catch (err) {
-      if (isInkadeError(err) && err.code === "NOT_FOUND") {
-        throw new InkadeError("NOT_FOUND", `Highlight "${resolvedSourceHighlightId}" not found`);
-      }
-      throw err;
-    }
-    if (resolvedSourceDocId && resolvedSourceDocId !== hl.documentId) {
+    if (requestedSpaceId && requestedSpaceId !== project.spaceId) {
       throw new InkadeError(
         "VALIDATION_ERROR",
-        "sourceHighlightId does not belong to the specified sourceDocId",
+        `Task spaceId "${requestedSpaceId}" does not match project spaceId "${project.spaceId}"`,
       );
     }
-    resolvedSourceDocId = resolvedSourceDocId ?? hl.documentId;
+    return project.spaceId;
   }
 
-  const effectiveInput: CreateTaskInput = {
-    ...input,
-    ...(resolvedSourceDocId !== null ? { sourceDocId: resolvedSourceDocId } : {}),
-    ...(resolvedSourceHighlightId !== null ? { sourceHighlightId: resolvedSourceHighlightId } : {}),
-  };
-
-  const fields = resolveTaskMutationFields(effectiveInput);
-  let targetDoc: DocumentRecord;
-
-  if (effectiveInput.documentId) {
-    targetDoc = (
-      await loadAuthorizedDocument(authDeps, principal, effectiveInput.documentId, "append", {
-        allowTrashed: true,
-      })
-    ).doc;
-    if (targetDoc.kind !== "outline") {
-      const mdAdapter = new MarkdownTaskEngineAdapter(repos.outlineRepo, documentService);
-      return mdAdapter.createInDocument({
-        principal,
-        targetDoc,
-        fields,
-        rawInput: effectiveInput,
-        ctx,
-      });
+  if (requestedSpaceId) {
+    const found = spaceMap.get(requestedSpaceId);
+    if (!found) {
+      throw new InkadeError("NOT_FOUND", `Space "${requestedSpaceId}" not found`);
     }
-  } else if (fields.scheduledDate) {
-    targetDoc = (await outlineService.getOrCreateDailyOutline(principal, fields.scheduledDate)).document;
-  } else {
-    targetDoc = await documentService.getOrCreateTasksInboxDocument(
-      principal,
-      effectiveInput.spaceId,
-      ctx,
-    );
+    return found.id;
   }
 
-  const outlineAdapter = new OutlineTaskEngineAdapter(repos.outlineRepo, outlineService);
-  return outlineAdapter.createInDocument({
-    principal,
-    targetDoc,
-    fields,
-    rawInput: effectiveInput,
-    ctx,
+  const fallback = resolveFallbackSpace(allSpaces, {
+    preferredPresets: ["inbox", "daily"],
+    allowFirstActiveFallback: true,
   });
-}
-
-export async function updateTaskOp(params: {
-  readonly repos: TaskServiceRepos;
-  readonly outlineService: TaskOutlinePort;
-  readonly documentService: TaskDocumentPort;
-  readonly principal: Principal;
-  readonly taskId: TaskTargetId;
-  readonly input: UpdateTaskInput;
-  readonly ctx?: ExecutionContext | undefined;
-}): Promise<TaskMutationResult> {
-  const { repos, outlineService, documentService, principal, taskId, input, ctx } = params;
-  const indexed = await repos.outlineRepo.getDocumentTaskById(principal.workspaceId, taskId);
-  if (!indexed) {
-    if (isPrefixedId("nod", taskId)) {
-      return updateOutlineTaskNode({
-        outlineRepo: repos.outlineRepo,
-        outlineService,
-        principal,
-        nodeId: taskId,
-        input,
-        ctx,
-      });
-    }
-    throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+  if (!fallback) {
+    throw new InkadeError("NOT_FOUND", "No active space available for task creation");
   }
-
-  if (indexed.task.sourceEngine === "outline") {
-    return new OutlineTaskEngineAdapter(repos.outlineRepo, outlineService).updateTask({
-      principal,
-      indexed: indexed.task,
-      input,
-      ctx,
-    });
-  }
-
-  const runMarkdownUpdate = async (): Promise<TaskMutationResult> => {
-    const currentIndexed = await repos.outlineRepo.getDocumentTaskById(principal.workspaceId, taskId);
-    if (!currentIndexed) {
-      throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
-    }
-    const adapter =
-      currentIndexed.task.sourceEngine === "outline"
-        ? new OutlineTaskEngineAdapter(repos.outlineRepo, outlineService)
-        : new MarkdownTaskEngineAdapter(repos.outlineRepo, documentService);
-    return adapter.updateTask({ principal, indexed: currentIndexed.task, input, ctx });
-  };
-
-  return repos.tx ? repos.tx.runInTx(runMarkdownUpdate) : runMarkdownUpdate();
+  return fallback.id;
 }
 
-export async function rescheduleTaskOp(params: {
-  readonly repos: TaskServiceRepos;
-  readonly outlineService: TaskOutlinePort;
-  readonly documentService: TaskDocumentPort;
-  readonly principal: Principal;
-  readonly input: RescheduleTaskInput;
-  readonly ctx?: ExecutionContext | undefined;
-}): Promise<TaskMutationResult> {
-  const { input } = params;
-  return updateTaskOp({
-    repos: params.repos,
-    outlineService: params.outlineService,
-    documentService: params.documentService,
-    principal: params.principal,
-    taskId: input.nodeId,
-    input: {
-      scheduledDate: input.scheduledDate,
-      ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-      ...(input.scheduledStartMin !== undefined
-        ? { scheduledStartMin: input.scheduledStartMin }
-        : {}),
-      ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-    },
-    ctx: params.ctx,
-  });
-}
-
-async function partitionBatchTaskTargets(
-  repos: TaskServiceRepos,
+async function resolveStatusTransition(
+  deps: TaskServiceDeps,
   principal: Principal,
-  nodeIds: readonly TaskTargetId[],
-) {
-  const authDeps: LoadAuthorizedDocumentDeps = {
-    documentRepo: repos.documentRepo,
-    spaceRepo: repos.spaceRepo,
-  };
-  const outlineByDoc = new Map<DocumentId, OutlineNodeId[]>();
-  const markdownByDoc = new Map<DocumentId, DocumentTaskRecord[]>();
-  const verifiedDocs = new Set<DocumentId>();
+  existing: TaskRecord,
+  targetSpaceId: SpaceId,
+  targetProjectId: string | null,
+  input: UpdateTaskInput,
+): Promise<{
+  readonly statusId?: WorkflowStateRecord["id"] | undefined;
+  readonly completedAt?: string | null | undefined;
+  readonly canceledAt?: string | null | undefined;
+}> {
+  const now = new Date().toISOString();
 
-  const verifyDocWriteScope = async (docId: DocumentId) => {
-    if (verifiedDocs.has(docId)) return;
-    await loadAuthorizedDocument(authDeps, principal, docId, "write", { allowTrashed: true });
-    verifiedDocs.add(docId);
-  };
+  if (input.statusId !== undefined) {
+    const state = await deps.workflowStateRepo.getWorkflowStateById(
+      principal.workspaceId,
+      input.statusId,
+    );
+    if (!state) {
+      throw new InkadeError("NOT_FOUND", `Workflow state "${input.statusId}" not found`);
+    }
+    if (!isWorkflowStateAllowedForTask(state, targetSpaceId, targetProjectId)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Workflow state "${state.id}" is outside the task's space/project scope`,
+      );
+    }
+    if (state.category === "completed") {
+      return { statusId: state.id, completedAt: existing.completedAt ?? now, canceledAt: null };
+    }
+    if (state.category === "canceled") {
+      return { statusId: state.id, completedAt: null, canceledAt: existing.canceledAt ?? now };
+    }
+    return { statusId: state.id, completedAt: null, canceledAt: null };
+  }
 
-  for (const id of [...new Set(nodeIds)]) {
-    const indexed = await repos.outlineRepo.getDocumentTaskById(principal.workspaceId, id);
-    if (indexed && indexed.task.sourceEngine === "markdown") {
-      await verifyDocWriteScope(indexed.task.docId);
-      const bucket = markdownByDoc.get(indexed.task.docId) ?? [];
-      bucket.push(indexed.task);
-      markdownByDoc.set(indexed.task.docId, bucket);
-    } else if (isPrefixedId("nod", id)) {
-      const docId = await resolveOutlineNodeDocumentId(repos.outlineRepo, principal.workspaceId, id);
-      await verifyDocWriteScope(docId);
-      const bucket = outlineByDoc.get(docId) ?? [];
-      bucket.push(id);
-      outlineByDoc.set(docId, bucket);
-    } else {
-      throw new InkadeError("NOT_FOUND", `Task "${id}" not found`);
+  if (input.completed === true) {
+    const completedState = await pickApplicableWorkflowState(
+      deps.workflowStateRepo,
+      principal.workspaceId,
+      targetSpaceId,
+      targetProjectId,
+      ["completed"],
+    );
+    return {
+      ...(completedState ? { statusId: completedState.id } : {}),
+      completedAt: existing.completedAt ?? now,
+      canceledAt: null,
+    };
+  }
+
+  if (input.completed === false) {
+    const reopenState = await pickApplicableWorkflowState(
+      deps.workflowStateRepo,
+      principal.workspaceId,
+      targetSpaceId,
+      targetProjectId,
+      ["unstarted", "backlog", "started"],
+    );
+    return {
+      ...(reopenState ? { statusId: reopenState.id } : {}),
+      completedAt: null,
+      canceledAt: null,
+    };
+  }
+
+  if (input.canceled === true) {
+    const canceledState = await pickApplicableWorkflowState(
+      deps.workflowStateRepo,
+      principal.workspaceId,
+      targetSpaceId,
+      targetProjectId,
+      ["canceled"],
+    );
+    return {
+      ...(canceledState ? { statusId: canceledState.id } : {}),
+      completedAt: null,
+      canceledAt: existing.canceledAt ?? now,
+    };
+  }
+
+  if (input.canceled === false) {
+    const openState = await pickApplicableWorkflowState(
+      deps.workflowStateRepo,
+      principal.workspaceId,
+      targetSpaceId,
+      targetProjectId,
+      ["unstarted", "backlog", "started"],
+    );
+    return {
+      ...(openState ? { statusId: openState.id } : {}),
+      canceledAt: null,
+    };
+  }
+
+  return {};
+}
+
+export async function createTaskOp(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  rawInput: CreateTaskServiceInput,
+  ctx?: ExecutionContext,
+): Promise<TaskRecord> {
+  assertNonEmptyWritePrincipal(principal, "create task");
+  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  const resolvedSpaceId = await resolveTargetSpaceForTask(
+    deps,
+    principal,
+    allSpaces,
+    rawInput.spaceId,
+    rawInput.projectId,
+  );
+  const parsed = createTaskInputSchema.parse({ ...rawInput, spaceId: resolvedSpaceId });
+
+  const effectiveTags = collectEffectiveCreateTags(
+    parsed.title,
+    parsed.tags,
+    parsed.parseQuickSyntax,
+  );
+  assertScope(
+    principal.scope,
+    "write",
+    { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags },
+    allSpaces,
+  );
+
+  if (parsed.parentTaskId) {
+    const { task: parent } = await loadAuthorizedTask(
+      { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
+      principal,
+      parsed.parentTaskId,
+      "read",
+    );
+    if (parent.spaceId !== parsed.spaceId) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Parent task "${parent.id}" belongs to space "${parent.spaceId}", expected "${parsed.spaceId}"`,
+      );
     }
   }
 
-  return { outlineByDoc, markdownByDoc };
+  let statusId = parsed.statusId;
+  if (statusId) {
+    const state = await deps.workflowStateRepo.getWorkflowStateById(
+      principal.workspaceId,
+      statusId,
+    );
+    if (!state) {
+      throw new InkadeError("NOT_FOUND", `Workflow state "${statusId}" not found`);
+    }
+    if (!isWorkflowStateAllowedForTask(state, parsed.spaceId, parsed.projectId ?? null)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Workflow state "${state.id}" is outside the target space/project scope`,
+      );
+    }
+  } else {
+    const defaultState = await pickApplicableWorkflowState(
+      deps.workflowStateRepo,
+      principal.workspaceId,
+      parsed.spaceId,
+      parsed.projectId,
+      ["unstarted", "backlog", "triage", "started"],
+    );
+    statusId = defaultState?.id;
+  }
+
+  const trustTier = resolveTaskAuthorTrustTier(principal);
+  const reporterId = resolveReporterId(principal);
+
+  const created = await deps.tx.runInTx(async () => {
+    const seq = await deps.taskRepo.allocateTaskSequence(
+      principal.workspaceId,
+      parsed.projectId ?? null,
+    );
+    return deps.taskRepo.createTask(principal.workspaceId, parsed, {
+      sequenceNumber: seq.sequenceNumber,
+      taskKey: seq.taskKey,
+      ...(statusId ? { statusId } : {}),
+      reporterId,
+      trustTier,
+    });
+  });
+
+  await recordTaskAudit(
+    deps,
+    principal,
+    {
+      action: "task.create",
+      spaceId: created.spaceId,
+      summary: `Create task ${created.taskKey ?? created.id}: ${created.title}`,
+      reversible: true,
+    },
+    ctx,
+  );
+  if (!ctx?.suppressSse) publishTaskEvent(deps, principal, "created", created);
+  return created;
 }
 
-export async function batchUpdateTasksOp(params: {
-  readonly repos: TaskServiceRepos;
-  readonly outlineService: TaskOutlinePort;
-  readonly documentService: TaskDocumentPort;
-  readonly principal: Principal;
-  readonly input: BatchUpdateTasksInput;
-  readonly ctx?: ExecutionContext | undefined;
-}): Promise<{ readonly updated: readonly OutlineNode[]; readonly spawned: readonly OutlineNode[] }> {
-  const { repos, outlineService, documentService, principal, input, ctx } = params;
-  const runBatch = async (): Promise<{
-    readonly updated: readonly OutlineNode[];
-    readonly spawned: readonly OutlineNode[];
-  }> => {
-    const { outlineByDoc, markdownByDoc } = await partitionBatchTaskTargets(
-      repos,
-      principal,
-      input.nodeIds,
+export async function updateTaskOp(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  taskId: TaskId,
+  rawInput: UpdateTaskInput,
+  ctx?: ExecutionContext,
+): Promise<TaskRecord> {
+  assertNonEmptyWritePrincipal(principal, "update task");
+  const parsed = updateTaskInputSchema.parse(rawInput);
+  const { task: existing, allSpaces } = await loadAuthorizedTask(
+    { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
+    principal,
+    taskId,
+    "write",
+  );
+
+  const targetSpaceId = parsed.spaceId ?? existing.spaceId;
+  const targetProjectId =
+    parsed.projectId !== undefined ? parsed.projectId : existing.projectId;
+
+  if (parsed.spaceId && parsed.spaceId !== existing.spaceId) {
+    if (!resolveVisibleSpacesMap(allSpaces).has(parsed.spaceId)) {
+      throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
+    }
+    assertScope(
+      principal.scope,
+      "write",
+      { entityType: "task", spaceId: parsed.spaceId, tags: parsed.tags ?? existing.tags },
+      allSpaces,
     );
-
-    const outlineResult = await applyBatchOutlineUpdatesOp({
-      outlineService,
+  }
+  if (parsed.projectId) {
+    const { project } = await loadAuthorizedProject(
+      {
+        projectRepo: deps.projectRepo,
+        spaceRepo: deps.spaceRepo,
+        entityTagRepo: deps.entityTagRepo,
+      },
       principal,
-      outlineByDoc,
-      input,
-      ctx,
+      parsed.projectId,
+      "write",
+    );
+    if (project.spaceId !== targetSpaceId) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Target project "${project.id}" belongs to space "${project.spaceId}"`,
+      );
+    }
+  }
+  if (parsed.tags) {
+    assertScope(
+      principal.scope,
+      "write",
+      { entityType: "task", spaceId: targetSpaceId, tags: parsed.tags },
+      allSpaces,
+    );
+  }
+  if (parsed.parentTaskId) {
+    const { task: parent } = await loadAuthorizedTask(
+      { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
+      principal,
+      parsed.parentTaskId,
+      "read",
+    );
+    if (parent.spaceId !== targetSpaceId) {
+      throw new InkadeError("VALIDATION_ERROR", "Parent task must belong to the same space");
+    }
+  }
+
+  const transition = await resolveStatusTransition(
+    deps,
+    principal,
+    existing,
+    targetSpaceId,
+    targetProjectId,
+    parsed,
+  );
+  const nextTrustTier = pickMinimumTrustTier(existing.trustTier, resolveTaskAuthorTrustTier(principal));
+  const reporterId = resolveReporterId(principal);
+
+  const result = await deps.tx.runInTx(async () => {
+    const updated = await deps.taskRepo.updateTask(principal.workspaceId, taskId, parsed, {
+      ...transition,
+      ...(nextTrustTier !== existing.trustTier ? { trustTier: nextTrustTier } : {}),
     });
-    const mdAdapter = new MarkdownTaskEngineAdapter(repos.outlineRepo, documentService);
-    const mdResult = await mdAdapter.applyBatchUpdates({ principal, markdownByDoc, input, ctx });
+    return reconcileTaskRecurrenceOnUpdate(
+      { taskRepo: deps.taskRepo, workflowStateRepo: deps.workflowStateRepo },
+      principal.workspaceId,
+      existing,
+      updated,
+      reporterId,
+    );
+  });
 
-    return {
-      updated: [...outlineResult.updated, ...mdResult.updated],
-      spawned: [...outlineResult.spawned, ...mdResult.spawned],
-    };
-  };
+  await recordTaskAudit(
+    deps,
+    principal,
+    {
+      action: "task.update",
+      spaceId: result.task.spaceId,
+      summary: `Update task ${result.task.taskKey ?? result.task.id}`,
+      reversible: true,
+    },
+    ctx,
+  );
+  if (!ctx?.suppressSse) {
+    publishTaskEvent(deps, principal, "updated", result.task);
+    if (result.spawnedTask) publishTaskEvent(deps, principal, "created", result.spawnedTask);
+  }
+  return result.task;
+}
 
-  return repos.tx ? repos.tx.runInTx(runBatch) : runBatch();
+export function completeTaskOp(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  taskId: TaskId,
+  completed = true,
+  expectedVersion?: number,
+  ctx?: ExecutionContext,
+): Promise<TaskRecord> {
+  return updateTaskOp(
+    deps,
+    principal,
+    taskId,
+    {
+      completed,
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+    },
+    ctx,
+  );
+}
+
+export function reorderTaskOp(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  taskId: TaskId,
+  input: {
+    readonly orderKey: string;
+    readonly parentTaskId?: TaskId | null | undefined;
+    readonly expectedVersion?: number | undefined;
+  },
+  ctx?: ExecutionContext,
+): Promise<TaskRecord> {
+  return updateTaskOp(
+    deps,
+    principal,
+    taskId,
+    {
+      orderKey: input.orderKey,
+      ...(input.parentTaskId !== undefined ? { parentTaskId: input.parentTaskId } : {}),
+      ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+    },
+    ctx,
+  );
 }

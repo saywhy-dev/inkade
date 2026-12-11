@@ -8,10 +8,8 @@ import type { Principal } from "../../types.ts";
 import type { AuditRollbackServiceDeps, RestoredDocumentOutcome } from "./contracts.ts";
 
 /**
- * Rewinds exactly one document to `targetRevision` inside the caller's transaction and returns
- * the before/after revision ids plus the diff the rollback audit entry records. Outline documents
- * go through the outline snapshot restore (so node identities survive); every other kind goes
- * through the markdown revision restore.
+ * Rewinds one document to `targetRevision` inside the caller's transaction and returns
+ * the before/after revision ids plus the diff recorded in the rollback audit entry.
  */
 export async function restoreOneDocumentInTx(
   deps: AuditRollbackServiceDeps,
@@ -50,7 +48,7 @@ export async function restoreOneDocumentInTx(
     };
   }
 
-  const preRevision = await deps.revisionLinkRepo.getLatestRevision(input.doc.id);
+  const preRevision = await deps.revisionRepo.getLatestRevision(input.doc.id);
   const preMarkdown = input.doc.contentMarkdown;
   const restored = await deps.documentService.restoreRevision(
     principal,
@@ -58,7 +56,7 @@ export async function restoreOneDocumentInTx(
     input.targetRevision.version,
     input.suppressedCtx,
   );
-  const postRevision = await deps.revisionLinkRepo.getRevision(input.doc.id, restored.version);
+  const postRevision = await deps.revisionRepo.getRevision(input.doc.id, restored.version);
   const restoredDoc = await settleAgentUpdateRead(
     deps,
     principal,

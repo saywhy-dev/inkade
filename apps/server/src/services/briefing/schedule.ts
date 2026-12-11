@@ -1,26 +1,36 @@
 import {
-  asApiTokenId,
   evaluateScopeAccess,
   InkadeError,
   intersectTokenScopes,
+  PERMISSION_RANK,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type BriefingJobId,
   type BriefingSourcesConfig,
+  type EntityType,
+  type ScopeAction,
   type Space,
   type SpaceId,
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
-import {
-  type BriefingJobCreationAudit,
-  type BriefingRepo,
-  type TokenRuleRepo,
+import type {
+  BriefingJobCreationAudit,
+  BriefingRepo,
+  TokenRuleRepo,
+  WorkspaceRepo,
 } from "@inkade/db";
 import { Cron } from "croner";
+import { PrincipalResolver } from "../../auth/principal-resolver.ts";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
 import { assertScope } from "../scope-guard.ts";
+import {
+  authorizeTargetEntity,
+  loadEntityTargetRecord,
+  toLoadedScopeTarget,
+  type PolymorphicTargetRepos,
+} from "../wake/target-auth.ts";
 
 export function validateScheduleConfig(cronExpr: string, timezone: string): string {
   try {
@@ -52,11 +62,7 @@ export function validateScheduleConfig(cronExpr: string, timezone: string): stri
   }
 }
 
-function computeNextRunAt(
-  cronExpr: string,
-  timezone: string,
-  enabled: boolean,
-): string | null {
+function computeNextRunAt(cronExpr: string, timezone: string, enabled: boolean): string | null {
   if (!enabled) return null;
   try {
     const probe = new Cron(cronExpr, { timezone, paused: true });
@@ -81,9 +87,13 @@ export function enrichJobNextRun(job: AgentBriefingJobRecord): AgentBriefingJobR
 export function resolveTargetSpaceId(
   job: Pick<AgentBriefingJobRecord, "target">,
   allSpaces: readonly Space[],
+  fallbackEntitySpaceId?: SpaceId | null,
 ): SpaceId {
   if (job.target.targetSpaceId) {
     return job.target.targetSpaceId;
+  }
+  if (fallbackEntitySpaceId) {
+    return fallbackEntitySpaceId;
   }
   const preferredPresets =
     job.target.mode === "daily_section" ? (["daily"] as const) : (["research", "inbox"] as const);
@@ -98,11 +108,37 @@ export function resolveTargetSpaceId(
   throw new InkadeError("NOT_FOUND", "No workspace space available for briefing target");
 }
 
-/**
- * A job may only read sources the caller can read right now. `sources.spaceIds` is a
- * declaration of intent, so it is authorised before it is persisted — otherwise a
- * one-space token could schedule a job that reads the whole workspace.
- */
+export async function authorizeOptionalJobTargetEntity(
+  repos: PolymorphicTargetRepos,
+  principal: Principal,
+  input: {
+    readonly targetEntityType?: EntityType | null | undefined;
+    readonly targetEntityId?: string | null | undefined;
+  },
+  action: ScopeAction,
+  allSpaces: readonly Space[],
+): Promise<SpaceId | null> {
+  const hasType = input.targetEntityType != null;
+  const hasId = typeof input.targetEntityId === "string" && input.targetEntityId.trim().length > 0;
+  if (hasType !== hasId) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Both targetEntityType and targetEntityId must be provided together",
+    );
+  }
+  if (!input.targetEntityType || !input.targetEntityId) {
+    return null;
+  }
+  const { loaded } = await authorizeTargetEntity(
+    repos,
+    principal,
+    { entityType: input.targetEntityType, entityId: input.targetEntityId },
+    action,
+    { allSpaces },
+  );
+  return loaded.spaceId;
+}
+
 export function assertSourcesWithinScope(
   scope: TokenScope,
   sources: BriefingSourcesConfig,
@@ -110,31 +146,37 @@ export function assertSourcesWithinScope(
 ): void {
   if (sources.spaceIds === "*") {
     if (scope.spaceIds === "*") return;
-    // "*" is only honest when it covers every live space the caller could reach.
     for (const space of allSpaces) {
-      assertScope(scope, "read", { spaceId: space.id, resourceType: "space" }, allSpaces);
+      assertScope(scope, "read", { entityType: "space", spaceId: space.id }, allSpaces);
     }
     return;
   }
   for (const spaceId of sources.spaceIds) {
-    assertScope(scope, "read", { spaceId, resourceType: "space" }, allSpaces);
+    assertScope(scope, "read", { entityType: "space", spaceId }, allSpaces);
   }
 }
 
-/** Audit columns recorded on the job so a schedule run never has to guess a scope. */
+/** Audit columns recorded on the job so scheduled execution always re-validates the real creator. */
 export function creationAudit(principal: Principal): BriefingJobCreationAudit {
   return {
     createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
+    creatorPrincipalId: principal.kind === "user" ? principal.userId : principal.tokenId,
     creatorScope: principal.scope,
   };
 }
 
 /**
- * Scheduled runs carry the scope the job was saved under. A legacy row without one,
- * or a creator token that has since been revoked, fails closed instead of widening.
+ * Resolves the live creator principal on scheduled cron execution via `PrincipalResolver`.
+ * Fails closed whenever creatorScope/creatorPrincipal is absent, the user was removed or
+ * demoted, the token was revoked/expired, or the effective scope lost target/source rights.
  */
 export async function resolveScheduledPrincipal(
-  tokenRuleRepo: TokenRuleRepo,
+  resolverDeps: {
+    readonly principalResolver?: PrincipalResolver | undefined;
+    readonly tokenRuleRepo: TokenRuleRepo;
+    readonly workspaceRepo?: WorkspaceRepo | undefined;
+    readonly targetRepos?: PolymorphicTargetRepos | undefined;
+  },
   workspaceId: WorkspaceId,
   job: AgentBriefingJobRecord,
   allSpaces: readonly Space[],
@@ -144,31 +186,78 @@ export async function resolveScheduledPrincipal(
     return "Legacy briefing job missing creator scope; re-save job to authorize";
   }
 
-  const creatorTokenId = job.createdByTokenId ?? null;
-  let scope: TokenScope = creatorScope;
-  if (creatorTokenId !== null) {
-    const tokenRecord = await tokenRuleRepo.getApiTokenById(workspaceId, creatorTokenId);
-    if (
-      !tokenRecord ||
-      tokenRecord.revokedAt !== null ||
-      (tokenRecord.expiresAt !== null && Date.parse(tokenRecord.expiresAt) <= Date.now())
-    ) {
-      return "Briefing creator token is missing, revoked, or expired; re-save job to authorize";
-    }
-    scope = intersectTokenScopes(creatorScope, tokenRecord.scope, allSpaces, {
-      forceDenyHardDelete: true,
-    });
+  const creatorPrincipalId = job.creatorPrincipalId ?? job.createdByTokenId ?? null;
+  if (!creatorPrincipalId) {
+    return "Briefing job missing creator principal; re-save job to authorize";
   }
 
-  const actorId = creatorTokenId ?? job.tokenRuleId ?? asApiTokenId("tok_briefing_scheduler");
+  const resolver =
+    resolverDeps.principalResolver ??
+    new PrincipalResolver({
+      tokenRuleRepo: resolverDeps.tokenRuleRepo,
+      workspaceRepo: resolverDeps.workspaceRepo,
+    });
+  const livePrincipal = await resolver.resolveStoredPrincipal(workspaceId, {
+    creatorPrincipalId: job.creatorPrincipalId,
+    createdByTokenId: job.createdByTokenId,
+  });
+  if (!livePrincipal) {
+    return "Briefing creator principal is missing, removed, revoked, or expired; re-save job to authorize";
+  }
+  if (PERMISSION_RANK[livePrincipal.scope.permission] < PERMISSION_RANK[creatorScope.permission]) {
+    return "Briefing creator privileges were demoted; re-save job to authorize";
+  }
+
+  const effectiveScope = intersectTokenScopes(creatorScope, livePrincipal.scope, allSpaces, {
+    forceDenyHardDelete: true,
+  });
+
+  const requiredTargetPerm: ScopeAction =
+    job.executionPath === "external_ade" || job.target.mode === "daily_section"
+      ? "append"
+      : "write";
+
+  let entitySpaceId: SpaceId | null = null;
+  if (job.targetEntityType && job.targetEntityId && resolverDeps.targetRepos) {
+    const targetLoaded = await loadEntityTargetRecord(resolverDeps.targetRepos, workspaceId, {
+      entityType: job.targetEntityType,
+      entityId: job.targetEntityId,
+    });
+    if (!targetLoaded || targetLoaded.trashed) {
+      return `Briefing target ${job.targetEntityType} "${job.targetEntityId}" is missing or trashed`;
+    }
+    entitySpaceId = targetLoaded.spaceId;
+    const entityAccess = evaluateScopeAccess(
+      effectiveScope,
+      requiredTargetPerm,
+      toLoadedScopeTarget(targetLoaded),
+      allSpaces,
+    );
+    if (!entityAccess.allowed) {
+      return `Briefing creator no longer has permission for target ${job.targetEntityType}`;
+    }
+  }
+
+  const targetSpaceId = resolveTargetSpaceId(job, allSpaces, entitySpaceId);
+  const spaceAccess = evaluateScopeAccess(
+    effectiveScope,
+    requiredTargetPerm,
+    { entityType: job.targetEntityType ?? "space", spaceId: targetSpaceId, tags: job.target.tags },
+    allSpaces,
+  );
+  if (!spaceAccess.allowed) {
+    return "Briefing creator no longer has permission to write target space";
+  }
+
+  try {
+    assertSourcesWithinScope(effectiveScope, job.sources, allSpaces);
+  } catch {
+    return "Briefing creator no longer has permission to read configured sources";
+  }
+
   return {
-    kind: "token",
-    tokenId: actorId,
-    tokenName: `briefing:${job.name}`,
-    workspaceId,
-    scope,
-    actorType: "agent",
-    actorId,
+    ...livePrincipal,
+    scope: effectiveScope,
   };
 }
 
@@ -237,10 +326,14 @@ export function filterVisibleBriefingJobs(
 ): AgentBriefingJobRecord[] {
   return jobs
     .filter((job) => {
-      if (principal.scope.spaceIds === "*") return true;
+      const entityType = job.targetEntityType ?? "space";
       const spaceId = resolveTargetSpaceId(job, allSpaces);
-      return evaluateScopeAccess(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces)
-        .allowed;
+      return evaluateScopeAccess(
+        principal.scope,
+        "read",
+        { entityType, spaceId, tags: job.target.tags },
+        allSpaces,
+      ).allowed;
     })
     .map(enrichJobNextRun);
 }
@@ -251,14 +344,18 @@ export function filterVisibleBriefingRuns(
   jobs: readonly AgentBriefingJobRecord[],
   allSpaces: readonly Space[],
 ): readonly AgentBriefingRunRecord[] {
-  if (principal.scope.spaceIds === "*") return runs;
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   return runs.filter((run) => {
     const job = jobById.get(run.jobId);
-    if (!job) return true;
+    if (!job) return principal.scope.spaceIds === "*";
+    const entityType = job.targetEntityType ?? "space";
     const spaceId = resolveTargetSpaceId(job, allSpaces);
-    return evaluateScopeAccess(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces)
-      .allowed;
+    return evaluateScopeAccess(
+      principal.scope,
+      "read",
+      { entityType, spaceId, tags: job.target.tags },
+      allSpaces,
+    ).allowed;
   });
 }
 
@@ -282,16 +379,13 @@ export function registerCronForBriefingJob(params: {
     existing.stop();
     activeCronJobs.delete(job.id);
   }
-  if (!schedulerEnabled || !job.enabled) {
-    return;
-  }
+  if (!schedulerEnabled || !job.enabled) return;
+
   try {
-    const cron = new Cron(
-      job.cronExpr,
-      { timezone: job.timezone, protect: true, unref: true },
-      () => onTick(job.workspaceId, job.id),
-    );
-    activeCronJobs.set(job.id, cron);
+    const task = new Cron(job.cronExpr, { timezone: job.timezone }, () => {
+      void onTick(job.workspaceId, job.id);
+    });
+    activeCronJobs.set(job.id, task);
   } catch (err) {
     warn?.("Failed to register briefing cron schedule", {
       jobId: job.id,

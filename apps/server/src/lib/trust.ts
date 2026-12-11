@@ -5,6 +5,7 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type EntityType,
   type TrustClassifiableDocument,
 } from "@inkade/core";
 import type { DocumentRepo } from "@inkade/db";
@@ -91,7 +92,14 @@ function formatSourceHint(sourceMeta?: Record<string, unknown> | null): string {
 
 const TRUST_TIER_SET: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS);
 
-function inferProvenanceTrustTier(doc: TrustClassifiableDocument): ContentTrustTier {
+export interface DeriveTrustTierOptions {
+  readonly isWorkspaceOwner?: boolean | undefined;
+}
+
+function inferProvenanceTrustTier(
+  doc: TrustClassifiableDocument,
+  options?: DeriveTrustTierOptions,
+): ContentTrustTier {
   const props = doc.properties ?? null;
   const meta = doc.sourceMeta ?? null;
 
@@ -149,15 +157,23 @@ function inferProvenanceTrustTier(doc: TrustClassifiableDocument): ContentTrustT
     return "agent_authored";
   }
 
+  if (options?.isWorkspaceOwner === false) {
+    return "collaborator_input";
+  }
+
   return "owner_authored";
 }
 
 /**
- * Deterministically derives a document's content trust tier from server-side column and provenance
- * fields without allowing user-supplied metadata to elevate trust back to `owner_authored`.
+ * Deterministically derives a document or entity's content trust tier from server-side column and
+ * provenance fields without allowing user-supplied metadata or non-owner collaborators to elevate
+ * trust to `owner_authored`.
  */
-export function deriveDocumentTrustTier(doc: TrustClassifiableDocument): ContentTrustTier {
-  const provenanceTier = inferProvenanceTrustTier(doc);
+export function deriveDocumentTrustTier(
+  doc: TrustClassifiableDocument,
+  options?: DeriveTrustTierOptions,
+): ContentTrustTier {
+  const provenanceTier = inferProvenanceTrustTier(doc, options);
   if (typeof doc.trustTier === "string" && TRUST_TIER_SET.has(doc.trustTier)) {
     return pickLeastTrustedTier([doc.trustTier, provenanceTier]);
   }
@@ -279,7 +295,12 @@ export function summarizeCollectionTrust(
 }
 
 export interface SearchTrustAnnotationResult<
-  THit extends { readonly documentId: DocumentId; readonly kind: DocumentKind },
+  THit extends {
+    readonly documentId: DocumentId | null;
+    readonly kind?: DocumentKind | null | undefined;
+    readonly entityType?: EntityType | undefined;
+    readonly trustTier?: ContentTrustTier | undefined;
+  },
 > {
   readonly hits: ReadonlyArray<
     THit & {
@@ -292,11 +313,16 @@ export interface SearchTrustAnnotationResult<
 }
 
 /**
- * Enriches keyword/hybrid search hits with per-document trust tiers and a collection-level
+ * Enriches keyword/hybrid search hits with per-entity/document trust tiers and a collection-level
  * untrusted-data isolation notice shared identically across REST and MCP transports.
  */
 export async function annotateHitsWithTrust<
-  THit extends { readonly documentId: DocumentId; readonly kind: DocumentKind },
+  THit extends {
+    readonly documentId: DocumentId | null;
+    readonly kind?: DocumentKind | null | undefined;
+    readonly entityType?: EntityType | undefined;
+    readonly trustTier?: ContentTrustTier | undefined;
+  },
 >(
   documentRepo: DocumentRepo,
   principal: Principal,
@@ -305,7 +331,9 @@ export async function annotateHitsWithTrust<
 ): Promise<SearchTrustAnnotationResult<THit>> {
   const docById = new Map<DocumentId, DocumentRecord>();
   if (hits.length > 0) {
-    const uniqueIds = [...new Set(hits.map((hit) => hit.documentId))];
+    const uniqueIds = [
+      ...new Set(hits.map((hit) => hit.documentId).filter((id): id is DocumentId => id !== null)),
+    ];
     const loaded = await Promise.all(
       uniqueIds.map((docId) =>
         documentRepo.getDocumentById(principal.workspaceId, docId).catch((err: unknown) => {
@@ -322,8 +350,14 @@ export async function annotateHitsWithTrust<
   }
 
   const enrichedHits = hits.map((hit) => {
-    const doc = docById.get(hit.documentId);
-    const trustTier = deriveDocumentTrustTier(doc ?? { kind: hit.kind });
+    const doc = hit.documentId !== null ? docById.get(hit.documentId) : undefined;
+    const trustTier = deriveDocumentTrustTier(
+      doc ?? {
+        ...(hit.trustTier ? { trustTier: hit.trustTier } : {}),
+        ...(hit.entityType ? { entityType: hit.entityType } : {}),
+        ...(hit.kind ? { kind: hit.kind } : {}),
+      },
+    );
     const untrustedDataNotice = buildUntrustedDataNotice(trustTier, doc?.sourceMeta);
     return {
       ...hit,
@@ -335,7 +369,7 @@ export async function annotateHitsWithTrust<
   const summary = summarizeCollectionTrust(
     enrichedHits.map((hit) => ({
       trustTier: hit.trustTier,
-      sourceMeta: docById.get(hit.documentId)?.sourceMeta,
+      sourceMeta: hit.documentId !== null ? docById.get(hit.documentId)?.sourceMeta : undefined,
     })),
   );
 

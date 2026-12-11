@@ -1,17 +1,27 @@
 import {
   asDocumentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   documentIdSchema,
+  entityRefSchema,
   InkadeError,
+  projectIdSchema,
   resolveScopeForWorkspaceRole,
   safeDecodeUriComponent,
   spaceIdSchema,
+  taskIdSchema,
   type DocumentId,
   type DocumentRecord,
+  type EntityRef,
   type HostToInkadeMessage,
   type InkadeToHostMessage,
+  type ProjectId,
+  type ProjectRecord,
   type Space,
   type SpaceId,
+  type TaskId,
+  type TaskRecord,
 } from "@inkade/core";
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import type { TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
@@ -120,11 +130,12 @@ export async function resolveAuthorizedEmbedSessionId(params: {
 export interface EmbedMessageTarget {
   readonly documentId: DocumentId | null;
   readonly spaceId: SpaceId | null;
+  readonly target: EntityRef | null;
 }
 
 /**
- * Extracts explicit or path-encoded document/space targets from an embed bridge message
- * so both `/embed/command` and `/embed/shell-event` enforce fail-closed scope boundaries.
+ * Extracts explicit or path-encoded document/task/project/space targets from an embed bridge
+ * message so both `/embed/command` and `/embed/shell-event` enforce fail-closed scope boundaries.
  */
 export function extractEmbedMessageTarget(
   message: HostToInkadeMessage | InkadeToHostMessage,
@@ -132,10 +143,21 @@ export function extractEmbedMessageTarget(
   let rawDocId: string | null = null;
   let rawSpaceId: string | null = null;
   let rawPath: string | null = null;
+  let explicitTarget: EntityRef | null = null;
 
   switch (message.type) {
     case "host.goto_anchor":
-      rawDocId = message.payload.documentId;
+      rawDocId = message.payload.documentId ?? null;
+      if (message.payload.entityType && message.payload.entityId) {
+        const parsedRef = entityRefSchema.safeParse({
+          entityType: message.payload.entityType,
+          entityId: message.payload.entityId,
+        });
+        if (!parsedRef.success) {
+          throw new InkadeError("VALIDATION_ERROR", "Invalid embed target entity reference");
+        }
+        explicitTarget = parsedRef.data;
+      }
       break;
     case "host.navigate":
       rawPath = message.payload.path;
@@ -147,18 +169,41 @@ export function extractEmbedMessageTarget(
       break;
     case "inkade.place_changed":
       rawDocId = message.payload.documentId ?? null;
+      if (message.payload.entityType && message.payload.entityId) {
+        const parsedRef = entityRefSchema.safeParse({
+          entityType: message.payload.entityType,
+          entityId: message.payload.entityId,
+        });
+        if (!parsedRef.success) {
+          throw new InkadeError("VALIDATION_ERROR", "Invalid embed target entity reference");
+        }
+        explicitTarget = parsedRef.data;
+      }
       if ("spaceId" in message.payload && typeof message.payload.spaceId === "string") {
         rawSpaceId = message.payload.spaceId;
       }
       break;
     case "inkade.request.spawn_thread":
       rawDocId = message.payload.documentId ?? null;
+      explicitTarget = message.payload.target ?? null;
       break;
     case "inkade.request.open_thread":
       rawDocId = message.payload.binding.documentId ?? null;
+      explicitTarget = message.payload.binding.target ?? null;
       break;
     default:
       break;
+  }
+
+  let rawTaskId: string | null =
+    explicitTarget?.entityType === "task" ? explicitTarget.entityId : null;
+  let rawProjectId: string | null =
+    explicitTarget?.entityType === "project" ? explicitTarget.entityId : null;
+  if (!rawDocId && explicitTarget?.entityType === "document") {
+    rawDocId = explicitTarget.entityId;
+  }
+  if (!rawSpaceId && explicitTarget?.entityType === "space") {
+    rawSpaceId = explicitTarget.entityId;
   }
 
   if (rawPath) {
@@ -173,6 +218,10 @@ export function extractEmbedMessageTarget(
         rawDocId = next;
       } else if (!rawSpaceId && seg === "spaces") {
         rawSpaceId = next;
+      } else if (!rawTaskId && seg === "tasks") {
+        rawTaskId = next;
+      } else if (!rawProjectId && seg === "projects") {
+        rawProjectId = next;
       }
     }
   }
@@ -195,30 +244,56 @@ export function extractEmbedMessageTarget(
     spaceId = asSpaceId(parsedSpace.data);
   }
 
-  return { documentId, spaceId };
+  let resolvedTarget: EntityRef | null = explicitTarget;
+  if (!resolvedTarget && documentId) {
+    resolvedTarget = { entityType: "document", entityId: documentId };
+  } else if (!resolvedTarget && rawTaskId) {
+    const parsedTask = taskIdSchema.safeParse(rawTaskId);
+    if (!parsedTask.success) {
+      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target taskId "${rawTaskId}"`);
+    }
+    resolvedTarget = { entityType: "task", entityId: asTaskId(parsedTask.data) };
+  } else if (!resolvedTarget && rawProjectId) {
+    const parsedProj = projectIdSchema.safeParse(rawProjectId);
+    if (!parsedProj.success) {
+      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target projectId "${rawProjectId}"`);
+    }
+    resolvedTarget = { entityType: "project", entityId: asProjectId(parsedProj.data) };
+  } else if (!resolvedTarget && spaceId) {
+    resolvedTarget = { entityType: "space", entityId: spaceId };
+  }
+
+  return { documentId, spaceId, target: resolvedTarget };
 }
 
 export interface AuthorizeEmbedMessageTargetDeps {
   readonly getDocument: (principal: Principal, documentId: DocumentId) => Promise<DocumentRecord>;
   readonly getSpace: (principal: Principal, spaceId: SpaceId) => Promise<Space>;
+  readonly getTask?: ((principal: Principal, taskId: TaskId) => Promise<TaskRecord>) | undefined;
+  readonly getProject?:
+    | ((principal: Principal, projectId: ProjectId) => Promise<ProjectRecord>)
+    | undefined;
 }
 
 /**
- * Verifies that the principal is authorized to read any document or space referenced by an
- * embed bridge message (explicitly via IDs or implicitly via `/documents/:id`, `/docs/:id`,
- * or `/spaces/:id` paths).
+ * Verifies that the principal is authorized to read any document, task, project, or space
+ * referenced by an embed bridge message (explicitly or via path segments).
  */
 export async function authorizeEmbedMessageTarget(
   deps: AuthorizeEmbedMessageTargetDeps,
   principal: Principal,
   message: HostToInkadeMessage | InkadeToHostMessage,
-): Promise<{ readonly doc: DocumentRecord | null; readonly spaceId: SpaceId | null }> {
-  const target = extractEmbedMessageTarget(message);
-  const doc = target.documentId
-    ? await deps.getDocument(principal, target.documentId)
+): Promise<{
+  readonly doc: DocumentRecord | null;
+  readonly spaceId: SpaceId | null;
+  readonly target: EntityRef | null;
+}> {
+  const extracted = extractEmbedMessageTarget(message);
+  const doc = extracted.documentId
+    ? await deps.getDocument(principal, extracted.documentId)
     : null;
-  const authorizedSpace = target.spaceId
-    ? await deps.getSpace(principal, target.spaceId)
+  const authorizedSpace = extracted.spaceId
+    ? await deps.getSpace(principal, extracted.spaceId)
     : null;
   if (doc && authorizedSpace && doc.spaceId !== authorizedSpace.id) {
     throw new InkadeError(
@@ -226,8 +301,43 @@ export async function authorizeEmbedMessageTarget(
       "Embed target spaceId does not match the target document space",
     );
   }
+
+  let entitySpaceId: SpaceId | null = doc?.spaceId ?? authorizedSpace?.id ?? null;
+  const target = extracted.target;
+  if (target && target.entityType === "task") {
+    const parsedTask = taskIdSchema.safeParse(target.entityId);
+    if (!parsedTask.success) {
+      throw new InkadeError("VALIDATION_ERROR", `Invalid embed target taskId "${target.entityId}"`);
+    }
+    if (!deps.getTask) {
+      throw new InkadeError("FORBIDDEN", "Embed task target verification is not enabled");
+    }
+    const task = await deps.getTask(principal, asTaskId(parsedTask.data));
+    if (authorizedSpace && task.spaceId !== authorizedSpace.id) {
+      throw new InkadeError("FORBIDDEN", "Embed target spaceId does not match task space");
+    }
+    entitySpaceId = task.spaceId;
+  } else if (target && target.entityType === "project") {
+    const parsedProj = projectIdSchema.safeParse(target.entityId);
+    if (!parsedProj.success) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Invalid embed target projectId "${target.entityId}"`,
+      );
+    }
+    if (!deps.getProject) {
+      throw new InkadeError("FORBIDDEN", "Embed project target verification is not enabled");
+    }
+    const project = await deps.getProject(principal, asProjectId(parsedProj.data));
+    if (authorizedSpace && project.spaceId !== authorizedSpace.id) {
+      throw new InkadeError("FORBIDDEN", "Embed target spaceId does not match project space");
+    }
+    entitySpaceId = project.spaceId;
+  }
+
   return {
     doc,
-    spaceId: doc?.spaceId ?? authorizedSpace?.id ?? null,
+    spaceId: entitySpaceId,
+    target,
   };
 }

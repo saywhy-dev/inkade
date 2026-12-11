@@ -1,8 +1,6 @@
 import {
   createId,
-  evaluateScopeAccess,
   ID_PREFIXES,
-  type ApiTokenId,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
   type InkadeEventType,
@@ -13,18 +11,15 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { SpaceRepo } from "@inkade/db";
+import { isEventVisibleToScope, type SseSubscriberIdentity } from "./scope-filter.ts";
+
+export { isEventVisibleToScope, type SseSubscriberIdentity };
 
 export type PublishEventInput<K extends InkadeEventType = InkadeEventType> =
   PublishableInkadeEvent<K>;
 
 export interface PublishEventOptions {
   readonly transient?: boolean | undefined;
-}
-
-export interface SseSubscriberIdentity {
-  readonly tokenId?: ApiTokenId | null | undefined;
-  readonly userId?: UserId | null | undefined;
-  readonly embedSessionId?: string | null | undefined;
 }
 
 export interface SseSubscriber extends SseSubscriberIdentity {
@@ -63,129 +58,6 @@ export interface SseReplayWindow {
   /** First workspace seq that can no longer be replayed because it was evicted, or `null`. */
   readonly gapFromSeq: number | null;
   close(): void;
-}
-
-export function isEventVisibleToScope(
-  envelope: InkadeEvent,
-  scope: TokenScope,
-  allSpaces: readonly Pick<Space, "id" | "parentId">[],
-  subscriberIdentity?: SseSubscriberIdentity,
-): boolean {
-  if (envelope.type === "sync.poke") {
-    if (envelope.payload.reason === "rest_write") {
-      // Narrowly scoped tokens already receive scope-filtered domain events; suppress workspace-wide
-      // REST pokes so out-of-scope document writes never create a cross-space activity side-channel.
-      const isUnrestricted =
-        scope.spaceIds === "*" &&
-        (!scope.tagAllowlist || scope.tagAllowlist.length === 0) &&
-        (!scope.allowedKinds || scope.allowedKinds.length === 0);
-      if (!isUnrestricted) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  if (envelope.type === "entity.changed" && envelope.payload.entity === "token") {
-    return scope.permission === "admin" && scope.spaceIds === "*";
-  }
-
-  if (envelope.type === "entity.changed" && envelope.payload.entity === "preferences") {
-    const { targetTokenId, targetUserId, entityId } = envelope.payload;
-    if (targetTokenId) {
-      return subscriberIdentity?.tokenId === targetTokenId;
-    }
-    if (targetUserId) {
-      return !subscriberIdentity?.tokenId && subscriberIdentity?.userId === targetUserId;
-    }
-    if (typeof entityId === "string") {
-      if (entityId.startsWith("token:")) {
-        return subscriberIdentity?.tokenId === entityId.slice("token:".length);
-      }
-      if (entityId.startsWith("user:")) {
-        return (
-          !subscriberIdentity?.tokenId &&
-          subscriberIdentity?.userId === entityId.slice("user:".length)
-        );
-      }
-    }
-    return false;
-  }
-
-  if (envelope.type === "embed.shell_event") {
-    if (envelope.spaceId !== null) {
-      const docAccess = evaluateScopeAccess(
-        scope,
-        "read",
-        {
-          spaceId: envelope.spaceId,
-          kind: envelope.documentKind,
-          tags: envelope.tags,
-          resourceType: "document",
-        },
-        allSpaces,
-      );
-      if (!docAccess.allowed) {
-        return false;
-      }
-    }
-    if (
-      envelope.payload.embedSessionId &&
-      subscriberIdentity?.embedSessionId === envelope.payload.embedSessionId
-    ) {
-      return true;
-    }
-    if (
-      envelope.payload.targetTokenId &&
-      subscriberIdentity?.tokenId === envelope.payload.targetTokenId
-    ) {
-      return true;
-    }
-    if (
-      envelope.payload.targetUserId &&
-      subscriberIdentity?.userId === envelope.payload.targetUserId &&
-      !subscriberIdentity.tokenId
-    ) {
-      return true;
-    }
-    return scope.permission === "admin" && scope.spaceIds === "*" && !subscriberIdentity?.tokenId;
-  }
-
-  if (envelope.spaceId === null) {
-    return scope.permission === "admin" && scope.spaceIds === "*";
-  }
-
-  if (
-    (envelope.type === "entity.changed" &&
-      (envelope.payload.entity === "space" ||
-        envelope.payload.entity === "briefing_job" ||
-        (envelope.payload.entity === "briefing_run" && !envelope.documentId))) ||
-    envelope.type === "briefing.wakeup" ||
-    ((envelope.type === "agent.tool.started" || envelope.type === "agent.tool.finished") &&
-      !envelope.documentId)
-  ) {
-    return evaluateScopeAccess(
-      scope,
-      "read",
-      {
-        spaceId: envelope.spaceId,
-        resourceType: "space",
-      },
-      allSpaces,
-    ).allowed;
-  }
-
-  return evaluateScopeAccess(
-    scope,
-    "read",
-    {
-      spaceId: envelope.spaceId,
-      kind: envelope.documentKind,
-      tags: envelope.tags,
-      resourceType: "document",
-    },
-    allSpaces,
-  ).allowed;
 }
 
 export interface SseHubDeps {
@@ -407,6 +279,7 @@ export class SseHub {
           }
           await sub.send(envelope);
         } catch {
+          // intentional-fallback: broken or closed subscriber stream gets evicted
           this.subscribers.delete(sub.id);
         }
       }),

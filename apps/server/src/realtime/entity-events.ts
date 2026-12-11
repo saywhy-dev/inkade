@@ -2,11 +2,14 @@ import type {
   ActorType,
   DocumentId,
   DocumentKind,
-  HighlightId,
+  EntityRef,
+  EntityType,
   InkadeEntityChangeAction,
   InkadeEntityKind,
+  ProjectId,
   PublishableInkadeEvent,
   SpaceId,
+  TaskId,
   WorkspaceId,
 } from "@inkade/core";
 import type { SseHub } from "./sse-hub.ts";
@@ -14,10 +17,8 @@ import type { SseHub } from "./sse-hub.ts";
 /**
  * Single source of truth for `entity.changed` SSE envelopes.
  *
- * The three scope-carrying fields (`spaceId`, `documentKind`, `tags`) are structural
- * requirements of the builders below: `isEventVisibleToScope` denies a subscriber whose
- * token scope does not cover them, so a publisher that forgets one silently either
- * leaks or drops the event. Typing them as required makes that a compile error.
+ * Every entity-scoped event carries `{ spaceId, entityType, entityId, tags }` so
+ * `isEventVisibleToScope` enforces `spaceIds`, `allowedEntityTypes`, and `tagAllowlist` fail-closed.
  */
 
 /** Document identity every document-scoped event must carry for scope filtering. */
@@ -26,6 +27,15 @@ export interface EntityDocumentRef {
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
   readonly tags: readonly string[];
+}
+
+/** Generic entity identity for task/project/comment/custom entity SSE events. */
+export interface EntityScopeRef {
+  readonly entityType: EntityType;
+  readonly id: string;
+  readonly spaceId: SpaceId | null;
+  readonly entitySubtype?: string | null | undefined;
+  readonly tags?: readonly string[] | undefined;
 }
 
 /** The two principal fields an envelope needs; lets a caller override the actor type. */
@@ -38,8 +48,11 @@ export interface EntityChange {
   readonly entity: InkadeEntityKind;
   readonly action: InkadeEntityChangeAction;
   readonly entityId?: string | null | undefined;
+  readonly entitySubtype?: string | null | undefined;
+  readonly target?: EntityRef | null | undefined;
   readonly relatedDocumentId?: DocumentId | null | undefined;
-  readonly highlightId?: HighlightId | null | undefined;
+  readonly taskId?: TaskId | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
   /** Only read by the space/workspace builders; document events always use `doc.id`. */
   readonly documentId?: DocumentId | undefined;
@@ -53,11 +66,41 @@ function toPayload(change: EntityChange): EntityChangedEvent["payload"] {
     entity: change.entity,
     action: change.action,
     ...(change.entityId !== undefined ? { entityId: change.entityId } : {}),
+    ...(change.entitySubtype !== undefined ? { entitySubtype: change.entitySubtype } : {}),
+    ...(change.target !== undefined ? { target: change.target } : {}),
     ...(change.relatedDocumentId !== undefined
       ? { relatedDocumentId: change.relatedDocumentId }
       : {}),
-    ...(change.highlightId !== undefined ? { highlightId: change.highlightId } : {}),
+    ...(change.taskId !== undefined ? { taskId: change.taskId } : {}),
+    ...(change.projectId !== undefined ? { projectId: change.projectId } : {}),
     ...(change.meta !== undefined ? { meta: change.meta } : {}),
+  };
+}
+
+/** Generic multi-entity event envelope builder carrying complete scope tuple. */
+export function entityChanged(
+  actor: EntityChangeActor,
+  ref: EntityScopeRef,
+  change: EntityChange,
+): EntityChangedEvent {
+  return {
+    type: "entity.changed",
+    workspaceId: actor.workspaceId,
+    spaceId: ref.spaceId,
+    entityType: ref.entityType,
+    entityId: ref.id,
+    ...(ref.tags !== undefined ? { tags: ref.tags } : {}),
+    actorType: actor.actorType,
+    payload: {
+      ...toPayload(change),
+      entityId: change.entityId ?? ref.id,
+      ...(ref.entitySubtype !== undefined && change.entitySubtype === undefined
+        ? { entitySubtype: ref.entitySubtype }
+        : {}),
+      ...(change.target === undefined
+        ? { target: { entityType: ref.entityType, entityId: ref.id } }
+        : {}),
+    },
   };
 }
 
@@ -71,6 +114,8 @@ export function documentEntityChanged(
     type: "entity.changed",
     workspaceId: actor.workspaceId,
     spaceId: doc.spaceId,
+    entityType: "document",
+    entityId: doc.id,
     documentId: doc.id,
     documentKind: doc.kind,
     tags: doc.tags,
@@ -81,7 +126,7 @@ export function documentEntityChanged(
 
 /**
  * Envelope for an entity that belongs to a space but to no document (space, briefing job).
- * `null` is only for space-template schemas, which are workspace-wide.
+ * `null` is only for workspace-wide objects such as token/preferences/global templates.
  */
 export function spaceEntityChanged(
   actor: EntityChangeActor,
@@ -92,13 +137,15 @@ export function spaceEntityChanged(
     type: "entity.changed",
     workspaceId: actor.workspaceId,
     spaceId,
+    entityType: "space",
+    ...(change.entityId ? { entityId: change.entityId } : {}),
     ...(change.documentId !== undefined ? { documentId: change.documentId } : {}),
     actorType: actor.actorType,
     payload: toPayload(change),
   };
 }
 
-/** Envelope for a workspace-scoped entity (token, preferences, template, saved view, …). */
+/** Envelope for a workspace-scoped entity (template, preferences, saved view, …). */
 export function workspaceEntityChanged(
   actor: EntityChangeActor,
   change: EntityChange,
@@ -111,6 +158,15 @@ export function workspaceEntityChanged(
     actorType: actor.actorType,
     payload: toPayload(change),
   };
+}
+
+export function publishEntityChanged(
+  sseHub: EntityChangedPublisher,
+  actor: EntityChangeActor,
+  ref: EntityScopeRef,
+  change: EntityChange,
+): void {
+  sseHub.publish(entityChanged(actor, ref, change));
 }
 
 export function publishDocumentEntityChanged(

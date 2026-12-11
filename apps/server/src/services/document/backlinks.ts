@@ -1,6 +1,8 @@
 import {
+  asDocumentId,
   evaluateScopeAccess,
   rewriteWikilinksTitle,
+  slugifyTitle,
   type DocumentId,
   type DocumentRecord,
   type Space,
@@ -32,7 +34,7 @@ async function syncOutlineBacklinkNodes(
       continue;
     }
     if (!outlineChanged) {
-      await deps.repos.revisionLinkRepo.ensureOutlineBaselineRevision(
+      await deps.repos.revisionRepo.ensureOutlineBaselineRevision(
         { id: srcDoc.id, version: latestVersion, createdAt: srcDoc.createdAt },
         now,
       );
@@ -51,7 +53,7 @@ async function syncOutlineBacklinkNodes(
   }
 
   if (outlineChanged) {
-    await deps.repos.revisionLinkRepo.recordOutlinePostMutationRevision({
+    await deps.repos.revisionRepo.recordOutlinePostMutationRevision({
       documentId: srcDoc.id,
       currentVersion: latestVersion,
       actorType: principal.actorType,
@@ -71,16 +73,34 @@ export async function syncRenamedDocumentBacklinks(
   newTitle: string,
   allSpaces: readonly Space[],
 ): Promise<DocumentRecord[]> {
-  const candidateSrcIds = await deps.repos.revisionLinkRepo.listIncomingLinkSourceDocIds(
-    principal.workspaceId,
-    documentId,
-    current.title,
-  );
+  const [resolvedLinks, unresolvedLinks] = await Promise.all([
+    deps.repos.entityLinkRepo.listBacklinks(principal.workspaceId, "document", documentId),
+    deps.repos.entityLinkRepo.listLinks(principal.workspaceId, {
+      srcType: "document",
+      dstType: "document",
+      includeUnresolved: true,
+      limit: 500,
+    }),
+  ]);
+  const titleKey = current.title.trim().toLowerCase();
+  const slugKey = slugifyTitle(current.slug);
+  const sourceDocIdSet = new Set<DocumentId>();
+  for (const link of resolvedLinks) {
+    if (link.srcType === "document") sourceDocIdSet.add(asDocumentId(link.srcId));
+  }
+  for (const link of unresolvedLinks) {
+    if (link.srcType !== "document" || !link.dstUnresolvedKey) continue;
+    const key = link.dstUnresolvedKey.trim().toLowerCase();
+    if (key === titleKey || key === slugKey) {
+      sourceDocIdSet.add(asDocumentId(link.srcId));
+    }
+  }
+
   const now = new Date().toISOString();
   const isUnrestrictedAdmin = checkUnrestrictedAdmin(principal);
 
   const touchedSources: DocumentRecord[] = [];
-  for (const srcId of candidateSrcIds) {
+  for (const srcId of sourceDocIdSet) {
     if (srcId === documentId) continue;
     const srcDoc = await deps.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
     if (!srcDoc || srcDoc.trashedAt !== null) continue;
@@ -89,7 +109,7 @@ export async function syncRenamedDocumentBacklinks(
       !evaluateScopeAccess(
         principal.scope,
         "write",
-        { spaceId: srcDoc.spaceId, kind: srcDoc.kind, tags: srcDoc.tags },
+        { entityType: "document", spaceId: srcDoc.spaceId, tags: srcDoc.tags },
         allSpaces,
       ).allowed
     ) {

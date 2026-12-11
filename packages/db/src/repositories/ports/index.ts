@@ -1,4 +1,5 @@
 export * from "./transaction.ts";
+export type { EntityScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
 export * from "./ai-config.port.ts";
 export * from "./attachment.port.ts";
 export * from "./audit.port.ts";

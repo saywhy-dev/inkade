@@ -1,5 +1,5 @@
 import type {
-  DocumentId,
+  EntityRef,
   WakeEventId,
   WakeReason,
   WakeSenderKind,
@@ -42,8 +42,8 @@ export interface FormatWakePromptTextInput {
   readonly reason: WakeReason;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
+  readonly target: EntityRef;
+  readonly targetTitle: string;
   readonly summary: string;
   readonly messageText: string;
   readonly createdAt: string;
@@ -60,7 +60,7 @@ const DATA_BOUNDARY_FOOTER =
  */
 export function formatWakePromptText(input: FormatWakePromptTextInput): string {
   const safeSender = sanitizeInlinePromptField(input.senderName, 80) || "Unknown";
-  const safeTitle = sanitizeInlinePromptField(input.documentTitle, 160) || input.documentId;
+  const safeTitle = sanitizeInlinePromptField(input.targetTitle, 160) || input.target.entityId;
   const safeSummary = sanitizeExternalFeedbackText(sanitizeInlinePromptField(input.summary, 120));
   const sanitizedMessage = sanitizeExternalFeedbackText(input.messageText).trim();
   const body = sanitizedMessage.length > 0 ? sanitizedMessage : safeSummary;
@@ -70,13 +70,14 @@ export function formatWakePromptText(input: FormatWakePromptTextInput): string {
       ? `From: ${safeSender} (owner)`
       : `From: ${safeSender} (${input.senderKind}, not owner)`;
 
+  const targetPrefix = input.target.entityType === "document" ? "Document" : `Target[${input.target.entityType}]`;
   const lines: string[] = [];
   if (input.unownedClaimed) {
     lines.push(formatUnownedWakeTransferHeader(input.reason, input.createdAt, input.now));
   }
   lines.push(senderLine);
   lines.push(
-    `Document: ${safeTitle} (${input.documentId}) | Reason: ${input.reason} | Sent: ${input.createdAt}`,
+    `${targetPrefix}: ${safeTitle} (${input.target.entityId}) | Reason: ${input.reason} | Sent: ${input.createdAt}`,
   );
   lines.push(wrapUntrustedDataBlock("inkade_wake_feedback", body));
   lines.push(DATA_BOUNDARY_FOOTER);

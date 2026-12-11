@@ -1,106 +1,136 @@
 import {
-  evaluateScopeAccess,
   evaluateViewQueryOnDocuments,
+  InkadeError,
+  resolveEffectivePropertySchema,
+  viewQueryRequestSchema,
   type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
   type ViewQueryRequest,
   type ViewQueryResponse,
 } from "@inkade/core";
-import type { DocumentRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import {
-  indexSpaceSchemaFields,
-  mergeSpacePropertySchemaFields,
-} from "./public-view-renderer.ts";
+  queryEntitiesOp,
+  type EntityQueryDeps,
+  type QueryEntitiesInput,
+  type QueryEntitiesResponse,
+} from "./entity-query-helpers.ts";
 import {
-  assertScope,
-  getAllWorkspaceSpaces,
-  scanAuthorizedSummaries,
-} from "./scope-guard.ts";
+  discoverSchemaOp,
+  type DiscoverGuidanceMetaItem,
+  type DiscoverSchemaInput,
+  type DiscoverSchemaResponse,
+} from "./entity-schema-discover.ts";
+import { assertScope, buildEntityScopePushdown, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
-const MAX_VIEW_QUERY_SCAN_DOCS = 5_000;
+export type ViewQueryServiceDeps = EntityQueryDeps;
+export type {
+  DiscoverGuidanceMetaItem,
+  DiscoverSchemaInput,
+  DiscoverSchemaResponse,
+  QueryEntitiesInput,
+  QueryEntitiesResponse,
+};
+
+function buildSpaceChain(allSpaces: readonly Space[], spaceId: SpaceId): Space[] {
+  const byId = new Map(allSpaces.map((s) => [s.id, s]));
+  const chain: Space[] = [];
+  const seen = new Set<SpaceId>();
+  let cur: SpaceId | null = spaceId;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const found = byId.get(cur);
+    if (!found) break;
+    chain.push(found);
+    cur = found.parentId;
+  }
+  return chain.reverse();
+}
 
 export class ViewQueryService {
-  constructor(
-    private readonly documentRepo: DocumentRepo,
-    private readonly spaceRepo: SpaceRepo,
-    private readonly propertySchemaRepo: PropertySchemaRepo,
-  ) {}
+  constructor(private readonly deps: ViewQueryServiceDeps) {}
 
-  async queryView(principal: Principal, input: ViewQueryRequest): Promise<ViewQueryResponse> {
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.spaceRepo,
+  private async resolveDocumentSchemaFields(
+    principal: Principal,
+    allSpaces: readonly Space[],
+    spaceId?: SpaceId,
+  ): Promise<PropertyFieldDefinition[]> {
+    const schemas = await this.deps.entityPropertyRepo.listPropertySchemas(
       principal.workspaceId,
+      "document",
     );
+    const workspaceLayer = schemas.find((s) => s.scopeType === "workspace")?.fields;
+    const spaceChain = spaceId
+      ? buildSpaceChain(allSpaces, spaceId).map(
+          (sp) => schemas.find((s) => s.scopeType === "space" && s.scopeId === sp.id)?.fields ?? [],
+        )
+      : [];
+    return resolveEffectivePropertySchema({ workspace: workspaceLayer, spaceChain });
+  }
 
-    if (input.spaceId) {
-      const targetExists = allSpaces.some((space) => space.id === input.spaceId);
-      if (targetExists) {
-        assertScope(
-          principal.scope,
-          "read",
-          { spaceId: input.spaceId, resourceType: "space" },
-          allSpaces,
-        );
-      } else {
-        return {
-          documents: [],
-          totalCount: 0,
-          limit: Math.max(1, Math.min(200, input.limit ?? 50)),
-          offset: Math.max(0, input.offset ?? 0),
-          hasMore: false,
-          schemaFields: [],
-          numericAggregates: [],
-        };
+  async queryView(principal: Principal, rawInput: ViewQueryRequest): Promise<ViewQueryResponse> {
+    const request = viewQueryRequestSchema.parse(rawInput);
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+
+    if (request.spaceId) {
+      if (!allSpaces.some((s) => s.id === request.spaceId)) {
+        throw new InkadeError("NOT_FOUND", `Space "${request.spaceId}" not found`);
       }
-    }
-
-    const { documents: authorizedDocs, truncated: scanTruncated } = await scanAuthorizedSummaries(
-      {
-        documentRepo: this.documentRepo,
-        spaceRepo: this.spaceRepo,
-      },
-      principal,
-      {
+      assertScope(
+        principal.scope,
+        "read",
+        {
+          entityType: "document",
+          spaceId: request.spaceId,
+        },
         allSpaces,
-        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
-        ...(input.kind !== undefined ? { kind: input.kind } : {}),
-        ...(input.pinnedOnly !== undefined ? { pinnedOnly: input.pinnedOnly } : {}),
-        maxDocuments: MAX_VIEW_QUERY_SCAN_DOCS,
-      },
-    );
-
-    let schemaFields: PropertyFieldDefinition[] = [];
-    if (input.spaceId) {
-      const schema = await this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
-        spaceId: input.spaceId,
-      });
-      if (schema) {
-        schemaFields = [...schema.fields];
-      }
-    } else {
-      const allSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
-      const schemaBySpaceId = indexSpaceSchemaFields(allSchemas);
-      const allowedSpaceIds = allSchemas
-        .map((schema) => schema.spaceId)
-        .filter((spaceId): spaceId is NonNullable<typeof spaceId> =>
-          Boolean(
-            spaceId &&
-              evaluateScopeAccess(
-                principal.scope,
-                "read",
-                { spaceId, resourceType: "space" },
-                allSpaces,
-              ).allowed,
-          ),
-        );
-      schemaFields = mergeSpacePropertySchemaFields(schemaBySpaceId, allowedSpaceIds);
+      );
     }
 
-    const evaluated = evaluateViewQueryOnDocuments(authorizedDocs, schemaFields, input);
-    return {
-      ...evaluated,
-      hasMore:
-        evaluated.offset + evaluated.documents.length < evaluated.totalCount || scanTruncated,
-    };
+    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document", {
+      spaceId: request.spaceId,
+      ...(request.kind ? { entitySubtypes: [request.kind] } : {}),
+      tag: request.tag,
+    });
+    if (pushdown.isEmpty) {
+      return {
+        items: [],
+        totalCount: 0,
+        limit: request.limit,
+        offset: request.offset,
+        facets: { tags: [], spaces: [], propertyValues: {} },
+        resolvedColumns: [],
+        availableFields: [],
+      };
+    }
+
+    const [docs, fields] = await Promise.all([
+      this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+        spaceIds: pushdown.filter.spaceIds,
+        allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+        tagAllowlist: pushdown.filter.tagAllowlist,
+        allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+        spaceId: request.spaceId,
+        kind: request.kind,
+        tag: request.tag,
+        query: request.query,
+        limit: 500,
+      }),
+      this.resolveDocumentSchemaFields(principal, allSpaces, request.spaceId),
+    ]);
+
+    return evaluateViewQueryOnDocuments(docs, fields, request);
+  }
+
+  queryEntities(principal: Principal, input: QueryEntitiesInput): Promise<QueryEntitiesResponse> {
+    return queryEntitiesOp(this.deps, principal, input);
+  }
+
+  discoverSchema(
+    principal: Principal,
+    input: DiscoverSchemaInput = {},
+  ): Promise<DiscoverSchemaResponse> {
+    return discoverSchemaOp(this.deps, principal, input);
   }
 }
