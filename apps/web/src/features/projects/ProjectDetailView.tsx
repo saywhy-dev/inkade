@@ -60,6 +60,40 @@ export interface ProjectDetailViewProps {
 
 type ProjectUpdatePatch = Parameters<ReturnType<typeof useLocalFirstProjectMutations>["update"]["mutateAsync"]>[0]["patch"];
 
+function ProjectStatusSelect({
+  status,
+  disabled,
+  onChange,
+}: {
+  readonly status: ProjectRecord["status"];
+  readonly disabled: boolean;
+  readonly onChange: (nextStatus: ProjectRecord["status"]) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Select disabled={disabled} onValueChange={(val) => { if (val && val !== status) onChange(val); }} value={status}>
+      <SelectTrigger size="sm">
+        <SelectValue>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className={cn("size-1.5 rounded-full", getProjectStatusStyle(status).dotClass)} />
+            {t(getProjectStatusLabelKey(status))}
+          </span>
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {PROJECT_STATUS_ORDER.map((s) => (
+          <SelectItem key={s} value={s}>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className={cn("size-1.5 rounded-full", getProjectStatusStyle(s).dotClass)} />
+              {t(getProjectStatusLabelKey(s))}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
 function ProjectOverviewCard({
   project,
   space,
@@ -112,19 +146,7 @@ function ProjectOverviewCard({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t("projects.statusLabel")}</span>
-          <Select disabled={isReadOnly} onValueChange={(val) => { if (val && val !== project.status) void onPatchProject({ status: val }); }} value={project.status}>
-            <SelectTrigger size="sm"><SelectValue /></SelectTrigger>
-            <SelectPopup>
-              {PROJECT_STATUS_ORDER.map((s) => (
-                <SelectItem key={s} value={s}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span aria-hidden="true" className={cn("size-1.5 rounded-full", getProjectStatusStyle(s).dotClass)} />
-                    {t(getProjectStatusLabelKey(s))}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <ProjectStatusSelect disabled={isReadOnly} onChange={(status) => void onPatchProject({ status })} status={project.status} />
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t("projects.startDateLabel")}</span>

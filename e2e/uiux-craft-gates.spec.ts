@@ -442,6 +442,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
       }
     });
 
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoAndWaitReady(page, "/tasks?view=agenda", page.getByTestId("tasks-agenda-view"));
     await expect(
@@ -456,6 +459,17 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
       agendaCls,
       `Agenda cold-load CLS was ${agendaCls.toFixed(4)} (${JSON.stringify(clsEntries)})`,
     ).toBeLessThan(0.05);
+
+    // Switching away from Agenda view must never throw null-ref rAF pageerror, and Tablet 1024 single-line task titles stay legible.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByRole("button", { name: "清单", exact: true }).click();
+    const tabletTitle = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first().locator("p", { hasText: taskTitle }).first();
+    await expect(tabletTitle).toBeVisible();
+    const titleBox = await tabletTitle.boundingBox();
+    expect(titleBox?.width ?? 0, "Tablet 1024 single-line task title width").toBeGreaterThanOrEqual(120);
+    await page.getByRole("link", { name: /项目/ }).first().click();
+    await waitForTwoFrames(page);
+    expect(pageErrors, `Unexpected Agenda unmount pageerrors: ${pageErrors.join("; ")}`).toEqual([]);
   });
 
   test("6. Nonexistent document renders 404 card with primary Back-to-Library action", async ({

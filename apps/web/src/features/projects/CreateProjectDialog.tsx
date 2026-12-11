@@ -99,14 +99,18 @@ function CreateProjectPrimaryFields({
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">{t("projects.spaceLabel")}</span>
           <Select onValueChange={(v) => v && onPatch({ spaceId: v })} value={draft.spaceId}>
-            <SelectTrigger data-testid="create-project-space" size="sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger data-testid="create-project-space" size="sm">
+              <SelectValue>{activeSpaces.find((s) => s.id === draft.spaceId)?.name ?? ""}</SelectValue>
+            </SelectTrigger>
             <SelectPopup>{activeSpaces.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectPopup>
           </Select>
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">{t("projects.statusLabel")}</span>
           <Select onValueChange={(v) => v && onPatch({ status: v })} value={draft.status}>
-            <SelectTrigger data-testid="create-project-status" size="sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger data-testid="create-project-status" size="sm">
+              <SelectValue>{t(getProjectStatusLabelKey(draft.status))}</SelectValue>
+            </SelectTrigger>
             <SelectPopup>{PROJECT_STATUS_ORDER.map((s) => <SelectItem key={s} value={s}>{t(getProjectStatusLabelKey(s))}</SelectItem>)}</SelectPopup>
           </Select>
         </div>

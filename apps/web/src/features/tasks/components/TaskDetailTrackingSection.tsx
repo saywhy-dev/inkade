@@ -25,6 +25,12 @@ import { useEffect, useMemo, useState } from "react";
 import { formatTimestamp, getTodayDailyDate } from "../../shell/dates.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
+const FOCUS_MODE_LABEL_KEYS: Readonly<Record<FocusSessionMode, "tasks.focusModePomodoro" | "tasks.focusModeDeepWork" | "tasks.focusModeStopwatch">> = {
+  pomodoro: "tasks.focusModePomodoro",
+  deep_work: "tasks.focusModeDeepWork",
+  stopwatch: "tasks.focusModeStopwatch",
+};
+
 function formatElapsedMmSs(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(safe / 60);
@@ -71,7 +77,7 @@ function TaskFocusTimerSubSection({ task, readonly }: { readonly task: TaskRecor
         ) : !readonly ? (
           <div className="flex items-center gap-1.5">
             <Select onValueChange={(v) => v && setFocusMode(v)} value={focusMode}>
-              <SelectTrigger className="h-7 w-auto text-xs" size="sm"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-7 w-auto text-xs" size="sm"><SelectValue>{t(FOCUS_MODE_LABEL_KEYS[focusMode])}</SelectValue></SelectTrigger>
               <SelectPopup>
                 <SelectItem value="pomodoro">{t("tasks.focusModePomodoro")}</SelectItem>
                 <SelectItem value="deep_work">{t("tasks.focusModeDeepWork")}</SelectItem>
@@ -129,7 +135,7 @@ function TaskRemindersSubSection({ task, readonly }: { readonly task: TaskRecord
           <DatePicker ariaLabel={t("tasks.remindersTitle")} className="w-32" onChange={setRemDate} size="xs" value={remDate} />
           <TimePicker ariaLabel={t("tasks.startTimeLabel")} className="w-24" onChange={setRemTime} size="xs" value={remTime} />
           <Select onValueChange={(v) => v && setRemChannel(v)} value={remChannel}>
-            <SelectTrigger className="h-7 w-24 text-xs" size="sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-7 w-24 text-xs" size="sm"><SelectValue>{remChannel === "push" ? t("tasks.reminderChannelPush") : t("tasks.reminderChannelInApp")}</SelectValue></SelectTrigger>
             <SelectPopup>
               <SelectItem value="in_app">{t("tasks.reminderChannelInApp")}</SelectItem>
               <SelectItem value="push">{t("tasks.reminderChannelPush")}</SelectItem>

@@ -125,7 +125,7 @@ export function TasksQuickAddBar(props: TasksQuickAddBarProps): React.ReactEleme
           </SegmentedControl>
           {onSelectSpaceId && activeSpaces.length > 0 && resolvedSpaceId ? (
             <Select onValueChange={(v) => v && onSelectSpaceId(asSpaceId(v))} value={resolvedSpaceId}>
-              <SelectTrigger aria-label={t("projects.spaceLabel")} className="h-8 w-28 text-xs" size="sm"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("projects.spaceLabel")} className="h-8 w-28 text-xs" size="sm"><SelectValue>{activeSpaces.find((s) => s.id === resolvedSpaceId)?.name ?? ""}</SelectValue></SelectTrigger>
               <SelectPopup>{activeSpaces.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectPopup>
             </Select>
           ) : null}

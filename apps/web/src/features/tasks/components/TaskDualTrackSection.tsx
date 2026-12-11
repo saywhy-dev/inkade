@@ -90,7 +90,7 @@ function DelegatePopoverControl({
         <div className="flex flex-col gap-2">
           <span className="text-xs font-semibold text-foreground">{t("tasks.delegateToAgentBtn")}</span>
           <Select onValueChange={(v) => v && setAdeKind(v)} value={adeKind}>
-            <SelectTrigger data-testid="task-delegate-host-select" size="sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger data-testid="task-delegate-host-select" size="sm"><SelectValue>{formatHostDisplayName(adeKind)}</SelectValue></SelectTrigger>
             <SelectPopup>{HOST_BRAND_REGISTRY.map((host) => <SelectItem key={host.canonicalKey} value={host.canonicalKey}>{formatHostDisplayName(host.canonicalKey)}</SelectItem>)}</SelectPopup>
           </Select>
           <Input data-testid="task-delegate-prompt-input" onChange={(e) => setPrompt(e.target.value)} placeholder={t("tasks.delegatePromptPlaceholder")} size="sm" value={prompt} />

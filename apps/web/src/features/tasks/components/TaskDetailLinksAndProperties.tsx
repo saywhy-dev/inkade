@@ -34,6 +34,15 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
+function resolveLinkRelationLabel(
+  relationKind: EntityLinkRelationKind,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (relationKind === "blocks") return t("tasks.linksRelationBlocks");
+  if (relationKind === "derived_from") return t("tasks.linksRelationDerivedFrom");
+  return t("tasks.linksRelationRelatesTo");
+}
+
 function mergeTaskSchemaFields(
   schemas: readonly EntityPropertySchema[],
   task: TaskRecord,
@@ -123,7 +132,7 @@ function TaskLinksSubSection({
             return (
               <div className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/20 px-2.5 py-1 text-xs" key={link.id}>
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <Badge size="sm" variant="outline">{link.relationKind}</Badge>
+                  <Badge size="sm" variant="outline">{resolveLinkRelationLabel(link.relationKind, t)}</Badge>
                   {targetType === "document" && targetId && onOpenDocument ? (
                     <button className="truncate text-left font-medium text-foreground hover:underline" onClick={() => onOpenDocument(asDocumentId(targetId))} type="button">{label}</button>
                   ) : (
@@ -144,7 +153,7 @@ function TaskLinksSubSection({
         <div className="flex flex-wrap items-center gap-1.5">
           <OptionalSelect className="min-w-36 flex-1" emptyLabel={t("common.clear")} onValueChange={setSelectedDocId} options={workspaceDocs.slice(0, 50).map((d) => ({ value: d.id, label: resolveDocumentDisplayTitle(d, t("common.untitled")) }))} placeholder={t("tasks.linksAddDocPlaceholder")} size="sm" value={selectedDocId} />
           <Select onValueChange={(v) => v && setRelationKind(v)} value={relationKind}>
-            <SelectTrigger className="h-8 w-28 text-xs" size="sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8 w-28 text-xs" size="sm"><SelectValue>{resolveLinkRelationLabel(relationKind, t)}</SelectValue></SelectTrigger>
             <SelectPopup>
               <SelectItem value="relates_to">{t("tasks.linksRelationRelatesTo")}</SelectItem>
               <SelectItem value="blocks">{t("tasks.linksRelationBlocks")}</SelectItem>

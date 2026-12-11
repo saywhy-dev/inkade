@@ -31,7 +31,7 @@ export interface TaskCardBodyProps {
 function resolveTaskCardBodyLayoutClass(compact: boolean, isSingleLine: boolean): string {
   if (compact) return "flex min-w-0 flex-1 items-start justify-between gap-1.5";
   if (isSingleLine) {
-    return "flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-x-3";
+    return "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1";
   }
   return "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between";
 }
@@ -42,14 +42,9 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
   const isSingleLine = !compact && !(props.showDetails ?? true);
 
   return (
-    <div className={cn("relative flex gap-2", isSingleLine ? "items-start sm:items-center" : "items-start")}>
+    <div className="relative flex items-start gap-2">
       {model.showLeadingBatch && props.onToggleBatchSelect ? (
-        <div
-          className={cn(
-            "flex shrink-0 items-center",
-            isSingleLine ? "max-sm:mt-0.5 sm:mt-0" : "mt-0.5",
-          )}
-        >
+        <div className="mt-0.5 flex shrink-0 items-center">
           <TaskLeadingBatchToggle
             checkedForBatch={checkedForBatch}
             cleanTitle={model.cleanTitle}
@@ -59,7 +54,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
         </div>
       ) : null}
       <div
-        className={cn("shrink-0", isSingleLine ? "max-sm:mt-0.5 sm:mt-0" : "mt-0.5")}
+        className="mt-0.5 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -86,7 +81,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
         </button>
       </div>
       <div className={resolveTaskCardBodyLayoutClass(compact, isSingleLine)}>
-        <div className={cn("min-w-0", isSingleLine ? "max-sm:w-full sm:flex-1" : "flex-1")}>
+        <div className={cn("min-w-0", isSingleLine ? "min-w-[min(100%,14rem)] flex-1" : "flex-1")}>
           <TaskCardTitle
             cleanMarkdownTitle={model.cleanMarkdownTitle}
             cleanTitle={model.cleanTitle}
@@ -100,7 +95,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
         <div
           className={
             isSingleLine
-              ? "flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:flex-nowrap sm:gap-2"
+              ? "flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2"
               : "flex shrink-0 items-center"
           }
         >

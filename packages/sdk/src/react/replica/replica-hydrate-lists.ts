@@ -55,6 +55,7 @@ export async function hydrateDocumentListsFromReplica(
       queryClient.setQueryData(queryKey, value, setDataOpts);
       return;
     }
+    if (queryClient.getQueryState(queryKey)?.status === "error") return;
     const existing = queryClient.getQueryData<readonly DocumentSummary[]>(queryKey);
     if (existing === undefined) {
       queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });

@@ -115,9 +115,10 @@ async function hydrateDocumentDetailsFromReplica(
     const snapshot = await readReplicaDocumentSnapshot(replicaStore, docId);
     const doc = snapshot?.document ?? null;
     if (doc) {
-      const existingCached = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId));
-      if (!existingCached || doc.version > existingCached.version) {
-        queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
+      const docKey = inkadeQueryKeys.document(docId);
+      const existingCached = queryClient.getQueryData<DocumentRecord>(docKey);
+      if ((isOffline || queryClient.getQueryState(docKey)?.status !== "error") && (!existingCached || doc.version > existingCached.version)) {
+        queryClient.setQueryData(docKey, doc, setDataOpts);
         appliedDocumentIds.add(docId);
       }
       if (doc.kind === "outline") {
@@ -139,10 +140,12 @@ async function hydrateDocumentDetailsFromReplica(
             replicaLatestNodeUpdate: latestNodeUpdate(outline.nodes),
           })
         ) {
-          if (outlineNodeSignature(cachedNodes) !== outlineNodeSignature(outline.nodes)) {
-            appliedDocumentIds.add(docId);
+          if (isOffline || queryClient.getQueryState(inkadeQueryKeys.outlineNodes(docId))?.status !== "error") {
+            if (outlineNodeSignature(cachedNodes) !== outlineNodeSignature(outline.nodes)) {
+              appliedDocumentIds.add(docId);
+            }
+            queryClient.setQueryData(inkadeQueryKeys.outlineNodes(docId), outline.nodes, setDataOpts);
           }
-          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(docId), outline.nodes, setDataOpts);
         }
         if (doc.dailyDate) {
           const existingDaily = queryClient.getQueryData<DailyOutlineResponse>(
@@ -162,39 +165,30 @@ async function hydrateDocumentDetailsFromReplica(
               replicaLatestNodeUpdate: latestNodeUpdate(outline.nodes),
             })
           ) {
-            const dailyChanged =
-              !existingDaily ||
-              existingDaily.document.version !== doc.version ||
-              outlineNodeSignature(existingDaily.nodes) !== outlineNodeSignature(outline.nodes);
-            if (dailyChanged) appliedDocumentIds.add(docId);
-            queryClient.setQueryData(
-              inkadeQueryKeys.dailyOutline(doc.dailyDate),
-              { document: doc, nodes: outline.nodes, created: false },
-              setDataOpts,
-            );
+            if (isOffline || queryClient.getQueryState(inkadeQueryKeys.dailyOutline(doc.dailyDate))?.status !== "error") {
+              const dailyChanged =
+                !existingDaily ||
+                existingDaily.document.version !== doc.version ||
+                outlineNodeSignature(existingDaily.nodes) !== outlineNodeSignature(outline.nodes);
+              if (dailyChanged) appliedDocumentIds.add(docId);
+              queryClient.setQueryData(
+                inkadeQueryKeys.dailyOutline(doc.dailyDate),
+                { document: doc, nodes: outline.nodes, created: false },
+                setDataOpts,
+              );
+            }
           }
         }
       }
     }
-    const baseCommentsKey = inkadeQueryKeys.entityComments({
-      targetType: "document",
-      targetId: docId,
-    });
-    const comments = await readReplicaEntityComments(replicaStore, {
-      targetType: "document",
-      targetId: docId,
-    });
-    if (hasBootstrap || comments.length > 0 || doc !== null) {
-      if (!queryClient.getQueryCache().find({ queryKey: baseCommentsKey })) {
-        queryClient.setQueryData(baseCommentsKey, comments, setDataOpts);
+      const baseCommentsKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId });
+      const comments = await readReplicaEntityComments(replicaStore, { targetType: "document", targetId: docId });
+      if (hasBootstrap || comments.length > 0 || doc !== null) {
+        if (!queryClient.getQueryCache().find({ queryKey: baseCommentsKey })) {
+          queryClient.setQueryData(baseCommentsKey, comments, setDataOpts);
+        }
+        await syncCommentCachesFromReplica(queryClient, replicaStore, { targetType: "document", targetId: docId }, isOffline ? setDataOpts : { ...(setDataOpts ?? {}), skipUnsettled: true });
       }
-      await syncCommentCachesFromReplica(
-        queryClient,
-        replicaStore,
-        { targetType: "document", targetId: docId },
-        setDataOpts,
-      );
-    }
   }
   return appliedDocumentIds;
 }
@@ -231,12 +225,14 @@ async function hydrateDailyAndOfflineDerivedCaches(
         replicaLatestNodeUpdate: latestNodeUpdate(daily.nodes),
       })
     ) {
-      const dailyChanged =
-        !existingDaily ||
-        existingDaily.document.version !== daily.document.version ||
-        outlineNodeSignature(existingDaily.nodes) !== outlineNodeSignature(daily.nodes);
-      if (dailyChanged) appliedDailyDocumentIds.add(daily.document.id);
-      queryClient.setQueryData(q.queryKey, daily, setDataOpts);
+      if (isOffline || q.state.status !== "error") {
+        const dailyChanged =
+          !existingDaily ||
+          existingDaily.document.version !== daily.document.version ||
+          outlineNodeSignature(existingDaily.nodes) !== outlineNodeSignature(daily.nodes);
+        if (dailyChanged) appliedDailyDocumentIds.add(daily.document.id);
+        queryClient.setQueryData(q.queryKey, daily, setDataOpts);
+      }
     }
   }
 
@@ -320,10 +316,8 @@ export async function hydrateQueryClientFromReplica(
   const isOffline = options.online === false;
 
   const setListSafely = <T,>(queryKey: readonly unknown[], value: T): void => {
-    if (isOffline) {
-      queryClient.setQueryData(queryKey, value, setDataOpts);
-      return;
-    }
+    if (isOffline) { queryClient.setQueryData(queryKey, value, setDataOpts); return; }
+    if (queryClient.getQueryState(queryKey)?.status === "error") return;
     if (queryClient.getQueryData(queryKey) === undefined) {
       queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
     }

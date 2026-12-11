@@ -507,7 +507,8 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
 
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByTestId("task-links-section")).toContainText("blocks");
+    await expect(drawer.getByTestId("task-links-section")).toContainText(/阻塞|Blocks/i);
+    await expect(drawer.getByTestId("task-links-section")).not.toContainText("relates_to");
     await expect(drawer.getByTestId("task-custom-properties-section")).toContainText(
       "Domain Labels",
     );

@@ -92,7 +92,7 @@
   4. **Server 集成与错误断言夹具**：[`apps/server/src/test/harness.ts`](../apps/server/src/test/harness.ts)（`startTestServer`、`createCookieFetch`、`makeOwnerPrincipal`、`registerAutoCleanup`、`expectInkadeError`）。
   5. **Web DOM 与异步条件夹具**：[`apps/web/src/test-utils/dom-harness.ts`](../apps/web/src/test-utils/dom-harness.ts)（`dom-harness`、`waitForCondition`）。
   6. **Clipper WebExtension 内存夹具**：[`apps/clipper/src/test-helpers/mock-webext.ts`](../apps/clipper/src/test-helpers/mock-webext.ts)（`installWebExtMock`、`createMemoryStorageArea`）。
-  7. **Mobile Headless RN 屏幕测试夹具**：[`apps/mobile/src/test-utils/screen-harness.tsx`](../apps/mobile/src/test-utils/screen-harness.tsx)（零新增第三方测试库，覆盖全 11 个原生页面真实组件渲染与交互断言）。
+  7. **Mobile Headless RN 屏幕测试夹具**：[`apps/mobile/src/test-utils/rn-screen-harness.tsx`](../apps/mobile/src/test-utils/rn-screen-harness.tsx)（零新增第三方测试库，覆盖全 11 个原生页面真实组件渲染与交互断言）。
 - **测试防腐红线**（由 `eslint.config.mjs` 与 `check:test-hygiene` 双重拦截）：
   - 严禁 `.only()` 提交；
   - 严禁单元测试使用 `Bun.spawnSync(["bun", "-e", ...])` 拉起子进程（改用进程内夹具与 `test-preload.ts`）；

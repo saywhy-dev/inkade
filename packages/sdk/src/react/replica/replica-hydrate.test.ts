@@ -447,4 +447,114 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
     const offlineData = queryClient.getQueryData<{ pages: Array<{ tasks: TaskRecord[] }> }>(errorKey);
     expect(offlineData?.pages[0]?.tasks.map((t) => t.id)).toEqual([taskId]);
   });
+
+  test("online hydration never overwrites error-state commentList, spaces, docList, or docDetail queries", async () => {
+    const store = await seedReplica("Server Doc", 2);
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_err_guard",
+      lastSeq: 9,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: null,
+    });
+    const space: Space = {
+      id: SPACE_ID,
+      workspaceId: asWorkspaceId("ws_hydrate"),
+      parentId: null,
+      name: "Research",
+      slug: "research",
+      icon: "book",
+      color: "indigo",
+      defaultKind: "article",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T09:00:00.000Z",
+    };
+    const commentId = asEntityCommentId("cmt_err_guard_1");
+    await store.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord("space", SPACE_ID, space, {
+          spaceId: SPACE_ID,
+          scopeRootType: "space",
+          scopeRootId: SPACE_ID,
+          version: 1,
+          updatedAt: space.updatedAt,
+        }),
+        syncSeq: 8,
+      },
+      {
+        ...buildReplicaEntityRecord(
+          "entity_comment",
+          commentId,
+          {
+            id: commentId,
+            workspaceId: asWorkspaceId("ws_hydrate"),
+            spaceId: SPACE_ID,
+            targetType: "document",
+            targetId: DOC_ID,
+            parentId: null,
+            anchorKind: "entity",
+            anchor: null,
+            bodyMarkdown: "Cached comment",
+            bodyText: "Cached comment",
+            color: null,
+            status: "open",
+            authorType: "human",
+            authorId: null,
+            authorName: "Owner",
+            bindingId: null,
+            trustTier: "owner_authored",
+            version: 1,
+            deletedAt: null,
+            createdAt: "2026-12-09T10:00:00.000Z",
+            updatedAt: "2026-12-09T10:00:00.000Z",
+          },
+          {
+            spaceId: SPACE_ID,
+            scopeRootType: "document",
+            scopeRootId: DOC_ID,
+            version: 1,
+            updatedAt: "2026-12-09T10:00:00.000Z",
+          },
+        ),
+        syncSeq: 9,
+      },
+    ]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spacesKey = inkadeQueryKeys.spaces(false);
+    const docListKey = inkadeQueryKeys.documents({});
+    const docDetailKey = inkadeQueryKeys.document(DOC_ID);
+    const commentsKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: DOC_ID });
+    for (const key of [spacesKey, docListKey, docDetailKey, commentsKey]) {
+      await queryClient
+        .fetchQuery({ queryKey: key, queryFn: () => Promise.reject(new Error("Simulated 500")) })
+        .catch(() => undefined);
+    }
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      changedDocumentIds: [DOC_ID],
+    });
+
+    for (const key of [spacesKey, docListKey, docDetailKey, commentsKey]) {
+      expect(queryClient.getQueryState(key)?.status).toBe("error");
+      expect(queryClient.getQueryData(key)).toBeUndefined();
+    }
+
+    // Offline hydration continues to serve replica fallback cleanly.
+    await hydrateQueryClientFromReplica(queryClient, store, { online: false });
+    expect(queryClient.getQueryState(spacesKey)?.status).toBe("success");
+    expect(queryClient.getQueryState(docListKey)?.status).toBe("success");
+    expect(queryClient.getQueryState(docDetailKey)?.status).toBe("success");
+    expect(queryClient.getQueryState(commentsKey)?.status).toBe("success");
+  });
 });

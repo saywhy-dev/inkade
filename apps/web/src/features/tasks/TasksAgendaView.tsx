@@ -60,7 +60,8 @@ export interface TasksAgendaViewProps {
 
 const AGENDA_PLUGINS = [timeGridPlugin, dayGridPlugin, interactionPlugin, classicTheme];
 
-function ensureAgendaScrollersFocusable(container: HTMLDivElement): void {
+function ensureAgendaScrollersFocusable(container: HTMLDivElement | null): void {
+  if (!container || !container.isConnected) return;
   for (const el of container.querySelectorAll<HTMLElement>("div")) {
     const style = window.getComputedStyle(el);
     const scrollable =
@@ -231,6 +232,7 @@ export function TasksAgendaView({
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const calendarRef = useRef<CalendarRef | null>(null);
   const calendarContainerRef = useRef<HTMLDivElement | null>(null);
+  const datesSetRafRef = useRef<number | null>(null);
   const anytimeRef = useRef<HTMLDivElement | null>(null);
   const [activeDate, setActiveDate] = useState(todayDate);
   const [calendarView, setCalendarView] = useState<AgendaCalendarViewType>("timeGridDay");
@@ -246,11 +248,24 @@ export function TasksAgendaView({
   const calendarHeight = useAgendaCalendarHeight(calendarContainerRef, isLgUp, isMdUp);
   const calendarReady = useAgendaCalendarReady(calendarContainerRef, calendarHeight, calendarView, isLgUp, isMdUp, activeDate);
 
+  useEffect(() => () => {
+    if (datesSetRafRef.current !== null) {
+      window.cancelAnimationFrame(datesSetRafRef.current);
+      datesSetRafRef.current = null;
+    }
+  }, []);
+
   const handleDatesSet = (info: DatesSetInfo): void => {
     const nextCurrentDate = formatLocalIsoDate(info.view.currentStart);
     setActiveDate((prev) => (prev === nextCurrentDate ? prev : nextCurrentDate));
     setVisibleRange((prev) => (prev.start === info.startStr && prev.end === info.endStr ? prev : { start: info.startStr, end: info.endStr }));
-    if (calendarContainerRef.current) window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(calendarContainerRef.current!));
+    if (datesSetRafRef.current !== null) {
+      window.cancelAnimationFrame(datesSetRafRef.current);
+    }
+    datesSetRafRef.current = window.requestAnimationFrame(() => {
+      datesSetRafRef.current = null;
+      ensureAgendaScrollersFocusable(calendarContainerRef.current);
+    });
   };
   const handleEventClick = (info: EventClickInfo): void => {
     const ext = info.event.extendedProps as Partial<AgendaEventExt>;
