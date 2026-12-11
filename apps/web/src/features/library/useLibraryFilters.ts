@@ -10,6 +10,8 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 import {
   buildLibraryFilterSeedKey,
+  buildLibraryRuleUrlPatch,
+  buildLibraryUrlSyncKey,
   type LibraryFilterSeedOptions,
   resolveLibraryFilterSeedValues,
   useLibraryFilterUrlSync,
@@ -103,9 +105,7 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
   const markLocalChange = useLibraryFilterUrlSync({
     isUrlSearchControlled,
     urlKey: seedValues.urlKey,
-    derivedKey: `${singles.kindFilter}|${singles.tagFilter ?? ""}|${
-      singles.spaceFilterId ?? ""
-    }|${singles.pinnedOnly}|${singles.unreadOnly}`,
+    derivedKey: buildLibraryUrlSyncKey(buildLibraryRuleUrlPatch(rules)),
     setOverride,
   });
 

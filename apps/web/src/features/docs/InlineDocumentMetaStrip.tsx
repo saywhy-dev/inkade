@@ -125,57 +125,59 @@ export function InlineDocumentMetaStrip({
   if (isReadOnly) return null;
 
   return (
-    <Collapsible onOpenChange={setSchemaOpen} open={schemaOpen}>
-      <div
-        aria-label={t("document.metaStripLabel")}
-        className="group/meta-strip relative flex min-h-7 flex-wrap items-center gap-1.5 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        data-quiet={isQuiet ? "true" : undefined}
-        data-testid="inline-document-meta-strip"
-      >
-        {isQuiet ? (
-          <button
-            aria-expanded={quietRevealed || schemaOpen}
-            className={cn(
-              "absolute top-0.5 left-0 z-10 inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-menu-item)] px-2 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-normal)] hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground focus-visible:outline-none group-hover/meta-strip:opacity-0",
-              (quietRevealed || schemaOpen) && "pointer-events-none opacity-0",
-            )}
-            data-testid="doc-meta-quiet-hint"
-            onClick={() => setRevealedDocId(doc.id)}
-            type="button"
-          >
-            <PlusIcon className="size-3" />
-            <span>{t("document.addTagBtn")} / {t("document.metaSchemaToggle")}</span>
-          </button>
-        ) : null}
+    <Collapsible className="w-full min-w-0 max-w-full" onOpenChange={setSchemaOpen} open={schemaOpen}>
+      <div className="w-full min-w-0 max-w-full @container/meta-strip">
         <div
-          className={cn(
-            "flex min-w-0 max-w-full flex-wrap items-center gap-1.5 gap-y-1.5 md:flex-nowrap max-md:[&_[data-testid='doc-meta-tags']]:max-w-full max-md:[&_[data-testid='doc-meta-tags']]:shrink max-md:[&_[data-testid='doc-meta-tags']]:flex-wrap",
-            isQuiet &&
-              "pointer-events-none bg-background opacity-0 transition-opacity duration-[var(--duration-normal)] group-hover/meta-strip:pointer-events-auto group-hover/meta-strip:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
-            isQuiet && (quietRevealed || schemaOpen) && "pointer-events-auto opacity-100",
-          )}
-          data-testid="doc-meta-strip-controls"
+          aria-label={t("document.metaStripLabel")}
+          className="group/meta-strip relative flex min-h-7 w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 gap-y-1.5 text-xs text-muted-foreground @[720px]/meta-strip:flex-nowrap @[720px]/meta-strip:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          data-quiet={isQuiet ? "true" : undefined}
+          data-testid="inline-document-meta-strip"
         >
-          {activeSpaces.length > 0 && (
-            <InlineMetaSpaceSelect activeSpaces={activeSpaces} currentSpace={currentSpace} onChangeSpace={onChangeSpace} spaceId={doc.spaceId} />
-          )}
-          <InlineTagPillEditor addButtonTestId="doc-meta-add-tag-btn" inputTestId="doc-meta-tag-input" listTestId="doc-meta-tags" onUpdateTags={onUpdateTags} tags={doc.tags} variant="strip" />
-          <CollapsibleTrigger
-            render={
-              <Button
-                className={cn("h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground", schemaOpen && "bg-accent text-accent-foreground")}
-                data-testid="doc-meta-props-toggle"
-                size="xs"
-                type="button"
-                variant="ghost"
-              />
-            }
+          {isQuiet ? (
+            <button
+              aria-expanded={quietRevealed || schemaOpen}
+              className={cn(
+                "absolute top-0.5 left-0 z-10 inline-flex h-6 max-w-full shrink-0 cursor-pointer items-center gap-1 truncate rounded-[var(--radius-menu-item)] px-2 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-normal)] hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground focus-visible:outline-none group-hover/meta-strip:opacity-0",
+                (quietRevealed || schemaOpen) && "pointer-events-none opacity-0",
+              )}
+              data-testid="doc-meta-quiet-hint"
+              onClick={() => setRevealedDocId(doc.id)}
+              type="button"
+            >
+              <PlusIcon className="size-3 shrink-0" />
+              <span className="truncate">{t("document.addTagBtn")} / {t("document.metaSchemaToggle")}</span>
+            </button>
+          ) : null}
+          <div
+            className={cn(
+              "flex min-w-0 max-w-full flex-wrap items-center gap-1.5 gap-y-1.5 [&_[data-testid='doc-meta-tags']]:max-w-full [&_[data-testid='doc-meta-tags']]:shrink [&_[data-testid='doc-meta-tags']]:flex-wrap @[720px]/meta-strip:w-max @[720px]/meta-strip:min-w-full @[720px]/meta-strip:max-w-none @[720px]/meta-strip:flex-nowrap @[720px]/meta-strip:[&_[data-testid='doc-meta-tags']]:shrink-0 @[720px]/meta-strip:[&_[data-testid='doc-meta-tags']]:flex-nowrap",
+              isQuiet &&
+                "pointer-events-none bg-background opacity-0 transition-opacity duration-[var(--duration-normal)] group-hover/meta-strip:pointer-events-auto group-hover/meta-strip:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
+              isQuiet && (quietRevealed || schemaOpen) && "pointer-events-auto opacity-100",
+            )}
+            data-testid="doc-meta-strip-controls"
           >
-            {visiblePropsCount === 0 && missingRequiredCount === 0 && <PlusIcon className="size-3" />}
-            <span>{visiblePropsCount > 0 ? t("document.metaSchemaBadgeCount", { count: visiblePropsCount }) : t("document.metaSchemaToggle")}</span>
-            {missingRequiredCount > 0 && <Badge size="sm" variant="warning">{missingRequiredCount}</Badge>}
-            <ChevronDownIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)]", schemaOpen && "rotate-180")} />
-          </CollapsibleTrigger>
+            {activeSpaces.length > 0 && (
+              <InlineMetaSpaceSelect activeSpaces={activeSpaces} currentSpace={currentSpace} onChangeSpace={onChangeSpace} spaceId={doc.spaceId} />
+            )}
+            <InlineTagPillEditor addButtonTestId="doc-meta-add-tag-btn" inputTestId="doc-meta-tag-input" listTestId="doc-meta-tags" onUpdateTags={onUpdateTags} tags={doc.tags} variant="strip" />
+            <CollapsibleTrigger
+              render={
+                <Button
+                  className={cn("h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground", schemaOpen && "bg-accent text-accent-foreground")}
+                  data-testid="doc-meta-props-toggle"
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              {visiblePropsCount === 0 && missingRequiredCount === 0 && <PlusIcon className="size-3" />}
+              <span>{visiblePropsCount > 0 ? t("document.metaSchemaBadgeCount", { count: visiblePropsCount }) : t("document.metaSchemaToggle")}</span>
+              {missingRequiredCount > 0 && <Badge size="sm" variant="warning">{missingRequiredCount}</Badge>}
+              <ChevronDownIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)]", schemaOpen && "rotate-180")} />
+            </CollapsibleTrigger>
+          </div>
         </div>
       </div>
       <CollapsibleContent>

@@ -922,7 +922,7 @@ export const enUSWorkspace = {
     rssDeletedToast: "RSS feed removed",
     rssErrorToast: "RSS operation failed",
     webhookDesc: "Rate-limited scoped ingest endpoints for Shortcuts, bots, and automation tools. Raw token is shown once.",
-    webhookNamePlaceholder: "Webhook name, e.g. iOS Shortcuts",
+    webhookNamePlaceholder: "Name, e.g. iOS Shortcuts",
     webhookTagsPlaceholder: "Auto tags (comma-separated, optional)",
     webhookCreateBtn: "Create Webhook",
     webhookCreatingBtn: "Creating…",

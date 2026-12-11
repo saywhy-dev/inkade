@@ -370,7 +370,7 @@ export const zhCNSettings = {
     filterTransport: "传输通道",
     filterDecision: "决策结果",
     filterToken: "Token",
-    filterActionPlaceholder: "筛选 action，如 document.update…",
+    filterActionPlaceholder: "筛选动作，如 doc.update",
     decisionAllowed: "放行",
     decisionDenied: "拦截",
     noAuditLogs: "暂无符合条件的审计日志记录。",

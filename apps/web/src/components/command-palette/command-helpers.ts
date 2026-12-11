@@ -104,9 +104,10 @@ function isHighRelevanceCommand(action: CommandPaletteAction, normalizedFilter: 
 }
 
 function scoreCommandRelevance(action: CommandPaletteAction, normalizedFilter: string): number {
-  if (action.alwaysShow) return 0;
-  if (action.label.toLowerCase().includes(normalizedFilter)) return 1;
-  return 2;
+  const submenuBonus = action.submenu && action.submenu.length > 0 ? -0.5 : 0;
+  if (action.alwaysShow) return submenuBonus;
+  if (action.label.toLowerCase().includes(normalizedFilter)) return 1 + submenuBonus;
+  return 2 + submenuBonus;
 }
 
 function appendActionEntries(

@@ -1,4 +1,5 @@
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
+import { cn } from "@inkade/ui";
 import type React from "react";
 
 /** Card headline: Markdown title with inline tag stripping, plus the optional note preview. */
@@ -18,15 +19,13 @@ export function TaskCardTitle({
   return (
     <>
       <p
-        className={
-          isCompleted
-            ? singleLine
-              ? "truncate text-sm leading-snug text-muted-foreground line-through"
-              : "break-words text-sm leading-snug text-muted-foreground line-through"
-            : singleLine
-              ? "truncate text-sm leading-snug font-medium text-foreground"
-              : "break-words text-sm leading-snug font-medium text-foreground"
-        }
+        className={cn(
+          "text-sm leading-snug",
+          isCompleted ? "text-muted-foreground line-through" : "font-medium text-foreground",
+          singleLine
+            ? "max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-words sm:truncate"
+            : "break-words",
+        )}
       >
         {cleanMarkdownTitle ? (
           <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />

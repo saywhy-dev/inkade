@@ -345,7 +345,7 @@ describe("Article editor Linear-parity menus & table edge geometry", () => {
     const menu = document.querySelector('[data-testid="editor-trigger-menu"]')!;
     expect(menu).toBeTruthy();
     const scrollBox = menu.querySelector('[data-slot="floating-trigger-scroll"]')!;
-    expect(scrollBox.className).toContain("max-h-[min(380px,56vh)]");
+    expect(scrollBox.className).toContain("max-h-[min(460px,62vh)]");
     expect(menu.textContent).not.toContain("插入 3×3 Markdown 表格");
     expect(menu.textContent).not.toContain("Esc");
   });

@@ -1,4 +1,4 @@
-import type { DocumentKind, OutlineNodeId, SavedViewId, SpaceId } from "@inkade/core";
+import type { DocumentKind, OutlineNodeId, SavedViewId } from "@inkade/core";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
@@ -108,10 +108,6 @@ export function DailyRouteView({
 }
 
 type LibraryRouteUrlPatch = Partial<LibraryViewUrlState> & {
-  readonly tag?: string | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly pinnedOnly?: boolean | undefined;
-  readonly unreadOnly?: boolean | undefined;
   readonly viewId?: SavedViewId | undefined;
 };
 
@@ -127,11 +123,16 @@ function mergeLibrarySearchPatch(
       : (props.urlState?.kind === "all" ? undefined : props.urlState?.kind) ?? props.initialKind;
   const pick = <T,>(k: keyof LibraryRouteUrlPatch, fallback: T) =>
     (k in patch ? patch[k] : fallback) as T;
-  const nextPinnedOnly = pick("pinnedOnly", props.initialPinnedOnly) ? true : undefined;
-  const nextUnreadOnly = pick("unreadOnly", props.initialUnreadOnly) ? true : undefined;
-  const nextTag = pick("tag", props.initialTag);
-  const nextSpaceId = pick("spaceId", props.initialSpaceId);
-  const nextViewId = pick("viewId", props.activeViewId);
+  const nextPinnedOnly = pick("pinnedOnly", props.urlState?.pinnedOnly ?? props.initialPinnedOnly)
+    ? true
+    : undefined;
+  const nextUnreadOnly = pick("unreadOnly", props.urlState?.unreadOnly ?? props.initialUnreadOnly)
+    ? true
+    : undefined;
+  const nextTag = pick("tag", props.urlState?.tag ?? props.initialTag);
+  const nextSpaceId = pick("spaceId", props.urlState?.spaceId ?? props.initialSpaceId);
+  const nextFilter = pick("filter", props.urlState?.filter);
+  const nextViewId = pick("viewId", props.urlState?.viewId ?? props.activeViewId);
   const nextView = pick("view", props.urlState?.view);
   const nextSort = pick("sort", props.urlState?.sort);
   const nextDir = pick("dir", props.urlState?.dir);
@@ -140,6 +141,7 @@ function mergeLibrarySearchPatch(
 
   return {
     ...(nextTag ? { tag: nextTag } : {}),
+    ...(nextFilter ? { filter: nextFilter } : {}),
     ...(nextSpaceId ? { spaceId: nextSpaceId } : {}),
     ...(nextPinnedOnly ? { pinnedOnly: true } : {}),
     ...(nextUnreadOnly ? { unreadOnly: true } : {}),

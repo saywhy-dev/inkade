@@ -28,6 +28,14 @@ export interface TaskCardBodyProps {
   readonly onOpenDetail: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
+function resolveTaskCardBodyLayoutClass(compact: boolean, isSingleLine: boolean): string {
+  if (compact) return "flex min-w-0 flex-1 items-start justify-between gap-1.5";
+  if (isSingleLine) {
+    return "flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-x-3";
+  }
+  return "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between";
+}
+
 /**
  * One row of a task card: optional batch toggle, Linear-style circular completion ring,
  * single-line or detail title block, and hover action cluster.
@@ -38,9 +46,14 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
   const isSingleLine = !compact && !(props.showDetails ?? true);
 
   return (
-    <div className={cn("relative flex gap-2", isSingleLine ? "items-center" : "items-start")}>
+    <div className={cn("relative flex gap-2", isSingleLine ? "items-start sm:items-center" : "items-start")}>
       {model.showLeadingBatch && props.onToggleBatchSelect ? (
-        <div className={isSingleLine ? "flex shrink-0 items-center" : "mt-0.5 flex shrink-0 items-center"}>
+        <div
+          className={cn(
+            "flex shrink-0 items-center",
+            isSingleLine ? "max-sm:mt-0.5 sm:mt-0" : "mt-0.5",
+          )}
+        >
           <TaskLeadingBatchToggle
             checkedForBatch={checkedForBatch}
             cleanTitle={model.cleanTitle}
@@ -49,7 +62,10 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           />
         </div>
       ) : null}
-      <div className={cn("shrink-0", !isSingleLine && "mt-0.5")} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={cn("shrink-0", isSingleLine ? "max-sm:mt-0.5 sm:mt-0" : "mt-0.5")}
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           aria-checked={model.isCompleted}
           aria-disabled={props.readonly ? "true" : undefined}
@@ -72,16 +88,8 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           <CheckIcon className={cn("size-2.5 stroke-[2.75]", !model.isCompleted && "opacity-0 group-hover/ring:opacity-45")} />
         </button>
       </div>
-      <div
-        className={
-          compact
-            ? "flex min-w-0 flex-1 items-start justify-between gap-1.5"
-            : isSingleLine
-              ? "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:flex-nowrap"
-              : "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
-        }
-      >
-        <div className="min-w-0 flex-1">
+      <div className={resolveTaskCardBodyLayoutClass(compact, isSingleLine)}>
+        <div className={cn("min-w-0", isSingleLine ? "max-sm:w-full sm:flex-1" : "flex-1")}>
           <TaskCardTitle
             cleanMarkdownTitle={model.cleanMarkdownTitle}
             cleanTitle={model.cleanTitle}
@@ -91,7 +99,13 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           />
           {!compact && !isSingleLine ? details : null}
         </div>
-        <div className={cn("flex shrink-0 items-center", isSingleLine ? "gap-2 self-end sm:self-center" : "")}>
+        <div
+          className={
+            isSingleLine
+              ? "flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:flex-nowrap sm:gap-2"
+              : "flex shrink-0 items-center"
+          }
+        >
           {isSingleLine ? details : null}
           <TaskItemRowActions
             checkedForBatch={checkedForBatch}

@@ -244,7 +244,7 @@ export function TriggerCommandMenu({
         </div>
       }
       isEmpty={scrollableEntries.length === 0}
-      listClassName={isSlashMode ? "max-h-[min(380px,56vh)]" : undefined}
+      listClassName={isSlashMode ? "max-h-[min(460px,62vh)]" : undefined}
       portal
       preview={
         previewDoc ? (

@@ -172,17 +172,24 @@ const libraryRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): LibrarySearchParams =>
     librarySearchSchema.parse(search),
   component: function LibraryRouteComponent() {
-    const { tag, spaceId, kind, pinnedOnly, unreadOnly, viewId, view, sort, dir, q, doc } =
-      libraryRoute.useSearch();
+    const {
+      tag,
+      spaceId,
+      kind,
+      pinnedOnly,
+      unreadOnly,
+      filter,
+      viewId,
+      view,
+      sort,
+      dir,
+      q,
+      doc,
+    } = libraryRoute.useSearch();
     return (
       <LibraryRouteView
         activeViewId={viewId}
-        initialKind={kind}
-        initialPinnedOnly={pinnedOnly}
-        initialSpaceId={spaceId}
-        initialTag={tag}
-        initialUnreadOnly={unreadOnly}
-        urlState={{ view, sort, dir, kind, q, doc }}
+        urlState={{ view, sort, dir, kind, tag, spaceId, pinnedOnly, unreadOnly, filter, q, doc }}
       />
     );
   },
@@ -199,17 +206,13 @@ const spaceRoute = createRoute({
     if (!isPrefixedId(ID_PREFIXES.space, spaceId)) {
       return <Navigate replace to="/library" />;
     }
-    const { tag, kind, pinnedOnly, unreadOnly, viewId, view, sort, dir, q, doc } =
+    const { tag, kind, pinnedOnly, unreadOnly, filter, viewId, view, sort, dir, q, doc } =
       spaceRoute.useSearch();
     return (
       <LibraryRouteView
         activeViewId={viewId}
-        initialKind={kind}
-        initialPinnedOnly={pinnedOnly}
-        initialTag={tag}
-        initialUnreadOnly={unreadOnly}
         spaceId={asSpaceId(spaceId)}
-        urlState={{ view, sort, dir, kind, q, doc }}
+        urlState={{ view, sort, dir, kind, tag, pinnedOnly, unreadOnly, filter, q, doc }}
       />
     );
   },

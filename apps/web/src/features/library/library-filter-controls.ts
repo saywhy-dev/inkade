@@ -1,6 +1,6 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
 import { useCallback } from "react";
-import { type ActiveFilterRule } from "../shell/unified-filter-logic.ts";
+import { type ActiveFilterRule, serializeFilterRules } from "../shell/unified-filter-logic.ts";
 import {
   LIBRARY_RULE_KIND,
   LIBRARY_RULE_TAG,
@@ -73,16 +73,26 @@ export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
 
   const setKindFilter = useCallback(
     (next: "all" | DocumentKind) => {
-      commitRules(withScalarRule(rules, LIBRARY_RULE_KIND, next === "all" ? null : next));
-      if (isUrlSearchControlled) onUrlStateChange?.({ kind: next === "all" ? undefined : next });
+      const nextRules = withScalarRule(rules, LIBRARY_RULE_KIND, next === "all" ? null : next);
+      commitRules(nextRules);
+      if (isUrlSearchControlled) {
+        onUrlStateChange?.({
+          kind: next === "all" ? undefined : next,
+          filter: nextRules.length > 0 ? serializeFilterRules(nextRules) : undefined,
+        });
+      }
     },
     [commitRules, isUrlSearchControlled, onUrlStateChange, rules],
   );
 
   const setTagFilter = useCallback(
     (next: string | null) => {
-      commitRules(withScalarRule(rules, LIBRARY_RULE_TAG, next));
-      onUrlStateChange?.({ tag: next ?? undefined });
+      const nextRules = withScalarRule(rules, LIBRARY_RULE_TAG, next);
+      commitRules(nextRules);
+      onUrlStateChange?.({
+        tag: next ?? undefined,
+        filter: nextRules.length > 0 ? serializeFilterRules(nextRules) : undefined,
+      });
     },
     [commitRules, onUrlStateChange, rules],
   );

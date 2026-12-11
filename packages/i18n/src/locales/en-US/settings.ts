@@ -374,7 +374,7 @@ export const enUSSettings = {
     filterTransport: "Transport",
     filterDecision: "Decision",
     filterToken: "Token",
-    filterActionPlaceholder: "Filter action, e.g. document.update…",
+    filterActionPlaceholder: "Filter action, e.g. doc.update",
     decisionAllowed: "Allowed",
     decisionDenied: "Denied",
     noAuditLogs: "No audit log entries match the current filters.",

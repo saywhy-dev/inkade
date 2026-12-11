@@ -111,7 +111,11 @@ export function LibraryListRowItem({
                 showCheckbox ? "opacity-0" : "opacity-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0",
               )}
             >
-              <DocumentKindIcon className="text-muted-foreground" kind={doc.kind} size="xs" />
+              <DocumentKindIcon
+                className="text-muted-foreground dark:text-muted-foreground"
+                kind={doc.kind}
+                size="xs"
+              />
             </span>
             <span
               className={cn(

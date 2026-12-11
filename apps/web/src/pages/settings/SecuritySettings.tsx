@@ -34,16 +34,40 @@ interface SecurityStatusGroupProps {
   readonly highlightedSettingId: string | null;
 }
 
+function resolveDisplayedSecurityOrigins(
+  statusAppOrigin: string,
+  sandboxOriginPattern: string,
+): {
+  readonly appOrigin: string;
+  readonly sandboxOriginPattern: string;
+} {
+  if (typeof window === "undefined" || !window.location?.origin || window.location.origin === "null") {
+    return { appOrigin: statusAppOrigin, sandboxOriginPattern };
+  }
+  const runtimeOrigin = window.location.origin;
+  const runtimePort = window.location.port;
+  const isUnconfiguredDefaultFallback =
+    statusAppOrigin === "http://localhost:3456" &&
+    Boolean(runtimePort) &&
+    /^https?:\/\/(?:\{id\}\.)?(?:sandbox\.)?localhost:3456$/u.test(sandboxOriginPattern);
+  return {
+    appOrigin: runtimeOrigin,
+    sandboxOriginPattern: isUnconfiguredDefaultFallback
+      ? sandboxOriginPattern.replace(/:3456$/u, `:${runtimePort}`)
+      : sandboxOriginPattern,
+  };
+}
+
 function SecurityStatusGroup({
   status,
   isSameSite,
   highlightedSettingId,
 }: SecurityStatusGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const runtimeOrigin =
-    typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
-      ? window.location.origin
-      : status.appOrigin;
+  const displayedOrigins = resolveDisplayedSecurityOrigins(
+    status.appOrigin,
+    status.sandboxOriginPattern,
+  );
   return (
     <SettingsGroup>
       <SettingRow
@@ -69,8 +93,8 @@ function SecurityStatusGroup({
       >
         <KeyValueGrid
           rows={[
-            { label: t("settings.securityAppOriginLabel"), value: runtimeOrigin, mono: true },
-            { label: t("settings.securitySandboxPatternLabel"), value: status.sandboxOriginPattern, mono: true },
+            { label: t("settings.securityAppOriginLabel"), value: displayedOrigins.appOrigin, mono: true },
+            { label: t("settings.securitySandboxPatternLabel"), value: displayedOrigins.sandboxOriginPattern, mono: true },
             {
               label: t("settings.securityHostCookieLabel"),
               value: status.hostCookiePrefixEnabled

@@ -65,14 +65,6 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
 
   const actions: CommandPaletteAction[] = [
     {
-      id: "toggle-theme",
-      label: effectiveTheme === "dark" ? t("command.switchToLightLabel") : t("command.switchToDarkLabel"),
-      description: t("command.toggleThemeDesc"),
-      icon: effectiveTheme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />,
-      keywords: ["theme", "dark", "light", surfaceTheme, ...commandKeywords(t, "cmdk.keywordTheme")],
-      onSelect: onToggleTheme,
-    },
-    {
       id: "surface-theme-submenu",
       label: t("cmdk.switchSurfaceTheme"),
       description: t("command.toggleThemeDesc"),
@@ -87,6 +79,14 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
         active: theme === surfaceTheme,
         onSelect: () => setSurfaceTheme(theme),
       })),
+    },
+    {
+      id: "toggle-theme",
+      label: effectiveTheme === "dark" ? t("command.switchToLightLabel") : t("command.switchToDarkLabel"),
+      description: t("command.toggleThemeDesc"),
+      icon: effectiveTheme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />,
+      keywords: ["theme", "dark", "light", surfaceTheme, ...commandKeywords(t, "cmdk.keywordTheme")],
+      onSelect: onToggleTheme,
     },
     {
       id: "accent-submenu",

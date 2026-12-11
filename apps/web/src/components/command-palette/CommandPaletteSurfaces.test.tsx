@@ -375,6 +375,7 @@ describe("command palette shared surfaces", () => {
         { label: "sub panel bar" },
       );
       expect(subPanelBar.textContent).toContain("Change surface theme");
+      expect(subPanelBar.textContent).not.toContain("← back");
       // Sub-panel hides parent search-mode toggle and split hint, updates placeholder, and focuses input.
       const subInput = harness!.document.body.querySelector<HTMLInputElement>("[cmdk-input]");
       expect(subInput?.getAttribute("placeholder")).toBe("Filter Change surface theme…");
@@ -534,6 +535,107 @@ describe("command palette shared surfaces", () => {
       expect(harness!.document.body.textContent).toContain("No matching results");
     } finally {
       await handleEmpty.unmount();
+    }
+  });
+
+  it("highlights the active submenu item on pushSubPanel and ignores stationary cursor mouseover until pointer moves", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+
+    function Harness({ activeId }: { readonly activeId: "light" | "dark" }): React.ReactElement {
+      const [query, setQuery] = useState("");
+      const submenuAction: CommandPaletteAction = {
+        id: "surface-theme-submenu",
+        label: "Change surface theme…",
+        alwaysShow: true,
+        onSelect: () => {},
+        submenu: [
+          { id: "surface-light", label: "Switch to Light", active: activeId === "light", onSelect: () => {} },
+          { id: "surface-dark", label: "Switch to Dark", active: activeId === "dark", onSelect: () => {} },
+        ],
+      };
+      return (
+        <CommandPalette
+          actions={[submenuAction]}
+          onOpenChange={() => {}}
+          onQueryChange={setQuery}
+          open
+          query={query}
+        />
+      );
+    }
+
+    // 1. Active 2nd item ("Switch to Dark") receives initial highlight instead of 1st item.
+    const handleDark = await renderWithApp(<Harness activeId="dark" />, { container: harness!.container });
+    try {
+      await waitForCondition(() => harness!.document.body.querySelector('[role="dialog"]'), {
+        label: "command dialog dark",
+      });
+      const rootItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Change surface theme"),
+      );
+      click(rootItem);
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]'),
+        { label: "sub panel bar dark" },
+      );
+      const darkOption = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Switch to Dark"),
+      );
+      const lightOption = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Switch to Light"),
+      );
+      expect(darkOption?.getAttribute("aria-selected")).toBe("true");
+      expect(lightOption?.getAttribute("aria-selected")).toBe("false");
+    } finally {
+      await handleDark.unmount();
+    }
+
+    // 2. Active 1st item stays highlighted if stationary mouseover fires at same coordinates, then follows real mouse move.
+    harness.reset();
+    const handleLight = await renderWithApp(<Harness activeId="light" />, { container: harness!.container });
+    try {
+      await waitForCondition(() => harness!.document.body.querySelector('[role="dialog"]'), {
+        label: "command dialog light",
+      });
+      const rootItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Change surface theme"),
+      )!;
+      act(() => {
+        rootItem.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 100, clientY: 120 }));
+        rootItem.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]'),
+        { label: "sub panel bar light" },
+      );
+      const lightOption = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Switch to Light"),
+      )!;
+      const darkOption = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Switch to Dark"),
+      )!;
+      expect(lightOption.getAttribute("aria-selected")).toBe("true");
+
+      // Stationary pointer shift (same coordinates 100, 120) must not steal highlight to row 2.
+      act(() => {
+        darkOption.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 100, clientY: 120 }));
+        darkOption.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 100, clientY: 120 }));
+      });
+      expect(lightOption.getAttribute("aria-selected")).toBe("true");
+      expect(darkOption.getAttribute("aria-selected")).toBe("false");
+
+      // Real mouse movement (> 2px) restores hover highlighting onto row 2.
+      act(() => {
+        darkOption.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, clientX: 100, clientY: 120 }));
+        darkOption.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 100, clientY: 220 }));
+      });
+      act(() => {
+        darkOption.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 100, clientY: 220 }));
+      });
+      expect(darkOption.getAttribute("aria-selected")).toBe("true");
+    } finally {
+      await handleLight.unmount();
     }
   });
 });

@@ -1,5 +1,6 @@
 import { FileHandler } from "@tiptap/extension-file-handler";
-import { TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-table";
+import { Table, TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-table";
+import { Plugin } from "@tiptap/pm/state";
 import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
 import type { Extensions } from "@tiptap/react";
 import type React from "react";
@@ -24,17 +25,99 @@ import { InkadeToggleExtension } from "./toggle.ts";
 
 export { ARTICLE_TYPOGRAPHY_EXTENSION };
 
+type TableViewEditorView = ConstructorParameters<typeof TableView>[2];
+type TableViewNode = ConstructorParameters<typeof TableView>[0];
+
+const tableViewsByEditorView = new WeakMap<
+  NonNullable<TableViewEditorView>,
+  Set<FocusableTableView>
+>();
+
+function isCoarsePointerDevice(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
 class FocusableTableView extends TableView {
+  private readonly editorView: TableViewEditorView | undefined;
+
   constructor(
-    node: ConstructorParameters<typeof TableView>[0],
+    node: TableViewNode,
     cellMinWidth: number,
-    view?: ConstructorParameters<typeof TableView>[2],
+    view?: TableViewEditorView,
     HTMLAttributes?: Record<string, unknown>,
   ) {
     super(node, cellMinWidth, view, HTMLAttributes);
-    this.dom.tabIndex = 0;
+    this.editorView = view;
+    if (view) {
+      let views = tableViewsByEditorView.get(view);
+      if (!views) {
+        views = new Set();
+        tableViewsByEditorView.set(view, views);
+      }
+      views.add(this);
+    }
+    this.syncTabIndex();
+  }
+
+  syncTabIndex(): void {
+    const shouldFocusWrapper =
+      Boolean(this.editorView) &&
+      this.editorView?.editable === false &&
+      !isCoarsePointerDevice();
+    if (shouldFocusWrapper) {
+      if (this.dom.tabIndex !== 0) {
+        this.dom.tabIndex = 0;
+      }
+      return;
+    }
+    if (this.dom.hasAttribute("tabindex")) {
+      this.dom.removeAttribute("tabindex");
+    }
+  }
+
+  override update(node: TableViewNode): boolean {
+    const updated = super.update(node);
+    if (updated) {
+      this.syncTabIndex();
+    }
+    return updated;
+  }
+
+  destroy(): void {
+    if (this.editorView) {
+      tableViewsByEditorView.get(this.editorView)?.delete(this);
+    }
   }
 }
+
+function syncEditorTableViews(view: NonNullable<TableViewEditorView>): void {
+  const views = tableViewsByEditorView.get(view);
+  if (!views) return;
+  for (const tableView of views) {
+    tableView.syncTabIndex();
+  }
+}
+
+const InkadeTable = Table.extend({
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin({
+        view: (editorView) => {
+          syncEditorTableViews(editorView);
+          return {
+            update: (view) => {
+              syncEditorTableViews(view);
+            },
+          };
+        },
+      }),
+    ];
+  },
+});
 
 function buildInkadeTableCellAttributes() {
   return {
@@ -124,12 +207,13 @@ export function createArticleEditorExtensions({
     wikilinkNodeView: WikilinkNodeView,
     extraExtensions: [
       TableKit.configure({
-        table: {
-          resizable: true,
-          View: FocusableTableView,
-        },
+        table: false,
         tableCell: false,
         tableHeader: false,
+      }),
+      InkadeTable.configure({
+        resizable: true,
+        View: FocusableTableView,
       }),
       InkadeTableCell,
       InkadeTableHeader,

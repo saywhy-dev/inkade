@@ -1,4 +1,4 @@
-import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { apiJson, expect, MOD_KEY, resetClientAppearanceAndLocale, test, uniqueSuffix } from "./fixtures.ts";
 import { expectZeroHorizontalOverflow, selectTextRange, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("Document Module Comprehensive Audit & Responsive Contracts", () => {
@@ -973,6 +973,107 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
         const recoveredText = await page.evaluate(() => window.getSelection()?.toString() ?? "");
         expect(recoveredText.length).toBeGreaterThan(2);
       }
+    }
+  });
+
+  test("6. Mobile Touch (390x844, hasTouch): tapping table cell shows non-occluding touch pill bar and viewport-safe bottom sheet", async ({
+    browser,
+    seeder,
+    workerBaseUrl,
+  }) => {
+    const suffix = uniqueSuffix("mob-tbl");
+    const docTitle = `移动端触屏表格测试-${suffix}`;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: [
+        `# ${docTitle}`,
+        "",
+        "前置正文段落，用于验证真实触屏点击表格单元格后焦点不会弹回首段。",
+        "",
+        "| 任务项 | 负责人 | 状态 |",
+        "| --- | --- | --- |",
+        "| 触屏表格修复 | 研发 | 进行中 |",
+        "| 底栏菜单对齐 | 设计 | 待验收 |",
+        "",
+        "表格后补充段落。",
+      ].join("\n"),
+    });
+
+    const touchContext = await browser.newContext({
+      baseURL: workerBaseUrl,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
+    });
+
+    try {
+      const touchPage = await touchContext.newPage();
+      await resetClientAppearanceAndLocale(touchPage);
+      await touchPage.goto(`/docs/${doc.id}`, { waitUntil: "domcontentloaded" });
+
+      const pm = touchPage.locator(".inkade-prose.ProseMirror");
+      await expect(pm).toBeVisible();
+
+      const wrapper = pm.locator(".tableWrapper").first();
+      await expect(wrapper).toBeVisible();
+      await expect(wrapper).not.toHaveAttribute("tabindex", "0");
+
+      const targetCellParagraph = pm.locator("table tbody td p", { hasText: "触屏表格修复" }).first();
+      await expect(targetCellParagraph).toBeVisible();
+      await targetCellParagraph.scrollIntoViewIfNeeded();
+      await targetCellParagraph.tap();
+
+      const pillBar = touchPage.getByTestId("table-touch-pill-bar");
+      await expect(pillBar).toBeVisible();
+
+      const headerRow = pm.locator("table thead").first();
+      const [pillBox, headerBox] = await Promise.all([
+        pillBar.boundingBox(),
+        headerRow.boundingBox(),
+      ]);
+      expect(pillBox).not.toBeNull();
+      expect(headerBox).not.toBeNull();
+      if (pillBox && headerBox) {
+        expect(pillBox.x).toBeGreaterThanOrEqual(0);
+        expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(390);
+        const placement = await pillBar.getAttribute("data-placement");
+        if (placement === "above") {
+          expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(headerBox.y + 1);
+        } else {
+          expect(pillBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+        }
+      }
+
+      const menuTrigger = pillBar.getByTestId("table-edge-menu-trigger");
+      await expect(menuTrigger).toBeVisible();
+      await menuTrigger.tap();
+
+      const bottomSheet = touchPage.locator('[data-slot="editor-context-menu"][data-layout="bottom-sheet"]');
+      await expect(bottomSheet).toBeVisible();
+      const deleteRowBtn = bottomSheet.getByRole("menuitem", { name: "删除当前行" });
+      await expect(deleteRowBtn).toBeVisible();
+
+      const [sheetBox, deleteBox] = await Promise.all([
+        bottomSheet.boundingBox(),
+        deleteRowBtn.boundingBox(),
+      ]);
+      expect(sheetBox).not.toBeNull();
+      expect(deleteBox).not.toBeNull();
+      if (sheetBox && deleteBox) {
+        expect(sheetBox.x).toBeGreaterThanOrEqual(0);
+        expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(390);
+        expect(sheetBox.y).toBeGreaterThanOrEqual(0);
+        expect(sheetBox.y + sheetBox.height).toBeLessThanOrEqual(844);
+        expect(deleteBox.y).toBeGreaterThanOrEqual(sheetBox.y);
+        expect(deleteBox.y + deleteBox.height).toBeLessThanOrEqual(844);
+      }
+      await expectZeroHorizontalOverflow(touchPage, "mobile touch table bottom sheet");
+    } finally {
+      await touchContext.close();
     }
   });
 });

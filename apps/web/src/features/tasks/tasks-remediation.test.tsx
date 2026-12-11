@@ -230,11 +230,29 @@ describe("Tasks D6 remediation (SavedView rules, ring toggle, single-row density
       expect(completeBtn?.className).toContain("rounded-full");
       expect(batchBtn).not.toBeNull();
       expect(harness.container.querySelectorAll('[role="checkbox"]')).toHaveLength(1);
-      // Single-row compact list hides notes, document title, and space badge
+      // Single-row compact list hides notes, document title, and space badge, while stacking cleanly on <640px
       expect(harness.container.textContent).toContain("Tighten single-row list density");
       expect(harness.container.textContent).not.toContain("Secondary prose");
       expect(harness.container.textContent).not.toContain("Engineering Roadmap");
       expect(harness.container.textContent).not.toContain("WorkSpace");
+
+      const titleEl = Array.from(harness.container.querySelectorAll("p")).find((el) =>
+        el.textContent?.includes("Tighten single-row list density"),
+      );
+      expect(titleEl).toBeDefined();
+      expect(titleEl?.className).toContain("max-sm:line-clamp-2");
+      expect(titleEl?.className).toContain("max-sm:whitespace-normal");
+      expect(titleEl?.className).toContain("sm:truncate");
+
+      const contentContainer = titleEl?.parentElement?.parentElement;
+      expect(contentContainer?.className).toContain("flex-col");
+      expect(contentContainer?.className).toContain("sm:flex-row");
+      expect(completeBtn?.parentElement?.className).toContain("max-sm:mt-0.5");
+      expect(completeBtn?.parentElement?.className).toContain("sm:mt-0");
+
+      const metaContainer = contentContainer?.children[1];
+      expect(metaContainer?.className).toContain("flex-wrap");
+      expect(metaContainer?.className).not.toContain("self-end");
     } finally {
       await handle.unmount();
     }

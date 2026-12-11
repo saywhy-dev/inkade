@@ -17,6 +17,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type React from "react";
 import { useRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installWebDomHarness } from "../../test-utils/dom-harness.ts";
 import { DocumentListView } from "../library/DocumentListView.tsx";
 import { InboxView } from "../inbox/InboxView.tsx";
 import { TasksView } from "../tasks/TasksView.tsx";
@@ -69,17 +70,22 @@ function renderWithSeededQueryClient(
     fetch: () => Promise.resolve(new Response("[]", { status: 200 })),
   });
 
-  return renderToStaticMarkup(
-    <InkadeI18nProvider locale="en-US">
-      <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <InkadeSdkProvider client={client}>
-            {node}
-          </InkadeSdkProvider>
-        </ToastProvider>
-      </QueryClientProvider>
-    </InkadeI18nProvider>,
-  );
+  const harness = installWebDomHarness({ locale: "en-US" });
+  try {
+    return renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>
+            <InkadeSdkProvider client={client}>
+              {node}
+            </InkadeSdkProvider>
+          </ToastProvider>
+        </QueryClientProvider>
+      </InkadeI18nProvider>,
+    );
+  } finally {
+    harness.cleanup();
+  }
 }
 
 function VirtualizerHarness({

@@ -1,6 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
+import { inkadeI18n, initInkadeI18n } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import { makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
@@ -11,6 +12,7 @@ import {
   filterCommandSearchHits,
   runCommandPaletteSearch,
 } from "./command-filters.ts";
+import { buildAppearanceCommandActions } from "./command-appearance-actions.tsx";
 import { buildCommandPaletteGroups } from "./command-helpers.ts";
 
 const SPACE = makeTestSpace({ id: asSpaceId("spc_filter"), name: "Research Notes", slug: "research-notes" });
@@ -280,5 +282,62 @@ describe("command filters", () => {
       labels,
     });
     expect(singleAsciiGroups[0]?.value).toBe("Search Results");
+  });
+
+  it("ranks surface-theme-submenu #1 ahead of toggle-theme for plain-text 主题 / theme queries", () => {
+    initInkadeI18n("en-US");
+    const labels = {
+      groupUrlClip: "URL Clip",
+      groupSearchResults: "Search Results",
+      groupRecentDocs: "Recent Documents",
+      groupQuickActions: "Quick Actions",
+    };
+    const zhT = inkadeI18n.getFixedT("zh-CN");
+    const zhActions = buildAppearanceCommandActions({
+      t: zhT,
+      effectiveTheme: "light",
+      surfaceTheme: "light",
+      accent: "mono",
+      setSurfaceTheme: () => {},
+      setAccent: () => {},
+      onToggleTheme: () => {},
+    });
+    const zhGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "主题",
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [],
+      recentDocuments: [],
+      bypassDocumentFilter: true,
+      actions: zhActions,
+      untitledLabel: "无标题",
+      labels,
+    });
+    expect(zhGroups[0]?.items[0]?.id).toBe("action:surface-theme-submenu");
+
+    const enT = inkadeI18n.getFixedT("en-US");
+    const enActions = buildAppearanceCommandActions({
+      t: enT,
+      effectiveTheme: "light",
+      surfaceTheme: "light",
+      accent: "mono",
+      setSurfaceTheme: () => {},
+      setAccent: () => {},
+      onToggleTheme: () => {},
+    });
+    const enGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "theme",
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [],
+      recentDocuments: [],
+      bypassDocumentFilter: true,
+      actions: enActions,
+      untitledLabel: "Untitled",
+      labels,
+    });
+    expect(enGroups[0]?.items[0]?.id).toBe("action:surface-theme-submenu");
   });
 });

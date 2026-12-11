@@ -32,6 +32,7 @@ export interface LibraryViewUrlState {
   readonly spaceId?: SpaceId | undefined;
   readonly pinnedOnly?: boolean | undefined;
   readonly unreadOnly?: boolean | undefined;
+  readonly filter?: string | undefined;
   readonly viewId?: SavedViewId | undefined;
 }
 

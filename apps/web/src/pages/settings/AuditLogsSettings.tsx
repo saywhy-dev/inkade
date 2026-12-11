@@ -108,7 +108,7 @@ function AuditLogsFilterBar({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_1fr_1fr_1.45fr]">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.55fr]">
         <FilterSelect<AuditDecision>
           allLabel={`${t("settings.filterDecision")}: ${t("common.all")}`}
           onValueChange={onDecisionChange}

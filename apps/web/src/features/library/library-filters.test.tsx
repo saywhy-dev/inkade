@@ -177,7 +177,10 @@ describe("document-presenters & useLibraryFilters", () => {
       act(() => {
         latest.setTagFilter("roadmap");
       });
-      expect(urlPatches.at(-1)).toEqual({ tag: "roadmap" });
+      expect(urlPatches.at(-1)).toMatchObject({
+        tag: "roadmap",
+        filter: "space:is:spc_1;tag:is:roadmap",
+      });
 
       act(() => {
         latest.handleResetFilters();
@@ -407,6 +410,171 @@ describe("document-presenters & useLibraryFilters", () => {
       expect(sortDirs).toEqual(["asc"]);
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("preserves multi-select and is_not rules across router-style URL echo and restores cold-start ?filter=", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dimensions: readonly FilterDimensionDefinition[] = [
+      {
+        id: "tag",
+        label: "Tags",
+        multiple: true,
+        allowExclude: true,
+        options: [
+          { value: "ux", label: "#ux" },
+          { value: "release", label: "#release" },
+        ],
+      },
+      {
+        id: "kind",
+        label: "Type",
+        multiple: true,
+        allowExclude: true,
+        options: [
+          { value: "article", label: "Article" },
+          { value: "clip", label: "Clip" },
+        ],
+      },
+    ];
+    let latest!: ReturnType<typeof useLibraryFilters>;
+
+    function RouterRoundtripProbe({ initialUrl }: { readonly initialUrl: LibraryViewUrlState }) {
+      const [urlState, setUrlState] = useState<LibraryViewUrlState>(initialUrl);
+      latest = useLibraryFilters({
+        activeSavedView: null,
+        isSavedViewSession: false,
+        isUrlSearchControlled: true,
+        urlState,
+        onUrlStateChange: (patch) => {
+          setUrlState((prev) => {
+            const next = { ...prev, ...patch };
+            return {
+              ...(next.tag ? { tag: next.tag } : {}),
+              ...(next.filter ? { filter: next.filter } : {}),
+              ...(next.kind && next.kind !== "all" ? { kind: next.kind } : {}),
+              ...(next.spaceId ? { spaceId: next.spaceId } : {}),
+              ...(next.pinnedOnly ? { pinnedOnly: true } : {}),
+              ...(next.unreadOnly ? { unreadOnly: true } : {}),
+            };
+          });
+        },
+        displayOptions: {
+          showExcerpt: true,
+          showTags: true,
+          showAdeBadge: true,
+          showProperties: true,
+          showEmptyDailies: false,
+          density: "comfortable",
+        },
+        sortBy: "updatedAt",
+        sortDir: "desc",
+      });
+      return (
+        <UnifiedFilterTrigger
+          dimensions={dimensions}
+          onChangeRules={latest.setFilterRules}
+          open
+          rules={latest.filterRules}
+        />
+      );
+    }
+
+    const client = createTestInkadeClient(() =>
+      Promise.resolve(new Response("{}", { status: 200 })),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), []);
+    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData([...inkadeQueryKeys.documents(), "infinite"], {
+      pages: [[]],
+      pageParams: [0],
+    });
+    queryClient.setQueryData(inkadeQueryKeys.workspaceSummary(), {
+      spaces: [],
+      inboxCount: 0,
+      attentionThreadsCount: 0,
+      runningThreadsCount: 0,
+      failedThreadsCount: 0,
+      waitingThreadsCount: 0,
+      failedBriefingsCount: 0,
+      unreadDigestDocsCount: 0,
+      tags: [],
+      dailyActivity: [],
+    });
+
+    const handle = await renderWithApp(<RouterRoundtripProbe initialUrl={{}} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      // 1. Select #ux -> single tag rule, scalar tag + filter synced
+      act(() => {
+        latest.setFilterRules([{ dimensionId: "tag", operator: "is", values: ["ux"] }]);
+      });
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "tag", operator: "is", values: ["ux"] },
+      ]);
+
+      // 2. Append #release -> router clears ?tag=undefined while preserving ?filter=tag:is_any_of:ux,release
+      act(() => {
+        latest.setFilterRules([
+          { dimensionId: "tag", operator: "is_any_of", values: ["ux", "release"] },
+        ]);
+      });
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "tag", operator: "is_any_of", values: ["ux", "release"] },
+      ]);
+
+      // 3. Switch operator to is_not -> stays preserved without clobbering
+      act(() => {
+        latest.setFilterRules([
+          { dimensionId: "tag", operator: "is_not", values: ["ux", "release"] },
+        ]);
+      });
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "tag", operator: "is_not", values: ["ux", "release"] },
+      ]);
+
+      // 4. Multi-select kind (article -> article + clip)
+      act(() => {
+        latest.setFilterRules([{ dimensionId: "kind", operator: "is", values: ["article"] }]);
+      });
+      act(() => {
+        latest.setFilterRules([
+          { dimensionId: "kind", operator: "is_any_of", values: ["article", "clip"] },
+        ]);
+      });
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "kind", operator: "is_any_of", values: ["article", "clip"] },
+      ]);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+
+    // 5. Cold start with only ?filter=tag:is_not:ux restores 100% cleanly
+    window.sessionStorage.clear();
+    harness.reset();
+    const coldHandle = await renderWithApp(
+      <RouterRoundtripProbe initialUrl={{ filter: "tag:is_not:ux" }} />,
+      {
+        container: harness.container,
+        client,
+        queryClient,
+      },
+    );
+    try {
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "tag", operator: "is_not", values: ["ux"] },
+      ]);
+    } finally {
+      await queryClient.cancelQueries();
+      await coldHandle.unmount();
     }
   });
 });

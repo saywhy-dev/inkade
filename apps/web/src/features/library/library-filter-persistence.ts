@@ -6,6 +6,7 @@ import {
   buildLibrarySeedRules,
   decodeLibraryFilterRules,
   deriveLibraryFilterSingles,
+  LIBRARY_RULE_SPACE,
 } from "./library-filter-rules.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
@@ -32,6 +33,7 @@ export interface LibraryFilterSeedValues {
   readonly spaceFilterId: SpaceId | undefined;
   readonly pinnedOnly: boolean;
   readonly unreadOnly: boolean;
+  readonly filterParam: string | undefined;
   readonly urlKey: string;
 }
 
@@ -45,10 +47,15 @@ export interface RuleOverrideState {
   readonly rules: readonly ActiveFilterRule[];
 }
 
-function buildUrlKey(url: LibraryViewUrlState | undefined): string {
-  return `${url?.kind ?? "all"}|${url?.tag ?? ""}|${url?.spaceId ?? ""}|${Boolean(
-    url?.pinnedOnly,
-  )}|${Boolean(url?.unreadOnly)}`;
+export function buildLibraryUrlSyncKey(
+  state: Pick<
+    LibraryViewUrlState,
+    "filter" | "kind" | "tag" | "spaceId" | "pinnedOnly" | "unreadOnly"
+  >,
+): string {
+  return `${state.filter ?? ""}|${state.kind ?? "all"}|${state.tag ?? ""}|${
+    state.spaceId ?? ""
+  }|${Boolean(state.pinnedOnly)}|${Boolean(state.unreadOnly)}`;
 }
 
 export function resolveLibraryFilterSeedValues(
@@ -73,29 +80,38 @@ export function resolveLibraryFilterSeedValues(
   return {
     kindFilter,
     tagFilter,
-    spaceFilterId: spaceProp ?? savedFilter?.spaceId,
+    spaceFilterId: spaceProp ?? url?.spaceId ?? savedFilter?.spaceId,
     pinnedOnly,
     unreadOnly,
-    urlKey: url ? buildUrlKey(url) : "local",
+    filterParam: url?.filter,
+    urlKey: url ? buildLibraryUrlSyncKey(url) : "local",
   };
 }
 
 /** Stable identity for "this view's seed inputs", used to expire persisted rule overrides. */
 export function buildLibraryFilterSeedKey(options: LibraryFilterSeedOptions): string {
-  return `${options.activeViewId ?? ""}|${options.spaceId ?? options.initialSpaceId ?? ""}|${
-    options.initialKind ?? ""
-  }|${options.initialTag ?? ""}|${Boolean(options.initialPinnedOnly)}|${Boolean(
-    options.initialUnreadOnly,
-  )}`;
+  return `${options.activeViewId ?? ""}|${options.spaceId ?? options.initialSpaceId ?? ""}`;
 }
 
 /** Seed rules are the fallback identity of a view; persisted overrides expire when it changes. */
 export function useLibrarySeedRules(seedValues: LibraryFilterSeedValues) {
-  const { kindFilter, pinnedOnly, spaceFilterId, tagFilter, unreadOnly } = seedValues;
-  return useMemo(
-    () => buildLibrarySeedRules({ kindFilter, tagFilter, spaceFilterId, pinnedOnly, unreadOnly }),
-    [kindFilter, pinnedOnly, spaceFilterId, tagFilter, unreadOnly],
-  );
+  const { filterParam, kindFilter, pinnedOnly, spaceFilterId, tagFilter, unreadOnly } = seedValues;
+  return useMemo<readonly ActiveFilterRule[]>(() => {
+    const decoded = decodeLibraryFilterRules(filterParam);
+    if (decoded.length > 0) {
+      if (
+        spaceFilterId &&
+        !decoded.some((rule) => rule.dimensionId === LIBRARY_RULE_SPACE)
+      ) {
+        return [
+          { dimensionId: LIBRARY_RULE_SPACE, operator: "is", values: [spaceFilterId] },
+          ...decoded,
+        ];
+      }
+      return decoded;
+    }
+    return buildLibrarySeedRules({ kindFilter, tagFilter, spaceFilterId, pinnedOnly, unreadOnly });
+  }, [filterParam, kindFilter, pinnedOnly, spaceFilterId, tagFilter, unreadOnly]);
 }
 
 function resolveSessionStorage(): Storage | undefined {
@@ -216,6 +232,7 @@ export function buildLibraryRuleUrlPatch(
 ): Partial<LibraryViewUrlState> {
   const singles = deriveLibraryFilterSingles(rules);
   return {
+    filter: rules.length > 0 ? serializeFilterRules(rules) : undefined,
     kind: singles.kindFilter === "all" ? undefined : singles.kindFilter,
     tag: singles.tagFilter ?? undefined,
     spaceId: singles.spaceFilterId,
@@ -228,6 +245,7 @@ export function buildLibraryResetUrlPatch(
   spaceId: SpaceId | undefined,
 ): Partial<LibraryViewUrlState> {
   return {
+    filter: undefined,
     kind: undefined,
     q: undefined,
     tag: undefined,

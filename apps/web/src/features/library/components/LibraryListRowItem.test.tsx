@@ -104,10 +104,13 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     expect(container.querySelector("p")?.textContent).toContain("Row excerpt");
     // Hover-revealed bulk checkbox remains the one leading affordance.
     expect(container.querySelector('[aria-label^="Select "]')).not.toBeNull();
-    // Tags + short timestamp surface cleanly, and kind icon is muted neutral.
+    // Tags + short timestamp surface cleanly, and kind icon stays neutral in both light and dark modes.
     expect(container.textContent).toContain("architecture");
     const kindIcon = container.querySelector('[data-slot="document-kind-icon"]');
-    expect(kindIcon?.getAttribute("class")).toContain("text-muted-foreground");
+    const iconClass = kindIcon?.getAttribute("class") ?? "";
+    expect(iconClass).toContain("text-muted-foreground");
+    expect(iconClass).toContain("dark:text-muted-foreground");
+    expect(iconClass).not.toMatch(/dark:text-(?:amber|indigo|teal)-/);
   });
 
   it("renders PinIcon for pinned docs, preserves >= / > / -> in excerpts, and formats compact dates", async () => {

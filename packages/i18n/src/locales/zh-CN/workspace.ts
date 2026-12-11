@@ -919,7 +919,7 @@ export const zhCNWorkspace = {
     rssDeletedToast: "RSS 订阅已移除",
     rssErrorToast: "RSS 操作失败",
     webhookDesc: "为 IFTTT、Shortcuts 或外部机器人生成独立限流触发端点，明文令牌仅在创建时显示一次。",
-    webhookNamePlaceholder: "Webhook 名称，例如：iOS Shortcuts",
+    webhookNamePlaceholder: "名称，如 iOS Shortcuts",
     webhookTagsPlaceholder: "自动标签（可选，逗号分隔）",
     webhookCreateBtn: "生成 Webhook",
     webhookCreatingBtn: "生成中…",

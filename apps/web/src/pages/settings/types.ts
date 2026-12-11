@@ -69,7 +69,7 @@ export interface SettingsItemMeta {
 
 export const DEFAULT_PERSONAL_SECTION: PersonalSettingsSectionId = "general";
 export const DEFAULT_WORKSPACE_SECTION: WorkspaceSettingsSectionId = "workspace";
-export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "appearance";
+export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = DEFAULT_PERSONAL_SECTION;
 
 const SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTIONS);
 const PERSONAL_SET: ReadonlySet<string> = new Set(PERSONAL_SETTINGS_SECTIONS);

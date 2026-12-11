@@ -291,15 +291,19 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   setSavedViewDialogOpen: (open) => set({ savedViewDialogOpen: open }),
 
   openSettingsModal: (section) =>
-    set((state) => ({
+    set({
       settingsModalOpen: true,
-      settingsModalSection: section ?? state.settingsModalSection,
-    })),
+      settingsModalSection: section ?? DEFAULT_SETTINGS_SECTION,
+    }),
 
   setSettingsModalOpen: (next) =>
-    set((state) => ({
-      settingsModalOpen: typeof next === "function" ? next(state.settingsModalOpen) : next,
-    })),
+    set((state) => {
+      const nextOpen = typeof next === "function" ? next(state.settingsModalOpen) : next;
+      return {
+        settingsModalOpen: nextOpen,
+        ...(nextOpen ? {} : { settingsModalSection: DEFAULT_SETTINGS_SECTION }),
+      };
+    }),
 
   openQuickCapture: (prefill) => {
     set({
