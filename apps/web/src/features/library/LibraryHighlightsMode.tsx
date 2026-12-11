@@ -1,13 +1,16 @@
 import {
-  asHighlightId,
-  formatHighlightsReviewMarkdown,
+  asDocumentId,
+  asProjectId,
+  type CommentColor,
   type DocumentId,
-  type HighlightColor,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentListItem,
+  type EntityType,
+  type ProjectId,
   type Space,
   type SpaceId,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
+import { formatCommentsReviewMarkdown } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -30,7 +33,7 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { HighlightFeedCard } from "./components/HighlightFeedCard.tsx";
 import { HighlightsToolbar } from "./components/HighlightsToolbar.tsx";
 import { LibraryErrorState } from "./components/LibraryStatusWidgets.tsx";
-import { useQuoteHighlightToDailyMutation } from "./hooks/useLibraryExtrasMutations.ts";
+import { useQuoteCommentToDailyMutation } from "./hooks/useLibraryExtrasMutations.ts";
 import { useLibraryHighlightsFeed } from "./hooks/useLibraryHighlightsFeed.ts";
 
 export interface LibraryHighlightsModeProps {
@@ -40,27 +43,28 @@ export interface LibraryHighlightsModeProps {
   readonly isReadOnly: boolean;
   readonly onOpenDocument: (
     docId: DocumentId,
-    options?: { readonly highlightId?: HighlightId },
+    options?: { readonly commentId?: EntityCommentId },
   ) => void;
+  readonly onOpenProject?: ((projectId: ProjectId) => void) | undefined;
+  readonly onOpenTasks?: (() => void) | undefined;
 }
 
-function buildHighlightsReviewMarkdown(
-  selectedItems: readonly WorkspaceHighlightItem[],
-  locale: "zh-CN" | "en-US",
+function buildCommentsReviewMarkdown(
+  selectedItems: readonly EntityCommentListItem[],
   untitledFallback: string,
 ): string {
-  const byDoc = new Map<string, WorkspaceHighlightItem[]>();
+  const byTarget = new Map<string, EntityCommentListItem[]>();
   for (const item of selectedItems) {
-    const list = byDoc.get(item.documentId) ?? [];
+    const key = `${item.targetType}:${item.targetId}`;
+    const list = byTarget.get(key) ?? [];
     list.push(item);
-    byDoc.set(item.documentId, list);
+    byTarget.set(key, list);
   }
-  return [...byDoc.values()]
-    .map((docItems) =>
-      formatHighlightsReviewMarkdown({
-        docTitle: docItems[0]?.documentTitle ?? untitledFallback,
-        items: docItems.map((highlight) => ({ highlight })),
-        locale,
+  return [...byTarget.values()]
+    .map((groupItems) =>
+      formatCommentsReviewMarkdown({
+        docTitle: groupItems[0]?.targetTitle ?? untitledFallback,
+        items: groupItems.map((comment) => ({ comment, replies: [] })),
       }),
     )
     .join("\n\n---\n\n");
@@ -77,27 +81,27 @@ function HighlightsFeedBody({
   canResetFilters,
   onResetFilters,
   onRetry,
-  onOpenDocument,
+  onOpenTarget,
   onQuoteToDaily,
   onReopen,
   onResolve,
   onToggleSelect,
 }: {
-  readonly items: readonly WorkspaceHighlightItem[];
+  readonly items: readonly EntityCommentListItem[];
   readonly isPending: boolean;
   readonly isError: boolean;
-  readonly quotingId: HighlightId | null;
+  readonly quotingId: EntityCommentId | null;
   readonly isReadOnly: boolean;
-  readonly selectedIds: ReadonlySet<HighlightId>;
+  readonly selectedIds: ReadonlySet<EntityCommentId>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly canResetFilters: boolean;
   readonly onResetFilters: () => void;
   readonly onRetry: () => void;
-  readonly onOpenDocument: LibraryHighlightsModeProps["onOpenDocument"];
-  readonly onQuoteToDaily: (item: WorkspaceHighlightItem) => void;
-  readonly onReopen: (highlightId: HighlightId, documentId: DocumentId) => void;
-  readonly onResolve: (highlightId: HighlightId, documentId: DocumentId) => void;
-  readonly onToggleSelect: (id: HighlightId) => void;
+  readonly onOpenTarget: (item: EntityCommentListItem) => void;
+  readonly onQuoteToDaily: (item: EntityCommentListItem) => void;
+  readonly onReopen: (commentId: EntityCommentId, targetType: EntityType, targetId: string) => void;
+  readonly onResolve: (commentId: EntityCommentId, targetType: EntityType, targetId: string) => void;
+  readonly onToggleSelect: (id: EntityCommentId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -144,7 +148,7 @@ function HighlightsFeedBody({
           isSelected={selectedIds.has(item.id)}
           item={item}
           key={item.id}
-          onOpenDocument={onOpenDocument}
+          onOpenTarget={onOpenTarget}
           onQuoteToDaily={onQuoteToDaily}
           onReopen={onReopen}
           onResolve={onResolve}
@@ -203,52 +207,39 @@ function HighlightsBulkBar({
   );
 }
 
-export function LibraryHighlightsMode({
-  activeSpaceId,
-  tagFilter,
-  spaces,
-  isReadOnly,
+function useCommentsFeedSelection({
+  items,
+  selectedIds,
+  setSelectedIds,
   onOpenDocument,
-}: LibraryHighlightsModeProps): React.ReactElement {
-  const { t, i18n } = useInkadeTranslation();
-  const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "resolved">("all");
-  const [colorFilter, setColorFilter] = useState<HighlightColor | null>(null);
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<HighlightId>>(() => new Set());
-
-  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const { items, total, colorCounts, isPending, isError, refetch, resolveHighlight, reopenHighlight } =
-    useLibraryHighlightsFeed({ activeSpaceId, tagFilter, colorFilter, statusFilter, searchText });
-  const quoteToDailyMutation = useQuoteHighlightToDailyMutation();
-  const emptyKind = resolveEmptyKind({
-    hasData: items.length > 0,
-    hasFilters: statusFilter !== "all" || colorFilter !== null,
-    hasQuery: searchText.trim().length > 0,
-  });
-  const canResetFilters = canResetEmptyKind(emptyKind);
-  const handleResetFilters = useCallback(() => {
-    setSearchText("");
-    setStatusFilter("all");
-    setColorFilter(null);
-  }, []);
-
-  const selectedItems = useMemo(
-    () => items.filter((item) => selectedIds.has(item.id)),
-    [items, selectedIds],
-  );
-  const toggleSelect = useCallback((id: HighlightId) => {
+  onOpenProject,
+  onOpenTasks,
+}: {
+  readonly items: readonly EntityCommentListItem[];
+  readonly selectedIds: ReadonlySet<EntityCommentId>;
+  readonly setSelectedIds: React.Dispatch<React.SetStateAction<ReadonlySet<EntityCommentId>>>;
+  readonly onOpenDocument: LibraryHighlightsModeProps["onOpenDocument"];
+  readonly onOpenProject?: ((projectId: ProjectId) => void) | undefined;
+  readonly onOpenTasks?: (() => void) | undefined;
+}) {
+  const { t } = useInkadeTranslation();
+  const selectedItems = useMemo(() => items.filter((item) => selectedIds.has(item.id)), [items, selectedIds]);
+  const toggleSelect = useCallback((id: EntityCommentId) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }, []);
-
+  }, [setSelectedIds]);
+  const handleOpenTarget = useCallback((item: EntityCommentListItem) => {
+    if (item.targetType === "document") onOpenDocument(asDocumentId(item.targetId), { commentId: item.id });
+    else if (item.targetType === "project") onOpenProject?.(asProjectId(item.targetId));
+    else if (item.targetType === "task") onOpenTasks?.();
+  }, [onOpenDocument, onOpenProject, onOpenTasks]);
   const handleCopySelectedMarkdown = useCallback(async () => {
     if (selectedItems.length === 0) return;
-    const locale: "zh-CN" | "en-US" = i18n.language.startsWith("en") ? "en-US" : "zh-CN";
-    const markdown = buildHighlightsReviewMarkdown(selectedItems, locale, t("common.untitled"));
+    const markdown = buildCommentsReviewMarkdown(selectedItems, t("common.untitled"));
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(markdown);
@@ -257,64 +248,54 @@ export function LibraryHighlightsMode({
         inkadeNotifier.error(t("controlUi.copyFailed"), err);
       }
     }
-  }, [i18n.language, selectedItems, t]);
-
+  }, [selectedItems, t]);
   const handleSynthesizeSelected = useCallback(() => {
     if (selectedItems.length === 0) return;
+    const selectedDocIds = [...new Set(selectedItems.filter((item) => item.targetType === "document").map((item) => asDocumentId(item.targetId)))];
     useWorkspaceShellStore.getState().openAskWithScope({
-      contextMode: "documents",
-      selectedDocIds: [...new Set(selectedItems.map((item) => item.documentId))],
-      highlightIds: selectedItems.map((item) => asHighlightId(item.id)),
+      contextMode: "entities",
+      selectedDocIds,
+      commentIds: selectedItems.map((item) => item.id),
       strictGrounded: true,
     });
   }, [selectedItems]);
+  return { selectedItems, toggleSelect, handleOpenTarget, handleCopySelectedMarkdown, handleSynthesizeSelected };
+}
 
+export function LibraryHighlightsMode({
+  activeSpaceId,
+  tagFilter,
+  spaces,
+  isReadOnly,
+  onOpenDocument,
+  onOpenProject,
+  onOpenTasks,
+}: LibraryHighlightsModeProps): React.ReactElement {
+  const [searchText, setSearchText] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "resolved">("all");
+  const [colorFilter, setColorFilter] = useState<CommentColor | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EntityCommentId>>(() => new Set());
+
+  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
+  const { items, total, colorCounts, isPending, isError, refetch, resolveComment, reopenComment } =
+    useLibraryHighlightsFeed({ activeSpaceId, tagFilter, colorFilter, statusFilter, searchText });
+  const quoteToDailyMutation = useQuoteCommentToDailyMutation();
+  const canResetFilters = canResetEmptyKind(
+    resolveEmptyKind({ hasData: items.length > 0, hasFilters: statusFilter !== "all" || colorFilter !== null, hasQuery: searchText.trim().length > 0 }),
+  );
+  const { selectedItems, toggleSelect, handleOpenTarget, handleCopySelectedMarkdown, handleSynthesizeSelected } =
+    useCommentsFeedSelection({ items, selectedIds, setSelectedIds, onOpenDocument, onOpenProject, onOpenTasks });
   const quotingId = quoteToDailyMutation.isPending ? (quoteToDailyMutation.variables?.id ?? null) : null;
 
   return (
-    <div
-      className="flex h-full min-h-0 flex-col bg-background"
-      data-testid="library-highlights-feed"
-    >
-      <HighlightsToolbar
-        colorCounts={colorCounts}
-        colorFilter={colorFilter}
-        onColorFilterChange={setColorFilter}
-        onSearchTextChange={setSearchText}
-        onStatusFilterChange={setStatusFilter}
-        searchText={searchText}
-        statusFilter={statusFilter}
-        total={total}
-      />
-
+    <div className="flex h-full min-h-0 flex-col bg-background" data-testid="library-highlights-feed">
+      <HighlightsToolbar colorCounts={colorCounts} colorFilter={colorFilter} onColorFilterChange={setColorFilter} onSearchTextChange={setSearchText} onStatusFilterChange={setStatusFilter} searchText={searchText} statusFilter={statusFilter} total={total} />
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6">
-          <HighlightsFeedBody
-            canResetFilters={canResetFilters}
-            isError={isError}
-            isPending={isPending}
-            isReadOnly={isReadOnly}
-            items={items}
-            onOpenDocument={onOpenDocument}
-            onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)}
-            onReopen={(highlightId, documentId) => reopenHighlight({ highlightId, documentId })}
-            onResetFilters={handleResetFilters}
-            onResolve={(highlightId, documentId) => resolveHighlight({ highlightId, documentId })}
-            onRetry={refetch}
-            onToggleSelect={toggleSelect}
-            quotingId={quotingId}
-            selectedIds={selectedIds}
-            spaceById={spaceById}
-          />
+          <HighlightsFeedBody canResetFilters={canResetFilters} isError={isError} isPending={isPending} isReadOnly={isReadOnly} items={items} onOpenTarget={handleOpenTarget} onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)} onReopen={reopenComment} onResetFilters={() => { setSearchText(""); setStatusFilter("all"); setColorFilter(null); }} onResolve={resolveComment} onRetry={refetch} onToggleSelect={toggleSelect} quotingId={quotingId} selectedIds={selectedIds} spaceById={spaceById} />
         </div>
       </ScrollArea>
-
-      <HighlightsBulkBar
-        onClear={() => setSelectedIds(new Set())}
-        onCopy={() => void handleCopySelectedMarkdown()}
-        onSynthesize={handleSynthesizeSelected}
-        selectedCount={selectedItems.length}
-      />
+      <HighlightsBulkBar onClear={() => setSelectedIds(new Set())} onCopy={() => void handleCopySelectedMarkdown()} onSynthesize={handleSynthesizeSelected} selectedCount={selectedItems.length} />
     </div>
   );
 }

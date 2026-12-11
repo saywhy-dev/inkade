@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
-  asDocumentId,
   asWakeEventId,
   asWorkspaceId,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
@@ -44,13 +43,18 @@ afterEach(() => {
 
 function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
   const id = overrides.id ?? asWakeEventId("wke_bridge_1");
-  const documentId = overrides.documentId ?? asDocumentId("doc_bridge_1");
+  const target = overrides.target ?? { entityType: "document", entityId: "doc_bridge_1" };
+  const targetTitle = overrides.targetTitle ?? "Spec";
   const createdAt = overrides.createdAt ?? "2026-12-01T10:00:00.000Z";
   return {
     id,
     workspaceId: asWorkspaceId("ws_default"),
-    bindingId: null,
-    documentId,
+    bindingId: overrides.bindingId ?? null,
+    target,
+    targetTitle,
+    commentId: overrides.commentId ?? null,
+    rootWakeId: overrides.rootWakeId ?? null,
+    hop: overrides.hop ?? 0,
     targetAdeKind: overrides.targetAdeKind ?? "codex",
     targetExternalThreadId: overrides.targetExternalThreadId ?? "thr_codex_1",
     targetWorkspacePath: overrides.targetWorkspacePath ?? "/repo/inkade",
@@ -60,13 +64,16 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
     summary: overrides.summary ?? "Check tests",
     formattedPromptText: overrides.formattedPromptText ?? "From: Euan (owner)\nCheck tests",
     sourcePayload: overrides.sourcePayload ?? {
-      kind: "inkade.wake.v1",
+      kind: "inkade.wake.v2",
       wakeId: id,
       reason: overrides.reason ?? "steering",
       senderKind: overrides.senderKind ?? "owner",
       senderName: overrides.senderName ?? "Euan",
-      documentId,
-      documentTitle: "Spec",
+      target,
+      targetTitle,
+      commentId: overrides.commentId ?? null,
+      rootWakeId: overrides.rootWakeId ?? null,
+      hop: overrides.hop ?? 0,
       summary: overrides.summary ?? "Check tests",
       createdAt,
     },
@@ -412,6 +419,48 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
         payload: { status: "failed", error: "codex binary exited with status 1" },
       },
     ]);
+
+    // P2-2: custom non-nudge L1/L2 harness profile passes its own level to resolveCancelAckTimeoutMs
+    const l1CustomProfile = {
+      name: "custom-l1-monitor",
+      title: "Custom L1",
+      agentName: "Custom",
+      level: "L1" as const,
+      sessionEnv: "CUSTOM_SESSION",
+      markers: ["CUSTOM_MARKER"],
+      wakesIdle: true,
+      source: "user" as const,
+    };
+    const l2CustomProfile = { ...l1CustomProfile, name: "custom-l2-monitor", level: "L2" as const };
+    for (const [profile, expectedTimeoutMs] of [
+      [l1CustomProfile, 30_000],
+      [l2CustomProfile, 120_000],
+    ] as const) {
+      let stdoutText = "";
+      const mockOut = new PassThrough();
+      mockOut.on("data", (chunk) => {
+        stdoutText += String(chunk);
+      });
+      const cancelWake = makeWake({
+        id: asWakeEventId(`wke_cancel_${profile.level}`),
+        targetAdeKind: profile.name,
+        targetExternalThreadId: "thr_custom_1",
+        reason: "cancel_requested",
+      });
+      const watchRes = await processWatchWakeEvent({
+        wake: cancelWake,
+        target: { profile, sessionId: "thr_custom_1" },
+        client: {
+          threadBindings: {
+            ackWakeEvent: () => Promise.resolve(cancelWake),
+          } as unknown as InkadeClient["threadBindings"],
+        },
+        output: mockOut,
+      });
+      expect(watchRes.action).toBe("monitor_emitted");
+      const emitted = JSON.parse(stdoutText.trim()) as { cancelAckTimeoutMs?: number };
+      expect(emitted.cancelAckTimeoutMs).toBe(expectedTimeoutMs);
+    }
 
     // startWatchBridge resolves `done` immediately when AbortSignal aborts
     const ac = new AbortController();

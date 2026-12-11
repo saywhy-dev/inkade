@@ -3,17 +3,26 @@ import {
   SYNC_OVERSIZE_ENTITY_BYTES,
   asAttachmentId,
   asDocumentId,
+  extractArtifactBlocks,
+  extractTaskEmbedBlocks,
+  formatInkadeArtifactFence,
+  formatInkadeTaskFence,
   sha256Hex,
+  type DocumentRecord,
 } from "@inkade/core";
-import type { MigrationContext } from "./types.ts";
-import { LocalToRemoteMigrationError } from "./types.ts";
-import { createSnapshotCheckpoint, emitProgress } from "./state.ts";
 import { extractReferencedAttachmentIds } from "./attachments-refs.ts";
+import {
+  createSnapshotCheckpoint,
+  emitProgress,
+  incrementPushedEntityCount,
+  recordExpectedTargetEntity,
+} from "./state.ts";
+import { LocalToRemoteMigrationError, type MigrationContext } from "./types.ts";
 
 const TEXT_ENCODER = new TextEncoder();
 const ATTACHMENT_URL_PATTERN = /(\/api\/v1\/attachments\/)(att_[A-Za-z0-9_-]+)/g;
 
-export function rewriteAttachmentUrlsInText(
+function rewriteAttachmentUrlsInText(
   text: string,
   idMap: ReadonlyMap<string, string>,
 ): string {
@@ -22,6 +31,61 @@ export function rewriteAttachmentUrlsInText(
     const mapped = idMap.get(attId) ?? attId;
     return `${prefix}${mapped}`;
   });
+}
+
+function rewriteFenceBlocks(
+  markdown: string,
+  idMap: ReadonlyMap<string, string>,
+): string {
+  if (!markdown || idMap.size === 0 || !markdown.includes("inkade-")) {
+    return markdown;
+  }
+  const replacements: Array<{ startOffset: number; endOffset: number; text: string }> = [];
+
+  for (const block of extractTaskEmbedBlocks(markdown)) {
+    const mappedId = idMap.get(block.id);
+    if (mappedId && mappedId !== block.id) {
+      replacements.push({
+        startOffset: block.startOffset,
+        endOffset: block.endOffset,
+        text: formatInkadeTaskFence({
+          id: mappedId,
+          ...(block.title ? { title: block.title } : {}),
+          ...(block.display ? { display: block.display } : {}),
+        }),
+      });
+    }
+  }
+
+  for (const block of extractArtifactBlocks(markdown)) {
+    const mappedId = idMap.get(block.id);
+    if (mappedId && mappedId !== block.id) {
+      replacements.push({
+        startOffset: block.startOffset,
+        endOffset: block.endOffset,
+        text: formatInkadeArtifactFence({
+          id: mappedId,
+          ...(block.title ? { title: block.title } : {}),
+          ...(block.height !== undefined ? { height: block.height } : {}),
+        }),
+      });
+    }
+  }
+
+  if (replacements.length === 0) return markdown;
+  replacements.sort((a, b) => b.startOffset - a.startOffset);
+  let output = markdown;
+  for (const item of replacements) {
+    output = `${output.slice(0, item.startOffset)}${item.text}${output.slice(item.endOffset)}`;
+  }
+  return output;
+}
+
+export function rewriteMarkdownReferences(
+  text: string,
+  idMap: ReadonlyMap<string, string>,
+): string {
+  return rewriteFenceBlocks(rewriteAttachmentUrlsInText(text, idMap), idMap);
 }
 
 export { extractReferencedAttachmentIds };
@@ -39,13 +103,14 @@ export interface OversizeDocPayload {
 }
 
 export interface DocumentPayloadPlan {
-  readonly activeLocalDocs: readonly import("@inkade/core").DocumentRecord[];
+  readonly activeLocalDocs: readonly DocumentRecord[];
   readonly activeLocalDocIdSet: ReadonlySet<string>;
   readonly docContentByLocalId: ReadonlyMap<string, string>;
   readonly docBlobShaByLocalId: ReadonlyMap<string, string>;
   readonly oversizeDocs: readonly OversizeDocPayload[];
   readonly validMappedAttachmentIdSet: ReadonlySet<string>;
   readonly docVersionByMappedDocId: ReadonlyMap<string, number>;
+  readonly explicitInlineBoundAttIdsByLocalDocId: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadPlan {
@@ -58,7 +123,7 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
 
   for (const doc of activeLocalDocs) {
     if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) continue;
-    const rewrittenContent = rewriteAttachmentUrlsInText(doc.contentMarkdown, ctx.state.idMap);
+    const rewrittenContent = rewriteMarkdownReferences(doc.contentMarkdown, ctx.state.idMap);
     docContentByLocalId.set(doc.id, rewrittenContent);
     const bytes = TEXT_ENCODER.encode(rewrittenContent);
     if (bytes.byteLength > SYNC_OVERSIZE_ENTITY_BYTES) {
@@ -81,6 +146,17 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
     docVersionByMappedDocId.set(asDocumentId(mapId(doc.id)), Math.max(1, doc.version));
   }
 
+  const explicitInlineBoundAttIdsByLocalDocId = new Map<string, Set<string>>();
+  for (const ea of ctx.localBundle.entityAttachments) {
+    if (ea.deletedAt !== null || ea.entityType !== "document" || ea.role !== "inline") continue;
+    let set = explicitInlineBoundAttIdsByLocalDocId.get(ea.entityId);
+    if (!set) {
+      set = new Set<string>();
+      explicitInlineBoundAttIdsByLocalDocId.set(ea.entityId, set);
+    }
+    set.add(mapId(ea.attachmentId));
+  }
+
   return {
     activeLocalDocs,
     activeLocalDocIdSet,
@@ -89,6 +165,7 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
     oversizeDocs,
     validMappedAttachmentIdSet,
     docVersionByMappedDocId,
+    explicitInlineBoundAttIdsByLocalDocId,
   };
 }
 
@@ -164,7 +241,7 @@ export async function migrateAttachments(ctx: MigrationContext): Promise<Attachm
     const att = ctx.localBundle.attachments[idx];
     if (!att) continue;
     const mappedAttachmentId = asAttachmentId(mapId(att.id));
-    const mappedDocumentId = att.documentId ? asDocumentId(mapId(att.documentId)) : undefined;
+    recordExpectedTargetEntity(ctx.state, "attachment_meta", mappedAttachmentId);
 
     if (
       ctx.state.completedAttachmentIds.has(att.id) ||
@@ -172,6 +249,7 @@ export async function migrateAttachments(ctx: MigrationContext): Promise<Attachm
     ) {
       skippedAttachments += 1;
       ctx.state.skippedAttachmentIds.add(att.id);
+      incrementPushedEntityCount(ctx.state, "attachment_meta", 1);
       emitProgress(ctx.input.onProgress, {
         phase: "migrating_attachments",
         done: idx + 1,
@@ -187,7 +265,6 @@ export async function migrateAttachments(ctx: MigrationContext): Promise<Attachm
       await ctx.input.remoteClient.attachments.upload({
         id: mappedAttachmentId,
         sha256: attachmentSha,
-        ...(mappedDocumentId !== undefined ? { documentId: mappedDocumentId } : {}),
         filename: att.filename,
         ...(att.mimeType ? { mimeType: att.mimeType } : {}),
         data: bytes,
@@ -195,6 +272,7 @@ export async function migrateAttachments(ctx: MigrationContext): Promise<Attachm
       });
       ctx.state.completedAttachmentIds.add(att.id);
       uploadedAttachments += 1;
+      incrementPushedEntityCount(ctx.state, "attachment_meta", 1);
       emitProgress(ctx.input.onProgress, {
         phase: "migrating_attachments",
         done: idx + 1,

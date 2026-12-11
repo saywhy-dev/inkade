@@ -1,4 +1,4 @@
-import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskId, TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
 import { PanelRightOpenIcon } from "@inkade/ui/icons";
@@ -7,7 +7,7 @@ import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import { TaskSchedulePopover } from "../TaskSchedulePopover.tsx";
 
 export interface TaskItemRowActionsProps {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly cleanTitle: string;
   readonly todayDate: string;
   readonly readonly: boolean;
@@ -20,16 +20,16 @@ export interface TaskItemRowActionsProps {
   readonly schedulePopoverOpen?: boolean | undefined;
   readonly schedulePending: boolean;
   readonly onSchedulePopoverOpenChange?: ((open: boolean) => void) | undefined;
-  readonly onToggleBatchSelect?: ((nodeId: OutlineNodeId, shiftKey: boolean) => void) | undefined;
+  readonly onToggleBatchSelect?: ((taskId: TaskId, shiftKey: boolean) => void) | undefined;
   readonly onUpdateSchedule: (
-    item: WorkspaceTaskItem,
+    task: TaskRecord,
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
 export function TaskItemRowActions({
-  item,
+  task,
   cleanTitle,
   todayDate,
   readonly,
@@ -72,30 +72,30 @@ export function TaskItemRowActions({
           className="hidden size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:inline-flex"
           data-slot="task-batch-select"
           data-testid="task-batch-select"
-          onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
+          onClick={(e) => onToggleBatchSelect(task.id, e.shiftKey)}
           title={t("tasks.selectTaskAria", { title: cleanTitle })}
           type="button"
         >
           <span aria-hidden="true" className="inline-flex size-3.5 items-center justify-center rounded-[4px] border border-dashed border-muted-foreground/65 bg-background/80" />
         </button>
       )}
-      {!readonly && !isCompleted && !item.node.rolledOverToDocId && (
+      {!readonly && !isCompleted && (
         <TaskSchedulePopover
           compact={compact}
           disabled={readonly}
           onOpenChange={onSchedulePopoverOpenChange}
-          onUpdate={(patch) => onUpdateSchedule(item, patch)}
+          onUpdate={(patch) => onUpdateSchedule(task, patch)}
           open={schedulePopoverOpen}
           pending={schedulePending}
           todayDate={todayDate}
           value={{
-            scheduledDate: item.node.scheduledDate ?? null,
-            scheduledSlot: item.node.scheduledSlot ?? null,
-            scheduledStartMin: item.node.scheduledStartMin ?? null,
-            durationMin: item.node.durationMin ?? null,
-            priority: item.node.priority ?? null,
-            recurrenceRule: item.node.recurrenceRule ?? null,
-            dueDate: item.node.dueDate ?? null,
+            scheduledDate: task.scheduledDate,
+            scheduledSlot: task.scheduledSlot,
+            scheduledStartMin: task.scheduledStartMin,
+            durationMin: task.durationMin,
+            priority: task.priority,
+            recurrenceRule: task.recurrenceRule,
+            dueDate: task.dueDate,
           }}
         />
       )}
@@ -104,7 +104,7 @@ export function TaskItemRowActions({
           aria-label={t("tasks.openDetailAria")}
           className="[--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:4px]"
           data-touch-expand="true"
-          onClick={() => onOpenDetail(item)}
+          onClick={() => onOpenDetail(task)}
           size="xs"
           title={t("tasks.openDetailAria")}
           variant="ghost"

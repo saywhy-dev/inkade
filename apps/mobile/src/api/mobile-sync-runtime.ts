@@ -1,4 +1,9 @@
-import { asWorkspaceId, type WorkspaceId } from "@inkade/core";
+import {
+  asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_SCHEMA_VERSION,
+  type WorkspaceId,
+} from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { computeSyncNamespace } from "@inkade/sync-engine";
@@ -40,6 +45,11 @@ export {
   mobileEditorRebaseRegistry,
   mobileQueryClient,
 };
+
+export const MOBILE_SYNC_SCHEMA_CONTRACT = {
+  schemaVersion: SYNC_SCHEMA_VERSION,
+  manifestHash: ENTITY_TYPE_MANIFEST_HASH,
+} as const;
 
 export function resolveMobileSyncNamespace(): string {
   const state = useAppStore.getState();
@@ -102,6 +112,12 @@ export const mobileOfflineSyncController: OfflineSyncController = createOfflineS
     useAppStore.getState().showToast({
       message: inkadeT("mobile.offline.deadLetterToast", { count: newDeadCount }),
       tone: "error",
+    });
+  },
+  onDroppedLegacyMutations: (droppedCount) => {
+    useAppStore.getState().showToast({
+      message: inkadeT("mobile.offline.droppedLegacyToast", { count: droppedCount }),
+      tone: "warning",
     });
   },
   onAuthAction: (action) => {

@@ -22,5 +22,5 @@ export type {
   SyncEngineOptions,
   VerifyReplicaResult,
 } from "./core/engine-types.ts";
-export { SyncEngineOperationError } from "./core/engine-helpers.ts";
+export { SyncEngineOperationError, UnknownSyncEntityTypeError } from "./core/engine-helpers.ts";
 export { SyncEngine } from "./core/engine.ts";

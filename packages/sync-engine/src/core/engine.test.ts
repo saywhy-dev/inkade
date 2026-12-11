@@ -2,27 +2,29 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
+  asEntityCommentId,
+  asEntityPropertySchemaId,
   asOutlineNodeId,
   asSavedViewId,
   asSpaceId,
-  asSpacePropertySchemaId,
+  asTaskId,
   asTemplateId,
   asUserId,
   asWorkspaceId,
   computeSyncEntityChecksum,
   createClientDeterministicId,
+  ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  SYNC_SCHEMA_VERSION,
   type AttachmentRecord,
   type DocumentRecord,
-  type SpaceId,
   type SyncChecksumsRequest,
   type SyncChecksumsResponse,
   type SyncEntityType,
+  type SyncPullCvrRoots,
   type SyncPullRequest,
   type SyncPullResponse,
   type SyncPushMutationResult,
@@ -177,7 +179,8 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
     push(req, options) {
       if (handlers.push) return handlers.push(req, options?.signal);
       return Promise.resolve({
-        protocolVersion: 1,
+        protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "evt_epoch1",
         serverCurrentSeq: 1,
         results: req.mutations.map((m) => ({
@@ -192,7 +195,8 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
     pull(req, options) {
       if (handlers.pull) return handlers.pull(req, options?.signal);
       return Promise.resolve({
-        protocolVersion: 1,
+        protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         serverInstanceId: "srv_1",
         syncEpoch: "evt_epoch1",
         serverCurrentSeq: req.lastSyncSeq,
@@ -284,7 +288,7 @@ describe("namespace, domain migration, and account switch guard", () => {
       principalId: "user:usr_1",
     });
     expect(withInstance).toBe(
-      sha256Hex(`inst_abc|${WS_ID}|user:usr_1`).slice(0, 24),
+      sha256Hex(`${SYNC_SCHEMA_VERSION}|inst_abc|${WS_ID}|user:usr_1`).slice(0, 24),
     );
     expect(withInstance.length).toBe(24);
 
@@ -303,7 +307,7 @@ describe("namespace, domain migration, and account switch guard", () => {
       principalId: "user:usr_1",
     });
     expect(originFallback).toBe(
-      sha256Hex(`https://a.example.com|${WS_ID}|user:usr_1`).slice(0, 24),
+      sha256Hex(`${SYNC_SCHEMA_VERSION}|https://a.example.com|${WS_ID}|user:usr_1`).slice(0, 24),
     );
   });
 
@@ -396,8 +400,8 @@ describe("namespace, domain migration, and account switch guard", () => {
 describe("partitioner, dependencies, tiered packing, and outbox compaction", () => {
   test("derivePartitionKey and getOpTier classify all operation families accurately", () => {
     const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
-    const hlId = asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1");
-    const cmtId = asHighlightCommentId("cmt_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const tskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const cmtId = asEntityCommentId("cmt_01ARZ3NDEKTSV4RRFFQ69G5FA1");
     const tplId = asTemplateId("tpl_01ARZ3NDEKTSV4RRFFQ69G5FA1");
     const viewId = asSavedViewId("view_01ARZ3NDEKTSV4RRFFQ69G5FA1");
     const nodId = asOutlineNodeId("nod_01ARZ3NDEKTSV4RRFFQ69G5FA1");
@@ -413,12 +417,11 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
 
     expect(
       derivePartitionKey({
-        kind: "document.create",
-        entityId: docId,
-        singletonKind: "tasks_inbox",
-        input: { spaceId: SPC_A, kind: "outline", title: "Inbox" },
+        kind: "task.create",
+        entityId: tskId,
+        input: { spaceId: SPC_A, title: "Inbox Task" },
       }),
-    ).toBe("singleton:tasks_inbox");
+    ).toBe(`tsk:${tskId}`);
 
     expect(
       derivePartitionKey({
@@ -432,13 +435,18 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
 
     expect(
       derivePartitionKey({
-        kind: "highlight_comment.create",
+        kind: "entity_comment.create",
         entityId: cmtId,
-        highlightId: hlId,
-        documentId: docId,
-        bodyMarkdown: "Note",
+        targetType: "document",
+        targetId: docId,
+        spaceId: SPC_A,
+        input: {
+          targetType: "document",
+          targetId: docId,
+          bodyMarkdown: "Note",
+        },
       }),
-    ).toBe(`doc:${docId}`);
+    ).toBe(`cmt:${cmtId}`);
 
     expect(derivePartitionKey({ kind: "space.upsert", entityId: SPC_A, input: { name: "A" } })).toBe(
       "topo:spaces",
@@ -481,9 +489,11 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
     const mSchema = await enqueueWithCompaction(outbox, {
       clientId: "cli_1",
       op: {
-        kind: "space_property_schema.upsert",
-        entityId: asSpacePropertySchemaId("sps_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
-        spaceId: SPC_B,
+        kind: "entity_property_schema.upsert",
+        entityId: asEntityPropertySchemaId("eps_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
+        entityType: "document",
+        scopeType: "space",
+        scopeId: SPC_B,
         fields: [],
       },
       nowIso: "2026-12-07T00:00:01.000Z",
@@ -645,7 +655,7 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
     }
     expect((await outbox.listMutations()).length).toBe(1);
 
-    // 2. Interleaved patch_meta + highlight.create + update_content keeps exactly 1 pending update_content
+    // 2. Interleaved patch_meta + entity_comment.create + update_content keeps exactly 1 pending update_content
     const u1 = await enqueueWithCompaction(outbox, {
       clientId: "cli_1",
       op: {
@@ -671,11 +681,16 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
     await enqueueWithCompaction(outbox, {
       clientId: "cli_1",
       op: {
-        kind: "highlight.create",
-        entityId: createClientDeterministicId(ID_PREFIXES.highlight),
-        documentId: docExisting,
-        baseDocVersion: 4,
-        input: { quote: "body" },
+        kind: "entity_comment.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityComment),
+        targetType: "document",
+        targetId: docExisting,
+        spaceId: SPC_A,
+        input: {
+          targetType: "document",
+          targetId: docExisting,
+          bodyMarkdown: "body",
+        },
       },
       nowIso: "2026-12-07T00:00:04.000Z",
       nowMs: 1004,
@@ -777,7 +792,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         pullModes.push(`${req.mode}:${req.cursor ?? "start"}:${req.lastSyncSeq}`);
         if (req.mode === "bootstrap_hot") {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_ep1",
             serverCurrentSeq: 10,
@@ -790,7 +806,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 5,
                 spaceId: SPC_A,
-                documentId: docHot.id,
+                scopeRootType: "document",
+                scopeRootId: docHot.id,
                 data: docHot,
               },
             ],
@@ -801,7 +818,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         }
         if (req.mode === "bootstrap_full" && !req.cursor) {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_ep1",
             serverCurrentSeq: 10,
@@ -814,7 +832,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 5,
                 spaceId: SPC_A,
-                documentId: docHot.id,
+                scopeRootType: "document",
+                scopeRootId: docHot.id,
                 data: docHot,
               },
             ],
@@ -826,7 +845,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (req.mode === "bootstrap_full" && req.cursor === "cur_full_p2") {
           // Concurrent write bumped server seq to 11 during pagination, while snapshotSeq stays 10!
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_ep1",
             serverCurrentSeq: 11,
@@ -839,7 +859,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 9,
                 spaceId: SPC_A,
-                documentId: docCold.id,
+                scopeRootType: "document",
+                scopeRootId: docCold.id,
                 data: docCold,
               },
             ],
@@ -852,7 +873,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         expect(req.mode).toBe("delta");
         expect(req.lastSyncSeq).toBe(10);
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "evt_ep1",
           serverCurrentSeq: 11,
@@ -864,7 +886,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
               op: "put",
               syncSeq: 11,
               spaceId: SPC_A,
-              documentId: docConcurrent.id,
+              scopeRootType: "document",
+              scopeRootId: docConcurrent.id,
               data: docConcurrent,
             },
           ],
@@ -977,7 +1000,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           pushedHugeInline = m.op.contentMarkdown;
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
           results: [
@@ -994,7 +1018,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
       pull: (req) => {
         if (req.mode === "delta" && req.lastSyncSeq === 10) {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_epoch1",
             serverCurrentSeq: 13,
@@ -1006,7 +1031,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 13,
                 spaceId: SPC_A,
-                documentId: docPullOversize.id,
+                scopeRootType: "document",
+                scopeRootId: docPullOversize.id,
                 oversize: true,
                 contentUrl: `/api/v1/sync/entities/document/${docPullOversize.id}`,
                 contentSha256: pullOversizeSha,
@@ -1019,7 +1045,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 13,
@@ -1086,7 +1113,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
     const badTransport = createMockTransport({
       pull: () =>
         Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 14,
@@ -1097,6 +1125,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
               entityId: badDocId,
               op: "put",
               syncSeq: 14,
+              scopeRootType: "document",
+              scopeRootId: badDocId,
               oversize: true,
               contentUrl: `/api/v1/sync/entities/document/${badDocId}`,
               contentSha256: sha256Hex("expected"),
@@ -1154,7 +1184,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "space",
           entityId: SPC_A,
           spaceId: SPC_A,
-          documentId: null,
+          scopeRootType: "space",
+          scopeRootId: SPC_A,
           syncSeq: 1,
           version: null,
           updatedAt: "2026-12-07T00:00:00.000Z",
@@ -1165,7 +1196,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "space",
           entityId: SPC_B,
           spaceId: SPC_B,
-          documentId: null,
+          scopeRootType: "space",
+          scopeRootId: SPC_B,
           syncSeq: 2,
           version: null,
           updatedAt: "2026-12-07T00:00:00.000Z",
@@ -1176,7 +1208,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "document",
           entityId: docRevoked.id,
           spaceId: SPC_B,
-          documentId: docRevoked.id,
+          scopeRootType: "document",
+          scopeRootId: docRevoked.id,
           syncSeq: 3,
           version: 1,
           updatedAt: docRevoked.updatedAt,
@@ -1187,18 +1220,20 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "outline_node",
           entityId: "nod_child_revoked_123456",
           spaceId: SPC_B,
-          documentId: docRevoked.id,
+          scopeRootType: "document",
+          scopeRootId: docRevoked.id,
           syncSeq: 4,
           version: null,
           updatedAt: docRevoked.updatedAt,
-          data: { id: "nod_child_revoked_123456", documentId: docRevoked.id },
+          data: { id: "nod_child_revoked_123456" },
         },
         {
           key: `document:${docKept.id}`,
           entityType: "document",
           entityId: docKept.id,
           spaceId: SPC_A,
-          documentId: docKept.id,
+          scopeRootType: "document",
+          scopeRootId: docKept.id,
           syncSeq: 5,
           version: 1,
           updatedAt: docKept.updatedAt,
@@ -1227,14 +1262,15 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
       },
     ]);
 
-    let cvrCalledWith: { spaceIds: readonly SpaceId[]; documentIds: readonly ReturnType<typeof asDocumentId>[] } | undefined;
+    let cvrCalledWith: SyncPullCvrRoots | undefined;
     let triggerRebootstrap = false;
     const transport = createMockTransport({
       pull: (req) => {
         if (req.mode === "cvr_reconcile") {
           cvrCalledWith = req.cvrRoots;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_epoch1",
             serverCurrentSeq: 10,
@@ -1246,7 +1282,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "del",
                 syncSeq: 10,
                 spaceId: SPC_B,
-                documentId: null,
+                scopeRootType: "space",
+                scopeRootId: SPC_B,
               },
               {
                 entityType: "document",
@@ -1254,7 +1291,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 10,
                 spaceId: SPC_A,
-                documentId: docNew.id,
+                scopeRootType: "document",
+                scopeRootId: docNew.id,
                 data: docNew,
               },
             ],
@@ -1266,7 +1304,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (triggerRebootstrap && req.mode === "delta") {
           triggerRebootstrap = false;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_epoch_2",
             serverCurrentSeq: 20,
@@ -1281,7 +1320,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         }
         if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_epoch_2",
             serverCurrentSeq: 20,
@@ -1294,7 +1334,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 20,
                 spaceId: SPC_A,
-                documentId: docKept.id,
+                scopeRootType: "document",
+                scopeRootId: docKept.id,
                 data: docKept,
               },
             ],
@@ -1304,7 +1345,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 10,
@@ -1328,8 +1370,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
     await engine.start();
     await engine.syncNow();
 
-    expect(cvrCalledWith?.spaceIds).toEqual([SPC_A, SPC_B]);
-    expect(cvrCalledWith?.documentIds).toEqual([docRevoked.id, docKept.id]);
+    expect(cvrCalledWith?.roots.find((r) => r.entityType === "space")?.entityIds).toEqual([SPC_A, SPC_B]);
+    expect(cvrCalledWith?.roots.find((r) => r.entityType === "document")?.entityIds).toEqual([docRevoked.id, docKept.id]);
     expect(await replica.getEntity("space", SPC_B)).toBeNull();
     expect(await replica.getEntity("document", docRevoked.id)).toBeNull();
     expect(await replica.getEntity("outline_node", "nod_child_revoked_123456")).toBeNull();
@@ -1387,7 +1429,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "document",
           entityId: docPhantom.id,
           spaceId: SPC_A,
-          documentId: docPhantom.id,
+          scopeRootType: "document",
+          scopeRootId: docPhantom.id,
           syncSeq: 8,
           version: 1,
           updatedAt: docPhantom.updatedAt,
@@ -1425,7 +1468,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (req.bucketFilter) {
           repairedBuckets.push([...req.bucketFilter.buckets]);
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "evt_epoch1",
             serverCurrentSeq: 10,
@@ -1437,7 +1481,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
                 op: "put",
                 syncSeq: 9,
                 spaceId: SPC_A,
-                documentId: docMissing.id,
+                scopeRootType: "document",
+                scopeRootId: docMissing.id,
                 data: docMissing,
               },
             ],
@@ -1447,7 +1492,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 10,
@@ -1501,7 +1547,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           entityType: "document",
           entityId: doc.id,
           spaceId: SPC_A,
-          documentId: doc.id,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
           syncSeq: 5,
           version: 1,
           updatedAt: doc.updatedAt,
@@ -1541,7 +1588,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           return Promise.reject(err);
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 6,
           results: req.mutations.map((m) => ({
@@ -1674,7 +1722,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           entityType: "document",
           entityId: docId,
           spaceId: SPC_A,
-          documentId: docId,
+          scopeRootType: "document",
+          scopeRootId: docId,
           syncSeq: 5,
           version: 1,
           updatedAt: "2026-12-07T00:00:00.000Z",
@@ -1716,7 +1765,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               contentSha256: sha256Hex(localBMd),
             });
             return {
-              protocolVersion: 1,
+              protocolVersion: 2,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               syncEpoch: "evt_epoch1",
               serverCurrentSeq: 6,
               results: [
@@ -1724,7 +1774,6 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
                   mutationId: m.mutationId,
                   status: "merged" as const,
                   canonicalEntityId: docId,
-                  canonicalDocumentId: docId,
                   newVersion: 3,
                   syncSeq: 6,
                   entity: makeDocRecord(docId, {
@@ -1737,7 +1786,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
                     mergedVersion: 3,
                     mergedByAgentOrMultiSection: true,
                     autoMergedSections: 2,
-                    orphanedHighlightIds: [asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1")],
+                    orphanedCommentIds: [asEntityCommentId("cmt_01ARZ3NDEKTSV4RRFFQ69G5FA1")],
                     mergedAt: "2026-12-07T00:01:00.000Z",
                   },
                 },
@@ -1746,7 +1795,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 7,
           results: [
@@ -1754,7 +1804,6 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               mutationId: m.mutationId,
               status: "applied" as const,
               canonicalEntityId: docId,
-              canonicalDocumentId: docId,
               newVersion: 4,
               syncSeq: 7,
               entity: makeDocRecord(docId, {
@@ -1797,8 +1846,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect(editorEvents.length).toBe(1);
     expect(editorEvents[0]?.expectedBaseSha256).toBe(sha256Hex(localAMd));
     expect(editorEvents[0]?.mergedVersion).toBe(3);
-    expect(editorEvents[0]?.orphanedHighlightIds).toEqual([
-      asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
+    expect(editorEvents[0]?.orphanedCommentIds).toEqual([
+      asEntityCommentId("cmt_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
     ]);
 
     const reviews = await engine.listMergeReviews();
@@ -1872,7 +1921,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           }
         }
         return {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
           results,
@@ -2029,7 +2079,6 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               entityType: "document",
               entityId: clientDailyDoc,
               canonicalEntityId: canonicalDailyDoc,
-              canonicalDocumentId: canonicalDailyDoc,
               entity: makeDocRecord(canonicalDailyDoc, {
                 kind: "outline",
                 dailyDate: "2026-12-07",
@@ -2058,15 +2107,14 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               mutationId: m.mutationId,
               status: "applied",
               canonicalEntityId: m.op.entityId,
-              canonicalDocumentId:
-                m.op.kind === "outline.batch" ? m.op.entityId : undefined,
               newVersion: 2,
               syncSeq: 15,
             });
           }
         }
         return {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 15,
           results,
@@ -2401,14 +2449,16 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       sync: {
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep",
             serverCurrentSeq: 1,
             results: req.mutations.map((m) => ({ mutationId: m.mutationId, status: "applied" })),
           }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_sdk",
             syncEpoch: "ep",
             serverCurrentSeq: 0,
@@ -2470,7 +2520,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     const transport = createMockTransport({
       pull: (req) =>
         Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "ep_rb",
           serverCurrentSeq: 3,
@@ -2485,7 +2536,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
                     op: "put",
                     syncSeq: 3,
                     spaceId: SPC_A,
-                    documentId: doc.id,
+                    scopeRootType: "document",
+                    scopeRootId: doc.id,
                     data: doc,
                   },
                 ]
@@ -2531,7 +2583,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       pull: (req) => {
         if (req.bucketFilter) {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: "ep_v",
             serverCurrentSeq: 12,
@@ -2543,7 +2596,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
                 op: "put",
                 syncSeq: 12,
                 spaceId: SPC_A,
-                documentId: docServer.id,
+                scopeRootType: "document",
+                scopeRootId: docServer.id,
                 data: docServer,
               },
             ],
@@ -2553,7 +2607,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "ep_v",
           serverCurrentSeq: 12,
@@ -2733,7 +2788,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
           results: req.mutations.map((m) => ({
@@ -2795,7 +2851,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           return Promise.reject(Object.assign(new Error("Payload Too Large"), { status: 413 }));
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 20,
           results: req.mutations.map((m) => ({
@@ -2887,7 +2944,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             );
           }
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "evt_epoch1",
             serverCurrentSeq: 30,
             results: req.mutations.map((m) => ({
@@ -2935,7 +2993,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         entityType: "document",
         entityId: ghostDocId,
         spaceId: SPC_A,
-        documentId: ghostDocId,
+        scopeRootType: "document",
+        scopeRootId: ghostDocId,
         syncSeq: 0,
         version: 1,
         updatedAt: "2026-12-07T00:00:00.000Z",
@@ -2981,7 +3040,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         entityType: "document",
         entityId: doc1,
         spaceId: SPC_A,
-        documentId: doc1,
+        scopeRootType: "document",
+        scopeRootId: doc1,
         syncSeq: 5,
         version: 2,
         updatedAt: "2026-12-07T00:00:00.000Z",
@@ -2992,7 +3052,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         entityType: "document",
         entityId: doc2,
         spaceId: SPC_A,
-        documentId: doc2,
+        scopeRootType: "document",
+        scopeRootId: doc2,
         syncSeq: 6,
         version: 3,
         updatedAt: "2026-12-07T00:00:00.000Z",

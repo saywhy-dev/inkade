@@ -1,8 +1,17 @@
-import { asSpaceId, type DocumentId, type SpaceId, type TaskPriority, type TaskScheduleSlot } from "@inkade/core";
+import {
+  asProjectId,
+  asSpaceId,
+  type CreateTaskInput,
+  type EntityRef,
+  type SpaceId,
+} from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeClient, useInkadeMutation, type useLocalFirstCreateDocument } from "@inkade/sdk/react";
+import {
+  useInkadeClient,
+  useLocalFirstTaskMutations,
+  type useLocalFirstCreateDocument,
+} from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +24,7 @@ import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import type { useAppNavigation } from "../../features/shell/navigation.ts";
 import { resolveNewDocWorkspaceScope, writeStoredNewDocDraft } from "../../features/shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
 import {
   formatUninsertedAttachmentLinks,
   type QuickCaptureCreateIntent,
@@ -28,15 +38,6 @@ type FormApi = ReturnType<typeof useQuickCaptureFormState>;
 
 const CREATED_FEEDBACK_MS = 650;
 
-interface TaskCreateInput {
-  readonly title: string;
-  readonly noteMarkdown: string;
-  readonly spaceId: SpaceId;
-  readonly priority: TaskPriority;
-  readonly scheduledDate: string;
-  readonly scheduledSlot: TaskScheduleSlot | "";
-}
-
 export interface UseQuickCaptureCommitParams {
   readonly form: FormApi["form"];
   readonly getValues: FormApi["getValues"];
@@ -48,16 +49,16 @@ export interface UseQuickCaptureCommitParams {
   readonly defaultWritableSpaceId: SpaceId;
   readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
   readonly navigation: ReturnType<typeof useAppNavigation>;
-  readonly openDispatchAdeDialog: (target: {
-    readonly documentId: DocumentId;
-    readonly documentTitle: string;
-    readonly excerpt: string;
-  }) => void;
+  readonly openDispatchAdeDialog: (target: DispatchThreadTarget) => void;
   readonly expandInFlightRef: React.MutableRefObject<boolean>;
   readonly onResetUiAfterCreate: () => void;
   readonly onClose: () => void;
   readonly getReadyAttachments: () => readonly ReadyComposerAttachment[];
-  readonly bindReadyAttachments: (docId: DocumentId, list?: readonly ReadyComposerAttachment[]) => Promise<void>;
+  readonly bindReadyAttachments: (
+    target: EntityRef,
+    list?: readonly ReadyComposerAttachment[],
+    spaceId?: SpaceId,
+  ) => Promise<void>;
   readonly clearAttachments: () => void;
   readonly attachmentsUploading: boolean;
   readonly importingPdf: boolean;
@@ -123,63 +124,62 @@ function useQuickCaptureTaskCreation(params: Pick<
     expandInFlightRef, navigation, openDispatchAdeDialog, onClose,
   } = params;
 
-  const createTaskMutation = useInkadeMutation(
-    {
-      mutationFn: (client, input: TaskCreateInput) =>
-        client.tasks.create({
-          title: input.title,
-          ...(input.noteMarkdown.trim() ? { noteMarkdown: input.noteMarkdown.trim().slice(0, 20000) } : {}),
-          spaceId: input.spaceId,
-          priority: input.priority === "none" ? null : input.priority,
-          scheduledDate: input.scheduledDate ? input.scheduledDate : null,
-          scheduledSlot: input.scheduledSlot ? input.scheduledSlot : null,
-          parseQuickSyntax: false,
-          ...(input.scheduledDate ? { referenceDate: input.scheduledDate } : {}),
-        }),
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.taskChanged(queryClient),
-    },
-    { onError: (err) => inkadeNotifier.error(t("composer.taskCreateFailed"), err) },
-  );
+  const localFirstTasks = useLocalFirstTaskMutations();
 
   const runTaskCreate = useCallback(async (intent: QuickCaptureCreateIntent): Promise<void> => {
     const values = getValues();
     const liveMarkdown = readLiveMarkdown();
     const readyAttachments = getReadyAttachments();
-    const noteMarkdown = mergeNoteWithAttachments(liveMarkdown, readyAttachments);
+    const descriptionMarkdown = mergeNoteWithAttachments(liveMarkdown, readyAttachments);
     const fallbackTitle = readyAttachments[0]?.filename ?? t("dialogs.defaultCaptureTitle");
     const rawTitle = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
-    if (!rawTitle.trim() && !noteMarkdown.trim()) { confirmEmptyDraft(); return; }
+    if (!rawTitle.trim() && !descriptionMarkdown.trim()) { confirmEmptyDraft(); return; }
+    const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
+    const input: CreateTaskInput = {
+      spaceId: targetSpaceId,
+      ...(values.projectId.trim() ? { projectId: asProjectId(values.projectId.trim()) } : {}),
+      title: rawTitle.trim() || fallbackTitle,
+      descriptionMarkdown: descriptionMarkdown.slice(0, 200_000),
+      priority: values.priority,
+      scheduledDate: values.scheduledDate ? values.scheduledDate : null,
+      scheduledSlot: values.scheduledSlot ? values.scheduledSlot : null,
+      tags: parseCaptureTags(values.tagsText, liveMarkdown),
+      parseQuickSyntax: true,
+      ...(values.scheduledDate ? { referenceDate: values.scheduledDate } : {}),
+    };
     try {
-      const res = await createTaskMutation.mutateAsync({
-        title: rawTitle.trim() || fallbackTitle,
-        noteMarkdown,
-        spaceId: values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId,
-        priority: values.priority,
-        scheduledDate: values.scheduledDate,
-        scheduledSlot: values.scheduledSlot,
-      });
-      if (res.document?.id && readyAttachments.length > 0) await bindReadyAttachments(res.document.id, readyAttachments);
+      const res = await localFirstTasks.create.mutateAsync({ input });
+      if (res.task && readyAttachments.length > 0) {
+        await bindReadyAttachments(
+          { entityType: "task", entityId: res.task.id },
+          readyAttachments,
+          res.task.spaceId,
+        );
+      }
       clearQuickCaptureDraft();
       clearAttachments();
-      inkadeNotifier.success(t("composer.taskCreated"), rawTitle.trim() || fallbackTitle);
+      inkadeNotifier.success(t("composer.taskCreated"), input.title);
       if (intent === "open" || intent === "dispatch") {
         expandInFlightRef.current = true;
         onClose();
-        if (res.document?.id) {
-          navigation.openDocument(res.document.id);
-          if (intent === "dispatch") {
-            openDispatchAdeDialog({ documentId: res.document.id, documentTitle: rawTitle.trim() || fallbackTitle, excerpt: noteMarkdown.slice(0, 240) });
-          }
+        navigation.openTasks();
+        if (intent === "dispatch" && res.task) {
+          openDispatchAdeDialog({
+            target: { entityType: "task", entityId: res.task.id },
+            spaceId: res.task.spaceId,
+            title: res.task.title,
+            excerpt: descriptionMarkdown.slice(0, 240) || res.task.title,
+          });
         }
         return;
       }
       onClose();
-    } catch {
-      // `createTaskMutation` already surfaces the error toast.
+    } catch (err) {
+      inkadeNotifier.error(t("composer.taskCreateFailed"), err);
     }
-  }, [bindReadyAttachments, clearAttachments, confirmEmptyDraft, createTaskMutation, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, navigation, onClose, openDispatchAdeDialog, readLiveMarkdown, t]);
+  }, [bindReadyAttachments, clearAttachments, confirmEmptyDraft, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, localFirstTasks.create, navigation, onClose, openDispatchAdeDialog, readLiveMarkdown, t]);
 
-  return { taskPending: createTaskMutation.isPending, runTaskCreate };
+  return { taskPending: localFirstTasks.create.isPending, runTaskCreate };
 }
 
 function useQuickCaptureDocumentCreation(params: Pick<
@@ -224,7 +224,11 @@ function useQuickCaptureDocumentCreation(params: Pick<
         tags: parseCaptureTags(values.tagsText, body),
         ...(values.mode === "inbox" && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
       });
-      await bindReadyAttachments(created.document.id, readyAttachments);
+      await bindReadyAttachments(
+        { entityType: "document", entityId: created.document.id },
+        readyAttachments,
+        created.document.spaceId,
+      );
       clearQuickCaptureDraft();
       clearAttachments();
       inkadeNotifier.success(t("dialogs.savedToInbox"), created.document.title);
@@ -232,7 +236,12 @@ function useQuickCaptureDocumentCreation(params: Pick<
       onClose();
       navigation.openDocument(created.document.id);
       if (intent === "dispatch") {
-        openDispatchAdeDialog({ documentId: created.document.id, documentTitle: created.document.title || title, excerpt: (body || title).slice(0, 240) });
+        openDispatchAdeDialog({
+          target: { entityType: "document", entityId: created.document.id },
+          spaceId: created.document.spaceId,
+          title: created.document.title || title,
+          excerpt: (body || title).slice(0, 240),
+        });
       }
     } catch (err) {
       inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);

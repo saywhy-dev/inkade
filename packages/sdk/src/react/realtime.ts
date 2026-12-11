@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { DocumentId, InkadeEvent, WorkspaceId } from "@inkade/core";
+import type { InkadeEvent, WorkspaceId } from "@inkade/core";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
 import { ENTITY_INVALIDATION_DISPATCH } from "../entity-invalidation-dispatch.ts";
@@ -7,9 +7,20 @@ import { inkadeInvalidations } from "../query-invalidations.ts";
 import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
 import { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
+import {
+  DEFAULT_ACTIVE_TOOL_STALE_MS,
+  pruneStaleAgentTools,
+  reduceActiveAgentTools,
+  type ActiveAgentToolCall,
+} from "./realtime-tools.ts";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
 
 export { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
+export {
+  pruneStaleAgentTools,
+  reduceActiveAgentTools,
+  type ActiveAgentToolCall,
+} from "./realtime-tools.ts";
 
 export type RealtimeConnectionState =
   | "idle"
@@ -17,14 +28,6 @@ export type RealtimeConnectionState =
   | "connected"
   | "reconnecting"
   | "fatal";
-
-export interface ActiveAgentToolCall {
-  readonly invocationId: string;
-  readonly toolName: string;
-  readonly tokenName: string | null;
-  readonly documentId?: DocumentId | undefined;
-  readonly startedAtMs: number;
-}
 
 export interface InkadeRealtimeState {
   readonly state: RealtimeConnectionState;
@@ -43,8 +46,6 @@ export interface UseInkadeRealtimeSyncOptions {
   readonly activeToolStaleMs?: number | undefined;
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
 }
-
-const DEFAULT_ACTIVE_TOOL_STALE_MS = 15_000;
 
 /**
  * Pure cache-invalidation mapping for persistent Inkade SSE events.
@@ -92,10 +93,14 @@ export function applyInkadeEventToQueryCache(
       inkadeInvalidations.documentChanged(queryClient);
       inkadeInvalidations.outlineChanged(queryClient);
       for (const item of event.payload.items) {
-        inkadeInvalidations.documentChanged(queryClient, {
-          documentId: item.documentId,
-        });
-        inkadeInvalidations.outlineChanged(queryClient, item.documentId);
+        if (item.document) {
+          inkadeInvalidations.documentChanged(queryClient, {
+            documentId: item.document.id,
+          });
+          inkadeInvalidations.outlineChanged(queryClient, item.document.id);
+        } else if (item.target.entityType === "task") {
+          inkadeInvalidations.taskChanged(queryClient, item.target.entityId as never);
+        }
       }
       return;
     }
@@ -130,49 +135,6 @@ export function applyInkadeEventToQueryCache(
       return _exhaustive;
     }
   }
-}
-
-export function reduceActiveAgentTools(
-  current: readonly ActiveAgentToolCall[],
-  event: InkadeEvent,
-  nowMs: number = Date.now(),
-): readonly ActiveAgentToolCall[] {
-  if (event.type === "agent.tool.started") {
-    const { payload } = event;
-    if (!payload.invocationId || !payload.toolName) {
-      return current;
-    }
-    return [
-      ...current.filter((item) => item.invocationId !== payload.invocationId),
-      {
-        invocationId: payload.invocationId,
-        toolName: payload.toolName,
-        tokenName: payload.tokenName ?? null,
-        documentId: event.documentId,
-        startedAtMs: nowMs,
-      },
-    ];
-  }
-
-  if (event.type === "agent.tool.finished") {
-    const { payload } = event;
-    if (!payload.invocationId) {
-      return current;
-    }
-    return current.filter((item) => item.invocationId !== payload.invocationId);
-  }
-
-  return current;
-}
-
-export function pruneStaleAgentTools(
-  current: readonly ActiveAgentToolCall[],
-  staleAfterMs: number = DEFAULT_ACTIVE_TOOL_STALE_MS,
-  nowMs: number = Date.now(),
-): readonly ActiveAgentToolCall[] {
-  const cutoff = nowMs - staleAfterMs;
-  const filtered = current.filter((item) => item.startedAtMs >= cutoff);
-  return filtered.length === current.length ? current : filtered;
 }
 
 export interface StartInkadeRealtimeSyncOptions {

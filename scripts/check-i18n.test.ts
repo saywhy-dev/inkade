@@ -166,6 +166,49 @@ describe("check-i18n reference index over source files", () => {
     );
     expect(unused).toEqual(["ns.distOnly", "ns.localeOnly"]);
   });
+
+  it("does NOT collect dynamicPrefixes from *.test.*, *.spec.*, *.stories.*, or __tests__ files", () => {
+    const isolated = mkdtempSync(join(tmpdir(), "inkade-i18n-test-loophole-"));
+    try {
+      mkdirSync(join(isolated, "apps", "web", "src", "__tests__"), { recursive: true });
+      writeFileSync(
+        join(isolated, "apps", "web", "src", "foo.test.ts"),
+        "const t = (k: string) => k;\nexport const a = (x: string) => t(`foo.${x}`);\n",
+      );
+      writeFileSync(
+        join(isolated, "apps", "web", "src", "bar.spec.tsx"),
+        "const t = (k: string) => k;\nexport const b = (x: string) => t(`bar.${x}`);\n",
+      );
+      writeFileSync(
+        join(isolated, "apps", "web", "src", "baz.stories.tsx"),
+        "const t = (k: string) => k;\nexport const c = (x: string) => t(`baz.${x}`);\n",
+      );
+      writeFileSync(
+        join(isolated, "apps", "web", "src", "__tests__", "helper.ts"),
+        "const t = (k: string) => k;\nexport const d = (x: string) => t(`qux.${x}`);\n",
+      );
+
+      const index = buildReferenceIndex(isolated);
+      expect(index.dynamicPrefixes.has("foo.")).toBe(false);
+      expect(index.dynamicPrefixes.has("bar.")).toBe(false);
+      expect(index.dynamicPrefixes.has("baz.")).toBe(false);
+      expect(index.dynamicPrefixes.has("qux.")).toBe(false);
+
+      const unused = findUnusedKeys(
+        ["foo.deadAlpha", "foo.deadBeta", "bar.dead", "baz.dead", "qux.dead"],
+        index,
+      );
+      expect(unused).toEqual([
+        "bar.dead",
+        "baz.dead",
+        "foo.deadAlpha",
+        "foo.deadBeta",
+        "qux.dead",
+      ]);
+    } finally {
+      rmSync(isolated, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("check-i18n repository gate", () => {

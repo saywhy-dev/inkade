@@ -1,10 +1,10 @@
 import type {
   CreateDocumentInput,
   DocumentId,
-  DocumentLink,
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
+  EntityLinkRecord,
   OutlineNodeId,
   PaginatedDocumentListResponse,
   PatchDocumentSectionInput,
@@ -20,7 +20,7 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { createDocumentInternalOp, getOrCreateTasksInboxDocumentOp, scaffoldDocumentOp } from "./document/create.ts";
+import { createDocumentInternalOp, scaffoldDocumentOp } from "./document/create.ts";
 import {
   cleanupPurgedResourcesAfterCommitOp,
   hardDeleteDocumentOp,
@@ -32,8 +32,15 @@ import {
 import { linkDocumentTargetOp, listBacklinksOp, promoteOutlineSubtreeToArticleOp } from "./document/links-and-promote.ts";
 import { patchDocumentSectionOp } from "./document/patch-section.ts";
 import { getRevisionDiffOp, listRevisionsOp, restoreRevisionOp } from "./document/revisions.ts";
-import { getDocumentOp, getSchemaValidationHintsOp, listDocumentsOp, listDocumentsPageOp } from "./document/trust-and-props.ts";
+import {
+  attestOwnerDocumentOp,
+  getDocumentOp,
+  getSchemaValidationHintsOp,
+  listDocumentsOp,
+  listDocumentsPageOp,
+} from "./document/trust-and-props.ts";
 import type {
+  AttestOwnerDocumentInput,
   DocumentCleanupDeps,
   DocumentServiceDeps,
   DocumentServiceRepos,
@@ -46,6 +53,7 @@ import { updateDocumentOp } from "./document/update.ts";
 import type { WakeService } from "./wake-service.ts";
 
 export type {
+  AttestOwnerDocumentInput,
   DocumentServiceRepos,
   PromoteOutlineSubtreeInput,
   PromoteOutlineSubtreeResult,
@@ -88,8 +96,12 @@ export class DocumentService {
     return createDocumentInternalOp(this.deps, principal, input, undefined, ctx);
   }
 
-  getOrCreateTasksInboxDocument(principal: Principal, requestedSpaceId?: SpaceId, ctx?: ExecutionContext): Promise<DocumentRecord> {
-    return getOrCreateTasksInboxDocumentOp(this.deps, principal, requestedSpaceId, ctx);
+  attestOwnerDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input?: AttestOwnerDocumentInput,
+  ): Promise<DocumentRecord> {
+    return attestOwnerDocumentOp(this.deps, principal, documentId, input);
   }
 
   scaffoldDocument(principal: Principal, rawInput: ScaffoldDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
@@ -145,7 +157,7 @@ export class DocumentService {
     return restoreRevisionOp(this.deps, principal, documentId, targetVersion, ctx);
   }
 
-  listBacklinks(principal: Principal, documentId: DocumentId): Promise<readonly DocumentLink[]> {
+  listBacklinks(principal: Principal, documentId: DocumentId): Promise<readonly EntityLinkRecord[]> {
     return listBacklinksOp(this.deps, principal, documentId);
   }
 

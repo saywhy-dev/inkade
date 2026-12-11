@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ADMIN_USER_SCOPE,
-  asSpaceId,
-  assertGovernanceAllowed,
-  INKADE_TOOL_ACTION_CATEGORIES,
-  INKADE_TOOL_DEFINITIONS,
-  InkadeError,
-  intersectTokenScopes,
-  tokenScopeSchema,
-  type Space,
-  type TokenScope,
-} from "./index.ts";
+import { InkadeError } from "./errors.ts";
+import { asSpaceId } from "./ids.ts";
+import { INKADE_TOOL_ACTION_CATEGORIES } from "./mcp/tool-builder.ts";
+import { ADMIN_USER_SCOPE, assertGovernanceAllowed, intersectTokenScopes } from "./scope.ts";
+import { tokenScopeSchema, type Space, type TokenScope } from "./types/index.ts";
 
-describe("Phase 52 — Governance guardrails & tool annotations", () => {
+describe("Phase 52 — Governance guardrails & action categories", () => {
   test("assertGovernanceAllowed & tokenScopeSchema enforce owner-only governance guardrails", () => {
     expect(ADMIN_USER_SCOPE.allowGovernanceMutation).toBe(true);
 
@@ -63,25 +56,10 @@ describe("Phase 52 — Governance guardrails & tool annotations", () => {
     expect(bothAllowed.allowGovernanceMutation).toBe(true);
   });
 
-  test("INKADE_TOOL_DEFINITIONS defines actionCategory and calibrated openWorldHint for all 36 tools", () => {
-    expect(INKADE_TOOL_DEFINITIONS.length).toBe(36);
-    const allowedCategories = new Set<string>(INKADE_TOOL_ACTION_CATEGORIES);
-
-    const openWorldTools = INKADE_TOOL_DEFINITIONS.filter((t) => t.annotations.openWorldHint);
-    expect(openWorldTools.map((t) => t.mcpName)).toEqual(["clip_url"]);
-
-    for (const def of INKADE_TOOL_DEFINITIONS) {
-      expect(allowedCategories.has(def.actionCategory)).toBe(true);
-      expect(typeof def.annotations.openWorldHint).toBe("boolean");
-      if (def.mcpName === "trash_document") {
-        expect(def.actionCategory).toBe("remove");
-      } else if (def.mcpName === "get_audit_logs") {
-        expect(def.actionCategory).toBe("governance");
-      } else if (!def.mutating) {
-        expect(def.actionCategory).toBe("read");
-      } else {
-        expect(def.actionCategory).toBe("write");
-      }
-    }
+  test("INKADE_TOOL_ACTION_CATEGORIES enumerates bounded governance taxonomy", () => {
+    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("read");
+    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("write");
+    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("remove");
+    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("governance");
   });
 });

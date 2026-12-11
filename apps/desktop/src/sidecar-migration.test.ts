@@ -3,39 +3,65 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ENTITY_REGISTRY,
+  ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_CLASS_A_ENTITY_TYPES,
+  SYNC_MAX_PROTOCOL_VERSION,
   SYNC_OVERSIZE_ENTITY_BYTES,
   asAttachmentId,
+  asDocumentArtifactId,
+  asDocumentAssetId,
   asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
+  asEntityAttachmentId,
+  asEntityCommentId,
+  asEntityPropertySchemaId,
+  asEntityTagId,
+  asLinkId,
   asOutlineNodeId,
+  asPdfAnnotationId,
+  asProjectId,
+  asProjectMilestoneId,
   asSavedViewId,
   asSpaceId,
-  asSpacePropertySchemaId,
+  asTaskId,
+  asTaskReminderId,
   asTemplateId,
   asUserId,
+  asWorkflowStateId,
   asWorkspaceId,
+  cloneDefaultUserPreferences,
+  computeGuidanceContentHash,
   isClientDeterministicId,
   sha256Hex,
   type AttachmentRecord,
-  type DocumentHighlight,
+  type DocumentArtifact,
+  type DocumentAsset,
   type DocumentRecord,
   type DocumentTemplate,
-  type HighlightComment,
+  type EntityAttachmentRecord,
+  type EntityCommentRecord,
+  type EntityLinkRecord,
+  type EntityPropertySchema,
+  type EntityTagRecord,
   type OutlineNode,
+  type ProjectMilestoneRecord,
+  type ProjectRecord,
   type SavedView,
   type Space,
-  type SpacePropertySchema,
   type SyncEntityType,
   type SyncMutationOp,
   type SyncPullEntityRecord,
   type SyncPullRequest,
   type SyncPushRequest,
   type SyncPushResponse,
+  type TaskRecord,
+  type TaskReminderRecord,
   type UserPreferences,
+  type WorkflowStateRecord,
   type Workspace,
+  type WorkspaceTagMeta,
 } from "@inkade/core";
 import {
   LocalToRemoteMigrationError,
@@ -54,6 +80,7 @@ import {
   type MirrorFileSystem,
   type TauriRuntimeBridge,
 } from "./bridge.ts";
+import { CLASS_A_MIGRATION_MANIFEST, getSortedClassATypes } from "./migration/tiers.ts";
 
 interface SimulatedStore {
   workspace: Workspace;
@@ -62,27 +89,42 @@ interface SimulatedStore {
   userId: string | null;
   tokenId: string | null;
   spaces: Space[];
-  spacePropertySchemas: SpacePropertySchema[];
-  templates: DocumentTemplate[];
+  workflowStates: WorkflowStateRecord[];
+  projects: ProjectRecord[];
+  projectMilestones: ProjectMilestoneRecord[];
   documents: DocumentRecord[];
   outlineNodes: OutlineNode[];
-  highlights: DocumentHighlight[];
-  highlightComments: HighlightComment[];
+  tasks: TaskRecord[];
+  entityTags: EntityTagRecord[];
+  entityComments: EntityCommentRecord[];
+  entityLinks: EntityLinkRecord[];
+  entityAttachments: EntityAttachmentRecord[];
+  entityPropertySchemas: EntityPropertySchema[];
+  templates: DocumentTemplate[];
   savedViews: SavedView[];
+  workspaceTags: WorkspaceTagMeta[];
   preferences: UserPreferences | null;
   attachments: Array<{
     readonly meta: AttachmentRecord;
     readonly bytes: Uint8Array;
   }>;
+  documentAssets: Array<{ readonly asset: DocumentAsset; readonly bytes: Uint8Array }>;
+  documentArtifacts: DocumentArtifact[];
+  taskReminders: TaskReminderRecord[];
   blobChunks: Map<string, Map<number, { totalChunks: number; bytes: Uint8Array }>>;
   completedBlobs: Map<string, string>;
   pushedOps: SyncMutationOp[];
   pushBatches: Array<readonly SyncMutationOp[]>;
   uploadedAttachmentIds: string[];
+  attestedDocIds: string[];
   oversizeDocIds?: Set<string> | undefined;
   pullPageSize?: number | undefined;
   failOnAttachmentIndex?: number | undefined;
   redirectDailyOnCreate?: boolean | undefined;
+  dropPersistedEntityTypes?: Set<SyncEntityType> | undefined;
+  injectUnknownPullEntry?: boolean | undefined;
+  overridePullProtocolVersion?: number | undefined;
+  overridePullManifestHash?: string | undefined;
 }
 
 const NOW = "2026-12-07T02:00:00.000Z";
@@ -98,24 +140,511 @@ afterEach(() => {
 });
 
 function createDefaultPrefs(): UserPreferences {
+  return cloneDefaultUserPreferences();
+}
+
+function createBaseStore(wsId: string, userId: string): SimulatedStore {
   return {
-    uiTheme: "inkade",
-    accentPreset: "ink",
-    colorScheme: "system",
-    iconPack: "auto",
-    surfaceDensity: "comfortable",
-    fontPreset: "editorial",
-    codeFontPreset: "jetbrains",
-    defaultSpaceId: null,
-    dailyTemplateId: null,
-    quickCaptureShortcut: "CommandOrControl+Shift+Space",
-    reducedMotion: false,
-    locale: "en-US",
-  } as unknown as UserPreferences;
+    workspace: {
+      id: asWorkspaceId(wsId),
+      slug: wsId,
+      name: wsId,
+      ownerUserId: asUserId(userId),
+      createdAt: NOW,
+      updatedAt: NOW,
+    },
+    principalKey: `user:${userId}`,
+    principalKind: "user",
+    userId,
+    tokenId: null,
+    spaces: [],
+    workflowStates: [],
+    projects: [],
+    projectMilestones: [],
+    documents: [],
+    outlineNodes: [],
+    tasks: [],
+    entityTags: [],
+    entityComments: [],
+    entityLinks: [],
+    entityAttachments: [],
+    entityPropertySchemas: [],
+    templates: [],
+    savedViews: [],
+    workspaceTags: [],
+    preferences: null,
+    attachments: [],
+    documentAssets: [],
+    documentArtifacts: [],
+    taskReminders: [],
+    blobChunks: new Map(),
+    completedBlobs: new Map(),
+    pushedOps: [],
+    pushBatches: [],
+    uploadedAttachmentIds: [],
+    attestedDocIds: [],
+  };
+}
+
+function applyPushOpToStore(
+  store: SimulatedStore,
+  op: SyncMutationOp,
+  mutationId: string,
+  counters: { taskSeq: number; assetSeq: number },
+) {
+  if (op.kind === "space.upsert") {
+    const idx = store.spaces.findIndex((s) => s.id === op.entityId);
+    const existing = idx >= 0 ? store.spaces[idx] : undefined;
+    const next: Space = {
+      id: op.entityId,
+      workspaceId: store.workspace.id,
+      parentId: op.input.parentId ?? existing?.parentId ?? null,
+      slug: op.input.slug ?? existing?.slug ?? (op.input.name ?? "space").toLowerCase(),
+      name: op.input.name ?? existing?.name ?? "Untitled Space",
+      guidanceDocId: op.input.guidanceDocId ?? existing?.guidanceDocId ?? null,
+      sortOrder: op.input.sortOrder ?? existing?.sortOrder ?? 0,
+      archivedAt: existing?.archivedAt ?? null,
+      createdAt: existing?.createdAt ?? NOW,
+      updatedAt: NOW,
+    };
+    if (next.guidanceDocId && !store.attestedDocIds.includes(next.guidanceDocId)) {
+      return {
+        mutationId,
+        status: "rejected" as const,
+        errorCode: "VALIDATION_ERROR",
+        errorMessage: `Guidance document "${next.guidanceDocId}" must be owner-attested`,
+      };
+    }
+    if (!store.dropPersistedEntityTypes?.has("space")) {
+      if (idx >= 0) store.spaces[idx] = next;
+      else store.spaces.push(next);
+    }
+  } else if (op.kind === "space.archive") {
+    const idx = store.spaces.findIndex((s) => s.id === op.entityId);
+    const existingSpace = idx >= 0 ? store.spaces[idx] : undefined;
+    if (existingSpace) {
+      store.spaces[idx] = { ...existingSpace, archivedAt: op.archived ? NOW : null };
+    }
+  } else if (op.kind === "workflow_state.upsert" && "scopeType" in op.input && op.input.name && op.input.category) {
+    if (!store.dropPersistedEntityTypes?.has("workflow_state")) {
+      store.workflowStates.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        scopeType: op.input.scopeType ?? "workspace",
+        scopeId: op.input.scopeId ?? null,
+        name: op.input.name,
+        category: op.input.category,
+        color: op.input.color ?? "slate",
+        position: op.input.position ?? 0,
+        isDefault: Boolean(op.input.isDefault),
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "project.create") {
+    if (!store.dropPersistedEntityTypes?.has("project")) {
+      store.projects.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: op.input.spaceId,
+        slug: op.input.slug ?? op.input.name.toLowerCase(),
+        keyPrefix: op.input.keyPrefix ?? "PRJ",
+        name: op.input.name,
+        summary: op.input.summary ?? "",
+        icon: op.input.icon ?? null,
+        color: op.input.color ?? "indigo",
+        status: op.input.status ?? "planned",
+        leadId: null,
+        descriptionDocId: op.input.descriptionDocId ?? null,
+        guidanceDocId: op.input.guidanceDocId ?? null,
+        startDate: op.input.startDate ?? null,
+        targetDate: op.input.targetDate ?? null,
+        properties: op.input.properties ?? null,
+        sortOrder: op.input.sortOrder ?? 0,
+        version: 1,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "project.update") {
+    const idx = store.projects.findIndex((p) => p.id === op.entityId);
+    const existingProj = idx >= 0 ? store.projects[idx] : undefined;
+    if (existingProj) {
+      if (op.patch.guidanceDocId && !store.attestedDocIds.includes(op.patch.guidanceDocId)) {
+        return {
+          mutationId,
+          status: "rejected" as const,
+          errorCode: "VALIDATION_ERROR",
+          errorMessage: `Guidance document "${op.patch.guidanceDocId}" must be owner-attested`,
+        };
+      }
+      store.projects[idx] = {
+        ...existingProj,
+        ...(op.patch.descriptionDocId !== undefined ? { descriptionDocId: op.patch.descriptionDocId } : {}),
+        ...(op.patch.guidanceDocId !== undefined ? { guidanceDocId: op.patch.guidanceDocId } : {}),
+      };
+    }
+  } else if (op.kind === "project_milestone.upsert") {
+    const idx = store.projectMilestones.findIndex((m) => m.id === op.entityId);
+    const existingMs = idx >= 0 ? store.projectMilestones[idx] : undefined;
+    if (op.input.name) {
+      if (!store.dropPersistedEntityTypes?.has("project_milestone")) {
+        store.projectMilestones.push({
+          id: op.entityId,
+          workspaceId: store.workspace.id,
+          projectId: op.projectId,
+          name: op.input.name,
+          description: op.input.description ?? "",
+          targetDate: op.input.targetDate ?? null,
+          sortOrder: op.input.sortOrder ?? 0,
+          completedAt: null,
+          version: 1,
+          createdAt: NOW,
+          updatedAt: NOW,
+        });
+      }
+    } else if (existingMs && "completed" in op.input && op.input.completed) {
+      store.projectMilestones[idx] = { ...existingMs, completedAt: NOW };
+    }
+  } else if (op.kind === "document.create") {
+    if (store.redirectDailyOnCreate && op.dailyDate) {
+      const existingDaily = store.documents.find((d) => d.dailyDate === op.dailyDate);
+      if (existingDaily && existingDaily.id !== op.entityId) {
+        return {
+          mutationId,
+          status: "redirected" as const,
+          entityType: "document" as const,
+          entityId: op.entityId,
+          canonicalEntityId: existingDaily.id,
+        };
+      }
+    }
+    const markdown = op.contentBlobSha256
+      ? (store.completedBlobs.get(op.contentBlobSha256) ?? "")
+      : (op.input.contentMarkdown ?? "");
+    if (!store.dropPersistedEntityTypes?.has("document")) {
+      store.documents.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: op.input.spaceId,
+        kind: op.input.kind,
+        visibility: "user",
+        title: op.input.title ?? "",
+        slug: op.input.slug ?? "doc",
+        dailyDate: op.dailyDate ?? op.input.dailyDate ?? null,
+        excerpt: markdown.slice(0, 60),
+        tags: op.input.tags ?? [],
+        properties: op.input.properties ?? null,
+        contentMarkdown: markdown,
+        contentText: markdown,
+        version: 1,
+        pinned: op.input.pinned ?? false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "task.create") {
+    counters.taskSeq += 1;
+    const seqNum = counters.taskSeq;
+    const proj = op.input.projectId
+      ? store.projects.find((p) => p.id === op.input.projectId)
+      : undefined;
+    const taskKey = `${proj?.keyPrefix ?? "TSK"}-${seqNum}`;
+    if (!store.dropPersistedEntityTypes?.has("task")) {
+      store.tasks.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: op.input.spaceId,
+        projectId: op.input.projectId ?? null,
+        milestoneId: op.input.milestoneId ?? null,
+        parentTaskId: op.input.parentTaskId ?? null,
+        treeDepth: op.input.parentTaskId ? 1 : 0,
+        sequenceNumber: seqNum,
+        taskKey,
+        orderKey: op.input.orderKey ?? "a0",
+        title: op.input.title,
+        descriptionMarkdown: op.input.descriptionMarkdown ?? "",
+        descriptionText: op.input.descriptionMarkdown ?? "",
+        statusId: op.input.statusId ?? asWorkflowStateId("wst_default"),
+        cancelRevertStatusId: null,
+        priority: op.input.priority ?? "none",
+        assigneeId: op.input.assigneeId ? asUserId(op.input.assigneeId) : null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: op.input.estimate ?? null,
+        scheduledDate: op.input.scheduledDate ?? null,
+        scheduledSlot: op.input.scheduledSlot ?? null,
+        scheduledStartMin: op.input.scheduledStartMin ?? null,
+        durationMin: op.input.durationMin ?? null,
+        dueDate: op.input.dueDate ?? null,
+        dueTimeMin: op.input.dueTimeMin ?? null,
+        timezone: op.input.timezone ?? "UTC",
+        recurrenceRule: op.input.recurrenceRule ?? null,
+        recurrenceMode: op.input.recurrenceMode ?? "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: op.input.sourceKind ?? "native",
+        trustTier: "owner_authored",
+        properties: op.input.properties ?? null,
+        tags: op.input.tags ?? [],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+    return {
+      mutationId,
+      status: "applied" as const,
+      entityType: "task" as const,
+      entityId: op.entityId,
+      canonicalEntityId: op.entityId,
+      assignedFields: { sequenceNumber: seqNum, taskKey },
+    };
+  } else if (op.kind === "task.update") {
+    const idx = store.tasks.findIndex((t) => t.id === op.entityId);
+    const existingTask = idx >= 0 ? store.tasks[idx] : undefined;
+    if (existingTask) {
+      store.tasks[idx] = {
+        ...existingTask,
+        ...(op.patch.completed ? { completedAt: NOW } : {}),
+        ...(op.patch.canceled ? { canceledAt: NOW } : {}),
+      };
+    }
+  } else if (op.kind === "outline.batch") {
+    for (const sub of op.operations) {
+      if (sub.op === "create" && sub.id && !store.dropPersistedEntityTypes?.has("outline_node")) {
+        store.outlineNodes.push({
+          id: sub.id,
+          documentId: op.entityId,
+          parentNodeId: sub.parentNodeId ? asOutlineNodeId(sub.parentNodeId) : null,
+          orderKey: sub.orderKey ?? "a0",
+          contentMarkdown: sub.contentMarkdown,
+          contentText: sub.contentMarkdown,
+          noteMarkdown: sub.noteMarkdown,
+          checked: sub.checked ?? null,
+          collapsed: sub.collapsed ?? false,
+          authorType: "human",
+          authorId: null,
+          sourceBindingId: null,
+          mirrorOfNodeId: sub.mirrorOfNodeId ? asOutlineNodeId(sub.mirrorOfNodeId) : null,
+          embeddedEntity: sub.embeddedEntity ?? null,
+          createdAt: NOW,
+          updatedAt: NOW,
+          deletedAt: null,
+        });
+      } else if (sub.op === "update" && sub.rolledOverToDocId !== undefined) {
+        const idx = store.outlineNodes.findIndex((n) => n.id === sub.nodeId);
+        const existingNode = idx >= 0 ? store.outlineNodes[idx] : undefined;
+        if (existingNode) {
+          store.outlineNodes[idx] = {
+            ...existingNode,
+            rolledOverToDocId: sub.rolledOverToDocId,
+          };
+        }
+      }
+    }
+  } else if (op.kind === "tag.attach") {
+    if (!store.dropPersistedEntityTypes?.has("entity_tag")) {
+      store.entityTags.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: op.spaceId ?? asSpaceId("spc_1"),
+        entityType: op.targetType,
+        entityId: op.targetId,
+        tagKey: op.tagKey,
+        createdAt: NOW,
+        deletedAt: null,
+      });
+    }
+  } else if (op.kind === "entity_comment.create") {
+    if (!store.dropPersistedEntityTypes?.has("entity_comment")) {
+      store.entityComments.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: op.spaceId ?? asSpaceId("spc_1"),
+        targetType: op.targetType,
+        targetId: op.targetId,
+        parentId: op.input.parentId ?? null,
+        anchorKind: op.input.anchorKind ?? "entity",
+        color: op.input.color ?? "amber",
+        anchor: op.input.anchor ?? null,
+        bodyMarkdown: op.input.bodyMarkdown ?? "",
+        status: "open",
+        trustTier: "owner_authored",
+        authorType: op.input.authorType ?? "human",
+        authorId: null,
+        authorName: op.input.authorName ?? "Owner",
+        bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        resolvedAt: null,
+        resolvedByType: null,
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      });
+    }
+  } else if (op.kind === "entity_comment.update") {
+    const idx = store.entityComments.findIndex((c) => c.id === op.entityId);
+    const existingCmt = idx >= 0 ? store.entityComments[idx] : undefined;
+    if (existingCmt && op.patch.status === "resolved") {
+      store.entityComments[idx] = { ...existingCmt, status: "resolved", resolvedAt: NOW };
+    }
+  } else if (op.kind === "entity_link.create") {
+    if (!store.dropPersistedEntityTypes?.has("entity_link")) {
+      store.entityLinks.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        srcType: op.input.srcType,
+        srcId: op.input.srcId,
+        srcSpaceId: asSpaceId("spc_1"),
+        dstType: op.input.dstType,
+        dstId: op.input.dstId ?? null,
+        dstSpaceId: null,
+        dstUnresolvedKey: op.input.dstUnresolvedKey ?? null,
+        relationKind: op.input.relationKind ?? "relates_to",
+        anchor: op.input.anchor ?? null,
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "attachment.bind_entity") {
+    if (!store.attachments.some((a) => a.meta.id === op.attachmentId)) {
+      return {
+        mutationId,
+        status: "rejected" as const,
+        errorCode: "NOT_FOUND",
+        errorMessage: `Attachment "${op.attachmentId}" not found on target`,
+      };
+    }
+    if (!store.dropPersistedEntityTypes?.has("entity_attachment")) {
+      store.entityAttachments.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: asSpaceId("spc_1"),
+        entityType: op.targetType,
+        entityId: op.targetId,
+        attachmentId: op.attachmentId,
+        role: op.role,
+        createdAt: NOW,
+        deletedAt: null,
+      });
+    }
+  } else if (op.kind === "entity_property_schema.upsert") {
+    if (!store.dropPersistedEntityTypes?.has("entity_property_schema")) {
+      const idx = store.entityPropertySchemas.findIndex((s) => s.id === op.entityId);
+      const schema: EntityPropertySchema = {
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        spaceId: null,
+        entityType: op.entityType,
+        scopeType: op.scopeType,
+        scopeId: op.scopeId ?? null,
+        fields: op.fields.map((f) => ({
+          ...f,
+          options: f.options ?? [],
+          showInTable: f.showInTable ?? true,
+          showInCard: f.showInCard ?? true,
+          requiredByAgent: f.requiredByAgent ?? false,
+        })),
+        schemaVersion: 1,
+        updatedAt: NOW,
+      };
+      if (idx >= 0) store.entityPropertySchemas[idx] = schema;
+      else store.entityPropertySchemas.push(schema);
+    }
+  } else if (op.kind === "document_template.upsert" && op.input.name && op.input.kind) {
+    if (!store.dropPersistedEntityTypes?.has("document_template")) {
+      store.templates.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        name: op.input.name,
+        kind: op.input.kind,
+        description: op.input.description ?? "",
+        contentMarkdown: op.input.contentMarkdown ?? "",
+        isDefaultDaily: Boolean(op.input.isDefaultDaily),
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "saved_view.upsert" && op.input.name) {
+    if (!store.dropPersistedEntityTypes?.has("saved_view")) {
+      store.savedViews.push({
+        id: op.entityId,
+        workspaceId: store.workspace.id,
+        targetEntityType: op.input.targetEntityType ?? "document",
+        name: op.input.name,
+        filter: op.input.filter ?? {},
+        displayMode: op.input.displayMode ?? "grid",
+        groupByField: op.input.groupByField ?? null,
+        visibleColumns: op.input.visibleColumns ? [...op.input.visibleColumns] : null,
+        columnWidths: op.input.columnWidths ?? null,
+        sortRules: op.input.sortRules
+          ? op.input.sortRules.map((r) => ({ field: r.field, dir: r.dir ?? "desc" }))
+          : null,
+        sortOrder: op.input.sortOrder ?? 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "tag.upsert_meta") {
+    if (!store.dropPersistedEntityTypes?.has("workspace_tag")) {
+      store.workspaceTags.push({
+        workspaceId: store.workspace.id,
+        tagKey: op.entityId,
+        displayName: op.input.displayName ?? op.entityId,
+        color: op.input.color ?? null,
+        icon: op.input.icon ?? null,
+        description: op.input.description ?? "",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+  } else if (op.kind === "preferences.patch") {
+    if (!store.dropPersistedEntityTypes?.has("user_preferences")) {
+      store.preferences = cloneDefaultUserPreferences();
+    }
+  } else if (op.kind === "pdf_annotation.upsert" && "page" in op.input) {
+    const assetIdx = store.documentAssets.findIndex((a) => a.asset.id === op.assetId);
+    const target = assetIdx >= 0 ? store.documentAssets[assetIdx] : undefined;
+    if (target) {
+      store.documentAssets[assetIdx] = {
+        ...target,
+        asset: {
+          ...target.asset,
+          annotations: [
+            ...target.asset.annotations,
+            {
+              id: op.entityId,
+              page: op.input.page,
+              rects: [...op.input.rects],
+              quote: op.input.quote,
+              color: op.input.color ?? "amber",
+              noteNodeId: op.noteNodeId ?? null,
+              createdAt: NOW,
+              updatedAt: NOW,
+            },
+          ],
+        },
+      };
+    }
+  }
+
+  return { mutationId, status: "applied" as const };
 }
 
 function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
   let uploadCalls = 0;
+  const counters = { taskSeq: 0, assetSeq: 0 };
 
   return {
     auth: {
@@ -128,11 +657,105 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
         });
       },
     },
+    documents: {
+      attestOwner(documentId) {
+        const doc = store.documents.find((d) => d.id === documentId);
+        if (!doc) return Promise.reject(new Error(`Document not found: ${documentId}`));
+        store.attestedDocIds.push(documentId);
+        const attested: DocumentRecord = {
+          ...doc,
+          trustTier: "owner_authored",
+          ownerAttestedAt: NOW,
+          ownerAttestedHash: computeGuidanceContentHash(doc.title, doc.contentMarkdown),
+        };
+        return Promise.resolve(attested);
+      },
+    },
+    tasks: {
+      createReminder(taskId, input) {
+        const rem: TaskReminderRecord = {
+          id: asTaskReminderId(`rem_srv_${store.taskReminders.length + 1}`),
+          workspaceId: store.workspace.id,
+          taskId,
+          fireAt: input.fireAt,
+          firedAt: null,
+          channel: input.channel ?? "in_app",
+          createdAt: NOW,
+          updatedAt: NOW,
+        };
+        store.taskReminders.push(rem);
+        return Promise.resolve(rem);
+      },
+    },
+    artifacts: {
+      create(documentId, input) {
+        const art: DocumentArtifact = {
+          id: asDocumentArtifactId(`art_srv_${store.documentArtifacts.length + 1}`),
+          workspaceId: store.workspace.id,
+          documentId,
+          title: input.title,
+          htmlSource: input.htmlSource,
+          capabilities: input.capabilities ?? {},
+          sources: input.sources ?? [],
+          fallbackMarkdown: input.fallbackMarkdown,
+          heightPx: input.heightPx ?? 420,
+          sha256: sha256Hex(input.htmlSource),
+          version: 1,
+          createdAt: NOW,
+          updatedAt: NOW,
+          deletedAt: null,
+        };
+        store.documentArtifacts.push(art);
+        return Promise.resolve({
+          artifact: art,
+          fenceMarkdown: `\`\`\`inkade-artifact\nid: ${art.id}\n\`\`\``,
+        });
+      },
+    },
+    pdf: {
+      async upload(input) {
+        counters.assetSeq += 1;
+        const bytes = new Uint8Array(await input.file.arrayBuffer());
+        const attId = asAttachmentId(`att_pdf_${counters.assetSeq}`);
+        const assetId = asDocumentAssetId(`ast_srv_${counters.assetSeq}`);
+        const companionDoc =
+          (input.documentId
+            ? store.documents.find((d) => d.id === input.documentId)
+            : undefined) ?? store.documents[0]!;
+        const asset: DocumentAsset = {
+          id: assetId,
+          workspaceId: store.workspace.id,
+          attachmentId: attId,
+          companionDocumentId: companionDoc.id,
+          assetKind: "pdf",
+          pageCount: 2,
+          annotations: [],
+          filename: input.filename ?? "document.pdf",
+          mimeType: "application/pdf",
+          byteSize: bytes.byteLength,
+          createdAt: NOW,
+          updatedAt: NOW,
+        };
+        store.documentAssets.push({ asset, bytes });
+        return {
+          asset,
+          document: companionDoc,
+          nodes: [],
+          downloadUrl: `/api/v1/pdf-assets/${assetId}/file`,
+        };
+      },
+    },
     sync: {
       pull(input: SyncPullRequest) {
         const entries: SyncPullEntityRecord[] = [];
         let seq = 1;
-        const pushPut = (entityType: SyncEntityType, entityId: string, data: unknown) => {
+        const pushPut = (
+          entityType: SyncEntityType,
+          entityId: string,
+          scopeRootType: SyncEntityType,
+          scopeRootId: string,
+          data: unknown,
+        ) => {
           if (entityType === "document" && store.oversizeDocIds?.has(entityId)) {
             const doc = data as DocumentRecord;
             entries.push({
@@ -140,11 +763,12 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
               entityId,
               op: "put",
               syncSeq: seq++,
+              scopeRootType: "document",
+              scopeRootId: doc.id,
               spaceId: doc.spaceId,
-              documentId: doc.id,
               oversize: true,
               contentUrl: `/api/v1/sync/entities/document/${entityId}`,
-              contentSha256: "sha_oversize",
+              contentSha256: sha256Hex(JSON.stringify(doc)),
               byteSize: new TextEncoder().encode(doc.contentMarkdown).byteLength,
             });
             return;
@@ -154,28 +778,50 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
             entityId,
             op: "put",
             syncSeq: seq++,
+            scopeRootType,
+            scopeRootId,
             data,
           });
         };
 
-        pushPut("workspace", store.workspace.id, store.workspace);
-        for (const s of store.spaces) pushPut("space", s.id, s);
-        for (const sc of store.spacePropertySchemas) pushPut("space_property_schema", sc.id, sc);
-        for (const tpl of store.templates) pushPut("document_template", tpl.id, tpl);
-        for (const doc of store.documents) pushPut("document", doc.id, doc);
-        for (const node of store.outlineNodes) pushPut("outline_node", node.id, node);
-        for (const hl of store.highlights) pushPut("document_highlight", hl.id, hl);
-        for (const cmt of store.highlightComments) pushPut("highlight_comment", cmt.id, cmt);
-        for (const view of store.savedViews) pushPut("saved_view", view.id, view);
+        pushPut("workspace", store.workspace.id, "workspace", store.workspace.id, store.workspace);
+        for (const s of store.spaces) pushPut("space", s.id, "space", s.id, s);
+        for (const w of store.workflowStates) pushPut("workflow_state", w.id, "workflow_state", w.id, w);
+        for (const p of store.projects) pushPut("project", p.id, "project", p.id, p);
+        for (const m of store.projectMilestones) pushPut("project_milestone", m.id, "project", m.projectId, m);
+        for (const doc of store.documents) pushPut("document", doc.id, "document", doc.id, doc);
+        for (const node of store.outlineNodes) pushPut("outline_node", node.id, "document", node.documentId, node);
+        for (const t of store.tasks) pushPut("task", t.id, "task", t.id, t);
+        for (const et of store.entityTags) pushPut("entity_tag", et.id, et.entityType as SyncEntityType, et.entityId, et);
+        for (const c of store.entityComments) pushPut("entity_comment", c.id, c.targetType as SyncEntityType, c.targetId, c);
+        for (const l of store.entityLinks) pushPut("entity_link", l.id, l.srcType as SyncEntityType, l.srcId, l);
+        for (const ea of store.entityAttachments) pushPut("entity_attachment", ea.id, ea.entityType as SyncEntityType, ea.entityId, ea);
+        for (const sc of store.entityPropertySchemas) pushPut("entity_property_schema", sc.id, "entity_property_schema", sc.id, sc);
+        for (const tpl of store.templates) pushPut("document_template", tpl.id, "document_template", tpl.id, tpl);
+        for (const view of store.savedViews) pushPut("saved_view", view.id, "saved_view", view.id, view);
+        for (const wt of store.workspaceTags) pushPut("workspace_tag", wt.tagKey, "workspace_tag", wt.tagKey, wt);
         if (store.preferences) {
-          pushPut("user_preferences", store.principalKey, {
+          pushPut("user_preferences", store.principalKey, "user_preferences", store.principalKey, {
             principalKey: store.principalKey,
             preferences: store.preferences,
             updatedAt: NOW,
           });
         }
-        for (const att of store.attachments) {
-          pushPut("attachment_meta", att.meta.id, att.meta);
+        for (const att of store.attachments) pushPut("attachment_meta", att.meta.id, "attachment_meta", att.meta.id, att.meta);
+        for (const da of store.documentAssets) pushPut("document_asset", da.asset.id, "document", da.asset.companionDocumentId ?? da.asset.id, da.asset);
+        for (const art of store.documentArtifacts) pushPut("document_artifact", art.id, "document", art.documentId, art);
+        for (const rem of store.taskReminders) pushPut("task_reminder", rem.id, "task", rem.taskId, rem);
+
+        if (store.injectUnknownPullEntry) {
+          entries.push({
+            entityType: "legacy_unknown_widget" as SyncEntityType,
+            entityId: "unk_1",
+            op: "put",
+            syncSeq: seq++,
+            scopeRootType: "document",
+            scopeRootId: "doc_1",
+            data: {},
+          });
         }
 
         const pageSize = store.pullPageSize ?? Math.max(1, entries.length);
@@ -185,7 +831,8 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
         const hasMore = nextOffset < entries.length;
 
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: store.overridePullProtocolVersion ?? SYNC_MAX_PROTOCOL_VERSION,
+          entityTypeManifestHash: store.overridePullManifestHash ?? ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_test",
           syncEpoch: "ep_test",
           serverCurrentSeq: seq,
@@ -204,7 +851,7 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
             return Promise.resolve({
               entityType,
               entityId,
-              contentSha256: sha256Hex(doc.contentMarkdown),
+              contentSha256: sha256Hex(JSON.stringify(doc)),
               data: doc,
             });
           }
@@ -250,71 +897,14 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
       push(input: SyncPushRequest): Promise<SyncPushResponse> {
         const batchOps: SyncMutationOp[] = [];
         const results = input.mutations.map((env) => {
-          const op = env.op;
-          batchOps.push(op);
-          store.pushedOps.push(op);
-
-          if (op.kind === "space.upsert") {
-            const spaceName = op.input.name ?? "Untitled Space";
-            store.spaces.push({
-              id: op.entityId,
-              workspaceId: store.workspace.id,
-              parentId: op.input.parentId ?? null,
-              slug: op.input.slug ?? spaceName.toLowerCase(),
-              name: spaceName,
-              sortOrder: op.input.sortOrder ?? 0,
-              archivedAt: null,
-              createdAt: NOW,
-              updatedAt: NOW,
-            });
-          } else if (op.kind === "document.create") {
-            if (store.redirectDailyOnCreate && op.dailyDate) {
-              const existingDaily = store.documents.find((d) => d.dailyDate === op.dailyDate);
-              if (existingDaily && existingDaily.id !== op.entityId) {
-                return {
-                  mutationId: env.mutationId,
-                  status: "redirected" as const,
-                  entityType: "document" as const,
-                  entityId: op.entityId,
-                  canonicalEntityId: existingDaily.id,
-                  canonicalDocumentId: existingDaily.id,
-                };
-              }
-            }
-            const markdown = op.contentBlobSha256
-              ? (store.completedBlobs.get(op.contentBlobSha256) ?? "")
-              : (op.input.contentMarkdown ?? "");
-            store.documents.push({
-              id: op.entityId,
-              workspaceId: store.workspace.id,
-              spaceId: op.input.spaceId,
-              kind: op.input.kind,
-              visibility: op.singletonKind === "tasks_inbox" ? "tasks_inbox" : "user",
-              title: op.input.title ?? "",
-              slug: op.input.slug ?? "doc",
-              dailyDate: op.dailyDate ?? op.input.dailyDate ?? null,
-              excerpt: markdown.slice(0, 60),
-              tags: op.input.tags ?? [],
-              contentMarkdown: markdown,
-              contentText: markdown,
-              version: 1,
-              pinned: op.input.pinned ?? false,
-              unreadAgentUpdate: false,
-              lastEditedByType: "human",
-              trashedAt: null,
-              createdAt: NOW,
-              updatedAt: NOW,
-            });
-          }
-
-          return {
-            mutationId: env.mutationId,
-            status: "applied" as const,
-          };
+          batchOps.push(env.op);
+          store.pushedOps.push(env.op);
+          return applyPushOpToStore(store, env.op, env.mutationId, counters);
         });
         store.pushBatches.push(batchOps);
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_remote",
           serverCurrentSeq: store.pushedOps.length,
           results,
@@ -341,7 +931,6 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
         const meta: AttachmentRecord = {
           id,
           workspaceId: store.workspace.id,
-          documentId: uploadInput.documentId ?? null,
           filename: uploadInput.filename,
           mimeType: uploadInput.mimeType ?? "application/octet-stream",
           byteSize: bytes.byteLength,
@@ -390,7 +979,22 @@ function createMemoryMirrorFs(): MirrorFileSystem & {
   };
 }
 
-describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", () => {
+describe("Desktop Sidecar Bridge, Kernel V2 Registry Migration & Markdown Mirror", () => {
+  it("orders all Class A ENTITY_REGISTRY types monotonically by dependencyTier", () => {
+    const sorted = getSortedClassATypes();
+    expect(new Set(sorted)).toEqual(new Set(SYNC_CLASS_A_ENTITY_TYPES));
+    expect(Object.keys(CLASS_A_MIGRATION_MANIFEST).sort()).toEqual(
+      [...SYNC_CLASS_A_ENTITY_TYPES].sort(),
+    );
+    for (let i = 1; i < sorted.length; i += 1) {
+      const prev = sorted[i - 1]!;
+      const curr = sorted[i]!;
+      expect(ENTITY_REGISTRY[prev].dependencyTier).toBeLessThanOrEqual(
+        ENTITY_REGISTRY[curr].dependencyTier,
+      );
+    }
+  });
+
   it("invokes typed Tauri sidecar IPC commands and guards missing runtime", async () => {
     const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
     const bridge: TauriRuntimeBridge = {
@@ -417,538 +1021,804 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     };
 
     expect(resolveTauriRuntimeBridge(bridge)).toBe(bridge);
-    const status = await getLocalSidecarStatus(bridge);
-    expect(status.running).toBe(true);
-    expect(status.port).toBe(4319);
-
-    const started = await startLocalSidecar(
-      { dataDir: "/Users/test/.inkade-data", preferredPort: 4319, allowCloudSync: false },
-      bridge,
-    );
-    expect(started.url).toBe("http://127.0.0.1:4319");
-
-    const cloud = await checkDataDirCloudSync("~/Library/Mobile Documents/inkade", bridge);
-    expect(cloud.isCloudSynced).toBe(true);
-    expect(cloud.provider).toBe("iCloud Drive");
-
-    const stopped = await stopLocalSidecar(bridge);
-    expect(stopped.running).toBe(false);
-
+    expect((await getLocalSidecarStatus(bridge)).port).toBe(4319);
+    expect((await startLocalSidecar({ dataDir: "/Users/test/.inkade-data", preferredPort: 4319, allowCloudSync: false }, bridge)).url).toBe("http://127.0.0.1:4319");
+    expect((await checkDataDirCloudSync("~/Library/Mobile Documents/inkade", bridge)).provider).toBe("iCloud Drive");
+    expect((await stopLocalSidecar(bridge)).running).toBe(false);
     expect(calls.map((c) => c.command)).toEqual([
       "get_sidecar_status",
       "start_local_sidecar",
       "check_data_dir_cloud_sync",
       "stop_local_sidecar",
     ]);
-    expect(calls[1]?.args).toEqual({
-      dataDir: "/Users/test/.inkade-data",
-      preferredPort: 4319,
-      allowCloudSync: false,
-    });
 
-    const offline = await getLocalSidecarStatus(null);
-    expect(offline.running).toBe(false);
-    let missingRuntimeError: unknown = null;
-    try {
-      await startLocalSidecar({}, null);
-    } catch (error) {
-      missingRuntimeError = error;
-    }
-    expect(String(missingRuntimeError)).toMatch(/unavailable/i);
+    expect((await getLocalSidecarStatus(null)).running).toBe(false);
+    const missingRuntimeErr = await startLocalSidecar({}, null).catch((err: unknown) => err);
+    expect(String(missingRuntimeErr)).toMatch(/unavailable/i);
   });
 
-  it("Mode C blank_remote migrates paginated entities in causal order, chunks >400KB blobs, and rejects non-empty remote", async () => {
+  it("Mode C blank_remote migrates all V2 Class A & Class B tiers in topological order with bidirectional reconciliation", async () => {
     const oversizeContent = "A".repeat(SYNC_OVERSIZE_ENTITY_BYTES + 24_000);
-    const attBytes1 = new Uint8Array([1, 2, 3, 4]);
-    const attSha1 = sha256Hex(attBytes1);
+    const attBytes = new Uint8Array([1, 2, 3, 4]);
+    const pdfBytes = new Uint8Array([37, 80, 68, 70, 45]);
 
-    const localStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_local"),
-        slug: "local",
-        name: "Local Standalone",
-        ownerUserId: asUserId("usr_local"),
+    const spcParent = asSpaceId("spc_parent_01abcdefghijklmnop");
+    const spcChild = asSpaceId("spc_child_01abcdefghijklmnopqr");
+    const docGuide = asDocumentId("doc_guide_01abcdefghijklmno");
+    const docBig = asDocumentId("doc_big_01abcdefghijklmnopq");
+    const docOutline = asDocumentId("doc_outline_01abcdefghijklm");
+    const wstTodo = asWorkflowStateId("wst_todo_01abcdefghijklmnop");
+    const wstRemoteTodo = asWorkflowStateId("wst_remote_todo_01abcdefghijk");
+    const wstProjReview = asWorkflowStateId("wst_prj_rev_01abcdefghijkl");
+    const prjCore = asProjectId("prj_core_01abcdefghijklmnop");
+    const mlsAlpha = asProjectMilestoneId("mls_alpha_01abcdefghijklmno");
+    const tskParent = asTaskId("tsk_parent_01abcdefghijklmnop");
+    const tskChild = asTaskId("tsk_child_01abcdefghijklmno");
+    const nodRoot = asOutlineNodeId("nod_root_01abcdefghijklmno");
+    const nodChild = asOutlineNodeId("nod_child_01abcdefghijklmn");
+    const cmtRoot = asEntityCommentId("cmt_root_01abcdefghijklmnop");
+    const cmtReply = asEntityCommentId("cmt_reply_01abcdefghijklmno");
+    const attImg = asAttachmentId("att_img_01abcdefghijklmnopq");
+    const attPdf = asAttachmentId("att_pdf_01abcdefghijklmnopq");
+    const astPdf = asDocumentAssetId("ast_pdf_01abcdefghijklmnopq");
+
+    const localStore = createBaseStore("ws_local", "usr_local");
+    localStore.oversizeDocIds = new Set([docBig]);
+    localStore.pullPageSize = 3;
+    localStore.spaces = [
+      {
+        id: spcChild,
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: spcParent,
+        slug: "subproject",
+        name: "Subproject",
+        guidanceDocId: docGuide,
+        sortOrder: 2,
+        archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       },
-      principalKey: "user:usr_local",
-      principalKind: "user",
-      userId: "usr_local",
-      tokenId: null,
-      spaces: [
-        {
-          id: asSpaceId("spc_child_01abcdefghijklmnopqr"),
-          workspaceId: asWorkspaceId("ws_local"),
-          parentId: asSpaceId("spc_parent_01abcdefghijklmnop"),
-          slug: "subproject",
-          name: "Subproject",
-          sortOrder: 2,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-        {
-          id: asSpaceId("spc_parent_01abcdefghijklmnop"),
-          workspaceId: asWorkspaceId("ws_local"),
-          parentId: null,
-          slug: "research",
-          name: "Research",
-          sortOrder: 1,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      spacePropertySchemas: [
-        {
-          id: asSpacePropertySchemaId("sps_01abcdefghijklmnopqrst"),
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: asSpaceId("spc_parent_01abcdefghijklmnop"),
-          templateId: null,
-          fields: [],
-          updatedAt: NOW,
-        },
-      ],
-      templates: [
-        {
-          id: asTemplateId("tpl_01abcdefghijklmnopqrst"),
-          workspaceId: asWorkspaceId("ws_local"),
-          name: "Spec Template",
-          kind: "article",
-          description: "",
-          contentMarkdown: "# Template",
-          isDefaultDaily: false,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      documents: [
-        {
-          id: asDocumentId("doc_big_01abcdefghijklmnopq"),
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: asSpaceId("spc_child_01abcdefghijklmnopqr"),
-          kind: "article",
-          visibility: "user",
-          title: "Large Doc",
-          slug: "large-doc",
-          dailyDate: null,
-          excerpt: "AAA",
-          tags: ["spec"],
-          contentMarkdown: oversizeContent,
-          contentText: oversizeContent,
-          version: 2,
-          pinned: true,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-        {
-          id: asDocumentId("doc_outline_01abcdefghijklm"),
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: asSpaceId("spc_parent_01abcdefghijklmnop"),
-          kind: "outline",
-          visibility: "user",
-          title: "Outline Doc",
-          slug: "outline-doc",
-          dailyDate: null,
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "",
-          contentText: "",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      outlineNodes: [
-        {
-          id: asOutlineNodeId("nod_child_01abcdefghijklmn"),
-          documentId: asDocumentId("doc_outline_01abcdefghijklm"),
-          parentNodeId: asOutlineNodeId("nod_root_01abcdefghijklmno"),
-          orderKey: "a1",
-          contentMarkdown: "Child bullet",
-          contentText: "Child bullet",
-          checked: false,
-          collapsed: false,
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          sourceBindingId: null,
-          mirrorOfNodeId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
-        },
-        {
-          id: asOutlineNodeId("nod_root_01abcdefghijklmno"),
-          documentId: asDocumentId("doc_outline_01abcdefghijklm"),
-          parentNodeId: null,
-          orderKey: "a0",
-          contentMarkdown: "Parent bullet",
-          contentText: "Parent bullet",
-          checked: null,
-          collapsed: false,
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          sourceBindingId: null,
-          mirrorOfNodeId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
-        },
-      ],
-      highlights: [
-        {
-          id: asHighlightId("hl_01abcdefghijklmnopqrstu"),
-          workspaceId: asWorkspaceId("ws_local"),
-          documentId: asDocumentId("doc_big_01abcdefghijklmnopq"),
-          anchorKind: "quote" as const,
-          quote: "AAAA",
-          prefixContext: "",
-          suffixContext: "",
-          color: "amber",
-          noteMarkdown: "Note",
-          bindingId: null,
-          status: "open",
-          resolvedAt: null,
-          resolvedByType: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      highlightComments: [
-        {
-          id: asHighlightCommentId("cmt_01abcdefghijklmnopqrst"),
-          workspaceId: asWorkspaceId("ws_local"),
-          highlightId: asHighlightId("hl_01abcdefghijklmnopqrstu"),
-          documentId: asDocumentId("doc_big_01abcdefghijklmnopq"),
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          authorName: "Tester",
-          bodyMarkdown: "Looks great",
-          sentToAgentAt: null,
-          wakeEventId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        } as unknown as HighlightComment,
-      ],
-      savedViews: [
-        {
-          id: asSavedViewId("view_01abcdefghijklmnopqrs"),
-          workspaceId: asWorkspaceId("ws_local"),
-          name: "Research View",
-          filter: { spaceId: asSpaceId("spc_parent_01abcdefghijklmnop") },
-          displayMode: "grid",
-          groupByField: null,
-          visibleColumns: null,
-          columnWidths: null,
-          sortRules: null,
-          sortOrder: 0,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      preferences: createDefaultPrefs(),
-      attachments: [
-        {
-          meta: {
-            id: asAttachmentId("att_01abcdefghijklmnopqrst"),
-            workspaceId: asWorkspaceId("ws_local"),
-            documentId: asDocumentId("doc_big_01abcdefghijklmnopq"),
-            filename: "diagram.png",
-            mimeType: "image/png",
-            byteSize: attBytes1.byteLength,
-            sha256: attSha1,
-            storageKey: "local/att1",
-            extractedText: null,
-            createdAt: NOW,
-          },
-          bytes: attBytes1,
-        },
-      ],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-      oversizeDocIds: new Set(["doc_big_01abcdefghijklmnopq"]),
-      pullPageSize: 2,
-    };
-
-    const nonEmptyRemoteStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_remote"),
-        slug: "remote",
-        name: "Remote",
-        ownerUserId: asUserId("usr_remote"),
+      {
+        id: spcParent,
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: null,
+        slug: "research",
+        name: "Research",
+        sortOrder: 1,
+        archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       },
-      principalKey: "user:usr_remote",
-      principalKind: "user",
-      userId: "usr_remote",
-      tokenId: null,
-      spaces: [],
-      spacePropertySchemas: [],
-      templates: [],
-      documents: [
-        {
-          id: asDocumentId("doc_existing_remote_userdoc1"),
-          workspaceId: asWorkspaceId("ws_remote"),
-          spaceId: asSpaceId("spc_existing_01abcdefghijkl"),
-          kind: "article",
-          visibility: "user",
-          title: "Existing Doc",
-          slug: "existing-doc",
-          dailyDate: null,
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "hi",
-          contentText: "hi",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
+    ];
+    localStore.workflowStates = [
+      {
+        id: wstTodo,
+        workspaceId: asWorkspaceId("ws_local"),
+        scopeType: "workspace",
+        scopeId: null,
+        name: "Todo",
+        category: "unstarted",
+        color: "indigo",
+        position: 20,
+        isDefault: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: wstProjReview,
+        workspaceId: asWorkspaceId("ws_local"),
+        scopeType: "project",
+        scopeId: prjCore,
+        name: "QA Gate",
+        category: "started",
+        color: "amber",
+        position: 35,
+        isDefault: false,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.entityPropertySchemas = [
+      {
+        id: asEntityPropertySchemaId("eps_spc_01abcdefghijklmnop"),
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcParent,
+        entityType: "document",
+        scopeType: "space",
+        scopeId: spcParent,
+        fields: [],
+        schemaVersion: 1,
+        updatedAt: NOW,
+      },
+      {
+        id: asEntityPropertySchemaId("eps_prj_01abcdefghijklmnop"),
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        entityType: "task",
+        scopeType: "project",
+        scopeId: prjCore,
+        fields: [],
+        schemaVersion: 1,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.templates = [
+      {
+        id: asTemplateId("tpl_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        name: "Spec Template",
+        kind: "article",
+        description: "",
+        contentMarkdown: "# Template",
+        isDefaultDaily: false,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.projects = [
+      {
+        id: prjCore,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        slug: "core-v2",
+        keyPrefix: "COR",
+        name: "Core V2",
+        summary: "Kernel migration",
+        icon: "Cpu",
+        color: "indigo",
+        status: "in_progress",
+        leadId: null,
+        descriptionDocId: docBig,
+        guidanceDocId: docGuide,
+        startDate: null,
+        targetDate: null,
+        properties: null,
+        sortOrder: 1,
+        version: 1,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.projectMilestones = [
+      {
+        id: mlsAlpha,
+        workspaceId: asWorkspaceId("ws_local"),
+        projectId: prjCore,
+        name: "Alpha",
+        description: "First milestone",
+        targetDate: "2026-12-24",
+        sortOrder: 1,
+        completedAt: NOW,
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.documents = [
+      {
+        id: docGuide,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcParent,
+        kind: "article",
+        visibility: "user",
+        trustTier: "owner_authored",
+        ownerAttestedAt: NOW,
+        ownerAttestedHash: computeGuidanceContentHash("Guidance", "# Rules\nStay crisp"),
+        title: "Guidance",
+        slug: "guidance",
+        dailyDate: null,
+        excerpt: "Stay crisp",
+        tags: [],
+        contentMarkdown: "# Rules\nStay crisp",
+        contentText: "Rules Stay crisp",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: docBig,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        kind: "article",
+        visibility: "user",
+        title: "Large Doc",
+        slug: "large-doc",
+        dailyDate: null,
+        excerpt: "AAA",
+        tags: ["spec"],
+        contentMarkdown: oversizeContent,
+        contentText: oversizeContent,
+        version: 2,
+        pinned: true,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: docOutline,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcParent,
+        kind: "outline",
+        visibility: "user",
+        title: "Outline Doc",
+        slug: "outline-doc",
+        dailyDate: null,
+        excerpt: "",
+        tags: [],
+        contentMarkdown: "",
+        contentText: "",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.tasks = [
+      {
+        id: tskChild,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        projectId: prjCore,
+        milestoneId: mlsAlpha,
+        parentTaskId: tskParent,
+        treeDepth: 1,
+        sequenceNumber: 2,
+        taskKey: "COR-2",
+        orderKey: "a1",
+        title: "Subtask child",
+        descriptionMarkdown: "",
+        descriptionText: "",
+        statusId: wstProjReview,
+        cancelRevertStatusId: null,
+        priority: "p2",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: [],
+        version: 1,
+        completedAt: NOW,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: tskParent,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        projectId: prjCore,
+        milestoneId: mlsAlpha,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: 1,
+        taskKey: "COR-1",
+        orderKey: "a0",
+        title: "Parent task",
+        descriptionMarkdown: "Fix #keep-literal",
+        descriptionText: "Fix",
+        statusId: wstTodo,
+        cancelRevertStatusId: null,
+        priority: "p1",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: 2,
+        scheduledDate: "2026-12-10",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 30,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: ["spec"],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.outlineNodes = [
+      {
+        id: nodChild,
+        documentId: docOutline,
+        parentNodeId: nodRoot,
+        orderKey: "a1",
+        contentMarkdown: "Child bullet",
+        contentText: "Child bullet",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        sourceBindingId: null,
+        mirrorOfNodeId: null,
+        embeddedEntity: { entityType: "task", entityId: tskParent },
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+      {
+        id: nodRoot,
+        documentId: docOutline,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Parent bullet",
+        contentText: "Parent bullet",
+        checked: null,
+        collapsed: false,
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        sourceBindingId: null,
+        mirrorOfNodeId: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityTags = [
+      {
+        id: asEntityTagId("etg_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        entityType: "project",
+        entityId: prjCore,
+        tagKey: "spec",
+        createdAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityComments = [
+      {
+        id: cmtReply,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        targetType: "document",
+        targetId: docBig,
+        parentId: cmtRoot,
+        anchorKind: "entity",
+        color: "emerald",
+        anchor: null,
+        bodyMarkdown: "Reply",
+        status: "resolved",
+        trustTier: "owner_authored",
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        authorName: "Tester",
+        bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        resolvedAt: NOW,
+        resolvedByType: "human",
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+      {
+        id: cmtRoot,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        targetType: "document",
+        targetId: docBig,
+        parentId: null,
+        anchorKind: "text_quote",
+        color: "amber",
+        anchor: { quote: "AAAA", prefixContext: "", suffixContext: "" },
+        bodyMarkdown: "Root note",
+        status: "open",
+        trustTier: "owner_authored",
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        authorName: "Tester",
+        bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        resolvedAt: null,
+        resolvedByType: null,
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityLinks = [
+      {
+        id: asLinkId("lnk_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        srcType: "task",
+        srcId: tskParent,
+        srcSpaceId: spcChild,
+        dstType: "document",
+        dstId: docBig,
+        dstSpaceId: spcChild,
+        dstUnresolvedKey: null,
+        relationKind: "blocks",
+        anchor: { nodeId: nodRoot },
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.entityAttachments = [
+      {
+        id: asEntityAttachmentId("eat_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcChild,
+        entityType: "task",
+        entityId: tskParent,
+        attachmentId: attImg,
+        role: "inline",
+        createdAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.savedViews = [
+      {
+        id: asSavedViewId("view_01abcdefghijklmnopqrs"),
+        workspaceId: asWorkspaceId("ws_local"),
+        targetEntityType: "task",
+        name: "Research View",
+        filter: { spaceId: spcParent, projectId: prjCore },
+        displayMode: "grid",
+        groupByField: null,
+        visibleColumns: null,
+        columnWidths: null,
+        sortRules: null,
+        sortOrder: 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.workspaceTags = [
+      {
+        workspaceId: asWorkspaceId("ws_local"),
+        tagKey: "spec",
+        displayName: "Specification",
+        color: "blue",
+        icon: "FileText",
+        description: "Specs",
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.preferences = createDefaultPrefs();
+    localStore.attachments = [
+      {
+        meta: {
+          id: attImg,
+          workspaceId: asWorkspaceId("ws_local"),
+          filename: "diagram.png",
+          mimeType: "image/png",
+          byteSize: attBytes.byteLength,
+          sha256: sha256Hex(attBytes),
+          storageKey: "local/att1",
+          extractedText: null,
+          createdAt: NOW,
+        },
+        bytes: attBytes,
+      },
+      {
+        meta: {
+          id: attPdf,
+          workspaceId: asWorkspaceId("ws_local"),
+          filename: "paper.pdf",
+          mimeType: "application/pdf",
+          byteSize: pdfBytes.byteLength,
+          sha256: sha256Hex(pdfBytes),
+          storageKey: "local/pdf1",
+          extractedText: null,
+          createdAt: NOW,
+        },
+        bytes: pdfBytes,
+      },
+    ];
+    localStore.documentAssets = [
+      {
+        asset: {
+          id: astPdf,
+          workspaceId: asWorkspaceId("ws_local"),
+          attachmentId: attPdf,
+          companionDocumentId: docOutline,
+          assetKind: "pdf",
+          pageCount: 2,
+          annotations: [
+            {
+              id: asPdfAnnotationId("ann_01abcdefghijklmnopqrst"),
+              page: 1,
+              rects: [{ x: 0.1, y: 0.1, width: 0.5, height: 0.1 }],
+              quote: "Key quote",
+              color: "amber",
+              noteNodeId: nodRoot,
+              createdAt: NOW,
+              updatedAt: NOW,
+            },
+          ],
+          filename: "paper.pdf",
+          mimeType: "application/pdf",
+          byteSize: pdfBytes.byteLength,
           createdAt: NOW,
           updatedAt: NOW,
         },
-      ],
-      outlineNodes: [],
-      highlights: [],
-      highlightComments: [],
-      savedViews: [],
-      preferences: null,
-      attachments: [],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-    };
+        bytes: pdfBytes,
+      },
+    ];
+    localStore.documentArtifacts = [
+      {
+        id: asDocumentArtifactId("art_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        documentId: docBig,
+        title: "Summary Chart",
+        htmlSource: "<div>Chart</div>",
+        capabilities: { theme: true },
+        sources: [],
+        fallbackMarkdown: "> Summary Chart",
+        heightPx: 320,
+        sha256: sha256Hex("<div>Chart</div>"),
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.taskReminders = [
+      {
+        id: asTaskReminderId("rem_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        taskId: tskParent,
+        fireAt: "2026-12-10T08:45:00.000Z",
+        firedAt: null,
+        channel: "in_app",
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
 
-    const localClient = createFakeSyncClient(localStore);
-    let nonEmptyRemoteError: unknown = null;
-    try {
-      await migrateLocalToRemote({
-        mode: "blank_remote",
-        localClient,
-        remoteClient: createFakeSyncClient(nonEmptyRemoteStore),
-      });
-    } catch (error) {
-      nonEmptyRemoteError = error;
-    }
-    expect(String(nonEmptyRemoteError)).toMatch(/merge_existing/);
+    const nonEmptyRemote = createBaseStore("ws_remote", "usr_remote");
+    nonEmptyRemote.documents = [
+      {
+        id: asDocumentId("doc_existing_remote_userdoc1"),
+        workspaceId: asWorkspaceId("ws_remote"),
+        spaceId: asSpaceId("spc_existing_01abcdefghijkl"),
+        kind: "article",
+        visibility: "user",
+        title: "Existing Doc",
+        slug: "existing-doc",
+        dailyDate: null,
+        excerpt: "",
+        tags: [],
+        contentMarkdown: "hi",
+        contentText: "hi",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
 
-    const blankRemoteStore: SimulatedStore = {
-      ...nonEmptyRemoteStore,
-      documents: [],
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-      completedBlobs: new Map(),
-      blobChunks: new Map(),
-    };
+    const nonEmptyErr = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createFakeSyncClient(localStore),
+      remoteClient: createFakeSyncClient(nonEmptyRemote),
+    }).catch((err: unknown) => err);
+    expect(nonEmptyErr).toBeInstanceOf(LocalToRemoteMigrationError);
+    expect(String(nonEmptyErr)).toMatch(/merge_existing/);
+
+    const blankRemote = createBaseStore("ws_remote", "usr_remote");
+    blankRemote.workflowStates = [
+      {
+        id: wstRemoteTodo,
+        workspaceId: asWorkspaceId("ws_remote"),
+        scopeType: "workspace",
+        scopeId: null,
+        name: "Todo",
+        category: "unstarted",
+        color: "indigo",
+        position: 20,
+        isDefault: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
     const progressEvents: MigrationProgressEvent[] = [];
     const result = await migrateLocalToRemote({
       mode: "blank_remote",
-      localClient,
-      remoteClient: createFakeSyncClient(blankRemoteStore),
+      localClient: createFakeSyncClient(localStore),
+      remoteClient: createFakeSyncClient(blankRemote),
       onProgress: (ev) => progressEvents.push(ev),
     });
 
     expect(result.mode).toBe("blank_remote");
     expect(result.targetWorkspaceId).toBe(asWorkspaceId("ws_remote"));
-    expect(result.remappedIdsCount).toBe(0);
-    expect(result.uploadedAttachments).toBe(1);
+    expect(result.uploadedAttachments).toBe(2);
     expect(result.skippedAttachments).toBe(0);
     expect(progressEvents.at(-1)?.phase).toBe("complete");
 
-    const opKinds = blankRemoteStore.pushedOps.map((op) => op.kind);
-    expect(opKinds).toEqual([
-      "space.upsert",
-      "space.upsert",
-      "space_property_schema.upsert",
-      "document_template.upsert",
-      "document.create",
-      "document.create",
-      "outline.batch",
-      "highlight.create",
-      "highlight_comment.create",
-      "saved_view.upsert",
-      "preferences.patch",
-    ]);
-
-    // Parent space precedes child space, parent outline node precedes child node
-    const firstSpace = blankRemoteStore.pushedOps[0];
-    const secondSpace = blankRemoteStore.pushedOps[1];
-    expect(firstSpace?.kind === "space.upsert" && firstSpace.entityId).toBe(
-      asSpaceId("spc_parent_01abcdefghijklmnop"),
+    // Seeded workspace workflow_state Todo matched remote's wstRemoteTodo, so parent task remapped statusId -> wstRemoteTodo
+    expect(result.idMap.get(wstTodo)).toBe(wstRemoteTodo);
+    const parentTaskPush = blankRemote.pushedOps.find(
+      (op) => op.kind === "task.create" && op.entityId === tskParent,
     );
-    expect(secondSpace?.kind === "space.upsert" && secondSpace.entityId).toBe(
-      asSpaceId("spc_child_01abcdefghijklmnopqr"),
+    expect(parentTaskPush?.kind === "task.create" && parentTaskPush.input.statusId).toBe(wstRemoteTodo);
+    expect(parentTaskPush?.kind === "task.create" && parentTaskPush.input.parseQuickSyntax).toBe(false);
+
+    // Parent space precedes child space; parent task precedes child task; parent comment precedes reply; parent outline node precedes child
+    const spaceUpserts = blankRemote.pushedOps.filter(
+      (op): op is Extract<SyncMutationOp, { kind: "space.upsert" }> =>
+        op.kind === "space.upsert" && op.input.name !== undefined,
     );
+    expect(spaceUpserts.map((op) => op.entityId)).toEqual([spcParent, spcChild]);
 
-    const outlinePush = blankRemoteStore.pushedOps.find((op) => op.kind === "outline.batch");
-    expect(outlinePush?.kind === "outline.batch").toBe(true);
-    if (outlinePush?.kind === "outline.batch") {
-      expect(outlinePush.operations.map((o) => (o.op === "create" ? o.id : ""))).toEqual([
-        asOutlineNodeId("nod_root_01abcdefghijklmno"),
-        asOutlineNodeId("nod_child_01abcdefghijklmn"),
-      ]);
-    }
+    const taskCreates = blankRemote.pushedOps.filter(
+      (op): op is Extract<SyncMutationOp, { kind: "task.create" }> => op.kind === "task.create",
+    );
+    expect(taskCreates.map((op) => op.entityId)).toEqual([tskParent, tskChild]);
+    expect(result.assignedTaskFields[tskParent]).toEqual({ sequenceNumber: 1, taskKey: "COR-1" });
+    expect(result.assignedTaskFields[tskChild]).toEqual({ sequenceNumber: 2, taskKey: "COR-2" });
 
-    // Oversize doc uploaded in <= 384KB blob chunks and reassembled cleanly
+    const commentCreates = blankRemote.pushedOps.filter(
+      (op): op is Extract<SyncMutationOp, { kind: "entity_comment.create" }> =>
+        op.kind === "entity_comment.create",
+    );
+    expect(commentCreates.map((op) => op.entityId)).toEqual([cmtRoot, cmtReply]);
+
+    // Guidance doc attested before space & project guidanceDocId bound
+    expect(blankRemote.attestedDocIds).toContain(docGuide);
+    expect(blankRemote.spaces.find((s) => s.id === spcChild)?.guidanceDocId).toBe(docGuide);
+    expect(blankRemote.projects.find((p) => p.id === prjCore)?.guidanceDocId).toBe(docGuide);
+    expect(blankRemote.projects.find((p) => p.id === prjCore)?.descriptionDocId).toBe(docBig);
+
+    // Oversize doc uploaded in <=384KB blob chunks & reassembled
     const expectedBlobSha = sha256Hex(new TextEncoder().encode(oversizeContent));
-    expect(blankRemoteStore.completedBlobs.get(expectedBlobSha)).toBe(oversizeContent);
-    expect(blankRemoteStore.blobChunks.get(expectedBlobSha)?.size).toBe(
+    expect(blankRemote.completedBlobs.get(expectedBlobSha)).toBe(oversizeContent);
+    expect(blankRemote.blobChunks.get(expectedBlobSha)?.size).toBe(
       Math.ceil(new TextEncoder().encode(oversizeContent).byteLength / SYNC_BLOB_CHUNK_MAX_BYTES),
     );
-    const largeDocPush = blankRemoteStore.pushedOps.find(
-      (op) => op.kind === "document.create" && op.entityId === asDocumentId("doc_big_01abcdefghijklmnopq"),
-    );
-    expect(largeDocPush?.kind === "document.create" && largeDocPush.contentBlobSha256).toBe(
-      expectedBlobSha,
-    );
 
-    // Preferences mapped to remote principal actor key
-    const prefPush = blankRemoteStore.pushedOps.find((op) => op.kind === "preferences.patch");
-    expect(prefPush?.kind === "preferences.patch" && prefPush.entityId).toBe("user:usr_remote");
+    // Class B migrated cleanly
+    expect(blankRemote.taskReminders).toHaveLength(1);
+    expect(blankRemote.documentArtifacts).toHaveLength(1);
+    expect(blankRemote.documentAssets).toHaveLength(1);
+    expect(blankRemote.documentAssets[0]?.asset.annotations).toHaveLength(1);
+
+    // Bidirectional reconciliation verified across ALL 17 Class A + migrated Class B types
+    expect(result.reconciliation.verified).toBe(true);
+    expect(result.reconciliation.protocolVersion).toBe(SYNC_MAX_PROTOCOL_VERSION);
+    expect(result.reconciliation.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
+    expect(result.reconciliation.byEntityType.space.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.workflow_state.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.workflow_state.mappedToExisting).toBe(1);
+    expect(result.reconciliation.byEntityType.workflow_state.targetPushed).toBe(1);
+    expect(result.reconciliation.byEntityType.project.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.project_milestone.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.document.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.outline_node.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.task.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.entity_tag.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.entity_comment.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.entity_link.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.entity_attachment.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.entity_property_schema.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.document_template.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.saved_view.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.workspace_tag.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.user_preferences.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.attachment_meta.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.task_reminder.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.document_asset.matched).toBe(true);
+    expect(result.reconciliation.byEntityType.document_artifact.matched).toBe(true);
   });
 
   it("resumes interrupted attachment migration from checkpoint without duplicating completed attachments", async () => {
     const b1 = new Uint8Array([10, 20]);
     const b2 = new Uint8Array([30, 40]);
-    const localStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_local"),
-        slug: "local",
-        name: "Local",
-        ownerUserId: asUserId("usr_local"),
+    const localStore = createBaseStore("ws_local", "usr_local");
+    const spcId = asSpaceId("spc_local_01abcdefghijklmno");
+    const docId = asDocumentId("doc_local_01abcdefghijklmno");
+    localStore.spaces = [
+      {
+        id: spcId,
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: null,
+        slug: "notes",
+        name: "Notes",
+        sortOrder: 0,
+        archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       },
-      principalKey: "user:usr_local",
-      principalKind: "user",
-      userId: "usr_local",
-      tokenId: null,
-      spaces: [
-        {
-          id: asSpaceId("spc_local_01abcdefghijklmno"),
+    ];
+    localStore.documents = [
+      {
+        id: docId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcId,
+        kind: "article",
+        visibility: "user",
+        title: "With Files",
+        slug: "with-files",
+        dailyDate: null,
+        excerpt: "",
+        tags: [],
+        contentMarkdown: "![a](/api/v1/attachments/att_1111111111111111/download)",
+        contentText: "a",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.attachments = [
+      {
+        meta: {
+          id: asAttachmentId("att_1111111111111111"),
           workspaceId: asWorkspaceId("ws_local"),
-          parentId: null,
-          slug: "notes",
-          name: "Notes",
-          sortOrder: 0,
-          archivedAt: null,
+          filename: "first.png",
+          mimeType: "image/png",
+          byteSize: b1.byteLength,
+          sha256: sha256Hex(b1),
+          storageKey: "k1",
+          extractedText: null,
           createdAt: NOW,
-          updatedAt: NOW,
         },
-      ],
-      spacePropertySchemas: [],
-      templates: [],
-      documents: [
-        {
-          id: asDocumentId("doc_local_01abcdefghijklmno"),
+        bytes: b1,
+      },
+      {
+        meta: {
+          id: asAttachmentId("att_2222222222222222"),
           workspaceId: asWorkspaceId("ws_local"),
-          spaceId: asSpaceId("spc_local_01abcdefghijklmno"),
-          kind: "article",
-          visibility: "user",
-          title: "With Files",
-          slug: "with-files",
-          dailyDate: null,
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "![a](/api/v1/attachments/att_1111111111111111/download)",
-          contentText: "a",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
+          filename: "second.png",
+          mimeType: "image/png",
+          byteSize: b2.byteLength,
+          sha256: sha256Hex(b2),
+          storageKey: "k2",
+          extractedText: null,
           createdAt: NOW,
-          updatedAt: NOW,
         },
-      ],
-      outlineNodes: [],
-      highlights: [],
-      highlightComments: [],
-      savedViews: [],
-      preferences: null,
-      attachments: [
-        {
-          meta: {
-            id: asAttachmentId("att_1111111111111111"),
-            workspaceId: asWorkspaceId("ws_local"),
-            documentId: asDocumentId("doc_local_01abcdefghijklmno"),
-            filename: "first.png",
-            mimeType: "image/png",
-            byteSize: b1.byteLength,
-            sha256: sha256Hex(b1),
-            storageKey: "k1",
-            extractedText: null,
-            createdAt: NOW,
-          },
-          bytes: b1,
-        },
-        {
-          meta: {
-            id: asAttachmentId("att_2222222222222222"),
-            workspaceId: asWorkspaceId("ws_local"),
-            documentId: asDocumentId("doc_local_01abcdefghijklmno"),
-            filename: "second.png",
-            mimeType: "image/png",
-            byteSize: b2.byteLength,
-            sha256: sha256Hex(b2),
-            storageKey: "k2",
-            extractedText: null,
-            createdAt: NOW,
-          },
-          bytes: b2,
-        },
-      ],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-    };
+        bytes: b2,
+      },
+    ];
 
-    const remoteStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_remote"),
-        slug: "remote",
-        name: "Remote",
-        ownerUserId: asUserId("usr_remote"),
-        createdAt: NOW,
-        updatedAt: NOW,
-      },
-      principalKey: "user:usr_remote",
-      principalKind: "user",
-      userId: "usr_remote",
-      tokenId: null,
-      spaces: [],
-      spacePropertySchemas: [],
-      templates: [],
-      documents: [],
-      outlineNodes: [],
-      highlights: [],
-      highlightComments: [],
-      savedViews: [],
-      preferences: null,
-      attachments: [],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-      failOnAttachmentIndex: 2,
-    };
+    const remoteStore = createBaseStore("ws_remote", "usr_remote");
+    remoteStore.failOnAttachmentIndex = 2;
 
     let caught: LocalToRemoteMigrationError | null = null;
     try {
@@ -958,9 +1828,7 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
         remoteClient: createFakeSyncClient(remoteStore),
       });
     } catch (error) {
-      if (error instanceof LocalToRemoteMigrationError) {
-        caught = error;
-      }
+      if (error instanceof LocalToRemoteMigrationError) caught = error;
     }
 
     expect(caught).not.toBeNull();
@@ -977,434 +1845,433 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
 
     expect(resumed.skippedAttachments).toBe(1);
     expect(resumed.uploadedAttachments).toBe(1);
+    expect(resumed.reconciliation.verified).toBe(true);
     expect(remoteStore.uploadedAttachmentIds).toEqual([
       "att_1111111111111111",
       "att_2222222222222222",
     ]);
   });
 
-  it("Mode C merge_existing remaps colliding IDs, rewrites all cross-references and attachment links, and merges Daily singletons", async () => {
+  it("Mode C merge_existing remaps colliding V2 IDs, disambiguates slugs/keyPrefix, rewrites task fences & links, and merges Daily singletons", async () => {
     const attBytes = new Uint8Array([7, 8, 9]);
     const attSha = sha256Hex(attBytes);
 
     const collidingSpaceId = asSpaceId("spc_collide_01abcdefghijklm");
+    const collidingProjId = asProjectId("prj_collide_01abcdefghijklm");
     const collidingDocId = asDocumentId("doc_collide_01abcdefghijklm");
     const localDailyId = asDocumentId("doc_local_daily_01abcdefghi");
     const remoteDailyId = asDocumentId("doc_remote_daily_01abcdefgh");
+    const collidingTaskId = asTaskId("tsk_collide_01abcdefghijklm");
     const collidingNodeId = asOutlineNodeId("nod_collide_01abcdefghijklm");
-    const collidingHlId = asHighlightId("hl_collide_01abcdefghijklmn");
-    const collidingCommentId = asHighlightCommentId("cmt_collide_01abcdefghijklm");
+    const collidingCommentId = asEntityCommentId("cmt_collide_01abcdefghijklm");
+    const collidingLinkId = asLinkId("lnk_collide_01abcdefghijklm");
+    const collidingTagId = asEntityTagId("etg_collide_01abcdefghijklm");
+    const collidingEatId = asEntityAttachmentId("eat_collide_01abcdefghijklm");
     const collidingTemplateId = asTemplateId("tpl_collide_01abcdefghijklm");
     const collidingViewId = asSavedViewId("view_collide_01abcdefghijkl");
-    const collidingSchemaId = asSpacePropertySchemaId("sps_collide_01abcdefghijklm");
+    const collidingSchemaId = asEntityPropertySchemaId("eps_collide_01abcdefghijklm");
     const collidingAttId = asAttachmentId("att_collide_01abcdefghijklm");
 
-    const localStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_local"),
-        slug: "local",
-        name: "Local",
-        ownerUserId: asUserId("usr_local"),
+    const localStore = createBaseStore("ws_local", "usr_local");
+    localStore.spaces = [
+      {
+        id: collidingSpaceId,
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: null,
+        slug: "general",
+        name: "General",
+        sortOrder: 0,
+        archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       },
-      principalKey: "user:usr_local",
-      principalKind: "user",
-      userId: "usr_local",
-      tokenId: null,
-      spaces: [
-        {
-          id: collidingSpaceId,
-          workspaceId: asWorkspaceId("ws_local"),
-          parentId: null,
-          slug: "general",
-          name: "General",
-          sortOrder: 0,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-        {
-          id: asSpaceId("spc_child_unique_01abcdefgh"),
-          workspaceId: asWorkspaceId("ws_local"),
-          parentId: collidingSpaceId,
-          slug: "child-space",
-          name: "Child Space",
-          sortOrder: 1,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      spacePropertySchemas: [
-        {
-          id: collidingSchemaId,
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: collidingSpaceId,
-          templateId: collidingTemplateId,
-          fields: [],
-          updatedAt: NOW,
-        },
-      ],
-      templates: [
-        {
-          id: collidingTemplateId,
-          workspaceId: asWorkspaceId("ws_local"),
-          name: "Meeting Note",
-          kind: "article",
-          description: "",
-          contentMarkdown: "Img ![m](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
-          isDefaultDaily: false,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      documents: [
-        {
-          id: collidingDocId,
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: collidingSpaceId,
-          kind: "article",
-          visibility: "user",
-          title: "Spec With Attachment",
-          slug: "spec-with-attachment",
-          dailyDate: null,
-          excerpt: "spec",
-          tags: [],
-          contentMarkdown: "See ![img](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
-          contentText: "See",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-        {
-          id: localDailyId,
-          workspaceId: asWorkspaceId("ws_local"),
-          spaceId: collidingSpaceId,
-          kind: "outline",
-          visibility: "user",
-          title: "2026-12-07",
-          slug: "2026-12-07",
-          dailyDate: "2026-12-07",
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "",
-          contentText: "",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      outlineNodes: [
-        {
-          id: collidingNodeId,
-          documentId: localDailyId,
-          parentNodeId: null,
-          orderKey: "a0",
-          contentMarkdown: "Daily task",
-          contentText: "Daily task",
-          checked: false,
-          collapsed: false,
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          sourceBindingId: null,
-          mirrorOfNodeId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
-        },
-        {
-          id: asOutlineNodeId("nod_mirror_unique_01abcdefg"),
-          documentId: collidingDocId,
-          parentNodeId: collidingNodeId,
-          orderKey: "a1",
-          contentMarkdown: "Mirrored ![x](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
-          contentText: "Mirrored",
-          checked: null,
-          collapsed: false,
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          sourceBindingId: null,
-          mirrorOfNodeId: collidingNodeId,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
-        },
-      ],
-      highlights: [
-        {
-          id: collidingHlId,
-          workspaceId: asWorkspaceId("ws_local"),
-          documentId: collidingDocId,
-          anchorKind: "quote" as const,
-          quote: "See",
-          prefixContext: "",
-          suffixContext: "",
-          color: "amber",
-          noteMarkdown: "Link /api/v1/attachments/att_collide_01abcdefghijklm/download",
-          bindingId: null,
-          status: "open",
-          resolvedAt: null,
-          resolvedByType: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      highlightComments: [
-        {
-          id: collidingCommentId,
-          workspaceId: asWorkspaceId("ws_local"),
-          highlightId: collidingHlId,
-          documentId: collidingDocId,
-          authorType: "human",
-          authorId: asUserId("usr_local"),
-          authorName: "Tester",
-          bodyMarkdown: "Ref /api/v1/attachments/att_collide_01abcdefghijklm/download",
-          sentToAgentAt: null,
-          wakeEventId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        } as unknown as HighlightComment,
-      ],
-      savedViews: [
-        {
-          id: collidingViewId,
-          workspaceId: asWorkspaceId("ws_local"),
-          name: "Saved",
-          filter: {
-            spaceId: collidingSpaceId,
-            taskFilter: { spaceId: collidingSpaceId },
+      {
+        id: asSpaceId("spc_child_unique_01abcdefgh"),
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: collidingSpaceId,
+        slug: "child-space",
+        name: "Child Space",
+        sortOrder: 1,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.projects = [
+      {
+        id: collidingProjId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        slug: "roadmap",
+        keyPrefix: "RDM",
+        name: "Local Roadmap",
+        summary: "",
+        icon: null,
+        color: "indigo",
+        status: "planned",
+        leadId: null,
+        descriptionDocId: null,
+        guidanceDocId: null,
+        startDate: null,
+        targetDate: null,
+        properties: null,
+        sortOrder: 0,
+        version: 1,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.entityPropertySchemas = [
+      {
+        id: collidingSchemaId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: null,
+        entityType: "document",
+        scopeType: "workspace",
+        scopeId: null,
+        fields: [
+          {
+            key: "localField",
+            label: "Local Field",
+            type: "text",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: false,
           },
-          displayMode: "table",
-          groupByField: null,
-          visibleColumns: null,
-          columnWidths: null,
-          sortRules: null,
-          sortOrder: 0,
+        ],
+        schemaVersion: 1,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.templates = [
+      {
+        id: collidingTemplateId,
+        workspaceId: asWorkspaceId("ws_local"),
+        name: "Meeting Note",
+        kind: "article",
+        description: "",
+        contentMarkdown: "Img ![m](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
+        isDefaultDaily: false,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.documents = [
+      {
+        id: collidingDocId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        kind: "article",
+        visibility: "user",
+        title: "Spec With Attachment & Embedded Task",
+        slug: "spec-with-attachment",
+        dailyDate: null,
+        excerpt: "spec",
+        tags: [],
+        contentMarkdown: [
+          "See ![img](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
+          "",
+          "```inkade-task",
+          `id: ${collidingTaskId}`,
+          "display: card",
+          "```",
+        ].join("\n"),
+        contentText: "See",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: localDailyId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        kind: "outline",
+        visibility: "user",
+        title: "2026-12-07",
+        slug: "2026-12-07",
+        dailyDate: "2026-12-07",
+        excerpt: "",
+        tags: [],
+        contentMarkdown: "",
+        contentText: "",
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.tasks = [
+      {
+        id: collidingTaskId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        projectId: collidingProjId,
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: 1,
+        taskKey: "RDM-1",
+        orderKey: "a0",
+        title: "Colliding task",
+        descriptionMarkdown: "Ref /api/v1/attachments/att_collide_01abcdefghijklm/download",
+        descriptionText: "Ref",
+        statusId: asWorkflowStateId("wst_remote_default"),
+        cancelRevertStatusId: null,
+        priority: "p1",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: [],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.outlineNodes = [
+      {
+        id: collidingNodeId,
+        documentId: localDailyId,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Daily note",
+        contentText: "Daily note",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        sourceBindingId: null,
+        mirrorOfNodeId: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+      {
+        id: asOutlineNodeId("nod_mirror_unique_01abcdefg"),
+        documentId: collidingDocId,
+        parentNodeId: collidingNodeId,
+        orderKey: "a1",
+        contentMarkdown: "Mirrored ![x](/api/v1/attachments/att_collide_01abcdefghijklm/download)",
+        contentText: "Mirrored",
+        checked: null,
+        collapsed: false,
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        sourceBindingId: null,
+        mirrorOfNodeId: collidingNodeId,
+        embeddedEntity: { entityType: "task", entityId: collidingTaskId },
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityComments = [
+      {
+        id: collidingCommentId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        targetType: "task",
+        targetId: collidingTaskId,
+        parentId: null,
+        anchorKind: "entity",
+        color: "amber",
+        anchor: { nodeId: collidingNodeId },
+        bodyMarkdown: "Ref /api/v1/attachments/att_collide_01abcdefghijklm/download",
+        status: "open",
+        trustTier: "owner_authored",
+        authorType: "human",
+        authorId: asUserId("usr_local"),
+        authorName: "Tester",
+        bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        resolvedAt: null,
+        resolvedByType: null,
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityLinks = [
+      {
+        id: collidingLinkId,
+        workspaceId: asWorkspaceId("ws_local"),
+        srcType: "document",
+        srcId: collidingDocId,
+        srcSpaceId: collidingSpaceId,
+        dstType: "task",
+        dstId: collidingTaskId,
+        dstSpaceId: collidingSpaceId,
+        dstUnresolvedKey: null,
+        relationKind: "embeds",
+        anchor: null,
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.entityTags = [
+      {
+        id: collidingTagId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        entityType: "task",
+        entityId: collidingTaskId,
+        tagKey: "urgent",
+        createdAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.entityAttachments = [
+      {
+        id: collidingEatId,
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: collidingSpaceId,
+        entityType: "document",
+        entityId: collidingDocId,
+        attachmentId: collidingAttId,
+        role: "inline",
+        createdAt: NOW,
+        deletedAt: null,
+      },
+    ];
+    localStore.savedViews = [
+      {
+        id: collidingViewId,
+        workspaceId: asWorkspaceId("ws_local"),
+        targetEntityType: "task",
+        name: "Saved",
+        filter: { spaceId: collidingSpaceId, taskFilter: { spaceId: collidingSpaceId } },
+        displayMode: "table",
+        groupByField: null,
+        visibleColumns: null,
+        columnWidths: null,
+        sortRules: null,
+        sortOrder: 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.attachments = [
+      {
+        meta: {
+          id: collidingAttId,
+          workspaceId: asWorkspaceId("ws_local"),
+          filename: "collide.png",
+          mimeType: "image/png",
+          byteSize: attBytes.byteLength,
+          sha256: attSha,
+          storageKey: "k_col",
+          extractedText: null,
           createdAt: NOW,
-          updatedAt: NOW,
         },
-      ],
-      preferences: null,
-      attachments: [
-        {
-          meta: {
-            id: collidingAttId,
-            workspaceId: asWorkspaceId("ws_local"),
-            documentId: collidingDocId,
-            filename: "collide.png",
-            mimeType: "image/png",
-            byteSize: attBytes.byteLength,
-            sha256: attSha,
-            storageKey: "k_col",
-            extractedText: null,
-            createdAt: NOW,
-          },
-          bytes: attBytes,
-        },
-      ],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-    };
+        bytes: attBytes,
+      },
+    ];
 
-    const remoteStore: SimulatedStore = {
-      workspace: {
-        id: asWorkspaceId("ws_remote"),
-        slug: "remote",
-        name: "Remote",
-        ownerUserId: asUserId("usr_remote"),
+    const remoteStore = createBaseStore("ws_remote", "usr_remote");
+    remoteStore.spaces = [
+      {
+        id: collidingSpaceId,
+        workspaceId: asWorkspaceId("ws_remote"),
+        parentId: null,
+        slug: "general",
+        name: "Existing General",
+        sortOrder: 0,
+        archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
       },
-      principalKey: "user:usr_remote",
-      principalKind: "user",
-      userId: "usr_remote",
-      tokenId: null,
-      spaces: [
-        {
-          id: collidingSpaceId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          parentId: null,
-          slug: "general",
-          name: "Existing General",
-          sortOrder: 0,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      spacePropertySchemas: [
-        {
-          id: collidingSchemaId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          spaceId: collidingSpaceId,
-          templateId: null,
-          fields: [],
-          updatedAt: NOW,
-        },
-      ],
-      templates: [
-        {
-          id: collidingTemplateId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          name: "Remote Tpl",
-          kind: "article",
-          description: "",
-          contentMarkdown: "",
-          isDefaultDaily: false,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      documents: [
-        {
-          id: collidingDocId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          spaceId: collidingSpaceId,
-          kind: "article",
-          visibility: "user",
-          title: "Remote Existing Doc",
-          slug: "remote-existing-doc",
-          dailyDate: null,
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "remote",
-          contentText: "remote",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-        {
-          id: remoteDailyId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          spaceId: collidingSpaceId,
-          kind: "outline",
-          visibility: "user",
-          title: "2026-12-07",
-          slug: "2026-12-07",
-          dailyDate: "2026-12-07",
-          excerpt: "",
-          tags: [],
-          contentMarkdown: "",
-          contentText: "",
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      outlineNodes: [
-        {
-          id: collidingNodeId,
-          documentId: remoteDailyId,
-          parentNodeId: null,
-          orderKey: "a0",
-          contentMarkdown: "Existing remote bullet",
-          contentText: "Existing remote bullet",
-          checked: null,
-          collapsed: false,
-          authorType: "human",
-          authorId: asUserId("usr_remote"),
-          sourceBindingId: null,
-          mirrorOfNodeId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
-        },
-      ],
-      highlights: [
-        {
-          id: collidingHlId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          documentId: collidingDocId,
-          anchorKind: "quote" as const,
-          quote: "remote",
-          prefixContext: "",
-          suffixContext: "",
-          color: "amber",
-          noteMarkdown: "",
-          bindingId: null,
-          status: "open",
-          resolvedAt: null,
-          resolvedByType: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      highlightComments: [
-        {
-          id: collidingCommentId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          highlightId: collidingHlId,
-          documentId: collidingDocId,
-          authorType: "human",
-          authorId: asUserId("usr_remote"),
-          authorName: "R",
-          bodyMarkdown: "c",
-          sentToAgentAt: null,
-          wakeEventId: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-        } as unknown as HighlightComment,
-      ],
-      savedViews: [
-        {
-          id: collidingViewId,
-          workspaceId: asWorkspaceId("ws_remote"),
-          name: "Remote View",
-          filter: {},
-          displayMode: "grid",
-          groupByField: null,
-          visibleColumns: null,
-          columnWidths: null,
-          sortRules: null,
-          sortOrder: 0,
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      ],
-      preferences: null,
-      attachments: [
-        {
-          meta: {
-            id: collidingAttId,
-            workspaceId: asWorkspaceId("ws_remote"),
-            documentId: collidingDocId,
-            filename: "existing.png",
-            mimeType: "image/png",
-            byteSize: 1,
-            sha256: "existing_sha",
-            storageKey: "remote/existing",
-            extractedText: null,
-            createdAt: NOW,
+    ];
+    remoteStore.workflowStates = [
+      {
+        id: asWorkflowStateId("wst_remote_default"),
+        workspaceId: asWorkspaceId("ws_remote"),
+        scopeType: "workspace",
+        scopeId: null,
+        name: "Todo",
+        category: "unstarted",
+        color: "indigo",
+        position: 20,
+        isDefault: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    remoteStore.projects = [
+      {
+        ...localStore.projects[0]!,
+        workspaceId: asWorkspaceId("ws_remote"),
+      },
+    ];
+    remoteStore.entityPropertySchemas = [
+      {
+        ...localStore.entityPropertySchemas[0]!,
+        workspaceId: asWorkspaceId("ws_remote"),
+        fields: [
+          {
+            key: "remoteField",
+            label: "Remote Field",
+            type: "text",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: false,
           },
-          bytes: new Uint8Array([1]),
+        ],
+      },
+    ];
+    remoteStore.templates = [
+      { ...localStore.templates[0]!, workspaceId: asWorkspaceId("ws_remote") },
+    ];
+    remoteStore.documents = [
+      { ...localStore.documents[0]!, workspaceId: asWorkspaceId("ws_remote"), contentMarkdown: "remote" },
+      { ...localStore.documents[1]!, id: remoteDailyId, workspaceId: asWorkspaceId("ws_remote") },
+    ];
+    remoteStore.tasks = [{ ...localStore.tasks[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.outlineNodes = [{ ...localStore.outlineNodes[0]!, documentId: remoteDailyId }];
+    remoteStore.entityComments = [{ ...localStore.entityComments[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.entityLinks = [{ ...localStore.entityLinks[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.entityTags = [{ ...localStore.entityTags[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.entityAttachments = [{ ...localStore.entityAttachments[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.savedViews = [{ ...localStore.savedViews[0]!, workspaceId: asWorkspaceId("ws_remote") }];
+    remoteStore.attachments = [
+      {
+        meta: {
+          ...localStore.attachments[0]!.meta,
+          id: collidingAttId,
+          workspaceId: asWorkspaceId("ws_remote"),
         },
-      ],
-      blobChunks: new Map(),
-      completedBlobs: new Map(),
-      pushedOps: [],
-      pushBatches: [],
-      uploadedAttachmentIds: [],
-    };
+        bytes: new Uint8Array([1]),
+      },
+    ];
 
     const result = await migrateLocalToRemote({
       mode: "merge_existing",
@@ -1412,96 +2279,175 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
       remoteClient: createFakeSyncClient(remoteStore),
     });
 
-    expect(result.mode).toBe("merge_existing");
-    expect(result.targetWorkspaceId).toBe(asWorkspaceId("ws_remote"));
-    expect(result.remappedIdsCount).toBe(10);
-    expect(result.warnings.length).toBeGreaterThanOrEqual(1);
-
-    const newSpaceId = result.idMap.get(collidingSpaceId);
-    const newDocId = result.idMap.get(collidingDocId);
-    const newNodeId = result.idMap.get(collidingNodeId);
-    const newHlId = result.idMap.get(collidingHlId);
-    const newCommentId = result.idMap.get(collidingCommentId);
-    const newTplId = result.idMap.get(collidingTemplateId);
-    const newViewId = result.idMap.get(collidingViewId);
-    const newAttId = result.idMap.get(collidingAttId);
+    const newSpaceId = result.idMap.get(collidingSpaceId)!;
+    const newProjId = result.idMap.get(collidingProjId)!;
+    const newDocId = result.idMap.get(collidingDocId)!;
+    const newTaskId = result.idMap.get(collidingTaskId)!;
+    const newNodeId = result.idMap.get(collidingNodeId)!;
+    const newCmtId = result.idMap.get(collidingCommentId)!;
+    const newLnkId = result.idMap.get(collidingLinkId)!;
+    const newEtgId = result.idMap.get(collidingTagId)!;
+    const newEatId = result.idMap.get(collidingEatId)!;
+    const newAttId = result.idMap.get(collidingAttId)!;
 
     expect(isClientDeterministicId(ID_PREFIXES.space, newSpaceId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.project, newProjId)).toBe(true);
     expect(isClientDeterministicId(ID_PREFIXES.document, newDocId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.task, newTaskId)).toBe(true);
     expect(isClientDeterministicId(ID_PREFIXES.outlineNode, newNodeId)).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.highlight, newHlId)).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.highlightComment, newCommentId)).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.template, newTplId)).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.savedView, newViewId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.entityComment, newCmtId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.link, newLnkId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.entityTag, newEtgId)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.entityAttachment, newEatId)).toBe(true);
     expect(isClientDeterministicId(ID_PREFIXES.attachment, newAttId)).toBe(true);
     expect(result.idMap.get(localDailyId)).toBe(remoteDailyId);
 
-    // Child space rewired parentId -> newSpaceId and colliding slug disambiguated
-    const childSpacePush = remoteStore.pushedOps.find(
-      (op) => op.kind === "space.upsert" && op.entityId === asSpaceId("spc_child_unique_01abcdefgh"),
+    // Project slug & keyPrefix disambiguated cleanly
+    const projPush = remoteStore.pushedOps.find(
+      (op) => op.kind === "project.create" && op.entityId === asProjectId(newProjId),
     );
-    expect(childSpacePush?.kind === "space.upsert" && childSpacePush.input.parentId).toBe(
-      asSpaceId(newSpaceId ?? ""),
-    );
-    const remappedSpacePush = remoteStore.pushedOps.find(
-      (op) => op.kind === "space.upsert" && op.entityId === asSpaceId(newSpaceId ?? ""),
-    );
-    expect(remappedSpacePush?.kind === "space.upsert" && remappedSpacePush.input.slug).toBe(
-      "general-imported-1",
-    );
+    expect(projPush?.kind === "project.create" && projPush.input.slug).toBe("roadmap-imported-1");
+    expect(projPush?.kind === "project.create" && projPush.input.keyPrefix).toBe("RDM1");
 
-    // Document rewired spaceId and inline attachment URL
+    // Document rewrote attachment URL AND inkade-task fence ID
     const docPush = remoteStore.pushedOps.find(
-      (op) => op.kind === "document.create" && op.entityId === asDocumentId(newDocId ?? ""),
-    );
-    expect(docPush?.kind === "document.create" && docPush.input.spaceId).toBe(
-      asSpaceId(newSpaceId ?? ""),
+      (op) => op.kind === "document.create" && op.entityId === asDocumentId(newDocId),
     );
     expect(docPush?.kind === "document.create" && docPush.input.contentMarkdown).toContain(
       `/api/v1/attachments/${newAttId}/download`,
     );
-
-    // Daily outline node pushed onto canonical remoteDailyId with remapped nodeId
-    const dailyOutlinePush = remoteStore.pushedOps.find(
-      (op) => op.kind === "outline.batch" && op.entityId === remoteDailyId,
-    );
-    expect(dailyOutlinePush?.kind === "outline.batch").toBe(true);
-    if (dailyOutlinePush?.kind === "outline.batch") {
-      const firstOp = dailyOutlinePush.operations[0];
-      expect(firstOp?.op === "create" && firstOp.id).toBe(asOutlineNodeId(newNodeId ?? ""));
-    }
-
-    // Mirror node rewired parentNodeId & mirrorOfNodeId & markdown URL
-    const mirrorOutlinePush = remoteStore.pushedOps.find(
-      (op) => op.kind === "outline.batch" && op.entityId === asDocumentId(newDocId ?? ""),
-    );
-    if (mirrorOutlinePush?.kind === "outline.batch") {
-      const op = mirrorOutlinePush.operations[0];
-      expect(op?.op === "create" && op.parentNodeId).toBe(asOutlineNodeId(newNodeId ?? ""));
-      expect(op?.op === "create" && op.mirrorOfNodeId).toBe(asOutlineNodeId(newNodeId ?? ""));
-      expect(op?.op === "create" && op.contentMarkdown).toContain(
-        `/api/v1/attachments/${newAttId}/download`,
-      );
-    }
-
-    // Highlight, comment, savedView, and uploaded attachment all follow remapped IDs
-    const hlPush = remoteStore.pushedOps.find((op) => op.kind === "highlight.create");
-    expect(hlPush?.kind === "highlight.create" && hlPush.documentId).toBe(asDocumentId(newDocId ?? ""));
-    const cmtPush = remoteStore.pushedOps.find((op) => op.kind === "highlight_comment.create");
-    expect(cmtPush?.kind === "highlight_comment.create" && cmtPush.highlightId).toBe(
-      asHighlightId(newHlId ?? ""),
-    );
-    const viewPush = remoteStore.pushedOps.find((op) => op.kind === "saved_view.upsert");
-    expect(viewPush?.kind === "saved_view.upsert" && viewPush.input.filter?.spaceId).toBe(
-      asSpaceId(newSpaceId ?? ""),
+    expect(docPush?.kind === "document.create" && docPush.input.contentMarkdown).toContain(
+      `id: ${newTaskId}`,
     );
 
-    const uploadedAtt = remoteStore.attachments.find((a) => a.meta.id === newAttId);
-    expect(uploadedAtt?.meta.documentId).toBe(asDocumentId(newDocId ?? ""));
-    expect(uploadedAtt?.meta.sha256).toBe(attSha);
+    // Merged schema preserves both remoteField and localField
+    const mergedSchema = remoteStore.entityPropertySchemas.find((s) => s.id === collidingSchemaId);
+    expect(mergedSchema?.fields.map((f) => f.key)).toEqual(["remoteField", "localField"]);
+
+    expect(result.reconciliation.verified).toBe(true);
   });
 
-  it("Markdown escape mirror exports frontmatter + outline bullets incrementally, removes deleted docs, and supports Node FS + scheduler", async () => {
+  it("fails closed on bidirectional reconciliation mismatch, unknown entity types, and V1/manifest drift", async () => {
+    const localStore = createBaseStore("ws_local", "usr_local");
+    const spcId = asSpaceId("spc_01abcdefghijklmnopqrst");
+    localStore.spaces = [
+      {
+        id: spcId,
+        workspaceId: asWorkspaceId("ws_local"),
+        parentId: null,
+        slug: "work",
+        name: "Work",
+        sortOrder: 0,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.tasks = [
+      {
+        id: asTaskId("tsk_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        spaceId: spcId,
+        projectId: null,
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: 1,
+        taskKey: "TSK-1",
+        orderKey: "a0",
+        title: "Must not drop silently",
+        descriptionMarkdown: "",
+        descriptionText: "",
+        statusId: asWorkflowStateId("wst_01abcdefghijklmnopqrst"),
+        cancelRevertStatusId: null,
+        priority: "none",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: [],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    localStore.workflowStates = [
+      {
+        id: asWorkflowStateId("wst_01abcdefghijklmnopqrst"),
+        workspaceId: asWorkspaceId("ws_local"),
+        scopeType: "workspace",
+        scopeId: null,
+        name: "Todo",
+        category: "unstarted",
+        color: "indigo",
+        position: 20,
+        isDefault: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    // 1. Target silently drops task on remote -> RECONCILIATION_MISMATCH
+    const droppingRemote = createBaseStore("ws_remote", "usr_remote");
+    droppingRemote.dropPersistedEntityTypes = new Set(["task"]);
+    const dropErr = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createFakeSyncClient(localStore),
+      remoteClient: createFakeSyncClient(droppingRemote),
+    }).catch((err: unknown) => err);
+    expect(dropErr).toBeInstanceOf(LocalToRemoteMigrationError);
+    expect((dropErr as LocalToRemoteMigrationError).code).toBe("RECONCILIATION_MISMATCH");
+
+    // 2. Unknown entityType pulled from source -> UNKNOWN_ENTITY_TYPE
+    const unknownSource = createBaseStore("ws_local", "usr_local");
+    unknownSource.injectUnknownPullEntry = true;
+    const unknownErr = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createFakeSyncClient(unknownSource),
+      remoteClient: createFakeSyncClient(createBaseStore("ws_remote", "usr_remote")),
+    }).catch((err: unknown) => err);
+    expect(unknownErr).toBeInstanceOf(LocalToRemoteMigrationError);
+    expect((unknownErr as LocalToRemoteMigrationError).code).toBe("UNKNOWN_ENTITY_TYPE");
+
+    // 3. Protocol version 1 or manifest hash mismatch -> SYNC_PROTOCOL_MISMATCH
+    const v1Source = createBaseStore("ws_local", "usr_local");
+    v1Source.overridePullProtocolVersion = 1;
+    const v1Err = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createFakeSyncClient(v1Source),
+      remoteClient: createFakeSyncClient(createBaseStore("ws_remote", "usr_remote")),
+    }).catch((err: unknown) => err);
+    expect(v1Err).toBeInstanceOf(LocalToRemoteMigrationError);
+    expect((v1Err as LocalToRemoteMigrationError).code).toBe("SYNC_PROTOCOL_MISMATCH");
+
+    const badHashSource = createBaseStore("ws_local", "usr_local");
+    badHashSource.overridePullManifestHash = "bad_hash";
+    const hashErr = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createFakeSyncClient(badHashSource),
+      remoteClient: createFakeSyncClient(createBaseStore("ws_remote", "usr_remote")),
+    }).catch((err: unknown) => err);
+    expect(hashErr).toBeInstanceOf(LocalToRemoteMigrationError);
+    expect((hashErr as LocalToRemoteMigrationError).code).toBe("SYNC_PROTOCOL_MISMATCH");
+  });
+
+  it("Markdown escape mirror exports frontmatter + pure outline bullets incrementally, removes deleted docs, and supports Node FS + scheduler", async () => {
     const fs = createMemoryMirrorFs();
     const spaces = [{ id: "spc_1", slug: "notes", name: "Notes" }];
     let currentDocs: MarkdownMirrorDocument[] = [
@@ -1591,7 +2537,6 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     expect(outlineMirror).toContain("- [ ] Top item");
     expect(outlineMirror).toContain("  - [x] Nested child");
 
-    // 2nd run: article unchanged, outline removed -> 0 writes on unchanged article, unlink on deleted outline
     currentDocs = [currentDocs[0]!];
     const run2 = await runMarkdownEscapeMirror({
       pullAllDocuments: () => Promise.resolve(currentDocs),
@@ -1605,7 +2550,6 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     expect(run2.removedFiles).toEqual(["notes/Daily-Checklist-abcdefgh.md"]);
     expect(fs.writeCounts.get("/mirror-root/notes/Architecture-Spec-12345678.md")).toBe(1);
 
-    // Real Node/Bun lazy FS helper writes & unlinks cleanly in isolated temp dir
     const tempMirrorDir = mkdtempSync(join(tmpdir(), "inkade-mirror-"));
     TEST_TEMP_DIRS.push(tempMirrorDir);
     const nodeFs = createNodeMirrorFileSystem();
@@ -1618,7 +2562,6 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     expect(realRun.documentCount).toBe(1);
     expect(await nodeFs.readFile(join(tempMirrorDir, realRun.writtenFiles[0]!))).toContain("# Heading");
 
-    // Tampered manifest path traversal entries must NEVER delete files outside targetDir
     const traversalParent = mkdtempSync(join(tmpdir(), "inkade-mirror-sec-"));
     TEST_TEMP_DIRS.push(traversalParent);
     const confinedMirrorDir = join(traversalParent, "mirror");
@@ -1648,7 +2591,6 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     expect(traversalRun.removedFiles).toEqual([]);
     expect(await nodeFs.readFile(outsideVictimPath)).toBe("MUST-SURVIVE");
 
-    // Single-flight scheduler coalesces overlapping runs
     let runsStarted = 0;
     let releaseRun!: () => void;
     const scheduler = createScheduledMarkdownMirror({

@@ -150,6 +150,7 @@ export interface EnsureSpacePathArgs {
   readonly icon?: string | undefined;
   readonly color?: string | undefined;
   readonly defaultKind?: DocumentKind | undefined;
+  readonly guidanceDocId?: DocumentRecord["id"] | null | undefined;
   readonly sortOrder?: number | undefined;
 }
 
@@ -203,6 +204,7 @@ export async function executeEnsureSpacePath(
       ...(isLeaf && args.icon ? { icon: args.icon } : {}),
       ...(isLeaf && args.color ? { color: args.color } : {}),
       ...(args.defaultKind ? { defaultKind: args.defaultKind } : {}),
+      ...(isLeaf && args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
       ...(isLeaf && args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
     });
 

@@ -218,6 +218,7 @@ export const enUSCommon = {
     keywordShare: "share, 分享",
     keywordExport: "export, 导出",
     keywordTrash: "trash, delete, 回收站, 删除",
+    goProjectsDesc: "Browse projects, milestones, and project-scoped tasks",
   },
   sidebarAux: {
     customize: "Customize sidebar…",
@@ -316,7 +317,9 @@ export const enUSCommon = {
     breadcrumbAria: "Breadcrumb",
     quickCreateInSpace: "New document in {{name}}",
     tasks: "Tasks",
+    projects: "Projects",
     shortcutGoTasks: "Go to Tasks Center",
+    shortcutGoProjects: "Go to Projects",
     shortcutQuickCapture: "Open Quick Capture",
     savedViews: "Saved Views",
     newSavedView: "New Saved View",

@@ -4,11 +4,13 @@ import {
   asUserId,
   asWorkspaceId,
   documentKindSchema,
+  entityTypePatternSchema,
   isPlainRecord,
   sha256Hex,
   tokenPermissionSchema,
   tokenScopeSchema,
   type DocumentKind,
+  type EntityTypePattern,
   type ScopeEffectiveSummary,
   type Space,
   type SpaceId,
@@ -177,17 +179,17 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     return null;
   }
 
-  let allowedKinds: readonly DocumentKind[] | null;
-  if (raw.allowedKinds === null) {
-    allowedKinds = null;
-  } else if (Array.isArray(raw.allowedKinds)) {
-    const parsedKinds: DocumentKind[] = [];
-    for (const kind of raw.allowedKinds) {
-      const res = documentKindSchema.safeParse(kind);
+  let allowedEntityTypes: readonly EntityTypePattern[] | null;
+  if (raw.allowedEntityTypes === null || raw.allowedEntityTypes === undefined) {
+    allowedEntityTypes = null;
+  } else if (Array.isArray(raw.allowedEntityTypes)) {
+    const parsedTypes: EntityTypePattern[] = [];
+    for (const pattern of raw.allowedEntityTypes) {
+      const res = entityTypePatternSchema.safeParse(pattern);
       if (!res.success) return null;
-      parsedKinds.push(res.data);
+      parsedTypes.push(res.data);
     }
-    allowedKinds = parsedKinds;
+    allowedEntityTypes = parsedTypes;
   } else {
     return null;
   }
@@ -197,7 +199,7 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     allowedSpaceIds,
     includeDescendants: raw.includeDescendants,
     tagAllowlist,
-    allowedKinds,
+    allowedEntityTypes,
     denyHardDelete: raw.denyHardDelete,
     ...(raw.allowGovernanceMutation !== undefined
       ? { allowGovernanceMutation: raw.allowGovernanceMutation }

@@ -4,7 +4,7 @@ import { ESLint } from "eslint";
 import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
 import { inkadeI18nPlugin } from "./eslint-plugins/i18n.ts";
 
-function createTestLinter(ruleName: string): ESLint {
+function createTestLinter(ruleName: string, ruleConfig: unknown = "error"): ESLint {
   return new ESLint({
     overrideConfigFile: true,
     overrideConfig: [
@@ -23,7 +23,7 @@ function createTestLinter(ruleName: string): ESLint {
           "inkade-i18n": inkadeI18nPlugin as never,
         },
         rules: {
-          [ruleName]: "error",
+          [ruleName]: ruleConfig as never,
         },
       },
     ],
@@ -34,8 +34,9 @@ async function lintSnippet(
   ruleName: string,
   code: string,
   filePath: string,
+  ruleConfig: unknown = "error",
 ): Promise<readonly string[]> {
-  const linter = createTestLinter(ruleName);
+  const linter = createTestLinter(ruleName, ruleConfig);
   const results = await linter.lintText(code, { filePath });
   return results.flatMap((res) =>
     res.messages.map((msg) => `${msg.ruleId ?? "unknown"}: ${msg.message}`),
@@ -373,5 +374,55 @@ describe("eslint-plugin-inkade-architecture", () => {
         "apps/web/src/features/mobile-editor/useBridgeHandshake.ts",
       ),
     ).toEqual([]);
+  });
+
+  it("enforces no-memory-pagination on server services while allowing SQL pagination and configured legacyAllowlist", async () => {
+    const mathMaxViolation = await lintSnippet(
+      "inkade-arch/no-memory-pagination",
+      `export class FeedService {
+  async list(repo: any, query: { limit: number }) {
+    const items = await repo.find({ limit: Math.max(1000, query.limit * 10) });
+    return items.slice(0, query.limit);
+  }
+}\n`,
+      "apps/server/src/services/bad-feed-service.ts",
+    );
+    expect(mathMaxViolation).toHaveLength(1);
+    expect(mathMaxViolation[0]).toContain("no-memory-pagination");
+
+    const literalOverFetch = await lintSnippet(
+      "inkade-arch/no-memory-pagination",
+      `export async function listTasks(repo: any, pageSize: number) {
+  const rows = await repo.find({ limit: 500 });
+  return rows.slice(0, pageSize);
+}\n`,
+      "apps/server/src/services/bad-task-service.ts",
+    );
+    expect(literalOverFetch).toHaveLength(1);
+
+    // Normal SQL pagination without over-fetch + slice passes cleanly
+    const cleanSqlPagination = await lintSnippet(
+      "inkade-arch/no-memory-pagination",
+      `export async function listTasks(repo: any, query: { limit: number }) {
+  const rows = await repo.find({ limit: query.limit + 1 });
+  return rows.length > query.limit ? rows.slice(0, query.limit) : rows;
+}\n`,
+      "apps/server/src/services/good-task-service.ts",
+    );
+    expect(cleanSqlPagination).toEqual([]);
+
+    // Non-service files and test files are excluded; allowlisted inbox-feed-service passes when configured
+    const allowlisted = await lintSnippet(
+      "inkade-arch/no-memory-pagination",
+      `export class InboxFeedService {
+  async getInboxFeed(repo: any, query: { limit: number }) {
+    const rows = await repo.find({ limit: Math.max(1000, query.limit * 10) });
+    return rows.slice(0, query.limit);
+  }
+}\n`,
+      "apps/server/src/services/inbox-feed-service.ts",
+      ["error", { legacyAllowlist: ["apps/server/src/services/inbox-feed-service.ts"] }],
+    );
+    expect(allowlisted).toEqual([]);
   });
 });

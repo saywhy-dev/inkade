@@ -1,4 +1,4 @@
-import type { AttachmentRecord } from "@inkade/core";
+import type { AttachmentId, AttachmentRecord } from "@inkade/core";
 
 export interface StorageMetricsSummary {
   readonly totalCount: number;
@@ -9,6 +9,7 @@ export interface StorageMetricsSummary {
 
 export function buildStorageMetricsSummary(
   attachments: readonly AttachmentRecord[],
+  orphanAttachmentIds: ReadonlySet<AttachmentId> = new Set(),
 ): StorageMetricsSummary {
   let totalBytes = 0;
   let orphanCount = 0;
@@ -17,7 +18,7 @@ export function buildStorageMetricsSummary(
   for (const attachment of attachments) {
     const size = Number.isFinite(attachment.byteSize) ? attachment.byteSize : 0;
     totalBytes += size;
-    if (attachment.documentId === null) {
+    if (orphanAttachmentIds.has(attachment.id)) {
       orphanCount += 1;
       orphanBytes += size;
     }

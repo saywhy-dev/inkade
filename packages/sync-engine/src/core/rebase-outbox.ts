@@ -49,7 +49,7 @@ export async function settleAppliedInTx(
     if (
       m.status === "pending" &&
       m.derivedFromMutationId === mutation.mutationId &&
-      m.op.kind === "document.update_content" &&
+      (m.op.kind === "document.update_content" || m.op.kind === "task.update") &&
       result.newVersion !== undefined
     ) {
       nextOp = {
@@ -81,7 +81,7 @@ export async function settleRedirectedInTx(
   await tx.deleteMutation(mutation.mutationId);
   const entityType = result.entityType ?? inferSyncEntityTypeFromOp(mutation.op);
   const oldId = mutation.op.entityId;
-  const canonicalId = result.canonicalDocumentId ?? result.canonicalEntityId;
+  const canonicalId = result.canonicalEntityId;
 
   if (!canonicalId || canonicalId === oldId) {
     for (const m of all) {
@@ -130,7 +130,6 @@ export async function settleRedirectedInTx(
       rewrittenOp.kind === "document.update_content" &&
       rewrittenOp.entityId === canonicalId
     ) {
-      // Preserve <= 1 pending update_content invariant on redirect merge.
       const mergedRefs = [
         ...new Set([
           ...(existingPendingUpdateInCanonical.op.referencedAttachmentIds ?? []),
@@ -170,6 +169,76 @@ export async function settleRedirectedInTx(
   return { entityType, oldId, canonicalId };
 }
 
+export interface BlockTransitiveDependentsOptions {
+  readonly seeds: readonly OutboxMutationRecord[];
+  readonly nowIso: string;
+  readonly errorCode: string;
+  readonly errorMessage: string;
+  readonly includeInFlight?: boolean | undefined;
+}
+
+/**
+ * Computes transitive dependency + atomic-group closure from failed/dropped seed mutations
+ * and pauses all reachable downstream/sibling outbox entries as `blocked_by_dependency`.
+ */
+export async function blockTransitiveDependentsInTx(
+  tx: OutboxTxContext,
+  all: readonly OutboxMutationRecord[],
+  options: BlockTransitiveDependentsOptions,
+): Promise<string[]> {
+  if (options.seeds.length === 0) return [];
+  const seedIds = new Set(options.seeds.map((s) => s.mutationId));
+  const blockedIds = new Set<string>(seedIds);
+  const blockedGroupIds = new Set<string>();
+  for (const seed of options.seeds) {
+    if (seed.groupId) {
+      blockedGroupIds.add(seed.groupId);
+    }
+  }
+
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const m of all) {
+      if (blockedIds.has(m.mutationId)) continue;
+      const inBlockedGroup = Boolean(m.groupId && blockedGroupIds.has(m.groupId));
+      const dependsOnBlocked =
+        inBlockedGroup ||
+        m.dependsOn.some((depId) => blockedIds.has(depId)) ||
+        (m.derivedFromMutationId !== undefined &&
+          m.derivedFromMutationId !== null &&
+          blockedIds.has(m.derivedFromMutationId));
+      if (dependsOnBlocked) {
+        blockedIds.add(m.mutationId);
+        if (m.groupId) blockedGroupIds.add(m.groupId);
+        expanded = true;
+      }
+    }
+  }
+  for (const id of seedIds) {
+    blockedIds.delete(id);
+  }
+
+  for (const m of all) {
+    if (!blockedIds.has(m.mutationId)) continue;
+    const isBlockable =
+      m.status === "pending" ||
+      m.status === "blocked_by_dependency" ||
+      (options.includeInFlight === true && m.status === "in_flight");
+    if (!isBlockable) continue;
+
+    await tx.putMutation({
+      ...m,
+      status: "blocked_by_dependency",
+      lastErrorCode: options.errorCode,
+      lastErrorMessage: options.errorMessage,
+      updatedAt: options.nowIso,
+    });
+  }
+
+  return [...blockedIds];
+}
+
 export async function settleRejectedInTx(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
@@ -187,7 +256,11 @@ export async function settleRejectedInTx(
     clientId: mutation.clientId,
     clientSeq: mutation.clientSeq,
     partitionKey: mutation.partitionKey,
+    ...(mutation.groupId !== undefined ? { groupId: mutation.groupId } : {}),
     dependsOn: mutation.dependsOn,
+    ...(mutation.derivedFromMutationId !== undefined
+      ? { derivedFromMutationId: mutation.derivedFromMutationId }
+      : {}),
     op: mutation.op,
     errorCode,
     errorMessage,
@@ -195,40 +268,10 @@ export async function settleRejectedInTx(
     retryable,
   });
 
-  // Compute transitive dependency closure so downstream mutations pause as blocked_by_dependency.
-  const blockedIds = new Set<string>([mutation.mutationId]);
-  let expanded = true;
-  while (expanded) {
-    expanded = false;
-    for (const m of all) {
-      if (m.mutationId === mutation.mutationId || blockedIds.has(m.mutationId)) {
-        continue;
-      }
-      const dependsOnDead =
-        m.dependsOn.some((depId) => blockedIds.has(depId)) ||
-        (m.derivedFromMutationId !== undefined &&
-          m.derivedFromMutationId !== null &&
-          blockedIds.has(m.derivedFromMutationId));
-      if (dependsOnDead) {
-        blockedIds.add(m.mutationId);
-        expanded = true;
-      }
-    }
-  }
-  blockedIds.delete(mutation.mutationId);
-
-  for (const m of all) {
-    if (!blockedIds.has(m.mutationId)) continue;
-    if (m.status === "pending" || m.status === "blocked_by_dependency") {
-      await tx.putMutation({
-        ...m,
-        status: "blocked_by_dependency",
-        lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
-        lastErrorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,
-        updatedAt: nowIso,
-      });
-    }
-  }
-
-  return [...blockedIds];
+  return blockTransitiveDependentsInTx(tx, all, {
+    seeds: [mutation],
+    nowIso,
+    errorCode: "DEPENDENCY_DEAD_LETTERED",
+    errorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,
+  });
 }

@@ -1,9 +1,11 @@
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
-  HighlightColor,
+  CommentColor,
+  EntityCommentId,
+  EntityCommentRecord,
   ReaderTypographyPrefs,
   SelectionAnchor,
+  ThreadBindingId,
   TocEntry,
 } from "@inkade/core";
 import type React from "react";
@@ -20,20 +22,21 @@ export interface UseReaderInteractionsOptions {
   readonly renderedMarkdown: string;
   readonly toc: readonly TocEntry[];
   readonly showToc: boolean;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly bindings: readonly AdeThreadBinding[];
-  readonly hoveredHighlightId?: import("@inkade/core").HighlightId | null | undefined;
+  readonly hoveredCommentId?: EntityCommentId | null | undefined;
   readonly prefs: ReaderTypographyPrefs;
   readonly enableKeyboardNav: boolean;
   readonly rootRef: React.RefObject<HTMLDivElement | null>;
   readonly proseRef: React.RefObject<HTMLDivElement | null>;
   readonly progressBarRef: React.RefObject<HTMLDivElement | null>;
-  readonly onCreateHighlight?: ((input: {
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onCopyQuoteLink?: ((anchor: SelectionAnchor) => void) | undefined;
@@ -46,15 +49,15 @@ export function useReaderInteractions({
   renderedMarkdown,
   toc,
   showToc,
-  highlights,
+  comments,
   bindings,
-  hoveredHighlightId: controlledHoveredHighlightId,
+  hoveredCommentId: controlledHoveredCommentId,
   prefs,
   enableKeyboardNav,
   rootRef,
   proseRef,
   progressBarRef,
-  onCreateHighlight,
+  onCreateComment,
   onAskAgent,
   onCopyQuoteLink,
 }: UseReaderInteractionsOptions) {
@@ -74,18 +77,18 @@ export function useReaderInteractions({
 
   const {
     anchorPositions,
-    activeHighlightId,
-    setActiveHighlightId,
-    hoveredHighlightId,
-    setHoveredHighlightId,
-    handleJumpToHighlight,
+    activeCommentId,
+    setActiveCommentId,
+    hoveredCommentId,
+    setHoveredCommentId,
+    handleJumpToComment,
   } = useHighlightDomSync({
     proseRef,
-    highlights,
+    comments,
     bindings,
     renderedMarkdown,
     prefs,
-    hoveredHighlightId: controlledHoveredHighlightId,
+    hoveredCommentId: controlledHoveredCommentId,
   });
 
   const selectionOverlay = useReaderSelectionOverlay({
@@ -101,7 +104,7 @@ export function useReaderInteractions({
     renderedMarkdown,
     enableKeyboardNav,
     overlayState: selectionOverlay.overlayState,
-    onCreateHighlight,
+    onCreateComment,
     onAskAgent,
     openComposerForAnchor: selectionOverlay.openComposerForAnchor,
     openComposerOnCurrent: selectionOverlay.openComposerOnCurrent,
@@ -116,13 +119,13 @@ export function useReaderInteractions({
     setNoteInput: selectionOverlay.setNoteInput,
     setNoteColor: selectionOverlay.setNoteColor,
     anchorPositions,
-    activeHighlightId,
-    setActiveHighlightId,
-    hoveredHighlightId,
-    setHoveredHighlightId,
+    activeCommentId,
+    setActiveCommentId,
+    hoveredCommentId,
+    setHoveredCommentId,
     updateSelectionToolbar: selectionOverlay.updateSelectionToolbar,
     handleCopyQuote: selectionOverlay.handleCopyQuote,
-    handleJumpToHighlight,
+    handleJumpToComment,
     handleSelectTocSlug,
   };
 }

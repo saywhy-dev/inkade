@@ -6,7 +6,7 @@ import {
   type DocumentRevision,
   type ThreadBindingId,
 } from "@inkade/core";
-import { AdeThreadChip } from "@inkade/editor/core";
+import { AdeThreadChip, readBindingQuote } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
@@ -62,6 +62,7 @@ function InspectorThreadBindingCard({
   readonly onUnbind: (bindingId: ThreadBindingId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const quote = readBindingQuote(b);
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-ring/40">
       <div className="flex items-start justify-between gap-1.5">
@@ -81,12 +82,12 @@ function InspectorThreadBindingCard({
         </div>
       </div>
       <p className="text-xs font-medium text-foreground">{b.title}</p>
-      {b.selectionAnchor?.quote && (
+      {quote ? (
         <div className="flex items-start justify-between gap-1.5">
-          <blockquote className="line-clamp-2 flex-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">{b.selectionAnchor.quote}</blockquote>
-          <CopyButton label={t("inspector.copyQuote")} value={b.selectionAnchor.quote} />
+          <blockquote className="line-clamp-2 flex-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">{quote}</blockquote>
+          <CopyButton label={t("inspector.copyQuote")} value={quote} />
         </div>
-      )}
+      ) : null}
       {b.lastSummary && (
         <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
           <InkadeRichText compact markdown={b.lastSummary} />

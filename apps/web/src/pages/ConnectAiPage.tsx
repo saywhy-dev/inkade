@@ -69,7 +69,13 @@ export function ConnectAiPage({ embedded = false }: ConnectAiPageProps = {}): Re
         spaces={s.spaces}
       />
 
-      <ContextPackSection docs={s.docs} isAdmin={s.isAdmin} spaces={s.spaces} />
+      <ContextPackSection
+        docs={s.docs}
+        isAdmin={s.isAdmin}
+        projects={s.projects}
+        spaces={s.spaces}
+        tasks={s.tasks}
+      />
 
       <SettingsDisclosure
         description={t("connect.companionDesc")}

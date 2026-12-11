@@ -9,6 +9,8 @@ import type {
   AuditUndoPayload,
   DiffPreview,
   DocumentId,
+  EntityRef,
+  EntityType,
   ExecutionMode,
   MutationBatchRecord,
   MutationBatchStatus,
@@ -26,6 +28,10 @@ export interface CreateAuditLogInput {
   readonly resource: string;
   readonly spaceId?: SpaceId | null | undefined;
   readonly documentId?: DocumentId | null | undefined;
+  readonly entityType?: EntityType | null | undefined;
+  readonly entityId?: string | null | undefined;
+  readonly entityVersionBefore?: number | null | undefined;
+  readonly entityVersionAfter?: number | null | undefined;
   readonly decision: AuditDecision;
   readonly reason?: string | null | undefined;
   readonly summary?: string | null | undefined;
@@ -53,6 +59,8 @@ export interface EnsureMutationBatchInput {
 export interface ListAuditLogsOptions {
   readonly tokenId?: ApiTokenId | undefined;
   readonly documentId?: DocumentId | undefined;
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
   readonly batchId?: AuditBatchId | undefined;
   readonly decision?: AuditDecision | undefined;
   readonly transport?: AuditTransport | undefined;
@@ -76,12 +84,12 @@ export interface AuditRepo {
     batchId: AuditBatchId | string,
   ): Promise<readonly AuditLogRecord[]>;
   /**
-   * External edits to one document strictly after `afterCreatedAt`, excluding the given batch.
+   * External edits to one entity strictly after `afterCreatedAt`, excluding the given batch.
    * Queried in SQL so it is not limited by the `listAuditLogs` page window (cap: 1000 rows).
    */
   listLaterExternalAuditLogs(
     workspaceId: WorkspaceId,
-    documentId: DocumentId,
+    target: EntityRef,
     afterCreatedAt: string,
     excludeBatchId: AuditBatchId | string | null,
     limit?: number,

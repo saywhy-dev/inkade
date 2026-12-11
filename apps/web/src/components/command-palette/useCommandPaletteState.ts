@@ -1,6 +1,6 @@
-import type { SpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, isPlainRecord, type DocumentId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useInkadeThreadBindings } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces, useInkadeThreadBindings } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -49,8 +49,10 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const isCommandMode = query.trimStart().startsWith("/");
   const { allDocs, activeDocs } = useActiveWorkspaceDocuments({ enabled: open });
   const spacesQuery = useInkadeSpaces({ enabled: open });
+  const projectsQuery = useInkadeProjects({}, { enabled: open });
   const bindingsQuery = useInkadeThreadBindings({}, { enabled: open });
   const activeSpaces = useMemo(() => (spacesQuery.data ?? []).filter((s) => s.archivedAt === null), [spacesQuery.data]);
+  const activeProjects = useMemo(() => (projectsQuery.data ?? []).filter((p) => p.archivedAt === null), [projectsQuery.data]);
 
   const todayStr = getTodayDailyDate();
   const parsedLive = useMemo(() => parseSuperCommandQuery(query, todayStr), [query, todayStr]);
@@ -72,8 +74,16 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     spaceId: effectiveDebouncedSpace?.id, kind: parsedDebounced.kind ?? undefined,
     tag: parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
   });
+  const defaultTodoSpaceId = useMemo(
+    () =>
+      effectiveScopeSpace?.id ??
+      activeSpaces.find((s) => s.slug === "inbox")?.id ??
+      activeSpaces[0]?.id ??
+      asSpaceId("spc_inbox"),
+    [activeSpaces, effectiveScopeSpace],
+  );
   const mutations = useCommandQuickMutations({
-    onOpenChange, todayStr, detectedClipUrl, resolvedSpace, effectiveScopeSpace, defaultArticleSpace, tags: parsedLive.tags,
+    onOpenChange, todayStr, detectedClipUrl, resolvedSpace, effectiveScopeSpace, defaultArticleSpace, defaultTodoSpaceId, tags: parsedLive.tags,
   });
   const { exportZip: handleExportZip } = useExportWorkspaceZip();
 
@@ -82,7 +92,17 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const spaceNameById = useMemo(() => new Map(activeSpaces.map((s) => [s.id, s.name])), [activeSpaces]);
   const spaceSlugById = useMemo(() => new Map(activeSpaces.map((s) => [s.id, s.slug])), [activeSpaces]);
   const waitingBindings = useMemo(() => (bindingsQuery.data ?? []).filter((b) => b.status === "waiting_input"), [bindingsQuery.data]);
-  const waitingDocIds = useMemo(() => new Set(waitingBindings.map((b) => b.documentId)), [waitingBindings]);
+  const waitingDocIds = useMemo(() => {
+    const ids = new Set<DocumentId>();
+    for (const b of waitingBindings) {
+      if (b.target.entityType === "document") {
+        ids.add(asDocumentId(b.target.entityId));
+      } else if (isPlainRecord(b.anchor) && typeof b.anchor.documentId === "string" && b.anchor.documentId) {
+        ids.add(asDocumentId(b.anchor.documentId));
+      }
+    }
+    return ids;
+  }, [waitingBindings]);
   const recentVisitTimestamps = useMemo(() => { void recentVisitsVersion; return open ? readRecentVisitMap() : {}; }, [open, recentVisitsVersion]);
 
   const filteredRecentDocs = useMemo(
@@ -110,7 +130,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   return {
     t, navigate, pathname, query, setQuery, debouncedQuery, searchMode, setSearchMode, semanticFallbackError,
     lockedSpace, lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter, availableQuickTags,
-    todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, parsedLive, detectedClipUrl,
+    todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, activeProjects, parsedLive, detectedClipUrl,
     defaultArticleSpace, searchQuery, ...mutations, handleExportZip, docById, waitingBindings, filteredRecentDocs,
     filteredSearchHits, activeFilters, scopeLockChip, ...handlers,
   };

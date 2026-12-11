@@ -1,18 +1,22 @@
 import type {
   AdeThreadBinding,
+  AdeThreadStatus,
+  AgentActivityItem,
   ClaimThreadBindingInput,
   CreateThreadBindingInput,
-  DocumentId,
-  OutlineNodeId,
+  EntityType,
+  SpaceId,
   ThreadBindingId,
   UpdateThreadBindingInput,
   WorkspaceId,
 } from "@inkade/core";
 
 export interface ListThreadBindingsOptions {
-  readonly documentId?: DocumentId | undefined;
-  readonly nodeId?: OutlineNodeId | undefined;
-  readonly status?: AdeThreadBinding["status"] | undefined;
+  readonly targetType?: EntityType | undefined;
+  readonly targetId?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly status?: AdeThreadStatus | undefined;
+  readonly includeReleased?: boolean | undefined;
 }
 
 export interface ThreadBindingRepo {
@@ -32,17 +36,35 @@ export interface ThreadBindingRepo {
   upsertThreadBinding(
     workspaceId: WorkspaceId,
     input: CreateThreadBindingInput,
-    options?: { readonly id?: string | undefined },
+    options?: { readonly id?: ThreadBindingId | undefined },
   ): Promise<AdeThreadBinding>;
   updateThreadBinding(
     workspaceId: WorkspaceId,
     bindingId: ThreadBindingId,
     input: UpdateThreadBindingInput,
   ): Promise<AdeThreadBinding>;
+  appendThreadActivity(
+    workspaceId: WorkspaceId,
+    bindingId: ThreadBindingId,
+    activity: AgentActivityItem,
+  ): Promise<AdeThreadBinding>;
   claimThreadBinding(
     workspaceId: WorkspaceId,
     bindingId: ThreadBindingId,
     input: ClaimThreadBindingInput,
   ): Promise<AdeThreadBinding>;
+  releaseThreadBinding(
+    workspaceId: WorkspaceId,
+    bindingId: ThreadBindingId,
+    releasedAt?: string,
+  ): Promise<AdeThreadBinding>;
+  listExpiredLeaseBindings(
+    workspaceId: WorkspaceId,
+    asOfIso: string,
+  ): Promise<readonly AdeThreadBinding[]>;
+  listCancelTimedOutBindings(
+    workspaceId: WorkspaceId,
+    beforeCancelRequestedAtIso: string,
+  ): Promise<readonly AdeThreadBinding[]>;
   deleteThreadBinding(workspaceId: WorkspaceId, bindingId: ThreadBindingId): Promise<void>;
 }

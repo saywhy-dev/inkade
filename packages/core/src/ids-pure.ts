@@ -19,7 +19,6 @@ export const ID_PREFIXES = {
   attachment: "att",
   user: "usr",
   event: "evt",
-  highlight: "hl",
   auditLog: "aud",
   template: "tpl",
   shareLink: "shr",
@@ -28,11 +27,8 @@ export const ID_PREFIXES = {
   steeringNote: "str",
   agentStep: "stp",
   auditBatch: "bat",
-  documentTask: "tsk",
   calendarSub: "csub",
   calendarEvent: "cevt",
-  spacePropertySchema: "sps",
-  documentChunk: "chk",
   contextPack: "pack",
   documentAsset: "ast",
   rssFeed: "rss",
@@ -42,11 +38,22 @@ export const ID_PREFIXES = {
   briefingRun: "brr",
   wakeEvent: "wke",
   bridgeSession: "bgs",
-  highlightComment: "cmt",
   documentArtifact: "art",
   pdfAnnotation: "ann",
   sandbox: "sbx",
   workspaceInvitation: "winv",
+  task: "tsk",
+  project: "prj",
+  projectMilestone: "mls",
+  workflowState: "wst",
+  taskReminder: "rem",
+  focusSession: "foc",
+  taskAssignment: "tas",
+  entityTag: "etg",
+  entityAttachment: "eat",
+  entityComment: "cmt",
+  entityPropertySchema: "eps",
+  entityChunk: "chk",
 } as const;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];
@@ -69,7 +76,6 @@ export type ProjectRuleId = BrandedId<typeof ID_PREFIXES.projectRule>;
 export type AttachmentId = BrandedId<typeof ID_PREFIXES.attachment>;
 export type UserId = BrandedId<typeof ID_PREFIXES.user>;
 export type EventId = BrandedId<typeof ID_PREFIXES.event>;
-export type HighlightId = BrandedId<typeof ID_PREFIXES.highlight>;
 export type AuditLogId = BrandedId<typeof ID_PREFIXES.auditLog>;
 export type TemplateId = BrandedId<typeof ID_PREFIXES.template>;
 export type ShareLinkId = BrandedId<typeof ID_PREFIXES.shareLink>;
@@ -78,12 +84,8 @@ export type ApprovalId = BrandedId<typeof ID_PREFIXES.approval>;
 export type SteeringNoteId = BrandedId<typeof ID_PREFIXES.steeringNote>;
 export type AgentStepId = BrandedId<typeof ID_PREFIXES.agentStep>;
 export type AuditBatchId = BrandedId<typeof ID_PREFIXES.auditBatch>;
-export type DocumentTaskId = BrandedId<typeof ID_PREFIXES.documentTask>;
 export type CalendarSubId = BrandedId<typeof ID_PREFIXES.calendarSub>;
 export type CalendarEventId = BrandedId<typeof ID_PREFIXES.calendarEvent>;
-export type TaskTargetId = OutlineNodeId | DocumentTaskId;
-export type SpacePropertySchemaId = BrandedId<typeof ID_PREFIXES.spacePropertySchema>;
-export type DocumentChunkId = BrandedId<typeof ID_PREFIXES.documentChunk>;
 export type ContextPackId = BrandedId<typeof ID_PREFIXES.contextPack>;
 export type DocumentAssetId = BrandedId<typeof ID_PREFIXES.documentAsset>;
 export type RssFeedId = BrandedId<typeof ID_PREFIXES.rssFeed>;
@@ -93,11 +95,22 @@ export type BriefingJobId = BrandedId<typeof ID_PREFIXES.briefingJob>;
 export type BriefingRunId = BrandedId<typeof ID_PREFIXES.briefingRun>;
 export type WakeEventId = BrandedId<typeof ID_PREFIXES.wakeEvent>;
 export type BridgeSessionId = BrandedId<typeof ID_PREFIXES.bridgeSession>;
-export type HighlightCommentId = BrandedId<typeof ID_PREFIXES.highlightComment>;
 export type DocumentArtifactId = BrandedId<typeof ID_PREFIXES.documentArtifact>;
 export type PdfAnnotationId = BrandedId<typeof ID_PREFIXES.pdfAnnotation>;
 export type SandboxId = BrandedId<typeof ID_PREFIXES.sandbox>;
 export type WorkspaceInvitationId = BrandedId<typeof ID_PREFIXES.workspaceInvitation>;
+export type TaskId = BrandedId<typeof ID_PREFIXES.task>;
+export type ProjectId = BrandedId<typeof ID_PREFIXES.project>;
+export type ProjectMilestoneId = BrandedId<typeof ID_PREFIXES.projectMilestone>;
+export type WorkflowStateId = BrandedId<typeof ID_PREFIXES.workflowState>;
+export type TaskReminderId = BrandedId<typeof ID_PREFIXES.taskReminder>;
+export type FocusSessionId = BrandedId<typeof ID_PREFIXES.focusSession>;
+export type TaskAssignmentId = BrandedId<typeof ID_PREFIXES.taskAssignment>;
+export type EntityTagId = BrandedId<typeof ID_PREFIXES.entityTag>;
+export type EntityAttachmentId = BrandedId<typeof ID_PREFIXES.entityAttachment>;
+export type EntityCommentId = BrandedId<typeof ID_PREFIXES.entityComment>;
+export type EntityPropertySchemaId = BrandedId<typeof ID_PREFIXES.entityPropertySchema>;
+export type EntityChunkId = BrandedId<typeof ID_PREFIXES.entityChunk>;
 
 export const SYSTEM_SPACE_ID = "_system" as const;
 export const SYSTEM_SPACE_ID_PREFIX = "spc__system" as const;
@@ -107,7 +120,6 @@ export const DEFAULT_SPACE_SLUGS = {
   daily: "daily",
   inbox: "inbox",
   research: "research",
-  tasksInbox: "tasks-inbox",
 } as const;
 
 export function isSystemSpaceId(spaceId: string | null | undefined): boolean {
@@ -181,7 +193,6 @@ export const asUserId = makeAsId(ID_PREFIXES.user);
 /** Neutral local-only owner principal used before Better Auth setup. */
 export const DEFAULT_LOCAL_OWNER_ID = asUserId("usr_local_owner");
 export const asEventId = makeAsId(ID_PREFIXES.event);
-export const asHighlightId = makeAsId(ID_PREFIXES.highlight);
 export const asAuditLogId = makeAsId(ID_PREFIXES.auditLog);
 export const asTemplateId = makeAsId(ID_PREFIXES.template);
 export const asShareLinkId = makeAsId(ID_PREFIXES.shareLink);
@@ -190,17 +201,8 @@ export const asApprovalId = makeAsId(ID_PREFIXES.approval);
 export const asSteeringNoteId = makeAsId(ID_PREFIXES.steeringNote);
 export const asAgentStepId = makeAsId(ID_PREFIXES.agentStep);
 export const asAuditBatchId = makeAsId(ID_PREFIXES.auditBatch);
-export const asDocumentTaskId = makeAsId(ID_PREFIXES.documentTask);
 export const asCalendarSubId = makeAsId(ID_PREFIXES.calendarSub);
 export const asCalendarEventId = makeAsId(ID_PREFIXES.calendarEvent);
-export function asTaskTargetId(value: string): TaskTargetId {
-  return isPrefixedId(ID_PREFIXES.documentTask, value)
-    ? value
-    : asOutlineNodeId(value);
-}
-export const asSpacePropertySchemaId = makeAsId(ID_PREFIXES.spacePropertySchema);
-
-export const asDocumentChunkId = makeAsId(ID_PREFIXES.documentChunk);
 export const asContextPackId = makeAsId(ID_PREFIXES.contextPack);
 export const asDocumentAssetId = makeAsId(ID_PREFIXES.documentAsset);
 export const asRssFeedId = makeAsId(ID_PREFIXES.rssFeed);
@@ -210,11 +212,22 @@ export const asBriefingJobId = makeAsId(ID_PREFIXES.briefingJob);
 export const asBriefingRunId = makeAsId(ID_PREFIXES.briefingRun);
 export const asWakeEventId = makeAsId(ID_PREFIXES.wakeEvent);
 export const asBridgeSessionId = makeAsId(ID_PREFIXES.bridgeSession);
-export const asHighlightCommentId = makeAsId(ID_PREFIXES.highlightComment);
 export const asDocumentArtifactId = makeAsId(ID_PREFIXES.documentArtifact);
 export const asPdfAnnotationId = makeAsId(ID_PREFIXES.pdfAnnotation);
 export const asSandboxId = makeAsId(ID_PREFIXES.sandbox);
 export const asWorkspaceInvitationId = makeAsId(ID_PREFIXES.workspaceInvitation);
+export const asTaskId = makeAsId(ID_PREFIXES.task);
+export const asProjectId = makeAsId(ID_PREFIXES.project);
+export const asProjectMilestoneId = makeAsId(ID_PREFIXES.projectMilestone);
+export const asWorkflowStateId = makeAsId(ID_PREFIXES.workflowState);
+export const asTaskReminderId = makeAsId(ID_PREFIXES.taskReminder);
+export const asFocusSessionId = makeAsId(ID_PREFIXES.focusSession);
+export const asTaskAssignmentId = makeAsId(ID_PREFIXES.taskAssignment);
+export const asEntityTagId = makeAsId(ID_PREFIXES.entityTag);
+export const asEntityAttachmentId = makeAsId(ID_PREFIXES.entityAttachment);
+export const asEntityCommentId = makeAsId(ID_PREFIXES.entityComment);
+export const asEntityPropertySchemaId = makeAsId(ID_PREFIXES.entityPropertySchema);
+export const asEntityChunkId = makeAsId(ID_PREFIXES.entityChunk);
 
 /**
  * Classifies an actor identifier coming from human users (which may originate from external auth

@@ -135,8 +135,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
     });
 
     const pending = await adminClient.threadBindings.upsert({
-      documentId: doc.id,
-      nodeId: null,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "any",
       externalThreadId: "thr_pending_mcp_1",
       title: "Queue via Web",

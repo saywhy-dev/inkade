@@ -17,7 +17,8 @@ export interface ReplicaEntityRow {
   readonly entity_type: SyncEntityType;
   readonly entity_id: string;
   readonly space_id: string | null;
-  readonly document_id: string | null;
+  readonly scope_root_type: SyncEntityType | null;
+  readonly scope_root_id: string | null;
   readonly sync_seq: number;
   readonly version: number | null;
   readonly updated_at: string;
@@ -61,18 +62,19 @@ export const DEFAULT_REPLICA_META: ReplicaSyncMeta = {
   serverInstanceId: null,
 };
 
-export const SELECT_REPLICA_ENTITY_COLUMNS = `entity_key, entity_type, entity_id, space_id, document_id, sync_seq,
-              version, updated_at, data_json, oversize, content_sha256, byte_size`;
+export const SELECT_REPLICA_ENTITY_COLUMNS = `entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+              sync_seq, version, updated_at, data_json, oversize, content_sha256, byte_size`;
 
 export const UPSERT_REPLICA_ENTITY_SQL = `INSERT INTO local_replica_entities (
-             entity_key, entity_type, entity_id, space_id, document_id, sync_seq,
-             version, updated_at, data_json, oversize, content_sha256, byte_size
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+             sync_seq, version, updated_at, data_json, oversize, content_sha256, byte_size
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(entity_key) DO UPDATE SET
              entity_type = excluded.entity_type,
              entity_id = excluded.entity_id,
              space_id = excluded.space_id,
-             document_id = excluded.document_id,
+             scope_root_type = excluded.scope_root_type,
+             scope_root_id = excluded.scope_root_id,
              sync_seq = excluded.sync_seq,
              version = excluded.version,
              updated_at = excluded.updated_at,
@@ -80,13 +82,6 @@ export const UPSERT_REPLICA_ENTITY_SQL = `INSERT INTO local_replica_entities (
              oversize = excluded.oversize,
              content_sha256 = excluded.content_sha256,
              byte_size = excluded.byte_size`;
-
-export const DELETE_SPACE_FTS_SQL = `DELETE FROM local_replica_fts
-         WHERE space_id = ?
-            OR doc_id IN (
-              SELECT entity_id FROM local_replica_entities
-              WHERE entity_type = 'document' AND space_id = ?
-            )`;
 
 export function makeReplicaEntityKey(entityType: SyncEntityType, entityId: string): string {
   return `${entityType}:${entityId}`;
@@ -101,7 +96,8 @@ export function buildReplicaEntityUpsertParams(
     entry.entityType,
     entry.entityId,
     entry.spaceId,
-    entry.documentId,
+    entry.scopeRootType,
+    entry.scopeRootId,
     entry.syncSeq,
     entry.version,
     entry.updatedAt,
@@ -118,7 +114,8 @@ export function mapReplicaEntityRow<T>(row: ReplicaEntityRow): StoredSyncEntity<
     entityType: row.entity_type,
     entityId: row.entity_id,
     spaceId: row.space_id !== null ? asSpaceId(row.space_id) : null,
-    documentId: row.document_id !== null ? asDocumentId(row.document_id) : null,
+    scopeRootType: row.scope_root_type,
+    scopeRootId: row.scope_root_id,
     syncSeq: Number(row.sync_seq),
     version: row.version !== null ? Number(row.version) : null,
     updatedAt: row.updated_at,

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   SYNC_ENTITY_TYPES,
-  type DocumentId,
   type SpaceId,
   type SyncEntityType,
 } from "@inkade/core";
@@ -129,8 +128,9 @@ type PullPlanItem =
       readonly entityType: SyncEntityType;
       readonly entityId: string;
       readonly syncSeq: number;
+      readonly scopeRootType: SyncEntityType;
+      readonly scopeRootId: string;
       readonly spaceId: SpaceId | null;
-      readonly documentId: DocumentId | null;
     };
 
 interface CachedBootstrapPlan {

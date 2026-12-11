@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  resolveCancelAckTimeoutMs,
   SHIPPED_HARNESS_WAKE_PROFILES,
   type HarnessWakeProfile,
 } from "@inkade/core";
@@ -12,7 +13,7 @@ export interface HarnessProfileOutcome {
   readonly targetProfiles: readonly HarnessWakeProfile[];
 }
 
-export function scanUserHarnessProfilesReadOnly(configDir: string): {
+function scanUserHarnessProfilesReadOnly(configDir: string): {
   readonly userProfiles: readonly HarnessWakeProfile[];
   readonly invalidFiles: readonly { readonly file: string; readonly error: string }[];
   readonly configDirExists: boolean;
@@ -42,11 +43,15 @@ export function scanUserHarnessProfilesReadOnly(configDir: string): {
   return { userProfiles, invalidFiles, configDirExists: true };
 }
 
-function summarizeProfiles(profiles: readonly HarnessWakeProfile[]): readonly unknown[] {
+function summarizeProfiles(
+  profiles: readonly HarnessWakeProfile[],
+  profilesByName: Readonly<Record<string, HarnessWakeProfile>>,
+): readonly unknown[] {
   return profiles.map((p) => ({
     name: p.name,
     title: p.title,
     level: p.level,
+    cancelAckTimeoutMs: resolveCancelAckTimeoutMs(p.name, profilesByName),
     hookDialect: p.hookDialect ?? null,
     wakesIdle: p.wakesIdle,
     hasNudge: Boolean(p.nudge),
@@ -66,6 +71,7 @@ export function buildHarnessProfileCheck(ctx: DoctorContext): HarnessProfileOutc
   }
 
   const allProfiles = [...profilesByName.values()];
+  const profilesRecord = Object.fromEntries(profilesByName);
   const matchedProfile = ctx.targetHarness ? profilesByName.get(ctx.targetHarness) : undefined;
   const targetProfiles = ctx.targetHarness
     ? matchedProfile
@@ -97,7 +103,7 @@ export function buildHarnessProfileCheck(ctx: DoctorContext): HarnessProfileOutc
         configDirExists: scanned.configDirExists,
         profilesCount: targetProfiles.length,
         invalidProfileFiles: scanned.invalidFiles,
-        profiles: summarizeProfiles(targetProfiles),
+        profiles: summarizeProfiles(targetProfiles, profilesRecord),
       },
     };
   } else {
@@ -112,7 +118,7 @@ export function buildHarnessProfileCheck(ctx: DoctorContext): HarnessProfileOutc
         configDirExists: scanned.configDirExists,
         profilesCount: targetProfiles.length,
         invalidProfileFiles: [],
-        profiles: summarizeProfiles(targetProfiles),
+        profiles: summarizeProfiles(targetProfiles, profilesRecord),
       },
     };
   }

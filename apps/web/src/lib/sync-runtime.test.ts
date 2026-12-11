@@ -5,6 +5,8 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
@@ -307,6 +309,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       else delete (globalThis as Record<string, unknown>)["indexedDB"];
     });
 
+    const initialStorageLen = harness.window.localStorage.length;
     const client = createInkadeClient({ baseUrl: "http://localhost:3456" });
     const runtime = createWebSyncRuntime({
       client,
@@ -331,7 +334,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     const unzipped = unzipSync(zipBytes);
     expect(toUtf8Text(unzipped[`drafts/1-${docId}.md`])).toContain("Embed memory-only draft");
     expect(indexedDbOpenCount).toBe(0);
-    expect(harness.window.localStorage.length).toBe(0);
+    expect(harness.window.localStorage.length).toBe(initialStorageLen);
   });
 
   test("createWebSyncRuntime({ embed: false }) uses 0ms cold boot, handles 401 layers, domain migration, and flushes before PWA update", async () => {
@@ -398,7 +401,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
         entityId: asDocumentId("doc_01JOLDMIGRATION00001"),
         baseVersion: 1,
         contentMarkdown: "Preserved across domain change",
-        contentSha256: "sha_old",
+        contentSha256: sha256Hex("Preserved across domain change"),
       },
       status: "pending",
       retryCount: 0,
@@ -441,6 +444,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
           new Response(
             JSON.stringify({
               protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               serverInstanceId: "srv_prod_1",
               syncEpoch: "ep_1",
               serverCurrentSeq: 1,
@@ -457,7 +461,13 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       }
       return Promise.resolve(
         new Response(
-          JSON.stringify({ protocolVersion: 1, syncEpoch: "ep_1", serverCurrentSeq: 1, results: [] }),
+          JSON.stringify({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 1,
+            results: [],
+          }),
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       );
@@ -511,7 +521,8 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
         entityType: "document",
         entityId: docKeepId,
         spaceId: asSpaceId("spc_inbox"),
-        documentId: docKeepId,
+        scopeRootType: "document",
+        scopeRootId: docKeepId,
         syncSeq: 1,
         version: 1,
         updatedAt: "2026-12-07T00:00:00.000Z",

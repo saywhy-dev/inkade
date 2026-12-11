@@ -88,7 +88,7 @@ describe("Library server filter pushdown & URL filter reset", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
     queryClient.setQueryData(inkadeQueryKeys.workspaceSummary(), {
       spaces: [],

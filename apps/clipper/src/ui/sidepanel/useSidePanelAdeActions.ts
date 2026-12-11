@@ -95,7 +95,10 @@ export function useSidePanelAdeActions(options: {
             serverUrl: settings.serverUrl,
             token: settings.token,
           });
-          const latest = await client.threadBindings.list({ documentId: docId });
+          const latest = await client.threadBindings.list({
+            targetType: "document",
+            targetId: docId,
+          });
           const currentLookup = useSidePanelStore.getState().lookup;
           if (currentLookup && currentLookup.document?.id === docId) {
             patch({ lookup: { ...currentLookup, threadBindings: latest } });
@@ -255,7 +258,7 @@ export function useSidePanelAdeActions(options: {
           existingDocumentId: state.lookup?.document?.id,
           anchor: state.selection,
           color: state.selectionHighlightColor,
-          noteMarkdown: state.selectionHighlightNote.trim(),
+          bodyMarkdown: state.selectionHighlightNote.trim(),
         },
         t("common.unknownError"),
       );

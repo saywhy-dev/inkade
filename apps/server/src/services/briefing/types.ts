@@ -4,6 +4,9 @@ import type {
   BRIEFING_PRESET_TEMPLATES,
   BriefingCitation,
   DocumentId,
+  ProjectId,
+  SpaceId,
+  TaskId,
   WorkspaceId,
 } from "@inkade/core";
 import type {
@@ -11,13 +14,18 @@ import type {
   BriefingRepo,
   ContextPackRepo,
   DocumentRepo,
+  EntityTagRepo,
   IngestRepo,
   OutlineRepo,
-  RevisionLinkRepo,
+  ProjectRepo,
+  RevisionRepo,
   SpaceRepo,
+  TaskRepo,
   ThreadBindingRepo,
   TokenRuleRepo,
+  WorkspaceRepo,
 } from "@inkade/db";
+import type { PrincipalResolver } from "../../auth/principal-resolver.ts";
 import type { SafeFetchTestTransport, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { AuditService } from "../audit-service.ts";
@@ -32,18 +40,20 @@ export interface BriefingLlmOverrideResult {
 }
 
 export interface BriefingServiceTransport extends SafeFetchTestTransport {
-  readonly generateBriefingText?: ((params: {
-    readonly job: AgentBriefingJobRecord;
-    readonly prompt: string;
-    readonly evidencePrompt: string;
-    readonly settings: {
-      readonly provider: AiProviderPreset;
-      readonly baseUrl: string;
-      readonly model: string;
-      readonly apiKey: string;
-      readonly temperature: number;
-    };
-  }) => Promise<BriefingLlmOverrideResult>) | undefined;
+  readonly generateBriefingText?:
+    | ((params: {
+        readonly job: AgentBriefingJobRecord;
+        readonly prompt: string;
+        readonly evidencePrompt: string;
+        readonly settings: {
+          readonly provider: AiProviderPreset;
+          readonly baseUrl: string;
+          readonly model: string;
+          readonly apiKey: string;
+          readonly temperature: number;
+        };
+      }) => Promise<BriefingLlmOverrideResult>)
+    | undefined;
 }
 
 export interface BriefingRuntimeTransport extends SafeFetchTransport {
@@ -60,7 +70,12 @@ export interface BriefingServiceDeps {
   readonly outlineRepo: OutlineRepo;
   readonly spaceRepo: SpaceRepo;
   readonly tokenRuleRepo: TokenRuleRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly revisionRepo: RevisionRepo;
+  readonly taskRepo?: TaskRepo | undefined;
+  readonly projectRepo?: ProjectRepo | undefined;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
+  readonly workspaceRepo?: WorkspaceRepo | undefined;
+  readonly principalResolver?: PrincipalResolver | undefined;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
   readonly contextPackService: ContextPackService;
@@ -68,10 +83,12 @@ export interface BriefingServiceDeps {
   readonly threadBindingService: ThreadBindingService;
   readonly auditService: AuditService;
   readonly sseHub: SseHub;
-  readonly logger?: {
-    readonly warn?: (msg: string, meta?: unknown) => void;
-    readonly error?: (msg: string, meta?: unknown) => void;
-  } | undefined;
+  readonly logger?:
+    | {
+        readonly warn?: (msg: string, meta?: unknown) => void;
+        readonly error?: (msg: string, meta?: unknown) => void;
+      }
+    | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
 }
 
@@ -81,8 +98,13 @@ export interface ListBriefingJobsResult {
 }
 
 export interface OpenTaskSummary {
+  readonly entityType: "task";
+  readonly taskId: TaskId;
   readonly title: string;
-  readonly docId: DocumentId;
+  readonly spaceId: SpaceId;
+  readonly projectId: ProjectId | null;
+  readonly taskKey: string | null;
+  readonly docId?: DocumentId | undefined;
   readonly docTitle: string;
   readonly dueDate: string | null;
   readonly scheduledDate: string | null;

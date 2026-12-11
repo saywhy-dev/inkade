@@ -7,22 +7,26 @@ import {
   isTaskOverdue,
   parseLocalIsoDate,
   shiftLocalCalendarDate,
-  type DocumentId,
+  type AdeThreadBinding,
   type GroupProjectionTasksOptions,
-  type OutlineNodeId,
+  type ProjectId,
+  type ProjectRecord,
   type TaskDateVisualTone,
+  type TaskId,
   type TaskPriority,
+  type TaskProjectionItem,
   type TaskProjectionSectionKey,
-  type TaskTargetId,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 
 export {
   classifyTaskDateTone,
   getTaskEffectiveDate,
-  getTaskProjectionRowKey as getMobileTaskRowKey,
   isTaskOverdue,
   type TaskDateVisualTone,
+  type TaskProjectionItem,
 };
 
 export type MobileTaskSectionKey = TaskProjectionSectionKey;
@@ -36,7 +40,7 @@ export type MobileTaskSectionTitleKey =
 export interface MobileTaskSection {
   readonly key: MobileTaskSectionKey;
   readonly titleKey: MobileTaskSectionTitleKey;
-  readonly items: readonly WorkspaceTaskItem[];
+  readonly items: readonly TaskProjectionItem[];
 }
 
 export type MobileTaskListRow =
@@ -51,25 +55,7 @@ export type MobileTaskListRow =
       readonly kind: "task";
       readonly key: string;
       readonly sectionKey: MobileTaskSectionKey;
-      readonly item: WorkspaceTaskItem;
-    };
-
-export type MobileTaskPatchTarget =
-  | {
-      readonly engine: "markdown";
-      readonly documentId: DocumentId;
-      readonly selector: {
-        readonly blockKey: string;
-        readonly title: string;
-        readonly lineIndex?: number | undefined;
-      };
-      readonly taskId?: TaskTargetId | undefined;
-    }
-  | {
-      readonly engine: "outline";
-      readonly documentId: DocumentId;
-      readonly nodeId: OutlineNodeId;
-      readonly dailyDate: string | null;
+      readonly item: TaskProjectionItem;
     };
 
 export type TaskPriorityShortKey =
@@ -93,36 +79,32 @@ const PRIORITY_SHORT_KEYS: Readonly<Record<TaskPriority, TaskPriorityShortKey | 
   none: null,
 };
 
-/**
- * Computes tomorrow's local `YYYY-MM-DD` ISO date relative to `todayIso` (or today).
- */
+/** Computes tomorrow's local `YYYY-MM-DD` ISO date relative to `todayIso` (or today). */
 export function computeTomorrowIsoDate(todayIso?: string): string {
   const baseDate = todayIso ? (parseLocalIsoDate(todayIso) ?? new Date()) : new Date();
   return formatLocalIsoDate(shiftLocalCalendarDate(baseDate, 1));
 }
 
-export type TaskRowMicroIndicatorKind = "note" | "checklist" | "linked_doc";
+export type TaskRowMicroIndicatorKind = "note" | "recurrence" | "delegate";
 
-/**
- * Resolves up to 2 subtle 12px trailing micro-indicators for a Things 3-style task row.
- */
+/** Resolves up to 2 subtle 12px trailing micro-indicators for a Things 3-style task row. */
 export function resolveTaskRowMicroIndicators(
-  task: WorkspaceTaskItem,
-  options: { readonly hasPriorityMeta?: boolean | undefined } = {},
+  task: Pick<TaskRecord, "descriptionMarkdown" | "descriptionText" | "recurrenceRule" | "delegatedBindingId">,
 ): readonly TaskRowMicroIndicatorKind[] {
   const indicators: TaskRowMicroIndicatorKind[] = [];
-  const hasNote =
-    (typeof task.node.noteMarkdown === "string" && task.node.noteMarkdown.trim().length > 0) ||
-    (typeof task.node.noteText === "string" && task.node.noteText.trim().length > 0);
-  if (hasNote) indicators.push("note");
-  if (task.subtasks && task.subtasks.length > 0) indicators.push("checklist");
-  if (options.hasPriorityMeta && task.document.id) indicators.push("linked_doc");
+  if (task.descriptionMarkdown.trim().length > 0 || task.descriptionText.trim().length > 0) {
+    indicators.push("note");
+  }
+  if (task.recurrenceRule) {
+    indicators.push("recurrence");
+  }
+  if (task.delegatedBindingId) {
+    indicators.push("delegate");
+  }
   return indicators.slice(0, 2);
 }
 
-/**
- * Maps a task's optional priority to its symmetric `@inkade/i18n` short label key.
- */
+/** Maps a task's optional priority to its symmetric `@inkade/i18n` short label key. */
 export function resolveTaskPriorityLabelKey(
   priority: TaskPriority | null | undefined,
 ): TaskPriorityShortKey | null {
@@ -130,45 +112,65 @@ export function resolveTaskPriorityLabelKey(
   return PRIORITY_SHORT_KEYS[priority] ?? null;
 }
 
-/**
- * Builds the mutation dispatch target so markdown tasks route through `useLocalFirstMarkdownTaskPatch`
- * and outline tasks route through `useLocalFirstOutlineBatch`.
- */
-export function buildTaskPatchTarget(task: WorkspaceTaskItem): MobileTaskPatchTarget {
-  if (task.sourceEngine === "markdown") {
-    const title = (task.node.contentMarkdown || task.node.contentText).trim();
-    const blockKey = task.blockKey ?? task.node.id;
-    return {
-      engine: "markdown",
-      documentId: task.document.id,
-      selector: {
-        blockKey,
-        title,
-        ...(typeof task.lineIndex === "number" ? { lineIndex: task.lineIndex } : {}),
-      },
-      ...(task.taskId ? { taskId: task.taskId } : {}),
-    };
-  }
+/** Returns true when a first-class `TaskRecord` is completed or canceled by timestamp or workflow state category. */
+export function isTaskRecordDone(
+  task: Pick<TaskRecord, "completedAt" | "canceledAt" | "statusId"> & {
+    readonly statusCategory?: WorkflowStateRecord["category"] | undefined;
+  },
+  workflowState?: Pick<WorkflowStateRecord, "category"> | null,
+): boolean {
+  if (task.completedAt !== null || task.canceledAt !== null) return true;
+  const cat = workflowState?.category ?? task.statusCategory;
+  return cat === "completed" || cat === "canceled";
+}
 
-  return {
-    engine: "outline",
-    documentId: task.document.id,
-    nodeId: task.node.id,
-    dailyDate: task.document.dailyDate,
-  };
+/** Enriches `TaskRecord[]` with workflow state category and AI delegation counts for `@inkade/core` projection grouping. */
+export function enrichTasksForProjection(
+  tasks: readonly TaskRecord[],
+  workflowStatesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
+): readonly TaskProjectionItem[] {
+  return tasks.map((task) => {
+    const state = workflowStatesById.get(task.statusId);
+    return {
+      ...task,
+      ...(state ? { statusCategory: state.category } : {}),
+      assignedBindingCount: task.delegatedBindingId ? 1 : 0,
+    };
+  });
+}
+
+export function resolveTaskBinding(
+  task: Pick<TaskRecord, "delegatedBindingId">,
+  bindingsById: ReadonlyMap<string, AdeThreadBinding>,
+): AdeThreadBinding | null {
+  if (!task.delegatedBindingId) return null;
+  return bindingsById.get(task.delegatedBindingId) ?? null;
+}
+
+export function resolveTaskProject(
+  task: Pick<TaskRecord, "projectId">,
+  projectsById: ReadonlyMap<ProjectId, ProjectRecord>,
+): ProjectRecord | null {
+  if (!task.projectId) return null;
+  return projectsById.get(task.projectId) ?? null;
+}
+
+export function resolveTaskById(
+  tasks: readonly TaskRecord[],
+  taskId: TaskId | string | null | undefined,
+): TaskRecord | null {
+  if (!taskId) return null;
+  return tasks.find((t) => t.id === taskId) ?? null;
 }
 
 export type GroupMobileTasksOptions = Pick<
   GroupProjectionTasksOptions,
-  "todayIso" | "spaceId" | "includeCompleted"
+  "todayIso" | "spaceId" | "projectId" | "includeCompleted" | "query"
 >;
 
-/**
- * Buckets workspace tasks into Today (including overdue), Upcoming, No Date, and Completed
- * using `@inkade/core`'s canonical `groupProjectionTasks`.
- */
+/** Buckets first-class tasks into Today, Upcoming, No Date, and Completed using `@inkade/core`. */
 export function groupMobileTasks(
-  tasks: readonly WorkspaceTaskItem[],
+  tasks: readonly TaskProjectionItem[],
   options?: GroupMobileTasksOptions,
 ): readonly MobileTaskSection[] {
   return groupProjectionTasks(tasks, options).map((section) => ({
@@ -178,9 +180,7 @@ export function groupMobileTasks(
   }));
 }
 
-/**
- * Flattens grouped task sections into a single virtualized list array for `LegendList`.
- */
+/** Flattens grouped task sections into a single virtualized list array for `LegendList`. */
 export function flattenTaskSections(
   sections: readonly MobileTaskSection[],
 ): readonly MobileTaskListRow[] {

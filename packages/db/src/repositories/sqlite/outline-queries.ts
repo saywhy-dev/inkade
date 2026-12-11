@@ -13,12 +13,9 @@ import type {
   WorkspaceMirrorNodePair,
   WorkspaceOutlineNodeMatch,
 } from "../ports/outline.port.ts";
-import { chunkIdsForInArray, type SqliteRepoContext } from "./helpers.ts";
-import { mapOutlineNodeRow } from "./mappers/index.ts";
-import {
-  buildDrizzleDocumentScopeConditions,
-  toSqlLikePattern,
-} from "./scope-pushdown.ts";
+import { chunkIdsForInArray, toSqlLikePattern, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapOutlineNodeRow } from "./mappers/documents.ts";
+import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 
 function toWorkspaceMatch(row: {
   readonly node: typeof outlineNodes.$inferSelect;
@@ -49,7 +46,6 @@ export function listOutlineNodesSync(
     .where(and(...conds))
     .orderBy(asc(outlineNodes.orderKey), asc(outlineNodes.id))
     .all();
-
   if (rows.length === 0) return [];
 
   const targetIds = new Set<string>();
@@ -61,25 +57,14 @@ export function listOutlineNodesSync(
   const mirrorCountByCanonicalId = new Map<string, number>();
   for (const chunk of chunkIdsForInArray([...targetIds])) {
     const counts = ctx.db
-      .select({
-        targetId: outlineNodes.mirrorOfNodeId,
-        cnt: sql<number>`count(*)`,
-      })
+      .select({ targetId: outlineNodes.mirrorOfNodeId, cnt: sql<number>`count(*)` })
       .from(outlineNodes)
       .innerJoin(documents, eq(documents.id, outlineNodes.documentId))
-      .where(
-        and(
-          isNull(outlineNodes.deletedAt),
-          isNull(documents.trashedAt),
-          inArray(outlineNodes.mirrorOfNodeId, chunk),
-        ),
-      )
+      .where(and(isNull(outlineNodes.deletedAt), isNull(documents.trashedAt), inArray(outlineNodes.mirrorOfNodeId, chunk)))
       .groupBy(outlineNodes.mirrorOfNodeId)
       .all();
     for (const entry of counts) {
-      if (entry.targetId) {
-        mirrorCountByCanonicalId.set(entry.targetId, Number(entry.cnt));
-      }
+      if (entry.targetId) mirrorCountByCanonicalId.set(entry.targetId, Number(entry.cnt));
     }
   }
 
@@ -151,19 +136,31 @@ export function searchOutlineNodesSync(
   query: string,
   options?: SearchOutlineNodesOptions,
 ): readonly WorkspaceOutlineNodeMatch[] {
-  const conds = buildDrizzleDocumentScopeConditions(workspaceId, options, {
-    extraConditions: [isNull(outlineNodes.deletedAt)],
-  });
+  const conds = buildEntityScopeConditions(
+    workspaceId,
+    ["document", "outline_node"],
+    {
+      spaceIds: options?.spaceIds,
+      entitySubtypes: options?.entitySubtypes,
+      allowedEntityTypes: options?.allowedEntityTypes,
+      tagAllowlist: options?.tagAllowlist,
+      includeSystem: options?.includeSystem,
+    },
+    {
+      workspaceCol: documents.workspaceId,
+      spaceIdCol: documents.spaceId,
+      entityIdCol: documents.id,
+      entitySubtypeCol: documents.kind,
+      trashedAtCol: documents.trashedAt,
+      visibilityCol: documents.visibility,
+      trustTierCol: documents.trustTier,
+      extraConditions: [isNull(outlineNodes.deletedAt)],
+    },
+  );
   if (!conds) return [];
 
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
   const cleanQ = query.trim().toLowerCase();
-
-  // Push the text predicate and the row bound into SQL. Previously the query materialised every
-  // active node of the workspace (all text columns, no LIMIT) and only then filtered in JS: a
-  // 20 000-node workspace paid ~40 ms even for a query with zero matches, and the caller then
-  // N+1-loaded up to 100 documents. SQLite `LIKE` folds ASCII case exactly like the JS
-  // `toLowerCase().includes()` path for the titles/queries this surface searches.
   if (cleanQ) {
     const pattern = toSqlLikePattern(query.trim());
     conds.push(
@@ -222,8 +219,8 @@ export function listWorkspaceMirrorNodePairsSync(
       ),
     )
     .all();
-
   if (mirrorRows.length === 0) return [];
+
   const targetNodeIds = [
     ...new Set(
       mirrorRows
@@ -235,10 +232,7 @@ export function listWorkspaceMirrorNodePairsSync(
 
   const targetRows = chunkIdsForInArray(targetNodeIds).flatMap((chunk) =>
     ctx.db
-      .select({
-        nodeId: outlineNodes.id,
-        documentId: outlineNodes.documentId,
-      })
+      .select({ nodeId: outlineNodes.id, documentId: outlineNodes.documentId })
       .from(outlineNodes)
       .innerJoin(documents, eq(outlineNodes.documentId, documents.id))
       .where(

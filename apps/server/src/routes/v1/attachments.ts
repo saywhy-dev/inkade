@@ -3,11 +3,15 @@ import {
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
   attachmentJsonBodySchema,
-  bindAttachmentDocumentInputSchema,
+  type BindEntityAttachmentInput,
+  bindEntityAttachmentInputSchema,
   documentIdSchema,
+  entityAttachmentRoleSchema,
+  entityTypeSchema,
   InkadeError,
   isInkadeError,
   listAttachmentsQuerySchema,
+  unbindEntityAttachmentInputSchema,
   type AttachmentId,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
@@ -58,8 +62,58 @@ function parseOptionalSha256(raw: unknown): string | undefined {
   return trimmed;
 }
 
+const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
+  documentId: documentIdSchema.nullable().optional(),
+});
+
+function resolveUploadBindTarget(input: {
+  readonly entityType?: unknown;
+  readonly entityId?: unknown;
+  readonly role?: unknown;
+  readonly documentId?: unknown;
+}): BindEntityAttachmentInput | undefined {
+  if (input.role !== undefined && input.role !== null && typeof input.role !== "string") {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid entity attachment role");
+  }
+  const roleTrimmed = typeof input.role === "string" ? input.role.trim() : "";
+  const parsedRole = roleTrimmed ? entityAttachmentRoleSchema.safeParse(roleTrimmed) : null;
+  if (parsedRole && !parsedRole.success) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid entity attachment role", {
+      issues: parsedRole.error.issues,
+    });
+  }
+  const role = parsedRole?.data;
+  if (input.entityType !== undefined || input.entityId !== undefined) {
+    const parsedTarget = bindEntityAttachmentInputSchema.safeParse({
+      entityType: input.entityType,
+      entityId: input.entityId,
+      ...(role !== undefined ? { role } : {}),
+    });
+    if (!parsedTarget.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid attachment bindTarget payload", {
+        issues: parsedTarget.error.issues,
+      });
+    }
+    return parsedTarget.data;
+  }
+  if (typeof input.documentId === "string" && input.documentId.trim()) {
+    const parsedDocId = documentIdSchema.safeParse(input.documentId.trim());
+    if (!parsedDocId.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
+        issues: parsedDocId.error.issues,
+      });
+    }
+    return {
+      entityType: "document",
+      entityId: parsedDocId.data,
+      role: role ?? "inline",
+    };
+  }
+  return undefined;
+}
+
 function parseJsonAttachmentUpload(rawJson: unknown) {
-  const parsed = attachmentJsonBodySchema.safeParse(rawJson);
+  const parsed = attachmentUploadJsonBodySchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new InkadeError("VALIDATION_ERROR", "Invalid attachment upload payload", {
       issues: parsed.error.issues,
@@ -68,10 +122,16 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
   const rawRecord = rawJson as Record<string, unknown>;
   const id = parseOptionalAttachmentId(rawRecord.id);
   const sha256 = parseOptionalSha256(rawRecord.sha256);
+  const bindTarget = resolveUploadBindTarget({
+    entityType: parsed.data.entityType,
+    entityId: parsed.data.entityId,
+    role: parsed.data.role,
+    documentId: parsed.data.documentId,
+  });
   return {
     ...(id !== undefined ? { id } : {}),
     ...(sha256 !== undefined ? { sha256 } : {}),
-    documentId: parsed.data.documentId ?? null,
+    ...(bindTarget !== undefined ? { bindTarget } : {}),
     filename: parsed.data.filename,
     mimeType: parsed.data.mimeType,
     bytes: decodeBase64Payload(parsed.data.contentBase64),
@@ -162,6 +222,9 @@ export function registerAttachmentRoutes(
             const idRaw = input.formData.get("id");
             const sha256Raw = input.formData.get("sha256");
             const docIdRaw = input.formData.get("documentId");
+            const entityTypeRaw = input.formData.get("entityType");
+            const entityIdRaw = input.formData.get("entityId");
+            const roleRaw = input.formData.get("role");
             const extractedTextRaw = input.formData.get("extractedText");
             const parsedId =
               idRaw !== null && typeof idRaw === "string" && !idRaw.trim()
@@ -171,20 +234,26 @@ export function registerAttachmentRoutes(
               sha256Raw !== null && typeof sha256Raw === "string" && !sha256Raw.trim()
                 ? undefined
                 : parseOptionalSha256(sha256Raw ?? undefined);
-            let parsedDocumentId: ReturnType<typeof documentIdSchema.parse> | null = null;
-            if (typeof docIdRaw === "string" && docIdRaw.trim()) {
-              const parsed = documentIdSchema.safeParse(docIdRaw.trim());
-              if (!parsed.success) {
-                throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
-                  issues: parsed.error.issues,
-                });
-              }
-              parsedDocumentId = parsed.data;
-            }
+            const entityTypeVal =
+              typeof entityTypeRaw === "string" && entityTypeRaw.trim()
+                ? entityTypeSchema.parse(entityTypeRaw.trim())
+                : undefined;
+            const bindTarget = resolveUploadBindTarget({
+              ...(entityTypeVal !== undefined ? { entityType: entityTypeVal } : {}),
+              ...(typeof entityIdRaw === "string" && entityIdRaw.trim()
+                ? { entityId: entityIdRaw.trim() }
+                : {}),
+              ...(typeof roleRaw === "string" && roleRaw.trim()
+                ? { role: roleRaw.trim() }
+                : {}),
+              ...(typeof docIdRaw === "string" && docIdRaw.trim()
+                ? { documentId: docIdRaw.trim() }
+                : {}),
+            });
             return {
               ...(parsedId !== undefined ? { id: parsedId } : {}),
               ...(parsedSha256 !== undefined ? { sha256: parsedSha256 } : {}),
-              documentId: parsedDocumentId,
+              ...(bindTarget !== undefined ? { bindTarget } : {}),
               filename: input.file.filename,
               mimeType: input.file.mimeType,
               bytes: input.file.bytes,
@@ -194,10 +263,14 @@ export function registerAttachmentRoutes(
             };
           })()
         : parseJsonAttachmentUpload(input.json);
-    const result = await services.attachment.uploadAttachment(principal, upload);
+    const result = await services.attachment.uploadAttachment(principal, upload, c.get("execCtx"));
     return c.json(
-      { attachment: result.attachment, downloadUrl: result.downloadUrl },
-      result.idempotentReplay ? 200 : 201,
+      {
+        attachment: result.attachment,
+        downloadUrl: result.downloadUrl,
+        ...(result.binding ? { binding: result.binding } : {}),
+      },
+      201,
     );
   });
 
@@ -215,19 +288,45 @@ export function registerAttachmentRoutes(
     }
   });
 
-  router.patch(
-    "/attachments/:id",
+  router.post(
+    "/attachments/:id/bind",
     zValidate("param", attachmentIdParamSchema),
-    zValidate("json", bindAttachmentDocumentInputSchema),
+    zValidate("json", bindEntityAttachmentInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
-      const attachment = await services.attachment.bindDocument(
-        principal,
-        attachmentId,
-        c.req.valid("json").documentId,
-      );
-      return c.json({ attachment });
+      try {
+        const binding = await services.attachment.bindToEntity(
+          principal,
+          attachmentId,
+          c.req.valid("json"),
+          c.get("execCtx"),
+        );
+        return c.json({ binding });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    "/attachments/:id/unbind",
+    zValidate("param", attachmentIdParamSchema),
+    zValidate("json", unbindEntityAttachmentInputSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      const attachmentId = c.req.valid("param").id;
+      try {
+        await services.attachment.unbindFromEntity(
+          principal,
+          attachmentId,
+          c.req.valid("json"),
+          c.get("execCtx"),
+        );
+        return c.json({ deleted: true, unbound: true });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+      }
     },
   );
 

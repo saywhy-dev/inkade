@@ -167,8 +167,6 @@ function createOutlineHandlers({ services }: HandlerDeps): Partial<RestUseCaseHa
       );
       return {
         node: res.node,
-        ...(res.spawnedNextNode ? { spawnedNextNode: res.spawnedNextNode } : {}),
-        ...(res.deletedSpawnedNodeId ? { deletedSpawnedNodeId: res.deletedSpawnedNodeId } : {}),
       };
     },
   };
@@ -205,27 +203,9 @@ function createCollabHandlers({ services }: HandlerDeps): Partial<RestUseCaseHan
     batch_mutate_outline: async (principal, args, ctx) => ({
       ...(await services.outline.batchMutate(principal, args, ctx)),
     }),
-    reschedule_task: async (principal, args, ctx) => {
-      const result = await services.task.rescheduleTask(principal, args, ctx);
-      return {
-        node: result.node,
-        ...(result.document ? { document: result.document } : {}),
-        ...(result.task ? { task: result.task } : {}),
-        ...(result.spawnedNextNode ? { spawnedNextNode: result.spawnedNextNode } : {}),
-        ...(result.deletedSpawnedNodeId
-          ? { deletedSpawnedNodeId: result.deletedSpawnedNodeId }
-          : {}),
-      };
-    },
-    list_highlights: async (principal, args) => ({
-      highlights: await services.highlight.listHighlights(principal, args.documentId),
+    reschedule_task: async (principal, args, ctx) => ({
+      task: await services.task.rescheduleTask(principal, args, ctx),
     }),
-    create_highlight: async (principal, args) => {
-      const { documentId, ...input } = args;
-      return {
-        highlight: await services.highlight.createHighlight(principal, documentId, input),
-      };
-    },
     list_templates: async (principal, args) => ({
       templates: await services.template.listTemplates(principal, args.kind),
     }),
@@ -256,7 +236,11 @@ function createSystemHandlers({ services, documentRepo, logger }: HandlerDeps): 
         },
         ctx,
       );
-      const annotated = await annotateHitsWithTrust(documentRepo, principal, result.hits, logger);
+      const hits = result.hits.map((hit) => ({
+        ...hit,
+        documentId: hit.documentId ?? null,
+      }));
+      const annotated = await annotateHitsWithTrust(documentRepo, principal, hits, logger);
       return {
         ...result,
         ...annotated,
@@ -265,17 +249,6 @@ function createSystemHandlers({ services, documentRepo, logger }: HandlerDeps): 
     request_human_decision: async (principal, args, ctx) => ({
       ...(await services.threadBinding.requestHumanDecision(principal, args, ctx)),
     }),
-    get_space_schema: async (principal, args) => ({
-      schema: await services.space.getSpaceSchema(principal, args.spaceId, {
-        templateId: args.templateId,
-      }),
-    }),
-    upsert_space_schema: async (principal, args) => {
-      const { spaceId, ...input } = args;
-      return {
-        schema: await services.space.upsertSpaceSchema(principal, spaceId, input),
-      };
-    },
     list_context_packs: async (principal) => ({
       packs: await services.contextPack.listPacks(principal),
     }),
@@ -301,9 +274,10 @@ function createSystemHandlers({ services, documentRepo, logger }: HandlerDeps): 
       return { wakes };
     },
     list_comment_threads: async (principal, args) => ({
-      threads: await services.highlight.listCommentThreads(
+      threads: await services.entityComment.listCommentThreads(
         principal,
-        args.documentId,
+        args.targetType,
+        args.targetId,
         args.status,
       ),
     }),

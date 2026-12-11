@@ -7,11 +7,11 @@ import {
   sha256Hex,
   type AdeKind,
   type AdeThreadBinding,
-  type DocumentHighlight,
+  type CommentColor,
   type DocumentId,
   type DocumentRecord,
-  type HighlightColor,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type OutlineNode,
   type OutlineNodeId,
   type SpaceId,
@@ -28,8 +28,8 @@ import {
 import {
   buildDeterministicAttachmentDownloadUrl,
   createClipperAttachmentId,
+  createClipperCommentId,
   createClipperDocumentId,
-  createClipperHighlightId,
   hasSyncPushSupport,
   pushSingleSyncMutation,
   resolveDocumentFromSyncResult,
@@ -50,10 +50,10 @@ export interface SyncHighlightInput {
     readonly prefixContext?: string | undefined;
     readonly suffixContext?: string | undefined;
   };
-  readonly color?: HighlightColor | undefined;
-  readonly noteMarkdown?: string | undefined;
+  readonly color?: CommentColor | undefined;
+  readonly bodyMarkdown?: string | undefined;
   readonly documentId?: DocumentId | undefined;
-  readonly highlightId?: HighlightId | undefined;
+  readonly commentId?: EntityCommentId | undefined;
   readonly mutationId?: string | undefined;
   readonly clientId?: string | undefined;
   readonly clientSeq?: number | undefined;
@@ -62,7 +62,7 @@ export interface SyncHighlightInput {
 
 export interface SyncHighlightResult {
   readonly document: DocumentRecord;
-  readonly highlight: DocumentHighlight;
+  readonly comment: EntityCommentRecord;
   readonly createdClip: boolean;
 }
 
@@ -90,7 +90,7 @@ export interface DispatchClipToAdeInput {
 export interface DispatchClipToAdeResult {
   readonly document: DocumentRecord;
   readonly binding: AdeThreadBinding;
-  readonly highlight?: DocumentHighlight | undefined;
+  readonly comment?: EntityCommentRecord | undefined;
   readonly dailyNode?: OutlineNode | undefined;
 }
 
@@ -159,61 +159,75 @@ export async function syncHighlightToInkade(
     createdClip = true;
   }
 
-  const hlInput = {
-    quote: input.anchor.quote,
-    prefixContext: input.anchor.prefixContext ?? "",
-    suffixContext: input.anchor.suffixContext ?? "",
+  const commentInput = {
+    targetType: "document" as const,
+    targetId: targetDoc.id,
+    anchorKind: "text_quote" as const,
+    anchor: {
+      quote: input.anchor.quote,
+      prefixContext: input.anchor.prefixContext ?? "",
+      suffixContext: input.anchor.suffixContext ?? "",
+    },
     color: input.color ?? ("amber" as const),
-    noteMarkdown: input.noteMarkdown ?? "",
+    bodyMarkdown: input.bodyMarkdown ?? "",
   };
 
   if (input.useSyncPush && hasSyncPushSupport(client)) {
-    const highlightId = input.highlightId ?? createClipperHighlightId();
+    const commentId = input.commentId ?? createClipperCommentId();
     const pushed = await pushSingleSyncMutation(client, {
       mutationId: input.mutationId,
       clientId: input.clientId,
       clientSeq: input.clientSeq,
       op: {
-        kind: "highlight.create",
-        entityId: highlightId,
-        documentId: targetDoc.id,
-        baseDocVersion: targetDoc.version,
-        input: hlInput,
+        kind: "entity_comment.create",
+        entityId: commentId,
+        targetType: "document",
+        targetId: targetDoc.id,
+        spaceId: targetDoc.spaceId,
+        input: commentInput,
       },
-      metaForRetry: { entityId: highlightId, documentId: targetDoc.id },
+      metaForRetry: { entityId: commentId, documentId: targetDoc.id },
     });
-    const entity = pushed.result.entity as DocumentHighlight | undefined;
+    const entity = pushed.result.entity as EntityCommentRecord | undefined;
     const nowIso = new Date().toISOString();
-    const highlight: DocumentHighlight = entity ?? {
-      id: highlightId,
+    const comment: EntityCommentRecord = entity ?? {
+      id: commentId,
       workspaceId: targetDoc.workspaceId,
-      documentId: targetDoc.id,
-      anchorKind: "quote",
-      quote: hlInput.quote,
-      prefixContext: hlInput.prefixContext,
-      suffixContext: hlInput.suffixContext,
-      color: hlInput.color,
-      noteMarkdown: hlInput.noteMarkdown,
-      bindingId: null,
+      spaceId: targetDoc.spaceId,
+      targetType: "document",
+      targetId: targetDoc.id,
+      parentId: null,
+      anchorKind: "text_quote",
+      color: commentInput.color,
+      anchor: { ...commentInput.anchor, anchorStatus: "anchored" },
+      bodyMarkdown: commentInput.bodyMarkdown,
       status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
       resolvedAt: null,
       resolvedByType: null,
-      anchorStatus: "anchored",
+      version: 1,
       createdAt: nowIso,
       updatedAt: nowIso,
+      deletedAt: null,
     };
     return {
       document: targetDoc,
-      highlight,
+      comment,
       createdClip,
     };
   }
 
-  const highlight = await client.highlights.create(targetDoc.id, hlInput);
+  const comment = await client.comments.create(commentInput);
 
   return {
     document: targetDoc,
-    highlight,
+    comment,
     createdClip,
   };
 }
@@ -493,14 +507,19 @@ export async function dispatchClipToAde(
     }
   }
 
-  let highlight: DocumentHighlight | undefined;
+  let comment: EntityCommentRecord | undefined;
   if (input.selectionAnchor?.quote.trim()) {
-    highlight = await client.highlights.create(doc.id, {
-      quote: input.selectionAnchor.quote.trim(),
-      prefixContext: input.selectionAnchor.prefixContext ?? "",
-      suffixContext: input.selectionAnchor.suffixContext ?? "",
-      color: "blue",
-      noteMarkdown: input.prompt.trim(),
+    comment = await client.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "text_quote",
+      anchor: {
+        quote: input.selectionAnchor.quote.trim(),
+        prefixContext: input.selectionAnchor.prefixContext ?? "",
+        suffixContext: input.selectionAnchor.suffixContext ?? "",
+      },
+      color: "sky",
+      bodyMarkdown: input.prompt.trim(),
     });
   }
 
@@ -513,12 +532,19 @@ export async function dispatchClipToAde(
       })
     : undefined;
 
+  const anchor =
+    input.selectionAnchor?.quote.trim() || dailyNode?.id
+      ? {
+          ...(input.selectionAnchor?.quote.trim()
+            ? { quote: input.selectionAnchor.quote.trim() }
+            : {}),
+          ...(dailyNode?.id ? { nodeId: dailyNode.id } : {}),
+        }
+      : undefined;
+
   const binding = await client.threadBindings.upsert({
-    documentId: doc.id,
-    nodeId: dailyNode?.id ?? null,
-    ...(input.selectionAnchor?.quote.trim()
-      ? { selectionAnchor: { quote: input.selectionAnchor.quote.trim() } }
-      : {}),
+    target: { entityType: "document", entityId: doc.id },
+    ...(anchor ? { anchor } : {}),
     adeKind: input.adeKind,
     externalThreadId: createPendingThreadId(),
     title: input.prompt.trim().slice(0, 280) || doc.title,
@@ -529,7 +555,7 @@ export async function dispatchClipToAde(
   return {
     document: doc,
     binding,
-    ...(highlight ? { highlight } : {}),
+    ...(comment ? { comment } : {}),
     ...(dailyNode ? { dailyNode } : {}),
   };
 }

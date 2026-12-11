@@ -265,7 +265,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
           Promise.reject(new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied")),
       },
       documents: {
-        findBySourceUrl: () => Promise.resolve({ found: false, document: null, highlights: [] }),
+        findBySourceUrl: () => Promise.resolve({ found: false, document: null, comments: [] }),
         create: () =>
           Promise.reject(new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied")),
       },
@@ -291,7 +291,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     // Retry single item with 401 -> retry_wait, not dead_letter
     const authFailClient = {
       documents: {
-        findBySourceUrl: () => Promise.resolve({ found: false, document: null, highlights: [] }),
+        findBySourceUrl: () => Promise.resolve({ found: false, document: null, comments: [] }),
         create: () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Token expired")),
       },
     } as unknown as InkadeClient;
@@ -855,7 +855,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
         spaceId: asSpaceId("spc_inbox"),
         anchor: { quote: "Body", prefixContext: "", suffixContext: "" },
         color: "amber",
-        noteMarkdown: "Note",
+        bodyMarkdown: "Note",
       },
     });
     const queuedDaily = await enqueueOfflineAction({
@@ -873,8 +873,8 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(queuedCreate.partitionKey).toBe(`doc:${queuedCreate.entityId}`);
     expect(queuedUpdate.entityId).toBe("doc_existing_batch_1");
     expect(queuedUpdate.partitionKey).toBe("doc:doc_existing_batch_1");
-    expect(isClientDeterministicId(ID_PREFIXES.highlight, queuedHl.entityId)).toBe(true);
-    expect(queuedHl.partitionKey).toBe(`doc:${queuedCreate.entityId}`);
+    expect(isClientDeterministicId(ID_PREFIXES.entityComment, queuedHl.entityId)).toBe(true);
+    expect(queuedHl.partitionKey).toBe(`cmt:${queuedHl.entityId}`);
     expect(isClientDeterministicId(ID_PREFIXES.outlineNode, queuedDaily.entityId)).toBe(true);
     expect(queuedDaily.partitionKey).toBe("daily:2026-12-07");
     expect(queuedDaily.clientId).toBe(queuedCreate.clientId);
@@ -894,8 +894,6 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
               mutationId: m.mutationId,
               status: idx === 1 ? ("merged" as const) : ("applied" as const),
               canonicalEntityId: m.op.entityId,
-              canonicalDocumentId:
-                m.op.kind === "highlight.create" ? m.op.documentId : asDocumentId("doc_daily"),
               newVersion: idx === 1 ? 3 : 1,
               syncSeq: 20 + idx,
             })),
@@ -918,7 +916,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(pushCalls[0]?.mutations.map((m) => m.op.kind)).toEqual([
       "document.create",
       "document.update_content",
-      "highlight.create",
+      "entity_comment.create",
       "daily.append",
     ]);
     expect(pushCalls[0]?.mutations[2]?.dependsOn).toEqual([queuedCreate.mutationId]);

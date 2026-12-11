@@ -1,0 +1,367 @@
+{
+  "version": 1,
+  "owners": [
+    {
+      "id": "m0-gates",
+      "description": "M0 gates, scripts, root lint and dependency configurations",
+      "patterns": [
+        "scripts/**",
+        "eslint.config.mjs",
+        ".dependency-cruiser.cjs",
+        "package.json",
+        "tsconfig.json",
+        "tsconfig.*.json"
+      ]
+    },
+    {
+      "id": "m1-core",
+      "description": "M1 @inkade/core kernel and @inkade/i18n catalogs",
+      "patterns": [
+        "packages/core/**",
+        "packages/i18n/**"
+      ]
+    },
+    {
+      "id": "m2-db-2a",
+      "description": "M2 Worker 2A: SQLite baseline DDL, schema, migrations, cross-cutting kernel/sync/search/audit/wake/tag/link/comment/property repos",
+      "patterns": [
+        "packages/db/package.json",
+        "packages/db/tsconfig.json",
+        "packages/db/drizzle.config.ts",
+        "packages/db/drizzle/**",
+        "packages/db/src/client.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/seed.ts",
+        "packages/db/src/migrations-*.ts",
+        "packages/db/src/schema/**",
+        "packages/db/src/test-helpers/**",
+        "packages/db/src/repositories/ports/index.ts",
+        "packages/db/src/repositories/ports/transaction.ts",
+        "packages/db/src/repositories/ports/entity*.port.ts",
+        "packages/db/src/repositories/ports/kernel*.port.ts",
+        "packages/db/src/repositories/ports/attachment.port.ts",
+        "packages/db/src/repositories/ports/audit.port.ts",
+        "packages/db/src/repositories/ports/idempotency.port.ts",
+        "packages/db/src/repositories/ports/property-schema.port.ts",
+        "packages/db/src/repositories/ports/rag-index.port.ts",
+        "packages/db/src/repositories/ports/revision-link.port.ts",
+        "packages/db/src/repositories/ports/search-fts.port.ts",
+        "packages/db/src/repositories/ports/storage-stats.port.ts",
+        "packages/db/src/repositories/ports/sync.port.ts",
+        "packages/db/src/repositories/ports/tag.port.ts",
+        "packages/db/src/repositories/ports/token-rule.port.ts",
+        "packages/db/src/repositories/ports/wake.port.ts",
+        "packages/db/src/repositories/sqlite/index.ts",
+        "packages/db/src/repositories/sqlite/helpers.ts",
+        "packages/db/src/repositories/sqlite/helpers/**",
+        "packages/db/src/repositories/sqlite/visibility-sql.ts",
+        "packages/db/src/repositories/sqlite/scope-pushdown*.ts",
+        "packages/db/src/repositories/sqlite/transaction*.ts",
+        "packages/db/src/repositories/sqlite/tx-*.ts",
+        "packages/db/src/repositories/sqlite/entity-*.ts",
+        "packages/db/src/repositories/sqlite/attachment.repo.ts",
+        "packages/db/src/repositories/sqlite/audit*.ts",
+        "packages/db/src/repositories/sqlite/highlight*.ts",
+        "packages/db/src/repositories/sqlite/idempotency.repo.ts",
+        "packages/db/src/repositories/sqlite/links.ts",
+        "packages/db/src/repositories/sqlite/property-schema.repo.ts",
+        "packages/db/src/repositories/sqlite/rag-*.ts",
+        "packages/db/src/repositories/sqlite/revision-*.ts",
+        "packages/db/src/repositories/sqlite/search-fts.repo.ts",
+        "packages/db/src/repositories/sqlite/storage-stats.repo.ts",
+        "packages/db/src/repositories/sqlite/sync*.ts",
+        "packages/db/src/repositories/sqlite/tag*.ts",
+        "packages/db/src/repositories/sqlite/task-sync-helpers.ts",
+        "packages/db/src/repositories/sqlite/token-rule.repo.ts",
+        "packages/db/src/repositories/sqlite/wake*.ts",
+        "packages/db/src/repositories/sqlite/mappers/automation.ts",
+        "packages/db/src/repositories/sqlite/mappers/entities.ts",
+        "packages/db/src/repositories/sqlite/mappers/wake.ts",
+        "packages/db/src/repositories/sqlite/mappers/index.ts",
+        "packages/db/src/sqlite-repository.test.ts"
+      ]
+    },
+    {
+      "id": "m2-db-2b",
+      "description": "M2 Worker 2B: Document, Outline, Space, Task, Project, WorkflowState, ThreadBinding, SavedView, Briefing, and domain repos",
+      "patterns": [
+        "packages/db/src/briefings-repository.test.ts",
+        "packages/db/src/public-sites-repository.test.ts",
+        "packages/db/src/tasks-repository.test.ts",
+        "packages/db/src/repositories/sqlite/wave0-repos.test.ts",
+        "packages/db/src/repositories/ports/doc.port.ts",
+        "packages/db/src/repositories/ports/document.port.ts",
+        "packages/db/src/repositories/ports/outline.port.ts",
+        "packages/db/src/repositories/ports/space.port.ts",
+        "packages/db/src/repositories/ports/task*.port.ts",
+        "packages/db/src/repositories/ports/project*.port.ts",
+        "packages/db/src/repositories/ports/workflow*.port.ts",
+        "packages/db/src/repositories/ports/focus*.port.ts",
+        "packages/db/src/repositories/ports/workspace.port.ts",
+        "packages/db/src/repositories/ports/preferences.port.ts",
+        "packages/db/src/repositories/ports/ai-config.port.ts",
+        "packages/db/src/repositories/ports/briefing.port.ts",
+        "packages/db/src/repositories/ports/calendar.port.ts",
+        "packages/db/src/repositories/ports/context-pack.port.ts",
+        "packages/db/src/repositories/ports/ingest.port.ts",
+        "packages/db/src/repositories/ports/public-site.port.ts",
+        "packages/db/src/repositories/ports/saved-view.port.ts",
+        "packages/db/src/repositories/ports/share.port.ts",
+        "packages/db/src/repositories/ports/thread-binding.port.ts",
+        "packages/db/src/repositories/sqlite/document*.ts",
+        "packages/db/src/repositories/sqlite/outline*.ts",
+        "packages/db/src/repositories/sqlite/space.repo.ts",
+        "packages/db/src/repositories/sqlite/task.repo.ts",
+        "packages/db/src/repositories/sqlite/task-queries.ts",
+        "packages/db/src/repositories/sqlite/task-tree.ts",
+        "packages/db/src/repositories/sqlite/task-reminder*.ts",
+        "packages/db/src/repositories/sqlite/task-assignment*.ts",
+        "packages/db/src/repositories/sqlite/project*.ts",
+        "packages/db/src/repositories/sqlite/workflow*.ts",
+        "packages/db/src/repositories/sqlite/focus*.ts",
+        "packages/db/src/repositories/sqlite/thread-binding*.ts",
+        "packages/db/src/repositories/sqlite/saved-view*.ts",
+        "packages/db/src/repositories/sqlite/ai-config.repo.ts",
+        "packages/db/src/repositories/sqlite/briefing*.ts",
+        "packages/db/src/repositories/sqlite/calendar.repo.ts",
+        "packages/db/src/repositories/sqlite/context-pack.repo.ts",
+        "packages/db/src/repositories/sqlite/ingest*.ts",
+        "packages/db/src/repositories/sqlite/preferences.repo.ts",
+        "packages/db/src/repositories/sqlite/public-site.repo.ts",
+        "packages/db/src/repositories/sqlite/share*.ts",
+        "packages/db/src/repositories/sqlite/workspace*.ts",
+        "packages/db/src/repositories/sqlite/mappers/assets.ts",
+        "packages/db/src/repositories/sqlite/mappers/documents.ts",
+        "packages/db/src/repositories/sqlite/mappers/work-items.ts",
+        "packages/db/src/repositories/sqlite/mappers/workspace.ts"
+      ]
+    },
+    {
+      "id": "m3-sync",
+      "description": "M3 Worker 3A: @inkade/sync-engine and TLA+ formal spec",
+      "patterns": [
+        "packages/sync-engine/**",
+        ".agents/skills/verify-sync-protocol/**"
+      ]
+    },
+    {
+      "id": "m3-sdk",
+      "description": "M3 Worker 3B: @inkade/sdk, @inkade/ade-kit, and @inkade/cli",
+      "patterns": [
+        "packages/sdk/**",
+        "packages/ade-kit/**",
+        "packages/cli/**"
+      ]
+    },
+    {
+      "id": "m4-server-4a",
+      "description": "M4 Worker 4A: first-class Task, Project, WorkflowState, Comment, Link, ViewQuery, Outline, Calendar, Graph, Tag, Attachment services",
+      "patterns": [
+        "apps/server/src/services/task-service.ts",
+        "apps/server/src/services/task/**",
+        "apps/server/src/services/project*.ts",
+        "apps/server/src/services/workflow*.ts",
+        "apps/server/src/services/highlight-service.ts",
+        "apps/server/src/services/entity-*.ts",
+        "apps/server/src/services/view-query-service.ts",
+        "apps/server/src/services/saved-view-service.ts",
+        "apps/server/src/services/outline-service.ts",
+        "apps/server/src/services/outline-tx-workflows.ts",
+        "apps/server/src/services/outline/**",
+        "apps/server/src/services/calendar-service*.ts",
+        "apps/server/src/services/graph-service.ts",
+        "apps/server/src/services/tag-service.ts",
+        "apps/server/src/services/attachment-service.ts",
+        "apps/server/src/tasks-*.test.ts",
+        "apps/server/src/property-schema-views.test.ts",
+        "apps/server/src/server-dual-engine.test.ts"
+      ]
+    },
+    {
+      "id": "m4-server-4b",
+      "description": "M4 Worker 4B: Document purification, AI security, auth, lib, realtime, search, wake, audit, briefing",
+      "patterns": [
+        "apps/server/src/auth/**",
+        "apps/server/src/lib/**",
+        "apps/server/src/realtime/**",
+        "apps/server/src/services/document-service.ts",
+        "apps/server/src/services/document-promote.ts",
+        "apps/server/src/services/document/**",
+        "apps/server/src/services/guidance*.ts",
+        "apps/server/src/services/ask-service.ts",
+        "apps/server/src/services/ask/**",
+        "apps/server/src/services/context-pack-service.ts",
+        "apps/server/src/services/context-pack/**",
+        "apps/server/src/services/semantic-search-service.ts",
+        "apps/server/src/services/semantic/**",
+        "apps/server/src/services/orama-index-service.ts",
+        "apps/server/src/services/search-service.ts",
+        "apps/server/src/services/thread-binding-service.ts",
+        "apps/server/src/services/wake-service.ts",
+        "apps/server/src/services/wake/**",
+        "apps/server/src/services/audit-service.ts",
+        "apps/server/src/services/audit-rollback-service.ts",
+        "apps/server/src/services/audit-rollback/**",
+        "apps/server/src/services/briefing-service.ts",
+        "apps/server/src/services/briefing/**",
+        "apps/server/src/services/briefing-scheduler.test.ts",
+        "apps/server/src/services/ai-provider-factory*.ts",
+        "apps/server/src/services/ai-rewrite-service.ts",
+        "apps/server/src/services/ai-secret-redaction.test.ts",
+        "apps/server/src/trust-guardrails.test.ts",
+        "apps/server/src/wake-routing.test.ts",
+        "apps/server/src/rag-ask-connect.test.ts",
+        "apps/server/src/briefing-jobs.test.ts",
+        "apps/server/src/comments-context-embed.test.ts",
+        "apps/server/src/scale-indexing-wake.test.ts"
+      ]
+    },
+    {
+      "id": "m4-server-4c",
+      "description": "M4 Worker 4C: Sync Server, MCP V2.5, and security permission matrices",
+      "patterns": [
+        "apps/server/src/mcp/**",
+        "apps/server/src/services/sync/**",
+        "apps/server/src/routes/v1/sync*.ts",
+        "apps/server/src/routes/v1/realtime*.ts",
+        "apps/server/src/security/**",
+        "apps/server/src/mcp-*.test.ts",
+        "apps/server/src/permission-matrix.test.ts",
+        "apps/server/src/scope-rules-match.test.ts",
+        "apps/server/src/security-clipper-mcp.test.ts",
+        "apps/server/src/semantic-rag-yjs-sync.test.ts"
+      ]
+    },
+    {
+      "id": "m4-server-4d",
+      "description": "M4 Worker 4D: composition root, services/index.ts, wiring/**, scope-guard.ts, remaining server services, routes, app, and tests",
+      "patterns": [
+        "apps/server/package.json",
+        "apps/server/tsconfig*.json",
+        "apps/server/src/app.ts",
+        "apps/server/src/index.ts",
+        "apps/server/src/logger.ts",
+        "apps/server/src/sidecar-runtime.ts",
+        "apps/server/src/types.ts",
+        "apps/server/src/verify-e2e.ts",
+        "apps/server/src/application/**",
+        "apps/server/src/test/**",
+        "apps/server/src/services/index.ts",
+        "apps/server/src/services/wiring/**",
+        "apps/server/src/services/scope-guard.ts",
+        "apps/server/src/services/artifact-service.ts",
+        "apps/server/src/services/artifact/**",
+        "apps/server/src/services/bootstrap-service.ts",
+        "apps/server/src/services/clipper-service.ts",
+        "apps/server/src/services/domain-edge-cases.test.ts",
+        "apps/server/src/services/export-service.ts",
+        "apps/server/src/services/idempotency-service*.ts",
+        "apps/server/src/services/import-service.ts",
+        "apps/server/src/services/import/**",
+        "apps/server/src/services/inbox-feed-service.ts",
+        "apps/server/src/services/ingest-service.ts",
+        "apps/server/src/services/ingest/**",
+        "apps/server/src/services/pdf-service.ts",
+        "apps/server/src/services/preferences-service.ts",
+        "apps/server/src/services/public-site-service.ts",
+        "apps/server/src/services/public-site/**",
+        "apps/server/src/services/public-view-renderer.ts",
+        "apps/server/src/services/scope-rule-service.ts",
+        "apps/server/src/services/share-service.ts",
+        "apps/server/src/services/space-service.ts",
+        "apps/server/src/services/template-*.ts",
+        "apps/server/src/services/token-service.ts",
+        "apps/server/src/services/viewer-context-store.ts",
+        "apps/server/src/services/workspace-*.ts",
+        "apps/server/src/services/workspace-saas/**",
+        "apps/server/src/routes/api-v1.ts",
+        "apps/server/src/routes/http-*.ts",
+        "apps/server/src/routes/internal-shutdown.ts",
+        "apps/server/src/routes/public-seo-meta.ts",
+        "apps/server/src/routes/sandbox-*.ts",
+        "apps/server/src/routes/static-spa.ts",
+        "apps/server/src/routes/validation.ts",
+        "apps/server/src/routes/v1/{account,admin,ai,artifacts,attachments,audio-ingest,audit-middleware,bootstrap,briefings,calendar,clips,context-packs,document-transfer,documents,entities,entity-comments,entity-links,highlights,import-hub,inbox,ingest-feeds-webhooks,maintenance,outline,pdf,preferences,projects,search,share-links,spaces,tags,task-tracking,tasks,threads,workflows,workspaces}.ts",
+        "apps/server/src/routes/v1/wave0-*.test.ts",
+        "apps/server/src/{agent-control-ledger,ai-generation-service,artifact-sandbox,auth-startup,clipper-adapters,clipper-lookup,cors,docx-presentation,domain-contracts-decomposition,embed,export-import-hardening,garden-export-security,graph-digital-garden,import-pdf-ingest-mirror,open-host,pagination-filter-pushdown,perf-1000-docs,quiet-autonomy-batches,scaffold-pending-blocks,server,server-contracts-and-lifecycle,server-peer-and-shutdown,service-layer-decomposition,sidecar-runtime,sqlite-wal-close,template-input-validation,user-preferences}.test.ts",
+        "apps/server/src/universal-primitives-wave*.test.ts"
+      ]
+    },
+    {
+      "id": "m5-editor",
+      "description": "M5 @inkade/editor fenced task-embed and marginalia",
+      "patterns": [
+        "packages/editor/**"
+      ]
+    },
+    {
+      "id": "m6a-web-core",
+      "description": "M6a apps/web core business domains (tasks, projects, spaces, library, inbox, daily, docs, shared)",
+      "patterns": [
+        "apps/web/src/features/tasks/**",
+        "apps/web/src/features/projects/**",
+        "apps/web/src/features/spaces/**",
+        "apps/web/src/features/library/**",
+        "apps/web/src/features/inbox/**",
+        "apps/web/src/features/daily/**",
+        "apps/web/src/features/docs/**",
+        "apps/web/src/features/shared/**"
+      ]
+    },
+    {
+      "id": "m6b-web-shell",
+      "description": "M6b @inkade/ui and apps/web shell, pages, router, lib, and AI panels",
+      "patterns": [
+        "packages/ui/**",
+        "apps/web/package.json",
+        "apps/web/tsconfig.json",
+        "apps/web/vite.config.ts",
+        "apps/web/public/**",
+        "apps/web/src/App.tsx",
+        "apps/web/src/main.tsx",
+        "apps/web/src/mobile-editor-main.tsx",
+        "apps/web/src/router.tsx",
+        "apps/web/src/sw.ts",
+        "apps/web/src/components/**",
+        "apps/web/src/pages/**",
+        "apps/web/src/router/**",
+        "apps/web/src/lib/**",
+        "apps/web/src/test-utils/**",
+        "apps/web/src/features/{agents,capture,connect,desktop,kanban,shell,sync,threads}/**"
+      ]
+    },
+    {
+      "id": "m7a-mobile",
+      "description": "M7a apps/mobile and mobile-editor WebView bundle",
+      "patterns": [
+        "apps/mobile/**",
+        "apps/web/src/features/mobile-editor/**",
+        "apps/web/vite.mobile-editor.config.ts"
+      ]
+    },
+    {
+      "id": "m7b-clipper",
+      "description": "M7b apps/clipper and @inkade/clipper-core",
+      "patterns": [
+        "apps/clipper/**",
+        "packages/clipper-core/**"
+      ]
+    },
+    {
+      "id": "m7c-desktop",
+      "description": "M7c apps/desktop Tauri shell and migration",
+      "patterns": [
+        "apps/desktop/**"
+      ]
+    },
+    {
+      "id": "m8-e2e",
+      "description": "M8 E2E, packaging, and browser verification harness",
+      "patterns": [
+        "e2e/**",
+        "packaging/**",
+        ".agents/skills/verify-inkade/**"
+      ]
+    }
+  ]
+}

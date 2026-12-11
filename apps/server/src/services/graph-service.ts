@@ -1,16 +1,16 @@
 import {
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
-  evaluateScopeAccess,
   fnv1a32,
   InkadeError,
   isSystemInternalDocument,
+  normalizeTagKey,
+  workspaceGraphQuerySchema,
   type DocumentGraph,
   type DocumentGraphEdge,
   type DocumentGraphNode,
   type DocumentId,
   type DocumentRecord,
-  type DocumentSummary,
-  type LinkId,
+  type EntityType,
   type SpaceId,
   type UnlinkedMentionItem,
   type WorkspaceGraph,
@@ -20,18 +20,44 @@ import {
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  EntityLinkRepo,
+  EntityTagRepo,
   OutlineRepo,
+  ProjectRepo,
   RagIndexRepo,
-  RevisionLinkRepo,
   SearchFtsRepo,
   SpaceRepo,
+  TaskRepo,
 } from "@inkade/db";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
 import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
-import type { DocumentService } from "./document-service.ts";
-import { assertScope, buildScopeFilter, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import {
+  assertScope,
+  buildEntityScopePushdown,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  loadAuthorizedActiveDocument,
+  loadAuthorizedProject,
+} from "./scope-guard.ts";
+
+export interface GraphServiceDeps {
+  readonly documentRepo: DocumentRepo;
+  readonly outlineRepo: OutlineRepo;
+  readonly entityLinkRepo: EntityLinkRepo;
+  readonly taskRepo: TaskRepo;
+  readonly projectRepo: ProjectRepo;
+  readonly entityTagRepo: EntityTagRepo;
+  readonly spaceRepo: SpaceRepo;
+  readonly searchFtsRepo?: SearchFtsRepo | undefined;
+  readonly ragIndexRepo?: RagIndexRepo | undefined;
+}
+
+const WORKSPACE_GRAPH_CACHE_MAX_ENTRIES = 64;
+const SEMANTIC_GRAPH_MAX_CANDIDATES = 400;
+const MAX_UNLINKED_MENTION_CANDIDATE_DOCS = 100;
+const MAX_UNLINKED_MENTION_RESULTS = 50;
 
 function stripCodeAndWikilinks(markdown: string): string {
   return markdown
@@ -40,11 +66,13 @@ function stripCodeAndWikilinks(markdown: string): string {
     .replace(/\[\[[^[\]]+?\]\]/g, " ");
 }
 
-function countOccurrences(haystack: string, needle: string): { count: number; firstIndex: number } {
+function countOccurrences(
+  haystack: string,
+  needle: string,
+): { readonly count: number; readonly firstIndex: number } {
   const lowerHaystack = haystack.toLowerCase();
   const lowerNeedle = needle.toLowerCase();
   if (!lowerNeedle) return { count: 0, firstIndex: -1 };
-
   let count = 0;
   let firstIndex = -1;
   let pos = 0;
@@ -58,11 +86,11 @@ function countOccurrences(haystack: string, needle: string): { count: number; fi
   return { count, firstIndex };
 }
 
-function matchUnlinkedTermsInMarkdown(
-  rawMarkdown: string,
+function extractMentionSnippet(
+  markdown: string,
   terms: readonly string[],
 ): { readonly snippet: string; readonly matchCount: number } | null {
-  const cleaned = stripCodeAndWikilinks(rawMarkdown);
+  const cleaned = stripCodeAndWikilinks(markdown);
   let bestCount = 0;
   let bestIdx = -1;
   let matchedLen = 0;
@@ -85,25 +113,13 @@ function matchUnlinkedTermsInMarkdown(
   };
 }
 
-function makeUndirectedDocumentPairKey(a: DocumentId, b: DocumentId): string {
+function entityNodeKey(entityType: EntityType, entityId: string): string {
+  return `${entityType}:${entityId}`;
+}
+
+function makeUndirectedPairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
-
-export interface GraphServiceRepos {
-  readonly documentRepo: DocumentRepo;
-  readonly outlineRepo: OutlineRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
-  readonly spaceRepo: SpaceRepo;
-  readonly searchFtsRepo?: SearchFtsRepo | undefined;
-  readonly ragIndexRepo?: RagIndexRepo | undefined;
-}
-
-const WORKSPACE_GRAPH_CACHE_MAX_ENTRIES = 64;
-const SEMANTIC_GRAPH_MAX_CANDIDATES = 400;
-/** Hard bounds for the unlinked-mentions panel: no workspace-wide body scan, no unbounded result. */
-const MAX_UNLINKED_MENTION_CANDIDATE_DOCS = 100;
-const MAX_UNLINKED_MENTION_RESULTS = 50;
-const MAX_UNLINKED_MENTION_FALLBACK_DOCS = 100;
 
 function normalizeUnitVector(vec: readonly number[]): Float64Array | null {
   if (vec.length === 0) return null;
@@ -121,15 +137,41 @@ function normalizeUnitVector(vec: readonly number[]): Float64Array | null {
   return out;
 }
 
-function dotNormalized(a: Float64Array, b: Float64Array): number {
-  if (a.length !== b.length || a.length === 0) return 0;
+function dotUnitVectors(a: Float64Array, b: Float64Array): number {
+  if (a.length !== b.length) return 0;
   let dot = 0;
   for (let i = 0; i < a.length; i++) {
-    dot += (a.at(i) ?? 0) * (b.at(i) ?? 0);
+    dot += (a[i] ?? 0) * (b[i] ?? 0);
   }
-  if (dot > 1) return 1;
-  if (dot < -1) return -1;
   return dot;
+}
+
+type RawWorkspaceGraphNode = Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined };
+
+function buildSortedWorkspaceGraphNodes(
+  rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+  edges: readonly WorkspaceGraphEdge[],
+  includeIsolated: boolean,
+): WorkspaceGraphNode[] {
+  const degreeByKey = new Map<string, number>();
+  for (const edge of edges) {
+    const srcKey = entityNodeKey(edge.sourceType, edge.source);
+    const dstKey = entityNodeKey(edge.targetType, edge.target);
+    degreeByKey.set(srcKey, (degreeByKey.get(srcKey) ?? 0) + 1);
+    degreeByKey.set(dstKey, (degreeByKey.get(dstKey) ?? 0) + 1);
+  }
+  const nodes: WorkspaceGraphNode[] = [];
+  for (const [key, item] of rawNodes.entries()) {
+    const degree = degreeByKey.get(key) ?? 0;
+    if (!includeIsolated && degree === 0) continue;
+    nodes.push({
+      id: item.id, entityType: item.entityType, title: item.title,
+      ...(item.slug !== undefined ? { slug: item.slug } : {}),
+      ...(item.kind !== undefined ? { kind: item.kind } : {}),
+      spaceId: item.spaceId, tags: item.tags, updatedAt: item.updatedAt, degree,
+    });
+  }
+  return nodes.sort((a, b) => b.degree - a.degree || b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title));
 }
 
 export class GraphService {
@@ -138,125 +180,123 @@ export class GraphService {
     readonly WorkspaceGraphEdge[]
   >({ maxEntries: WORKSPACE_GRAPH_CACHE_MAX_ENTRIES });
 
-  constructor(
-    private readonly repos: GraphServiceRepos,
-    private readonly documentService: DocumentService,
-  ) {}
+  constructor(private readonly deps: GraphServiceDeps) {}
 
   async findUnlinkedMentions(
     principal: Principal,
     documentId: DocumentId,
   ): Promise<readonly UnlinkedMentionItem[]> {
-    const targetDoc = await this.documentService.getDocument(principal, documentId);
+    const { doc: targetDoc, allSpaces } = await loadAuthorizedActiveDocument(
+      { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+      principal,
+      documentId,
+      "read",
+    );
     const rawAliases = Array.isArray(targetDoc.properties?.aliases)
       ? targetDoc.properties.aliases.filter((v): v is string => typeof v === "string")
       : [];
-
     const terms = [...new Set([targetDoc.title, ...rawAliases].map((t) => t.trim()))].filter(
       (t) => t.length >= 2,
     );
     if (terms.length === 0) return [];
 
-    const candidateDocIds = await this.findMentionCandidateDocIds(principal, terms);
-    const mentions: UnlinkedMentionItem[] = [];
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    const linkPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_link");
+    if (docPushdown.isEmpty) return [];
 
-    for (const candidateId of candidateDocIds) {
-      if (candidateId === documentId) continue;
-      if (mentions.length >= MAX_UNLINKED_MENTION_RESULTS) break;
-      const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, candidateId);
+    const existingBacklinks = await this.deps.entityLinkRepo.listBacklinks(
+      principal.workspaceId,
+      "document",
+      documentId,
+      linkPushdown.isEmpty ? undefined : linkPushdown.filter,
+    );
+    const linkedSourceDocIds = new Set(
+      existingBacklinks
+        .filter((l) => l.srcType === "document")
+        .map((l) => l.srcId),
+    );
+
+    const candidateIds: DocumentId[] = [];
+    if (this.deps.searchFtsRepo) {
+      const seen = new Set<DocumentId>([documentId]);
+      for (const term of terms.slice(0, 5)) {
+        const hits = await this.deps.searchFtsRepo.searchFts(
+          principal.workspaceId,
+          term,
+          {
+            entityType: "document",
+            spaceIds: docPushdown.filter.spaceIds,
+            allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+            tagAllowlist: docPushdown.filter.tagAllowlist,
+            allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
+            includeSystem: docPushdown.filter.includeSystem,
+            limit: MAX_UNLINKED_MENTION_CANDIDATE_DOCS,
+          },
+        );
+        for (const hit of hits) {
+          if (hit.entityType !== "document") continue;
+          const docId = hit.entityId as DocumentId;
+          if (seen.has(docId) || linkedSourceDocIds.has(docId)) continue;
+          seen.add(docId);
+          candidateIds.push(docId);
+          if (candidateIds.length >= MAX_UNLINKED_MENTION_CANDIDATE_DOCS) break;
+        }
+      }
+    } else {
+      const summaries = await this.deps.documentRepo.listDocumentSummaries(
+        principal.workspaceId,
+        {
+          spaceIds: docPushdown.filter.spaceIds,
+          allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+          tagAllowlist: docPushdown.filter.tagAllowlist,
+          allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
+          limit: MAX_UNLINKED_MENTION_CANDIDATE_DOCS,
+        },
+      );
+      for (const s of summaries) {
+        if (s.id !== documentId && !linkedSourceDocIds.has(s.id)) {
+          candidateIds.push(s.id);
+        }
+      }
+    }
+
+    const docs = await Promise.all(
+      candidateIds.map((id) =>
+        this.deps.documentRepo.getDocumentById(principal.workspaceId, id),
+      ),
+    );
+    const results: UnlinkedMentionItem[] = [];
+    for (const doc of docs) {
       if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) continue;
       if (
-        !evaluateScopeAccess(
+        !hasScopeAccess(
           principal.scope,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          {
+            entityType: "document",
+            spaceId: doc.spaceId,
+            tags: doc.tags,
+          },
           allSpaces,
-        ).allowed
+        )
       ) {
         continue;
       }
-
-      if (doc.kind !== "outline") {
-        const docMatch = matchUnlinkedTermsInMarkdown(doc.contentMarkdown, terms);
-        if (docMatch) {
-          mentions.push({
-            documentId: doc.id,
-            documentTitle: doc.title,
-            spaceId: doc.spaceId,
-            kind: doc.kind,
-            nodeId: null,
-            snippet: docMatch.snippet,
-            matchCount: docMatch.matchCount,
-          });
-        }
-        continue;
-      }
-
-      const nodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
-      for (const node of nodes) {
-        if (mentions.length >= MAX_UNLINKED_MENTION_RESULTS) break;
-        const combined = [node.contentMarkdown, node.noteMarkdown].filter(Boolean).join(" ");
-        const nodeMatch = matchUnlinkedTermsInMarkdown(combined, terms);
-        if (nodeMatch) {
-          mentions.push({
-            documentId: doc.id,
-            documentTitle: doc.title,
-            spaceId: doc.spaceId,
-            kind: doc.kind,
-            nodeId: node.id,
-            snippet: nodeMatch.snippet,
-            matchCount: nodeMatch.matchCount,
-          });
-        }
-      }
-    }
-
-    return mentions;
-  }
-
-  /**
-   * Narrows the mention scan to documents the FTS index already matched for the title/aliases,
-   * instead of loading every document body and every outline node in the workspace. Falls back to
-   * the authorized summary scan only when no FTS repository is wired (e.g. a unit-test harness).
-   */
-  private async findMentionCandidateDocIds(
-    principal: Principal,
-    terms: readonly string[],
-  ): Promise<DocumentId[]> {
-    const ftsRepo = this.repos.searchFtsRepo;
-    if (!ftsRepo) {
-      const { documents } = await listAuthorizedSummaries(
-        { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo },
-        principal,
-        { maxDocuments: MAX_UNLINKED_MENTION_FALLBACK_DOCS },
-      );
-      return documents.map((d) => d.id);
-    }
-
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    const scopeFilter = buildScopeFilter(principal, allSpaces);
-    if (scopeFilter.isEmpty) return [];
-
-    const candidateIds: DocumentId[] = [];
-    const seen = new Set<DocumentId>();
-    for (const term of terms) {
-      if (candidateIds.length >= MAX_UNLINKED_MENTION_CANDIDATE_DOCS) break;
-      const hits = await ftsRepo.searchFts(principal.workspaceId, term, {
-        ...(scopeFilter.spaceIds ? { spaceIds: scopeFilter.spaceIds } : {}),
-        ...(scopeFilter.allowedKinds ? { allowedKinds: scopeFilter.allowedKinds } : {}),
-        ...(scopeFilter.tagAllowlist ? { tagAllowlist: scopeFilter.tagAllowlist } : {}),
-        includeSystem: false,
-        limit: MAX_UNLINKED_MENTION_CANDIDATE_DOCS,
+      const match = extractMentionSnippet(doc.contentMarkdown, terms);
+      if (!match) continue;
+      results.push({
+        documentId: doc.id,
+        documentTitle: doc.title,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        nodeId: null,
+        snippet: match.snippet,
+        matchCount: match.matchCount,
       });
-      for (const hit of hits) {
-        if (seen.has(hit.documentId)) continue;
-        seen.add(hit.documentId);
-        candidateIds.push(hit.documentId);
-        if (candidateIds.length >= MAX_UNLINKED_MENTION_CANDIDATE_DOCS) break;
-      }
+      if (results.length >= MAX_UNLINKED_MENTION_RESULTS) break;
     }
-    return candidateIds;
+
+    return results.sort((a, b) => b.matchCount - a.matchCount);
   }
 
   async getDocumentGraph(
@@ -265,89 +305,99 @@ export class GraphService {
     depthInput = 2,
   ): Promise<DocumentGraph> {
     const maxDepth = Math.min(Math.max(depthInput, 1), 2);
-    const centerDoc = await this.documentService.getDocument(principal, documentId);
-    if (centerDoc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
+    const { doc: centerDoc, allSpaces } = await loadAuthorizedActiveDocument(
+      { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+      principal,
+      documentId,
+      "read",
+    );
+    const linkPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_link");
 
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    const visibleDocMap = new Map<DocumentId, DocumentRecord>();
-    visibleDocMap.set(centerDoc.id, centerDoc);
-
-    const checkedCache = new Map<DocumentId, DocumentRecord | null>();
-    checkedCache.set(centerDoc.id, centerDoc);
-
+    const docCache = new Map<DocumentId, DocumentRecord | null>([
+      [centerDoc.id, centerDoc],
+    ]);
     const loadVisibleDoc = async (docId: DocumentId): Promise<DocumentRecord | null> => {
-      if (checkedCache.has(docId)) {
-        return checkedCache.get(docId) ?? null;
-      }
-      const loaded = await this.repos.documentRepo.getDocumentById(principal.workspaceId, docId);
+      if (docCache.has(docId)) return docCache.get(docId) ?? null;
+      const doc = await this.deps.documentRepo.getDocumentById(
+        principal.workspaceId,
+        docId,
+      );
       if (
-        !loaded ||
-        loaded.trashedAt !== null ||
-        isSystemInternalDocument(loaded) ||
-        !evaluateScopeAccess(
+        !doc ||
+        doc.trashedAt !== null ||
+        isSystemInternalDocument(doc) ||
+        !hasScopeAccess(
           principal.scope,
           "read",
-          { spaceId: loaded.spaceId, kind: loaded.kind, tags: loaded.tags },
+          {
+            entityType: "document",
+            spaceId: doc.spaceId,
+            tags: doc.tags,
+          },
           allSpaces,
-        ).allowed
+        )
       ) {
-        checkedCache.set(docId, null);
+        docCache.set(docId, null);
         return null;
       }
-      checkedCache.set(docId, loaded);
-      visibleDocMap.set(loaded.id, loaded);
-      return loaded;
+      docCache.set(docId, doc);
+      return doc;
     };
 
-    const depthById = new Map<DocumentId, number>([[centerDoc.id, 0]]);
-    const frontier: Array<{ id: DocumentId; depth: number }> = [{ id: centerDoc.id, depth: 0 }];
-    const edgeMap = new Map<LinkId, DocumentGraphEdge>();
+    const nodeDepths = new Map<DocumentId, number>([[centerDoc.id, 0]]);
+    const edgeByKey = new Map<string, DocumentGraphEdge>();
+    let frontier: DocumentId[] = [centerDoc.id];
 
-    while (frontier.length > 0) {
-      const current = frontier.shift();
-      if (!current || current.depth >= maxDepth) continue;
+    for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
+      const nextFrontier: DocumentId[] = [];
+      for (const curDocId of frontier) {
+        const [outgoing, incoming] = await Promise.all([
+          this.deps.entityLinkRepo.listOutgoingLinks(
+            principal.workspaceId,
+            "document",
+            curDocId,
+          ),
+          this.deps.entityLinkRepo.listBacklinks(
+            principal.workspaceId,
+            "document",
+            curDocId,
+            linkPushdown.isEmpty ? undefined : linkPushdown.filter,
+          ),
+        ]);
 
-      const [outgoing, incoming] = await Promise.all([
-        this.repos.revisionLinkRepo.listOutgoingLinks(principal.workspaceId, current.id),
-        this.repos.revisionLinkRepo.listBacklinks(principal.workspaceId, current.id),
-      ]);
-
-      const referencedIds = new Set<DocumentId>();
-      for (const link of [...outgoing, ...incoming]) {
-        if (!link.targetDocumentId) continue;
-        referencedIds.add(link.sourceDocumentId);
-        referencedIds.add(link.targetDocumentId);
-      }
-      await Promise.all([...referencedIds].map((id) => loadVisibleDoc(id)));
-
-      for (const link of [...outgoing, ...incoming]) {
-        if (!link.targetDocumentId) continue;
-        if (!visibleDocMap.has(link.sourceDocumentId) || !visibleDocMap.has(link.targetDocumentId)) {
-          continue;
+        for (const link of [...outgoing, ...incoming]) {
+          if (link.srcType !== "document" || link.dstType !== "document" || !link.dstId) {
+            continue;
+          }
+          const srcDocId = link.srcId as DocumentId;
+          const dstDocId = link.dstId as DocumentId;
+          const [srcVisible, dstVisible] = await Promise.all([
+            loadVisibleDoc(srcDocId),
+            loadVisibleDoc(dstDocId),
+          ]);
+          if (!srcVisible || !dstVisible) continue;
+          const key = `${srcDocId}->${dstDocId}`;
+          if (!edgeByKey.has(key)) {
+            edgeByKey.set(key, {
+              id: link.id,
+              sourceDocumentId: srcDocId,
+              targetDocumentId: dstDocId,
+              anchorText: link.anchor?.quote ?? link.dstUnresolvedKey ?? null,
+            });
+          }
+          const neighborId = srcDocId === curDocId ? dstDocId : srcDocId;
+          if (!nodeDepths.has(neighborId)) {
+            nodeDepths.set(neighborId, depth + 1);
+            nextFrontier.push(neighborId);
+          }
         }
-
-        edgeMap.set(link.id, {
-          id: link.id,
-          sourceDocumentId: link.sourceDocumentId,
-          targetDocumentId: link.targetDocumentId,
-          anchorText: link.anchorText,
-        });
-
-        const neighborId =
-          link.sourceDocumentId === current.id ? link.targetDocumentId : link.sourceDocumentId;
-        if (!depthById.has(neighborId)) {
-          const nextDepth = current.depth + 1;
-          depthById.set(neighborId, nextDepth);
-          frontier.push({ id: neighborId, depth: nextDepth });
-        }
       }
+      frontier = nextFrontier;
     }
 
     const nodes: DocumentGraphNode[] = [];
-    for (const [docId, depth] of depthById.entries()) {
-      const doc = visibleDocMap.get(docId);
+    for (const [docId, depth] of nodeDepths.entries()) {
+      const doc = docCache.get(docId);
       if (!doc) continue;
       nodes.push({
         id: doc.id,
@@ -363,327 +413,277 @@ export class GraphService {
     return {
       centerDocumentId: centerDoc.id,
       nodes,
-      edges: [...edgeMap.values()],
+      edges: [...edgeByKey.values()],
     };
+  }
+
+  private async resolveWorkspaceGraphScope(
+    principal: Principal,
+    query: WorkspaceGraphQuery,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+  ): Promise<Set<SpaceId> | undefined> {
+    let scopedSpaceIds: Set<SpaceId> | undefined;
+    if (query.spaceId) {
+      if (!allSpaces.some((s) => s.id === query.spaceId)) {
+        throw new InkadeError("NOT_FOUND", `Space "${query.spaceId}" not found`);
+      }
+      assertScope(principal.scope, "read", { entityType: query.entityTypes?.[0] ?? "document", spaceId: query.spaceId }, allSpaces);
+      scopedSpaceIds = collectSpaceSubtreeIds(query.spaceId, allSpaces);
+    }
+    if (query.projectId) {
+      await loadAuthorizedProject(
+        { projectRepo: this.deps.projectRepo, spaceRepo: this.deps.spaceRepo, entityTagRepo: this.deps.entityTagRepo },
+        principal, query.projectId, "read",
+      );
+    }
+    return scopedSpaceIds;
+  }
+
+  private async collectDocumentGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    if (docPushdown.isEmpty) return;
+    const PAGE_SIZE = 500;
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const docs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+        spaceIds: docPushdown.filter.spaceIds,
+        allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+        tagAllowlist: docPushdown.filter.tagAllowlist,
+        allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
+        kind: query.kind, tag: tagFilter, limit: PAGE_SIZE, offset,
+      });
+      for (const doc of docs) {
+        if (isSystemInternalDocument(doc)) continue;
+        if (scopedSpaceIds && !scopedSpaceIds.has(doc.spaceId)) continue;
+        rawNodes.set(entityNodeKey("document", doc.id), {
+          id: doc.id, entityType: "document", title: doc.title, slug: doc.slug, kind: doc.kind,
+          spaceId: doc.spaceId, tags: doc.tags, updatedAt: doc.updatedAt, excerpt: doc.excerpt ?? "",
+        });
+      }
+      if (docs.length < PAGE_SIZE) break;
+    }
+  }
+
+  private async collectTaskGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const taskPushdown = buildEntityScopePushdown(principal, allSpaces, "task");
+    if (taskPushdown.isEmpty) return;
+    const res = await this.deps.taskRepo.listTasks(principal.workspaceId, {
+      projectId: query.projectId, tag: tagFilter, limit: 200, scope: taskPushdown.filter,
+    });
+    for (const task of res.tasks) {
+      if (scopedSpaceIds && !scopedSpaceIds.has(task.spaceId)) continue;
+      rawNodes.set(entityNodeKey("task", task.id), {
+        id: task.id, entityType: "task", title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
+        spaceId: task.spaceId, tags: task.tags, updatedAt: task.updatedAt,
+      });
+    }
+  }
+
+  private async collectProjectGraphNodes(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    query: WorkspaceGraphQuery,
+    tagFilter: string | undefined,
+    scopedSpaceIds: ReadonlySet<SpaceId> | undefined,
+    rawNodes: Map<string, RawWorkspaceGraphNode>,
+  ): Promise<void> {
+    const projPushdown = buildEntityScopePushdown(principal, allSpaces, "project");
+    if (projPushdown.isEmpty) return;
+    const projects = await this.deps.projectRepo.listProjects(principal.workspaceId, { scope: projPushdown.filter });
+    for (const p of projects) {
+      if ((query.projectId && p.id !== query.projectId) || (scopedSpaceIds && !scopedSpaceIds.has(p.spaceId))) continue;
+      const tags = await this.deps.entityTagRepo.listTagsForEntity(principal.workspaceId, "project", p.id);
+      if (tagFilter && !tags.includes(tagFilter)) continue;
+      rawNodes.set(entityNodeKey("project", p.id), {
+        id: p.id, entityType: "project", title: p.name, slug: p.slug, spaceId: p.spaceId, tags, updatedAt: p.updatedAt,
+      });
+    }
+  }
+
+  private async collectWorkspaceGraphEdges(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+  ): Promise<{ readonly edges: WorkspaceGraphEdge[]; readonly explicitPairs: Set<string> }> {
+    const edges: WorkspaceGraphEdge[] = [];
+    const explicitPairs = new Set<string>();
+    const linkPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_link");
+    if (!linkPushdown.isEmpty) {
+      const rawEdges = await this.deps.entityLinkRepo.listWorkspaceEdges(principal.workspaceId, linkPushdown.filter);
+      for (const e of rawEdges) {
+        const srcKey = entityNodeKey(e.srcType, e.srcId);
+        const dstKey = entityNodeKey(e.dstType, e.dstId);
+        if (!rawNodes.has(srcKey) || !rawNodes.has(dstKey) || srcKey === dstKey) continue;
+        explicitPairs.add(makeUndirectedPairKey(srcKey, dstKey));
+        edges.push({
+          id: `${srcKey}->${dstKey}:${e.relationKind}`, sourceType: e.srcType, source: e.srcId,
+          targetType: e.dstType, target: e.dstId, relationKind: e.relationKind, kind: "explicit", weight: 1,
+        });
+      }
+    }
+    const mirrorPairs = await this.deps.outlineRepo.listWorkspaceMirrorNodePairs(principal.workspaceId);
+    const seenMirrorPairs = new Set<string>();
+    for (const mp of mirrorPairs) {
+      const srcKey = entityNodeKey("document", mp.mirrorDocumentId);
+      const dstKey = entityNodeKey("document", mp.targetDocumentId);
+      if (!rawNodes.has(srcKey) || !rawNodes.has(dstKey) || srcKey === dstKey) continue;
+      const pairKey = makeUndirectedPairKey(srcKey, dstKey);
+      if (seenMirrorPairs.has(pairKey)) continue;
+      seenMirrorPairs.add(pairKey);
+      explicitPairs.add(pairKey);
+      edges.push({
+        id: `mirror:${pairKey}`, sourceType: "document", source: mp.mirrorDocumentId,
+        targetType: "document", target: mp.targetDocumentId, kind: "mirror", weight: 0.9,
+      });
+    }
+    return { edges, explicitPairs };
+  }
+
+  private async appendSemanticGraphEdges(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
+    explicitPairs: ReadonlySet<string>,
+    semanticThreshold: number,
+    edges: WorkspaceGraphEdge[],
+  ): Promise<void> {
+    if (rawNodes.size < 2) return;
+    const pool = [...rawNodes.entries()]
+      .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
+      .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES);
+    const cacheKey = `${principal.workspaceId}:${pool.length}:${semanticThreshold}:${explicitPairs.size}:${fnv1a32(pool.map(([k, v]) => `${k}:${v.updatedAt}`).join("|"))}`;
+    let semanticEdges = this.semanticGraphCache.get(cacheKey);
+    if (!semanticEdges) {
+      semanticEdges = await this.computeSemanticEdges(principal, allSpaces, pool, explicitPairs, semanticThreshold);
+      this.semanticGraphCache.set(cacheKey, semanticEdges);
+    }
+    edges.push(...semanticEdges);
   }
 
   async getWorkspaceGraph(
     principal: Principal,
-    query: WorkspaceGraphQuery = {},
+    rawQuery: Partial<WorkspaceGraphQuery> = {},
   ): Promise<WorkspaceGraph> {
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    const query = workspaceGraphQuerySchema.parse(rawQuery);
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+    const scopedSpaceIds = await this.resolveWorkspaceGraphScope(principal, query, allSpaces);
+    const requestedTypes: readonly EntityType[] = query.kind
+      ? ["document"]
+      : query.entityTypes?.length ? query.entityTypes : ["document", "task", "project"];
+    const tagFilter = query.tag ? normalizeTagKey(query.tag) || undefined : undefined;
+    const rawNodes = new Map<string, RawWorkspaceGraphNode>();
 
-    let spaceFilterSet: Set<SpaceId> | null = null;
-    if (query.spaceId) {
-      const targetExists = allSpaces.some((s) => s.id === query.spaceId);
-      if (!targetExists) {
-        return { nodes: [], edges: [] };
-      }
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: query.spaceId, resourceType: "space" },
-        allSpaces,
-      );
-      spaceFilterSet = collectSpaceSubtreeIds(query.spaceId, allSpaces);
+    if (requestedTypes.includes("document")) {
+      await this.collectDocumentGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
+    }
+    if (requestedTypes.includes("task")) {
+      await this.collectTaskGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
+    }
+    if (requestedTypes.includes("project")) {
+      await this.collectProjectGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
     }
 
-    const { documents: authorizedDocs } = await listAuthorizedSummaries(
-      {
-        documentRepo: this.repos.documentRepo,
-        spaceRepo: this.repos.spaceRepo,
-      },
-      principal,
-      {
-        allSpaces,
-        ...(spaceFilterSet ? { spaceIds: [...spaceFilterSet] } : {}),
-        ...(query.kind !== undefined ? { kind: query.kind } : {}),
-        ...(query.tag !== undefined ? { tag: query.tag } : {}),
-        includeTrashed: false,
-        includeSystem: false,
-        batchSize: 500,
-      },
-    );
-
-    const visibleDocs = authorizedDocs.filter((doc) => {
-      if (doc.trashedAt !== null || isSystemInternalDocument(doc)) return false;
-      if (spaceFilterSet && !spaceFilterSet.has(doc.spaceId)) return false;
-      if (query.kind && doc.kind !== query.kind) return false;
-      if (query.tag && !doc.tags.includes(query.tag)) return false;
-      return true;
-    });
-
-    if (visibleDocs.length === 0) {
-      return { nodes: [], edges: [] };
+    const { edges, explicitPairs } = await this.collectWorkspaceGraphEdges(principal, allSpaces, rawNodes);
+    if (query.includeSemantic !== false) {
+      await this.appendSemanticGraphEdges(principal, allSpaces, rawNodes, explicitPairs, query.semanticThreshold ?? 0.32, edges);
     }
-
-    const visibleIds = new Set<DocumentId>();
-    let maxUpdatedAt = "";
-    let docsDigest = 0x811c9dc5;
-    for (const doc of visibleDocs) {
-      visibleIds.add(doc.id);
-      if (doc.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = doc.updatedAt;
-      }
-      docsDigest = (docsDigest ^ fnv1a32(doc.id)) >>> 0;
-    }
-    const includeSemantic = query.includeSemantic !== false;
-
-    const [rawLinks, rawMirrors] = await Promise.all([
-      this.repos.revisionLinkRepo.listWorkspaceDocumentLinks(principal.workspaceId),
-      this.repos.outlineRepo.listWorkspaceMirrorNodePairs(principal.workspaceId),
-    ]);
-
-    const edges: WorkspaceGraphEdge[] = [];
-    const explicitPairs = new Set<string>();
-    const mirrorPairs = new Set<string>();
-
-    let explicitDigest = 0x811c9dc5;
-    for (const link of rawLinks) {
-      if (
-        !visibleIds.has(link.sourceDocumentId) ||
-        !visibleIds.has(link.targetDocumentId) ||
-        link.sourceDocumentId === link.targetDocumentId
-      ) {
-        continue;
-      }
-      const pairKey = makeUndirectedDocumentPairKey(link.sourceDocumentId, link.targetDocumentId);
-      if (!explicitPairs.has(pairKey)) {
-        explicitPairs.add(pairKey);
-        explicitDigest = (explicitDigest ^ fnv1a32(pairKey)) >>> 0;
-      }
-      edges.push({
-        id: `explicit:${link.sourceDocumentId}:${link.targetDocumentId}`,
-        source: link.sourceDocumentId,
-        target: link.targetDocumentId,
-        kind: "explicit",
-        weight: 1,
-      });
-    }
-
-    for (const mirror of rawMirrors) {
-      if (
-        !visibleIds.has(mirror.mirrorDocumentId) ||
-        !visibleIds.has(mirror.targetDocumentId) ||
-        mirror.mirrorDocumentId === mirror.targetDocumentId
-      ) {
-        continue;
-      }
-      const pairKey = makeUndirectedDocumentPairKey(mirror.mirrorDocumentId, mirror.targetDocumentId);
-      if (mirrorPairs.has(pairKey)) continue;
-      mirrorPairs.add(pairKey);
-      edges.push({
-        id: `mirror:${pairKey}`,
-        source: mirror.mirrorDocumentId,
-        target: mirror.targetDocumentId,
-        kind: "mirror",
-        weight: 0.95,
-      });
-    }
-
-    if (includeSemantic && visibleDocs.length >= 2) {
-      const semanticThreshold = query.semanticThreshold ?? 0.45;
-      const cacheKey = [
-        principal.workspaceId,
-        visibleDocs.length,
-        maxUpdatedAt,
-        semanticThreshold,
-        includeSemantic ? "1" : "0",
-        docsDigest.toString(36),
-        explicitPairs.size,
-        explicitDigest.toString(36),
-      ].join("|");
-
-      let semanticEdges = this.semanticGraphCache.get(cacheKey);
-      if (!semanticEdges) {
-        semanticEdges = await this.computeSemanticEdges({
-          workspaceId: principal.workspaceId,
-          visibleDocs,
-          explicitPairs,
-          semanticThreshold,
-        });
-        this.semanticGraphCache.set(cacheKey, semanticEdges);
-      }
-      for (const edge of semanticEdges) {
-        edges.push(edge);
-      }
-    }
-
-    const degreeById = new Map<DocumentId, number>();
-    for (const edge of edges) {
-      degreeById.set(edge.source, (degreeById.get(edge.source) ?? 0) + 1);
-      degreeById.set(edge.target, (degreeById.get(edge.target) ?? 0) + 1);
-    }
-
-    const includeIsolated = query.includeIsolated !== false;
-    const nodes: WorkspaceGraphNode[] = [];
-    for (const doc of visibleDocs) {
-      const degree = degreeById.get(doc.id) ?? 0;
-      if (!includeIsolated && degree === 0) continue;
-      nodes.push({
-        id: doc.id,
-        title: doc.title,
-        slug: doc.slug,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
-        tags: doc.tags,
-        updatedAt: doc.updatedAt,
-        degree,
-      });
-    }
-
-    nodes.sort(
-      (a, b) =>
-        b.degree - a.degree ||
-        b.updatedAt.localeCompare(a.updatedAt) ||
-        a.title.localeCompare(b.title),
-    );
-
-    return { nodes, edges };
+    return { nodes: buildSortedWorkspaceGraphNodes(rawNodes, edges, query.includeIsolated !== false), edges };
   }
 
-  private async computeSemanticEdges(params: {
-    readonly workspaceId: Principal["workspaceId"];
-    readonly visibleDocs: readonly DocumentSummary[];
-    readonly explicitPairs: ReadonlySet<string>;
-    readonly semanticThreshold: number;
-  }): Promise<WorkspaceGraphEdge[]> {
-    const { workspaceId, visibleDocs, explicitPairs, semanticThreshold } = params;
-    const semanticPool =
-      visibleDocs.length > SEMANTIC_GRAPH_MAX_CANDIDATES
-        ? [...visibleDocs]
-            .sort(
-              (a, b) =>
-                b.updatedAt.localeCompare(a.updatedAt) ||
-                (a.pinned === b.pinned ? 0 : b.pinned ? 1 : -1) ||
-                a.id.localeCompare(b.id),
-            )
-            .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES)
-        : visibleDocs;
-
-    const semanticPoolIds = new Set(semanticPool.map((d) => d.id));
-    const rawChunkVectors = this.repos.ragIndexRepo
-      ? await this.repos.ragIndexRepo.listDocumentChunkVectors(workspaceId, {
-          docIds: [...semanticPoolIds],
-        })
-      : [];
-
-    const primaryStoredMap = buildPrimaryDocVectorMap(rawChunkVectors, semanticPoolIds);
-    const poolStoredVecs = new Array<Float64Array | null>(semanticPool.length);
-    const poolFallbackVecs = new Array<Float64Array | null>(semanticPool.length);
-    for (let i = 0; i < semanticPool.length; i++) {
-      const doc = semanticPool[i];
-      if (!doc) continue;
-      const stored = primaryStoredMap?.get(doc.id);
-      poolStoredVecs[i] = stored ? normalizeUnitVector(stored) : null;
-      poolFallbackVecs[i] = null;
+  private async computeSemanticEdges(
+    principal: Principal,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    pool: readonly [
+      string,
+      Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined },
+    ][],
+    explicitPairs: ReadonlySet<string>,
+    semanticThreshold: number,
+  ): Promise<WorkspaceGraphEdge[]> {
+    const vectorByKey = new Map<string, Float64Array>();
+    if (this.deps.ragIndexRepo) {
+      const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+      const rows = await this.deps.ragIndexRepo.listEntityChunkVectors(
+        principal.workspaceId,
+        {
+          spaceIds: pushdown.filter.spaceIds,
+          tagAllowlist: pushdown.filter.tagAllowlist,
+          allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+          includeSystem: pushdown.filter.includeSystem,
+        },
+      );
+      const grouped = new Map<string, number[][]>();
+      for (const row of rows) {
+        const key = entityNodeKey(row.entityType, row.entityId);
+        const list = grouped.get(key);
+        const vec = [...row.vector];
+        if (list) list.push(vec);
+        else grouped.set(key, [vec]);
+      }
+      for (const [key, vecs] of grouped.entries()) {
+        const avg = averageVectors(vecs);
+        const unit = avg ? normalizeUnitVector(avg) : null;
+        if (unit) vectorByKey.set(key, unit);
+      }
     }
 
-    const getPoolFallback = (idx: number): Float64Array | null => {
-      const existing = poolFallbackVecs[idx] ?? null;
-      if (existing !== null) return existing;
-      const doc = semanticPool[idx];
-      if (!doc) return null;
+    const fallbackVec = (
+      key: string,
+      node: Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined },
+    ): Float64Array | null => {
+      const existing = vectorByKey.get(key);
+      if (existing) return existing;
       const computed = normalizeUnitVector(
         computeLocalTextEmbedding(
-          `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
+          `${node.title}\n${node.tags.join(" ")}\n${node.excerpt ?? ""}`,
           DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
         ),
       );
-      poolFallbackVecs[idx] = computed;
+      if (computed) vectorByKey.set(key, computed);
       return computed;
     };
 
-    const topNeighborsByDoc = new Map<
-      DocumentId,
-      Array<{ readonly targetId: DocumentId; readonly score: number }>
-    >();
-
-    for (let i = 0; i < semanticPool.length; i++) {
-      const a = semanticPool[i];
-      if (!a) continue;
-      const storedA = poolStoredVecs[i] ?? null;
-      for (let j = i + 1; j < semanticPool.length; j++) {
-        const b = semanticPool[j];
-        if (!b) continue;
-        const pairKey = makeUndirectedDocumentPairKey(a.id, b.id);
-        if (explicitPairs.has(pairKey)) continue;
-
-        const storedB = poolStoredVecs[j] ?? null;
-        let similarity = 0;
-        if (storedA && storedB && storedA.length === storedB.length) {
-          similarity = dotNormalized(storedA, storedB);
-        } else {
-          const fbA = getPoolFallback(i);
-          const fbB = getPoolFallback(j);
-          if (fbA && fbB) similarity = dotNormalized(fbA, fbB);
+    const result: WorkspaceGraphEdge[] = [];
+    for (let i = 0; i < pool.length; i++) {
+      const entryA = pool[i];
+      if (!entryA) continue;
+      const [keyA, nodeA] = entryA;
+      const vecA = fallbackVec(keyA, nodeA);
+      if (!vecA) continue;
+      for (let j = i + 1; j < pool.length; j++) {
+        const entryB = pool[j];
+        if (!entryB) continue;
+        const [keyB, nodeB] = entryB;
+        if (explicitPairs.has(makeUndirectedPairKey(keyA, keyB))) continue;
+        const vecB = fallbackVec(keyB, nodeB);
+        if (!vecB) continue;
+        const sim = dotUnitVectors(vecA, vecB);
+        if (sim >= semanticThreshold) {
+          result.push({
+            id: `semantic:${keyA}:${keyB}`,
+            sourceType: nodeA.entityType,
+            source: nodeA.id,
+            targetType: nodeB.entityType,
+            target: nodeB.id,
+            kind: "semantic",
+            weight: Number(sim.toFixed(3)),
+          });
         }
-        if (similarity < semanticThreshold) continue;
-
-        appendTopNeighbor(topNeighborsByDoc, a.id, b.id, similarity);
-        appendTopNeighbor(topNeighborsByDoc, b.id, a.id, similarity);
       }
     }
-
-    const semanticCandidates = new Map<string, WorkspaceGraphEdge>();
-    for (const [docId, neighbors] of topNeighborsByDoc.entries()) {
-      neighbors.sort((x, y) => y.score - x.score);
-      for (const n of neighbors.slice(0, 3)) {
-        const pairKey = makeUndirectedDocumentPairKey(docId, n.targetId);
-        if (semanticCandidates.has(pairKey)) continue;
-        const [source, target] = docId < n.targetId ? [docId, n.targetId] : [n.targetId, docId];
-        semanticCandidates.set(pairKey, {
-          id: `semantic:${pairKey}`,
-          source,
-          target,
-          kind: "semantic",
-          weight: Number(n.score.toFixed(4)),
-        });
-      }
-    }
-
-    return [...semanticCandidates.values()];
+    return result;
   }
-}
-
-function buildPrimaryDocVectorMap(
-  rawChunkVectors: readonly { readonly modelKey: string; readonly docId: DocumentId; readonly vector: readonly number[] }[],
-  semanticPoolIds: ReadonlySet<DocumentId>,
-): Map<DocumentId, readonly number[]> | null {
-  const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
-  for (const row of rawChunkVectors) {
-    if (!semanticPoolIds.has(row.docId) || row.vector.length === 0) continue;
-    let modelMap = byModelChunks.get(row.modelKey);
-    if (!modelMap) {
-      modelMap = new Map();
-      byModelChunks.set(row.modelKey, modelMap);
-    }
-    const vecs = modelMap.get(row.docId);
-    if (vecs) vecs.push(row.vector);
-    else modelMap.set(row.docId, [row.vector]);
-  }
-
-  let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;
-  for (const docVecsMap of byModelChunks.values()) {
-    const centroids = new Map<DocumentId, readonly number[]>();
-    for (const [docId, vecs] of docVecsMap.entries()) {
-      const centroid = averageVectors(vecs);
-      if (centroid.length > 0) centroids.set(docId, centroid);
-    }
-    if (centroids.size > (primaryStoredMap?.size ?? 0)) {
-      primaryStoredMap = centroids;
-    }
-  }
-  return primaryStoredMap;
-}
-
-function appendTopNeighbor(
-  map: Map<DocumentId, Array<{ readonly targetId: DocumentId; readonly score: number }>>,
-  fromId: DocumentId,
-  toId: DocumentId,
-  score: number,
-): void {
-  const list = map.get(fromId);
-  if (list) list.push({ targetId: toId, score });
-  else map.set(fromId, [{ targetId: toId, score }]);
 }

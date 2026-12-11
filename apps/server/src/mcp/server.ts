@@ -1,24 +1,16 @@
-import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  documentIdSchema,
-  evaluateScopeAccess,
-  InkadeError,
   INKADE_MCP_INSTRUCTIONS,
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   parseMcpToolsets,
-  resolveDocumentDisplayTitle,
   selectVisibleMcpTools,
-  todayLocalDateString,
   type AgentToolActivityPayload,
   type AuditBatchId,
-  type DocumentId,
-  type DocumentKind,
   type InkadeMcpToolName,
   type InkadeToolArgsMap,
   type McpToolset,
-  type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
@@ -36,7 +28,6 @@ import {
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
-import { getAllWorkspaceSpaces } from "../services/scope-guard.ts";
 import type { Principal } from "../types.ts";
 import {
   mcpFailure,
@@ -51,13 +42,14 @@ import {
   registerMcpAppsExtension,
   supportsMcpAppsUi,
 } from "./mcp-apps.ts";
-import {
-  mcpSuccess,
-  projectDocumentReadForMcp,
-  projectOutlineNodeForMcp,
-  projectWhoAmIScopeForMcp,
-} from "./projections.ts";
+import { mcpSuccess } from "./projections.ts";
 import { registerInkadeMcpPrompts } from "./prompts.ts";
+import { registerInkadeMcpResources } from "./resources.ts";
+import {
+  extractTaskAndProjectArgIds,
+  resolveMcpToolScopeTarget,
+  type ResolvedMcpSseTarget,
+} from "./sse-target.ts";
 
 export {
   mcpFailure,
@@ -67,6 +59,27 @@ export {
 };
 
 export const REGISTERED_MCP_TOOL_NAMES = INKADE_MCP_TOOL_NAMES;
+
+const MCP_READ_ONLY_SUBACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  manage_task: new Set(["get"]),
+  manage_project: new Set(["get"]),
+  manage_comment: new Set(["list"]),
+  manage_entity_link: new Set(["list"]),
+};
+
+function shouldEmitMcpSyncPoke(
+  toolName: InkadeMcpToolName,
+  rawArgs: Record<string, unknown>,
+  mutating: boolean,
+): boolean {
+  if (!mutating || toolName === "poll_wake_events") return false;
+  const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
+  if (def.actionCategory !== "write" && def.actionCategory !== "remove" && def.requiredPermission === "read") {
+    return false;
+  }
+  const readActions = MCP_READ_ONLY_SUBACTIONS[toolName];
+  return !(readActions && typeof rawArgs.action === "string" && readActions.has(rawArgs.action));
+}
 
 export interface McpVisibleToolPartition {
   readonly visible: readonly (typeof INKADE_TOOL_DEFINITIONS)[number][];
@@ -96,13 +109,8 @@ export function createInkadeMcpServer(
 ): McpServer {
   const activeToolsets = deps.activeToolsets ?? parseMcpToolsets(undefined);
   const server = new McpServer(
-    {
-      name: "inkade",
-      version: "0.2.0",
-    },
-    {
-      instructions: INKADE_MCP_INSTRUCTIONS,
-    },
+    { name: "inkade", version: "0.2.0" },
+    { instructions: INKADE_MCP_INSTRUCTIONS },
   );
 
   const handlers = createMcpToolHandlers({
@@ -111,58 +119,13 @@ export function createInkadeMcpServer(
     activeToolsets,
   });
 
-  async function resolveToolScopeTarget(
-    documentId: DocumentId | null,
-    spaceId: SpaceId | null,
-  ): Promise<{
-    readonly spaceId: SpaceId | null;
-    readonly documentId?: DocumentId | undefined;
-    readonly documentKind?: DocumentKind | undefined;
-    readonly tags?: readonly string[] | undefined;
-  }> {
-    if (!documentId && !spaceId) {
-      return { spaceId: null };
-    }
-    try {
-      const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
-      if (documentId) {
-        const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, documentId);
-        if (
-          doc &&
-          doc.trashedAt === null &&
-          evaluateScopeAccess(
-            principal.scope,
-            "read",
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-            allSpaces,
-          ).allowed
-        ) {
-          return {
-            spaceId: doc.spaceId,
-            documentId: doc.id,
-            documentKind: doc.kind,
-            tags: doc.tags,
-          };
-        }
-        return { spaceId: null };
-      }
-      if (
-        spaceId &&
-        evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId, resourceType: "space" },
-          allSpaces,
-        ).allowed
-      ) {
-        return { spaceId };
-      }
-      // SSE metadata enrichment is best-effort and must not fail tool execution
-    } catch (err) {
-      deps.logger?.warn({ err, documentId, spaceId }, "Failed to enrich MCP SSE metadata");
-    }
-    return { spaceId: null };
-  }
+  const sseTargetDeps = {
+    spaceRepo: deps.spaceRepo,
+    documentRepo: deps.documentRepo,
+    services,
+    principal,
+    logger: deps.logger,
+  };
 
   async function runTool<K extends InkadeMcpToolName>(
     toolName: K,
@@ -170,6 +133,7 @@ export function createInkadeMcpServer(
     signal?: AbortSignal,
   ) {
     const targetIds = extractAuditTargetIds(rawArgs, { requirePrefixed: true });
+    const extraIds = extractTaskAndProjectArgIds(rawArgs);
     const { spaceId: argSpaceId, documentId: argDocumentId, artifactId: argArtifactId } = targetIds;
     const mutating = resolveDynamicMutatingOp(
       toolName,
@@ -184,7 +148,7 @@ export function createInkadeMcpServer(
     const sseHub = deps.sseHub;
     const sseActive = sseHub?.hasActiveListeners() ?? false;
     const startMeta = sseActive
-      ? await resolveToolScopeTarget(argDocumentId, argSpaceId)
+      ? await resolveMcpToolScopeTarget(sseTargetDeps, argDocumentId, argSpaceId, extraIds)
       : { spaceId: null };
     if (sseHub) {
       const startPayload: AgentToolActivityPayload = {
@@ -200,6 +164,8 @@ export function createInkadeMcpServer(
           type: "agent.tool.started",
           workspaceId: principal.workspaceId,
           spaceId: startMeta.spaceId,
+          entityType: startMeta.entityType,
+          entityId: startMeta.entityId,
           documentId: startMeta.documentId,
           documentKind: startMeta.documentKind,
           tags: startMeta.tags,
@@ -262,20 +228,16 @@ export function createInkadeMcpServer(
             return [];
           });
         if (piggybackWakes.length > 0) {
-          finalResult = {
-            ...rawResult,
-            _inkadeWakeMessages: piggybackWakes,
-          };
+          finalResult = { ...rawResult, _inkadeWakeMessages: piggybackWakes };
         }
       }
 
       if (sseHub) {
         const effectiveDocId = sink.documentId ?? argDocumentId;
         const effectiveSpaceId = sink.spaceId ?? argSpaceId;
-        const finalMeta = !sseActive
+        const finalMeta: ResolvedMcpSseTarget = !sseActive
           ? { spaceId: null }
-          : sink.spaceId !== undefined &&
-              (!effectiveDocId || sink.documentKind !== undefined)
+          : sink.spaceId !== undefined && (!effectiveDocId || sink.documentKind !== undefined)
             ? {
                 spaceId: sink.spaceId,
                 documentId: sink.documentId ?? undefined,
@@ -285,7 +247,12 @@ export function createInkadeMcpServer(
             : effectiveDocId === (startMeta.documentId ?? null) &&
                 effectiveSpaceId === startMeta.spaceId
               ? startMeta
-              : await resolveToolScopeTarget(effectiveDocId, effectiveSpaceId);
+              : await resolveMcpToolScopeTarget(
+                  sseTargetDeps,
+                  effectiveDocId,
+                  effectiveSpaceId,
+                  extraIds,
+                );
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
           transport: "mcp",
@@ -301,6 +268,8 @@ export function createInkadeMcpServer(
             type: "agent.tool.finished",
             workspaceId: principal.workspaceId,
             spaceId: finalMeta.spaceId,
+            entityType: finalMeta.entityType,
+            entityId: finalMeta.entityId,
             documentId: finalMeta.documentId,
             documentKind: finalMeta.documentKind,
             tags: finalMeta.tags,
@@ -309,6 +278,10 @@ export function createInkadeMcpServer(
           },
           { transient: true },
         );
+      }
+
+      if (shouldEmitMcpSyncPoke(toolName, rawArgs, mutating)) {
+        await services.publishRestSyncPoke?.(principal.workspaceId);
       }
 
       return mcpSuccess(finalResult);
@@ -331,6 +304,8 @@ export function createInkadeMcpServer(
             type: "agent.tool.finished",
             workspaceId: principal.workspaceId,
             spaceId: startMeta.spaceId,
+            entityType: startMeta.entityType,
+            entityId: startMeta.entityId,
             documentId: startMeta.documentId,
             documentKind: startMeta.documentKind,
             tags: startMeta.tags,
@@ -349,7 +324,6 @@ export function createInkadeMcpServer(
     }
   }
 
-  // Register strictly the tools visible to this principal's TokenScope AND requested toolsets.
   const { visible } =
     deps.visibleToolPartition ??
     selectVisibleMcpTools(principal.scope, activeToolsets, INKADE_TOOL_DEFINITIONS);
@@ -360,7 +334,7 @@ export function createInkadeMcpServer(
       {
         title: tool.title,
         description: `${tool.description} When to use: ${tool.whenToUse}`,
-        inputSchema: tool.inputShape,
+        inputSchema: tool.inputSchema,
         outputSchema: tool.outputSchema,
         annotations: tool.annotations,
       },
@@ -371,158 +345,9 @@ export function createInkadeMcpServer(
     );
   }
 
-  // --- Resources (4) ---
-
-  server.registerResource(
-    "scope",
-    "inkade://scope",
-    {
-      title: "Current Scope",
-      description: "Effective workspace scope and visible spaces for the authenticated caller.",
-      mimeType: "application/json",
-    },
-    async (uri) => {
-      const scopeInfo = await services.token.whoamiScope(principal);
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(projectWhoAmIScopeForMcp(scopeInfo, activeToolsets)),
-          },
-        ],
-      };
-    },
-  );
-
-  server.registerResource(
-    "daily-today",
-    "inkade://daily/today",
-    {
-      title: "Today's Daily Outline",
-      description: "Today's daily outline document and all active outline nodes.",
-      mimeType: "application/json",
-    },
-    async (uri) => {
-      const today = todayLocalDateString();
-      // Resource reads are pure: never materialize a Daily as a side effect of `readResource`.
-      const daily = await services.outline.getDailyOutline(principal, today);
-      const projectedDaily = {
-        document: projectDocumentReadForMcp(daily.document, {
-          format: "detailed",
-          maxChars: 200_000,
-        }),
-        nodes: daily.nodes.map((node) => projectOutlineNodeForMcp(node, "detailed")),
-        created: daily.created,
-      };
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(projectedDaily),
-          },
-        ],
-      };
-    },
-  );
-
-  server.registerResource(
-    "document-by-id",
-    new ResourceTemplate("inkade://doc/{id}", {
-      list: async () => {
-        const docs = await services.document.listDocuments(principal, { limit: 100 });
-        return {
-          resources: docs.map((doc) => ({
-            uri: `inkade://doc/${doc.id}`,
-            name: resolveDocumentDisplayTitle(doc),
-            description: `${doc.kind} in ${doc.spaceId}`,
-            mimeType: "application/json",
-          })),
-        };
-      },
-    }),
-    {
-      title: "Inkade Document",
-      description: "Read any authorized Inkade document by ID.",
-      mimeType: "application/json",
-    },
-    async (uri, variables) => {
-      const rawId = variables.id;
-      const docId = Array.isArray(rawId) ? rawId[0] : rawId;
-      const parsedDocId = documentIdSchema.safeParse(docId);
-      if (!parsedDocId.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Missing or invalid document id");
-      }
-      const document = await services.document.getDocument(principal, parsedDocId.data);
-      const projectedDocument = projectDocumentReadForMcp(document, {
-        format: "detailed",
-        maxChars: 200_000,
-      });
-      const nodes =
-        document.kind === "outline"
-          ? (await services.outline.listNodes(principal, document.id)).map((node) =>
-              projectOutlineNodeForMcp(node, "detailed"),
-            )
-          : undefined;
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(
-              nodes ? { document: projectedDocument, nodes } : { document: projectedDocument },
-            ),
-          },
-        ],
-      };
-    },
-  );
-
-  server.registerResource(
-    "context-pack-by-slug",
-    new ResourceTemplate("inkade://pack/{slug}", {
-      list: async () => {
-        const packs = await services.contextPack.listPacks(principal);
-        return {
-          resources: packs.map((pack) => ({
-            uri: `inkade://pack/${pack.slug}`,
-            name: pack.name,
-            description: pack.description || `Max ${pack.maxTokens} tokens`,
-            mimeType: "text/markdown",
-          })),
-        };
-      },
-    }),
-    {
-      title: "Inkade Context Pack",
-      description: "Scope-enforced, BPE-budgeted workspace Context Pack.",
-      mimeType: "text/markdown",
-    },
-    async (uri, variables) => {
-      const rawSlug = variables.slug;
-      const slug = Array.isArray(rawSlug) ? rawSlug[0] : rawSlug;
-      if (!slug) {
-        throw new InkadeError("VALIDATION_ERROR", "Missing context pack slug");
-      }
-      const rendered = await services.contextPack.renderPackBySlug(principal, slug);
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "text/markdown",
-            text: rendered.renderedMarkdown,
-          },
-        ],
-      };
-    },
-  );
-
-  // --- Prompts (3) ---
+  registerInkadeMcpResources(server, principal, services, activeToolsets);
   registerInkadeMcpPrompts(server);
 
-  // Conditionally expose `show_inkade_view` and `ui://inkade/view/{cardId}` strictly to
-  // MCP Apps-capable clients advertising `io.modelcontextprotocol/ui`.
   if (deps.embedTickets) {
     const embedTickets = deps.embedTickets;
     const baseUrl = (deps.requestOrigin ?? "http://127.0.0.1:4311").replace(/\/+$/, "");

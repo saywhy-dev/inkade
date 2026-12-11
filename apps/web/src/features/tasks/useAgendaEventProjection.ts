@@ -1,4 +1,4 @@
-import type { WorkspaceTaskItem } from "@inkade/core";
+import { isTaskCompleted, type TaskRecord } from "@inkade/core";
 import {
   useInkadeCalendarEvents,
   useInkadeCalendarSubscriptions,
@@ -13,7 +13,7 @@ import {
 } from "./agenda-projection-helpers.ts";
 
 export interface UseAgendaEventProjectionOptions {
-  readonly tasks: readonly WorkspaceTaskItem[];
+  readonly tasks: readonly TaskRecord[];
   readonly activeDate: string;
   readonly calendarView: AgendaCalendarViewType;
   readonly visibleRange: { readonly start: string; readonly end: string };
@@ -38,19 +38,16 @@ export function useAgendaEventProjection({
     [subscriptionsQuery.data],
   );
 
-  const tasksByTargetId = useMemo(() => {
-    const map = new Map<string, WorkspaceTaskItem>();
-    for (const item of tasks) {
-      map.set(item.taskId ?? item.node.id, item);
-      map.set(item.node.id, item);
-    }
+  const tasksById = useMemo(() => {
+    const map = new Map<string, TaskRecord>();
+    for (const task of tasks) map.set(task.id, task);
     return map;
   }, [tasks]);
 
   const anytimeTasks = useMemo(
     () =>
       tasks.filter(
-        (item) => (item.node.scheduledDate ?? null) === null && item.node.checked !== true,
+        (task) => task.scheduledDate === null && !isTaskCompleted(task),
       ),
     [tasks],
   );
@@ -59,19 +56,19 @@ export function useAgendaEventProjection({
     if (calendarView === "timeGridWeek") {
       const startYmd = toAgendaBoundaryYmd(visibleRange.start);
       const endYmd = toAgendaBoundaryYmd(visibleRange.end);
-      return tasks.filter((item) => {
-        const scheduledDate = item.node.scheduledDate ?? null;
+      return tasks.filter((task) => {
+        const scheduledDate = task.scheduledDate ?? null;
         return scheduledDate !== null && scheduledDate >= startYmd && scheduledDate < endYmd;
       });
     }
-    return tasks.filter((item) => (item.node.scheduledDate ?? null) === activeDate);
+    return tasks.filter((task) => task.scheduledDate === activeDate);
   }, [activeDate, calendarView, tasks, visibleRange.end, visibleRange.start]);
 
   const totalPlannedMin = useMemo(
     () =>
       activeDayTasks.reduce(
-        (acc, item) =>
-          acc + (item.node.checked ? 0 : (item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin)),
+        (acc, task) =>
+          acc + (isTaskCompleted(task) ? 0 : (task.durationMin ?? AGENDA_CONFIG.defaultDurationMin)),
         0,
       ),
     [activeDayTasks],
@@ -91,7 +88,7 @@ export function useAgendaEventProjection({
   );
 
   return {
-    tasksByTargetId,
+    tasksById,
     anytimeTasks,
     activeDayTasks,
     totalPlannedMin,

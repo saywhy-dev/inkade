@@ -1,9 +1,7 @@
 import {
   buildCompactDiffPreview,
   buildScaffoldMarkdown,
-  evaluateScopeAccess,
   extractPendingBlocks,
-  InkadeError,
   parseDocumentOnceCached,
   resolveDocumentDisplayTitle,
   scaffoldDocumentInputSchema,
@@ -11,14 +9,12 @@ import {
   type DocumentRecord,
   type DocumentVisibility,
   type ScaffoldDocumentInput,
-  type SpaceId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
-import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces, isWorkspaceOwnerPrincipal } from "../scope-guard.ts";
 import { normalizePropertiesInput } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
 
@@ -52,7 +48,7 @@ export async function createDocumentInternalOp(
   assertScope(
     principal.scope,
     auditMeta?.requiredAction ?? "write",
-    { spaceId: input.spaceId, kind: input.kind, tags: effectiveTags },
+    { entityType: "document", spaceId: input.spaceId, tags: effectiveTags },
     allSpaces,
   );
 
@@ -64,13 +60,17 @@ export async function createDocumentInternalOp(
   );
   const createPayload: CreateDocumentInput =
     normalizedInput !== undefined ? { ...input, properties: normalizedInput } : input;
-  const trustTier = deriveDocumentTrustTier({
-    kind: input.kind,
-    sourceUrl: input.sourceUrl,
-    sourceMeta: input.sourceMeta,
-    properties: normalizedInput ?? null,
-    lastEditedByType: principal.actorType,
-  });
+  const trustTier = deriveDocumentTrustTier(
+    {
+      entityType: "document",
+      kind: input.kind,
+      sourceUrl: input.sourceUrl,
+      sourceMeta: input.sourceMeta,
+      properties: normalizedInput ?? null,
+      lastEditedByType: principal.actorType,
+    },
+    { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
+  );
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
   await yieldForLargeDocument(input.contentMarkdown);
@@ -86,7 +86,7 @@ export async function createDocumentInternalOp(
   });
 
   await yieldForLargeDocument(created.contentMarkdown);
-  const afterRev = await deps.repos.revisionLinkRepo.getRevision(created.id, created.version);
+  const afterRev = await deps.repos.revisionRepo.getRevision(created.id, created.version);
   await deps.auditService?.captureOrRecord(
     principal,
     {
@@ -114,78 +114,6 @@ export async function createDocumentInternalOp(
   deps.onDocumentChanged?.(principal.workspaceId, created.id);
 
   return created;
-}
-
-export async function getOrCreateTasksInboxDocumentOp(
-  deps: DocumentServiceDeps,
-  principal: Principal,
-  requestedSpaceId?: SpaceId,
-  ctx?: ExecutionContext,
-): Promise<DocumentRecord> {
-  const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
-
-  const outlineDocs = await deps.repos.documentRepo.listDocuments(principal.workspaceId, {
-    ...(requestedSpaceId ? { spaceId: requestedSpaceId } : {}),
-    kind: "outline",
-    visibility: "tasks_inbox",
-    includeTrashed: false,
-    includeSystem: true,
-    limit: 50,
-    offset: 0,
-  });
-  const existingInbox = outlineDocs.find(
-    (d) =>
-      d.visibility === "tasks_inbox" &&
-      evaluateScopeAccess(
-        principal.scope,
-        "append",
-        { spaceId: d.spaceId, kind: d.kind, tags: d.tags },
-        allSpaces,
-      ).allowed,
-  );
-  if (existingInbox) {
-    return existingInbox;
-  }
-
-  const writablePool = activeSpaces.filter(
-    (s) =>
-      (!requestedSpaceId || s.id === requestedSpaceId) &&
-      evaluateScopeAccess(
-        principal.scope,
-        "append",
-        { spaceId: s.id, kind: "outline", tags: [] },
-        allSpaces,
-      ).allowed,
-  );
-  const targetSpace = resolveFallbackSpace(writablePool, {
-    preferredSpaceId: requestedSpaceId,
-    preferredPresets: requestedSpaceId ? [] : ["inbox", "daily"],
-  });
-  if (!targetSpace) {
-    throw new InkadeError("FORBIDDEN", "No writable space available for tasks inbox");
-  }
-
-  return createDocumentInternalOp(
-    deps,
-    principal,
-    {
-      spaceId: targetSpace.id,
-      kind: "outline",
-      title: "Tasks Inbox",
-      contentMarkdown: "",
-      tags: [],
-      pinned: false,
-      properties: null,
-    },
-    {
-      visibility: "tasks_inbox",
-      requiredAction: "append",
-      auditSummary: "Created Tasks Inbox outline",
-      fallbackAction: "document.create",
-    },
-    ctx,
-  );
 }
 
 export async function scaffoldDocumentOp(

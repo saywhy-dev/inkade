@@ -2,6 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asEntityPropertySchemaId,
   asSpaceId,
   asWorkspaceId,
   type ArticleDocument,
@@ -250,10 +251,16 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), [
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), [
       {
+        id: asEntityPropertySchemaId("eps_space_1"),
+        workspaceId: asWorkspaceId("ws_default"),
         spaceId: space.id,
+        entityType: "document",
+        scopeType: "space",
+        scopeId: space.id,
         fields: SAMPLE_SCHEMA_FIELDS,
+        schemaVersion: 1,
         updatedAt: "2026-12-01T00:00:00.000Z",
       },
     ]);

@@ -17,8 +17,8 @@ import {
 } from "@inkade/core";
 import { ingestWebhooks, rssFeeds } from "../../schema/sqlite.ts";
 import type { IngestRepo } from "../ports/ingest.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapIngestWebhookRow, mapRssFeedRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapIngestWebhookRow, mapRssFeedRow } from "./mappers/workspace.ts";
 
 export class SqliteIngestRepo implements IngestRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -261,4 +261,8 @@ export class SqliteIngestRepo implements IngestRepo {
         .run();
     });
   }
+}
+
+export function createSqliteIngestRepo(ctx: SqliteRepoContext): IngestRepo {
+  return new SqliteIngestRepo(ctx);
 }

@@ -33,7 +33,8 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       onOpenWikilink,
       onOpenDocument,
       onAskAgent,
-      onCreateHighlight,
+      onCreateComment,
+      onPromoteChecklistToTask,
       onExtractBlockToDocument,
       onDispatchAde,
       onHighlightSelection,
@@ -130,6 +131,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                   <ArticleEditorOverlays
                     activeTriggerItems={ctrl.triggers.activeTriggerItems}
                     aiSelectionRange={ctrl.aiSelectionRange}
+                    bindings={bindings}
                     contextMenuState={ctrl.surfaceEvents.contextMenuState}
                     creatingMentionDoc={ctrl.triggers.creatingMentionDoc}
                     docTitle={doc.title}
@@ -141,7 +143,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     onAskAgent={onAskAgent}
                     onCloseAiMenu={() => ctrl.setAiSelectionRange(null)}
                     onCloseContextMenu={() => ctrl.surfaceEvents.setContextMenuState(null)}
-                    onCreateHighlight={onCreateHighlight}
+                    onCreateComment={onCreateComment}
                     onDispatchAde={onDispatchAde}
                     onDraggingChange={ctrl.surfaceEvents.handleMarqueeDraggingChange}
                     onExtractBlockToDocument={onExtractBlockToDocument}
@@ -151,6 +153,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     onOpenAiSettings={onOpenAiSettings}
                     onOpenDocument={onOpenDocument}
                     onOpenWikilink={onOpenWikilink}
+                    onPromoteChecklistToTask={onPromoteChecklistToTask}
                     onSelectTriggerIndex={ctrl.triggers.handleSelectTriggerItem}
                     triggerMatch={ctrl.navigation.triggerMatch}
                     triggerSelectedIdx={ctrl.navigation.triggerSelectedIdx}

@@ -1,14 +1,14 @@
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
   DocumentRecord,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
 } from "@inkade/core";
 import {
   MarginaliaBatchBar,
   MarginaliaBatchHeaderToggle,
   MarginaliaFilterBar,
-  partitionMarginaliaHighlights,
+  partitionMarginaliaComments,
   useMarginaliaCardRenderer,
   useMarginaliaSelection,
   type MarginaliaOverlayProps,
@@ -29,10 +29,12 @@ export interface InspectorAnnotationsTabProps {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
 }
 
-function scrollToHighlightMarkInCanvas(highlightId: HighlightId): void {
+function scrollToCommentMarkInCanvas(commentId: EntityCommentId): void {
   if (typeof document === "undefined") return;
-  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(highlightId) : highlightId;
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(commentId) : commentId;
   const el =
+    document.querySelector<HTMLElement>(`[data-slot="document-canvas"] mark[data-comment-id="${escaped}"]`) ??
+    document.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
     document.querySelector<HTMLElement>(`[data-slot="document-canvas"] mark[data-highlight-id="${escaped}"]`) ??
     document.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
   el?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -45,7 +47,7 @@ function DocumentDiscussionComposer({
 }: {
   readonly creating: boolean;
   readonly sendMessageKey: ReturnType<typeof useSendMessageKey>;
-  readonly onSubmitDiscussion: (noteMarkdown: string) => void;
+  readonly onSubmitDiscussion: (bodyMarkdown: string) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [draft, setDraft] = useState("");
@@ -99,16 +101,16 @@ function DocumentDiscussionComposer({
 }
 
 function AnnotationsSectionsList({
-  documentDiscussions,
-  anchoredHighlights,
+  entityDiscussions,
+  anchoredComments,
   renderCard,
 }: {
-  readonly documentDiscussions: readonly DocumentHighlight[];
-  readonly anchoredHighlights: readonly DocumentHighlight[];
-  readonly renderCard: (hl: DocumentHighlight) => React.ReactElement;
+  readonly entityDiscussions: readonly EntityCommentRecord[];
+  readonly anchoredComments: readonly EntityCommentRecord[];
+  readonly renderCard: (comment: EntityCommentRecord) => React.ReactElement;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (documentDiscussions.length === 0 && anchoredHighlights.length === 0) {
+  if (entityDiscussions.length === 0 && anchoredComments.length === 0) {
     return (
       <Empty className="py-6" density="compact">
         <EmptyHeader>
@@ -120,22 +122,22 @@ function AnnotationsSectionsList({
   }
   return (
     <>
-      {documentDiscussions.length > 0 ? (
+      {entityDiscussions.length > 0 ? (
         <section className="flex flex-col gap-2" data-testid="inspector-doc-discussions-list">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <span>{t("document.discussionsTitle")}</span>
-            <span className="font-mono tabular-nums">{documentDiscussions.length}</span>
+            <span className="font-mono tabular-nums">{entityDiscussions.length}</span>
           </div>
-          {documentDiscussions.map((hl) => renderCard(hl))}
+          {entityDiscussions.map((c) => renderCard(c))}
         </section>
       ) : null}
-      {anchoredHighlights.length > 0 ? (
+      {anchoredComments.length > 0 ? (
         <section className="flex flex-col gap-2" data-testid="inspector-anchored-highlights-list">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <span>{t("reader.marginaliaTitle")}</span>
-            <span className="font-mono tabular-nums">{anchoredHighlights.length}</span>
+            <span className="font-mono tabular-nums">{anchoredComments.length}</span>
           </div>
-          {anchoredHighlights.map((hl) => renderCard(hl))}
+          {anchoredComments.map((c) => renderCard(c))}
         </section>
       ) : null}
     </>
@@ -150,61 +152,63 @@ export function InspectorAnnotationsTab({
   onOpenBinding,
 }: InspectorAnnotationsTabProps): React.ReactElement {
   const sendMessageKey = useSendMessageKey();
-  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<EntityCommentId | null>(null);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const { highlights, commentsByHighlightId, onlineBridgeSessions, activeHighlightId, setActiveHighlightId } = annotations;
+  const { comments, repliesByCommentId, onlineBridgeSessions, activeCommentId, setActiveCommentId } = annotations;
 
   const shouldSubmitOnKeyDown = useCallback(
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
     [sendMessageKey],
   );
   const selection = useMarginaliaSelection({
-    highlights,
-    commentsByHighlightId,
+    comments,
+    repliesByCommentId,
     readOnly: isReadOnly,
     docTitle: doc.title,
     docMarkdown: doc.contentMarkdown,
-    onBatchSendHighlights: annotations.batchSendHighlights,
+    onBatchSendComments: annotations.batchSendComments,
   });
-  const { anchoredHighlights, documentDiscussions } = useMemo(
-    () => partitionMarginaliaHighlights(selection.filteredHighlights),
-    [selection.filteredHighlights],
+  const { anchoredComments, entityDiscussions } = useMemo(
+    () => partitionMarginaliaComments(selection.filteredComments),
+    [selection.filteredComments],
   );
-  const toggleExpandedId = useCallback((highlightId: HighlightId, currentlyExpanded: boolean) => {
+  const toggleExpandedId = useCallback((commentId: EntityCommentId, currentlyExpanded: boolean) => {
     setExpandedIds((prev) => {
       const next = new Set(prev);
-      if (currentlyExpanded) next.delete(highlightId);
-      else next.add(highlightId);
+      if (currentlyExpanded) next.delete(commentId);
+      else next.add(commentId);
       return next;
     });
   }, []);
 
   const overlayProxyProps: MarginaliaOverlayProps = {
-    highlights,
-    commentsByHighlightId,
+    comments,
+    repliesByCommentId,
     bindings,
     bridgeSessions: onlineBridgeSessions,
     anchorPositions: [],
-    activeHighlightId,
-    sendingHighlightId: annotations.sendingHighlightId,
-    replyingHighlightId: annotations.replyingHighlightId,
+    activeCommentId,
+    sendingCommentId: annotations.sendingCommentId,
+    replyingCommentId: annotations.replyingCommentId,
     deliveryReceipts: annotations.deliveryReceipts,
     readOnly: isReadOnly,
     docTitle: doc.title,
     docMarkdown: doc.contentMarkdown,
     shouldSubmitOnKeyDown,
-    onSelectHighlight: (hlId) => {
-      setActiveHighlightId(hlId);
-      scrollToHighlightMarkInCanvas(hlId);
+    onSelectComment: (commentId) => {
+      setActiveCommentId(commentId);
+      scrollToCommentMarkInCanvas(commentId);
     },
-    onUpdateHighlight: (hlId, patch) => annotations.updateHighlight({ highlightId: hlId, patch }),
-    onDeleteHighlight: (hlId) => annotations.deleteHighlight(hlId),
+    onUpdateComment: (commentId, patch) => annotations.updateComment({ commentId, patch }),
+    onDeleteComment: (commentId) => annotations.deleteComment(commentId),
     onAddComment: annotations.addComment,
     onSendToAgent: annotations.sendToAgent,
-    onResolveHighlight: (hlId) => annotations.resolveHighlight({ highlightId: hlId, documentId: doc.id }),
-    onReopenHighlight: (hlId) => annotations.reopenHighlight({ highlightId: hlId, documentId: doc.id }),
+    onResolveComment: (commentId) => annotations.resolveComment({ commentId, documentId: doc.id }),
+    onReopenComment: (commentId) => annotations.reopenComment({ commentId, documentId: doc.id }),
     onOpenBinding,
-    onBatchSendHighlights: annotations.batchSendHighlights,
+    onConvertToTask: annotations.convertToTask,
+    onToggleLinkedTask: annotations.toggleLinkedTask,
+    onBatchSendComments: annotations.batchSendComments,
     batchSending: annotations.batchSending,
   };
 
@@ -214,9 +218,9 @@ export function InspectorAnnotationsTab({
     getCardRefCallback: () => () => {},
     selectable: selection.selectable,
     selectedIds: selection.selectedIds,
-    onToggleSelected: selection.toggleSelectHighlight,
-    editingHighlightId,
-    onEditingHighlightChange: setEditingHighlightId,
+    onToggleSelected: selection.toggleSelectComment,
+    editingCommentId,
+    onEditingCommentChange: setEditingCommentId,
     expandedIds,
     onToggleExpandedId: toggleExpandedId,
   });
@@ -234,15 +238,15 @@ export function InspectorAnnotationsTab({
           sendMessageKey={sendMessageKey}
         />
       ) : null}
-      {highlights.length > 0 ? (
+      {comments.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <MarginaliaFilterBar highlights={highlights} onChange={selection.setStatusFilter} statusFilter={selection.statusFilter} />
+          <MarginaliaFilterBar comments={comments} onChange={selection.setStatusFilter} statusFilter={selection.statusFilter} />
           {selection.selectable ? (
-            <MarginaliaBatchHeaderToggle allOpenSelected={selection.allOpenSelected} onToggleAll={selection.handleSelectAllOpen} openCount={selection.openHighlights.length} />
+            <MarginaliaBatchHeaderToggle allOpenSelected={selection.allOpenSelected} onToggleAll={selection.handleSelectAllOpen} openCount={selection.openComments.length} />
           ) : null}
         </div>
       ) : null}
-      <AnnotationsSectionsList anchoredHighlights={anchoredHighlights} documentDiscussions={documentDiscussions} renderCard={renderCard} />
+      <AnnotationsSectionsList anchoredComments={anchoredComments} entityDiscussions={entityDiscussions} renderCard={renderCard} />
       {selection.selectable ? (
         <MarginaliaBatchBar batchSending={annotations.batchSending} copiedBatch={selection.copiedBatch} hasBatchSend onBatchSend={(sendMode) => void selection.handleBatchSend(sendMode)} onClearSelection={selection.clearSelection} onCopyChecklist={selection.handleCopyBatchChecklist} selectedCount={selection.selectedCount} />
       ) : null}

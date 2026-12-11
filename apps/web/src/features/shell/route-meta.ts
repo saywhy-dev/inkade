@@ -28,6 +28,7 @@ export type InspectorOpenTarget =
 export type WorkspaceTabTitleKey =
   | "tabs.daily"
   | "tabs.tasks"
+  | "nav.projects"
   | "tabs.inbox"
   | "tabs.ask"
   | "tabs.graph"

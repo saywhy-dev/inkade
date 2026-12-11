@@ -1,74 +1,30 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import {
-  asDocumentId,
-  asSpaceId,
-  createDocumentInputSchema,
-  dailyDateSchema,
-  deleteDocumentQuerySchema,
-  documentGraphQuerySchema,
-  documentIdParamSchema,
-  type DocumentRecord,
-  documentRevisionRestoreParamSchema,
-  DOCX_MIME_TYPE,
-  type PropertySchemaValidationResult,
-  exportDocumentQuerySchema,
-  importConflictPolicySchema,
-  linkDocumentTargetInputSchema,
-  listDocumentsQuerySchema,
-  patchDocumentSectionInputSchema,
-  relatedDocumentsQuerySchema,
-  revisionDiffQuerySchema,
-  scaffoldDocumentInputSchema,
+  asDocumentId, createDocumentInputSchema, dailyDateSchema, deleteDocumentQuerySchema,
+  documentGraphQuerySchema, documentIdParamSchema, type DocumentRecord,
+  documentRevisionRestoreParamSchema, type PropertySchemaValidationResult,
+  linkDocumentTargetInputSchema, listDocumentsQuerySchema, patchDocumentSectionInputSchema,
+  relatedDocumentsQuerySchema, revisionDiffQuerySchema, scaffoldDocumentInputSchema,
   updateDocumentInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import {
-  computeRequestHash,
-  readIdempotencyKey,
-} from "../../services/idempotency-service.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import {
-  buildDownloadHeaders,
-  multipartTagsFieldSchema,
-  normalizeTagValues,
-  readMultipartFileOrBase64,
-} from "../http-io.ts";
 import { zValidate } from "../validation.ts";
+import { registerDocumentTransferRoutes } from "./document-transfer.ts";
 
 type DocumentCreateResponse = {
   readonly document: DocumentRecord;
   readonly schemaValidation?: PropertySchemaValidationResult | undefined;
 };
 
-function buildDocxImportPayloadFromFields(params: {
-  readonly filename: string;
-  readonly bytes: Uint8Array;
-  readonly spaceIdRaw: unknown;
-  readonly titleRaw: unknown;
-  readonly tags: string[] | undefined;
-  readonly conflictRaw: unknown;
-}) {
-  const conflictPolicy =
-    typeof params.conflictRaw === "string" && params.conflictRaw.trim()
-      ? importConflictPolicySchema.parse(params.conflictRaw.trim())
-      : undefined;
-
-  return {
-    filename: params.filename,
-    bytes: params.bytes,
-    ...(typeof params.spaceIdRaw === "string" && params.spaceIdRaw.trim()
-      ? { spaceId: asSpaceId(params.spaceIdRaw.trim()) }
-      : {}),
-    ...(typeof params.titleRaw === "string" && params.titleRaw.trim()
-      ? { title: params.titleRaw.trim() }
-      : {}),
-    ...(params.tags && params.tags.length > 0 ? { tags: params.tags } : {}),
-    ...(conflictPolicy ? { conflictPolicy } : {}),
-  };
-}
+const attestDocumentBodySchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
+  expectedContentHash: z.string().trim().min(1).max(128).optional(),
+});
 
 function registerDocumentCrudRoutes(
   router: Hono<InkadeAppEnv>,
@@ -314,6 +270,28 @@ function registerDocumentRevisionRoutes(
   });
 
   router.post(
+    "/documents/:id/attest",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", attestDocumentBodySchema),
+    async (c) => {
+      const documentId = c.req.valid("param").id;
+      const body = c.req.valid("json");
+      try {
+        const document = await services.document.attestOwnerDocument(
+          c.get("principal"),
+          documentId,
+          body.expectedContentHash !== undefined
+            ? { expectedContentHash: body.expectedContentHash }
+            : undefined,
+        );
+        return c.json({ document });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
+      }
+    },
+  );
+
+  router.post(
     "/documents/:id/read-agent-update",
     zValidate("param", documentIdParamSchema),
     async (c) => {
@@ -406,106 +384,6 @@ function registerDocumentGraphRoutes(
       return c.json({ related });
     },
   );
-}
-
-function registerDocumentTransferRoutes(
-  router: Hono<InkadeAppEnv>,
-  services: InkadeServices,
-): void {
-  router.get(
-    "/documents/:id/export",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", exportDocumentQuerySchema),
-    async (c) => {
-      const { format } = c.req.valid("query");
-      const docId = c.req.valid("param").id;
-      if (format === "docx") {
-        const { filename, bytes } = await services.export.exportDocumentDocx(
-          c.get("principal"),
-          docId,
-          c.get("execCtx"),
-        );
-        const body = new Uint8Array(bytes.byteLength);
-        body.set(bytes);
-        return new Response(body, {
-          status: 200,
-          headers: buildDownloadHeaders({
-            filename,
-            mimeType: DOCX_MIME_TYPE,
-            byteLength: bytes.byteLength,
-            disposition: "attachment",
-            fallbackFilename: "document.docx",
-          }),
-        });
-      }
-      const { filename, markdown } = await services.export.exportDocumentMarkdown(
-        c.get("principal"),
-        docId,
-        c.get("execCtx"),
-      );
-      return new Response(markdown, {
-        status: 200,
-        headers: buildDownloadHeaders({
-          filename,
-          mimeType: "text/markdown; charset=utf-8",
-          disposition: "attachment",
-          fallbackFilename: "document.md",
-        }),
-      });
-    },
-  );
-
-  router.post("/documents/import-docx", async (c) => {
-    const principal = c.get("principal");
-    const upload = await readMultipartFileOrBase64(c, {
-      defaultFilename: "document.docx",
-      defaultMimeType: DOCX_MIME_TYPE,
-      base64FieldNames: ["contentBase64", "payloadBase64"],
-      missingBase64Message: "contentBase64, payloadBase64, or multipart file is required",
-    });
-    const payload =
-      upload.kind === "multipart"
-        ? buildDocxImportPayloadFromFields({
-            filename: upload.file.filename,
-            bytes: upload.file.bytes,
-            spaceIdRaw: upload.formData.get("spaceId") ?? upload.formData.get("targetSpaceId"),
-            titleRaw: upload.formData.get("title"),
-            tags: multipartTagsFieldSchema.parse(upload.formData.get("tags")),
-            conflictRaw: upload.formData.get("conflictPolicy"),
-          })
-        : buildDocxImportPayloadFromFields({
-            filename:
-              typeof upload.json.filename === "string" && upload.json.filename.trim()
-                ? upload.json.filename.trim()
-                : "document.docx",
-            bytes: upload.bytes,
-            spaceIdRaw: upload.json.spaceId ?? upload.json.targetSpaceId,
-            titleRaw: upload.json.title,
-            tags: normalizeTagValues(upload.json.tags),
-            conflictRaw: upload.json.conflictPolicy,
-          });
-    const result = await services.importHub.importSingleDocx(principal, payload, c.get("execCtx"));
-    return c.json(result, 201);
-  });
-
-  router.get("/export/zip", async (c) => {
-    const { filename, bytes } = await services.export.exportWorkspaceZip(
-      c.get("principal"),
-      c.get("execCtx"),
-    );
-    const body = new Uint8Array(bytes.byteLength);
-    body.set(bytes);
-    return new Response(body, {
-      status: 200,
-      headers: buildDownloadHeaders({
-        filename,
-        mimeType: "application/zip",
-        byteLength: bytes.byteLength,
-        disposition: "attachment",
-        fallbackFilename: "workspace-export.zip",
-      }),
-    });
-  });
 }
 
 export function registerDocumentRoutes(

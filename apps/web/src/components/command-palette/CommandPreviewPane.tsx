@@ -1,7 +1,7 @@
 import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { DocumentHoverPreviewCard } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CommandFooter, Kbd } from "@inkade/ui";
+import { Badge, CommandFooter, Kbd } from "@inkade/ui";
 import { CommandIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
@@ -38,13 +38,31 @@ const PREVIEW_RENDERERS: PreviewRendererMap = {
     />
   ),
   hit: (entry, { docById, spaceById, onSelectEntry }) => {
-    const previewDoc = docById.get(entry.hit.documentId) ?? {
-      id: entry.hit.documentId,
-      kind: entry.hit.kind,
-      title: entry.hit.title,
-      spaceId: entry.hit.spaceId,
-      tags: entry.hit.tags,
-      updatedAt: entry.hit.updatedAt,
+    const { hit } = entry;
+    if (!hit.documentId) {
+      const space = spaceById.get(hit.spaceId);
+      return (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-foreground">{hit.title}</span>
+            {space ? <Badge size="sm" variant="outline">{space.name}</Badge> : null}
+          </div>
+          {hit.snippet ? (
+            <div className="rounded-md border border-border/60 bg-background/70 p-2">
+              <HighlightedSnippet className="line-clamp-4 leading-relaxed" snippet={hit.snippet} />
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    const previewDoc = docById.get(hit.documentId) ?? {
+      id: hit.documentId,
+      kind: hit.kind ?? "article",
+      title: hit.title,
+      spaceId: hit.spaceId,
+      tags: hit.tags,
+      updatedAt: hit.updatedAt,
     };
 
     return (
@@ -53,13 +71,13 @@ const PREVIEW_RENDERERS: PreviewRendererMap = {
           compact
           doc={previewDoc}
           onOpenDocument={() => onSelectEntry(entry)}
-          space={spaceById.get(entry.hit.spaceId)}
+          space={spaceById.get(hit.spaceId)}
         />
-        {entry.hit.snippet && (
+        {hit.snippet && (
           <div className="rounded-md border border-border/60 bg-background/70 p-2">
             <HighlightedSnippet
               className="line-clamp-4 leading-relaxed"
-              snippet={entry.hit.snippet}
+              snippet={hit.snippet}
             />
           </div>
         )}
@@ -125,7 +143,8 @@ export function CommandPreviewPane({
 }: CommandPreviewPaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isDocumentLike =
-    activeEntry?.entryType === "document" || activeEntry?.entryType === "hit";
+    activeEntry?.entryType === "document" ||
+    (activeEntry?.entryType === "hit" && activeEntry.hit.documentId !== null);
 
   return (
     <div

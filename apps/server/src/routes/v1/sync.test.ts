@@ -147,8 +147,8 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     do {
       const page = await client.sync.pull({
         clientId: "cli_puller",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor: cursor ?? undefined,
@@ -180,7 +180,7 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     expect(checksumRes.buckets.length).toBeGreaterThan(0);
   });
 
-  test("computeScopeHash distinguishes spaceIds, tagAllowlist, and allowedKinds across wildcard and distinct sets", async () => {
+  test("computeScopeHash distinguishes spaceIds, tagAllowlist, and allowedEntityTypes across wildcard and distinct sets", async () => {
     const { instance } = startInProcessApp();
     await instance.ready;
     const adminClient = createInkadeClient({
@@ -213,21 +213,21 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       ...baseScope,
       tagAllowlist: ["beta"],
     };
-    const kindArticleScope: TokenScope = {
+    const entityDocScope: TokenScope = {
       ...baseScope,
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document"],
     };
-    const kindClipScope: TokenScope = {
+    const entityTaskScope: TokenScope = {
       ...baseScope,
-      allowedKinds: ["clip"],
+      allowedEntityTypes: ["task"],
     };
 
     expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(spaceResearchScope));
     expect(computeScopeHash(spaceResearchScope)).not.toBe(computeScopeHash(spaceInboxScope));
     expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(tagAlphaScope));
     expect(computeScopeHash(tagAlphaScope)).not.toBe(computeScopeHash(tagBetaScope));
-    expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(kindArticleScope));
-    expect(computeScopeHash(kindArticleScope)).not.toBe(computeScopeHash(kindClipScope));
+    expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(entityDocScope));
+    expect(computeScopeHash(entityDocScope)).not.toBe(computeScopeHash(entityTaskScope));
 
     const [{ rawToken: tokA }, { rawToken: tokB }] = await Promise.all([
       adminClient.tokens.create({ name: "scope-hash-a", scope: spaceResearchScope }),
@@ -247,15 +247,15 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     const [pullA, pullB] = await Promise.all([
       makePullClient(tokA).sync.pull({
         clientId: "cli_scope_a",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
       }),
       makePullClient(tokB).sync.pull({
         clientId: "cli_scope_b",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "delta",
         lastSyncSeq: 0,
       }),

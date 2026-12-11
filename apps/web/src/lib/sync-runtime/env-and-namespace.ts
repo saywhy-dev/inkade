@@ -284,7 +284,7 @@ export async function hydrateInitialSearchIndex(
       if (!isPlainRecord(row.data)) continue;
       const d = row.data;
       if (typeof d.id !== "string" || typeof d.spaceId !== "string") continue;
-      if (d.visibility === "system_hidden" || d.visibility === "tasks_inbox") continue;
+      if (d.visibility === "system_hidden") continue;
       if (typeof d.trashedAt === "string" && d.trashedAt.length > 0) continue;
       const md = typeof d.contentMarkdown === "string" ? d.contentMarkdown : "";
       inputs.push({

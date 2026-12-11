@@ -101,6 +101,7 @@ describe("command-helpers", () => {
       Promise.resolve([
         {
           entityType: "document" as const,
+          entityId: "doc_kw",
           documentId: asDocumentId("doc_kw"),
           nodeId: null,
           spaceId: asSpaceId("spc_res"),

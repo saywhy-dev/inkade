@@ -1,9 +1,20 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { InkadeError, slotForScheduledStartMin, type OutlineNode, type UpdateOutlineNodeInput } from "@inkade/core";
-import { adeThreadBindings, documentLinks, documents, outlineNodes } from "../../schema/sqlite.ts";
+import { asSpaceId, asWorkspaceId, InkadeError, type OutlineNode } from "@inkade/core";
+import {
+  adeThreadBindings,
+  documents,
+  entityLinks,
+  outlineNodes,
+} from "../../schema/sqlite.ts";
 import type { OutlineNodeMutationOptions } from "../ports/outline.port.ts";
-import { chunkIdsForInArray, nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapOutlineNodeRow } from "./mappers/index.ts";
+import { markEntityRootTrashedSync, registerEntityRootSync } from "./entity-root.repo.ts";
+import {
+  chunkIdsForInArray,
+  deleteEntitySearchIndexSync,
+  nowIso,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
+import { mapOutlineNodeRow } from "./mappers/documents.ts";
 import {
   collectOutlineSubtreeIdsSync,
   recordOutlineOrTouchDocSync,
@@ -11,7 +22,6 @@ import {
   requireActiveNodeSync,
 } from "./outline-helpers.ts";
 import { ensureOutlineBaselineRevisionSync } from "./revision-helpers.ts";
-import { deleteOutlineNodeTasksSync, upsertOutlineNodeTaskSync } from "./task-sync-helpers.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 /**
@@ -87,7 +97,6 @@ export function softDeleteOutlineNodeSync(
       .run();
   }
 
-  // Mirrors pointing into the deleted subtree would dangle; unbind them so live nodes stay valid.
   const pendingUnbinds: Array<{ sourceNodeId: string; mirrorNodeId: string }> = [];
   for (const chunk of chunkIdsForInArray(subtreeIds)) {
     const affected = ctx.db
@@ -112,10 +121,19 @@ export function softDeleteOutlineNodeSync(
     }
   }
   for (const id of subtreeIds) {
-    ctx.sqlite.query("DELETE FROM search_fts WHERE entity_key = ?").run(`nod:${id}`);
-    ctx.db.delete(documentLinks).where(eq(documentLinks.sourceNodeId, id)).run();
+    deleteEntitySearchIndexSync(ctx.sqlite, "outline_node", id);
+    markEntityRootTrashedSync(ctx.db, asWorkspaceId(workspaceId), "outline_node", id, ts);
+    ctx.db
+      .delete(entityLinks)
+      .where(
+        and(
+          eq(entityLinks.workspaceId, workspaceId),
+          eq(entityLinks.srcType, "outline_node"),
+          eq(entityLinks.srcId, id),
+        ),
+      )
+      .run();
   }
-  deleteOutlineNodeTasksSync(ctx, subtreeIds);
   if (shouldRecordRevision) {
     recordOutlineOrTouchDocSync(
       ctx,
@@ -128,15 +146,10 @@ export function softDeleteOutlineNodeSync(
       { batchId: options?.batchId, executionMode: options?.executionMode },
     );
   }
-  // Record process-local mirror tombstones only after every throwable TX step succeeded.
   for (const entry of pendingUnbinds) {
     mirrors.remember(entry.sourceNodeId, entry.mirrorNodeId);
   }
-  // `ade_thread_bindings.node_id` has ON DELETE SET NULL, but soft delete never fires it. Unbind
-  // every binding that pointed into the deleted subtree inside this same transaction so clients
-  // never observe a dangling node reference, and sync the unbound bindings to replicas.
-  // Revision rollbacks pass `preserveBindingNodeIds` for nodes that will immediately be restored
-  // inside the same transaction so surviving node bindings are preserved intact.
+
   const preserveBindingIds = options?.preserveBindingNodeIds;
   const bindingDetachNodeIds = preserveBindingIds
     ? subtreeIds.filter((id) => !preserveBindingIds.has(id))
@@ -149,24 +162,33 @@ export function softDeleteOutlineNodeSync(
       .where(
         and(
           eq(adeThreadBindings.workspaceId, workspaceId),
-          inArray(adeThreadBindings.nodeId, chunk),
+          eq(adeThreadBindings.targetType, "outline_node"),
+          inArray(adeThreadBindings.targetId, chunk),
         ),
       )
       .all();
     if (affected.length === 0) continue;
     for (const row of affected) unboundBindingIds.push(row.id);
+    // Re-target soft-deleted node bindings back to the parent document root so FK remains valid.
     ctx.db
       .update(adeThreadBindings)
-      .set({ nodeId: null, lastSyncedAt: ts })
+      .set({
+        targetType: "document",
+        targetId: doc.id,
+        spaceId: doc.spaceId,
+        lastSyncedAt: ts,
+      })
       .where(
         and(
           eq(adeThreadBindings.workspaceId, workspaceId),
-          inArray(adeThreadBindings.nodeId, chunk),
+          eq(adeThreadBindings.targetType, "outline_node"),
+          inArray(adeThreadBindings.targetId, chunk),
         ),
       )
       .run();
   }
 
+  const spaceId = asSpaceId(doc.spaceId);
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
@@ -174,9 +196,10 @@ export function softDeleteOutlineNodeSync(
       entityType: "outline_node" as const,
       entityId: id,
       op: "del" as const,
-      documentId: doc.id,
-      spaceId: doc.spaceId,
-      kind: doc.kind,
+      scopeRootType: "document" as const,
+      scopeRootId: doc.id,
+      spaceId,
+      entitySubtype: doc.kind,
       visibility: doc.visibility,
       occurredAt: ts,
     })),
@@ -189,9 +212,10 @@ export function softDeleteOutlineNodeSync(
         entityType: "thread_binding" as const,
         entityId: id,
         op: "put" as const,
-        documentId: doc.id,
-        spaceId: doc.spaceId,
-        kind: doc.kind,
+        scopeRootType: "document" as const,
+        scopeRootId: doc.id,
+        spaceId,
+        entitySubtype: doc.kind,
         visibility: doc.visibility,
         occurredAt: ts,
       })),
@@ -230,19 +254,10 @@ export function upsertOutlineNodeFromSnapshotSync(
     checked: snap.checked,
     collapsed: snap.collapsed,
     sourceBindingId: snap.sourceBindingId,
-    sourceDocId: snap.sourceDocId ?? null,
-    sourceHighlightId: snap.sourceHighlightId ?? null,
     mirrorOfNodeId: snap.mirrorOfNodeId ?? null,
     rolledOverToDocId: snap.rolledOverToDocId ?? null,
-    taskPriority: snap.priority ?? null,
-    taskScheduledDate: snap.scheduledDate ?? null,
-    taskScheduledSlot: snap.scheduledSlot ?? null,
-    taskScheduledStartMin: snap.scheduledStartMin ?? null,
-    taskDueDate: snap.dueDate ?? null,
-    taskDurationMin: snap.durationMin ?? null,
-    taskRecurrenceRule: snap.recurrenceRule ?? null,
-    taskCompletedAt: snap.completedAt ?? null,
-    taskSpawnedNextNodeId: snap.spawnedNextNodeId ?? null,
+    embeddedEntityType: snap.embeddedEntity?.entityType ?? null,
+    embeddedEntityId: snap.embeddedEntity?.entityId ?? null,
     deletedAt: null,
     updatedAt: computed.updatedAt,
   };
@@ -275,17 +290,24 @@ export function upsertOutlineNodeFromSnapshotSync(
     .where(eq(documents.id, documentId))
     .get();
   if (docRow) {
-    const nodeRow = requireActiveNodeSync(ctx, documentId, snap.id);
-    upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, nodeRow);
+    requireActiveNodeSync(ctx, documentId, snap.id);
+    registerEntityRootSync(ctx.db, {
+      workspaceId: asWorkspaceId(docRow.workspaceId),
+      entityType: "outline_node",
+      entityId: snap.id,
+      spaceId: asSpaceId(docRow.spaceId),
+      trashedAt: docRow.trashedAt,
+    });
     if (docRow.trashedAt === null) {
       recordSyncChangeSync(ctx.sqlite, docRow.workspaceId, [
         {
           entityType: "outline_node",
           entityId: snap.id,
           op: "put",
-          documentId: docRow.id,
-          spaceId: docRow.spaceId,
-          kind: docRow.kind,
+          scopeRootType: "document",
+          scopeRootId: docRow.id,
+          spaceId: asSpaceId(docRow.spaceId),
+          entitySubtype: docRow.kind,
           visibility: docRow.visibility,
           occurredAt: computed.updatedAt,
         },
@@ -293,51 +315,4 @@ export function upsertOutlineNodeFromSnapshotSync(
     }
   }
   clearReattachedMirrors?.();
-}
-
-export function resolveTaskCompletedAt(
-  checkedPatch: boolean | null | undefined,
-  currentChecked: boolean | null,
-  currentCompletedAt: string | null,
-  ts: string,
-): string | null {
-  if (checkedPatch === undefined) return currentCompletedAt;
-  if (checkedPatch !== true) return null;
-  return currentChecked === true ? (currentCompletedAt ?? ts) : ts;
-}
-
-export function resolveTaskScheduleFields(
-  input: UpdateOutlineNodeInput,
-  current: typeof outlineNodes.$inferSelect,
-  becomingTaskInDaily: boolean,
-  dailyDate: string | null,
-): {
-  readonly scheduledDate: string | null;
-  readonly scheduledSlot: OutlineNode["scheduledSlot"];
-  readonly scheduledStartMin: number | null;
-} {
-  let scheduledDate = current.taskScheduledDate;
-  if (input.scheduledDate !== undefined) {
-    scheduledDate = input.scheduledDate;
-  } else if (becomingTaskInDaily) {
-    scheduledDate = dailyDate;
-  }
-
-  let scheduledStartMin = current.taskScheduledStartMin;
-  if (input.scheduledStartMin !== undefined) {
-    scheduledStartMin = input.scheduledStartMin;
-  } else if (input.scheduledDate === null) {
-    scheduledStartMin = null;
-  }
-
-  let scheduledSlot: OutlineNode["scheduledSlot"] = current.taskScheduledSlot;
-  if (input.scheduledSlot !== undefined) {
-    scheduledSlot = input.scheduledSlot;
-  } else if (input.scheduledStartMin !== undefined && input.scheduledStartMin !== null) {
-    scheduledSlot = slotForScheduledStartMin(input.scheduledStartMin);
-  } else if (input.scheduledStartMin === null || input.scheduledDate === null) {
-    scheduledSlot = null;
-  }
-
-  return { scheduledDate, scheduledSlot, scheduledStartMin };
 }

@@ -25,6 +25,8 @@ const BASE_ENTRY: AuditLogRecord = {
   resource: "document:doc_daily_today",
   spaceId: asSpaceId("spc_daily"),
   documentId: asDocumentId("doc_daily_today"),
+  entityType: "document",
+  entityId: "doc_daily_today",
   decision: "allowed",
   reason: null,
   summary: "Updated Today daily outline",

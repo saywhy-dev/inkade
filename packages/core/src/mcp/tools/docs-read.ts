@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { ID_PREFIXES, documentIdSchema, templateIdSchema } from "../../ids.ts";
+import { ID_PREFIXES, documentIdSchema, projectIdSchema } from "../../ids.ts";
 import {
   DOCUMENT_KINDS,
   SEMANTIC_SEARCH_MODES,
+  contentTrustTierSchema,
   documentKindSchema,
+  entityTypeSchema,
   semanticSearchModeSchema,
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
@@ -16,12 +18,13 @@ const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.map((m) => `'${m}'`).join("|");
 export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   search_documents: defineToolDefinition({
     mcpName: "search_documents",
-    title: "Search Documents",
+    title: "Search Documents & Entities",
     toolset: "docs",
     description:
-      "Search authorized documents and outline nodes (`mode`: 'hybrid' default, 'keyword' FTS5, or 'semantic').",
-    whenToUse: "Find notes by keyword or concept across Spaces, kinds, or tags.",
+      "Search authorized documents, outline nodes, tasks, projects, and comments (`mode`: 'hybrid' default, 'keyword' FTS5, or 'semantic').",
+    whenToUse: "Find knowledge by keyword or concept across Spaces, Projects, entity types, or tags.",
     requiredPermission: "read",
+    requiredEntityTypes: ["document", "outline_node", "task", "project", "entity_comment"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
@@ -31,8 +34,16 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
         .default("hybrid")
         .describe(`Search mode (${SEARCH_MODES_LABEL}; default 'hybrid').`),
       spaceId: mcpSpaceRefSchema.optional(),
-      kind: documentKindSchema.optional().describe(`Kind filter: ${DOCUMENT_KINDS_LABEL}.`),
+      projectId: projectIdSchema.optional().describe(`Filter by Project ID (${ID_PREFIXES.project}_*).`),
+      entityType: entityTypeSchema.optional().describe("Filter by EntityType (e.g. 'document', 'task')."),
+      kind: documentKindSchema.optional().describe(`Document kind filter: ${DOCUMENT_KINDS_LABEL}.`),
       tag: z.string().min(1).optional().describe("Tag filter (no '#')."),
+      allowedTrustTiers: z
+        .array(contentTrustTierSchema)
+        .max(5)
+        .optional()
+        .describe("Optional ContentTrustTier allowlist."),
+      cursor: z.string().trim().min(1).max(500).optional().describe("Keyset pagination cursor (keyword mode)."),
       limit: z.number().int().min(1).max(100).default(15).describe("Max hits (1–100; default 15)."),
       responseFormat: mcpResponseFormatSchema,
     },
@@ -53,6 +64,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description: "List paginated document summaries filtered by Space, kind, tag, or pinned flag.",
     whenToUse: "Browse documents with `total`/`hasMore`/`nextOffset` pagination.",
     requiredPermission: "read",
+    requiredEntityTypes: ["document"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
@@ -82,6 +94,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       "Read a document by `documentId` or `spaceSlug/docSlug` with Markdown, heading TOC, outline nodes, and `maxChars` guard.",
     whenToUse: "Inspect latest `version`, headings, and content before patching or summarizing.",
     requiredPermission: "read",
+    requiredEntityTypes: ["document"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
@@ -112,6 +125,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       "List revision history for a document, or compute unified diff when `fromVersion` and `toVersion` are given.",
     whenToUse: "Inspect change history or diff exact edits between two versions.",
     requiredPermission: "read",
+    requiredEntityTypes: ["document"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
@@ -143,6 +157,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       "Validate upload permission and return HTTP endpoint instructions for binary attachments.",
     whenToUse: "Get upload endpoint metadata before posting an image or PDF.",
     requiredPermission: "append",
+    requiredEntityTypes: ["document"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
@@ -175,28 +190,6 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     },
   }),
 
-  get_space_schema: defineToolDefinition({
-    mcpName: "get_space_schema",
-    title: "Get Space Property Schema",
-    toolset: "docs",
-    description: "Read the typed property field schema defined for a Space or Template.",
-    whenToUse:
-      "Check valid keys, select options, and `requiredByAgent` before writing structured properties.",
-    requiredPermission: "read",
-    actionCategory: "read",
-    mutating: false,
-    openWorldHint: false,
-    inputShape: {
-      spaceId: mcpSpaceRefSchema,
-      templateId: templateIdSchema
-        .optional()
-        .describe(`Optional Template ID (${ID_PREFIXES.template}_*).`),
-    },
-    outputShape: {
-      schema: mcpGenericRecordSchema.nullable(),
-    },
-  }),
-
   get_context_pack: defineToolDefinition({
     mcpName: "get_context_pack",
     title: "List or Read Context Pack",
@@ -204,7 +197,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description:
       "List Context Packs when `slug` is omitted, or render a BPE-budgeted Context Pack by `slug`.",
     whenToUse:
-      "Discover packs (omit `slug`) or fetch curated project context in one call (pass `slug`).",
+      "Discover packs (omit `slug`) or fetch curated multi-entity project context in one call (pass `slug`).",
     requiredPermission: "read",
     actionCategory: "read",
     mutating: false,
@@ -246,6 +239,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description: "List reusable document and daily outline templates.",
     whenToUse: "Discover template IDs before calling `create_from_template`.",
     requiredPermission: "read",
+    requiredEntityTypes: ["document", "document_template"],
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,

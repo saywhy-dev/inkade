@@ -1,14 +1,13 @@
 import {
+  asUserId,
   formatScheduledStartMin,
   parseScheduledTimeHm,
   slotForScheduledStartMin,
-  type OutlineNodeId,
-  type TaskPriority,
+  type TaskId,
+  type TaskRecord,
   type UpdateTaskInput,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
-import { isMarkdownTaskItem } from "../../shared/task-presenters.ts";
 import { useCallback, useEffect, useRef } from "react";
 
 const AUTOSAVE_DEBOUNCE_MS = 450;
@@ -16,83 +15,54 @@ const AUTOSAVE_DEBOUNCE_MS = 450;
 export type TaskSaveIndicator = "idle" | "saving" | "saved" | "error";
 
 export interface TaskTextDraftState {
-  readonly nodeId: OutlineNodeId;
+  readonly taskId: TaskId;
   readonly title: string;
-  readonly note: string;
+  readonly descriptionMarkdown: string;
 }
 
 export interface TaskOptimisticPatchState {
-  readonly nodeId: OutlineNodeId;
+  readonly taskId: TaskId;
   readonly patch: UpdateTaskInput;
 }
 
-function resolveInitialTitleMarkdown(item: WorkspaceTaskItem): string {
-  return item.node.contentMarkdown || item.node.contentText || "";
+function pickPatchedOrFallback<K extends keyof UpdateTaskInput, T>(
+  patch: UpdateTaskInput | null,
+  key: K,
+  fallback: T,
+): Exclude<UpdateTaskInput[K], undefined> | T {
+  const val = patch?.[key];
+  return val === undefined ? fallback : (val as Exclude<UpdateTaskInput[K], undefined>);
 }
 
 export function resolveTaskDraftFields(
-  item: WorkspaceTaskItem | null,
+  task: TaskRecord | null,
   textDraftState: TaskTextDraftState | null,
   optimisticState: TaskOptimisticPatchState | null,
 ) {
-  const nodeId = item?.node.id ?? null;
-  const titleDraft =
-    nodeId && textDraftState?.nodeId === nodeId
-      ? textDraftState.title
-      : item
-        ? resolveInitialTitleMarkdown(item)
-        : "";
-  const noteDraft =
-    nodeId && textDraftState?.nodeId === nodeId
-      ? textDraftState.note
-      : item
-        ? (item.node.noteMarkdown ?? "")
-        : "";
-
-  const activePatch = nodeId && optimisticState?.nodeId === nodeId ? optimisticState.patch : null;
-  const priorityDraft: TaskPriority =
-    activePatch && activePatch.priority !== undefined
-      ? (activePatch.priority ?? "none")
-      : (item?.node.priority ?? "none");
-  const scheduledDateDraft =
-    activePatch && activePatch.scheduledDate !== undefined
-      ? (activePatch.scheduledDate ?? "")
-      : (item?.node.scheduledDate ?? "");
-  const effectiveStartMin =
-    activePatch && activePatch.scheduledStartMin !== undefined
-      ? activePatch.scheduledStartMin
-      : (item?.node.scheduledStartMin ?? null);
-  const startTimeDraft =
-    scheduledDateDraft && effectiveStartMin !== null && effectiveStartMin !== undefined
-      ? formatScheduledStartMin(effectiveStartMin)
-      : "";
-  const durationDraft =
-    activePatch && activePatch.durationMin !== undefined
-      ? activePatch.durationMin
-      : (item?.node.durationMin ?? null);
-  const dueDateDraft =
-    activePatch && activePatch.dueDate !== undefined
-      ? (activePatch.dueDate ?? "")
-      : (item?.node.dueDate ?? "");
-  const recurrenceDraft =
-    activePatch && activePatch.recurrenceRule !== undefined
-      ? (activePatch.recurrenceRule ?? "")
-      : (item?.node.recurrenceRule ?? "");
+  const taskId = task?.id ?? null;
+  const activeText = taskId && textDraftState?.taskId === taskId ? textDraftState : null;
+  const activePatch = taskId && optimisticState?.taskId === taskId ? optimisticState.patch : null;
+  const rawAssignee = pickPatchedOrFallback(activePatch, "assigneeId", task?.assigneeId ?? null);
+  const scheduledDateDraft = pickPatchedOrFallback(activePatch, "scheduledDate", task?.scheduledDate ?? "") ?? "";
+  const effectiveStartMin = pickPatchedOrFallback(activePatch, "scheduledStartMin", task?.scheduledStartMin ?? null);
 
   return {
-    titleDraft,
-    noteDraft,
-    priorityDraft,
+    titleDraft: activeText ? activeText.title : (task?.title ?? ""),
+    noteDraft: activeText ? activeText.descriptionMarkdown : (task?.descriptionMarkdown ?? ""),
+    priorityDraft: pickPatchedOrFallback(activePatch, "priority", task?.priority ?? "none"),
+    statusIdDraft: pickPatchedOrFallback(activePatch, "statusId", task?.statusId ?? null),
+    projectIdDraft: pickPatchedOrFallback(activePatch, "projectId", task?.projectId ?? null),
+    assigneeIdDraft: rawAssignee ? asUserId(rawAssignee) : null,
     scheduledDateDraft,
-    startTimeDraft,
-    durationDraft,
-    dueDateDraft,
-    recurrenceDraft,
+    startTimeDraft: scheduledDateDraft && effectiveStartMin != null ? formatScheduledStartMin(effectiveStartMin) : "",
+    durationDraft: pickPatchedOrFallback(activePatch, "durationMin", task?.durationMin ?? null),
+    dueDateDraft: pickPatchedOrFallback(activePatch, "dueDate", task?.dueDate ?? "") ?? "",
+    recurrenceDraft: pickPatchedOrFallback(activePatch, "recurrenceRule", task?.recurrenceRule ?? "") ?? "",
   };
 }
 
 export function buildTaskScheduleDiscretePatch(params: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly todayDate: string;
   readonly scheduledDateDraft: string;
   readonly startTimeDraft: string;
@@ -103,7 +73,7 @@ export function buildTaskScheduleDiscretePatch(params: {
     readonly duration?: number | null;
   };
 }): UpdateTaskInput {
-  const { item, todayDate, scheduledDateDraft, startTimeDraft, durationDraft, next } = params;
+  const { task, todayDate, scheduledDateDraft, startTimeDraft, durationDraft, next } = params;
   const nextDuration = next.duration !== undefined ? next.duration : durationDraft;
   if (next.date === "") {
     return {
@@ -117,7 +87,7 @@ export function buildTaskScheduleDiscretePatch(params: {
   const parsedStartMin = nextTime ? parseScheduledTimeHm(nextTime) : null;
   const rawDate = next.date !== undefined ? next.date : scheduledDateDraft;
   const nextDate = rawDate || (parsedStartMin !== null ? todayDate : "");
-  let scheduledSlot = item.node.scheduledSlot ?? null;
+  let scheduledSlot = task.scheduledSlot ?? null;
   if (parsedStartMin !== null) {
     scheduledSlot = slotForScheduledStartMin(parsedStartMin);
   } else if (!nextDate) {
@@ -132,7 +102,7 @@ export function buildTaskScheduleDiscretePatch(params: {
 }
 
 interface TextFlushRefs {
-  readonly activeItemRef: React.MutableRefObject<WorkspaceTaskItem | null>;
+  readonly activeTaskRef: React.MutableRefObject<TaskRecord | null>;
   readonly titleDraftRef: React.MutableRefObject<string>;
   readonly noteDraftRef: React.MutableRefObject<string>;
   readonly titleDirtyRef: React.MutableRefObject<boolean>;
@@ -142,12 +112,12 @@ interface TextFlushRefs {
   readonly debounceTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
 }
 
-function buildPendingTextPatch(refs: TextFlushRefs, isMd: boolean): {
-  readonly patch: { title?: string; contentMarkdown?: string; noteMarkdown?: string };
+function buildPendingTextPatch(refs: TextFlushRefs): {
+  readonly patch: { title?: string; descriptionMarkdown?: string };
   readonly sentTitle: string | undefined;
   readonly sentNote: string | undefined;
 } {
-  const patch: { title?: string; contentMarkdown?: string; noteMarkdown?: string } = {};
+  const patch: { title?: string; descriptionMarkdown?: string } = {};
   let sentTitle: string | undefined;
   let sentNote: string | undefined;
 
@@ -159,15 +129,14 @@ function buildPendingTextPatch(refs: TextFlushRefs, isMd: boolean): {
       sentTitle = nextTitle;
       refs.inFlightTitleRef.current = nextTitle;
       patch.title = nextTitle;
-      patch.contentMarkdown = nextTitle;
     }
   }
-  if (refs.noteDirtyRef.current && !isMd) {
+  if (refs.noteDirtyRef.current) {
     const nextNote = refs.noteDraftRef.current;
     if (refs.inFlightNoteRef.current !== nextNote) {
       sentNote = nextNote;
       refs.inFlightNoteRef.current = nextNote;
-      patch.noteMarkdown = nextNote;
+      patch.descriptionMarkdown = nextNote;
     }
   }
   return { patch, sentTitle, sentNote };
@@ -202,9 +171,9 @@ function buildTextFlushCallbacks(
   };
 }
 
-function resetTextFlushRefsForItem(refs: TextFlushRefs, item: WorkspaceTaskItem): void {
-  refs.titleDraftRef.current = resolveInitialTitleMarkdown(item);
-  refs.noteDraftRef.current = item.node.noteMarkdown ?? "";
+function resetTextFlushRefsForTask(refs: TextFlushRefs, task: TaskRecord): void {
+  refs.titleDraftRef.current = task.title;
+  refs.noteDraftRef.current = task.descriptionMarkdown;
   refs.titleDirtyRef.current = false;
   refs.noteDirtyRef.current = false;
   refs.inFlightTitleRef.current = null;
@@ -212,18 +181,18 @@ function resetTextFlushRefsForItem(refs: TextFlushRefs, item: WorkspaceTaskItem)
 }
 
 export function useTaskDraftTextFlusher(params: {
-  readonly item: WorkspaceTaskItem | null;
+  readonly task: TaskRecord | null;
   readonly open: boolean;
   readonly readonly: boolean;
   readonly t: SharedI18nTranslateFn;
-  readonly onSave: (item: WorkspaceTaskItem, patch: UpdateTaskInput) => void | Promise<void>;
+  readonly onSave: (task: TaskRecord, patch: UpdateTaskInput) => void | Promise<void>;
   readonly setSaveIndicator: React.Dispatch<React.SetStateAction<TaskSaveIndicator>>;
   readonly setActionErrorState: React.Dispatch<
-    React.SetStateAction<{ readonly nodeId: OutlineNodeId; readonly message: string } | null>
+    React.SetStateAction<{ readonly taskId: TaskId; readonly message: string } | null>
   >;
 }) {
-  const { item, open, readonly, t, onSave, setSaveIndicator, setActionErrorState } = params;
-  const activeItemRef = useRef<WorkspaceTaskItem | null>(null);
+  const { task, open, readonly, t, onSave, setSaveIndicator, setActionErrorState } = params;
+  const activeTaskRef = useRef<TaskRecord | null>(null);
   const titleDraftRef = useRef("");
   const noteDraftRef = useRef("");
   const titleDirtyRef = useRef(false);
@@ -246,7 +215,7 @@ export function useTaskDraftTextFlusher(params: {
 
   const commitPatch = useCallback(
     async (
-      targetItem: WorkspaceTaskItem,
+      targetTask: TaskRecord,
       patch: UpdateTaskInput,
       options?: { readonly onSuccess?: () => void; readonly onRollback?: () => void },
     ): Promise<void> => {
@@ -257,15 +226,15 @@ export function useTaskDraftTextFlusher(params: {
       }
       setSaveIndicator("saving");
       try {
-        await onSaveRef.current(targetItem, patch);
+        await onSaveRef.current(targetTask, patch);
         options?.onSuccess?.();
-        setActionErrorState((prev) => (prev?.nodeId === targetItem.node.id ? null : prev));
+        setActionErrorState((prev) => (prev?.taskId === targetTask.id ? null : prev));
         markSavedSoon();
       } catch (err: unknown) {
         options?.onRollback?.();
         setSaveIndicator("error");
         setActionErrorState({
-          nodeId: targetItem.node.id,
+          taskId: targetTask.id,
           message:
             err instanceof Error && err.message.trim().length > 0
               ? err.message
@@ -281,13 +250,13 @@ export function useTaskDraftTextFlusher(params: {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-    const current = activeItemRef.current;
+    const current = activeTaskRef.current;
     if (!current || readonly) return;
     const refs: TextFlushRefs = {
-      activeItemRef, titleDraftRef, noteDraftRef, titleDirtyRef, noteDirtyRef,
+      activeTaskRef, titleDraftRef, noteDraftRef, titleDirtyRef, noteDirtyRef,
       inFlightTitleRef, inFlightNoteRef, debounceTimerRef,
     };
-    const { patch, sentTitle, sentNote } = buildPendingTextPatch(refs, isMarkdownTaskItem(current));
+    const { patch, sentTitle, sentNote } = buildPendingTextPatch(refs);
     if (Object.keys(patch).length === 0) return;
     void commitPatch(current, patch, buildTextFlushCallbacks(refs, sentTitle, sentNote));
   }, [commitPatch, readonly]);
@@ -302,20 +271,20 @@ export function useTaskDraftTextFlusher(params: {
   }, [flushPendingTextEdits, readonly]);
 
   useEffect(() => {
-    if (!item || !open) {
+    if (!task || !open) {
       flushPendingTextEdits();
-      activeItemRef.current = null;
+      activeTaskRef.current = null;
       return;
     }
-    if (activeItemRef.current?.node.id !== item.node.id) {
+    if (activeTaskRef.current?.id !== task.id) {
       flushPendingTextEdits();
-      resetTextFlushRefsForItem(
-        { activeItemRef, titleDraftRef, noteDraftRef, titleDirtyRef, noteDirtyRef, inFlightTitleRef, inFlightNoteRef, debounceTimerRef },
-        item,
+      resetTextFlushRefsForTask(
+        { activeTaskRef, titleDraftRef, noteDraftRef, titleDirtyRef, noteDirtyRef, inFlightTitleRef, inFlightNoteRef, debounceTimerRef },
+        task,
       );
     }
-    activeItemRef.current = item;
-  }, [flushPendingTextEdits, item, open]);
+    activeTaskRef.current = task;
+  }, [flushPendingTextEdits, open, task]);
 
   useEffect(() => () => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);

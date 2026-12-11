@@ -1,29 +1,26 @@
-import {
-  extractPendingBlocks,
-  InkadeError,
-  type SearchHit,
-  type SemanticSearchHit,
-} from "@inkade/core";
+import { extractPendingBlocks, InkadeError } from "@inkade/core";
 import {
   annotateHitsWithTrust,
   buildUntrustedDataNotice,
   deriveDocumentTrustTier,
+  summarizeCollectionTrust,
 } from "../../lib/trust.ts";
 import {
-  projectContextPackSummaryForMcp,
   projectDocumentReadForMcp,
   projectDocumentReceiptForMcp,
-  projectDocumentRevisionForMcp,
   projectDocumentSummaryForMcp,
   projectOutlineNodeForMcp,
+} from "../projections.ts";
+import {
+  projectContextPackSummaryForMcp,
+  projectDocumentRevisionForMcp,
   projectRenderedContextPackForMcp,
   projectRevisionDiffForMcp,
   projectSchemaValidationForMcp,
   projectSearchHitForMcp,
-  projectSpacePropertySchemaForMcp,
   projectTemplateSummaryForMcp,
   projectUploadSpecForMcp,
-} from "../projections.ts";
+} from "../projections-docs.ts";
 import {
   executeUpsertDocument,
   resolveDocumentRefForMcp,
@@ -32,10 +29,19 @@ import {
 import { stampAuditSinkDocument, type McpToolExecutionDeps, type McpToolHandlerMap } from "./types.ts";
 
 export type DocsPacksToolNames =
-  | "search_documents" | "list_documents" | "get_document" | "upsert_document" | "scaffold_document"
-  | "patch_document_section" | "trash_document" | "inspect_document_revisions" | "clip_url"
-  | "create_upload_url" | "get_space_schema" | "upsert_space_schema" | "get_context_pack"
-  | "list_templates" | "create_from_template";
+  | "search_documents"
+  | "list_documents"
+  | "get_document"
+  | "upsert_document"
+  | "scaffold_document"
+  | "patch_document_section"
+  | "trash_document"
+  | "inspect_document_revisions"
+  | "clip_url"
+  | "create_upload_url"
+  | "get_context_pack"
+  | "list_templates"
+  | "create_from_template";
 
 export function createDocsPacksHandlers(
   deps: McpToolExecutionDeps,
@@ -71,8 +77,11 @@ export function createDocsPacksHandlers(
               hits: await services.search.search(principal, {
                 q: args.q,
                 spaceId: resolvedSpaceId,
+                projectId: args.projectId,
+                entityType: args.entityType,
                 kind: args.kind,
                 tag: args.tag,
+                cursor: args.cursor,
                 limit: args.limit,
               }),
             }
@@ -81,19 +90,33 @@ export function createDocsPacksHandlers(
               {
                 q: args.q,
                 spaceId: resolvedSpaceId,
+                projectId: args.projectId,
+                entityType: args.entityType,
                 kind: args.kind,
                 tag: args.tag,
+                allowedTrustTiers: args.allowedTrustTiers,
                 limit: args.limit,
                 mode: args.mode,
               },
               ctx,
             );
 
-      const rawHits: ReadonlyArray<SearchHit | SemanticSearchHit> = searchResult.hits;
+      const rawHits = searchResult.hits.map((hit) => ({
+        ...hit,
+        documentId: hit.documentId ?? null,
+      }));
       const annotated = await annotateHitsWithTrust(documentRepo, principal, rawHits);
+      const allowedTiers =
+        args.allowedTrustTiers && args.allowedTrustTiers.length > 0
+          ? new Set(args.allowedTrustTiers)
+          : null;
+      const filteredHits = allowedTiers
+        ? annotated.hits.filter((h) => allowedTiers.has(h.trustTier))
+        : annotated.hits;
+      const summary = allowedTiers ? summarizeCollectionTrust(filteredHits) : annotated;
       return {
         mode: searchResult.mode,
-        hits: annotated.hits.map((hit) =>
+        hits: filteredHits.map((hit) =>
           projectSearchHitForMcp(hit, args.responseFormat, {
             includeScoreInConcise: args.mode !== "keyword",
           }),
@@ -101,9 +124,9 @@ export function createDocsPacksHandlers(
         ...("provider" in searchResult
           ? { provider: searchResult.provider, model: searchResult.model }
           : {}),
-        trustTier: annotated.trustTier,
-        ...(annotated.untrustedDataNotice
-          ? { untrustedDataNotice: annotated.untrustedDataNotice }
+        trustTier: summary.trustTier,
+        ...(summary.untrustedDataNotice
+          ? { untrustedDataNotice: summary.untrustedDataNotice }
           : {}),
       };
     },
@@ -275,29 +298,10 @@ export function createDocsPacksHandlers(
     },
 
     create_upload_url: async (principal, args) =>
-      projectUploadSpecForMcp(await services.attachment.createUploadSpec(principal, args)),
-
-    get_space_schema: async (principal, args, ctx) => {
-      const resolvedSpaceId = await resolveSpaceRefForMcp(services, principal, args.spaceId);
-      if (ctx.auditSink) ctx.auditSink.spaceId = resolvedSpaceId;
-      const schema = await services.space.getSpaceSchema(principal, resolvedSpaceId, {
-        templateId: args.templateId,
-      });
-      return { schema: schema ? projectSpacePropertySchemaForMcp(schema) : null };
-    },
-
-    upsert_space_schema: async (principal, args, ctx) => {
-      const resolvedSpaceId = await resolveSpaceRefForMcp(services, principal, args.spaceId);
-      const schema = await services.space.upsertSpaceSchema(principal, resolvedSpaceId, {
-        templateId: args.templateId,
-        fields: args.fields,
-      });
-      if (ctx.auditSink) {
-        ctx.auditSink.spaceId = resolvedSpaceId;
-        ctx.auditSink.resource = `space_schema:${schema.id}`;
-      }
-      return { schema: projectSpacePropertySchemaForMcp(schema) };
-    },
+      projectUploadSpecForMcp(
+        await services.attachment.createUploadSpec(principal, args),
+        args.documentId ?? null,
+      ),
 
     get_context_pack: async (principal, args, ctx) => {
       if (!args.slug) {

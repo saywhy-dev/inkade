@@ -132,6 +132,35 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
       }
       break;
     }
+    case "task.create": {
+      lines.push(`# ${op.input.title || op.entityId}`, "");
+      lines.push(`- Task ID: ${op.entityId}`);
+      lines.push(`- Space: ${op.input.spaceId}`);
+      lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
+      if (op.input.descriptionMarkdown) {
+        lines.push(op.input.descriptionMarkdown);
+      }
+      break;
+    }
+    case "task.update": {
+      lines.push(`# Task Update (${op.entityId})`, "");
+      lines.push(`- Task ID: ${op.entityId}`);
+      lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
+      lines.push("```json", JSON.stringify(op.patch, null, 2), "```");
+      break;
+    }
+    case "entity_comment.create": {
+      lines.push(`# Comment (${op.entityId})`, "");
+      lines.push(`- Target: ${op.targetType}:${op.targetId}`);
+      lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
+      if (op.input.anchor?.quote) {
+        lines.push(`> ${op.input.anchor.quote}`, "");
+      }
+      if (op.input.bodyMarkdown) {
+        lines.push(op.input.bodyMarkdown);
+      }
+      break;
+    }
     default: {
       lines.push(`# Sync Mutation (${op.kind})`, "");
       lines.push(`- Mutation ID: ${record.mutationId}`);

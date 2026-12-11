@@ -4,10 +4,10 @@ import type {
   CreateDocumentInput,
   DocumentGraph,
   DocumentId,
-  DocumentLink,
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
+  EntityLinkRecord,
   GetViewerContextResult,
   ImportConflictPolicy,
   OutlineNode,
@@ -65,23 +65,13 @@ interface ImportDocxResponse {
   readonly warnings: readonly string[];
 }
 
-type ImportDocxInput =
-  | {
-      readonly file: Blob;
-      readonly filename?: string | undefined;
-      readonly spaceId?: SpaceId | undefined;
-      readonly title?: string | undefined;
-      readonly tags?: readonly string[] | undefined;
-      readonly conflictPolicy?: ImportConflictPolicy | undefined;
-    }
-  | {
-      readonly contentBase64: string;
-      readonly filename?: string | undefined;
-      readonly spaceId?: SpaceId | undefined;
-      readonly title?: string | undefined;
-      readonly tags?: readonly string[] | undefined;
-      readonly conflictPolicy?: ImportConflictPolicy | undefined;
-    };
+type ImportDocxInput = {
+  readonly filename?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly title?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly conflictPolicy?: ImportConflictPolicy | undefined;
+} & ({ readonly file: Blob } | { readonly contentBase64: string });
 
 export interface DocumentsResource {
   list(params?: ListDocumentsParams): Promise<readonly DocumentSummary[]>;
@@ -104,6 +94,13 @@ export interface DocumentsResource {
   patchSection(documentId: DocumentId, input: PatchDocumentSectionInput): Promise<DocumentRecord>;
   trash(documentId: DocumentId): Promise<DocumentRecord>;
   restore(documentId: DocumentId): Promise<DocumentRecord>;
+  attestOwner(
+    documentId: DocumentId,
+    input?: {
+      readonly expectedVersion?: number | undefined;
+      readonly expectedContentHash?: string | undefined;
+    },
+  ): Promise<DocumentRecord>;
   delete(
     documentId: DocumentId,
     options?: { readonly hard?: boolean | undefined },
@@ -118,7 +115,7 @@ export interface DocumentsResource {
     toVersion: number,
   ): Promise<RevisionDiffResponse>;
   restoreRevision(documentId: DocumentId, version: number): Promise<DocumentRecord>;
-  listBacklinks(documentId: DocumentId): Promise<readonly DocumentLink[]>;
+  listBacklinks(documentId: DocumentId): Promise<readonly EntityLinkRecord[]>;
   unlinkedMentions(documentId: DocumentId): Promise<readonly UnlinkedMentionItem[]>;
   graph(documentId: DocumentId, depth?: number): Promise<DocumentGraph>;
   linkTarget(
@@ -182,6 +179,7 @@ function createDocumentCrudMethods(
   | "patchSection"
   | "trash"
   | "restore"
+  | "attestOwner"
   | "delete"
   | "markAgentUpdateRead"
 > {
@@ -247,18 +245,13 @@ function createDocumentCrudMethods(
       return res.document;
     },
     async trash(documentId) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/trash`,
-        { method: "POST" },
-      );
-      return res.document;
+      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/trash`, { method: "POST" })).document;
     },
     async restore(documentId) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/restore`,
-        { method: "POST" },
-      );
-      return res.document;
+      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/restore`, { method: "POST" })).document;
+    },
+    async attestOwner(documentId, input = {}) {
+      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/attest`, { method: "POST", body: JSON.stringify(input) })).document;
     },
     delete: (documentId, options) =>
       transport.requestJson(
@@ -266,11 +259,7 @@ function createDocumentCrudMethods(
         { method: "DELETE" },
       ),
     async markAgentUpdateRead(documentId) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/read-agent-update`,
-        { method: "POST" },
-      );
-      return res.document;
+      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/read-agent-update`, { method: "POST" })).document;
     },
   };
 }
@@ -307,7 +296,7 @@ function createDocumentRelationMethods(
       return res.document;
     },
     async listBacklinks(documentId) {
-      const res = await transport.requestJson<{ readonly backlinks: readonly DocumentLink[] }>(
+      const res = await transport.requestJson<{ readonly backlinks: readonly EntityLinkRecord[] }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/backlinks`,
       );
       return res.backlinks;

@@ -1,4 +1,9 @@
-import { SYNC_MAX_PUSH_BATCH_SIZE, type SyncMutationOp } from "@inkade/core";
+import {
+  isPlainRecord,
+  SYNC_MAX_PUSH_BATCH_SIZE,
+  syncMutationOpSchema,
+  type SyncMutationOp,
+} from "@inkade/core";
 import type {
   LeaderElectionEvent,
   OutboxMutationRecord,
@@ -30,12 +35,16 @@ import type {
   SyncEngineOptions,
 } from "./engine-types.ts";
 import { SingleTabLeaderElector } from "./memory-outbox-store.ts";
+import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
 
 export interface EngineContextCallbacks {
   readonly serializeOutboxOp: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly refreshState: () => Promise<void>;
   readonly flushLocalDraftsNow: () => Promise<void>;
-  readonly enqueueMutation: (op: SyncMutationOp) => Promise<OutboxMutationRecord>;
+  readonly enqueueMutation: (
+    op: SyncMutationOp,
+    options?: { readonly groupId?: string | undefined },
+  ) => Promise<OutboxMutationRecord>;
   readonly syncNow: () => Promise<void>;
 }
 
@@ -60,6 +69,7 @@ export function createEngineContext(
     lastSyncAt: null,
     lastError: null,
     quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
     cachedMeta: null,
     cachedStateSnapshot: null,
     cachedCounts: {
@@ -190,6 +200,59 @@ export async function refreshEngineState(
   }
 }
 
+async function deadLetterLegacyOutboxMutations(ctx: EngineRuntimeContext): Promise<void> {
+  const dropped = await ctx.serializeOutboxOp(async () =>
+    ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      const all = await tx.getAllMutations();
+      const legacyRecords = all.filter(
+        (m) => !isPlainRecord(m.op) || !syncMutationOpSchema.safeParse(m.op).success,
+      );
+      if (legacyRecords.length === 0) return 0;
+      const nowIso = ctx.nowIso();
+      for (const m of legacyRecords) {
+        await tx.deleteMutation(m.mutationId);
+        const kindLabel =
+          isPlainRecord(m.op) && typeof m.op.kind === "string" ? m.op.kind : "unknown";
+        await tx.putDeadLetter({
+          mutationId: m.mutationId,
+          clientId: m.clientId,
+          clientSeq: m.clientSeq,
+          partitionKey: m.partitionKey,
+          ...(m.groupId !== undefined ? { groupId: m.groupId } : {}),
+          dependsOn: m.dependsOn,
+          ...(m.derivedFromMutationId !== undefined
+            ? { derivedFromMutationId: m.derivedFromMutationId }
+            : {}),
+          op: m.op,
+          errorCode: "LEGACY_OP_DROPPED",
+          errorMessage: `Dropped unsupported legacy outbox mutation: ${kindLabel}`,
+          failedAt: nowIso,
+          retryable: false,
+        });
+      }
+      const legacyIds = new Set(legacyRecords.map((m) => m.mutationId));
+      const remainingAll = all.filter((m) => !legacyIds.has(m.mutationId));
+      await blockTransitiveDependentsInTx(tx, remainingAll, {
+        seeds: legacyRecords,
+        nowIso,
+        errorCode: "DEPENDENCY_DEAD_LETTERED",
+        errorMessage: "Blocked by legacy outbox mutation moved to dead letters",
+        includeInFlight: true,
+      });
+      return legacyRecords.length;
+    }),
+  );
+  if (dropped > 0) {
+    ctx.state.droppedLegacyMutationsCount += dropped;
+    await ctx.recordDiagnostic(
+      "warn",
+      "storage",
+      `Moved ${dropped} unsupported legacy outbox mutation(s) to dead letters on startup`,
+      { droppedLegacyMutationsCount: ctx.state.droppedLegacyMutationsCount },
+    );
+  }
+}
+
 export async function startEngineLifecycle(
   ctx: EngineRuntimeContext,
   timers: EngineTimerController,
@@ -208,6 +271,7 @@ export async function startEngineLifecycle(
     state.onlineController.abort(new Error("SyncEngine started offline"));
   }
 
+  await deadLetterLegacyOutboxMutations(ctx);
   await recoverOrphanedInFlightMutations(ctx);
   await recoverOrphanedPendingBlobs(ctx);
   state.cachedMeta = await ctx.replicaStore.getMeta();

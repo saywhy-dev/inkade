@@ -136,27 +136,19 @@ function doesNodeDifferFromUpdate(
   if (op.noteMarkdown !== undefined && (node.noteMarkdown ?? "") !== op.noteMarkdown) return true;
   if (op.checked !== undefined && node.checked !== op.checked) return true;
   if (op.collapsed !== undefined && node.collapsed !== op.collapsed) return true;
-  if (op.priority !== undefined && (node.priority ?? null) !== op.priority) return true;
-  if (op.scheduledDate !== undefined && (node.scheduledDate ?? null) !== op.scheduledDate) return true;
-  if (op.scheduledSlot !== undefined && (node.scheduledSlot ?? null) !== op.scheduledSlot) return true;
-  if (op.scheduledStartMin !== undefined && (node.scheduledStartMin ?? null) !== op.scheduledStartMin) {
-    return true;
-  }
-  if (op.dueDate !== undefined && (node.dueDate ?? null) !== op.dueDate) return true;
-  if (op.durationMin !== undefined && (node.durationMin ?? null) !== op.durationMin) return true;
-  if (op.recurrenceRule !== undefined && (node.recurrenceRule ?? null) !== op.recurrenceRule) {
-    return true;
-  }
   if (op.rolledOverToDocId !== undefined && (node.rolledOverToDocId ?? null) !== op.rolledOverToDocId) {
-    return true;
-  }
-  if (op.spawnedNextNodeId !== undefined && (node.spawnedNextNodeId ?? null) !== op.spawnedNextNodeId) {
     return true;
   }
   if (op.sourceBindingId !== undefined && (node.sourceBindingId ?? null) !== op.sourceBindingId) {
     return true;
   }
   if (op.mirrorOfNodeId !== undefined && (node.mirrorOfNodeId ?? null) !== op.mirrorOfNodeId) {
+    return true;
+  }
+  if (
+    op.embeddedEntity !== undefined &&
+    JSON.stringify(node.embeddedEntity ?? null) !== JSON.stringify(op.embeddedEntity ?? null)
+  ) {
     return true;
   }
   return false;

@@ -22,7 +22,7 @@ const initMessage: Extract<MobileHostToCanvasMessage, { kind: "init" }> = {
   },
   mode: "edit",
   bindings: [],
-  highlights: [],
+  comments: [],
 };
 
 const helloMessage: MobileHostToCanvasMessage = {

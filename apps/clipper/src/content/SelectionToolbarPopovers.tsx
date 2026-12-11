@@ -1,4 +1,4 @@
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { CloseIcon, SendIcon } from "./page-ui-icons.tsx";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
@@ -7,10 +7,10 @@ export interface SelectionToolbarPopoversProps {
   readonly activePopover: "none" | "note" | "ade";
   readonly busy: boolean;
   readonly hasUnsavedDraft?: boolean | undefined;
-  readonly noteColor: HighlightColor;
+  readonly noteColor: CommentColor;
   readonly noteText: string;
   readonly adePrompt: string;
-  readonly onSelectNoteColor: (color: HighlightColor) => void;
+  readonly onSelectNoteColor: (color: CommentColor) => void;
   readonly onChangeNoteText: (text: string) => void;
   readonly onSaveNote: () => void;
   readonly onChangeAdePrompt: (text: string) => void;

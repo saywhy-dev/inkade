@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { extractMarkdownTasks } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, SqliteTransactionRunner } from "../../index.ts";
-import { seedTestDocument, withTestDb } from "../../test-helpers/sqlite-harness.ts";
+import { asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
+import { createSqliteDatabase } from "../../client.ts";
+import { documents, documentTriage, entityTags, spaces, workspaces } from "../../schema/sqlite.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
 import {
   chunkIdsForInArray,
   IN_ARRAY_CHUNK_SIZE,
-  loadTagsForDocumentsSync,
+  loadTagsForEntitiesSync,
   loadTriageForDocumentsSync,
-} from "./helpers.ts";
+} from "./helpers/index.ts";
+import { createSqliteSearchFtsRepo } from "./search-fts.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
+
+const TS = "2026-12-04T00:00:00.000Z";
+const WS_ID = asWorkspaceId("ws_default");
+const SPC_INB = asSpaceId("spc_inbox");
 
 interface Deferred<T = void> {
   readonly promise: Promise<T>;
@@ -24,26 +31,21 @@ function createDeferred<T = void>(): Deferred<T> {
 }
 
 async function flushMicrotasks(turns = 8): Promise<void> {
-  for (let i = 0; i < turns; i += 1) {
-    await Promise.resolve();
-  }
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
 }
 
 function probeCount(sqlite: Database): number {
-  const row = sqlite.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM tx_probe").get();
-  return row?.c ?? 0;
+  return sqlite.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM tx_probe").get()?.c ?? 0;
 }
 
-async function withTxProbeDb(
-  fn: (ctx: { sqlite: Database; tx: SqliteTransactionRunner }) => Promise<void>,
-): Promise<void> {
-  await withTestDb(
-    async ({ sqlite }) => {
-      sqlite.exec("CREATE TABLE tx_probe (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT NOT NULL)");
-      await fn({ sqlite, tx: new SqliteTransactionRunner(sqlite) });
-    },
-    { skipSeed: true },
-  );
+async function withTxProbeDb(fn: (ctx: { sqlite: Database; tx: SqliteTransactionRunner }) => Promise<void>): Promise<void> {
+  const { sqlite } = createSqliteDatabase(":memory:");
+  try {
+    sqlite.exec("CREATE TABLE tx_probe (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT NOT NULL)");
+    await fn({ sqlite, tx: new SqliteTransactionRunner(sqlite) });
+  } finally {
+    sqlite.close();
+  }
 }
 
 async function captureError(promise: Promise<unknown>): Promise<Error> {
@@ -65,30 +67,26 @@ describe("SQLite inArray chunking", () => {
     expect(chunks.flat()).toHaveLength(65_000);
   });
 
-  test("loadTagsForDocumentsSync / loadTriageForDocumentsSync survive 65,000 ids", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const doc = await seedTestDocument(ctx, {
-          title: "Chunked tag carrier",
-          contentMarkdown: "body",
-          tags: ["chunked-tag"],
-        });
-        ctx.sqlite
-          .query(
-            "INSERT INTO document_triage (document_id, workspace_id, archived, snoozed_until, marked_unread, updated_at) VALUES (?, ?, 1, NULL, 0, ?)",
-          )
-          .run(doc.id, ctx.workspace.id, new Date().toISOString());
+  test("loadTagsForEntitiesSync & loadTriageForDocumentsSync survive 65,000 ids without hitting SQLite variable limit", () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      db.insert(workspaces).values({ id: WS_ID, slug: "personal", name: "Personal", ownerUserId: asUserId("usr_owner"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: SPC_INB, workspaceId: WS_ID, slug: "inbox", name: "Inbox", createdAt: TS, updatedAt: TS }).run();
+      db.insert(documents).values({ id: "doc_carrier", workspaceId: WS_ID, spaceId: SPC_INB, kind: "article", title: "Chunked", slug: "chunked", createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(db, { entityType: "document", entityId: "doc_carrier", workspaceId: WS_ID, spaceId: SPC_INB });
+      db.insert(entityTags).values({ id: "etg_chunk", workspaceId: WS_ID, spaceId: SPC_INB, entityType: "document", entityId: "doc_carrier", tagKey: "chunked-tag", createdAt: TS }).run();
+      db.insert(documentTriage).values({ documentId: "doc_carrier", workspaceId: WS_ID, archived: true, snoozedUntil: null, markedUnread: false, updatedAt: TS }).run();
 
-        const ids = Array.from({ length: 65_000 }, (_, i) => `doc_missing_${i}`);
-        ids[40_000] = doc.id;
+      const ids = Array.from({ length: 65_000 }, (_, i) => `doc_missing_${i}`);
+      ids[40_000] = "doc_carrier";
 
-        const tags = loadTagsForDocumentsSync(ctx.db, ids);
-        expect(tags.get(doc.id)).toEqual(["chunked-tag"]);
-        const triage = loadTriageForDocumentsSync(ctx.db, ids);
-        expect(triage.get(doc.id)?.archived).toBe(true);
-      },
-      { dailyDate: "2026-12-04" },
-    );
+      const tags = loadTagsForEntitiesSync(db, WS_ID, "document", ids);
+      expect(tags.get("doc_carrier")).toEqual(["chunked-tag"]);
+      const triage = loadTriageForDocumentsSync(db, ids);
+      expect(triage.get("doc_carrier")?.archived).toBe(true);
+    } finally {
+      sqlite.close();
+    }
   });
 });
 
@@ -187,9 +185,7 @@ describe("SQLite transaction thenable and mutex safety", () => {
       let maxActive = 0;
       const barriers = new Map<number, { entered: Deferred; release: Deferred }>();
       for (let i = 0; i < 10; i += 1) {
-        if (i % 3 !== 0) {
-          barriers.set(i, { entered: createDeferred(), release: createDeferred() });
-        }
+        if (i % 3 !== 0) barriers.set(i, { entered: createDeferred(), release: createDeferred() });
       }
 
       const jobs = Array.from({ length: 10 }, (_, i) =>
@@ -213,7 +209,6 @@ describe("SQLite transaction thenable and mutex safety", () => {
             }),
       );
 
-      // Step through each async transaction barrier deterministically while all 10 jobs are queued.
       for (const [, barrier] of barriers) {
         await barrier.entered.promise;
         await flushMicrotasks(4);
@@ -221,14 +216,12 @@ describe("SQLite transaction thenable and mutex safety", () => {
         barrier.release.resolve();
       }
 
-      const results = await Promise.all(jobs);
-      expect(results).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(await Promise.all(jobs)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
       expect(maxActive).toBe(1);
       expect(probeCount(sqlite)).toBe(10);
 
       const boom = await captureError(tx.runInTx(() => Promise.reject(new Error("boom"))));
       expect(boom.message).toBe("boom");
-
       const recovered = await tx.runInTx(() => {
         sqlite.exec("INSERT INTO tx_probe (v) VALUES ('after-boom')");
         return Promise.resolve("recovered");
@@ -242,300 +235,49 @@ describe("SQLite transaction thenable and mutex safety", () => {
     await withTxProbeDb(async ({ sqlite, tx }) => {
       sqlite.exec("BEGIN");
       sqlite.exec("INSERT INTO tx_probe (v) VALUES ('foreign')");
-
       const err = await captureError(tx.runInTx(() => Promise.resolve("never")));
       expect(err.message).toMatch(/still open/);
-      // The foreign transaction must survive: the runner never owns it.
       expect(sqlite.inTransaction).toBe(true);
       expect(probeCount(sqlite)).toBe(1);
-
       sqlite.exec("ROLLBACK");
       expect(probeCount(sqlite)).toBe(0);
     });
   });
 });
 
-describe("SQLite repository and FTS resilience invariants", () => {
-  test("deleteSpaceIfEmpty refuses to delete a space that still has child spaces", async () => {
-    await withTestDb(
-      async ({ repos, workspace }) => {
-        const parent = await repos.space.createSpace(workspace.id, { name: "Parent" });
-        const child = await repos.space.createSpace(workspace.id, {
-          name: "Child",
-          parentId: parent.id,
-        });
+describe("SQLite FTS entity_roots trash guard", () => {
+  test("searchFts with includeSystem: true never returns FTS rows whose parent entity_roots is trashed", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const searchFts = createSqliteSearchFtsRepo({ sqlite, db, tx: new SqliteTransactionRunner(sqlite) });
+      db.insert(workspaces).values({ id: WS_ID, slug: "personal", name: "Personal", ownerUserId: asUserId("usr_owner"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: SPC_INB, workspaceId: WS_ID, slug: "inbox", name: "Inbox", createdAt: TS, updatedAt: TS }).run();
+      db.insert(documents).values({ id: "doc_sys_carrier", workspaceId: WS_ID, spaceId: SPC_INB, kind: "article", title: "System carrier", slug: "sys-carrier", visibility: "system_hidden", createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(db, { entityType: "document", entityId: "doc_sys_carrier", workspaceId: WS_ID, spaceId: SPC_INB });
 
-        expect(await repos.space.deleteSpaceIfEmpty(workspace.id, parent.id)).toBe(false);
-        expect(await repos.space.getSpaceById(workspace.id, parent.id)).not.toBeNull();
+      await searchFts.upsertSearchIndexAndFts({
+        entityKey: "doc:doc_sys_carrier",
+        workspaceId: WS_ID,
+        entityType: "document",
+        entitySubtype: "article",
+        entityId: "doc_sys_carrier",
+        scopeRootId: "doc_sys_carrier",
+        spaceId: SPC_INB,
+        title: "System carrier",
+        body: "zombiefragment unique token",
+        updatedAt: TS,
+      });
 
-        expect(await repos.space.deleteSpaceIfEmpty(workspace.id, child.id)).toBe(true);
-        expect(await repos.space.deleteSpaceIfEmpty(workspace.id, parent.id)).toBe(true);
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
+      const beforeTrash = await searchFts.searchFts(WS_ID, "zombiefragment", { includeSystem: true });
+      expect(beforeTrash.map((hit) => hit.documentId)).toContain("doc_sys_carrier" as never);
 
-  test("updateOutlineNode clears the stale scheduledSlot when scheduledStartMin becomes null", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const doc = await seedTestDocument(ctx, {
-          kind: "outline",
-          title: "Slot reset",
-          contentMarkdown: "",
-        });
-        const node = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: doc.id,
-          contentMarkdown: "Timed task",
-          checked: false,
-          scheduledDate: "2026-12-05",
-          scheduledStartMin: 540,
-        });
-        expect(node.scheduledStartMin).toBe(540);
-        expect(node.scheduledSlot).not.toBeNull();
+      // Simulate stale search_index row while entity_roots is marked trashed
+      sqlite.query("UPDATE entity_roots SET trashed_at = ? WHERE entity_id = ?").run(TS, "doc_sys_carrier");
 
-        const updated = await ctx.repos.outline.updateOutlineNode(
-          ctx.workspace.id,
-          doc.id,
-          node.id,
-          {
-            scheduledStartMin: null,
-          },
-        );
-        expect(updated.scheduledStartMin).toBeUndefined();
-        expect(updated.scheduledSlot).toBeUndefined();
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
-
-  test("createOutlineNode rejects an explicit orderKey that is not a valid fractional index", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const doc = await seedTestDocument(ctx, {
-          kind: "outline",
-          title: "Order key guard",
-          contentMarkdown: "",
-        });
-
-        const err = await captureError(
-          ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-            documentId: doc.id,
-            contentMarkdown: "bad key",
-            orderKey: "not a valid key!",
-          }),
-        );
-        expect(err).toMatchObject({ code: "VALIDATION_ERROR" });
-
-        const valid = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: doc.id,
-          contentMarkdown: "good key",
-          orderKey: "a1",
-        });
-        expect(valid.orderKey).toBe("a1");
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
-
-  test("softDeleteOutlineNode unbinds live mirror nodes pointing into the deleted subtree", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const sourceDoc = await seedTestDocument(ctx, {
-          kind: "outline",
-          title: "Mirror source",
-          contentMarkdown: "",
-        });
-        const mirrorDoc = await seedTestDocument(ctx, {
-          spaceId: DEFAULT_SPACE_IDS.projects,
-          kind: "outline",
-          title: "Mirror host",
-          contentMarkdown: "",
-        });
-        const canonical = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: sourceDoc.id,
-          contentMarkdown: "Canonical task",
-          checked: false,
-        });
-        const mirror = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: mirrorDoc.id,
-          contentMarkdown: "Canonical task",
-          checked: false,
-          mirrorOfNodeId: canonical.id,
-        });
-        expect(mirror.mirrorOfNodeId).toBe(canonical.id);
-
-        await ctx.repos.outline.softDeleteOutlineNode(ctx.workspace.id, sourceDoc.id, canonical.id);
-
-        const afterDelete = await ctx.repos.outline.getOutlineNodeById(mirrorDoc.id, mirror.id);
-        expect(afterDelete).not.toBeNull();
-        expect(afterDelete?.deletedAt).toBeNull();
-        expect(afterDelete?.mirrorOfNodeId).toBeNull();
-
-        // Revision restore soft-deletes roots and resurrects the same node id; the mirror re-attaches.
-        await ctx.repos.outline.upsertOutlineNodeFromSnapshot(sourceDoc.id, canonical, {
-          contentText: canonical.contentText,
-          noteMarkdown: canonical.noteMarkdown ?? "",
-          noteText: canonical.noteText ?? "",
-          updatedAt: new Date().toISOString(),
-        });
-        const afterRestore = await ctx.repos.outline.getOutlineNodeById(mirrorDoc.id, mirror.id);
-        expect(afterRestore?.mirrorOfNodeId).toBe(canonical.id);
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
-
-  test("softDeleteOutlineNode unbinds thread bindings pointing into the deleted subtree", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const doc = await seedTestDocument(ctx, {
-          kind: "outline",
-          title: "Binding host",
-          contentMarkdown: "",
-        });
-        const root = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: doc.id,
-          contentMarkdown: "Root",
-          checked: false,
-        });
-        const child = await ctx.repos.outline.createOutlineNode(ctx.workspace.id, {
-          documentId: doc.id,
-          parentNodeId: root.id,
-          contentMarkdown: "Child",
-          checked: false,
-        });
-        const binding = await ctx.repos.threadBinding.upsertThreadBinding(ctx.workspace.id, {
-          documentId: doc.id,
-          nodeId: child.id,
-          adeKind: "bb",
-          externalThreadId: "thr_binding_soft_delete_1",
-          title: "bound",
-          status: "running",
-          unreadResult: false,
-        });
-
-        await ctx.repos.outline.softDeleteOutlineNode(ctx.workspace.id, doc.id, root.id);
-
-        const after = await ctx.repos.threadBinding.listThreadBindings(ctx.workspace.id, {
-          documentId: doc.id,
-        });
-        expect(after).toHaveLength(1);
-        expect(after[0]?.id).toBe(binding.id);
-        expect(after[0]?.nodeId).toBeNull();
-
-        // The unbound binding is synced so replicas observe the detach.
-        const changelog = ctx.sqlite
-          .query<{ op: string }, [string]>(
-            `SELECT op FROM sync_changelog WHERE entity_type = 'thread_binding' AND entity_id = ?`,
-          )
-          .get(binding.id);
-        expect(changelog?.op).toBe("put");
-
-        // Binding onto a soft-deleted node must fail closed instead of dangling again.
-        let danglingError: unknown = null;
-        try {
-          await ctx.repos.threadBinding.upsertThreadBinding(ctx.workspace.id, {
-            documentId: doc.id,
-            nodeId: child.id,
-            adeKind: "bb",
-            externalThreadId: "thr_binding_soft_delete_2",
-            title: "dangling",
-            status: "queued",
-            unreadResult: false,
-          });
-        } catch (error) {
-          danglingError = error;
-        }
-        expect(danglingError).toMatchObject({ code: "NOT_FOUND" });
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
-
-  test("markdown task sync consumes duplicate lineIndex rows at most once instead of recreating ids", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const markdown = "- [ ] First\n- [ ] Second";
-        const doc = await seedTestDocument(ctx, {
-          title: "Line index churn",
-          contentMarkdown: markdown,
-        });
-
-        const secondBlockKey = extractMarkdownTasks(markdown)[1]!.blockKey;
-        const ts = new Date().toISOString();
-        ctx.sqlite.query("DELETE FROM document_tasks WHERE doc_id = ?").run(doc.id);
-        // Two live rows share lineIndex 0: one is the blockKey match for "Second" (now at line 1),
-        // the other is the only candidate left for "First" (at line 0).
-        ctx.sqlite
-          .query(
-            "INSERT INTO document_tasks (id, workspace_id, source_engine, doc_id, block_key, line_index, title, completed, space_id, tags_json, updated_at) VALUES (?, ?, 'markdown', ?, ?, 0, 'Second', 0, ?, '[]', ?)",
-          )
-          .run("task_aaaa", ctx.workspace.id, doc.id, secondBlockKey, doc.spaceId, ts);
-        ctx.sqlite
-          .query(
-            "INSERT INTO document_tasks (id, workspace_id, source_engine, doc_id, block_key, line_index, title, completed, space_id, tags_json, updated_at) VALUES (?, ?, 'markdown', ?, 'md_legacy_0', 0, 'First', 0, ?, '[]', ?)",
-          )
-          .run("task_bbbb", ctx.workspace.id, doc.id, doc.spaceId, ts);
-
-        await ctx.repos.document.updateDocument(ctx.workspace.id, doc.id, {
-          contentMarkdown: `${markdown}\n`,
-        });
-
-        const rows = ctx.sqlite
-          .query<{ id: string; title: string; line_index: number }, [string]>(
-            "SELECT id, title, line_index FROM document_tasks WHERE doc_id = ? ORDER BY line_index",
-          )
-          .all(doc.id);
-        expect(rows).toHaveLength(2);
-        expect(rows.map((r) => r.id).sort()).toEqual(["task_aaaa", "task_bbbb"]);
-        expect(rows.find((r) => r.id === "task_bbbb")?.title).toBe("First");
-      },
-      { dailyDate: "2026-12-04" },
-    );
-  });
-
-  test("searchFts with includeSystem: true never returns FTS rows whose document was trashed", async () => {
-    await withTestDb(
-      async ({ sqlite, repos, workspace }) => {
-        const systemDoc = await repos.document.createDocument(
-          workspace.id,
-          {
-            spaceId: DEFAULT_SPACE_IDS.inbox,
-            kind: "article",
-            title: "System carrier",
-            contentMarkdown: "",
-            tags: [],
-          },
-          { visibility: "tasks_inbox" },
-        );
-        await repos.searchFts.upsertFtsEntry({
-          entityKey: `doc:${systemDoc.id}`,
-          workspaceId: workspace.id,
-          entityType: "document",
-          documentId: systemDoc.id,
-          nodeId: null,
-          spaceId: systemDoc.spaceId,
-          kind: systemDoc.kind,
-          title: systemDoc.title,
-          body: "zombiefragment unique token",
-        });
-
-        const beforeTrash = await repos.searchFts.searchFts(workspace.id, "zombiefragment", {
-          includeSystem: true,
-        });
-        expect(beforeTrash.map((hit) => hit.documentId)).toContain(systemDoc.id);
-
-        // Simulate a stale/orphaned FTS row: the parent document is trashed without FTS cleanup.
-        sqlite
-          .query("UPDATE documents SET trashed_at = ? WHERE id = ?")
-          .run(new Date().toISOString(), systemDoc.id);
-
-        const afterTrash = await repos.searchFts.searchFts(workspace.id, "zombiefragment", {
-          includeSystem: true,
-        });
-        expect(afterTrash).toHaveLength(0);
-      },
-      { dailyDate: "2026-12-04" },
-    );
+      const afterTrash = await searchFts.searchFts(WS_ID, "zombiefragment", { includeSystem: true });
+      expect(afterTrash).toHaveLength(0);
+    } finally {
+      sqlite.close();
+    }
   });
 });

@@ -1,124 +1,304 @@
-import type {
-  CreateOutlineNodeInput,
-  CreateTaskInput,
-  DocumentId,
-  DocumentRecord,
-  DocumentTaskRecord,
-  OutlineNode,
-  OutlineNodeId,
-  ParsedListTasksQuery,
-  SpaceId,
-  TaskPriority,
-  TaskRecurrenceRule,
-  TaskScheduleSlot,
-  UpdateOutlineNodeInput,
-  UpdateTaskInput,
+import {
+  asUserId,
+  parseQuickTaskSyntax,
+  type ActorType,
+  type AdeThreadBinding,
+  type ContentTrustTier,
+  type EntityRef,
+  type AuditUndoPayload,
+  type InkadeEntityChangeAction,
+  type Space,
+  type SpaceId,
+  type TaskAssignmentRecord,
+  type TaskId,
+  type TaskRecord,
+  type ThreadBindingId,
+  type UserId,
+  type WorkflowScopeType,
+  type WorkflowStateCategory,
+  type WorkflowStateRecord,
+  type WorkspaceId,
 } from "@inkade/core";
 import type {
   DocumentRepo,
-  OutlineRepo,
-  RevisionLinkRepo,
+  EntityLinkRepo,
+  EntityTagRepo,
+  FocusSessionRepo,
+  ProjectRepo,
   SpaceRepo,
+  TagRepo,
+  TaskAssignmentRepo,
+  TaskReminderRepo,
+  TaskRepo,
   ThreadBindingRepo,
   TransactionRunner,
+  WorkflowStateRepo,
 } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
+import type { AuditService } from "../audit-service.ts";
+import { isWorkspaceOwnerPrincipal } from "../scope-guard.ts";
 
-export interface TaskServiceRepos {
-  readonly tx?: TransactionRunner | undefined;
-  readonly outlineRepo: OutlineRepo;
-  readonly documentRepo: DocumentRepo;
-  readonly revisionLinkRepo?: RevisionLinkRepo | undefined;
-  readonly spaceRepo: SpaceRepo;
-  readonly threadBindingRepo?: ThreadBindingRepo | undefined;
+export interface TaskWakeEvent {
+  readonly eventType: "task_delegated" | "cancel_requested";
+  readonly workspaceId: WorkspaceId;
+  readonly spaceId: SpaceId;
+  readonly target: EntityRef;
+  readonly bindingId: ThreadBindingId;
+  readonly triggerActorType: ActorType;
+  readonly triggerActorId: string | null;
+  readonly prompt?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly payload: Readonly<Record<string, unknown>>;
 }
 
-export type ListTasksServiceQuery = {
-  readonly [K in keyof ParsedListTasksQuery]?: ParsedListTasksQuery[K] | undefined;
+export interface TaskServiceDeps {
+  readonly tx: TransactionRunner;
+  readonly taskRepo: TaskRepo;
+  readonly workflowStateRepo: WorkflowStateRepo;
+  readonly projectRepo: ProjectRepo;
+  readonly taskReminderRepo: TaskReminderRepo;
+  readonly focusSessionRepo: FocusSessionRepo;
+  readonly taskAssignmentRepo: TaskAssignmentRepo;
+  readonly threadBindingRepo: ThreadBindingRepo;
+  readonly entityTagRepo: EntityTagRepo;
+  readonly entityLinkRepo: EntityLinkRepo;
+  readonly spaceRepo: SpaceRepo;
+  readonly documentRepo?: DocumentRepo | undefined;
+  readonly tagRepo?: TagRepo | undefined;
+  readonly sseHub: SseHub;
+  readonly auditService?: AuditService | undefined;
+  readonly onWakeEvent?: ((event: TaskWakeEvent) => Promise<void> | void) | undefined;
+}
+
+export interface TaskDeleteResult {
+  readonly deleted: true;
+  readonly hard: boolean;
+  readonly id: TaskId;
+}
+
+export interface TaskDelegationResult {
+  readonly task: TaskRecord;
+  readonly binding: AdeThreadBinding;
+  readonly assignment: TaskAssignmentRecord;
+}
+
+export interface TaskReleaseDelegateResult {
+  readonly task: TaskRecord;
+  readonly binding: AdeThreadBinding | null;
+}
+
+export interface TaskCancelDelegateResult {
+  readonly task: TaskRecord;
+  readonly binding: AdeThreadBinding | null;
+  readonly cancelState: "canceled" | "cancel_requested" | "released";
+}
+
+export interface TaskBatchUpdateResult {
+  readonly updated: readonly TaskRecord[];
+  readonly updatedCount: number;
+}
+
+const TRUST_TIER_ORDER: Readonly<Record<ContentTrustTier, number>> = {
+  owner_authored: 4,
+  collaborator_input: 3,
+  agent_authored: 2,
+  external_clip: 1,
+  external_ingest: 0,
 };
 
-export interface TaskMutationResult {
-  readonly node: OutlineNode;
-  readonly document?: DocumentRecord | undefined;
-  readonly task?: DocumentTaskRecord | undefined;
-  readonly spawnedNextNode?: OutlineNode | null | undefined;
-  readonly deletedSpawnedNodeId?: OutlineNodeId | null | undefined;
+const SCOPE_PRECEDENCE: Readonly<Record<WorkflowScopeType, number>> = {
+  project: 3,
+  space: 2,
+  workspace: 1,
+};
+
+export function resolveTaskAuthorTrustTier(principal: Principal): ContentTrustTier {
+  if (principal.kind === "token") return "agent_authored";
+  return isWorkspaceOwnerPrincipal(principal) ? "owner_authored" : "collaborator_input";
 }
 
-export interface OutlineNodeMutationResult {
-  readonly node: OutlineNode;
-  readonly spawnedNextNode?: OutlineNode | null | undefined;
-  readonly deletedSpawnedNodeId?: OutlineNodeId | null | undefined;
+export function pickMinimumTrustTier(
+  a: ContentTrustTier,
+  b: ContentTrustTier,
+): ContentTrustTier {
+  return TRUST_TIER_ORDER[a] <= TRUST_TIER_ORDER[b] ? a : b;
 }
 
-export interface TaskOutlinePort {
-  getOrCreateDailyOutline(
-    principal: Principal,
-    dailyDate: string,
-  ): Promise<{ readonly document: DocumentRecord }>;
-  createNode(
-    principal: Principal,
-    input: CreateOutlineNodeInput,
-    ctx?: ExecutionContext,
-  ): Promise<OutlineNode>;
-  updateNodeWithResult(
-    principal: Principal,
-    nodeId: OutlineNodeId,
-    input: UpdateOutlineNodeInput,
-    documentIdHint?: DocumentId,
-    ctx?: ExecutionContext,
-  ): Promise<OutlineNodeMutationResult>;
+export function resolveReporterId(principal: Principal): UserId | null {
+  return principal.kind === "user" ? asUserId(principal.userId) : null;
 }
 
-export interface TaskDocumentPort {
-  getDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord>;
-  updateDocument(
-    principal: Principal,
-    documentId: DocumentId,
-    input: {
-      readonly contentMarkdown?: string | undefined;
-      readonly expectedVersion?: number | undefined;
-      readonly changeSummary?: string | undefined;
+export function collectEffectiveCreateTags(
+  title: string,
+  explicitTags: readonly string[] | undefined,
+  parseQuickSyntax: boolean,
+): readonly string[] {
+  const merged = new Set<string>();
+  for (const tag of explicitTags ?? []) {
+    const trimmed = tag.trim().toLowerCase();
+    if (trimmed) merged.add(trimmed);
+  }
+  if (parseQuickSyntax) {
+    const parsed = parseQuickTaskSyntax(title);
+    for (const tag of parsed.tags ?? []) {
+      const trimmed = tag.trim().toLowerCase();
+      if (trimmed) merged.add(trimmed);
+    }
+  }
+  return [...merged];
+}
+
+export async function pickApplicableWorkflowState(
+  workflowStateRepo: WorkflowStateRepo,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId,
+  projectId: string | null | undefined,
+  categories: readonly WorkflowStateCategory[],
+): Promise<WorkflowStateRecord | null> {
+  let states = await workflowStateRepo.listWorkflowStates(workspaceId);
+  if (states.length === 0) {
+    states = await workflowStateRepo.ensureWorkspaceDefaultStates(workspaceId);
+  }
+  const eligible = states
+    .filter((s) => {
+      if (!categories.includes(s.category)) return false;
+      if (s.scopeType === "workspace") return true;
+      if (s.scopeType === "space") return s.scopeId === spaceId;
+      return projectId != null && s.scopeId === projectId;
+    })
+    .sort((a, b) => {
+      const catDiff = categories.indexOf(a.category) - categories.indexOf(b.category);
+      if (catDiff !== 0) return catDiff;
+      const scopeDiff = SCOPE_PRECEDENCE[b.scopeType] - SCOPE_PRECEDENCE[a.scopeType];
+      if (scopeDiff !== 0) return scopeDiff;
+      return a.position - b.position;
+    });
+  return eligible[0] ?? null;
+}
+
+export function isWorkflowStateAllowedForTask(
+  state: WorkflowStateRecord,
+  spaceId: SpaceId,
+  projectId: string | null,
+): boolean {
+  if (state.scopeType === "workspace") return true;
+  if (state.scopeType === "space") return state.scopeId === spaceId;
+  return projectId !== null && state.scopeId === projectId;
+}
+
+export function publishTaskEvent(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  action: InkadeEntityChangeAction,
+  task: Pick<TaskRecord, "id" | "spaceId" | "projectId" | "tags">,
+  meta?: Readonly<Record<string, unknown>>,
+): void {
+  deps.sseHub.publish({
+    type: "entity.changed",
+    workspaceId: principal.workspaceId,
+    spaceId: task.spaceId,
+    entityType: "task",
+    entityId: task.id,
+    tags: task.tags,
+    actorType: principal.actorType,
+    payload: {
+      entity: "task",
+      action,
+      entityId: task.id,
+      taskId: task.id,
+      projectId: task.projectId,
+      target: { entityType: "task", entityId: task.id },
+      ...(meta ? { meta } : {}),
     },
-    ctx?: ExecutionContext,
-  ): Promise<DocumentRecord>;
-  getOrCreateTasksInboxDocument(
-    principal: Principal,
-    spaceId?: SpaceId,
-    ctx?: ExecutionContext,
-  ): Promise<DocumentRecord>;
+  });
 }
 
-export interface ResolvedTaskFields {
-  readonly title: string;
-  readonly priority: TaskPriority | null;
-  readonly scheduledDate: string | null;
-  readonly scheduledSlot: TaskScheduleSlot | null;
-  readonly scheduledStartMin: number | null;
-  readonly durationMin: number | null;
-  readonly dueDate: string | null;
-  readonly recurrenceRule: TaskRecurrenceRule | null;
+/** Builds a strict schema-valid `task_restore` undo snapshot from a pre-mutation task record. */
+export function buildTaskRestoreUndoPayload(before: TaskRecord): AuditUndoPayload {
+  return {
+    kind: "task_restore",
+    taskId: before.id,
+    spaceId: before.spaceId,
+    priorTrashedAt: before.trashedAt,
+    priorFields: {
+      title: before.title,
+      ...(before.descriptionMarkdown.length <= 32_768
+        ? { descriptionMarkdown: before.descriptionMarkdown }
+        : {}),
+      statusId: before.statusId,
+      priority: before.priority,
+      projectId: before.projectId,
+      milestoneId: before.milestoneId,
+      scheduledDate: before.scheduledDate,
+      dueDate: before.dueDate,
+      assigneeId: before.assigneeId,
+      version: before.version,
+    },
+  };
 }
 
-export interface TaskCreateInDocumentInput {
-  readonly principal: Principal;
-  readonly targetDoc: DocumentRecord;
-  readonly fields: ResolvedTaskFields;
-  readonly rawInput: CreateTaskInput;
-  readonly ctx?: ExecutionContext | undefined;
+/** Builds a schema-valid `task_delete` undo payload for newly created tasks. */
+export function buildTaskDeleteUndoPayload(taskId: TaskId): AuditUndoPayload {
+  return {
+    kind: "task_delete",
+    taskId,
+  };
 }
 
-export interface TaskEngineAdapter {
-  createInDocument(input: TaskCreateInDocumentInput): Promise<{
-    readonly node: OutlineNode;
-    readonly document: DocumentRecord;
-    readonly task?: DocumentTaskRecord | undefined;
-  }>;
-  updateTask(params: {
-    readonly principal: Principal;
-    readonly indexed: DocumentTaskRecord;
-    readonly input: UpdateTaskInput;
-    readonly ctx?: ExecutionContext | undefined;
-  }): Promise<TaskMutationResult>;
+export async function recordTaskAudit(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  options: {
+    readonly action: string;
+    readonly spaceId: SpaceId | null;
+    readonly summary: string;
+    readonly entityId?: TaskId | undefined;
+    readonly entityVersionBefore?: number | null | undefined;
+    readonly entityVersionAfter?: number | null | undefined;
+    readonly reversible?: boolean | undefined;
+    readonly undoPayload?: AuditUndoPayload | null | undefined;
+    readonly recordImmediately?: boolean | undefined;
+  },
+  ctx?: ExecutionContext,
+): Promise<void> {
+  if (!deps.auditService || ctx?.suppressAudit) return;
+  const resource = options.entityId ? `task:${options.entityId}` : "task";
+  const payload = {
+    action: options.action,
+    resource,
+    spaceId: options.spaceId,
+    summary: options.summary,
+    ...(options.entityId !== undefined
+      ? { entityType: "task" as const, entityId: options.entityId }
+      : {}),
+    ...(options.entityVersionBefore !== undefined
+      ? { entityVersionBefore: options.entityVersionBefore }
+      : {}),
+    ...(options.entityVersionAfter !== undefined
+      ? { entityVersionAfter: options.entityVersionAfter }
+      : {}),
+    ...(options.reversible !== undefined ? { reversible: options.reversible } : {}),
+    ...(options.undoPayload !== undefined ? { undoPayload: options.undoPayload } : {}),
+  };
+  if (options.recordImmediately || ctx?.auditSink?.recorded) {
+    await deps.auditService.recordCapturedEvent(principal, payload, ctx);
+    return;
+  }
+  await deps.auditService.captureOrRecord(
+    principal,
+    {
+      fallbackAction: options.action,
+      fallbackResource: resource,
+      ...payload,
+    },
+    ctx,
+  );
+}
+
+export function resolveVisibleSpacesMap(
+  allSpaces: readonly Space[],
+): Map<SpaceId, Space> {
+  return new Map(allSpaces.map((s) => [s.id, s]));
 }

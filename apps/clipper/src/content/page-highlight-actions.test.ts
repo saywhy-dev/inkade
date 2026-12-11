@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asDocumentId, asHighlightId, asWorkspaceId } from "@inkade/core";
-import type { DocumentHighlight } from "@inkade/core/clipper-lite";
+import {
+  asDocumentId,
+  asEntityCommentId,
+  asSpaceId,
+  type EntityCommentRecord,
+} from "@inkade/core/clipper-lite";
 import { initInkadeI18n, t } from "@inkade/i18n/clipper";
 import { JSDOM } from "jsdom";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
@@ -8,35 +12,50 @@ import { computeHighlightGeometries } from "./highlight-renderer.ts";
 import { deleteHighlightWithUndo, scrollToHighlightInPage } from "./page-highlight-actions.ts";
 import type { ToastInput } from "./page-actions.ts";
 
-const HIGHLIGHT: DocumentHighlight = {
-  id: asHighlightId("hl_delete_regression"),
-  workspaceId: asWorkspaceId("ws_1"),
-  documentId: asDocumentId("doc_1"),
-  anchorKind: "quote",
-  quote: "Quoted sentence",
-  prefixContext: "",
-  suffixContext: "",
+const DOC_ID = asDocumentId("doc_1");
+
+const HIGHLIGHT: EntityCommentRecord = {
+  id: asEntityCommentId("cmt_delete_regression"),
+  workspaceId: "ws_1" as EntityCommentRecord["workspaceId"],
+  spaceId: asSpaceId("spc_1"),
+  targetType: "document",
+  targetId: DOC_ID,
+  parentId: null,
+  anchorKind: "text_quote",
   color: "amber",
-  noteMarkdown: "",
-  bindingId: null,
+  anchor: {
+    quote: "Quoted sentence",
+    prefixContext: "",
+    suffixContext: "",
+  },
+  bodyMarkdown: "",
   status: "open",
+  trustTier: "owner_authored",
+  authorType: "human",
+  authorId: null,
+  authorName: "",
+  bindingId: null,
+  wakeEventId: null,
+  sentToAgentAt: null,
   resolvedAt: null,
   resolvedByType: null,
+  version: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-01T00:00:00.000Z",
+  deletedAt: null,
 };
 
 function runDelete(webExt: InstalledWebExtMock): {
   readonly toasts: ToastInput[];
-  readonly highlights: DocumentHighlight[][];
+  readonly highlights: EntityCommentRecord[][];
   readonly commit: () => Promise<void>;
 } {
   const toasts: ToastInput[] = [];
-  const highlights: DocumentHighlight[][] = [];
-  let current: readonly DocumentHighlight[] = [HIGHLIGHT];
+  const highlights: EntityCommentRecord[][] = [];
+  let current: readonly EntityCommentRecord[] = [HIGHLIGHT];
   deleteHighlightWithUndo({
     highlight: HIGHLIGHT,
-    documentId: HIGHLIGHT.documentId,
+    documentId: DOC_ID,
     setHighlights: (updater) => {
       current = typeof updater === "function" ? updater(current) : updater;
       highlights.push([...current]);
@@ -96,14 +115,14 @@ describe("@inkade/clipper page highlight delete acknowledgement", () => {
     expect(run.toasts.some((toast) => toast.kind === "error")).toBe(false);
   });
 
-  test("computeHighlightGeometries and scrollToHighlightInPage skip anchorKind='document' safely", () => {
+  test("computeHighlightGeometries and scrollToHighlightInPage skip anchorKind='entity' safely", () => {
     const dom = new JSDOM("<!doctype html><html><body><p>Quoted sentence in DOM</p></body></html>");
-    const docHighlight: DocumentHighlight = {
+    const docHighlight: EntityCommentRecord = {
       ...HIGHLIGHT,
-      id: asHighlightId("hl_doc_discussion"),
-      anchorKind: "document",
-      quote: "",
-      noteMarkdown: "Whole-document note",
+      id: asEntityCommentId("cmt_doc_discussion"),
+      anchorKind: "entity",
+      anchor: null,
+      bodyMarkdown: "Whole-document note",
     };
 
     const geoms = computeHighlightGeometries(dom.window.document, [docHighlight]);

@@ -21,7 +21,14 @@ import { applyBaseOptions, nullableStringKey, type BaseQueryOptions } from "./qu
 export const aiSearchQueryOptions = {
   search: (client: InkadeClient, input: SearchQueryInput) =>
     queryOptions({
-      queryKey: inkadeQueryKeys.search(input.q, input.spaceId, input.kind, input.tag),
+      queryKey: inkadeQueryKeys.search(
+        input.q,
+        input.spaceId,
+        input.kind,
+        input.tag,
+        input.projectId,
+        input.entityType,
+      ),
       queryFn: () => client.search.query(input),
     }),
 
@@ -33,6 +40,8 @@ export const aiSearchQueryOptions = {
         input.spaceId,
         input.kind,
         input.tag,
+        input.projectId,
+        input.entityType,
       ),
       queryFn: () => client.search.semantic(input),
     }),

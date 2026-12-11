@@ -1,289 +1,255 @@
-import {
-  asTaskTargetId,
-  type BatchSendHighlightsMode,
-  type BatchSendHighlightsResult,
-  type BridgeSessionId,
-  type DocumentHighlight,
-  type DocumentId,
-  type DocumentRecord,
-  type HighlightAnchorKind,
-  type HighlightColor,
-  type HighlightComment,
-  type HighlightId,
-  type SpaceId,
-  type ThreadBindingId,
+import type {
+  BridgeSessionId,
+  CommentAnchorKind,
+  CommentColor,
+  DocumentId,
+  DocumentRecord,
+  EntityCommentId,
+  EntityCommentRecord,
+  SpaceId,
+  ThreadBindingId,
 } from "@inkade/core";
-import type { MarginaliaDeliveryReceipt } from "@inkade/editor/core";
+import type {
+  BatchSendCommentsMode,
+  CommentReplyMentionContext,
+  MarginaliaDeliveryReceipt,
+} from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useDispatchEntityCommentMutation,
   useInkadeMutation,
-  useLocalFirstHighlightMutations,
+  useLocalFirstEntityCommentMutations,
   useOptionalSyncEngine,
-  useReopenHighlightMutation,
-  useResolveHighlightMutation,
-  useSendHighlightToAgentMutation,
-  type AddHighlightCommentVariables,
 } from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  useCommentBatchSendMutation,
+  useCommentTaskMutations,
+} from "./useDocumentCommentBatchAndTaskMutations.ts";
 
 export interface UseDocumentHighlightMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly documentId?: DocumentId | undefined;
+  readonly spaceId?: SpaceId | undefined;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
   readonly onBatchRevisionReady?:
     | ((input: {
         readonly updatedDocument: DocumentRecord;
-        readonly matchedHighlightIds: readonly HighlightId[];
+        readonly matchedCommentIds: readonly EntityCommentId[];
       }) => void)
     | undefined;
 }
 
-interface CreateHighlightPayload {
-  readonly anchorKind?: HighlightAnchorKind | undefined;
+interface CreateCommentPayload {
+  readonly anchorKind?: CommentAnchorKind | undefined;
   readonly quote: string;
   readonly prefixContext: string;
   readonly suffixContext: string;
-  readonly color: HighlightColor;
-  readonly noteMarkdown?: string;
+  readonly color: CommentColor;
+  readonly bodyMarkdown?: string | undefined;
+  readonly mentionBindingId?: ThreadBindingId | undefined;
 }
 
-interface UpdateHighlightPayload {
-  readonly highlightId: HighlightId;
-  readonly patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string };
+interface UpdateCommentPayload {
+  readonly commentId: EntityCommentId;
+  readonly patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string };
 }
 
-interface BatchSendPayload {
-  readonly targetDocId: DocumentId;
-  readonly highlightIds: readonly HighlightId[];
-  readonly mode: BatchSendHighlightsMode;
-}
-
-function useLocalHighlightCrudMutations(
+function useLocalCommentCreateAndUpdateMutations(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   documentId?: DocumentId,
+  spaceId?: SpaceId,
 ) {
-  const localHighlights = useLocalFirstHighlightMutations();
+  const localComments = useLocalFirstEntityCommentMutations();
+  const dispatchComment = useDispatchEntityCommentMutation();
 
-  const createHighlightMutation = useInkadeMutation<DocumentHighlight, CreateHighlightPayload>(
+  const createCommentMutation = useInkadeMutation<EntityCommentRecord, CreateCommentPayload>(
     {
       mutationFn: async (_client, input) => {
         if (!documentId) throw new Error("Missing documentId");
-        return (await localHighlights.create.mutateAsync({ documentId, input })).highlight;
+        const anchorKind: CommentAnchorKind = input.anchorKind ?? (input.quote.trim() ? "text_quote" : "entity");
+        const created = (
+          await localComments.create.mutateAsync({
+            ...(spaceId ? { spaceId } : {}),
+            input: {
+              targetType: "document",
+              targetId: documentId,
+              anchorKind,
+              color: input.color,
+              anchor: anchorKind === "text_quote" ? { quote: input.quote, prefixContext: input.prefixContext, suffixContext: input.suffixContext } : null,
+              bodyMarkdown: input.bodyMarkdown ?? "",
+              ...(input.mentionBindingId ? { bindingId: input.mentionBindingId } : {}),
+            },
+          })
+        ).comment;
+        if (!created) throw new Error("Comment creation returned null");
+        if (input.mentionBindingId) {
+          await dispatchComment.mutateAsync({
+            commentId: created.id,
+            targetType: "document",
+            targetId: documentId,
+            input: { bindingId: input.mentionBindingId, ...(input.bodyMarkdown ? { bodyMarkdown: input.bodyMarkdown } : {}) },
+          });
+        }
+        return created;
       },
     },
-    {
-      networkMode: "always",
-      onSuccess: () => inkadeNotifier.success(t("document.highlightCreated")),
-      onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
-    },
+    { networkMode: "always", onSuccess: () => inkadeNotifier.success(t("document.highlightCreated")), onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err) },
   );
 
-  const updateHighlightMutation = useInkadeMutation<DocumentHighlight | null, UpdateHighlightPayload>(
+  const updateCommentMutation = useInkadeMutation<EntityCommentRecord | null, UpdateCommentPayload>(
     {
       mutationFn: async (_client, payload) => {
         if (!documentId) throw new Error("Missing documentId");
-        return (
-          await localHighlights.patch.mutateAsync({
-            highlightId: payload.highlightId,
-            documentId,
-            patch: payload.patch,
-          })
-        ).highlight;
+        return (await localComments.update.mutateAsync({ commentId: payload.commentId, patch: payload.patch })).comment;
       },
     },
-    {
-      networkMode: "always",
-      onSuccess: () => inkadeNotifier.success(t("document.highlightUpdated")),
-      onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
-    },
+    { networkMode: "always", onSuccess: () => inkadeNotifier.success(t("document.highlightUpdated")), onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err) },
   );
-
-  const deleteHighlightMutation = useInkadeMutation<
-    { readonly mutationId: string | null },
-    HighlightId
-  >(
-    {
-      mutationFn: (_client, highlightId) => {
-        if (!documentId) return Promise.reject(new Error("Missing documentId"));
-        return localHighlights.remove.mutateAsync({ highlightId, documentId });
-      },
-      onSuccessInvalidate: ({ queryClient }) =>
-        documentId
-          ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.commentThreads(documentId, "all") })]
-          : [],
-    },
-    {
-      networkMode: "always",
-      onSuccess: () => inkadeNotifier.success(t("document.highlightDeleted")),
-      onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
-    },
-  );
-
-  const addCommentMutation = useInkadeMutation<HighlightComment, AddHighlightCommentVariables>(
-    {
-      mutationFn: async (_client, vars) => {
-        const resolvedDocId = vars.documentId ?? documentId;
-        if (!resolvedDocId) throw new Error("Missing documentId");
-        return (
-          await localHighlights.createComment.mutateAsync({
-            highlightId: vars.highlightId,
-            documentId: resolvedDocId,
-            bodyMarkdown: vars.input.bodyMarkdown,
-            ...(vars.input.authorName !== undefined ? { authorName: vars.input.authorName } : {}),
-          })
-        ).comment;
-      },
-      onSuccessInvalidate: ({ variables, queryClient }) => {
-        const resolvedDocId = variables.documentId ?? documentId;
-        return resolvedDocId
-          ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.commentThreads(resolvedDocId, "all") })]
-          : [];
-      },
-    },
-    {
-      networkMode: "always",
-      onSuccess: () => inkadeNotifier.success(t("document.commentAdded")),
-      onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err),
-    },
-  );
-
-  return { createHighlightMutation, updateHighlightMutation, deleteHighlightMutation, addCommentMutation };
+  return { createCommentMutation, updateCommentMutation };
 }
 
-function useHighlightBatchSendMutation(
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-  setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>,
-  setReviewMode: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined,
-  onBatchRevisionReady: UseDocumentHighlightMutationsOptions["onBatchRevisionReady"],
-  flushPendingLocalHighlights: () => Promise<void>,
-) {
-  return useInkadeMutation<BatchSendHighlightsResult, BatchSendPayload>(
-    {
-      mutationFn: async (client, payload) => {
-        await flushPendingLocalHighlights();
-        return client.highlights.batchSend(payload.targetDocId, {
-          highlightIds: [...payload.highlightIds],
-          mode: payload.mode,
-        });
-      },
-      onSuccessInvalidate: ({ data: result, queryClient }) => {
-        const tasks: unknown[] = [
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.commentThreads(result.documentId) }),
-        ];
-        if (result.mode === "ai_rewrite" && result.updatedDocument) {
-          queryClient.setQueryData(inkadeQueryKeys.document(result.documentId), result.updatedDocument);
-          tasks.push(queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(result.documentId) }));
-        }
-        return tasks;
-      },
-    },
-    {
-      onSuccess: (result) => {
-        if (result.mode === "ai_rewrite" && result.updatedDocument) {
-          onBatchRevisionReady?.({
-            updatedDocument: result.updatedDocument,
-            matchedHighlightIds: result.matchedHighlightIds,
-          });
-          setReviewMode?.("inline");
-          setShowAgentDiff(true);
-          inkadeNotifier.success(t("document.batchAiReviseReadyToast", { count: result.matchedHighlightIds.length }));
-          return;
-        }
-        inkadeNotifier.success(
-          result.deliveryTarget === "unowned"
-            ? t("document.batchSentToAgentUnownedToast", { count: result.matchedHighlightIds.length })
-            : t("document.batchSentToAgentBoundToast", { count: result.matchedHighlightIds.length }),
-        );
-      },
-      onError: (err) => inkadeNotifier.error(t("document.batchSendFailedToast"), err),
-    },
-  );
-}
-
-function useHighlightTaskMutations(
+function useLocalCommentDeleteAndReplyMutations(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   documentId?: DocumentId,
+  spaceId?: SpaceId,
 ) {
-  const convertHighlightToTaskMutation = useInkadeMutation(
+  const localComments = useLocalFirstEntityCommentMutations();
+  const dispatchComment = useDispatchEntityCommentMutation();
+
+  const deleteCommentMutation = useInkadeMutation<{ readonly mutationId: string | null }, EntityCommentId>(
     {
-      mutationFn: (
-        client,
-        payload: { readonly highlight: DocumentHighlight; readonly spaceId?: SpaceId | undefined },
-      ) => {
-        const quoteText = payload.highlight.quote.trim();
-        const title = (payload.highlight.noteMarkdown.trim() || quoteText || t("common.untitled")).slice(0, 200);
-        return client.tasks.create({
-          title,
-          ...(payload.spaceId ? { spaceId: payload.spaceId } : {}),
-          ...(documentId ? { sourceDocId: documentId } : {}),
-          sourceHighlightId: payload.highlight.id,
-          ...(quoteText ? { noteMarkdown: `> ${quoteText}` } : {}),
-          parseQuickSyntax: false,
-        });
+      mutationFn: (_client, commentId) =>
+        documentId ? localComments.remove.mutateAsync({ commentId, targetType: "document", targetId: documentId }) : Promise.reject(new Error("Missing documentId")),
+    },
+    { networkMode: "always", onSuccess: () => inkadeNotifier.success(t("document.highlightDeleted")), onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err) },
+  );
+
+  const addReplyMutation = useInkadeMutation<
+    EntityCommentRecord | null,
+    { readonly commentId: EntityCommentId; readonly bodyMarkdown: string; readonly mention?: CommentReplyMentionContext | undefined }
+  >(
+    {
+      mutationFn: async (_client, vars) => {
+        if (!documentId) throw new Error("Missing documentId");
+        const reply = (
+          await localComments.reply.mutateAsync({
+            commentId: vars.commentId,
+            targetType: "document",
+            targetId: documentId,
+            ...(spaceId ? { spaceId } : {}),
+            input: { bodyMarkdown: vars.bodyMarkdown, ...(vars.mention?.mentionBindingId ? { mentionBindingId: vars.mention.mentionBindingId } : {}) },
+          })
+        ).comment;
+        if (vars.mention?.mentionBindingId) {
+          await dispatchComment.mutateAsync({ commentId: vars.commentId, targetType: "document", targetId: documentId, input: { bindingId: vars.mention.mentionBindingId, bodyMarkdown: vars.bodyMarkdown } });
+        }
+        return reply;
       },
-      onSuccessInvalidate: ({ queryClient }) => [...inkadeInvalidations.taskChanged(queryClient)],
     },
-    {
-      onSuccess: () => inkadeNotifier.success(t("document.linkedTaskCreated")),
-      onError: (err) => inkadeNotifier.error(t("composer.taskCreateFailed"), err),
-    },
+    { networkMode: "always", onSuccess: () => inkadeNotifier.success(t("document.commentAdded")), onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err) },
   );
-
-  const toggleLinkedTaskMutation = useInkadeMutation(
-    {
-      mutationFn: (client, payload: { readonly taskId: string; readonly nextChecked: boolean }) =>
-        client.tasks.update(asTaskTargetId(payload.taskId), { checked: payload.nextChecked }),
-      onSuccessInvalidate: ({ queryClient }) => [...inkadeInvalidations.taskChanged(queryClient)],
-    },
-    {
-      onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err),
-    },
-  );
-
-  return { convertHighlightToTaskMutation, toggleLinkedTaskMutation };
+  return { deleteCommentMutation, addReplyMutation };
 }
 
-function useHighlightReviewActions({
+function useLocalCommentCrudMutations(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  documentId?: DocumentId,
+  spaceId?: SpaceId,
+) {
+  return {
+    ...useLocalCommentCreateAndUpdateMutations(t, documentId, spaceId),
+    ...useLocalCommentDeleteAndReplyMutations(t, documentId, spaceId),
+  };
+}
+
+function useCommentReviewActions({
   t,
+  documentId,
   setDeliveryReceipts,
 }: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly documentId?: DocumentId | undefined;
   readonly setDeliveryReceipts: React.Dispatch<React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>>;
 }) {
-  const sendHighlightToAgentMutation = useSendHighlightToAgentMutation({
+  const localComments = useLocalFirstEntityCommentMutations();
+  const sendCommentToAgentMutation = useDispatchEntityCommentMutation({
     onSuccess: (result) => {
+      const deliveryTarget = result.wakeEvent?.bindingId
+        ? "bound_session"
+        : result.binding
+          ? "bound_session"
+          : "unowned";
       setDeliveryReceipts((prev) => ({
         ...prev,
-        [result.highlight.id]: {
-          deliveryTarget: result.deliveryTarget,
-          wakeStatus: result.wakeEvent.deliveryStatus,
-          agentLabel: result.wakeEvent.targetAdeKind ?? result.wakeEvent.senderName,
+        [result.comment.id]: {
+          deliveryTarget,
+          wakeStatus: result.wakeEvent?.deliveryStatus,
+          agentLabel: result.binding?.title ?? result.wakeEvent?.senderName,
         },
       }));
       inkadeNotifier.success(
-        result.deliveryTarget === "unowned" ? t("document.sentToAgentUnowned") : t("document.sentToAgentBound"),
+        deliveryTarget === "unowned" ? t("document.sentToAgentUnowned") : t("document.sentToAgentBound"),
       );
     },
     onError: (err) => inkadeNotifier.error(t("document.sentToAgentFailed"), err),
   });
-  const resolveHighlightMutation = useResolveHighlightMutation({
-    onSuccess: () => inkadeNotifier.success(t("document.threadResolved")),
-    onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
-  });
-  const reopenHighlightMutation = useReopenHighlightMutation({
-    onSuccess: () => inkadeNotifier.success(t("document.threadReopened")),
-    onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
-  });
-  return { sendHighlightToAgentMutation, resolveHighlightMutation, reopenHighlightMutation };
+
+  const resolveCommentMutation = useInkadeMutation<
+    { readonly comment: EntityCommentRecord | null; readonly mutationId: string | null },
+    { readonly commentId: EntityCommentId; readonly documentId?: DocumentId | undefined }
+  >(
+    {
+      mutationFn: (_client, vars) => localComments.resolve.mutateAsync(vars.commentId),
+      onSuccessInvalidate: ({ data, variables, queryClient }) =>
+        data.mutationId
+          ? []
+          : inkadeInvalidations.entityCommentChanged(queryClient, {
+              targetType: "document",
+              targetId: variables.documentId ?? documentId,
+              commentId: variables.commentId,
+            }),
+    },
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("document.threadResolved")),
+      onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
+    },
+  );
+
+  const reopenCommentMutation = useInkadeMutation<
+    { readonly comment: EntityCommentRecord | null; readonly mutationId: string | null },
+    { readonly commentId: EntityCommentId; readonly documentId?: DocumentId | undefined }
+  >(
+    {
+      mutationFn: (_client, vars) => localComments.reopen.mutateAsync(vars.commentId),
+      onSuccessInvalidate: ({ data, variables, queryClient }) =>
+        data.mutationId
+          ? []
+          : inkadeInvalidations.entityCommentChanged(queryClient, {
+              targetType: "document",
+              targetId: variables.documentId ?? documentId,
+              commentId: variables.commentId,
+            }),
+    },
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("document.threadReopened")),
+      onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
+    },
+  );
+
+  return { sendCommentToAgentMutation, resolveCommentMutation, reopenCommentMutation };
 }
 
 export function useDocumentHighlightMutations({
   t,
   documentId,
+  spaceId,
   setShowAgentDiff,
   setReviewMode,
   onBatchRevisionReady,
@@ -292,72 +258,80 @@ export function useDocumentHighlightMutations({
   const [deliveryReceipts, setDeliveryReceipts] = useState<
     Readonly<Record<string, MarginaliaDeliveryReceipt>>
   >({});
-  const crud = useLocalHighlightCrudMutations(t, documentId);
+  const crud = useLocalCommentCrudMutations(t, documentId, spaceId);
 
-  const flushPendingLocalHighlights = useCallback(async () => {
+  const flushPendingLocalComments = useCallback(async () => {
     const engine = syncCtx?.engine;
     if (engine && engine.getState().online && engine.getState().pendingCount > 0) {
       await engine.syncNow().catch(() => undefined);
     }
   }, [syncCtx?.engine]);
 
-  const { sendHighlightToAgentMutation, resolveHighlightMutation, reopenHighlightMutation } =
-    useHighlightReviewActions({ t, setDeliveryReceipts });
-  const batchSendHighlightsMutation = useHighlightBatchSendMutation(
-    t, setShowAgentDiff, setReviewMode, onBatchRevisionReady, flushPendingLocalHighlights,
+  const { sendCommentToAgentMutation, resolveCommentMutation, reopenCommentMutation } =
+    useCommentReviewActions({ t, documentId, setDeliveryReceipts });
+  const batchSendCommentsMutation = useCommentBatchSendMutation(
+    t, setShowAgentDiff, setReviewMode, onBatchRevisionReady, flushPendingLocalComments,
   );
-  const { convertHighlightToTaskMutation, toggleLinkedTaskMutation } = useHighlightTaskMutations(t, documentId);
+  const { convertCommentToTaskMutation, toggleLinkedTaskMutation } = useCommentTaskMutations(
+    t,
+    documentId,
+    spaceId,
+  );
 
-  const handleBatchSendHighlights = useCallback(
-    async (input: { readonly highlightIds: readonly HighlightId[]; readonly mode: BatchSendHighlightsMode }) => {
-      if (!documentId || input.highlightIds.length === 0) return;
-      await batchSendHighlightsMutation.mutateAsync({
+  const handleBatchSendComments = useCallback(
+    async (input: { readonly commentIds: readonly EntityCommentId[]; readonly mode: BatchSendCommentsMode }) => {
+      if (!documentId || input.commentIds.length === 0) return;
+      await batchSendCommentsMutation.mutateAsync({
         targetDocId: documentId,
-        highlightIds: input.highlightIds,
+        commentIds: input.commentIds,
         mode: input.mode,
       });
     },
-    [batchSendHighlightsMutation, documentId],
+    [batchSendCommentsMutation, documentId],
   );
 
-  const handleAddHighlightComment = useCallback(
-    async (highlightId: HighlightId, bodyMarkdown: string) => {
+  const handleAddCommentReply = useCallback(
+    async (commentId: EntityCommentId, bodyMarkdown: string, mention?: CommentReplyMentionContext) => {
       if (!documentId) return;
-      await crud.addCommentMutation.mutateAsync({ highlightId, documentId, input: { bodyMarkdown } });
+      await crud.addReplyMutation.mutateAsync({ commentId, bodyMarkdown, mention });
     },
-    [crud.addCommentMutation, documentId],
+    [crud.addReplyMutation, documentId],
   );
 
-  const handleSendHighlightToAgent = useCallback(
+  const handleSendCommentToAgent = useCallback(
     async (
-      highlightId: HighlightId,
+      commentId: EntityCommentId,
       options?: {
         readonly bridgeSessionId?: BridgeSessionId | null | undefined;
         readonly bindingId?: ThreadBindingId | null | undefined;
         readonly bodyMarkdown?: string | undefined;
+        readonly mentionBindingId?: ThreadBindingId | null | undefined;
       },
     ) => {
       if (!documentId) return;
-      await flushPendingLocalHighlights();
-      await sendHighlightToAgentMutation.mutateAsync({
-        highlightId,
-        documentId,
+      await flushPendingLocalComments();
+      const resolvedBindingId =
+        options?.bindingId !== undefined ? options.bindingId : options?.mentionBindingId;
+      await sendCommentToAgentMutation.mutateAsync({
+        commentId,
+        targetType: "document",
+        targetId: documentId,
         input: {
           ...(options?.bridgeSessionId !== undefined ? { bridgeSessionId: options.bridgeSessionId } : {}),
-          ...(options?.bindingId !== undefined ? { bindingId: options.bindingId } : {}),
+          ...(resolvedBindingId !== undefined ? { bindingId: resolvedBindingId } : {}),
           ...(options?.bodyMarkdown ? { bodyMarkdown: options.bodyMarkdown } : {}),
         },
       });
     },
-    [documentId, flushPendingLocalHighlights, sendHighlightToAgentMutation],
+    [documentId, flushPendingLocalComments, sendCommentToAgentMutation],
   );
 
-  const handleConvertHighlightToTask = useCallback(
-    async (highlight: DocumentHighlight, spaceId?: SpaceId) => {
+  const handleConvertCommentToTask = useCallback(
+    async (comment: EntityCommentRecord, targetSpaceId?: SpaceId) => {
       if (!documentId) return;
-      await convertHighlightToTaskMutation.mutateAsync({ highlight, spaceId });
+      await convertCommentToTaskMutation.mutateAsync({ comment, spaceId: targetSpaceId });
     },
-    [convertHighlightToTaskMutation, documentId],
+    [convertCommentToTaskMutation, documentId],
   );
 
   const handleToggleLinkedTask = useCallback(
@@ -370,16 +344,16 @@ export function useDocumentHighlightMutations({
   return {
     ...crud,
     deliveryReceipts,
-    sendHighlightToAgentMutation,
-    resolveHighlightMutation,
-    reopenHighlightMutation,
-    batchSendHighlightsMutation,
-    convertHighlightToTaskMutation,
+    sendCommentToAgentMutation,
+    resolveCommentMutation,
+    reopenCommentMutation,
+    batchSendCommentsMutation,
+    convertCommentToTaskMutation,
     toggleLinkedTaskMutation,
-    handleBatchSendHighlights,
-    handleAddHighlightComment,
-    handleSendHighlightToAgent,
-    handleConvertHighlightToTask,
+    handleBatchSendComments,
+    handleAddCommentReply,
+    handleSendCommentToAgent,
+    handleConvertCommentToTask,
     handleToggleLinkedTask,
   };
 }

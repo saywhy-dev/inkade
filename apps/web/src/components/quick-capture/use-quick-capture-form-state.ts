@@ -36,6 +36,7 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
   return z.object({
     mode: z.enum(["note", "task", "daily", "inbox"]),
     spaceId: z.string(),
+    projectId: z.string(),
     title: z.string(),
     text: z.string(),
     sourceUrl: z.string().refine((val) => !val.trim() || z.url().safeParse(val.trim()).success, { message: t("validation.urlInvalid") }),
@@ -44,7 +45,7 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     markForAde: z.boolean(),
     priority: z.enum(["p1", "p2", "p3", "p4", "none"]),
     scheduledDate: z.string(),
-    scheduledSlot: z.enum(["today", "morning", "afternoon", "evening", ""]),
+    scheduledSlot: z.enum(["morning", "afternoon", "evening", ""]),
     docKind: z.enum(["article", "outline"]),
     templateId: z.string(),
   });
@@ -64,7 +65,7 @@ export function useQuickCaptureFormState({
   const form = useForm<QuickCaptureFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      mode: routePresetMode, spaceId: "", title: "", text: "", sourceUrl: "", tagsText: "",
+      mode: routePresetMode, spaceId: "", projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
       captureAsTodo: false, markForAde: false, priority: "none", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
@@ -73,6 +74,7 @@ export function useQuickCaptureFormState({
   const watched = useWatch({ control: form.control });
   const watchedMode = watched.mode ?? "note";
   const watchedSpaceId = watched.spaceId ?? "";
+  const watchedProjectId = watched.projectId ?? "";
   const watchedTitle = watched.title ?? "";
   const watchedText = watched.text ?? "";
   const watchedSourceUrl = watched.sourceUrl ?? "";
@@ -89,6 +91,7 @@ export function useQuickCaptureFormState({
     () => ({
       mode: watchedMode,
       spaceId: watchedSpaceId,
+      projectId: watchedProjectId,
       title: watchedTitle,
       text: watchedText,
       sourceUrl: watchedSourceUrl,
@@ -103,8 +106,8 @@ export function useQuickCaptureFormState({
     }),
     [
       watchedCaptureAsTodo, watchedDocKind, watchedMarkForAde, watchedMode, watchedPriority,
-      watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId, watchedTagsText,
-      watchedTemplateId, watchedText, watchedTitle,
+      watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId,
+      watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
     ],
   );
 

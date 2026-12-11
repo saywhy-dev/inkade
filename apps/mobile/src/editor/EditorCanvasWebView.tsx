@@ -1,7 +1,7 @@
 import {
   type AdeThreadBinding,
-  type DocumentHighlight,
   type DocumentRecord,
+  type EntityCommentRecord,
   type MobileCanvasMode,
   type MobileHostToCanvasMessage,
   type OutlineNode,
@@ -48,7 +48,7 @@ export type { EditorCanvasWebViewHandle };
 export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers {
   readonly document: DocumentRecord;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly mode: MobileCanvasMode;
   readonly isDirty: boolean;
@@ -76,7 +76,7 @@ function pickCanvasHandlers(
  */
 export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorCanvasWebViewProps>(
   function EditorCanvasWebView(props, ref) {
-    const { document, outlineNodes, highlights, bindings, mode, isDirty, onLoadError, testID } = props;
+    const { document, outlineNodes, comments, bindings, mode, isDirty, onLoadError, testID } = props;
     const { t } = useInkadeTranslation();
     const { theme } = useMobileTheme();
     const pool = useEditorCanvasPool();
@@ -96,7 +96,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const latestPropsRef = useRef({
       document,
       outlineNodes,
-      highlights,
+      comments,
       bindings,
       mode,
       themePayload: entry.themePayload,
@@ -109,7 +109,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       latestPropsRef.current = {
         document,
         outlineNodes,
-        highlights,
+        comments,
         bindings,
         mode,
         themePayload: entry.themePayload,
@@ -167,8 +167,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     }, [canvasReady, injectMessageNow, mode]);
 
     const updateSig = useMemo(
-      () => buildUpdateSignature({ document, outlineNodes, highlights, bindings }),
-      [bindings, document, highlights, outlineNodes],
+      () => buildUpdateSignature({ document, outlineNodes, comments, bindings }),
+      [bindings, comments, document, outlineNodes],
     );
 
     useEffect(() => {
@@ -180,13 +180,13 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         lastUpdateSigRef.current = updateSig;
         injectMessageNow(
           hadInitialized
-            ? toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes })
+            ? toMobileCanvasDocumentUpdateMessage({ document, bindings, comments, outlineNodes })
             : toMobileCanvasInitMessage({
                 document,
                 theme: latestPropsRef.current.themePayload,
                 mode: latestPropsRef.current.mode,
                 bindings,
-                highlights,
+                comments,
                 outlineNodes,
               }),
         );
@@ -196,8 +196,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       if (isDirtyRef.current && document.contentMarkdown === lastCanvasMarkdownRef.current) return;
       lastUpdateSigRef.current = updateSig;
       lastCanvasMarkdownRef.current = document.contentMarkdown;
-      injectMessageNow(toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes }));
-    }, [bindings, canvasReady, document, highlights, injectMessageNow, outlineNodes, updateSig]);
+      injectMessageNow(toMobileCanvasDocumentUpdateMessage({ document, bindings, comments, outlineNodes }));
+    }, [bindings, canvasReady, comments, document, injectMessageNow, outlineNodes, updateSig]);
 
     useEffect(() => {
       const sub = AppState.addEventListener("change", (nextState) => {
@@ -246,7 +246,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
                   theme: snap.themePayload,
                   mode: snap.mode,
                   bindings: snap.bindings,
-                  highlights: snap.highlights,
+                  comments: snap.comments,
                   outlineNodes: snap.outlineNodes,
                 }),
                 queued: pendingMessagesRef.current,

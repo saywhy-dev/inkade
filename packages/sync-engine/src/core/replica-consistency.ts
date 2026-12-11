@@ -1,11 +1,11 @@
-import { isPlainRecord, type SyncEntityType } from "@inkade/core";
+import { ENTITY_REGISTRY, isPlainRecord, type SyncEntityType } from "@inkade/core";
 import type { EntityDeleteRef, StoredSyncEntity } from "../types/index.ts";
 
 /**
  * Single source of truth for local replica mutation semantics.
  *
  * Web (IndexedDB), Native-First Mobile (SQLite) and the in-memory test/virtual store MUST share
- * these two rules byte-for-byte: any divergence permanently drifts a device away from the
+ * these rules byte-for-byte: any divergence permanently drifts a device away from the
  * server-authoritative checksum buckets (`computeLocalBucketChecksums`).
  */
 
@@ -13,7 +13,7 @@ import type { EntityDeleteRef, StoredSyncEntity } from "../types/index.ts";
  * Monotonic admission guard.
  *
  * - `syncSeq = 0` marks an optimistic local write. It is always admitted (and re-sequenced by
- *   {@link normalizeIncomingReplicaEntity}) so a local edit is never silently dropped only because
+ *   `resolveAppliedReplicaSyncSeq`) so a local edit is never silently dropped only because
  *   it has not been assigned a server sequence yet.
  * - Otherwise a strictly older version, or an equal version with a strictly older server seq, is
  *   stale and skipped.
@@ -55,7 +55,12 @@ export function resolveAppliedReplicaSyncSeq(
   incoming: ReplicaMonotonicSnapshot,
   existing: ReplicaMonotonicSnapshot | null | undefined,
 ): number {
-  if (incoming.syncSeq === 0 && existing !== null && existing !== undefined && existing.syncSeq > 0) {
+  if (
+    incoming.syncSeq === 0 &&
+    existing !== null &&
+    existing !== undefined &&
+    existing.syncSeq > 0
+  ) {
     return existing.syncSeq;
   }
   return incoming.syncSeq;
@@ -65,20 +70,14 @@ export function resolveAppliedReplicaSyncSeq(
  * Durable-watermark admission guard for pull pages.
  *
  * The server scans the changelog strictly after the client watermark (`sync_seq > lastSyncSeq`), so
- * an entry at or below that watermark is a replayed change the client already superseded (for
- * example a page produced before a CVR reconcile revoked the entity — its tombstone sits at a
- * strictly higher sequence). Admitting such an entry would resurrect a revoked document with a
- * stale `syncSeq`, so it must be dropped. `syncSeq = 0` optimistic writes and a missing watermark
- * are never filtered.
+ * an entry at or below that watermark is a replayed change the client already superseded. Admitting
+ * such an entry would resurrect a revoked entity with a stale `syncSeq`, so it must be dropped.
  */
 export function isReplicaEntrySupersededByPullWatermark(
   entrySyncSeq: number,
   appliedSeqFloor: number | null | undefined,
 ): boolean {
-  if (appliedSeqFloor === null || appliedSeqFloor === undefined || appliedSeqFloor <= 0) {
-    return false;
-  }
-  if (entrySyncSeq <= 0) {
+  if (typeof appliedSeqFloor !== "number" || appliedSeqFloor < 1 || entrySyncSeq < 1) {
     return false;
   }
   return entrySyncSeq <= appliedSeqFloor;
@@ -88,116 +87,271 @@ function replicaEntityKey(entityType: SyncEntityType, entityId: string): string 
   return `${entityType}:${entityId}`;
 }
 
+const POLYMORPHIC_DISCRIMINATOR_FIELDS: Readonly<Record<string, string>> = {
+  entityId: "entityType",
+  targetId: "targetType",
+  srcId: "srcType",
+  scopeId: "scopeType",
+};
+
+const SCOPE_ROOT_DIRECT_TYPES = new Set<SyncEntityType>(["document", "project"]);
+
+interface CascadeRuleRef {
+  readonly entityType: SyncEntityType;
+  readonly viaField: string;
+}
+
+function getCascadeRules(entityType: SyncEntityType): readonly CascadeRuleRef[] {
+  return ENTITY_REGISTRY[entityType].cascadeOnDelete;
+}
+
+function hasOutgoingCascade(entityType: SyncEntityType): boolean {
+  return getCascadeRules(entityType).length > 0;
+}
+
 /**
- * One indexed candidate lookup a store must run to gather every row the pure cascade resolver
- * might need. `entityType` without `entityId` means "every row of this type" (the highlight-comment
- * hop, whose `highlightId` lives inside the JSON payload and has no column index).
+ * One indexed candidate lookup a store runs to gather rows the pure cascade resolver needs.
  */
 export interface CascadeCandidateFilter {
   readonly entityType?: SyncEntityType | undefined;
   readonly entityId?: string | undefined;
-  readonly documentId?: string | undefined;
+  readonly scopeRootId?: string | undefined;
   readonly spaceId?: string | undefined;
 }
 
 /**
- * Narrow, index-friendly candidate filters for {@link collectCascadeDeleteKeys}.
+ * Registry-driven candidate filters for one tombstone hop.
  *
- * Loading the whole replica per tombstone is O(deletes × replica) — a 300-tombstone page took 6 s on
- * a 20 000-entity replica. Every cascade branch can be expressed as a handful of indexed lookups on
- * the columns each store already indexes, and the union of those lookups is a strict superset of the
- * rows the pure resolver inspects, so the resolved key set is byte-identical.
- *
- * The `space` branch has a second hop (children carrying only `documentId`), so stores must also run
- * the same `documentId` filter for every document id discovered by the first hop.
+ * `space`, `project`, and `document` children all carry indexed `spaceId` or `scopeRootId`
+ * columns, keeping bulk deletes O(affected subtree) instead of O(deletes × replica).
+ * `task` cascades include child `task` rows (`parentTaskId` uses child's own `scopeRootId`), and
+ * fine-grained roots (`outline_node`, `entity_comment`, `attachment_meta`, `document_asset`,
+ * `project_milestone`) declare the target child types whose rows share a different root column.
  */
 export function buildCascadeCandidateFilters(
   del: EntityDeleteRef,
 ): readonly CascadeCandidateFilter[] {
-  if (del.entityType === "document") {
-    return [
-      { entityType: "document", entityId: del.entityId },
-      { documentId: del.entityId },
-    ];
+  const rules = getCascadeRules(del.entityType);
+  if (rules.length === 0) {
+    return [];
   }
+
+  const filters: CascadeCandidateFilter[] = [
+    { entityType: del.entityType, entityId: del.entityId },
+    { scopeRootId: del.entityId },
+  ];
+
   if (del.entityType === "space") {
-    return [
-      { entityType: "space", entityId: del.entityId },
-      { spaceId: del.entityId },
-    ];
+    filters.push({ spaceId: del.entityId });
+    return filters;
   }
-  if (del.entityType === "document_highlight") {
-    return [
-      { entityType: "document_highlight", entityId: del.entityId },
-      { entityType: "highlight_comment" },
-    ];
+  if (del.entityType === "task") {
+    filters.push({ entityType: "task" });
+    return filters;
   }
-  // Every other entity type deletes exactly its own key: no candidate query is needed at all.
-  return [];
+  if (SCOPE_ROOT_DIRECT_TYPES.has(del.entityType)) {
+    return filters;
+  }
+
+  const seenTypes = new Set<SyncEntityType>();
+  for (const rule of rules) {
+    if (!seenTypes.has(rule.entityType)) {
+      seenTypes.add(rule.entityType);
+      filters.push({ entityType: rule.entityType });
+    }
+  }
+  return filters;
+}
+
+function matchesCascadeViaField(
+  parent: EntityDeleteRef,
+  viaField: string,
+  data: Record<string, unknown>,
+): boolean {
+  if (viaField === "targetId" && isPlainRecord(data.target)) {
+    if (
+      data.target.entityType === parent.entityType &&
+      data.target.entityId === parent.entityId
+    ) {
+      return true;
+    }
+  }
+  const discriminatorField = POLYMORPHIC_DISCRIMINATOR_FIELDS[viaField];
+  if (discriminatorField !== undefined) {
+    return (
+      data[discriminatorField] === parent.entityType && data[viaField] === parent.entityId
+    );
+  }
+  return data[viaField] === parent.entityId;
+}
+
+function doesEntityCascadeFromParent(
+  parent: EntityDeleteRef,
+  rules: readonly CascadeRuleRef[],
+  candidate: StoredSyncEntity,
+): boolean {
+  if (parent.entityType === "space" && candidate.spaceId === parent.entityId) {
+    return true;
+  }
+  if (
+    candidate.scopeRootType === parent.entityType &&
+    candidate.scopeRootId === parent.entityId
+  ) {
+    return true;
+  }
+  if (!isPlainRecord(candidate.data)) {
+    return false;
+  }
+  const data = candidate.data;
+  for (const rule of rules) {
+    if (candidate.entityType === rule.entityType && matchesCascadeViaField(parent, rule.viaField, data)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * Resolves the complete set of replica keys a tombstone must delete, identical on every store:
- *
- * - `document` -> the document row + every entity carrying its `documentId` (outline nodes,
- *   highlights, comments, attachments, assets, artifacts, thread bindings, ...).
- * - `space` -> the space row, every entity in that space, **and every child of those documents
- *   that carries only `documentId` (`spaceId = null`)** — the second cascade hop.
- * - `document_highlight` -> the highlight row + every `highlight_comment` whose data points at it.
- * - every other entity type -> exactly its own key.
- *
- * The caller supplies the full entity set for the store; the helper is pure and therefore shared by
- * Memory / SQLite / IndexedDB without any network or IO.
+ * Computes the transitive, cycle-safe cascade deletion closure for a tombstone strictly from
+ * `@inkade/core`'s `ENTITY_REGISTRY` (`cascadeOnDelete`, `scopeRootType`/`scopeRootId`, `spaceId`).
  */
 export function collectCascadeDeleteKeys(
   del: EntityDeleteRef,
   entities: readonly StoredSyncEntity[],
 ): Set<string> {
-  const keysToDelete = new Set<string>();
-  // Always include the root key: deletion is idempotent even when the row is already gone.
-  keysToDelete.add(replicaEntityKey(del.entityType, del.entityId));
+  const rootKey = replicaEntityKey(del.entityType, del.entityId);
+  const keysToDelete = new Set<string>([rootKey]);
+  const visited = new Set<string>([rootKey]);
+  const queue: EntityDeleteRef[] = [del];
 
-  if (del.entityType === "document") {
-    for (const entity of entities) {
-      if (entity.documentId === del.entityId) {
-        keysToDelete.add(entity.key);
-      } else if (entity.entityType === "document" && entity.entityId === del.entityId) {
-        keysToDelete.add(entity.key);
+  for (const parent of queue) {
+    const rules = getCascadeRules(parent.entityType);
+
+    for (const candidate of entities) {
+      if (visited.has(candidate.key)) continue;
+      if (!doesEntityCascadeFromParent(parent, rules, candidate)) continue;
+      visited.add(candidate.key);
+      keysToDelete.add(candidate.key);
+      if (hasOutgoingCascade(candidate.entityType)) {
+        queue.push({ entityType: candidate.entityType, entityId: candidate.entityId });
       }
     }
-    return keysToDelete;
   }
 
-  if (del.entityType === "space") {
-    const documentIdsInSpace = new Set<string>();
-    for (const entity of entities) {
-      const isSpaceRoot = entity.entityType === "space" && entity.entityId === del.entityId;
-      if (isSpaceRoot || entity.spaceId === del.entityId) {
-        keysToDelete.add(entity.key);
-      }
-      if (entity.entityType === "document" && entity.spaceId === del.entityId) {
-        documentIdsInSpace.add(entity.entityId);
+  return keysToDelete;
+}
+
+interface CandidateFilterTracker {
+  readonly entityKeys: Set<string>;
+  readonly scopeRoots: Set<string>;
+  readonly spaces: Set<string>;
+  readonly entityTypes: Set<SyncEntityType>;
+}
+
+function filterUnseenCandidates(
+  rawFilters: readonly CascadeCandidateFilter[],
+  tracker: CandidateFilterTracker,
+): CascadeCandidateFilter[] {
+  const unseen: CascadeCandidateFilter[] = [];
+  for (const filter of rawFilters) {
+    if (filter.entityType !== undefined && filter.entityId !== undefined) {
+      const key = replicaEntityKey(filter.entityType, filter.entityId);
+      if (tracker.entityKeys.has(key)) continue;
+      tracker.entityKeys.add(key);
+      unseen.push(filter);
+    } else if (filter.scopeRootId !== undefined) {
+      if (tracker.scopeRoots.has(filter.scopeRootId)) continue;
+      tracker.scopeRoots.add(filter.scopeRootId);
+      unseen.push(filter);
+    } else if (filter.spaceId !== undefined) {
+      if (tracker.spaces.has(filter.spaceId)) continue;
+      tracker.spaces.add(filter.spaceId);
+      unseen.push(filter);
+    } else if (filter.entityType !== undefined) {
+      if (tracker.entityTypes.has(filter.entityType)) continue;
+      tracker.entityTypes.add(filter.entityType);
+      unseen.push(filter);
+    }
+  }
+  return unseen;
+}
+
+function buildNextHopFilters(rows: readonly StoredSyncEntity[]): CascadeCandidateFilter[] {
+  const filters: CascadeCandidateFilter[] = [];
+  for (const row of rows) {
+    filters.push({ scopeRootId: row.entityId });
+    if (row.scopeRootId !== null) {
+      filters.push({ scopeRootId: row.scopeRootId });
+    }
+    if (row.entityType === "space") {
+      filters.push({ spaceId: row.entityId });
+    } else if (row.entityType === "task") {
+      filters.push({ entityType: "task" });
+    } else if (row.entityType === "attachment_meta" || row.scopeRootId === null) {
+      for (const rule of getCascadeRules(row.entityType)) {
+        filters.push({ entityType: rule.entityType });
       }
     }
-    for (const entity of entities) {
-      if (entity.documentId !== null && documentIdsInSpace.has(entity.documentId)) {
-        keysToDelete.add(entity.key);
-      }
-    }
-    return keysToDelete;
+  }
+  return filters;
+}
+
+/**
+ * Shared multi-hop BFS cascade resolver for indexed stores (Dexie and SQLite). Guarantees
+ * identical closure semantics with `collectCascadeDeleteKeys` while never reading full tables.
+ */
+export async function resolveCascadeDeleteKeysWithLoader(
+  del: EntityDeleteRef,
+  loadByFilters: (filters: readonly CascadeCandidateFilter[]) => Promise<readonly StoredSyncEntity[]>,
+): Promise<Set<string>> {
+  const rootKey = replicaEntityKey(del.entityType, del.entityId);
+  const initialFilters = buildCascadeCandidateFilters(del);
+  if (initialFilters.length === 0) {
+    return new Set([rootKey]);
   }
 
-  if (del.entityType === "document_highlight") {
-    for (const entity of entities) {
-      if (
-        entity.entityType === "highlight_comment" &&
-        isPlainRecord(entity.data) &&
-        entity.data.highlightId === del.entityId
-      ) {
-        keysToDelete.add(entity.key);
+  const tracker: CandidateFilterTracker = {
+    entityKeys: new Set(),
+    scopeRoots: new Set(),
+    spaces: new Set(),
+    entityTypes: new Set(),
+  };
+  const byKey = new Map<string, StoredSyncEntity>();
+  const visited = new Set<string>([rootKey]);
+  const keysToDelete = new Set<string>([rootKey]);
+  let frontier: EntityDeleteRef[] = [del];
+  let pendingFilters = filterUnseenCandidates(initialFilters, tracker);
+
+  while (true) {
+    if (pendingFilters.length > 0) {
+      const loaded = await loadByFilters(pendingFilters);
+      for (const row of loaded) {
+        byKey.set(row.key, row);
       }
     }
-    return keysToDelete;
+
+    const nextFrontierRows: StoredSyncEntity[] = [];
+    for (const parent of frontier) {
+      const rules = getCascadeRules(parent.entityType);
+      for (const candidate of byKey.values()) {
+        if (visited.has(candidate.key)) continue;
+        if (!doesEntityCascadeFromParent(parent, rules, candidate)) continue;
+        visited.add(candidate.key);
+        keysToDelete.add(candidate.key);
+        if (hasOutgoingCascade(candidate.entityType)) {
+          nextFrontierRows.push(candidate);
+        }
+      }
+    }
+
+    if (nextFrontierRows.length === 0) {
+      break;
+    }
+    frontier = nextFrontierRows.map((row) => ({
+      entityType: row.entityType,
+      entityId: row.entityId,
+    }));
+    pendingFilters = filterUnseenCandidates(buildNextHopFilters(nextFrontierRows), tracker);
   }
 
   return keysToDelete;

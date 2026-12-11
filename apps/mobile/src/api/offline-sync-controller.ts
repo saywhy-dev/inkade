@@ -46,6 +46,10 @@ export interface OfflineSyncControllerDeps {
     newDeadCount: number,
     state: SyncEngineState,
   ) => Promise<void> | void;
+  readonly onDroppedLegacyMutations?: (
+    droppedCount: number,
+    state: SyncEngineState,
+  ) => Promise<void> | void;
   readonly onAuthAction?: (action: SyncAuthAction) => Promise<void> | void;
   readonly onRetryableFailure?: (
     errorMessage: string,
@@ -228,6 +232,28 @@ async function openValidatedSession(params: {
   return { connectionKey: key, namespace: stores.namespace, engine, stores };
 }
 
+function subscribeToSessionEngine(
+  nextSession: ActiveMobileSyncSession,
+  deps: OfflineSyncControllerDeps,
+  isFlushActiveOrSuperseded: () => boolean,
+  getReportedDropped: () => number,
+  setReportedDropped: (n: number) => void,
+): () => void {
+  return nextSession.engine.subscribe((state) => {
+    if (state.droppedLegacyMutationsCount > getReportedDropped()) {
+      setReportedDropped(state.droppedLegacyMutationsCount);
+      void deps.onDroppedLegacyMutations?.(state.droppedLegacyMutationsCount, state);
+    }
+    if (isFlushActiveOrSuperseded()) return;
+    const syncing = state.phase === "syncing" || state.phase === "bootstrapping";
+    deps.setSyncState(
+      syncing,
+      state.pendingCount + state.inFlightCount + state.conflictCount,
+      state.deadLetterCount,
+    );
+  });
+}
+
 /**
  * Creates a single-flight SyncEngine coordinator backed by the shared Dual-Zone SQLite stores
  * (`SqliteOutboxStore` + `SqliteReplicaStore` + `SqliteFtsSearchIndex`) and unified SDK transport.
@@ -242,6 +268,7 @@ export function createOfflineSyncController(
   let activeFlushPromise: Promise<void> | null = null;
   let activeSession: ActiveMobileSyncSession | null = null;
   let activeEngineUnsub: (() => void) | null = null;
+  let reportedDroppedLegacyCount = 0;
   let pendingSession: {
     readonly connectionKey: string;
     readonly promise: Promise<ActiveMobileSyncSession | null>;
@@ -256,6 +283,7 @@ export function createOfflineSyncController(
   const disposeSession = async (): Promise<void> => {
     sessionGeneration += 1;
     pendingSession = null;
+    reportedDroppedLegacyCount = 0;
     if (activeEngineUnsub) {
       activeEngineUnsub();
       activeEngineUnsub = null;
@@ -296,15 +324,15 @@ export function createOfflineSyncController(
     }).then((nextSession) => {
       if (!nextSession) return null;
       activeSession = nextSession;
-      activeEngineUnsub = nextSession.engine.subscribe((state) => {
-        if (activeFlushPromise !== null || activeSession !== nextSession) return;
-        const syncing = state.phase === "syncing" || state.phase === "bootstrapping";
-        deps.setSyncState(
-          syncing,
-          state.pendingCount + state.inFlightCount + state.conflictCount,
-          state.deadLetterCount,
-        );
-      });
+      activeEngineUnsub = subscribeToSessionEngine(
+        nextSession,
+        deps,
+        () => activeFlushPromise !== null || activeSession !== nextSession,
+        () => reportedDroppedLegacyCount,
+        (n) => {
+          reportedDroppedLegacyCount = n;
+        },
+      );
       notifySessionListeners();
       return nextSession;
     });

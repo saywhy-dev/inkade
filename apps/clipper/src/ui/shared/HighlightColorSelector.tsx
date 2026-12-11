@@ -1,12 +1,12 @@
-import type { HighlightColor } from "@inkade/core";
+import type { CommentColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui/primitives";
 import { HIGHLIGHT_COLOR_ORDER, HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import { getHighlightColorLabel } from "./clipper-ui-helpers.ts";
 
 export interface HighlightColorSelectorProps {
-  readonly value: HighlightColor;
-  readonly onChange: (color: HighlightColor) => void;
+  readonly value: CommentColor;
+  readonly onChange: (color: CommentColor) => void;
   readonly variant?: "labeled" | "compact" | undefined;
   readonly disabled?: boolean | undefined;
 }
@@ -53,7 +53,7 @@ export function HighlightColorSelector({
   }
 
   return (
-    <div className="grid grid-cols-4 gap-1.5">
+    <div className="grid grid-cols-3 gap-1.5">
       {HIGHLIGHT_COLOR_ORDER.map((color) => {
         const active = value === color;
         return (

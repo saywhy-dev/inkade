@@ -1,7 +1,7 @@
 import { isSystemInternalDocument } from "../document-text.ts";
-import { asDocumentId, type DocumentId, type OutlineNodeId, type SpaceId } from "../ids.ts";
+import { asDocumentId, type DocumentId, type OutlineNodeId, type ProjectId, type SpaceId } from "../ids.ts";
 import { stripLeadingDuplicateExcerptTitle } from "../markdown/inline-tokenizer.ts";
-import type { DocumentKind, DocumentVisibility } from "../types/index.ts";
+import type { DocumentKind, DocumentVisibility, EntityType } from "../types/index.ts";
 
 export type UnifiedSearchSource = "local" | "remote" | "both";
 
@@ -11,10 +11,14 @@ export interface HighlightSegment {
 }
 
 export interface UnifiedSearchHitInput {
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly entitySubtype?: string | null | undefined;
   readonly id?: DocumentId | string | undefined;
-  readonly documentId?: DocumentId | string | undefined;
+  readonly documentId?: DocumentId | string | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | null | undefined;
   readonly excerpt?: string | undefined;
   readonly snippet?: string | undefined;
   readonly spaceId?: SpaceId | null | undefined;
@@ -27,9 +31,14 @@ export interface UnifiedSearchHitInput {
 }
 
 export interface UnifiedSearchResultItem {
-  readonly id: DocumentId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly entitySubtype: string | null;
+  readonly id: string;
+  readonly documentId: DocumentId | null;
+  readonly projectId: ProjectId | null;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind: DocumentKind | null;
   readonly excerpt: string;
   readonly titleSegments: readonly HighlightSegment[];
   readonly snippetSegments: readonly HighlightSegment[];
@@ -45,7 +54,9 @@ export interface MergeUnifiedSearchHitsInput {
   readonly localHits: readonly UnifiedSearchHitInput[];
   readonly remoteHits: readonly UnifiedSearchHitInput[];
   readonly query: string;
+  readonly entityTypeFilter?: "all" | EntityType | undefined;
   readonly kindFilter?: "all" | DocumentKind | undefined;
+  readonly projectIdFilter?: ProjectId | null | undefined;
   readonly spaceIdFilter?: SpaceId | null | undefined;
   readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
   readonly limit?: number | undefined;
@@ -145,14 +156,25 @@ export function formatHighlightSegmentsAsMarkdown(segments: readonly HighlightSe
   return segments.map((seg) => (seg.highlighted ? `==${seg.text}==` : seg.text)).join("");
 }
 
-function resolveHitDocumentId(hit: UnifiedSearchHitInput): DocumentId | null {
-  const raw = hit.documentId ?? hit.id;
+function resolveHitKey(
+  hit: UnifiedSearchHitInput,
+): { readonly key: string; readonly entityType: EntityType; readonly entityId: string } | null {
+  const entityType: EntityType = hit.entityType ?? "document";
+  const raw =
+    hit.entityId ??
+    (entityType === "document" ? hit.documentId : undefined) ??
+    hit.id;
   if (typeof raw !== "string" || !raw.trim()) return null;
-  return asDocumentId(raw);
+  const entityId = raw.trim();
+  return {
+    key: `${entityType}:${entityId}`,
+    entityType,
+    entityId,
+  };
 }
 
 function isEligibleHit(hit: UnifiedSearchHitInput): boolean {
-  if (isSystemInternalDocument(hit)) return false;
+  if ((hit.entityType ?? "document") === "document" && isSystemInternalDocument(hit)) return false;
   if (typeof hit.trashedAt === "string" && hit.trashedAt.length > 0) return false;
   return true;
 }
@@ -171,10 +193,6 @@ function computeFusedScore(localScore: number, remoteScore: number): number {
 
 const FTS5_MARK_TAG_PATTERN = /<\/?mark>/gi;
 
-/**
- * Strips the `<mark>` wrappers SQLite FTS5 `snippet()` returns. Inkade highlights are pure data
- * segments, so leaking raw tags would render literally on mobile and double-wrap on web.
- */
 function stripFts5HighlightTags(raw: string): string {
   return raw.replace(FTS5_MARK_TAG_PATTERN, "");
 }
@@ -205,86 +223,140 @@ function resolveSearchSpaceFilter(
   return null;
 }
 
+interface KeyedSearchHit {
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly hit: UnifiedSearchHitInput;
+}
+
+function indexBestHits(
+  hits: readonly UnifiedSearchHitInput[],
+): Map<string, KeyedSearchHit> {
+  const indexed = new Map<string, KeyedSearchHit>();
+  for (const hit of hits) {
+    if (!isEligibleHit(hit)) continue;
+    const resolved = resolveHitKey(hit);
+    if (!resolved) continue;
+    const prev = indexed.get(resolved.key);
+    if (!prev || normalizeScore(hit.score) > normalizeScore(prev.hit.score)) {
+      indexed.set(resolved.key, {
+        entityType: resolved.entityType,
+        entityId: resolved.entityId,
+        hit,
+      });
+    }
+  }
+  return indexed;
+}
+
+function resolveMergedScoreAndSource(
+  local: UnifiedSearchHitInput | undefined,
+  remote: UnifiedSearchHitInput | undefined,
+): { readonly source: UnifiedSearchSource; readonly score: number } {
+  if (local && remote) {
+    return {
+      source: "both",
+      score: computeFusedScore(normalizeScore(local.score), normalizeScore(remote.score)),
+    };
+  }
+  if (local) {
+    return { source: "local", score: normalizeScore(local.score) };
+  }
+  return { source: "remote", score: normalizeScore(remote?.score) };
+}
+
+function passesMergedHitFilters(
+  entityType: EntityType,
+  local: UnifiedSearchHitInput | undefined,
+  remote: UnifiedSearchHitInput | undefined,
+  input: MergeUnifiedSearchHitsInput,
+  spaceSet: ReadonlySet<SpaceId> | null,
+): {
+  readonly kind: DocumentKind | null;
+  readonly spaceId: SpaceId | null;
+  readonly projectId: ProjectId | null;
+} | null {
+  const entityTypeFilter = input.entityTypeFilter ?? "all";
+  if (entityTypeFilter !== "all" && entityType !== entityTypeFilter) return null;
+
+  const kind = remote?.kind ?? local?.kind ?? null;
+  const kindFilter = input.kindFilter ?? "all";
+  if (kindFilter !== "all" && (entityType !== "document" || kind !== kindFilter)) return null;
+
+  const spaceId = remote?.spaceId ?? local?.spaceId ?? null;
+  if (spaceSet && (!spaceId || !spaceSet.has(spaceId))) return null;
+
+  const projectId = remote?.projectId ?? local?.projectId ?? null;
+  if (input.projectIdFilter && projectId !== input.projectIdFilter) return null;
+
+  return { kind, spaceId, projectId };
+}
+
+function mergeKeyedHitEntry(
+  localEntry: KeyedSearchHit | undefined,
+  remoteEntry: KeyedSearchHit | undefined,
+  input: MergeUnifiedSearchHitsInput,
+  spaceSet: ReadonlySet<SpaceId> | null,
+): UnifiedSearchResultItem | null {
+  const primaryEntry = remoteEntry ?? localEntry;
+  if (!primaryEntry) return null;
+
+  const local = localEntry?.hit;
+  const remote = remoteEntry?.hit;
+  const { entityType, entityId } = primaryEntry;
+  const passed = passesMergedHitFilters(entityType, local, remote, input, spaceSet);
+  if (!passed) return null;
+
+  const rawDocId =
+    remote?.documentId ??
+    local?.documentId ??
+    (entityType === "document" ? entityId : null);
+  const title = (remote?.title || local?.title || "").trim();
+  const rawExcerpt =
+    remote?.snippet || local?.snippet || local?.excerpt || remote?.excerpt || "";
+  const excerpt = normalizeSnippetText(rawExcerpt, title);
+  const remoteTags = remote?.tags;
+  const tags = remoteTags && remoteTags.length > 0 ? remoteTags : (local?.tags ?? []);
+  const { source, score } = resolveMergedScoreAndSource(local, remote);
+
+  return {
+    entityType,
+    entityId,
+    entitySubtype: remote?.entitySubtype ?? local?.entitySubtype ?? null,
+    id: entityId,
+    documentId: rawDocId ? asDocumentId(rawDocId) : null,
+    projectId: passed.projectId,
+    title,
+    kind: passed.kind,
+    excerpt,
+    titleSegments: buildHighlightSegments(title, input.query),
+    snippetSegments: buildHighlightSegments(excerpt, input.query),
+    spaceId: passed.spaceId,
+    tags,
+    updatedAt: remote?.updatedAt ?? local?.updatedAt ?? null,
+    source,
+    score,
+    nodeId: remote?.nodeId ?? local?.nodeId ?? null,
+  };
+}
+
 /**
- * Merges local offline FTS hits and remote server search hits, deduplicating by `DocumentId`,
- * combining metadata and relevance scores on overlap, filtering by kind/space, and attaching
- * XSS-free highlight segments for both titles and snippets.
+ * Merges local offline FTS hits and remote server search hits across all entity types
+ * (`document`, `task`, `project`, etc.), deduplicating by `(entityType, entityId)`,
+ * combining metadata and relevance scores on overlap, and attaching XSS-free highlight segments.
  */
 export function mergeUnifiedSearchHits(
   input: MergeUnifiedSearchHitsInput,
 ): readonly UnifiedSearchResultItem[] {
-  const kindFilter = input.kindFilter ?? "all";
   const spaceSet = resolveSearchSpaceFilter(input.matchingSpaceIds, input.spaceIdFilter);
-
-  const localById = new Map<DocumentId, UnifiedSearchHitInput>();
-  for (const hit of input.localHits) {
-    if (!isEligibleHit(hit)) continue;
-    const docId = resolveHitDocumentId(hit);
-    if (!docId) continue;
-    const prev = localById.get(docId);
-    if (!prev || normalizeScore(hit.score) > normalizeScore(prev.score)) {
-      localById.set(docId, hit);
-    }
-  }
-
-  const remoteById = new Map<DocumentId, UnifiedSearchHitInput>();
-  for (const hit of input.remoteHits) {
-    if (!isEligibleHit(hit)) continue;
-    const docId = resolveHitDocumentId(hit);
-    if (!docId) continue;
-    const prev = remoteById.get(docId);
-    if (!prev || normalizeScore(hit.score) > normalizeScore(prev.score)) {
-      remoteById.set(docId, hit);
-    }
-  }
-
-  const allIds = new Set<DocumentId>([...localById.keys(), ...remoteById.keys()]);
+  const localByKey = indexBestHits(input.localHits);
+  const remoteByKey = indexBestHits(input.remoteHits);
+  const allKeys = new Set<string>([...localByKey.keys(), ...remoteByKey.keys()]);
   const merged: UnifiedSearchResultItem[] = [];
 
-  for (const docId of allIds) {
-    const local = localById.get(docId);
-    const remote = remoteById.get(docId);
-    const primary = remote ?? local;
-    if (!primary) continue;
-
-    const kind = remote?.kind ?? local?.kind ?? primary.kind;
-    if (kindFilter !== "all" && kind !== kindFilter) continue;
-
-    const spaceId = remote?.spaceId ?? local?.spaceId ?? null;
-    if (spaceSet && (!spaceId || !spaceSet.has(spaceId))) continue;
-
-    const title = (remote?.title || local?.title || "").trim();
-    const rawExcerpt =
-      remote?.snippet || local?.snippet || local?.excerpt || remote?.excerpt || "";
-    const excerpt = normalizeSnippetText(rawExcerpt, title);
-    const tags = remote?.tags && remote.tags.length > 0 ? remote.tags : (local?.tags ?? []);
-    const updatedAt = remote?.updatedAt ?? local?.updatedAt ?? null;
-    const nodeId = remote?.nodeId ?? local?.nodeId ?? null;
-
-    let source: UnifiedSearchSource = "remote";
-    let score = normalizeScore(remote?.score);
-    if (local && remote) {
-      source = "both";
-      score = computeFusedScore(normalizeScore(local.score), normalizeScore(remote.score));
-    } else if (local) {
-      source = "local";
-      score = normalizeScore(local.score);
-    }
-
-    merged.push({
-      id: docId,
-      title,
-      kind,
-      excerpt,
-      titleSegments: buildHighlightSegments(title, input.query),
-      snippetSegments: buildHighlightSegments(excerpt, input.query),
-      spaceId,
-      tags,
-      updatedAt,
-      source,
-      score,
-      nodeId,
-    });
+  for (const key of allKeys) {
+    const item = mergeKeyedHitEntry(localByKey.get(key), remoteByKey.get(key), input, spaceSet);
+    if (item) merged.push(item);
   }
 
   merged.sort((a, b) => {

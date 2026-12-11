@@ -229,6 +229,7 @@ export function buildMobileSemanticColors(isDark: boolean): Pick<
   | "warningSubtle"
   | "ade"
   | "highlights"
+  | "commentColors"
 > {
   return {
     recessedForeground: isDark ? MOBILE_RECESSED_FOREGROUND_DARK : MOBILE_RECESSED_FOREGROUND_LIGHT,
@@ -271,6 +272,16 @@ export function buildMobileSemanticColors(isDark: boolean): Pick<
         bg: isDark ? "rgba(113,113,122,0.14)" : "rgba(156,163,175,0.1)",
         text: isDark ? "#a1a1aa" : "#6b7280",
       },
+      canceled: {
+        dot: isDark ? "#9ca3af" : "#6b7280",
+        bg: isDark ? "rgba(156,163,175,0.14)" : "rgba(107,114,128,0.1)",
+        text: isDark ? "#a1a1aa" : "#6b7280",
+      },
+      expired: {
+        dot: isDark ? "#f59e0b" : "#d97706",
+        bg: isDark ? "rgba(245,158,11,0.16)" : "rgba(217,119,6,0.1)",
+        text: isDark ? "#fbbf24" : "#b45309",
+      },
     },
     highlights: {
       amber: {
@@ -288,6 +299,32 @@ export function buildMobileSemanticColors(isDark: boolean): Pick<
       rose: {
         bg: isDark ? "rgba(244, 63, 94, 0.22)" : "rgba(254, 205, 211, 0.65)",
         border: "#f43f5e",
+      },
+    },
+    commentColors: {
+      amber: {
+        bg: isDark ? "rgba(245, 158, 11, 0.24)" : "rgba(254, 240, 138, 0.65)",
+        border: "#f59e0b",
+      },
+      rose: {
+        bg: isDark ? "rgba(244, 63, 94, 0.22)" : "rgba(254, 205, 211, 0.65)",
+        border: "#f43f5e",
+      },
+      emerald: {
+        bg: isDark ? "rgba(16, 185, 129, 0.22)" : "rgba(167, 243, 208, 0.6)",
+        border: "#10b981",
+      },
+      sky: {
+        bg: isDark ? "rgba(14, 165, 233, 0.22)" : "rgba(186, 230, 253, 0.65)",
+        border: "#0ea5e9",
+      },
+      violet: {
+        bg: isDark ? "rgba(139, 92, 246, 0.22)" : "rgba(221, 214, 254, 0.65)",
+        border: "#8b5cf6",
+      },
+      slate: {
+        bg: isDark ? "rgba(100, 116, 139, 0.24)" : "rgba(226, 232, 240, 0.7)",
+        border: "#64748b",
       },
     },
   };

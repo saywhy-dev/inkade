@@ -94,7 +94,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     const d2KanbanBtnBox = await dailyKanbanBtn.boundingBox();
     expect(d2KanbanBtnBox).not.toBeNull();
     await dailyKanbanBtn.click();
-    await expect(page.getByRole("button", { name: "按优先级" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "按状态分栏" })).toBeVisible();
     const d3HeaderBox = await dailyHeader.boundingBox();
     const d3KanbanBtnBox = await dailyKanbanBtn.boundingBox();
     expect(Math.abs(d3HeaderBox!.x - d1HeaderBox!.x)).toBeLessThanOrEqual(1);
@@ -195,7 +195,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
 
     await page.reload();
     await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
-    await expect(page.getByRole("button", { name: "按优先级" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "按状态分栏" })).toBeVisible();
 
     // --- /library: Table view + Title sort ---
     await page.goto("/library");

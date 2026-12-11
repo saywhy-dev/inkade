@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as core from "@inkade/core";
 import {
-  asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
   asWorkspaceId,
-  type DocumentHighlight,
+  type EntityCommentRecord,
   type ReaderTypographyPrefs,
 } from "@inkade/core";
 import React, { act, useRef } from "react";
@@ -14,7 +14,7 @@ import { collectTextSegments, unwrapInkadeMarks, wrapTextRangeWithMark } from ".
 import { useReaderInteractions } from "./use-reader-interactions.ts";
 
 describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs deps", () => {
-  it("reuses NormalizedTextIndex for 50 highlights across a 50KB document significantly faster than baseline", () => {
+  it("reuses NormalizedTextIndex for 50 comments across a 50KB document significantly faster than baseline", () => {
     const createNormalizedTextIndex = (
       core as unknown as {
         createNormalizedTextIndex?: (text: string) => unknown;
@@ -46,19 +46,17 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
       suffixContext: "across whitespace",
     }));
 
-    // Baseline: 50x matchHighlightAnchor without cached index
     const tBase0 = performance.now();
     const baselineResults = anchors.map((a) => core.matchHighlightAnchor(largeDoc, a));
     const baselineMs = performance.now() - tBase0;
 
-    // Indexed: build index once and reuse 50x
     const tIdx0 = performance.now();
     const index = createNormalizedTextIndex!(largeDoc);
     const indexedResults = anchors.map((a) => matchHighlightAnchorWithIndex!(index, a));
     const indexedMs = performance.now() - tIdx0;
 
     console.log(
-      `[reader-perf] 50 highlights x 50KB doc: baseline=${baselineMs.toFixed(2)}ms indexed=${indexedMs.toFixed(2)}ms`,
+      `[reader-perf] 50 comments x 50KB doc: baseline=${baselineMs.toFixed(2)}ms indexed=${indexedMs.toFixed(2)}ms`,
     );
 
     expect(indexedResults).toEqual(baselineResults);
@@ -83,7 +81,8 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
 
       const { segments } = collectTextSegments(p);
       wrapTextRangeWithMark(segments, 12, 19, {
-        "data-highlight-id": "hl_1",
+        "data-comment-id": "cmt_1",
+        "data-highlight-id": "cmt_1",
         "data-color": "amber",
       });
       expect(p.querySelectorAll("mark[data-inkade-dynamic-mark]").length).toBe(1);
@@ -92,7 +91,6 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
 
       expect(normalizeCalls).toBe(0);
       expect(p.querySelectorAll("mark[data-inkade-dynamic-mark]").length).toBe(0);
-      // Both React-managed Text nodes remain connected and unmerged
       expect(reactTextA.parentNode).toBe(p);
       expect(reactTextB.parentNode).toBe(p);
       expect(p.textContent).toBe("Alpha Bravo Charlie Delta");
@@ -103,28 +101,41 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
     }
   });
 
-  it("preserves rendered highlight mark range and DOM node identity when prefs object identity changes with identical values", () => {
+  it("preserves rendered comment mark range and DOM node identity when prefs object identity changes with identical values", () => {
     const env = installEditorDomEnv();
     try {
       const root = createRoot(env.container);
 
-      const highlights: DocumentHighlight[] = [
+      const comments: EntityCommentRecord[] = [
         {
-          id: asHighlightId("hl_1"),
+          id: asEntityCommentId("cmt_1"),
           workspaceId: asWorkspaceId("ws_default"),
-          documentId: asDocumentId("doc_1"),
-          anchorKind: "quote",
-          quote: "highlighted phrase",
-          prefixContext: "This is a ",
-          suffixContext: " inside prose.",
+          spaceId: asSpaceId("spc_default"),
+          targetType: "document",
+          targetId: "doc_1",
+          parentId: null,
+          anchorKind: "text_quote",
           color: "amber",
-          noteMarkdown: "",
+          anchor: {
+            quote: "highlighted phrase",
+            prefixContext: "This is a ",
+            suffixContext: " inside prose.",
+          },
+          bodyMarkdown: "",
           status: "open",
+          trustTier: "owner_authored",
+          authorType: "human",
+          authorId: "usr_1",
+          authorName: "Owner",
           bindingId: null,
+          wakeEventId: null,
+          sentToAgentAt: null,
           resolvedAt: null,
           resolvedByType: null,
+          version: 1,
           createdAt: "2026-12-01T00:00:00.000Z",
           updatedAt: "2026-12-01T00:00:00.000Z",
+          deletedAt: null,
         },
       ];
 
@@ -142,7 +153,7 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
           renderedMarkdown: "This is a highlighted phrase inside prose.",
           toc: [],
           showToc: false,
-          highlights,
+          comments,
           bindings: EMPTY_BINDINGS,
           prefs,
           enableKeyboardNav: false,
@@ -177,12 +188,10 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
         expect(marksBefore).toHaveLength(1);
         const markBefore = marksBefore[0]!;
         expect(markBefore.textContent).toBe("highlighted phrase");
-        expect(markBefore.getAttribute("data-highlight-id")).toBe("hl_1");
+        expect(markBefore.getAttribute("data-comment-id")).toBe("cmt_1");
         expect(markBefore.getAttribute("data-color")).toBe("amber");
         expect(prose.textContent).toBe("This is a highlighted phrase inside prose.");
 
-        // Re-render with a fresh prefs object carrying the exact same primitive values:
-        // the highlight range must stay accurate and the DOM mark must NOT be torn down and recreated.
         act(() => {
           root.render(
             React.createElement(ReaderHarness, {

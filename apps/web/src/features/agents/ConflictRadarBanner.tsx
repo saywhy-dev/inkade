@@ -71,19 +71,28 @@ function isStringReadonlyMap(
   return value instanceof Map;
 }
 
-function resolveDocTitle(
-  documentId: string,
+function resolveConflictTargetName(
+  conflict: ThreadConflictItem,
   map?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
 ): string {
-  if (!map) return documentId;
-  if (isStringReadonlyMap(map)) {
-    return map.get(documentId) ?? documentId;
+  const entityKey = conflict.entityKey;
+  const entityId = conflict.target.entityId;
+  if (map) {
+    if (isStringReadonlyMap(map)) {
+      const hit = map.get(entityKey) ?? map.get(entityId);
+      if (hit) return hit;
+    } else {
+      const hit = map[entityKey] ?? map[entityId];
+      if (hit) return hit;
+    }
   }
-  return map[documentId] ?? documentId;
+  const bindingTitle = conflict.bindings.find((b) => b.targetTitle?.trim())?.targetTitle?.trim();
+  if (bindingTitle) return bindingTitle;
+  return entityId;
 }
 
 /**
- * Compact 1px neutral hairline banner surfacing concurrent ADE bindings targeting the same document/section.
+ * Compact 1px neutral hairline banner surfacing concurrent ADE bindings targeting the same entity or node.
  */
 export function ConflictRadarBanner({
   conflicts,
@@ -102,7 +111,8 @@ export function ConflictRadarBanner({
   const allBindings = conflicts.flatMap((c) => c.bindings);
   const { visible, overflowCount } = summarizeConflictHosts(allBindings, 4);
 
-  const targetName = resolveDocTitle(primary.documentId, documentTitlesById);
+  const targetName = resolveConflictTargetName(primary, documentTitlesById);
+  const isDelegateRace = primary.scope === "delegate_race";
   const summaryText =
     conflicts.length === 1
       ? t("agentControl.conflictSingleSummary", {
@@ -117,24 +127,31 @@ export function ConflictRadarBanner({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5",
+        "flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-3.5 py-2.5",
+        isDelegateRace ? "border-destructive/40" : "border-border",
         className,
       )}
       data-conflict-count={conflicts.length}
+      data-conflict-scope={primary.scope}
       data-slot="conflict-radar-banner"
       role="status"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-warning/12 text-warning-text dark:bg-warning/15 dark:text-warning"
+          className={cn(
+            "inline-flex size-[22px] shrink-0 items-center justify-center rounded-md",
+            isDelegateRace
+              ? "bg-destructive/12 text-destructive-text"
+              : "bg-warning/12 text-warning-text dark:bg-warning/15 dark:text-warning",
+          )}
         >
           <AlertTriangleIcon className="size-3.5" />
         </span>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-xs font-medium text-foreground">{summaryText}</span>
-          <Badge size="sm" variant="warning">
+          <Badge size="sm" variant={isDelegateRace ? "error" : "warning"}>
             {t(CONFLICT_SCOPE_LABEL_KEYS[primary.scope])}
           </Badge>
         </div>

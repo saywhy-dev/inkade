@@ -127,7 +127,7 @@ export function InboxBlockingQuestionView({
           <span>{t("inbox.openThreadsConsole")}</span>
         </Button>
       </div>
-      <InboxBindingContextList binding={binding} documentTitle={targetDoc?.title ?? binding.documentTitle ?? undefined} />
+      <InboxBindingContextList binding={binding} documentTitle={targetDoc?.title ?? binding.targetTitle ?? undefined} />
     </InboxDetailShell>
   );
 }

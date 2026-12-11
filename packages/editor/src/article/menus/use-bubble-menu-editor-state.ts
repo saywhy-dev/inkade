@@ -18,6 +18,7 @@ export interface BubbleMenuEditorState {
   readonly link: boolean;
   readonly linkHref: string;
   readonly highlight: boolean;
+  readonly taskItem?: boolean | undefined;
   readonly blockLabelKey: InkadeTranslationKey;
 }
 
@@ -36,6 +37,7 @@ export function useBubbleMenuEditorState(editor: Editor): BubbleMenuEditorState 
         link: ctx.editor.isActive("link"),
         linkHref: String(ctx.editor.getAttributes("link").href ?? ""),
         highlight: ctx.editor.isActive("inkadeHighlight"),
+        taskItem: ctx.editor.isActive("taskItem"),
         blockLabelKey: matchedSpec?.bubbleLabelKey ?? ("editor.bubbleTurnParagraph" as const),
       };
     },

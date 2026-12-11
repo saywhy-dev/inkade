@@ -23,6 +23,14 @@ const LazyTasksView = lazyNamed(
   () => import("../features/tasks/TasksView.tsx"),
   "TasksView",
 );
+export const LazyProjectsView = lazyNamed(
+  () => import("../features/projects/ProjectsView.tsx"),
+  "ProjectsView",
+);
+export const LazyProjectDetailView = lazyNamed(
+  () => import("../features/projects/ProjectDetailView.tsx"),
+  "ProjectDetailView",
+);
 const LazyDocumentListView = lazyNamed(
   () => import("../features/library/DocumentListView.tsx"),
   "DocumentListView",

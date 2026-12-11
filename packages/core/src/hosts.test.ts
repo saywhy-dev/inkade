@@ -68,7 +68,8 @@ describe("open host model", () => {
 
   test("schemas default create adeKind to any and allow open adeKind in claim", () => {
     const created = createThreadBindingInputSchema.parse({
-      documentId: "doc_1",
+      spaceId: "spc_1",
+      target: { entityType: "document", entityId: "doc_1" },
       externalThreadId: "thr_pending_1",
       title: "Draft outline",
     });

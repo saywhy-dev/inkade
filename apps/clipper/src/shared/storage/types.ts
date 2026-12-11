@@ -2,8 +2,8 @@ import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type {
   AdeKind,
   ClipperTemplateBehavior,
+  CommentColor,
   DocumentId,
-  HighlightColor,
   IconPackPreferencePref,
   SpaceId,
   UiSkinIdPref,
@@ -38,7 +38,7 @@ export interface ClipperSettings {
   readonly autoMirrorImagesAsync: boolean;
   readonly compressImagesToWebp: boolean;
   readonly saveHtmlSnapshot: boolean;
-  readonly highlightColor: HighlightColor;
+  readonly highlightColor: CommentColor;
   readonly showFloatingToolbar: boolean;
   readonly autoRestoreHighlights: boolean;
   readonly defaultAppendToDaily: boolean;
@@ -94,8 +94,8 @@ export interface SaveHighlightOfflinePayload {
     readonly prefixContext?: string | undefined;
     readonly suffixContext?: string | undefined;
   };
-  readonly color?: HighlightColor | undefined;
-  readonly noteMarkdown?: string | undefined;
+  readonly color?: CommentColor | undefined;
+  readonly bodyMarkdown?: string | undefined;
 }
 
 export interface AppendDailyOfflinePayload {

@@ -271,7 +271,7 @@ describe("Article editor Linear-parity menus & table edge geometry", () => {
             onClear={() => undefined}
             onClose={() => undefined}
             onColorChange={() => undefined}
-            onCreateHighlight={() => undefined}
+            onCreateComment={() => undefined}
           />
           <BubbleMenuControls
             currentBlockLabel="正文"

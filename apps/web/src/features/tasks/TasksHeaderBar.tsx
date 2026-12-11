@@ -15,33 +15,27 @@ import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
 import { TasksSavedViewsControl } from "./components/TasksSavedViewsControl.tsx";
 import type {
+  ExtendedTasksBoardGroupMode,
   TaskGroupFilter,
   TaskKpiGroup,
-  TasksBoardGroupMode,
   TasksWorkspaceMode,
 } from "./types.ts";
 
 export interface TasksHeaderBarProps {
-  readonly boardGroupBy: TasksBoardGroupMode;
+  readonly boardGroupBy: ExtendedTasksBoardGroupMode;
   readonly canvasWidth: WorkspaceCanvasWidth;
   readonly embeddedInSpaceHub?: boolean | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly isReadOnly: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
   readonly filterSlot?: React.ReactNode | undefined;
-  readonly onBoardGroupByChange: (next: TasksBoardGroupMode) => void;
+  readonly onBoardGroupByChange: (next: ExtendedTasksBoardGroupMode) => void;
   readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
   readonly onShowCompletedInAllChange: (next: boolean) => void;
   readonly onShowCardDetailsChange?: ((next: boolean) => void) | undefined;
-  /**
-   * Inline quick-add row toggle. Retained because `TasksView` owns that row's state and the `n`
-   * shortcut contract; the header `+` itself now opens the unified creation composer.
-   * @deprecated use the unified Quick Capture composer (`openQuickCapture({ target: "task" })`).
-   */
   readonly onToggleQuickAdd: () => void;
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
-  /** Mirrors whether the inline quick-add row is open; used only to tint the header `+`. */
   readonly quickAddExpanded: boolean;
   readonly taskSavedViews: readonly SavedView[];
   readonly activeSavedViewId: SavedViewId | null;
@@ -54,8 +48,8 @@ export interface TasksHeaderBarProps {
   readonly viewMode: TasksWorkspaceMode;
 }
 
-function isTasksBoardGroupMode(value: string): value is TasksBoardGroupMode {
-  return value === "schedule" || value === "priority";
+function isExtendedBoardGroupMode(value: string): value is ExtendedTasksBoardGroupMode {
+  return value === "schedule" || value === "priority" || value === "status" || value === "project";
 }
 
 function resolveKpiCountToneClass(active: boolean, grp: TaskKpiGroup): string {
@@ -130,8 +124,6 @@ function TasksHeaderActions({
   onCreateSavedView,
 }: Omit<TasksHeaderBarProps, "embeddedInSpaceHub" | "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
-  // Single creation entry: the header `+` preselects Task in the unified composer instead of
-  // toggling a second inline form. The compact `n` shortcut keeps the inline row for power users.
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   return (
     <div className="flex items-center gap-1.5 [--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:4px]">
@@ -178,7 +170,9 @@ function TasksHeaderActions({
           viewMode === "board"
             ? [
                 { value: "schedule", label: t("tasks.boardGroupSchedule") },
+                { value: "status", label: t("tasks.boardGroupStatus") },
                 { value: "priority", label: t("tasks.boardGroupPriority") },
+                { value: "project", label: t("tasks.boardGroupProject") },
               ]
             : undefined
         }
@@ -186,7 +180,7 @@ function TasksHeaderActions({
         onGroupByChange={
           viewMode === "board"
             ? (next) => {
-                if (isTasksBoardGroupMode(next)) onBoardGroupByChange(next);
+                if (isExtendedBoardGroupMode(next)) onBoardGroupByChange(next);
               }
             : undefined
         }

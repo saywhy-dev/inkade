@@ -14,7 +14,7 @@ export type FloatingSelectionState = {
   readonly left: number;
 };
 
-export const READER_CURSOR_BLOCK_SELECTOR =
+const READER_CURSOR_BLOCK_SELECTOR =
   ".inkade-prose > p, .inkade-prose > h1, .inkade-prose > h2, .inkade-prose > h3, .inkade-prose > h4, .inkade-prose > blockquote, .inkade-prose > ul > li, .inkade-prose > ol > li, .inkade-prose > .inkade-callout";
 
 export function getReaderCursorBlocks(container: HTMLElement): HTMLElement[] {

@@ -6,7 +6,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeBridgeSessions,
   useInkadeConnectStatus,
+  useInkadeProjects,
   useInkadeSpaces,
+  useInkadeTasks,
   useInkadeWhoami,
 } from "@inkade/sdk/react";
 import { useMemo, useState } from "react";
@@ -17,6 +19,8 @@ export function useConnectAiWorkspaceState() {
   const { t } = useInkadeTranslation();
   const whoamiQuery = useInkadeWhoami();
   const spacesQuery = useInkadeSpaces();
+  const projectsQuery = useInkadeProjects({});
+  const tasksQuery = useInkadeTasks({ limit: 50 });
   const statusQuery = useInkadeConnectStatus();
   const bridgeSessionsQuery = useInkadeBridgeSessions({ includeOffline: true });
   const { activeDocs: docs } = useActiveWorkspaceDocuments();
@@ -24,6 +28,14 @@ export function useConnectAiWorkspaceState() {
   const spaces = useMemo(
     () => (spacesQuery.data ?? []).filter((s) => !s.archivedAt),
     [spacesQuery.data],
+  );
+  const projects = useMemo(
+    () => (projectsQuery.data ?? []).filter((p) => !p.archivedAt),
+    [projectsQuery.data],
+  );
+  const tasks = useMemo(
+    () => (tasksQuery.data ?? []).filter((t) => !t.trashedAt),
+    [tasksQuery.data],
   );
   const isAdmin = (whoamiQuery.data?.scope?.permission ?? "admin") === "admin";
   const bridgeSessions = useMemo(
@@ -78,6 +90,7 @@ export function useConnectAiWorkspaceState() {
     issuedSecret,
     manualToken,
     onlineBridgeCount,
+    projects,
     selectedHost,
     serverAlias,
     setIssuedSecret,
@@ -87,5 +100,6 @@ export function useConnectAiWorkspaceState() {
     snippetText,
     spaces,
     statusQuery,
+    tasks,
   };
 }

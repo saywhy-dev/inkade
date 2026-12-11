@@ -3,12 +3,12 @@ import {
   InkadeError,
   upsertDocumentArtifactStrictSchema,
 } from "@inkade/core";
+import { projectDocumentReceiptForMcp } from "../projections.ts";
 import {
   projectArtifactForMcp,
   projectArtifactValidationForMcp,
   projectAuditLogForMcp,
-  projectDocumentReceiptForMcp,
-} from "../projections.ts";
+} from "../projections-docs.ts";
 import { stampAuditSinkDocument, type McpToolExecutionDeps, type McpToolHandlerMap } from "./types.ts";
 
 export function createArtifactAdminHandlers(

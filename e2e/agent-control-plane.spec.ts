@@ -37,7 +37,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     // failed, and completed bindings so AwaySummaryCard renders all categories cleanly.
     const approvalExpires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     const waitBinding = await seeder.createBinding({
-      documentId: dailyDocId,
+      target: { entityType: "document", entityId: dailyDocId },
       adeKind: "paseo",
       externalThreadId: `ext-wait-${suffix}`,
       title: `同步主题令牌至移动端-${suffix}`,
@@ -56,7 +56,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const waitBindingId = waitBinding.id;
 
     const runBinding = await seeder.createBinding({
-      documentId: dailyDocId,
+      target: { entityType: "document", entityId: dailyDocId },
       adeKind: "bb",
       externalThreadId: `ext-run-${suffix}`,
       title: `校对流式排版动效-${suffix}`,
@@ -80,7 +80,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const runBindingId = runBinding.id;
 
     await seeder.createBinding({
-      documentId: refDocId,
+      target: { entityType: "document", entityId: refDocId },
       adeKind: "cindy",
       externalThreadId: `ext-fail-${suffix}`,
       title: `剪藏解析超时-${suffix}`,
@@ -89,7 +89,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     });
 
     await seeder.createBinding({
-      documentId: refDocId,
+      target: { entityType: "document", entityId: refDocId },
       adeKind: "bb",
       externalThreadId: `ext-done-${suffix}`,
       title: `摘要梳理完成-${suffix}`,
@@ -161,13 +161,13 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const dispatchBody = (await dispatchRes.json()) as {
       readonly binding: {
         readonly id: string;
-        readonly documentId: string;
+        readonly target: { readonly entityType: string; readonly entityId: string };
         readonly title: string;
         readonly lastSummary: string | null;
       };
     };
     seeder.trackBinding(dispatchBody.binding.id);
-    expect([dailyDocId, refDocId]).toContain(dispatchBody.binding.documentId);
+    expect([dailyDocId, refDocId]).toContain(dispatchBody.binding.target.entityId);
     expect(dispatchBody.binding.title).toContain(`梳理本次控制面板结构-${suffix}`);
     expect(dispatchBody.binding.lastSummary ?? "").toContain(`架构上下文-${suffix}`);
     await expect(composerInput).toHaveText(/^\s*$/);
@@ -197,7 +197,12 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.reload();
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
     const persistedDispatch = await apiJson<{
-      binding: { id: string; documentId: string; title: string; lastSummary: string | null };
+      binding: {
+        id: string;
+        target: { entityType: string; entityId: string };
+        title: string;
+        lastSummary: string | null;
+      };
     }>(request, "GET", `/api/v1/thread-bindings/${dispatchBody.binding.id}`);
     expect(persistedDispatch.status).toBe(200);
     expect(persistedDispatch.body.binding.lastSummary ?? "").toContain(`架构上下文-${suffix}`);
@@ -288,14 +293,14 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
 
     // Seed two active bindings on the same document so /threads Conflict Radar displays conflict
     await seeder.createBinding({
-      documentId: docId,
+      target: { entityType: "document", entityId: docId },
       adeKind: "bb",
       externalThreadId: `conflict-1-${suffix}`,
       title: `并发线程 A-${suffix}`,
       status: "running",
     });
     await seeder.createBinding({
-      documentId: docId,
+      target: { entityType: "document", entityId: docId },
       adeKind: "paseo",
       externalThreadId: `conflict-2-${suffix}`,
       title: `并发线程 B-${suffix}`,
@@ -580,12 +585,12 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const suffix = uniqueSuffix("p40-ui");
     const taskTitle = `静默自治待办验证-${suffix}`;
 
-    // 1) Create a task so Tasks Inbox backing document is ensured, then verify system doc isolation
-    const taskRes = await apiJson<{ node: { id: string } }>(request, "POST", "/api/v1/tasks", {
-      data: { title: taskTitle, priority: "p2" },
+    // 1) Create a first-class V2 task, then verify zero legacy Tasks Inbox container leak
+    const taskRes = await apiJson<{ task: { id: string } }>(request, "POST", "/api/v1/tasks", {
+      data: { spaceId: "spc_research", title: taskTitle, priority: "p2" },
     });
     expect(taskRes.status).toBe(201);
-    seeder.trackOutlineNode(taskRes.body.node.id);
+    seeder.trackTask(taskRes.body.task.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -658,7 +663,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const decisionRes = await request.post("/api/v1/thread-bindings/request-decision", {
       headers: { authorization: `Bearer ${agentToken}` },
       data: {
-        documentId: docId,
+        targetType: "document",
+        targetId: docId,
         question: `发布前确认选项-${suffix}`,
         options: ["A. 保持内部草稿", "B. 发布外部摘要"],
         urgency: "high",

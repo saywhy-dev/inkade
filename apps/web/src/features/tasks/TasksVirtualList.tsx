@@ -1,4 +1,4 @@
-import type { OutlineNodeId, TaskBucket, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskBucket, TaskId, TaskRecord } from "@inkade/core";
 import { Button, cn, Input } from "@inkade/ui";
 import {
   AlertTriangleIcon,
@@ -14,7 +14,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { shiftDailyDate } from "../shell/dates.ts";
-import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
+import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { TaskItemCard } from "./TaskItemCard.tsx";
 import { resolveScopedQuickAddOptions } from "./tasks-board-helpers.ts";
@@ -33,7 +33,7 @@ const SECTION_ICONS: Readonly<Record<TaskSectionIconKey, React.ReactElement>> = 
 
 export interface TasksVirtualListProps {
   readonly state: TasksWorkspaceState;
-  readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
+  readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
 }
 
 function resolveGroupDefaultScheduleDate(
@@ -151,59 +151,57 @@ function GroupQuickAddRow({
 }
 
 function TasksVirtualTaskCard({
-  item,
+  task,
   state,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly state: TasksWorkspaceState;
 }): React.ReactElement {
   return (
     <TaskItemCard
       activeTagFilter={state.tagFilter || undefined}
+      assignee={task.assigneeId ? state.memberById.get(task.assigneeId) : undefined}
+      bindings={state.bindingsByTaskId.get(task.id)}
       cardRef={(el) => {
-        if (el) state.rowRefs.current.set(item.node.id, el);
-        else state.rowRefs.current.delete(item.node.id);
+        if (el) state.rowRefs.current.set(task.id, el);
+        else state.rowRefs.current.delete(task.id);
       }}
-      checkedForBatch={state.selectedBatchIds.has(item.node.id)}
-      item={item}
+      checkedForBatch={state.selectedBatchIds.has(task.id)}
       onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
-      onDispatchAde={(targetItem) =>
-        dispatchOrOpenThreadDialog(
-          {
-            documentId: targetItem.document.id,
-            documentTitle: targetItem.document.title,
-            nodeId: targetItem.node.id,
-            excerpt: targetItem.node.contentText || targetItem.node.contentMarkdown,
-          },
-          state.setDispatchTarget,
-        )
+      onConvertToDoc={(targetTask) => state.handleConvertTaskToDoc(targetTask)}
+      onDeleteTask={(targetTask) => state.handleDeleteTask(targetTask)}
+      onDispatchAde={(targetTask) =>
+        state.setDispatchTarget({
+          target: { entityType: "task", entityId: targetTask.id },
+          spaceId: targetTask.spaceId,
+          title: targetTask.title,
+          excerpt: targetTask.descriptionText || targetTask.descriptionMarkdown || targetTask.title,
+        })
       }
-      onConvertToDoc={(targetItem) => state.handleConvertTaskToDoc(targetItem)}
-      onDeleteTask={(targetItem) => state.handleDeleteTask(targetItem)}
       onJumpToContext={state.handleJumpToContext}
       onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
       onOpenBinding={(b) => openBindingInHostOrTab(b)}
-      onOpenDetail={(targetItem) => state.setDetailNodeId(targetItem.node.id)}
+      onOpenDetail={(targetTask) => state.setDetailTaskId(targetTask.id)}
       onPriorityPickerOpenChange={(open) => {
         if (open) {
-          state.setSelectedNodeId(item.node.id);
-          state.setPriorityPickerNodeId(item.node.id);
-        } else if (state.priorityPickerNodeId === item.node.id) {
-          state.setPriorityPickerNodeId(null);
+          state.setSelectedTaskId(task.id);
+          state.setPriorityPickerTaskId(task.id);
+        } else if (state.priorityPickerTaskId === task.id) {
+          state.setPriorityPickerTaskId(null);
         }
       }}
-      onRestoreCardFocus={() => state.rowRefs.current.get(item.node.id)?.focus({ preventScroll: true })}
+      onRestoreCardFocus={() => state.rowRefs.current.get(task.id)?.focus({ preventScroll: true })}
       onSchedulePopoverOpenChange={(open) => {
         if (open) {
-          state.setSelectedNodeId(item.node.id);
-          state.setWhenOpenNodeId(item.node.id);
-        } else if (state.whenOpenNodeId === item.node.id) {
-          state.setWhenOpenNodeId(null);
+          state.setSelectedTaskId(task.id);
+          state.setWhenOpenTaskId(task.id);
+        } else if (state.whenOpenTaskId === task.id) {
+          state.setWhenOpenTaskId(null);
         }
       }}
       onSelectCard={(e) => {
         e.currentTarget.focus({ preventScroll: true });
-        state.setSelectedNodeId(item.node.id);
+        state.setSelectedTaskId(task.id);
         if (
           !e.defaultPrevented &&
           !(
@@ -211,32 +209,37 @@ function TasksVirtualTaskCard({
             e.target.closest("button, a, input, [role='checkbox'], [role='button'], [aria-haspopup]")
           )
         ) {
-          state.setDetailNodeId(item.node.id);
+          state.setDetailTaskId(task.id);
         }
       }}
       onToggleBatchSelect={state.handleToggleBatchSelect}
-      onToggleComplete={(targetItem, nextChecked) =>
-        state.toggleTodoMutation.mutate({ node: targetItem.node, item: targetItem, nextChecked })
+      onToggleComplete={(targetTask, nextCompleted) =>
+        state.toggleTodoMutation.mutate({ task: targetTask, nextCompleted })
       }
-      onToggleSubtask={(subtaskId, nextChecked) =>
-        state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked, documentId: item.document.id })
+      onToggleSubtask={(subtaskId, nextCompleted) => {
+        const sub = state.allTasks.find((t) => t.id === subtaskId);
+        if (sub) state.toggleTodoMutation.mutate({ task: sub, nextCompleted });
+      }}
+      onUpdateSchedule={(targetTask, patch) =>
+        state.updateScheduleMutation.mutate({ task: targetTask, patch })
       }
-      onUpdateSchedule={(targetItem, patch) =>
-        state.updateScheduleMutation.mutate({ item: targetItem, patch })
-      }
-      priorityPickerOpen={state.priorityPickerNodeId === item.node.id}
+      priorityPickerOpen={state.priorityPickerTaskId === task.id}
+      project={task.projectId ? state.projectById.get(task.projectId) : undefined}
       readonly={state.isReadOnly}
-      recentlyCompleted={state.recentlyCompletedIds.has(item.node.id)}
+      recentlyCompleted={state.recentlyCompletedIds.has(task.id)}
       schedulePending={
         state.updateScheduleMutation.isPending &&
-        state.updateScheduleMutation.variables?.item.node.id === item.node.id
+        state.updateScheduleMutation.variables?.taskId === task.id
       }
-      schedulePopoverOpen={state.whenOpenNodeId === item.node.id}
-      selected={state.selectedNodeId === item.node.id}
+      schedulePopoverOpen={state.whenOpenTaskId === task.id}
+      selected={state.selectedTaskId === task.id}
       selectionActive={state.selectedBatchIds.size > 0}
       showDetails={state.showCardDetails}
-      space={state.spaceById.get(item.document.spaceId)}
+      space={state.spaceById.get(task.spaceId)}
+      subtasks={state.subtasksByTaskId.get(task.id)}
+      task={task}
       todayDate={state.todayStr}
+      workflowState={state.workflowStateById.get(task.statusId)}
     />
   );
 }
@@ -293,12 +296,12 @@ function TasksVirtualRowContent({
       </div>
     );
   }
-  return <TasksVirtualTaskCard item={row.item} state={state} />;
+  return <TasksVirtualTaskCard state={state} task={row.task} />;
 }
 
 export function TasksVirtualList({
   state,
-  scrollToNodeIdRef,
+  scrollToTaskIdRef,
 }: TasksVirtualListProps): React.ReactElement {
   const { t, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups, rowRefs } = state;
   const [activeGroupAddKey, setActiveGroupAddKey] = useState<string | null>(null);
@@ -308,10 +311,10 @@ export function TasksVirtualList({
     [bucketedGroups, filteredTasks, groupFilter, showCompletedInAll, statusFilter, t],
   );
 
-  const rowIndexByNodeId = useMemo(() => {
-    const map = new Map<OutlineNodeId, number>();
+  const rowIndexByTaskId = useMemo(() => {
+    const map = new Map<TaskId, number>();
     virtualRows.forEach((row, index) => {
-      if (row.kind === "task") map.set(row.item.node.id, index);
+      if (row.kind === "task") map.set(row.task.id, index);
     });
     return map;
   }, [virtualRows]);
@@ -334,15 +337,15 @@ export function TasksVirtualList({
   });
 
   useEffect(() => {
-    scrollToNodeIdRef.current = (nodeId: OutlineNodeId) => {
-      const idx = rowIndexByNodeId.get(nodeId);
+    scrollToTaskIdRef.current = (taskId: TaskId) => {
+      const idx = rowIndexByTaskId.get(taskId);
       if (idx !== undefined) virtualizer.scrollToIndex(idx, { align: "auto" });
-      else rowRefs.current.get(nodeId)?.scrollIntoView({ block: "nearest" });
+      else rowRefs.current.get(taskId)?.scrollIntoView({ block: "nearest" });
     };
     return () => {
-      scrollToNodeIdRef.current = null;
+      scrollToTaskIdRef.current = null;
     };
-  }, [rowIndexByNodeId, rowRefs, scrollToNodeIdRef, virtualizer]);
+  }, [rowIndexByTaskId, rowRefs, scrollToTaskIdRef, virtualizer]);
 
   return (
     <div className="w-full pb-6 md:pb-4" data-testid="tasks-virtual-list" ref={wrapperRef}>

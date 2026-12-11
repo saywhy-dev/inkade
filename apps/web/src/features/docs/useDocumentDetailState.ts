@@ -110,7 +110,7 @@ function useDocumentDetailWorkflowHooks({
     today, spaces, splitDocId: mirrorAndLinks.splitDocId, effectiveTheme, typographyPrefs, latestDraftRef: ui.latestDraftRef,
     primaryContentRef: refs.primaryContentRef, setConflict: ui.setConflict, setIsDirty: ui.setIsDirty, setAutosaveStatus: ui.setAutosaveStatus,
     setShowAgentDiff: ui.setShowAgentDiff, setReviewMode: ui.setReviewMode,
-    onBatchRevisionReady: ({ updatedDocument, matchedHighlightIds }) => {
+    onBatchRevisionReady: ({ updatedDocument, matchedCommentIds }) => {
       const nextBody = updatedDocument.title && updatedDocument.contentMarkdown.startsWith(`# ${updatedDocument.title}`)
         ? updatedDocument.contentMarkdown.slice(updatedDocument.title.length + 2).replace(/^\n+/, "")
         : updatedDocument.contentMarkdown;
@@ -118,7 +118,7 @@ function useDocumentDetailWorkflowHooks({
       ui.setDraftMarkdown(nextBody);
       ui.setIsDirty(false);
       ui.setAutosaveStatus("saved");
-      ui.setPendingReviewHighlightIds(matchedHighlightIds);
+      ui.setPendingReviewCommentIds(matchedCommentIds);
     },
     onSaveSuccess: (updated) => onSaveSuccessRef.current?.(updated),
     setUndoBatchConflict: ui.setUndoBatchConflict,
@@ -138,26 +138,26 @@ function useDocumentDetailWorkflowHooks({
     conflict: ui.conflict, setConflict: ui.setConflict, setViewModeOverride: ui.setViewModeOverride,
     setEditorMode: ui.setEditorMode, setFindOpen: ui.setFindOpen, setSelectedReaderQuote: ui.setSelectedReaderQuote,
     setShowAgentDiff: ui.setShowAgentDiff, primaryScrollRef: refs.primaryScrollRef, editorRef: refs.editorRef, editorHostRef: refs.editorHostRef,
-    activeHighlights: secondary.activeHighlights, readerFont: typographyPrefs.fontFamily, readerMeasure: typographyPrefs.measure,
+    activeComments: secondary.activeComments, readerFont: typographyPrefs.fontFamily, readerMeasure: typographyPrefs.measure,
     tocJumpLockUntilRef: refs.tocJumpLockUntilRef, activeHeadingStore: refs.activeHeadingStore, saveMutation: mutations.saveMutation, onSaveAckRef: onSaveSuccessRef,
   });
 
   const tocAndScroll = useDocumentTocAndScroll({
     documentId: draftStore.effectiveDocumentId, doc, editing: secondary.editing, isReadOnly,
     isDirty: ui.isDirty, autosaveStatus: ui.autosaveStatus, draftMarkdown: ui.draftMarkdown,
-    focusNodeId: props.focusNodeId, focusHeading: props.focusHeading, focusHighlightId: props.focusHighlightId, activeHighlights: secondary.activeHighlights,
+    focusNodeId: props.focusNodeId, focusHeading: props.focusHeading, focusCommentId: props.focusCommentId, activeComments: secondary.activeComments,
     highlightedNodeId: ui.highlightedNodeId, setHighlightedNodeId: ui.setHighlightedNodeId,
-    activeHighlightId: ui.activeHighlightId, setActiveHighlightId: ui.setActiveHighlightId,
+    activeCommentId: ui.activeCommentId, setActiveCommentId: ui.setActiveCommentId,
     shareViewerContext: ui.shareViewerContext, selectedReaderQuote: ui.selectedReaderQuote,
     showAgentDiff: ui.showAgentDiff, primaryScrollRef: refs.primaryScrollRef, tocJumpLockUntilRef: refs.tocJumpLockUntilRef, activeHeadingStore: refs.activeHeadingStore,
   });
 
   const reviewActions = useDocumentReviewActions({
     doc, conflict: ui.conflict, workspaceScope, queryClient, t, latestDraftRef: ui.latestDraftRef,
-    pendingReviewHighlightIds: ui.pendingReviewHighlightIds, saveMutate: mutations.saveMutation.mutate,
-    resolveHighlightMutate: mutations.resolveHighlightMutation.mutate,
+    pendingReviewCommentIds: ui.pendingReviewCommentIds, saveMutate: mutations.saveMutation.mutate,
+    resolveCommentMutate: mutations.resolveCommentMutation.mutate,
     setDraftMarkdown: ui.setDraftMarkdown, setIsDirty: ui.setIsDirty, setConflict: ui.setConflict,
-    setAutosaveStatus: ui.setAutosaveStatus, setShowAgentDiff: ui.setShowAgentDiff, setPendingReviewHighlightIds: ui.setPendingReviewHighlightIds,
+    setAutosaveStatus: ui.setAutosaveStatus, setShowAgentDiff: ui.setShowAgentDiff, setPendingReviewCommentIds: ui.setPendingReviewCommentIds,
   });
 
   return { localDraftLifecycle, starter, mirrorAndLinks, promoteOutlineNode, extractArticleSelectionToDoc, mutations, draftAndAutosave, tocAndScroll, reviewActions };
@@ -167,7 +167,7 @@ function useDocumentDetailWorkflowHooks({
  * "Keep mine" must submit exactly what the editor holds. `draftMarkdown` is fed by a 260 ms-debounced
  * editor emit, so resolving a conflict right after typing used to persist a version missing its tail.
  */
-export function resolveKeepMineMarkdown(
+function resolveKeepMineMarkdown(
   editorRef: React.RefObject<{ flushMarkdown(): string } | null>,
   draftMarkdown: string,
 ): string {
@@ -180,7 +180,7 @@ export function useDocumentDetailState(
 ) {
   const {
     documentId: documentIdProp, isDraftRoute: isDraftRouteProp = false, draftSeed, editorSessionKey: editorSessionKeyProp,
-    mode, focusNodeId, focusHighlightId, focusPage, focusAnnotationId, readonly: readonlyProp,
+    mode, focusNodeId, focusCommentId, focusPage, focusAnnotationId, readonly: readonlyProp,
     hideHeaderActions = false, embeddedInList = false, suppressEmbeddedDailyHeader = false,
     listPaneHidden = false, onToggleListPane, onBackToList, spaces: spacesProp, workspaceDocs: workspaceDocsProp,
   } = props;
@@ -205,7 +205,7 @@ export function useDocumentDetailState(
   const principalSpaceIds = useMemo(() => (Array.isArray(scopeSpaceIds) ? scopeSpaceIds : null), [scopeSpaceIds]);
 
   const refs = useDocumentDetailRefs();
-  const ui = useDocumentUiState({ mode, focusNodeId, focusHighlightId, isDraftRoute, isReadOnly, activeDraftKey, workspaceScope });
+  const ui = useDocumentUiState({ mode, focusNodeId, focusCommentId, isDraftRoute, isReadOnly, activeDraftKey, workspaceScope });
   const draftStore = useDocumentLocalDraftState({
     documentIdProp, isDraftRoute, activeDraftKey, workspaceScope,
     initialSpacesProp: spacesProp, principalSpaceIds, seedSpaceId: draftSeed?.spaceId, seedKind: draftSeed?.kind,
@@ -250,8 +250,8 @@ export function useDocumentDetailState(
       editorSessionKey, editing: secondary.editing, editorMode: ui.editorMode, setEditorMode: ui.setEditorMode,
       setViewModeOverride: ui.setViewModeOverride, showFormatBar: ui.showFormatBar, setShowFormatBar: ui.setShowFormatBar,
       findOpen: ui.findOpen, setFindOpen: ui.setFindOpen, highlightedNodeId: ui.highlightedNodeId,
-      activeHighlightId: ui.activeHighlightId, setActiveHighlightId: ui.setActiveHighlightId,
-      highlightStatusFilter: ui.highlightStatusFilter, setHighlightStatusFilter: ui.setHighlightStatusFilter,
+      activeCommentId: ui.activeCommentId, setActiveCommentId: ui.setActiveCommentId,
+      commentStatusFilter: ui.commentStatusFilter, setCommentStatusFilter: ui.setCommentStatusFilter,
       shareViewerContext: ui.shareViewerContext, setShareViewerContext: ui.setShareViewerContext,
       setSelectedReaderQuote: ui.setSelectedReaderQuote, effectiveTheme, typographyPrefs, handleTypographyChange,
       readerMeasure: typographyPrefs.measure, toc: wf.tocAndScroll.toc, readingStats: wf.tocAndScroll.readingStats,
@@ -259,7 +259,7 @@ export function useDocumentDetailState(
       editorRef: refs.editorRef, outlineEditorRef: refs.outlineEditorRef, titleRef: refs.titleRef, editorHostRef: refs.editorHostRef,
       activeHeadingStore: refs.activeHeadingStore, handleImmediateSave: wf.draftAndAutosave.handleImmediateSave,
       editorAnchorPositions: wf.draftAndAutosave.editorAnchorPositions, scrollToHeading: wf.tocAndScroll.scrollToHeading,
-      scrollToHighlight: wf.tocAndScroll.scrollToHighlight, primaryOutlineNodesQuery: secondary.primaryOutlineNodesQuery,
+      scrollToComment: wf.tocAndScroll.scrollToComment, primaryOutlineNodesQuery: secondary.primaryOutlineNodesQuery,
       onlineBridgeSessions: secondary.onlineBridgeSessions, ...pdfStudy, ...wf.mirrorAndLinks,
     },
     review: {
@@ -277,8 +277,8 @@ export function useDocumentDetailState(
       showAgentDiff: ui.showAgentDiff, setShowAgentDiff: ui.setShowAgentDiff, reviewMode: ui.reviewMode,
       setReviewMode: ui.setReviewMode, agentDiffQuery: secondary.agentDiffQuery, previousRevision: secondary.previousRevision,
       latestRevision: secondary.latestRevision, revisionsQuery: secondary.revisionsQuery, bindingsQuery: secondary.bindingsQuery,
-      highlightsQuery: secondary.highlightsQuery, activeHighlights: secondary.activeHighlights,
-      commentsByHighlightId: secondary.commentsByHighlightId, undoBatchConflict: ui.undoBatchConflict,
+      commentsQuery: secondary.commentsQuery, activeComments: secondary.activeComments,
+      repliesByCommentId: secondary.repliesByCommentId, undoBatchConflict: ui.undoBatchConflict,
       setUndoBatchConflict: ui.setUndoBatchConflict, quietSessionDocKey: ui.quietSessionDocKey, ...wf.mutations,
     },
     dialogs: {

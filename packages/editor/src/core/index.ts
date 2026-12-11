@@ -5,6 +5,25 @@ export {
   type AdeThreadChipProps,
 } from "./AdeThreadChip.tsx";
 export {
+  readBindingAnchorString,
+  readBindingHeadingSlug,
+  readBindingQuote,
+} from "./ade-status.ts";
+export {
+  AGENT_MENTION_SYNTAX_REGEX,
+  applyAgentMentionSelection,
+  buildAgentMentionCandidates,
+  buildStructuredCommentReplyPayload,
+  detectAgentMentionTrigger,
+  extractAgentMentions,
+  formatAgentMentionMarkdown,
+  isBindingActiveForAgentMention,
+  type AgentMentionCandidate,
+  type AgentMentionTrigger,
+  type ParsedAgentMention,
+  type StructuredCommentMentionOutput,
+} from "./agent-mention.ts";
+export {
   DOCUMENT_CANVAS_RAIL_MIN_WIDTH,
   DocumentCanvasFrame,
   useIsMdUp,
@@ -18,19 +37,30 @@ export {
   type RectLike,
 } from "./FloatingTriggerMenu.tsx";
 export {
+  COMMENT_COLOR_SPECS,
+  COMMENT_COLOR_SPEC_MAP,
   computeMarginaliaLayout,
   estimateMarginaliaCardHeight,
-  filterMarginaliaHighlights,
+  filterMarginaliaComments,
+  formatCommentsReviewMarkdown,
   formatThreadReceiptInfo,
-  HIGHLIGHT_COLOR_SWATCHES,
+  getCommentColorSpec,
   MarginaliaOverlay,
   matchHighlightAnchor,
-  partitionMarginaliaHighlights,
-  resolveHighlightBinding,
+  normalizeCommentColor,
+  partitionMarginaliaComments,
+  readCommentMarkId,
+  resolveCommentBinding,
   resolveMarginaliaCollisions,
   type AnchorMatchResult,
   type AnchorSpec,
+  type BatchSendCommentsMode,
+  type CommentColorSpec,
+  type CommentReplyMentionContext,
+  type CommentWakeDeliveryTarget,
+  type DispatchEntityCommentResult,
   type EstimateMarginaliaHeightOptions,
+  type LinkedCommentTaskSummary,
   type MarginaliaAnchorPosition,
   type MarginaliaDeliveryReceipt,
   type MarginaliaLayoutItem,
@@ -48,14 +78,14 @@ export {
   computeClampedInlinePopoverCoords,
   MarginaliaInlineLayer,
   MarginaliaInlinePopover,
-  resolveClickedHighlightMark,
+  resolveClickedCommentMark,
   type MarginaliaInlineAnchorTarget,
   type MarginaliaInlineLayerProps,
   type MarginaliaInlinePopoverProps,
 } from "./MarginaliaInlinePopover.tsx";
 export {
   MarginaliaInlineAnchorBadges,
-  measureHighlightInlineBadges,
+  measureCommentInlineBadges,
   type MarginaliaInlineAnchorBadgesProps,
   type MarginaliaInlineBadgeLayout,
 } from "./marginalia-surfaces.tsx";
@@ -70,11 +100,11 @@ export {
 } from "./useMarginaliaSelection.ts";
 export {
   MarginaliaHighlightCard,
-  type MarginaliaHighlightCardActions,
-  type MarginaliaHighlightCardItem,
+  type MarginaliaCommentCardActions,
+  type MarginaliaCommentCardItem,
+  type MarginaliaCommentCardSlots,
+  type MarginaliaCommentCardState,
   type MarginaliaHighlightCardProps,
-  type MarginaliaHighlightCardSlots,
-  type MarginaliaHighlightCardState,
 } from "./MarginaliaHighlightCard.tsx";
 export {
   exportMermaidPng,
@@ -128,6 +158,7 @@ export {
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
   parseWikilinkInner,
+  remarkInkadeAgentMentions,
   remarkInkadeCallouts,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
@@ -237,6 +268,12 @@ export {
   useEditorSurface,
   type EditorSurfaceContextValue,
 } from "./editor-surface-context.tsx";
+export type {
+  PromoteChecklistToTaskHandler,
+  PromotedTaskEmbedResult,
+  QuickCreateTaskEmbedHandler,
+  TaskEmbedSummary,
+} from "./task-embed-types.ts";
 export {
   ARTICLE_TYPOGRAPHY_EXTENSION,
   createInkadeBaseExtensions,

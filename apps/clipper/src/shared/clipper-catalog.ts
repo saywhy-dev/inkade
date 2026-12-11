@@ -1,4 +1,4 @@
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 import type {
   ClipExtractionMode,
@@ -27,9 +27,11 @@ export type ClipperCatalogLabelKey =
   | "clipper.languageZh"
   | "clipper.languageEn"
   | "clipper.colorAmber"
-  | "clipper.colorEmerald"
-  | "clipper.colorBlue"
   | "clipper.colorRose"
+  | "clipper.colorEmerald"
+  | "clipper.colorSky"
+  | "clipper.colorViolet"
+  | "clipper.colorSlate"
   | "clipper.aiProviderOpenAi"
   | "clipper.aiProviderAnthropic"
   | "clipper.aiProviderGemini";
@@ -74,20 +76,24 @@ export const CLIPPER_LOCALES = [
   { id: "en-US", labelKey: "clipper.languageEn" },
 ] as const satisfies readonly CatalogOption<InkadeLocale>[];
 
-export const HIGHLIGHT_COLOR_ORDER = ["amber", "emerald", "blue", "rose"] as const;
+export const HIGHLIGHT_COLOR_ORDER = ["amber", "rose", "emerald", "sky", "violet", "slate"] as const;
 
 export const HIGHLIGHT_COLORS = [
   { id: "amber", labelKey: "clipper.colorAmber", swatchCss: "var(--warning)" },
-  { id: "emerald", labelKey: "clipper.colorEmerald", swatchCss: "var(--success)" },
-  { id: "blue", labelKey: "clipper.colorBlue", swatchCss: "var(--info)" },
   { id: "rose", labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
-] as const satisfies readonly (CatalogOption<HighlightColor> & { readonly swatchCss: string })[];
+  { id: "emerald", labelKey: "clipper.colorEmerald", swatchCss: "var(--success)" },
+  { id: "sky", labelKey: "clipper.colorSky", swatchCss: "var(--info)" },
+  { id: "violet", labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
+  { id: "slate", labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
+] as const satisfies readonly (CatalogOption<CommentColor> & { readonly swatchCss: string })[];
 
-export const HIGHLIGHT_SWATCH_CSS: Readonly<Record<HighlightColor, string>> = {
+export const HIGHLIGHT_SWATCH_CSS: Readonly<Record<CommentColor, string>> = {
   amber: HIGHLIGHT_COLORS[0].swatchCss,
-  emerald: HIGHLIGHT_COLORS[1].swatchCss,
-  blue: HIGHLIGHT_COLORS[2].swatchCss,
-  rose: HIGHLIGHT_COLORS[3].swatchCss,
+  rose: HIGHLIGHT_COLORS[1].swatchCss,
+  emerald: HIGHLIGHT_COLORS[2].swatchCss,
+  sky: HIGHLIGHT_COLORS[3].swatchCss,
+  violet: HIGHLIGHT_COLORS[4].swatchCss,
+  slate: HIGHLIGHT_COLORS[5].swatchCss,
 };
 
 export const CLIPPER_READER_FONT_SIZE = {

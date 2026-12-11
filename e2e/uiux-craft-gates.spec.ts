@@ -282,16 +282,27 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     const [createRes] = await Promise.all([
       page.waitForResponse(
         (res) =>
-          (res.url().includes("/api/v1/tasks") || res.url().includes("/api/v1/outline-nodes")) &&
+          (res.url().includes("/api/v1/tasks") ||
+            res.url().includes("/api/v1/outline-nodes") ||
+            res.url().includes("/api/v1/sync/push")) &&
           res.request().method() === "POST",
       ),
       dialog.locator('button[type="submit"]').click(),
     ]);
     expect([200, 201]).toContain(createRes.status());
     const createdBody = (await createRes.json().catch(() => null)) as
-      | { readonly node?: { readonly id?: string } }
+      | {
+          readonly task?: { readonly id?: string };
+          readonly node?: { readonly id?: string };
+          readonly results?: ReadonlyArray<{ readonly canonicalEntityId?: string }>;
+        }
       | null;
-    if (createdBody?.node?.id) {
+    const syncedTaskId = createdBody?.results?.[0]?.canonicalEntityId;
+    if (createdBody?.task?.id) {
+      seeder.trackTask(createdBody.task.id);
+    } else if (syncedTaskId?.startsWith("tsk_")) {
+      seeder.trackTask(syncedTaskId);
+    } else if (createdBody?.node?.id) {
       seeder.trackOutlineNode(createdBody.node.id);
     }
 
@@ -321,11 +332,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     });
     expect(createTaskRes.status()).toBe(201);
     const createdTask = (await createTaskRes.json()) as {
-      readonly node?: { readonly id?: string };
-      readonly document?: { readonly id?: string };
+      readonly task?: { readonly id?: string };
     };
-    if (createdTask.node?.id) seeder.trackOutlineNode(createdTask.node.id);
-    if (createdTask.document?.id) seeder.trackDocument(createdTask.document.id);
+    if (createdTask.task?.id) seeder.trackTask(createdTask.task.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoAndWaitReady(page, "/tasks", page.locator('[data-slot="task-item-card"]').first());
@@ -388,11 +397,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     });
     expect(createTaskRes.status()).toBe(201);
     const createdTask = (await createTaskRes.json()) as {
-      readonly node?: { readonly id?: string };
-      readonly document?: { readonly id?: string };
+      readonly task?: { readonly id?: string };
     };
-    if (createdTask.node?.id) seeder.trackOutlineNode(createdTask.node.id);
-    if (createdTask.document?.id) seeder.trackDocument(createdTask.document.id);
+    if (createdTask.task?.id) seeder.trackTask(createdTask.task.id);
 
     // Measure cold-load CLS on /tasks?view=agenda from initial paint
     await page.addInitScript(() => {
@@ -435,6 +442,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
       }
     });
 
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoAndWaitReady(page, "/tasks?view=agenda", page.getByTestId("tasks-agenda-view"));
     await expect(
@@ -449,6 +459,28 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
       agendaCls,
       `Agenda cold-load CLS was ${agendaCls.toFixed(4)} (${JSON.stringify(clsEntries)})`,
     ).toBeLessThan(0.05);
+
+    // Switching away from Agenda view must never throw null-ref rAF pageerror, and Tablet 1024 single-line task titles & status pills stay inside card bounds.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByRole("button", { name: "清单", exact: true }).click();
+    const tabletCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
+    const tabletTitle = tabletCard.locator("p", { hasText: taskTitle }).first();
+    await expect(tabletTitle).toBeVisible();
+    const cardBox = await tabletCard.boundingBox();
+    const titleBox = await tabletTitle.boundingBox();
+    expect(titleBox?.width ?? 0, "Tablet 1024 single-line task title width").toBeGreaterThanOrEqual(120);
+    const workflowPill = tabletCard.locator('[data-slot="task-workflow-state-pill"]').first();
+    if ((await workflowPill.count()) > 0) {
+      const pillBox = await workflowPill.boundingBox();
+      expect(pillBox, "Tablet 1024 workflow pill boundingBox").not.toBeNull();
+      if (cardBox && pillBox) {
+        expect(pillBox.x, "Workflow pill must not overflow left edge of task card").toBeGreaterThanOrEqual(cardBox.x - 1);
+        expect(pillBox.x + pillBox.width, "Workflow pill must not overflow right edge of task card").toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+      }
+    }
+    await page.getByRole("link", { name: /项目/ }).first().click();
+    await waitForTwoFrames(page);
+    expect(pageErrors, `Unexpected Agenda unmount pageerrors: ${pageErrors.join("; ")}`).toEqual([]);
   });
 
   test("6. Nonexistent document renders 404 card with primary Back-to-Library action", async ({

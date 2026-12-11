@@ -1,4 +1,5 @@
-import type { extractToc } from "@inkade/core";
+import type { AdeThreadBinding, extractToc } from "@inkade/core";
+import { buildAgentMentionCandidates } from "../../core/agent-mention.ts";
 import { buildMentionDateTriggerItems } from "../../core/triggers/trigger-date-items.ts";
 import type {
   MentionDocumentCandidate,
@@ -9,10 +10,78 @@ import type {
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import { scoreSlashCommand } from "../markdown-utils.ts";
 
+function computeMentionTriggerItems({
+  rawQuery,
+  q,
+  mentionCandidates,
+  bindings,
+  docId,
+  t,
+}: {
+  readonly rawQuery: string;
+  readonly q: string;
+  readonly mentionCandidates: readonly MentionDocumentCandidate[];
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly docId: string;
+  readonly t: InkadeTranslate;
+}): readonly TriggerCandidate[] {
+  const effectiveTitle = rawQuery || t("common.untitled");
+  const docItems: TriggerCandidate[] = mentionCandidates
+    .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
+    .slice(0, 8)
+    .map((d) => ({
+      triggerKind: "mention-doc",
+      id: d.id,
+      title: d.title,
+      docKind: d.kind,
+    }));
+
+  const dateItems: TriggerCandidate[] = buildMentionDateTriggerItems(t).filter(
+    (item) =>
+      !q ||
+      item.label.toLowerCase().includes(q) ||
+      item.keywords.toLowerCase().includes(q),
+  );
+
+  const agentItems: TriggerCandidate[] = buildAgentMentionCandidates(bindings, rawQuery)
+    .slice(0, 6)
+    .map((candidate) => ({
+      triggerKind: "mention-agent",
+      id: `agent:${candidate.bindingId}`,
+      bindingId: candidate.bindingId,
+      label: candidate.label,
+      adeKind: candidate.adeKind,
+      status: candidate.status,
+    }));
+
+  const quickActions: TriggerCandidate[] = [
+    {
+      triggerKind: "mention-create-doc",
+      id: "create-article",
+      docKind: "article",
+      title: effectiveTitle,
+    },
+    {
+      triggerKind: "mention-create-doc",
+      id: "create-outline",
+      docKind: "outline",
+      title: effectiveTitle,
+    },
+    {
+      triggerKind: "mention-bind-ade",
+      id: "bind-ade",
+      query: rawQuery,
+    },
+  ];
+
+  return [...agentItems, ...docItems, ...dateItems, ...quickActions];
+}
+
 export function computeArticleTriggerItems({
   triggerMatch,
   slashCommands,
   mentionCandidates,
+  bindings = [],
   docId,
   docTitle,
   docTocEntries,
@@ -21,6 +90,7 @@ export function computeArticleTriggerItems({
   readonly triggerMatch: TriggerMatch | null;
   readonly slashCommands: readonly SlashCommandItem[];
   readonly mentionCandidates: readonly MentionDocumentCandidate[];
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly docId: string;
   readonly docTitle: string;
   readonly docTocEntries: ReturnType<typeof extractToc>;
@@ -53,47 +123,8 @@ export function computeArticleTriggerItems({
           kind: d.kind,
         }));
 
-    case "mention": {
-      const effectiveTitle = rawQuery || t("common.untitled");
-      const docItems: TriggerCandidate[] = mentionCandidates
-        .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-        .slice(0, 8)
-        .map((d) => ({
-          triggerKind: "mention-doc",
-          id: d.id,
-          title: d.title,
-          docKind: d.kind,
-        }));
-
-      const dateItems: TriggerCandidate[] = buildMentionDateTriggerItems(t).filter(
-        (item) =>
-          !q ||
-          item.label.toLowerCase().includes(q) ||
-          item.keywords.toLowerCase().includes(q),
-      );
-
-      const quickActions: TriggerCandidate[] = [
-        {
-          triggerKind: "mention-create-doc",
-          id: "create-article",
-          docKind: "article",
-          title: effectiveTitle,
-        },
-        {
-          triggerKind: "mention-create-doc",
-          id: "create-outline",
-          docKind: "outline",
-          title: effectiveTitle,
-        },
-        {
-          triggerKind: "mention-bind-ade",
-          id: "bind-ade",
-          query: rawQuery,
-        },
-      ];
-
-      return [...docItems, ...dateItems, ...quickActions];
-    }
+    case "mention":
+      return computeMentionTriggerItems({ rawQuery, q, mentionCandidates, bindings, docId, t });
 
     case "blockref": {
       const headingItems: TriggerCandidate[] = docTocEntries

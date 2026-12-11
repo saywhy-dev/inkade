@@ -6,6 +6,7 @@ import {
   CheckSquareIcon,
   FilePlusIcon,
   FileTextIcon,
+  FolderKanbanIcon,
   FolderTreeIcon,
   InboxIcon,
   type InkadeIconComponent,
@@ -27,6 +28,7 @@ export type NavIconComponent = InkadeIconComponent;
 const NAV_ICONS: Readonly<Record<WorkspaceNavIconKey, NavIconComponent>> = {
   daily: CalendarIcon,
   tasks: CheckSquareIcon,
+  projects: FolderKanbanIcon,
   inbox: InboxIcon,
   library: LibraryIcon,
   threads: ChatCodeIcon,
@@ -42,6 +44,7 @@ const NAV_ICONS: Readonly<Record<WorkspaceNavIconKey, NavIconComponent>> = {
 const DUOTONE_NAV_ICONS: Readonly<Partial<Record<WorkspaceNavIconKey, NavIconComponent>>> = {
   daily: CalendarIcon,
   tasks: ChecklistIcon,
+  projects: FolderKanbanIcon,
   inbox: InboxIcon,
   library: LibraryIcon,
   threads: ChatCodeIcon,
@@ -68,6 +71,7 @@ export function WorkspaceNavIcon({
 const TAB_ICON_BY_ROUTE_KIND: Readonly<Record<Exclude<WorkspaceTabRouteKind, "doc">, NavIconComponent>> = {
   daily: CalendarIcon,
   tasks: CheckSquareIcon,
+  projects: FolderKanbanIcon,
   inbox: InboxIcon,
   threads: ChatCodeIcon,
   ask: SparklesIcon,

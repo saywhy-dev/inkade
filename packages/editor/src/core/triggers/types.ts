@@ -1,4 +1,11 @@
-import type { DocumentKind, TriggerKind, TriggerMatch } from "@inkade/core";
+import type {
+  AdeKind,
+  AdeThreadStatus,
+  DocumentKind,
+  ThreadBindingId,
+  TriggerKind,
+  TriggerMatch,
+} from "@inkade/core";
 import type React from "react";
 
 export type { TriggerKind, TriggerMatch };
@@ -58,6 +65,14 @@ export type TriggerCandidate =
       readonly description: string;
       readonly isoDate: string;
       readonly keywords: string;
+    }
+  | {
+      readonly triggerKind: "mention-agent";
+      readonly id: string;
+      readonly bindingId: ThreadBindingId;
+      readonly label: string;
+      readonly adeKind: AdeKind;
+      readonly status: AdeThreadStatus;
     }
   | {
       readonly triggerKind: "mention-create-doc";

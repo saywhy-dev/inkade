@@ -10,12 +10,13 @@ import {
   type AuditBatchId,
   type DocumentId,
   type DocumentSummary,
-  type InboxFeedHighlightReplyItem,
+  type InboxFeedCommentReplyItem,
   type InboxFeedItem,
   type SpaceId,
   type ThreadBindingId,
   type ThreadConflictItem,
 } from "@inkade/core";
+import { getBindingDocumentId } from "./inbox-binding-helpers.ts";
 import {
   collectBindingExceptions,
   collectBriefingRuns,
@@ -209,9 +210,11 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   const digestedDocIds = new Set(
     active.filter((entry) => entry.kind === "digest").map((entry) => entry.doc.id),
   );
-  const finalActive = active.filter(
-    (entry) => entry.kind !== "completed" || !digestedDocIds.has(entry.binding.documentId),
-  );
+  const finalActive = active.filter((entry) => {
+    if (entry.kind !== "completed") return true;
+    const bindingDocId = getBindingDocumentId(entry.binding);
+    return !bindingDocId || !digestedDocIds.has(bindingDocId);
+  });
 
   sortInboxEntries(finalActive);
   sortInboxEntries(snoozed);
@@ -257,33 +260,33 @@ export function countUnifiedInboxBadge(options: BuildUnifiedInboxOptions): numbe
   return buildUnifiedInboxEntries(options).counts.exceptions;
 }
 
-export type InboxHighlightReplyEntry = InboxFeedHighlightReplyItem;
+export type InboxCommentReplyEntry = InboxFeedCommentReplyItem;
 
-/** Splits unified `/api/v1/inbox/feed` payload into document summaries and `highlight_reply` items. */
-export function extractDocsAndHighlightRepliesFromFeed(
+/** Splits unified `/api/v1/inbox/feed` payload into document summaries and `comment_reply` items. */
+export function extractDocsAndCommentRepliesFromFeed(
   feedItems: readonly InboxFeedItem[] | undefined,
 ): {
   readonly docs: readonly DocumentSummary[];
-  readonly highlightReplies: readonly InboxHighlightReplyEntry[];
+  readonly commentReplies: readonly InboxCommentReplyEntry[];
 } {
   if (!feedItems || feedItems.length === 0) {
-    return { docs: [], highlightReplies: [] };
+    return { docs: [], commentReplies: [] };
   }
   const docsById = new Map<DocumentId, DocumentSummary>();
-  const highlightReplies: InboxHighlightReplyEntry[] = [];
+  const commentReplies: InboxCommentReplyEntry[] = [];
   for (const item of feedItems) {
     if ((item.kind === "triage" || item.kind === "agent_update") && !docsById.has(item.document.id)) {
       docsById.set(item.document.id, item.document);
-    } else if (item.kind === "highlight_reply") {
-      highlightReplies.push(item);
+    } else if (item.kind === "comment_reply") {
+      commentReplies.push(item);
     }
   }
-  return { docs: [...docsById.values()], highlightReplies };
+  return { docs: [...docsById.values()], commentReplies };
 }
 
-/** Filters `highlight_reply` feed events under active unread-only, query string, and filter rules. */
-export function filterHighlightReplyEntries(
-  entries: readonly InboxHighlightReplyEntry[],
+/** Filters `comment_reply` feed events under active unread-only, query string, and filter rules. */
+export function filterCommentReplyEntries(
+  entries: readonly InboxCommentReplyEntry[],
   options: {
     readonly filterText?: string | undefined;
     readonly unreadOnly?: boolean | undefined;
@@ -291,18 +294,25 @@ export function filterHighlightReplyEntries(
     readonly excludeSpaceIds?: readonly string[] | undefined;
     readonly docKinds?: readonly string[] | undefined;
     readonly excludeDocKinds?: readonly string[] | undefined;
+    readonly docsById?: ReadonlyMap<DocumentId, DocumentSummary> | undefined;
   } = {},
-): readonly InboxHighlightReplyEntry[] {
+): readonly InboxCommentReplyEntry[] {
   const q = (options.filterText ?? "").trim().toLowerCase();
   const list = entries.filter((item) => {
     if (options.unreadOnly && item.isRead) return false;
     if (options.spaceIds?.length && !options.spaceIds.includes(item.spaceId)) return false;
     if (options.excludeSpaceIds?.includes(item.spaceId)) return false;
-    if (options.docKinds?.length && !options.docKinds.includes(item.documentKind)) return false;
-    if (options.excludeDocKinds?.includes(item.documentKind)) return false;
+    const targetDocKind =
+      item.targetType === "document"
+        ? options.docsById?.get(item.targetId as DocumentId)?.kind
+        : undefined;
+    if (options.docKinds?.length && (!targetDocKind || !options.docKinds.includes(targetDocKind))) {
+      return false;
+    }
+    if (targetDocKind && options.excludeDocKinds?.includes(targetDocKind)) return false;
     if (!q) return true;
     return (
-      item.documentTitle.toLowerCase().includes(q) ||
+      item.targetTitle.toLowerCase().includes(q) ||
       item.quote.toLowerCase().includes(q) ||
       item.bodyMarkdown.toLowerCase().includes(q) ||
       item.authorName.toLowerCase().includes(q)

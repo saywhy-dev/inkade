@@ -1,0 +1,326 @@
+import {
+  asSpaceId,
+  computeGuidanceContentHash,
+  CORE_ENTITY_TYPES,
+  countBpeTokens,
+  ENTITY_REGISTRY,
+  InkadeError,
+  resolveAllowedSpaceIds,
+  validateGuidanceAttestation,
+  type EntityModuleDescriptor,
+  type EntityPropertySchema,
+  type EntityType,
+  type ProjectId,
+  type ProjectRecord,
+  type Space,
+  type SpaceId,
+  type WorkflowStateRecord,
+} from "@inkade/core";
+import { deriveDocumentTrustTier } from "../lib/trust.ts";
+import type { Principal } from "../types.ts";
+import type { EntityQueryDeps } from "./entity-query-helpers.ts";
+import {
+  assertScope,
+  buildEntityScopePushdown,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  loadAuthorizedProject,
+  matchesAnyEntityType,
+  rethrowAsResourceNotFound,
+} from "./scope-guard.ts";
+
+export interface DiscoverSchemaInput {
+  readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly entityType?: EntityType | undefined;
+  readonly includeGuidanceMeta?: boolean | undefined;
+  readonly includeWorkflowStates?: boolean | undefined;
+  readonly includePropertySchemas?: boolean | undefined;
+}
+
+export interface DiscoverGuidanceMetaItem {
+  readonly scopeType: "space" | "project";
+  readonly scopeId: string;
+  readonly guidanceDocId: string;
+  readonly title: string;
+  readonly trustTier: string;
+  readonly ownerAttested: boolean;
+  readonly tokenEstimate: number;
+}
+
+export interface DiscoverSchemaResponse {
+  readonly spaces: readonly Space[];
+  readonly entityTypes: readonly EntityModuleDescriptor[];
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly propertySchemas?: readonly EntityPropertySchema[] | undefined;
+  readonly guidanceDocs?: readonly DiscoverGuidanceMetaItem[] | undefined;
+}
+
+async function collectGuidanceMeta(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  visibleSpaces: readonly Space[],
+  scopedProject: ProjectRecord | null,
+): Promise<DiscoverGuidanceMetaItem[]> {
+  const guidanceDocs: DiscoverGuidanceMetaItem[] = [];
+  const pointers: Array<{
+    readonly scopeType: "space" | "project";
+    readonly scopeId: string;
+    readonly guidanceDocId: ProjectRecord["guidanceDocId"];
+  }> = [];
+  for (const sp of visibleSpaces) {
+    if (sp.guidanceDocId) {
+      pointers.push({ scopeType: "space", scopeId: sp.id, guidanceDocId: sp.guidanceDocId });
+    }
+  }
+  if (scopedProject?.guidanceDocId) {
+    pointers.push({
+      scopeType: "project",
+      scopeId: scopedProject.id,
+      guidanceDocId: scopedProject.guidanceDocId,
+    });
+  }
+  for (const ptr of pointers) {
+    if (!ptr.guidanceDocId) continue;
+    const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, ptr.guidanceDocId);
+    if (!doc || doc.trashedAt !== null || doc.visibility !== "user") continue;
+    if (
+      !hasScopeAccess(
+        principal.scope,
+        "read",
+        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+        allSpaces,
+      )
+    ) {
+      continue;
+    }
+    const trustTier = doc.trustTier ?? deriveDocumentTrustTier(doc);
+    const rejection = validateGuidanceAttestation({
+      layerKind: ptr.scopeType,
+      scopeId: ptr.scopeId,
+      docId: doc.id,
+      title: doc.title,
+      contentMarkdown: doc.contentMarkdown,
+      contentHash: computeGuidanceContentHash(doc.title, doc.contentMarkdown),
+      trustTier,
+      ownerAttestedAt: doc.ownerAttestedAt ?? null,
+      ownerAttestedHash: doc.ownerAttestedHash ?? null,
+      trashedAt: doc.trashedAt,
+      documentKind: doc.kind,
+    });
+    guidanceDocs.push({
+      scopeType: ptr.scopeType,
+      scopeId: ptr.scopeId,
+      guidanceDocId: doc.id,
+      title: doc.title,
+      trustTier,
+      ownerAttested: rejection === null,
+      tokenEstimate: countBpeTokens(doc.contentMarkdown),
+    });
+  }
+  return guidanceDocs;
+}
+
+function resolveReadableSpacesForEntityType(
+  principal: Principal,
+  allSpaces: readonly Space[],
+  entityType: EntityType,
+  filterSpaceId?: SpaceId,
+  scopedProject?: ProjectRecord | null,
+): ReadonlySet<SpaceId> {
+  if (!matchesAnyEntityType(entityType, principal.scope.allowedEntityTypes)) {
+    return new Set();
+  }
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  const spaceSet = new Set<SpaceId>();
+  for (const space of allSpaces) {
+    if (filterSpaceId && space.id !== filterSpaceId) continue;
+    if (scopedProject && space.id !== scopedProject.spaceId) continue;
+    if (allowedSpaces !== "*" && !allowedSpaces.has(space.id)) continue;
+    if (!hasScopeAccess(principal.scope, "read", { entityType, spaceId: space.id }, allSpaces)) {
+      continue;
+    }
+    spaceSet.add(space.id);
+  }
+  return spaceSet;
+}
+
+async function resolveVisibleProjectIds(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  allowedSpaceIds: ReadonlySet<SpaceId>,
+  requestedProjectId?: ProjectId,
+): Promise<ReadonlySet<string>> {
+  if (allowedSpaceIds.size === 0) return new Set();
+  const projectPushdown = buildEntityScopePushdown(principal, allSpaces, "project");
+  if (projectPushdown.isEmpty) return new Set();
+  const projects = await deps.projectRepo.listProjects(principal.workspaceId, {
+    includeArchived: false,
+    scope: projectPushdown.filter,
+  });
+  const ids = new Set<string>();
+  for (const project of projects) {
+    if (requestedProjectId && project.id !== requestedProjectId) continue;
+    if (!allowedSpaceIds.has(project.spaceId)) continue;
+    ids.add(project.id);
+  }
+  return ids;
+}
+
+async function discoverVisibleWorkflowStates(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  input: DiscoverSchemaInput,
+  scopedProject: ProjectRecord | null,
+): Promise<WorkflowStateRecord[]> {
+  if (!matchesAnyEntityType("workflow_state", principal.scope.allowedEntityTypes)) {
+    return [];
+  }
+  const readableSpaceIds = resolveReadableSpacesForEntityType(
+    principal,
+    allSpaces,
+    "workflow_state",
+    input.spaceId,
+    scopedProject,
+  );
+  if (readableSpaceIds.size === 0) return [];
+  const visibleProjectIds = await resolveVisibleProjectIds(
+    deps,
+    principal,
+    allSpaces,
+    readableSpaceIds,
+    input.projectId,
+  );
+  const states = await deps.workflowStateRepo.listWorkflowStates(principal.workspaceId);
+  return states.filter((st) => {
+    if (st.scopeType === "workspace") return true;
+    if (st.scopeType === "space") {
+      return Boolean(st.scopeId && readableSpaceIds.has(asSpaceId(st.scopeId)));
+    }
+    if (st.scopeType === "project") {
+      return Boolean(st.scopeId && visibleProjectIds.has(st.scopeId));
+    }
+    return false;
+  });
+}
+
+async function discoverVisiblePropertySchemas(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  input: DiscoverSchemaInput,
+  scopedProject: ProjectRecord | null,
+): Promise<EntityPropertySchema[]> {
+  if (!matchesAnyEntityType("entity_property_schema", principal.scope.allowedEntityTypes)) {
+    return [];
+  }
+  const readableSpaceIds = resolveReadableSpacesForEntityType(
+    principal,
+    allSpaces,
+    "entity_property_schema",
+    input.spaceId,
+    scopedProject,
+  );
+  if (readableSpaceIds.size === 0) return [];
+  const visibleProjectIds = await resolveVisibleProjectIds(
+    deps,
+    principal,
+    allSpaces,
+    readableSpaceIds,
+    input.projectId,
+  );
+  const schemas = await deps.entityPropertyRepo.listPropertySchemas(
+    principal.workspaceId,
+    input.entityType,
+  );
+  return schemas.filter((sc) => {
+    if (sc.scopeType === "workspace" || sc.scopeType === "template") return true;
+    if (sc.scopeType === "space") {
+      return Boolean(sc.scopeId && readableSpaceIds.has(asSpaceId(sc.scopeId)));
+    }
+    if (sc.scopeType === "project") {
+      return Boolean(sc.scopeId && visibleProjectIds.has(sc.scopeId));
+    }
+    return false;
+  });
+}
+
+export async function discoverSchemaOp(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  input: DiscoverSchemaInput = {},
+): Promise<DiscoverSchemaResponse> {
+  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  let visibleSpaces = allSpaces.filter((s) =>
+    hasScopeAccess(
+      principal.scope,
+      "read",
+      { entityType: input.entityType ?? "document", spaceId: s.id },
+      allSpaces,
+    ),
+  );
+
+  if (input.spaceId) {
+    if (!allSpaces.some((s) => s.id === input.spaceId)) {
+      throw new InkadeError("NOT_FOUND", `Space "${input.spaceId}" not found`);
+    }
+    try {
+      assertScope(
+        principal.scope,
+        "read",
+        { entityType: "space", spaceId: input.spaceId },
+        allSpaces,
+        { hideUnseen: true },
+      );
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Space "${input.spaceId}" not found`);
+    }
+    visibleSpaces = visibleSpaces.filter((s) => s.id === input.spaceId);
+  }
+
+  let scopedProject: ProjectRecord | null = null;
+  if (input.projectId) {
+    const loaded = await loadAuthorizedProject(
+      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+      principal,
+      input.projectId,
+      "read",
+    );
+    scopedProject = loaded.project;
+    visibleSpaces = visibleSpaces.filter((s) => s.id === scopedProject?.spaceId);
+  }
+
+  const allowed = principal.scope.allowedEntityTypes;
+  const descriptors: EntityModuleDescriptor[] = CORE_ENTITY_TYPES.map((t) => ENTITY_REGISTRY[t]).filter(
+    (d) => {
+      if (input.entityType && d.entityType !== input.entityType) return false;
+      return matchesAnyEntityType(d.entityType, allowed);
+    },
+  );
+
+  const workflowStates =
+    input.includeWorkflowStates === false
+      ? undefined
+      : await discoverVisibleWorkflowStates(deps, principal, allSpaces, input, scopedProject);
+
+  const propertySchemas =
+    input.includePropertySchemas === false
+      ? undefined
+      : await discoverVisiblePropertySchemas(deps, principal, allSpaces, input, scopedProject);
+
+  const guidanceDocs =
+    input.includeGuidanceMeta === false
+      ? undefined
+      : await collectGuidanceMeta(deps, principal, allSpaces, visibleSpaces, scopedProject);
+
+  return {
+    spaces: visibleSpaces,
+    entityTypes: descriptors,
+    ...(workflowStates !== undefined ? { workflowStates } : {}),
+    ...(propertySchemas !== undefined ? { propertySchemas } : {}),
+    ...(guidanceDocs !== undefined ? { guidanceDocs } : {}),
+  };
+}

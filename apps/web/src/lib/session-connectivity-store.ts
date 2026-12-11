@@ -50,10 +50,14 @@ export interface SessionConnectivitySignals {
   readonly pwaUpdate: PwaUpdateSignal;
   readonly safariItp: SafariItpSignal;
   readonly domainMigration: DomainMigrationSignal | null;
+  readonly droppedLegacyMutations: { readonly count: number; readonly dismissed: boolean };
   readonly reauthModalOpen: boolean;
 }
 
-export type DeriveConnectivityPhaseInput = Omit<SessionConnectivitySignals, "serverUnreachable"> & {
+export type DeriveConnectivityPhaseInput = Omit<
+  SessionConnectivitySignals,
+  "serverUnreachable" | "droppedLegacyMutations"
+> & {
   readonly serverUnreachable?: boolean | undefined;
 };
 
@@ -68,6 +72,7 @@ export type GlobalStatusBannerKind =
   | "server_unreachable"
   | "reconnecting"
   | "quota_degraded"
+  | "dropped_legacy_mutations"
   | "domain_migration"
   | "pwa_update"
   | "safari_itp";
@@ -81,6 +86,7 @@ export type GlobalStatusBannerModel =
   | { readonly kind: "server_unreachable"; readonly tone: "warning" }
   | { readonly kind: "reconnecting"; readonly tone: "warning"; readonly attempt: number }
   | { readonly kind: "quota_degraded"; readonly tone: "danger" | "warning"; readonly level: 1 | 2 | 3 }
+  | { readonly kind: "dropped_legacy_mutations"; readonly tone: "warning"; readonly count: number }
   | {
       readonly kind: "domain_migration";
       readonly tone: "info";
@@ -117,6 +123,13 @@ function selectOnlineAdvisoryBanner(
       kind: "quota_degraded",
       tone: state.quotaDegradedLevel === 3 ? "danger" : "warning",
       level: state.quotaDegradedLevel,
+    };
+  }
+  if (state.droppedLegacyMutations.count > 0 && !state.droppedLegacyMutations.dismissed) {
+    return {
+      kind: "dropped_legacy_mutations",
+      tone: "warning",
+      count: state.droppedLegacyMutations.count,
     };
   }
   if (state.domainMigration !== null && !state.domainMigration.ignored) {
@@ -193,6 +206,7 @@ function createInitialSignals(): SessionConnectivitySignals {
     pwaUpdate: { available: false, hasPendingOrDirty: false, dismissed: false, updating: false },
     safariItp: { risk: false, hasPendingOutbox: false, dismissed: false },
     domainMigration: null,
+    droppedLegacyMutations: { count: 0, dismissed: false },
     reauthModalOpen: false,
   };
 }
@@ -212,6 +226,8 @@ function areStatesEqual(a: SessionConnectivityState, b: SessionConnectivityState
     a.syncAuthAction?.kind === b.syncAuthAction?.kind &&
     a.syncAuthAction?.reason === b.syncAuthAction?.reason &&
     a.quotaDegradedLevel === b.quotaDegradedLevel &&
+    a.droppedLegacyMutations.count === b.droppedLegacyMutations.count &&
+    a.droppedLegacyMutations.dismissed === b.droppedLegacyMutations.dismissed &&
     a.pwaUpdate.available === b.pwaUpdate.available &&
     a.pwaUpdate.hasPendingOrDirty === b.pwaUpdate.hasPendingOrDirty &&
     a.pwaUpdate.dismissed === b.pwaUpdate.dismissed &&
@@ -244,6 +260,8 @@ function areBannersEqual(
       return b.kind === "reconnecting" && a.attempt === b.attempt;
     case "quota_degraded":
       return b.kind === "quota_degraded" && a.level === b.level;
+    case "dropped_legacy_mutations":
+      return b.kind === "dropped_legacy_mutations" && a.count === b.count;
     case "domain_migration":
       return (
         b.kind === "domain_migration" &&
@@ -316,6 +334,18 @@ export const sessionConnectivityStore = {
   },
   setDomainMigration: (domainMigration: DomainMigrationSignal | null): void => {
     commitSignals({ ...currentState, domainMigration });
+  },
+  setDroppedLegacyMutations: (patch: {
+    readonly count?: number | undefined;
+    readonly dismissed?: boolean | undefined;
+  }): void => {
+    commitSignals({
+      ...currentState,
+      droppedLegacyMutations: {
+        count: patch.count ?? currentState.droppedLegacyMutations.count,
+        dismissed: patch.dismissed ?? currentState.droppedLegacyMutations.dismissed,
+      },
+    });
   },
   openReauthModal: (): void => {
     commitSignals({ ...currentState, reauthModalOpen: true });

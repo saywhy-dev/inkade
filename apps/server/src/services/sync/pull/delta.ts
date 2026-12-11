@@ -1,22 +1,24 @@
 import {
-  asDocumentId,
   asSpaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   InkadeError,
   type SyncPullEntityRecord,
   type SyncPullRequest,
   type SyncPullResponse,
+  type WorkspaceId,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
 import { CHANGELOG_CHUNK_LIMIT } from "./types.ts";
-import { compareEntityKey as compareKey, findKeysetResumeIndex, isZeroSpaceScope } from "./types.ts";
+import { compareEntityKey as compareKey, findKeysetResumeIndex } from "./types.ts";
 import {
   decodeCursor,
   encodeCursor,
   entityLookupKey,
   isChangelogDeleteVisible,
-  isScopeRestrictedDocumentPutTombstoneVisible,
-  isScopeRevokedDocumentPut,
+  isEmptySyncScope,
+  isScopeRestrictedEntityPutTombstoneVisible,
+  isScopeRevokedEntityPut,
   measureRecordBytes,
   needsScopedDeleteRebootstrap,
   toHydratedPullRecord,
@@ -84,10 +86,11 @@ export async function pullDeltaCore(
   }
 
   let scanSeq = start.scanSeq;
-  if (isZeroSpaceScope(ctx.scopeFilter)) {
+  if (isEmptySyncScope(ctx.scopeFilter)) {
     const finalSeq = Math.max(state.currentSeq, scanSeq);
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: finalSeq,
@@ -127,30 +130,30 @@ export async function pullDeltaCore(
             entityId: row.entityId,
             op: "del",
             syncSeq: row.syncSeq,
+            scopeRootType: row.scopeRootType,
+            scopeRootId: row.scopeRootId,
             spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
-            documentId: row.entityType === "document" ? asDocumentId(row.entityId) : null,
           };
         }
       } else {
         const item = hydratedMap.get(entityLookupKey(row.entityType, row.entityId));
         if (item) {
-          record = toHydratedPullRecord(item);
+          record = toHydratedPullRecord(item, ctx.scopeFilter);
         } else if (
-          isScopeRevokedDocumentPut(row, ctx.scopeFilter) ||
-          isScopeRestrictedDocumentPutTombstoneVisible(row, ctx.scopeFilter)
+          isScopeRevokedEntityPut(row, ctx.scopeFilter) ||
+          isScopeRestrictedEntityPutTombstoneVisible(row, ctx.scopeFilter)
         ) {
-          // A `put` that no longer hydrates for this principal is a revocation: either the document
-          // left the token's space scope, or its tags/kind no longer match. Emit the same
-          // content-free `del` tombstone the delete path uses so the device purges it immediately
-          // instead of waiting for a cooldown-gated checksum repair (which is skipped while the
-          // outbox is non-empty).
+          // A `put` for a Class A entity that no longer hydrates for this principal is a revocation:
+          // either it left the token's space scope, or its tags / entityTypes no longer match. Emit a
+          // content-free `del` tombstone immediately so the device purges it without waiting for CVR.
           record = {
             entityType: row.entityType,
             entityId: row.entityId,
             op: "del",
             syncSeq: row.syncSeq,
+            scopeRootType: row.scopeRootType,
+            scopeRootId: row.scopeRootId,
             spaceId: null,
-            documentId: asDocumentId(row.entityId),
           };
         }
       }
@@ -164,6 +167,7 @@ export async function pullDeltaCore(
       if (entries.length > 0 && accumulatedBytes + recordBytes > ctx.maxBytes) {
         return {
           protocolVersion: ctx.protocolVersion,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: ctx.serverInstanceId,
           syncEpoch: state.syncEpoch,
           serverCurrentSeq: Math.max(state.currentSeq, scanSeq),
@@ -186,6 +190,7 @@ export async function pullDeltaCore(
   const finalSeq = Math.max(state.currentSeq, scanSeq);
   return {
     protocolVersion: ctx.protocolVersion,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: ctx.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: finalSeq,
@@ -218,7 +223,7 @@ function resolveBucketStart(req: SyncPullRequest, state: SyncWorkspaceStateRecor
 
 async function pullBucketFilterCore(
   deps: SyncPullServiceDeps,
-  wsId: string,
+  wsId: WorkspaceId,
   req: SyncPullRequest,
   state: SyncWorkspaceStateRecord,
   ctx: PullRequestContext,
@@ -229,9 +234,10 @@ async function pullBucketFilterCore(
   }
   const filter = req.bucketFilter;
   if (!filter) throw new InkadeError("VALIDATION_ERROR", "bucketFilter is required");
-  if (isZeroSpaceScope(ctx.scopeFilter)) {
+  if (isEmptySyncScope(ctx.scopeFilter)) {
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: state.currentSeq,
@@ -271,6 +277,7 @@ async function pullBucketFilterCore(
     const lastConsumed = planItems[packed.nextOffset - 1];
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: state.currentSeq,
@@ -290,6 +297,7 @@ async function pullBucketFilterCore(
 
   return {
     protocolVersion: ctx.protocolVersion,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: ctx.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: state.currentSeq,

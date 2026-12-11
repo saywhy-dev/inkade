@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DOCUMENT_KINDS, type DocumentTemplate, type Space, type SpaceId } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -155,8 +155,16 @@ function TemplateSchemaSection({
   editingTemplate,
 }: TemplateSchemaSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const templateSchemaQuery = useInkadeSpaceSchema(anchorSpaceId, editingTemplate.id);
-  const upsertTemplateSchemaMutation = useUpsertSpaceSchemaMutation({
+  const templateSchemaQuery = useInkadePropertySchemas({
+    entityType: "document",
+    scopeType: "template",
+    scopeId: editingTemplate.id,
+  });
+  const fields =
+    (templateSchemaQuery.data ?? []).find(
+      (s) => s.scopeType === "template" && s.scopeId === editingTemplate.id,
+    )?.fields ?? [];
+  const upsertTemplateSchemaMutation = useUpsertPropertySchemaMutation({
     onSuccess: () => inkadeNotifier.success(t("schema.savedToast")),
     onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
   });
@@ -167,11 +175,14 @@ function TemplateSchemaSection({
         <p className="text-[11px] text-muted-foreground">{t("schema.templateSectionDesc")}</p>
       </div>
       <SpaceSchemaEditor
-        fields={templateSchemaQuery.data?.fields ?? []}
-        onSave={async (fields) => {
+        fields={fields}
+        onSave={async (nextFields) => {
           await upsertTemplateSchemaMutation.mutateAsync({
+            entityType: "document",
+            scopeType: "template",
+            scopeId: editingTemplate.id,
             spaceId: anchorSpaceId,
-            input: { templateId: editingTemplate.id, fields: [...fields] },
+            fields: [...nextFields],
           });
         }}
         saving={upsertTemplateSchemaMutation.isPending}

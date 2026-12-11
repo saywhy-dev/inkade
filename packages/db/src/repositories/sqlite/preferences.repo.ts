@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import { userPreferences } from "../../schema/sqlite.ts";
 import type { PreferencesRepo } from "../ports/preferences.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 function decodeUserPreferencesJson(raw: string): UserPreferences {
@@ -75,10 +75,16 @@ export class SqlitePreferencesRepo implements PreferencesRepo {
           entityType: "user_preferences",
           entityId: principalKey,
           op: "put",
+          scopeRootType: "user_preferences",
+          scopeRootId: principalKey,
           occurredAt: ts,
         },
       ]);
       return { preferences: next, updatedAt: ts };
     });
   }
+}
+
+export function createSqlitePreferencesRepo(ctx: SqliteRepoContext): PreferencesRepo {
+  return new SqlitePreferencesRepo(ctx);
 }

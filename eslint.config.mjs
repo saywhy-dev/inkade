@@ -63,7 +63,7 @@ export default [
     languageOptions: {
       parserOptions: {
         projectService: {
-          allowDefaultProject: ["packages/db/drizzle.config.ts"],
+          allowDefaultProject: ["packages/db/drizzle.config.ts", "apps/server/src/verify-e2e.ts"],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -144,6 +144,10 @@ export default [
       "inkade-arch/no-raw-clipper-keys": "error",
       "inkade-arch/no-silent-catch": "error",
       "inkade-arch/no-deep-ternary": "error",
+      "inkade-arch/no-memory-pagination": [
+        "error",
+        { legacyAllowlist: ["apps/server/src/services/inbox-feed-service.ts"] },
+      ],
       "boundaries/dependencies": [
         "error",
         {

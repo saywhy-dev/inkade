@@ -1,11 +1,11 @@
 import {
   resolveDocumentDisplayTitle,
-  type DocumentHighlight,
   type DocumentId,
-  type DocumentLink,
   type DocumentRecord,
   type DocumentSummary,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
+  type EntityLinkRecord,
   type OutlineNode,
   type RelatedDocumentHit,
   type Space,
@@ -45,19 +45,19 @@ export type DocumentRelationsTab = "annotations" | "backlinks" | "related" | "st
 export interface DocumentRelationsSheetProps {
   readonly visible: boolean;
   readonly initialTab?: DocumentRelationsTab | undefined;
-  readonly focusedHighlightId?: string | null | undefined;
+  readonly focusedCommentId?: string | null | undefined;
   readonly document?: DocumentRecord | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
   readonly spaces?: readonly Space[] | undefined;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly backlinks: readonly DocumentLink[];
+  readonly comments: readonly EntityCommentRecord[];
+  readonly backlinks: readonly EntityLinkRecord[];
   readonly relatedDocs: readonly RelatedDocumentHit[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly onNavigateDocument: (documentId: DocumentId) => void;
-  readonly onToggleResolveHighlight?:
-    | ((highlight: DocumentHighlight) => void)
+  readonly onToggleResolveComment?:
+    | ((comment: EntityCommentRecord) => void)
     | undefined;
-  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -67,13 +67,13 @@ function useRelationsSheetData(args: {
   readonly document?: DocumentRecord | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
   readonly spaces?: readonly Space[] | undefined;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly backlinks: readonly DocumentLink[];
+  readonly comments: readonly EntityCommentRecord[];
+  readonly backlinks: readonly EntityLinkRecord[];
   readonly relatedDocs: readonly RelatedDocumentHit[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly hideSameTag: boolean;
 }) {
-  const { document, outlineNodes, spaces, highlights, backlinks, relatedDocs, workspaceDocs, hideSameTag } = args;
+  const { document, outlineNodes, spaces, comments, backlinks, relatedDocs, workspaceDocs, hideSameTag } = args;
   const { t } = useInkadeTranslation();
   const currentDocTags = document?.tags ?? EMPTY_TAGS;
 
@@ -108,7 +108,7 @@ function useRelationsSheetData(args: {
       {
         value: "annotations" as const,
         label: t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab),
-        ...(highlights.length > 0 ? { count: highlights.length } : {}),
+        ...(comments.length > 0 ? { count: comments.length } : {}),
       },
       {
         value: "backlinks" as const,
@@ -122,7 +122,7 @@ function useRelationsSheetData(args: {
       },
       { value: "stats" as const, label: t("mobile.doc.statsTab") },
     ],
-    [backlinks.length, filteredRelated.length, highlights.length, t],
+    [backlinks.length, comments.length, filteredRelated.length, t],
   );
 
   return { currentDocTags, matchedSpace, filteredRelated, stats, docTitleById, tabOptions };
@@ -131,17 +131,17 @@ function useRelationsSheetData(args: {
 export function DocumentRelationsSheet({
   visible,
   initialTab = "annotations",
-  focusedHighlightId,
+  focusedCommentId,
   document,
   outlineNodes,
   spaces,
-  highlights,
+  comments,
   backlinks,
   relatedDocs,
   workspaceDocs,
   onNavigateDocument,
-  onToggleResolveHighlight,
-  onDeleteHighlight,
+  onToggleResolveComment,
+  onDeleteComment,
   onClose,
 }: DocumentRelationsSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -157,7 +157,7 @@ export function DocumentRelationsSheet({
       document,
       outlineNodes,
       spaces,
-      highlights,
+      comments,
       backlinks,
       relatedDocs,
       workspaceDocs,
@@ -182,10 +182,10 @@ export function DocumentRelationsSheet({
         />
         {activeTab === "annotations" ? (
           <AnnotationsTabView
-            highlights={highlights}
-            focusedHighlightId={focusedHighlightId}
-            onToggleResolveHighlight={onToggleResolveHighlight}
-            onDeleteHighlight={onDeleteHighlight}
+            comments={comments}
+            focusedCommentId={focusedCommentId}
+            onToggleResolveComment={onToggleResolveComment}
+            onDeleteComment={onDeleteComment}
           />
         ) : null}
         {activeTab === "backlinks" ? (

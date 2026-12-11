@@ -5,11 +5,9 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import {
-  DOCUMENT_KINDS,
-  PUBLIC_SITE_SOURCE_TYPES,
-} from "@inkade/core";
-import { workspaces, spaces } from "./workspace-auth.ts";
+import { DOCUMENT_KINDS, PUBLIC_SITE_SOURCE_TYPES } from "@inkade/core";
+import { workspaces } from "./workspace-auth.ts";
+import { spaces } from "./documents.ts";
 
 export const rssFeeds = sqliteTable(
   "rss_feeds",
@@ -33,6 +31,7 @@ export const rssFeeds = sqliteTable(
   },
   (table) => [index("idx_rss_feeds_workspace_enabled").on(table.workspaceId, table.enabled)],
 );
+
 export const ingestWebhooks = sqliteTable(
   "ingest_webhooks",
   {
@@ -54,6 +53,7 @@ export const ingestWebhooks = sqliteTable(
   },
   (table) => [index("idx_ingest_webhooks_workspace").on(table.workspaceId, table.enabled)],
 );
+
 export const publicSites = sqliteTable(
   "public_sites",
   {

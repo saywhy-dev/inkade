@@ -3,6 +3,11 @@ import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
+import {
+  getBindingHeadingSlug,
+  getBindingNodeId,
+  getBindingQuote,
+} from "./thread-projections.ts";
 
 const THREAD_STATUS_DETAILS: Readonly<
   Record<
@@ -14,14 +19,18 @@ const THREAD_STATUS_DETAILS: Readonly<
         | "threads.groupQueuedHeading"
         | "threads.groupCompletedHeading"
         | "threads.groupFailedHeading"
-        | "threads.groupArchivedHeading";
+        | "threads.groupArchivedHeading"
+        | "threads.groupCanceledHeading"
+        | "threads.groupExpiredHeading";
       readonly descKey:
         | "threads.groupWaitingDesc"
         | "threads.groupRunningDesc"
         | "threads.groupQueuedDesc"
         | "threads.groupCompletedDesc"
         | "threads.groupFailedDesc"
-        | "threads.groupArchivedDesc";
+        | "threads.groupArchivedDesc"
+        | "threads.groupCanceledDesc"
+        | "threads.groupExpiredDesc";
     }
   >
 > = {
@@ -31,6 +40,8 @@ const THREAD_STATUS_DETAILS: Readonly<
   completed: { headingKey: "threads.groupCompletedHeading", descKey: "threads.groupCompletedDesc" },
   failed: { headingKey: "threads.groupFailedHeading", descKey: "threads.groupFailedDesc" },
   archived: { headingKey: "threads.groupArchivedHeading", descKey: "threads.groupArchivedDesc" },
+  canceled: { headingKey: "threads.groupCanceledHeading", descKey: "threads.groupCanceledDesc" },
+  expired: { headingKey: "threads.groupExpiredHeading", descKey: "threads.groupExpiredDesc" },
 };
 
 function maskOpaqueNodeId(nodeId: string): string {
@@ -40,12 +51,13 @@ function maskOpaqueNodeId(nodeId: string): string {
 }
 
 export function formatBoundTargetDisplay(
-  binding: Pick<AdeThreadBinding, "nodeId" | "selectionAnchor" | "documentTitle">,
-  documentTitle?: string,
+  binding: Pick<AdeThreadBinding, "target" | "targetTitle" | "anchor">,
+  targetTitle?: string,
 ): string {
-  const title = (documentTitle ?? binding.documentTitle ?? "").trim();
-  const headingSlug = binding.selectionAnchor?.headingSlug?.trim();
-  const quote = binding.selectionAnchor?.quote?.trim();
+  const title = (targetTitle ?? binding.targetTitle ?? "").trim();
+  const headingSlug = getBindingHeadingSlug(binding);
+  const quote = getBindingQuote(binding);
+  const nodeId = getBindingNodeId(binding);
   if (headingSlug) {
     return title ? `${title} · #${headingSlug}` : `#${headingSlug}`;
   }
@@ -53,10 +65,10 @@ export function formatBoundTargetDisplay(
     const compact = quote.length > 48 ? `${quote.slice(0, 48)}…` : quote;
     return title ? `${title} · “${compact}”` : `“${compact}”`;
   }
-  if (binding.nodeId) {
-    return title || maskOpaqueNodeId(binding.nodeId);
+  if (nodeId) {
+    return title || maskOpaqueNodeId(nodeId);
   }
-  return "—";
+  return title || `${binding.target.entityType}:${binding.target.entityId}`;
 }
 
 export function ThreadBindingProperties({
@@ -69,7 +81,7 @@ export function ThreadBindingProperties({
   const { t } = useInkadeTranslation();
   const statusDetail = THREAD_STATUS_DETAILS[binding.status];
   const boundTargetLabel = formatBoundTargetDisplay(binding, documentTitle);
-  const rows: readonly (readonly [string, string])[] = [
+  const rows: (readonly [string, string])[] = [
     [t(statusDetail.headingKey), t(statusDetail.descKey)],
     [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
     [t("threads.propExternalId"), binding.externalThreadId],
@@ -77,6 +89,12 @@ export function ThreadBindingProperties({
     [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "local-short" })],
     [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "local-short" })],
   ];
+  if (binding.cancelRequestedAt) {
+    rows.push([t("threads.cancelRequested"), formatTimestamp(binding.cancelRequestedAt, { variant: "local-short" })]);
+  }
+  if (binding.leaseExpiresAt) {
+    rows.push([t("threads.leaseExpires"), formatTimestamp(binding.leaseExpiresAt, { variant: "local-short" })]);
+  }
 
   return (
     <section

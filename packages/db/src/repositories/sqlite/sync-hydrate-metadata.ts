@@ -1,47 +1,131 @@
 import { and, eq, inArray } from "drizzle-orm";
 import {
+  asCalendarEventId,
+  asCalendarSubId,
+  asContextPackId,
+  asSavedViewId,
   asSpaceId,
+  asTemplateId,
+  asWorkspaceId,
   cloneDefaultUserPreferences,
+  columnWidthsSchema,
+  contextPackRulesSchema,
   jsonRecordSchema,
   parseJsonWithSchema,
   parseUserPreferences,
+  savedViewFilterSchema,
+  savedViewSortRuleSchema,
+  stringArraySchema,
   tagMatchesHierarchyFilter,
+  type CalendarEventCacheRecord,
+  type ContextPack,
+  type DocumentTemplate,
+  type SavedView,
 } from "@inkade/core";
 import {
   calendarEventsCache,
   contextPacks,
   documentTemplates,
+  entityPropertySchemas,
   savedViews,
-  spacePropertySchemas,
   userPreferences,
   workspaceTags,
 } from "../../schema/sqlite.ts";
 import type { SyncHydratedEntityItem } from "../ports/sync.port.ts";
+import { mapEntityPropertySchemaRow, mapWorkspaceTagRow } from "./mappers/entities.ts";
 import {
-  mapCalendarEventCacheRow,
-  mapContextPackRow,
-  mapSavedViewRow,
-  mapSpacePropertySchemaRow,
-  mapTemplateRow,
-  mapWorkspaceTagRow,
-} from "./mappers/index.ts";
-import {
+  loadAllowedTargetRoots,
   loadRowsByIds,
-  loadAllowedDocumentMeta,
+  type AllowedTargetRootInfo,
   type SyncHydrateContext,
   type SyncSeqMap,
 } from "./sync-hydrate-core.ts";
 import {
   filterAllowedSpaceIds,
-  isEntityKindAllowed,
-  isEntitySpaceAllowed,
+  isEntityOrNullableSpaceAllowed,
+  isEntityTypeAllowed,
   isScopeRestricted,
 } from "./sync-hydrate-scope.ts";
 
-/** +/- 60 day window applied to `calendar_event` hydration. */
 const CALENDAR_EVENT_WINDOW_MS = 60 * 24 * 3600 * 1000;
+const savedViewSortRulesArraySchema = savedViewSortRuleSchema.array();
+const DEFAULT_CONTEXT_PACK_RULES = contextPackRulesSchema.parse({});
 
-/** Hydrates `document_template` rows, filtered by the scope's `allowedKinds`. */
+function mapTemplateToSync(row: typeof documentTemplates.$inferSelect): DocumentTemplate {
+  return {
+    id: asTemplateId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    name: row.name,
+    kind: row.kind,
+    description: row.description,
+    contentMarkdown: row.contentMarkdown,
+    isDefaultDaily: row.isDefaultDaily,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapSavedViewToSync(row: typeof savedViews.$inferSelect): SavedView {
+  return {
+    id: asSavedViewId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    targetEntityType: row.targetEntityType,
+    name: row.name,
+    icon: row.icon ?? undefined,
+    color: row.color ?? undefined,
+    filter: parseJsonWithSchema(row.filterJson, savedViewFilterSchema, {}),
+    displayMode: row.displayMode,
+    groupByField: row.groupByField ?? null,
+    visibleColumns: row.visibleColumnsJson
+      ? parseJsonWithSchema(row.visibleColumnsJson, stringArraySchema, [])
+      : null,
+    columnWidths: row.columnWidthsJson
+      ? parseJsonWithSchema(row.columnWidthsJson, columnWidthsSchema, {})
+      : null,
+    sortRules: row.sortRulesJson
+      ? parseJsonWithSchema(row.sortRulesJson, savedViewSortRulesArraySchema, [])
+      : null,
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapCalendarEventToSync(
+  row: typeof calendarEventsCache.$inferSelect,
+): CalendarEventCacheRecord {
+  return {
+    id: asCalendarEventId(row.id),
+    subscriptionId: asCalendarSubId(row.subscriptionId),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    uid: row.uid,
+    title: row.title,
+    description: row.description,
+    location: row.location,
+    startAt: row.startAt,
+    endAt: row.endAt,
+    allDay: Boolean(row.allDay),
+    timezone: row.timezone,
+    rrule: row.rrule,
+    exdates: parseJsonWithSchema(row.exdatesJson, stringArraySchema, []),
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapContextPackToSync(row: typeof contextPacks.$inferSelect): ContextPack {
+  return {
+    id: asContextPackId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    rules: parseJsonWithSchema(row.rulesJson, contextPackRulesSchema, DEFAULT_CONTEXT_PACK_RULES),
+    maxTokens: row.maxTokens,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
 export function hydrateTemplateEntities(
   hydrate: SyncHydrateContext,
   tplMap: SyncSeqMap | undefined,
@@ -57,18 +141,18 @@ export function hydrateTemplateEntities(
       .all(),
   );
   return rows
-    .filter((row) => isEntityKindAllowed(row.kind, hydrate.scope))
+    .filter((row) => isEntityTypeAllowed("document_template", row.kind, hydrate.scope))
     .map((row) => ({
       entityType: "document_template",
       entityId: row.id,
       syncSeq: tplMap.get(row.id)!,
+      scopeRootType: "document_template",
+      scopeRootId: row.id,
       spaceId: null,
-      documentId: null,
-      data: mapTemplateRow(row),
+      data: mapTemplateToSync(row),
     }));
 }
 
-/** Hydrates `saved_view` rows, hiding views pinned to an unauthorized space or kind. */
 export function hydrateSavedViewEntities(
   hydrate: SyncHydrateContext,
   viewMap: SyncSeqMap | undefined,
@@ -83,62 +167,79 @@ export function hydrateSavedViewEntities(
   );
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
-    const mapped = mapSavedViewRow(row);
-    const filterSpaceId = mapped.filter.spaceId;
-    if (!isEntitySpaceAllowed(filterSpaceId ?? null, hydrate.scope)) continue;
-    if (!isEntityKindAllowed(mapped.filter.kind ?? null, hydrate.scope)) continue;
+    if (!isEntityTypeAllowed("saved_view", row.targetEntityType, hydrate.scope)) continue;
+    const mapped = mapSavedViewToSync(row);
+    const filterSpaceId = mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId;
+    if (!isEntityOrNullableSpaceAllowed(filterSpaceId ?? null, hydrate.scope)) continue;
     results.push({
       entityType: "saved_view",
       entityId: row.id,
       syncSeq: viewMap.get(row.id)!,
+      scopeRootType: "saved_view",
+      scopeRootId: row.id,
       spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
-      documentId: null,
       data: mapped,
     });
   }
   return results;
 }
 
-/** Hydrates `space_property_schema` rows, filtered by their owning space. */
-export function hydrateSpacePropertySchemaEntities(
+export function hydrateEntityPropertySchemaEntities(
   hydrate: SyncHydrateContext,
-  spsMap: SyncSeqMap | undefined,
+  epsMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
-  if (!spsMap || spsMap.size === 0) return [];
-  const rows = loadRowsByIds([...spsMap.keys()], (chunk) =>
+  if (!epsMap || epsMap.size === 0) return [];
+  const rows = loadRowsByIds([...epsMap.keys()], (chunk) =>
     hydrate.ctx.db
       .select()
-      .from(spacePropertySchemas)
+      .from(entityPropertySchemas)
       .where(
         and(
-          eq(spacePropertySchemas.workspaceId, hydrate.workspaceId),
-          inArray(spacePropertySchemas.id, chunk),
+          eq(entityPropertySchemas.workspaceId, hydrate.workspaceId),
+          inArray(entityPropertySchemas.id, chunk),
         ),
       )
       .all(),
   );
-  return rows
-    .filter((row) => isEntitySpaceAllowed(row.spaceId, hydrate.scope))
-    .map((row) => ({
-      entityType: "space_property_schema",
+  const projectRefs = rows
+    .filter((row) => row.scopeType === "project" && row.scopeId !== null)
+    .map((row) => ({ entityType: "project" as const, entityId: row.scopeId! }));
+  const allowedProjects = loadAllowedTargetRoots(hydrate, projectRefs);
+
+  const results: SyncHydratedEntityItem[] = [];
+  for (const row of rows) {
+    if (!isEntityTypeAllowed("entity_property_schema", row.entityType, hydrate.scope)) continue;
+    if (!isEntityOrNullableSpaceAllowed(row.spaceId, hydrate.scope)) continue;
+    if (row.scopeType === "project" && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) {
+      continue;
+    }
+    const scopeRootType =
+      row.scopeType === "space"
+        ? "space"
+        : row.scopeType === "project"
+          ? "project"
+          : "entity_property_schema";
+    const scopeRootId = row.scopeId ?? row.id;
+    results.push({
+      entityType: "entity_property_schema",
       entityId: row.id,
-      syncSeq: spsMap.get(row.id)!,
+      syncSeq: epsMap.get(row.id)!,
+      scopeRootType,
+      scopeRootId,
       spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
-      documentId: null,
-      data: mapSpacePropertySchemaRow(row),
-    }));
+      data: mapEntityPropertySchemaRow(row),
+    });
+  }
+  return results;
 }
 
-/**
- * Hydrates `user_preferences` under STRICT `principalKey` isolation — preferences are never
- * emitted for a principal other than the caller identified by the sync scope.
- */
 export function hydrateUserPreferencesEntity(
   hydrate: SyncHydrateContext,
   prefMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
   const principalKey = hydrate.scope.principalKey;
   if (!prefMap?.has(principalKey)) return [];
+  if (!isEntityTypeAllowed("user_preferences", null, hydrate.scope)) return [];
   const row = hydrate.ctx.db
     .select()
     .from(userPreferences)
@@ -156,8 +257,9 @@ export function hydrateUserPreferencesEntity(
       entityType: "user_preferences",
       entityId: row.principalKey,
       syncSeq: prefMap.get(principalKey)!,
+      scopeRootType: "user_preferences",
+      scopeRootId: row.principalKey,
       spaceId: null,
-      documentId: null,
       data: {
         principalKey: row.principalKey,
         preferences: parsed ? parseUserPreferences(parsed) : cloneDefaultUserPreferences(),
@@ -172,6 +274,7 @@ export function hydrateWorkspaceTagEntities(
   tagMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
   if (!tagMap || tagMap.size === 0) return [];
+  if (!isEntityTypeAllowed("workspace_tag", null, hydrate.scope)) return [];
   const rows = loadRowsByIds([...tagMap.keys()], (chunk) =>
     hydrate.ctx.db
       .select()
@@ -192,18 +295,19 @@ export function hydrateWorkspaceTagEntities(
       entityType: "workspace_tag",
       entityId: row.tagKey,
       syncSeq: tagMap.get(row.tagKey)!,
+      scopeRootType: "workspace_tag",
+      scopeRootId: row.tagKey,
       spaceId: null,
-      documentId: null,
       data: mapWorkspaceTagRow(row),
     }));
 }
 
-/** Hydrates `calendar_event` cache rows windowed to +/- 60 days around now. */
 export function hydrateCalendarEventEntities(
   hydrate: SyncHydrateContext,
   calMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
   if (!calMap || calMap.size === 0) return [];
+  if (!isEntityTypeAllowed("calendar_event", null, hydrate.scope)) return [];
   const nowMs = Date.now();
   const minIso = new Date(nowMs - CALENDAR_EVENT_WINDOW_MS).toISOString();
   const maxIso = new Date(nowMs + CALENDAR_EVENT_WINDOW_MS).toISOString();
@@ -225,44 +329,42 @@ export function hydrateCalendarEventEntities(
       entityType: "calendar_event",
       entityId: row.id,
       syncSeq: calMap.get(row.id)!,
+      scopeRootType: "calendar_event",
+      scopeRootId: row.id,
       spaceId: null,
-      documentId: null,
-      data: mapCalendarEventCacheRow(row),
+      data: mapCalendarEventToSync(row),
     }));
 }
 
-/** Scrubbed context-pack rules: unauthorized space ids and pinned doc ids are removed. */
 function sanitizeContextPackRules(
-  mapped: ReturnType<typeof mapContextPackRow>,
+  mapped: ContextPack,
   hydrate: SyncHydrateContext,
-  allowedPinned: ReadonlyMap<string, { readonly spaceId: string }> | null,
-): ReturnType<typeof mapContextPackRow> {
+  allowedEntities: ReadonlyMap<string, AllowedTargetRootInfo>,
+): ContextPack {
   const rules = mapped.rules;
+  const keepAllowed = (refs: typeof rules.pinnedEntities) =>
+    refs.filter((ref) => allowedEntities.has(`${ref.entityType}:${ref.entityId}`));
   return {
     ...mapped,
     rules: {
       ...rules,
-      ...(rules.spaceIds
-        ? { spaceIds: [...filterAllowedSpaceIds(rules.spaceIds, hydrate.scope)] }
+      ...(rules.spaceIds ? { spaceIds: [...filterAllowedSpaceIds(rules.spaceIds, hydrate.scope)] } : {}),
+      ...(rules.entityTypes
+        ? { entityTypes: rules.entityTypes.filter((et) => isEntityTypeAllowed(et, null, hydrate.scope)) }
         : {}),
-      ...(rules.pinnedDocIds
-        ? {
-            pinnedDocIds: rules.pinnedDocIds.filter((docId) => allowedPinned?.has(docId) ?? false),
-          }
-        : {}),
+      pinnedEntities: keepAllowed(rules.pinnedEntities),
+      summaryOnlyEntities: keepAllowed(rules.summaryOnlyEntities),
+      excludedEntities: keepAllowed(rules.excludedEntities),
     },
   };
 }
 
-/**
- * Hydrates `context_pack` rows. Under any restricted scope, unauthorized `spaceIds` and
- * non-visible `pinnedDocIds` are scrubbed from the serialized rules.
- */
 export function hydrateContextPackEntities(
   hydrate: SyncHydrateContext,
   packMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
   if (!packMap || packMap.size === 0) return [];
+  if (!isEntityTypeAllowed("context_pack", null, hydrate.scope)) return [];
   const rows = loadRowsByIds([...packMap.keys()], (chunk) =>
     hydrate.ctx.db
       .select()
@@ -270,20 +372,24 @@ export function hydrateContextPackEntities(
       .where(and(eq(contextPacks.workspaceId, hydrate.workspaceId), inArray(contextPacks.id, chunk)))
       .all(),
   );
-  const mappedPacks = rows.map((row) => ({ row, mapped: mapContextPackRow(row) }));
+  const mappedPacks = rows.map((row) => ({ row, mapped: mapContextPackToSync(row) }));
   const isRestricted = isScopeRestricted(hydrate.scope);
-  const allPinnedIds = isRestricted
-    ? mappedPacks.flatMap(({ mapped }) => mapped.rules.pinnedDocIds ?? [])
+  const allRefs = isRestricted
+    ? mappedPacks.flatMap(({ mapped }) => [
+        ...mapped.rules.pinnedEntities,
+        ...mapped.rules.summaryOnlyEntities,
+        ...mapped.rules.excludedEntities,
+      ])
     : [];
-  const allowedPinned =
-    allPinnedIds.length > 0 ? loadAllowedDocumentMeta(hydrate, allPinnedIds) : null;
+  const allowedEntities = loadAllowedTargetRoots(hydrate, allRefs);
 
   return mappedPacks.map(({ row, mapped }) => ({
     entityType: "context_pack",
     entityId: row.id,
     syncSeq: packMap.get(row.id)!,
+    scopeRootType: "context_pack",
+    scopeRootId: row.id,
     spaceId: null,
-    documentId: null,
-    data: isRestricted ? sanitizeContextPackRules(mapped, hydrate, allowedPinned) : mapped,
+    data: isRestricted ? sanitizeContextPackRules(mapped, hydrate, allowedEntities) : mapped,
   }));
 }

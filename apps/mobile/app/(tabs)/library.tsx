@@ -11,6 +11,7 @@ import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlig
 import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.tsx";
 import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
 import { useLibraryTabState } from "../../src/features/library/useLibraryTabState.ts";
+import { NativeProjectsList } from "../../src/features/projects/NativeProjectsList.tsx";
 import { NativeTasksList } from "../../src/features/tasks/NativeTasksList.tsx";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
@@ -81,6 +82,13 @@ export default function LibraryTabScreen(): React.ReactElement {
             onRefresh={state.handleRefreshDocs}
             onRetry={() => void state.docsQuery.refetch()}
             onLoadMore={() => void state.docsQuery.fetchNextPage()}
+          />
+        ) : null}
+        {state.viewMode === "projects" ? (
+          <NativeProjectsList
+            spaceId={state.selectedSpaceId}
+            spaceById={state.spaceById}
+            bottomPadding={112}
           />
         ) : null}
         {state.viewMode === "highlights" ? (

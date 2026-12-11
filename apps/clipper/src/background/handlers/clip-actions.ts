@@ -79,7 +79,7 @@ export async function handleClipPageAction(
         tab.id,
         "✓",
         SEMANTIC_BADGE_SUCCESS,
-        res.document ? { found: true, highlights: [] } : null,
+        res.document ? { found: true, comments: [] } : null,
       );
       await notifyTabToast(tab.id, "success", formatClipSuccessMessage(res, docTitle), openUrl);
       broadcastClipperStateChanged({

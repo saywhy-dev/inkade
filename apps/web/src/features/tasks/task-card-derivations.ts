@@ -2,11 +2,15 @@ import {
   analyzeTaskTiming,
   classifyTaskDateTone,
   extractInlineTags,
+  isTaskCompleted,
+  type AdeThreadBinding,
+  type ProjectRecord,
   type Space,
   type TaskBucket,
   type TaskDeadlineStatus,
+  type TaskRecord,
   type TaskScheduleQuadrant,
-  type WorkspaceTaskItem,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
@@ -18,12 +22,15 @@ interface TaskCardTiming {
   readonly quadrant: TaskScheduleQuadrant;
 }
 
-/** Structural subset of `TaskItemCardProps` the derivations read; keeps this module cycle-free. */
 export interface TaskCardDerivationInput {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly todayDate: string;
   readonly untitledLabel: string;
   readonly space?: Space | undefined;
+  readonly project?: ProjectRecord | undefined;
+  readonly workflowState?: WorkflowStateRecord | undefined;
+  readonly subtasks?: readonly TaskRecord[] | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly readonly?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly checkedForBatch?: boolean | undefined;
@@ -43,55 +50,64 @@ export interface TaskCardDerivations {
   readonly mergedTags: readonly string[];
   readonly cleanTitle: string;
   readonly cleanMarkdownTitle: string;
-  readonly subtasks: NonNullable<WorkspaceTaskItem["subtasks"]>;
+  readonly subtasks: readonly TaskRecord[];
   readonly subtasksDone: number;
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly activeDelegateBinding: AdeThreadBinding | null;
   readonly showHoverActions: boolean;
   readonly showLeadingBatch: boolean;
 }
 
-/**
- * Every derived boolean a card renders from. Extracted so the component tree stays declarative and
- * each date/tag/title decision is inspectable instead of buried in JSX branches.
- */
 export function resolveTaskCardDerivations(input: TaskCardDerivationInput): TaskCardDerivations {
-  const { checkedForBatch, compact, item, todayDate, untitledLabel } = input;
+  const { checkedForBatch, compact, task, todayDate, untitledLabel, workflowState } = input;
   const readonly = input.readonly ?? false;
   const selected = input.selected ?? false;
   const selectionActive = input.selectionActive ?? false;
   const schedulePopoverOpen = input.schedulePopoverOpen;
 
-  const effectiveScheduledDate = item.node.scheduledDate ?? null;
-  const isCompleted = item.node.checked === true;
+  const effectiveScheduledDate = task.scheduledDate ?? null;
+  const isCompleted =
+    isTaskCompleted(task) ||
+    workflowState?.category === "completed" ||
+    workflowState?.category === "canceled";
   const timing = analyzeTaskTiming(
     {
-      checked: item.node.checked,
+      completedAt: isCompleted ? (task.completedAt ?? task.updatedAt) : null,
+      canceledAt: task.canceledAt,
       scheduledDate: effectiveScheduledDate,
-      dueDate: item.node.dueDate ?? null,
+      dueDate: task.dueDate,
     },
     todayDate,
   );
   const dateTone = classifyTaskDateTone(effectiveScheduledDate, todayDate, isCompleted);
   const tagLimit = compact ? 2 : 3;
   const mergedTags = [
-    ...new Set([...extractInlineTags(item.node.contentMarkdown), ...item.document.tags]),
+    ...new Set([...extractInlineTags(task.title), ...extractInlineTags(task.descriptionMarkdown), ...task.tags]),
   ].slice(0, tagLimit);
-  const subtasks = item.subtasks ?? [];
+  const subtasks = input.subtasks ?? [];
+  const bindings = input.bindings ?? [];
+  const activeDelegateBinding = task.delegatedBindingId
+    ? bindings.find((b) => b.id === task.delegatedBindingId) ?? null
+    : bindings.find((b) => b.releasedAt === null && (b.status === "running" || b.status === "waiting_input" || b.status === "queued")) ?? null;
 
   return {
     effectiveScheduledDate,
     isCompleted,
     timing,
-    isOverdue: !item.node.rolledOverToDocId && dateTone === "overdue",
+    isOverdue: dateTone === "overdue",
     isToday: dateTone === "today",
     isTomorrow: effectiveScheduledDate === computeDeferTargetDate(todayDate, "tomorrow"),
     mergedTags,
-    cleanTitle: resolveTaskDisplayTitle(item.node, untitledLabel, { extraTags: mergedTags }),
-    cleanMarkdownTitle: resolveTaskDisplayTitle(item.node, "", {
-      preferMarkdown: true,
-      extraTags: mergedTags,
-    }),
+    cleanTitle: resolveTaskDisplayTitle({ title: task.title }, untitledLabel, { extraTags: mergedTags }),
+    cleanMarkdownTitle: resolveTaskDisplayTitle(
+      { title: task.title, contentMarkdown: task.title },
+      "",
+      { preferMarkdown: true, extraTags: mergedTags },
+    ),
     subtasks,
-    subtasksDone: subtasks.filter((sub) => sub.checked).length,
+    subtasksDone: subtasks.filter((sub) => isTaskCompleted(sub)).length,
+    bindings,
+    activeDelegateBinding,
     showHoverActions: !compact && !(selected || checkedForBatch || schedulePopoverOpen),
     showLeadingBatch:
       !readonly &&

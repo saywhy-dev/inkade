@@ -1,10 +1,10 @@
 import {
   type AdeKind,
   asSpaceId,
+  type CommentColor,
   deduplicateTags,
   DEFAULT_HOST_KIND,
   DEFAULT_SERVER_URL,
-  type HighlightColor,
   ICON_PACK_PREFERENCES,
   isEnumValue,
   normalizeHostKind,
@@ -225,7 +225,7 @@ function sanitizeAppearancePreferences(
   | "iconPackPreference"
   | "followMainAppAppearance"
 > {
-  const highlightColor: HighlightColor = findCatalogOption(
+  const highlightColor: CommentColor = findCatalogOption(
     HIGHLIGHT_COLORS,
     raw.highlightColor,
     DEFAULT_CLIPPER_SETTINGS.highlightColor,

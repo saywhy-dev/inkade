@@ -14,7 +14,7 @@ export interface PrefsInitOptions {
   readonly language?: "en-US" | "zh-CN" | undefined;
 }
 
-export function buildPrefsInitScript(opts: PrefsInitOptions = {}): string {
+function buildPrefsInitScript(opts: PrefsInitOptions = {}): string {
   const surface = opts.surface ?? "light";
   const isDark = surface === "dark" || surface === "dark-dimmed";
   const payload = JSON.stringify({

@@ -38,6 +38,7 @@ const DOC = makeTestDoc({
 const SPACE = makeTestSpace({ id: asSpaceId("spc_palette"), name: "Palette Space" });
 const HIT: SearchHit = {
   entityType: "document",
+  entityId: DOC.id,
   documentId: DOC.id,
   nodeId: null,
   spaceId: SPACE.id,
@@ -109,7 +110,7 @@ describe("command palette shared surfaces", () => {
 
     expect(getEntryDocumentTarget(null, "Untitled")).toBeNull();
     expect(getEntryDocumentTarget(makeEntries()[1]!, "Untitled")).toEqual({
-      documentId: HIT.documentId,
+      documentId: HIT.documentId!,
       title: "Hit Title",
     });
     expect(getEntryDocumentTarget(makeEntries()[2]!, "Untitled")).toEqual({
@@ -277,7 +278,9 @@ describe("command palette shared surfaces", () => {
         onQueryChange={() => {}}
         onSearchModeChange={(mode) => modes.push(mode)}
         onSelectDocument={(docId) => selectedDocs.push(docId)}
-        onSelectHit={(hit) => selectedHits.push(hit.documentId)}
+        onSelectHit={(hit) => {
+          if (hit.documentId) selectedHits.push(hit.documentId);
+        }}
         onTabAction={() => true}
         onToggleTag={() => {}}
         open

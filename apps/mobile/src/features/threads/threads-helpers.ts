@@ -27,7 +27,9 @@ export type ThreadStatusLabelKey =
   | "common.statusWaitingInput"
   | "common.statusCompleted"
   | "common.statusFailed"
-  | "common.statusArchived";
+  | "common.statusArchived"
+  | "editor.adeStatusCanceled"
+  | "editor.adeStatusExpired";
 
 export type ThreadFilterLabelKey =
   | "mobile.threads.filterWaiting"
@@ -40,8 +42,10 @@ export type ThreadStatusBadgeKind =
   | "running"
   | "completed"
   | "failed"
-  | "queued"
-  | "archived";
+  | "archived"
+  | "canceled"
+  | "expired"
+  | "queued";
 
 export interface ThreadTitleHierarchy {
   readonly emphasized: boolean;
@@ -64,7 +68,7 @@ export interface ThreadScopeSummary {
 }
 
 export interface ResolveThreadScopeOptions {
-  readonly documentSpaceId?: SpaceId | null | undefined;
+  readonly targetSpaceId?: SpaceId | null | undefined;
   readonly tokenPermission?: TokenPermission | null | undefined;
 }
 
@@ -72,7 +76,7 @@ export interface ThreadRowMetadataInput {
   readonly hostDisplayName: string;
   readonly statusLabel: string;
   readonly badgeKind: ThreadStatusBadgeKind;
-  readonly documentLabel: string;
+  readonly targetLabel: string;
   readonly spaceTitle?: string | null | undefined;
 }
 
@@ -83,7 +87,15 @@ const STATUS_PRIORITY: Readonly<Record<AdeThreadStatus, number>> = {
   failed: 3,
   completed: 4,
   archived: 5,
+  canceled: 6,
+  expired: 7,
 };
+
+export function resolveThreadTargetLabel(
+  binding: Pick<AdeThreadBinding, "target" | "targetTitle">,
+): string {
+  return binding.targetTitle?.trim() || binding.target.entityId;
+}
 
 export function resolveThreadStatusLabelKey(status: AdeThreadStatus): ThreadStatusLabelKey {
   switch (status) {
@@ -99,6 +111,10 @@ export function resolveThreadStatusLabelKey(status: AdeThreadStatus): ThreadStat
       return "common.statusFailed";
     case "archived":
       return "common.statusArchived";
+    case "canceled":
+      return "editor.adeStatusCanceled";
+    case "expired":
+      return "editor.adeStatusExpired";
   }
 }
 
@@ -128,7 +144,13 @@ export function matchesThreadFilter(status: AdeThreadStatus, filter: ThreadFilte
     case "running":
       return status === "running";
     case "done":
-      return status === "completed" || status === "failed" || status === "archived";
+      return (
+        status === "completed" ||
+        status === "failed" ||
+        status === "archived" ||
+        status === "canceled" ||
+        status === "expired"
+      );
     case "all":
       return true;
   }
@@ -204,6 +226,10 @@ export function resolveThreadStatusBadgeKind(binding: AdeThreadBinding): ThreadS
       return "failed";
     case "archived":
       return "archived";
+    case "canceled":
+      return "canceled";
+    case "expired":
+      return "expired";
     default:
       return "queued";
   }
@@ -249,13 +275,15 @@ export function resolveThreadScopeSummary(
   options: ResolveThreadScopeOptions = {},
 ): ThreadScopeSummary {
   const activeSpaces = spaces.filter((space) => !space.archivedAt);
+  const resolvedSpaceId = options.targetSpaceId ?? binding.spaceId;
   let spaceTitle: string | null = null;
-  if (options.documentSpaceId) {
+  if (resolvedSpaceId) {
     const matched =
-      activeSpaces.find((space) => space.id === options.documentSpaceId) ??
-      spaces.find((space) => space.id === options.documentSpaceId);
+      activeSpaces.find((space) => space.id === resolvedSpaceId) ??
+      spaces.find((space) => space.id === resolvedSpaceId);
     spaceTitle = matched?.name ?? null;
-  } else if (activeSpaces.length === 1) {
+  }
+  if (!spaceTitle && activeSpaces.length === 1) {
     spaceTitle = activeSpaces[0]!.name;
   }
 
@@ -273,14 +301,14 @@ export function buildThreadRowMetadataLine(input: ThreadRowMetadataInput): strin
   const parts: string[] = [];
   const host = input.hostDisplayName.trim();
   const status = input.statusLabel.trim();
-  const doc = input.documentLabel.trim();
+  const target = input.targetLabel.trim();
   const space = input.spaceTitle?.trim() ?? "";
 
   if (host) parts.push(host);
   if (status && input.badgeKind !== "completed" && input.badgeKind !== "archived") {
     parts.push(status);
   }
-  if (doc) parts.push(doc);
+  if (target) parts.push(target);
   else if (space) parts.push(space);
   return parts.join(" · ");
 }

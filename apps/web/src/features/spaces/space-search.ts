@@ -2,9 +2,9 @@ import { z } from "zod";
 import { librarySearchSchema } from "../shell/route-search.ts";
 import type { SpaceHubTab } from "./types.ts";
 
-const spaceTabSchema = z.enum(["docs", "tasks", "collab"]);
+const spaceTabSchema = z.enum(["docs", "tasks", "projects", "collab"]);
 
-/** Backward-compatible search schema for `/spaces/$spaceId`, adding optional `tab`. */
+/** Search schema for `/spaces/$spaceId`, adding optional `tab`. */
 export const spaceSearchSchema = librarySearchSchema.extend({
   tab: z
     .unknown()

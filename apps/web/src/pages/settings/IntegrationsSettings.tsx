@@ -187,7 +187,13 @@ export function IntegrationsSettings(): React.ReactElement {
         />
       </SettingsDisclosure>
 
-      <ContextPackSection docs={s.docs} isAdmin={s.isAdmin} spaces={s.spaces} />
+      <ContextPackSection
+        docs={s.docs}
+        isAdmin={s.isAdmin}
+        projects={s.projects}
+        spaces={s.spaces}
+        tasks={s.tasks}
+      />
 
       <BackupIngestTab activeSpaces={s.spaces} />
     </div>

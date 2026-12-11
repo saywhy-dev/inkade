@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { embedCommandInputSchema } from "@inkade/core";
+import { embedCommandInputSchema, type WorkspaceId } from "@inkade/core";
 import type { StorageDialect, TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
 import type { InkadeAuth } from "../auth/better-auth.ts";
@@ -28,7 +28,9 @@ import { registerBriefingRoutes } from "./v1/briefings.ts";
 import { registerClipRoutes } from "./v1/clips.ts";
 import { registerContextPackRoutes } from "./v1/context-packs.ts";
 import { registerDocumentRoutes } from "./v1/documents.ts";
-import { registerHighlightRoutes } from "./v1/highlights.ts";
+import { registerEntityCommentRoutes } from "./v1/entity-comments.ts";
+import { registerEntityLinkRoutes } from "./v1/entity-links.ts";
+import { registerEntityRoutes } from "./v1/entities.ts";
 import { registerInboxRoutes } from "./v1/inbox.ts";
 import { registerImportHubRoutes } from "./v1/import-hub.ts";
 import {
@@ -39,6 +41,7 @@ import { registerMaintenanceRoutes } from "./v1/maintenance.ts";
 import { registerOutlineRoutes } from "./v1/outline.ts";
 import { registerPdfRoutes } from "./v1/pdf.ts";
 import { registerPreferencesRoutes } from "./v1/preferences.ts";
+import { registerProjectRoutes } from "./v1/projects.ts";
 import { registerRealtimeRoutes } from "./v1/realtime.ts";
 import { registerSearchRoutes } from "./v1/search.ts";
 import { registerShareLinkRoutes } from "./v1/share-links.ts";
@@ -47,6 +50,7 @@ import { registerSyncRoutes } from "./v1/sync.ts";
 import { registerTagRoutes } from "./v1/tags.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
+import { registerWorkflowRoutes } from "./v1/workflows.ts";
 import {
   registerPublicInvitationRoutes,
   registerWorkspaceSaasRoutes,
@@ -67,13 +71,33 @@ export interface ApiV1RouterDeps {
   readonly trustProxy?: boolean | undefined;
 }
 
+const SYNC_POKE_ENTITY_PATH_PATTERNS = [
+  "/documents*",
+  "/tasks*",
+  "/projects*",
+  "/milestones*",
+  "/workflow-states*",
+  "/comments*",
+  "/entity-links*",
+  "/entity-tags*",
+  "/property-schemas*",
+  "/spaces*",
+] as const;
+
 /**
- * One `sync.poke` per successful document write request. REST writes already append
+ * One `sync.poke` per successful entity write request. REST writes already append
  * `sync_changelog` rows transactionally; without this wake-up other tabs never pull, so their
- * replica and reload hydration keep the old title/version. Publishing at the request boundary
+ * replica and reload hydration keep stale state. Publishing at the request boundary
  * (not per repository write) keeps bulk operations from storming peers.
  */
-function createDocumentWriteSyncPokeMiddleware(
+async function publishSyncPoke(
+  services: Pick<InkadeServices, "publishRestSyncPoke">,
+  workspaceId: WorkspaceId,
+): Promise<void> {
+  await services.publishRestSyncPoke(workspaceId);
+}
+
+function createEntityWriteSyncPokeMiddleware(
   services: InkadeServices,
 ): MiddlewareHandler<InkadeAppEnv> {
   return async (c, next) => {
@@ -81,7 +105,7 @@ function createDocumentWriteSyncPokeMiddleware(
     const method = c.req.method;
     if (method !== "POST" && method !== "PATCH" && method !== "PUT" && method !== "DELETE") return;
     if (c.res.status >= 400) return;
-    await services.publishRestSyncPoke(c.get("principal").workspaceId);
+    await publishSyncPoke(services, c.get("principal").workspaceId);
   };
 }
 
@@ -100,7 +124,10 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   router.use("*", deps.principalMiddleware);
   router.use("*", createRestAuditMiddleware(services.audit, services.wake, deps.logger));
 
-  router.use("/documents*", createDocumentWriteSyncPokeMiddleware(services));
+  const syncPokeMiddleware = createEntityWriteSyncPokeMiddleware(services);
+  for (const pathPattern of SYNC_POKE_ENTITY_PATH_PATTERNS) {
+    router.use(pathPattern, syncPokeMiddleware);
+  }
 
   router.post(
     "/embed/command",
@@ -162,7 +189,11 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   const forwardedTrust = { trustProxy: deps.trustProxy === true };
   registerSpaceRoutes(router, services, dispatcher, forwardedTrust);
   registerDocumentRoutes(router, services, dispatcher);
-  registerHighlightRoutes(router, services, dispatcher);
+  registerProjectRoutes(router, services);
+  registerWorkflowRoutes(router, services);
+  registerEntityCommentRoutes(router, services);
+  registerEntityLinkRoutes(router, services);
+  registerEntityRoutes(router, services);
   registerShareLinkRoutes(router, services);
   registerAttachmentRoutes(router, services);
   registerTagRoutes(router, services);

@@ -20,7 +20,7 @@ import {
   type SyncPushResponse,
 } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
-import { derivePartitionKey, utf8ByteLength } from "@inkade/sync-engine";
+import { clipperUtf8ByteLength, deriveClipperPartitionKey } from "./sync-helpers.ts";
 import {
   CLIPPER_OFFLINE_QUEUE_KEY,
   getLocalOnlyArea,
@@ -66,8 +66,8 @@ export function createClipperOutlineNodeId(): OutlineNodeId {
   return createClientDeterministicId(ID_PREFIXES.outlineNode);
 }
 
-export function createClipperHighlightId() {
-  return createClientDeterministicId(ID_PREFIXES.highlight);
+export function createClipperCommentId() {
+  return createClientDeterministicId(ID_PREFIXES.entityComment);
 }
 
 export function createClipperMutationId(): string {
@@ -243,7 +243,7 @@ export async function prepareSyncOpWithBlobChunking(
 ): Promise<SyncMutationOp> {
   if (op.kind === "document.create") {
     const markdown = op.input.contentMarkdown ?? "";
-    if (utf8ByteLength(markdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
+    if (clipperUtf8ByteLength(markdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
       return op;
     }
     const rawBytes = textEncoder.encode(markdown);
@@ -263,7 +263,7 @@ export async function prepareSyncOpWithBlobChunking(
   }
 
   if (op.kind === "document.update_content" && op.contentMarkdown !== undefined) {
-    if (utf8ByteLength(op.contentMarkdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
+    if (clipperUtf8ByteLength(op.contentMarkdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
       return op;
     }
     const rawBytes = textEncoder.encode(op.contentMarkdown);
@@ -299,7 +299,7 @@ export function buildClipperSyncEnvelope(params: {
     mutationId: params.mutationId,
     clientId: params.clientId,
     clientSeq: params.clientSeq,
-    partitionKey: derivePartitionKey(params.op),
+    partitionKey: deriveClipperPartitionKey(params.op),
     ...(params.dependsOn && params.dependsOn.length > 0 ? { dependsOn: params.dependsOn } : {}),
     createdAt: params.createdAt ?? new Date().toISOString(),
     op: params.op,
@@ -328,7 +328,7 @@ export async function pushSingleSyncMutation(
       ? { clientId: params.clientId, clientSeq: params.clientSeq }
       : await allocateClipperSyncIdentity(params.clientId);
   const mutationId = params.mutationId ?? createClipperMutationId();
-  const partitionKey = derivePartitionKey(params.op);
+  const partitionKey = deriveClipperPartitionKey(params.op);
   const retryMeta: Partial<ClipperQueuedSyncMeta> = {
     clientId: identity.clientId,
     clientSeq: identity.clientSeq,
@@ -385,10 +385,9 @@ export async function resolveDocumentFromSyncResult(
     return result.entity;
   }
   const candidateId =
-    result.canonicalDocumentId ??
-    (result.canonicalEntityId && isPrefixedId(ID_PREFIXES.document, result.canonicalEntityId)
+    result.canonicalEntityId && isPrefixedId(ID_PREFIXES.document, result.canonicalEntityId)
       ? asDocumentId(result.canonicalEntityId)
-      : fallbackDocumentId);
+      : fallbackDocumentId;
   return client.documents.get(candidateId);
 }
 
@@ -407,10 +406,9 @@ export function resolveDailyNodeFromSyncResult(
       ? asDocumentId(result.entity.id)
       : undefined;
   const canonicalDocId =
-    result.canonicalDocumentId ??
-    (result.canonicalEntityId && isPrefixedId(ID_PREFIXES.document, result.canonicalEntityId)
+    result.canonicalEntityId && isPrefixedId(ID_PREFIXES.document, result.canonicalEntityId)
       ? asDocumentId(result.canonicalEntityId)
-      : undefined);
+      : undefined;
   const documentId = canonicalDocId ?? entityDocId ?? asDocumentId(`doc_daily_${params.date}`);
   const nowIso = new Date().toISOString();
 

@@ -31,6 +31,7 @@ export const WORKSPACE_SHORTCUT_SPECS: readonly WorkspaceShortcutSpec[] = [
   { id: "go-daily", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoDaily", settingsLabelKey: "settings.shortcutGoDaily", keys: ["G", "D"], chord: "G D", tinykeysBinding: "g d" },
   { id: "go-inbox", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoInbox", settingsLabelKey: "settings.shortcutGoInbox", keys: ["G", "I"], chord: "G I", tinykeysBinding: "g i" },
   { id: "go-tasks", surfaceGroup: "global", labelKey: "nav.shortcutGoTasks", keys: ["G", "K"], chord: "G K", tinykeysBinding: "g k" },
+  { id: "go-projects", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoProjects", keys: ["G", "P"], chord: "G P", tinykeysBinding: "g p" },
   { id: "go-library", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoLibrary", settingsLabelKey: "settings.shortcutGoLibrary", keys: ["G", "L"], chord: "G L", tinykeysBinding: "g l" },
   { id: "go-graph", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "graph.shortcutNav", settingsLabelKey: "graph.shortcutNav", keys: ["G", "G"], chord: "G G", tinykeysBinding: "g g" },
   { id: "go-threads", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoThreads", settingsLabelKey: "settings.shortcutGoThreads", keys: ["G", "T"], chord: "G T", tinykeysBinding: "g t" },

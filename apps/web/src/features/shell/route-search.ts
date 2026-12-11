@@ -13,7 +13,6 @@ import {
 } from "@inkade/core";
 import { taskPrioritySchema } from "@inkade/core";
 import { documentKindSchema, libraryViewModeSchema, sortDirectionSchema } from "@inkade/core";
-import { taskSourceEngineSchema } from "@inkade/core";
 
 const optionalStringParam = z
   .unknown()
@@ -60,8 +59,9 @@ export const tasksSearchSchema = z.object({
   boardGroup: optionalEnumParam(tasksBoardGroupBySchema).optional(),
   group: optionalEnumParam(tasksGroupFilterSchema).optional(),
   status: optionalEnumParam(tasksStatusFilterSchema).optional(),
+  statusId: optionalBrandedIdParam(ID_PREFIXES.workflowState).optional(),
   priority: optionalEnumParam(taskPrioritySchema).optional(),
-  engine: optionalEnumParam(taskSourceEngineSchema).optional(),
+  project: optionalBrandedIdParam(ID_PREFIXES.project).optional(),
   space: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
   tag: optionalStringParam.optional(),
   q: optionalStringParam.optional(),
@@ -133,7 +133,7 @@ const optionalPositiveIntParam = z.unknown().transform((val): number | undefined
 export const docDetailSearchSchema = z.object({
   nodeId: optionalBrandedIdParam(ID_PREFIXES.outlineNode).optional(),
   heading: optionalStringParam.optional(),
-  highlight: optionalBrandedIdParam(ID_PREFIXES.highlight).optional(),
+  comment: optionalBrandedIdParam(ID_PREFIXES.entityComment).optional(),
   page: optionalPositiveIntParam.optional(),
   annotation: optionalStringParam.optional(),
 });

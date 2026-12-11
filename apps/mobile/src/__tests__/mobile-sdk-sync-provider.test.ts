@@ -7,6 +7,7 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type DocumentRecord,
   type OutlineNode,
   type Space,
@@ -128,7 +129,8 @@ function createTestMobileSyncTransport(options: {
 
 function buildPullResponse(seq: number): SyncPullResponse {
   return {
-    protocolVersion: 1,
+    protocolVersion: 2,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: "srv_mobile_a",
     syncEpoch: "ep_mobile_1",
     serverCurrentSeq: seq,
@@ -266,7 +268,8 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       if (url.endsWith("/api/v1/sync/push")) {
         pushCount += 1;
         const body: SyncPushResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_mobile_1",
           serverCurrentSeq: 2,
           results: [
@@ -462,7 +465,8 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
         entityType: "space",
         entityId: spaceId,
         spaceId,
-        documentId: null,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
         syncSeq: 1,
         version: 1,
         updatedAt: nowIso,
@@ -473,7 +477,8 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
         entityType: "document",
         entityId: articleId,
         spaceId,
-        documentId: articleId,
+        scopeRootType: "document",
+        scopeRootId: articleId,
         syncSeq: 2,
         version: 3,
         updatedAt: nowIso,
@@ -484,7 +489,8 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
         entityType: "document",
         entityId: dailyId,
         spaceId,
-        documentId: dailyId,
+        scopeRootType: "document",
+        scopeRootId: dailyId,
         syncSeq: 3,
         version: 2,
         updatedAt: nowIso,
@@ -495,7 +501,8 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
         entityType: "outline_node",
         entityId: nodeId,
         spaceId,
-        documentId: dailyId,
+        scopeRootType: "document",
+        scopeRootId: dailyId,
         syncSeq: 4,
         version: 1,
         updatedAt: nowIso,

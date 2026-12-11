@@ -127,7 +127,7 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     });
     const mutations = await screen.outboxStore.listMutations();
     expect(
-      mutations.some((m) => m.op.kind === "outline.batch") ||
+      mutations.some((m) => m.op.kind === "task.update") ||
         screen.requests.some((r) => r.path === "/api/v1/sync/push"),
     ).toBe(true);
   });

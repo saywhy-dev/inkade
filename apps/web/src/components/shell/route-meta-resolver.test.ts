@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asProjectId, asSpaceId } from "@inkade/core";
 import { WORKSPACE_BREADCRUMB_RULES, WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 import { extractRouteEntityIds, matchesNavRoute, matchRouteMeta } from "./route-meta-resolver.ts";
 
@@ -12,6 +12,7 @@ describe("route-meta-resolver", () => {
     ).toEqual({
       docId: asDocumentId("doc_alpha 1"),
       spaceId: null,
+      projectId: null,
       dailyDate: null,
       libraryTag: null,
       savedViewId: null,
@@ -24,6 +25,20 @@ describe("route-meta-resolver", () => {
     ).toEqual({
       docId: null,
       spaceId: asSpaceId("spc_root"),
+      projectId: null,
+      dailyDate: null,
+      libraryTag: null,
+      savedViewId: null,
+    });
+
+    expect(
+      extractRouteEntityIds({
+        pathname: "/projects/prj_alpha",
+      }),
+    ).toEqual({
+      docId: null,
+      spaceId: null,
+      projectId: asProjectId("prj_alpha"),
       dailyDate: null,
       libraryTag: null,
       savedViewId: null,
@@ -37,6 +52,7 @@ describe("route-meta-resolver", () => {
     ).toEqual({
       docId: null,
       spaceId: null,
+      projectId: null,
       dailyDate: null,
       libraryTag: "research/rag",
       savedViewId: "view_pinned",
@@ -49,6 +65,7 @@ describe("route-meta-resolver", () => {
     ).toEqual({
       docId: null,
       spaceId: null,
+      projectId: null,
       dailyDate: null,
       libraryTag: null,
       savedViewId: null,
@@ -70,6 +87,7 @@ describe("route-meta-resolver", () => {
       "/daily/2026-12-06",
       "/inbox",
       "/tasks",
+      "/projects",
       "/library",
       "/spaces/spc_work",
       "/threads",

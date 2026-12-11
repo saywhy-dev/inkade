@@ -327,7 +327,7 @@ function createShikiHighlightPlugin(options: {
   });
 }
 
-export function pickBacktickFence(codeBody: string): string {
+function pickBacktickFence(codeBody: string): string {
   let maxRun = 2;
   const matches = codeBody.match(/`+/g);
   if (matches) {

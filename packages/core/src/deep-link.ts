@@ -1,6 +1,7 @@
-import { buildPdfCitationUri, parsePdfCitationUri } from "./deep-link-citations.ts";
+import { parsePdfCitationUri } from "./deep-link-citations.ts";
 import { adeKindSchema, type AdeKind } from "./hosts.ts";
-import { ID_PREFIXES, isPrefixedId, isValidDailyDate, type DocumentId } from "./ids.ts";
+import { ID_PREFIXES, isPrefixedId, isValidDailyDate } from "./ids.ts";
+import { entityTypeSchema, type EntityType } from "./types/common.ts";
 import type { PdfRect } from "./types/pdf.ts";
 import { safeDecodeUriComponent } from "./url.ts";
 
@@ -8,7 +9,10 @@ export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omi
 
 export type InkadeDeepLinkRoute =
   | { readonly kind: "daily"; readonly date?: string | undefined; readonly nodeId?: string | undefined; readonly webPath: string }
-  | { readonly kind: "document"; readonly documentId: string; readonly nodeId?: string | undefined; readonly webPath: string }
+  | { readonly kind: "document"; readonly documentId: string; readonly nodeId?: string | undefined; readonly commentId?: string | undefined; readonly webPath: string }
+  | { readonly kind: "task"; readonly taskId: string; readonly commentId?: string | undefined; readonly webPath: string }
+  | { readonly kind: "project"; readonly projectId: string; readonly commentId?: string | undefined; readonly webPath: string }
+  | { readonly kind: "entity"; readonly entityType: EntityType; readonly entityId: string; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "thread"; readonly adeKind: AdeKind; readonly externalThreadId: string; readonly webPath: string }
   | { readonly kind: "threads"; readonly webPath: "/threads" }
   | {
@@ -74,12 +78,18 @@ const STATIC_HOST_ROUTES: Readonly<
   trash: { kind: "trash", webPath: "/trash" },
 };
 
-function parseFragmentNodeId(hash: string): string | undefined {
+function parseFragmentParam(hash: string, key: string): string | undefined {
   const rawHash = hash.replace(/^#/, "").trim();
   if (!rawHash) return undefined;
-  const params = new URLSearchParams(rawHash);
-  const nodeId = params.get("node")?.trim();
-  return nodeId || undefined;
+  const val = new URLSearchParams(rawHash).get(key)?.trim();
+  return val || undefined;
+}
+
+function parseOptionalCommentId(parsed: URL): string | undefined {
+  const candidate =
+    parseFragmentParam(parsed.hash, "comment") ?? parsed.searchParams.get("commentId")?.trim();
+  if (!candidate) return undefined;
+  return isPrefixedId(ID_PREFIXES.entityComment, candidate) ? candidate : undefined;
 }
 
 function parseDailyDeepLink(
@@ -108,13 +118,87 @@ function parseDocumentDeepLink(
 ): InkadeDeepLinkRoute | null {
   const documentId = segments[0]?.trim();
   if (!documentId) return null;
-  const nodeId = parseFragmentNodeId(parsed.hash);
+  const nodeId = parseFragmentParam(parsed.hash, "node");
+  const commentId = parseOptionalCommentId(parsed);
   const base = `/docs/${encodeURIComponent(documentId)}`;
-  const webPath = nodeId ? `${base}?nodeId=${encodeURIComponent(nodeId)}` : base;
+  const qs = new URLSearchParams();
+  if (nodeId) qs.set("nodeId", nodeId);
+  if (commentId) qs.set("commentId", commentId);
+  const queryStr = qs.toString();
+  const webPath = queryStr ? `${base}?${queryStr}` : base;
   return {
     kind: "document",
     documentId,
     ...(nodeId ? { nodeId } : {}),
+    ...(commentId ? { commentId } : {}),
+    webPath,
+  };
+}
+
+function parseTaskDeepLink(
+  segments: readonly string[],
+  parsed: URL,
+): InkadeDeepLinkRoute | null {
+  const taskId = segments[0]?.trim();
+  if (!taskId || !isPrefixedId(ID_PREFIXES.task, taskId)) return null;
+  const commentId = parseOptionalCommentId(parsed);
+  const base = `/tasks/${encodeURIComponent(taskId)}`;
+  const webPath = commentId ? `${base}?commentId=${encodeURIComponent(commentId)}` : base;
+  return {
+    kind: "task",
+    taskId,
+    ...(commentId ? { commentId } : {}),
+    webPath,
+  };
+}
+
+function parseProjectDeepLink(
+  segments: readonly string[],
+  parsed: URL,
+): InkadeDeepLinkRoute | null {
+  const projectId = segments[0]?.trim();
+  if (!projectId || !isPrefixedId(ID_PREFIXES.project, projectId)) return null;
+  const commentId = parseOptionalCommentId(parsed);
+  const base = `/projects/${encodeURIComponent(projectId)}`;
+  const webPath = commentId ? `${base}?commentId=${encodeURIComponent(commentId)}` : base;
+  return {
+    kind: "project",
+    projectId,
+    ...(commentId ? { commentId } : {}),
+    webPath,
+  };
+}
+
+function buildEntityWebBasePath(entityType: EntityType, entityId: string): string {
+  switch (entityType) {
+    case "document":
+      return `/docs/${encodeURIComponent(entityId)}`;
+    case "task":
+      return `/tasks/${encodeURIComponent(entityId)}`;
+    case "project":
+      return `/projects/${encodeURIComponent(entityId)}`;
+    default:
+      return `/entities/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`;
+  }
+}
+
+function parseEntityDeepLink(
+  segments: readonly string[],
+  parsed: URL,
+): InkadeDeepLinkRoute | null {
+  const rawType = segments[0]?.trim();
+  const entityId = segments[1]?.trim();
+  if (!rawType || !entityId) return null;
+  const parsedType = entityTypeSchema.safeParse(rawType);
+  if (!parsedType.success) return null;
+  const commentId = parseOptionalCommentId(parsed);
+  const base = buildEntityWebBasePath(parsedType.data, entityId);
+  const webPath = commentId ? `${base}?commentId=${encodeURIComponent(commentId)}` : base;
+  return {
+    kind: "entity",
+    entityType: parsedType.data,
+    entityId,
+    ...(commentId ? { commentId } : {}),
     webPath,
   };
 }
@@ -245,99 +329,17 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
 
   if (host === "daily") return parseDailyDeepLink(segments, parsed);
   if (host === "doc" || host === "docs") return parseDocumentDeepLink(segments, parsed);
+  if (host === "task") return parseTaskDeepLink(segments, parsed);
+  if (host === "project" || host === "projects") return parseProjectDeepLink(segments, parsed);
+  if (host === "entity") return parseEntityDeepLink(segments, parsed);
   if (host === "pdf") return parsePdfDeepLink(segments, trimmed);
   if (host === "thread" || host === "threads") return parseThreadDeepLink(host, segments);
   if (host === "capture" || host === "inbox") return parseCaptureOrInboxDeepLink(host, parsed);
+  if (host === "tasks" && segments.length > 0) return parseTaskDeepLink(segments, parsed);
   if (Object.hasOwn(STATIC_HOST_ROUTES, host)) {
     return STATIC_HOST_ROUTES[host as keyof typeof STATIC_HOST_ROUTES];
   }
   if (host === "settings") return parseSettingsDeepLink(segments);
 
   return null;
-}
-
-/**
- * Formats a typed `InkadeDeepLinkRoute` (excluding `webPath`) back into a canonical `inkade://` URI.
- */
-export function formatInkadeDeepLink(
-  route: DistributiveOmit<InkadeDeepLinkRoute, "webPath">,
-): string {
-  switch (route.kind) {
-    case "daily": {
-      const base = route.date
-        ? `inkade://daily/${encodeURIComponent(route.date)}`
-        : "inkade://daily";
-      return route.nodeId ? `${base}?nodeId=${encodeURIComponent(route.nodeId)}` : base;
-    }
-    case "document": {
-      const base = `inkade://doc/${encodeURIComponent(route.documentId)}`;
-      return route.nodeId ? `${base}#node=${encodeURIComponent(route.nodeId)}` : base;
-    }
-    case "pdf": {
-      if (route.page !== undefined) {
-        return buildPdfCitationUri(
-          route.documentId,
-          route.page,
-          route.rect ? [route.rect] : undefined,
-        );
-      }
-      return `inkade://pdf/${encodeURIComponent(route.documentId)}`;
-    }
-    case "thread":
-      return `inkade://thread/${encodeURIComponent(route.adeKind)}/${encodeURIComponent(route.externalThreadId)}`;
-    case "threads":
-      return "inkade://threads";
-    case "capture":
-    case "inbox": {
-      const qs = new URLSearchParams();
-      if (route.title) qs.set("title", route.title);
-      if (route.text) qs.set("text", route.text);
-      if (route.url) qs.set("url", route.url);
-      if (route.kind === "capture") {
-        if (route.spaceId) qs.set("spaceId", route.spaceId);
-        if (route.target) qs.set("target", route.target);
-      }
-      const q = qs.toString();
-      return q ? `inkade://${route.kind}?${q}` : `inkade://${route.kind}`;
-    }
-    case "tasks":
-    case "library":
-    case "graph":
-    case "ask":
-    case "connect":
-    case "trash":
-      return `inkade://${route.kind}`;
-    case "settings":
-      return route.section
-        ? `inkade://settings/${encodeURIComponent(route.section)}`
-        : "inkade://settings";
-  }
-}
-
-/**
- * Extracts and validates a branded `DocumentId` from an internal `/docs/:id` or `inkade://doc/:id` href.
- * Rejects `/docs/new`, malformed encodings, and unprefixed IDs.
- */
-export function parseInternalDocumentHref(href: string): DocumentId | null {
-  const trimmed = href.trim();
-  if (!trimmed) return null;
-
-  let candidate: string | null = null;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    const pathOnly = trimmed.split(/[?#]/, 1)[0] ?? "";
-    const match = /^\/docs\/([^/]+)$/i.exec(pathOnly);
-    if (match?.[1]) {
-      candidate = safeDecodeUriComponent(match[1]).trim();
-    }
-  } else if (/^inkade:\/\/docs?\//i.test(trimmed)) {
-    const route = parseInkadeDeepLink(trimmed);
-    if (route?.kind === "document") {
-      candidate = route.documentId.trim();
-    }
-  }
-
-  if (!candidate || candidate.toLowerCase() === "new") {
-    return null;
-  }
-  return isPrefixedId(ID_PREFIXES.document, candidate) ? candidate : null;
 }

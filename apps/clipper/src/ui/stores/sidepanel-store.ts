@@ -3,10 +3,10 @@ import {
   DEFAULT_HOST_KIND,
   type AdeKind,
   type ClipLookupResult,
-  type DocumentHighlight,
+  type CommentColor,
   type DocumentId,
-  type HighlightColor,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -44,7 +44,7 @@ export interface SidePanelStoreState {
   readonly clipTitleDraft: string;
   readonly clipTagsDraft: string[];
   readonly savingMeta: boolean;
-  readonly selectionHighlightColor: HighlightColor;
+  readonly selectionHighlightColor: CommentColor;
   readonly selectionHighlightNote: string;
 
   readonly sectionTab: SidePanelSectionTab;
@@ -57,8 +57,8 @@ export interface SidePanelStoreState {
   readonly noteDrafts: Readonly<Record<string, string>>;
   readonly noteSaveStates: Readonly<Record<string, NoteSaveState>>;
   readonly driftedHighlightIds: readonly string[];
-  readonly busyHlId: HighlightId | null;
-  readonly pendingDeleteHl: DocumentHighlight | null;
+  readonly busyHlId: EntityCommentId | null;
+  readonly pendingDeleteHl: EntityCommentRecord | null;
 
   readonly relatedQuery: string;
   readonly relatedQueryEdited: boolean;

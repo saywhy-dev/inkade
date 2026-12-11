@@ -1,10 +1,10 @@
 "use client";
 
-import type { BatchSendHighlightsMode } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import { CheckIcon, CloseIcon, CopyIcon, SendIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
+import type { BatchSendCommentsMode } from "./marginalia-helpers.ts";
 
 export interface MarginaliaBatchBarProps {
   readonly selectedCount: number;
@@ -13,7 +13,7 @@ export interface MarginaliaBatchBarProps {
   readonly hasBatchSend: boolean;
   readonly onClearSelection: () => void;
   readonly onCopyChecklist: () => void;
-  readonly onBatchSend: (mode: BatchSendHighlightsMode) => void;
+  readonly onBatchSend: (mode: BatchSendCommentsMode) => void;
 }
 
 export function MarginaliaBatchBar({

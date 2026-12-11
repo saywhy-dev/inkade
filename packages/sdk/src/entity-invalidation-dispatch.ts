@@ -1,8 +1,12 @@
 import type {
   DocumentArtifactId,
   DocumentAssetId,
+  DocumentId,
   InkadeEntityKind,
   InkadeEvent,
+  ProjectId,
+  SpaceId,
+  TaskId,
 } from "@inkade/core";
 import { inkadeInvalidations, type InvalidationSink } from "./query-invalidations.ts";
 
@@ -11,56 +15,126 @@ export type EntityInvalidationHandler = (
   event: InkadeEvent<"entity.changed">,
 ) => void;
 
+function handleArtifactChanged(
+  sink: InvalidationSink,
+  event: InkadeEvent<"entity.changed">,
+): void {
+  const targetDocId = event.payload.relatedDocumentId ?? event.documentId;
+  inkadeInvalidations.artifactChanged(sink, {
+    ...(event.payload.entityId ? { artifactId: event.payload.entityId as DocumentArtifactId } : {}),
+    ...(targetDocId ? { documentId: targetDocId } : {}),
+  });
+}
+
 export const ENTITY_INVALIDATION_DISPATCH: Readonly<
   Record<InkadeEntityKind, EntityInvalidationHandler>
 > = {
-  space: (sink) => {
-    inkadeInvalidations.spaceChanged(sink);
+  workspace: (sink) => {
+    inkadeInvalidations.workspacesChanged(sink);
+    inkadeInvalidations.workspaceCounters(sink);
   },
-  space_schema: (sink) => {
-    inkadeInvalidations.spaceSchemaChanged(sink);
+  space: (sink, event) => {
+    inkadeInvalidations.spaceChanged(
+      sink,
+      event.payload.entityId ? (event.payload.entityId as SpaceId) : undefined,
+    );
+  },
+  workflow_state: (sink) => {
+    inkadeInvalidations.workflowStateChanged(sink);
+  },
+  project: (sink, event) => {
+    inkadeInvalidations.projectChanged(
+      sink,
+      event.payload.projectId ??
+        (event.payload.entityId ? (event.payload.entityId as ProjectId) : undefined),
+    );
+  },
+  project_milestone: (sink, event) => {
+    inkadeInvalidations.projectChanged(sink, event.payload.projectId ?? undefined);
   },
   document: (sink, event) => {
+    const docId =
+      event.documentId ??
+      (event.payload.target?.entityType === "document"
+        ? (event.payload.target.entityId as DocumentId)
+        : undefined);
     inkadeInvalidations.documentChanged(sink, {
-      ...(event.documentId ? { documentId: event.documentId } : {}),
+      ...(docId ? { documentId: docId } : {}),
       ...(event.documentKind ? { kind: event.documentKind } : {}),
     });
   },
-  calendar_subscription: (sink) => {
-    inkadeInvalidations.calendarChanged(sink);
+  outline_node: (sink, event) => {
+    inkadeInvalidations.outlineChanged(
+      sink,
+      event.payload.relatedDocumentId ?? event.documentId,
+    );
   },
-  outline: (sink, event) => {
-    inkadeInvalidations.outlineChanged(sink, event.documentId);
+  task: (sink, event) => {
+    inkadeInvalidations.taskChanged(
+      sink,
+      event.payload.taskId ??
+        (event.payload.entityId ? (event.payload.entityId as TaskId) : undefined),
+    );
   },
-  thread_binding: (sink) => {
-    inkadeInvalidations.threadBindingChanged(sink);
+  task_reminder: (sink, event) => {
+    inkadeInvalidations.taskChanged(sink, event.payload.taskId ?? undefined);
   },
-  highlight: (sink, event) => {
-    const { action, highlightId } = event.payload;
-    inkadeInvalidations.highlightChanged(sink, {
-      ...(event.documentId ? { documentId: event.documentId } : {}),
-      ...((action === "commented" || action === "resolved") && highlightId
-        ? { highlightId }
-        : {}),
+  focus_session: (sink, event) => {
+    inkadeInvalidations.taskChanged(sink, event.payload.taskId ?? undefined);
+  },
+  entity_tag: (sink) => {
+    inkadeInvalidations.tagsChanged(sink);
+  },
+  entity_comment: (sink, event) => {
+    inkadeInvalidations.entityCommentChanged(sink, {
+      ...(event.payload.target ? { targetType: event.payload.target.entityType, targetId: event.payload.target.entityId } : {}),
+      ...(event.payload.commentId ? { commentId: event.payload.commentId } : {}),
     });
+  },
+  entity_link: (sink, event) => {
+    inkadeInvalidations.entityLinkChanged(
+      sink,
+      event.payload.relatedDocumentId ?? event.documentId,
+    );
+  },
+  entity_attachment: (sink, event) => {
+    inkadeInvalidations.attachmentBound(sink, event.payload.target ?? undefined);
+  },
+  attachment_meta: (sink, event) => {
+    inkadeInvalidations.attachmentBound(sink, event.payload.target ?? undefined);
+  },
+  entity_property_schema: (sink) => {
+    inkadeInvalidations.propertySchemaChanged(sink);
+  },
+  entity_property_index: (sink) => {
+    inkadeInvalidations.propertySchemaChanged(sink);
+  },
+  document_template: (sink) => {
+    inkadeInvalidations.templateChanged(sink);
   },
   template: (sink) => {
     inkadeInvalidations.templateChanged(sink);
   },
-  share_link: (sink) => {
-    inkadeInvalidations.shareLinkChanged(sink);
-  },
   saved_view: (sink) => {
     inkadeInvalidations.savedViewChanged(sink);
   },
-  token: (sink) => {
-    inkadeInvalidations.tokenChanged(sink);
+  workspace_tag: (sink) => {
+    inkadeInvalidations.tagsChanged(sink);
+  },
+  user_preferences: (sink) => {
+    inkadeInvalidations.preferencesChanged(sink);
   },
   preferences: (sink) => {
     inkadeInvalidations.preferencesChanged(sink);
   },
   context_pack: (sink) => {
     inkadeInvalidations.contextPackChanged(sink);
+  },
+  calendar_event: (sink) => {
+    inkadeInvalidations.calendarChanged(sink);
+  },
+  thread_binding: (sink) => {
+    inkadeInvalidations.threadBindingChanged(sink);
   },
   document_asset: (sink, event) => {
     const targetDocId = event.payload.relatedDocumentId ?? event.documentId;
@@ -69,15 +143,8 @@ export const ENTITY_INVALIDATION_DISPATCH: Readonly<
       ...(targetDocId ? { documentId: targetDocId } : {}),
     });
   },
-  document_artifact: (sink, event) => {
-    const targetDocId = event.payload.relatedDocumentId ?? event.documentId;
-    inkadeInvalidations.artifactChanged(sink, {
-      ...(event.payload.entityId
-        ? { artifactId: event.payload.entityId as DocumentArtifactId }
-        : {}),
-      ...(targetDocId ? { documentId: targetDocId } : {}),
-    });
-  },
+  document_artifact: handleArtifactChanged,
+  artifact: handleArtifactChanged,
   rss_feed: (sink) => {
     inkadeInvalidations.rssFeedChanged(sink);
   },
@@ -86,9 +153,6 @@ export const ENTITY_INVALIDATION_DISPATCH: Readonly<
   },
   briefing_job: (sink) => {
     inkadeInvalidations.briefingChanged(sink);
-  },
-  workspace_tag: (sink) => {
-    inkadeInvalidations.tagsChanged(sink);
   },
   briefing_run: (sink, event) => {
     inkadeInvalidations.briefingChanged(sink);

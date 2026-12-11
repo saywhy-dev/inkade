@@ -7,6 +7,7 @@ import {
   type ProjectScopeRule,
   type ProjectScopeRuleInput,
   type UpdateApiTokenInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import { apiTokens, projectScopeRules } from "../../schema/sqlite.ts";
 import type {
@@ -14,13 +15,13 @@ import type {
   CreateApiTokenRecordInput,
   TokenRuleRepo,
 } from "../ports/token-rule.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapApiTokenRow, mapProjectRuleRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapApiTokenRow, mapProjectRuleRow } from "./mappers/automation.ts";
 
 export class SqliteTokenRuleRepo implements TokenRuleRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  createApiToken(workspaceId: string, input: CreateApiTokenRecordInput): Promise<ApiTokenRecord> {
+  createApiToken(workspaceId: WorkspaceId, input: CreateApiTokenRecordInput): Promise<ApiTokenRecord> {
     return this.ctx.tx.runAtomic(() => {
       const tokenId = input.id ?? createId(ID_PREFIXES.apiToken);
       const ts = nowIso();
@@ -57,7 +58,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     });
   }
 
-  getApiTokenById(workspaceId: string, tokenId: string): Promise<ApiTokenRecord | null> {
+  getApiTokenById(workspaceId: WorkspaceId, tokenId: string): Promise<ApiTokenRecord | null> {
     return syncToPromise(() => {
       const row = this.ctx.db
         .select()
@@ -81,7 +82,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   updateApiToken(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     tokenId: string,
     input: UpdateApiTokenInput,
   ): Promise<ApiTokenRecord> {
@@ -114,7 +115,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     });
   }
 
-  revokeApiToken(workspaceId: string, tokenId: string): Promise<ApiTokenRecord> {
+  revokeApiToken(workspaceId: WorkspaceId, tokenId: string): Promise<ApiTokenRecord> {
     return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
@@ -162,7 +163,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   createProjectScopeRule(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: ProjectScopeRuleInput,
     options?: { readonly id?: string | undefined },
   ): Promise<ProjectScopeRule> {
@@ -189,7 +190,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   updateProjectScopeRule(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     ruleId: string,
     input: Partial<ProjectScopeRuleInput>,
   ): Promise<ProjectScopeRule> {
@@ -252,7 +253,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     });
   }
 
-  deleteProjectScopeRule(workspaceId: string, ruleId: string): Promise<void> {
+  deleteProjectScopeRule(workspaceId: WorkspaceId, ruleId: string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: projectScopeRules.id })
@@ -270,4 +271,8 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
       this.ctx.db.delete(projectScopeRules).where(eq(projectScopeRules.id, ruleId)).run();
     });
   }
+}
+
+export function createSqliteTokenRuleRepo(ctx: SqliteRepoContext): TokenRuleRepo {
+  return new SqliteTokenRuleRepo(ctx);
 }

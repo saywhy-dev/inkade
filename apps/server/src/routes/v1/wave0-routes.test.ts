@@ -18,7 +18,7 @@ async function createScopedClient(
     readonly name: string;
     readonly permission: "read" | "append" | "write" | "admin";
     readonly spaceIds: "*" | readonly ReturnType<typeof asSpaceId>[];
-    readonly allowedKinds?: readonly ("article" | "outline" | "clip")[] | undefined;
+    readonly allowedEntityTypes?: readonly ("*" | "document" | "task" | "project" | "entity_comment")[] | undefined;
     readonly tagAllowlist?: readonly string[] | undefined;
   },
 ): Promise<ReturnType<typeof createInkadeClient>> {
@@ -27,7 +27,7 @@ async function createScopedClient(
     scope: {
       permission: input.permission,
       spaceIds: input.spaceIds === "*" ? "*" : [...input.spaceIds],
-      ...(input.allowedKinds ? { allowedKinds: [...input.allowedKinds] } : {}),
+      ...(input.allowedEntityTypes ? { allowedEntityTypes: [...input.allowedEntityTypes] } : {}),
       ...(input.tagAllowlist ? { tagAllowlist: [...input.tagAllowlist] } : {}),
       includeDescendants: true,
       denyHardDelete: true,
@@ -63,29 +63,42 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
       filename: "diagram.png",
       mimeType: "image/png",
       data: TINY_PNG_BYTES,
-      documentId: null,
     });
-    expect(uploaded.attachment.documentId).toBeNull();
+    expect(uploaded.attachment.id).toMatch(/^att_/);
 
-    const bound = await owner.attachments.bindDocument(uploaded.attachment.id, docA.id);
-    expect(bound.documentId).toBe(docA.id);
+    const bound = await owner.attachments.bindEntity(uploaded.attachment.id, {
+      entityType: "document",
+      entityId: docA.id,
+      role: "inline",
+    });
+    expect(bound.entityType).toBe("document");
+    expect(bound.entityId).toBe(docA.id);
 
     // Idempotent re-bind to the same document succeeds
-    const reboundSame = await owner.attachments.bindDocument(uploaded.attachment.id, docA.id);
-    expect(reboundSame.documentId).toBe(docA.id);
+    const reboundSame = await owner.attachments.bindEntity(uploaded.attachment.id, {
+      entityType: "document",
+      entityId: docA.id,
+      role: "inline",
+    });
+    expect(reboundSame.entityId).toBe(docA.id);
 
-    // Conflicting re-bind to another document fails 409 CONFLICT
-    await expectInkadeError(
-      owner.attachments.bindDocument(uploaded.attachment.id, docB.id),
-      { status: 409, code: "CONFLICT" },
-    );
+    await owner.attachments.unbindEntity(uploaded.attachment.id, {
+      entityType: "document",
+      entityId: docA.id,
+      role: "inline",
+    });
+    const boundB = await owner.attachments.bindEntity(uploaded.attachment.id, {
+      entityType: "document",
+      entityId: docB.id,
+      role: "inline",
+    });
+    expect(boundB.entityId).toBe(docB.id);
 
     // Scoped token without access to inbox space must receive 404 (never leak existence)
     const orphan2 = await owner.attachments.upload({
       filename: "scoped.png",
       mimeType: "image/png",
       data: TINY_PNG_BYTES,
-      documentId: null,
     });
     const researchOnlyWriter = await createScopedClient(harness.baseUrl, owner, {
       name: "research-writer",
@@ -93,7 +106,11 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
       spaceIds: [DEFAULT_SPACE_IDS.research],
     });
     await expectInkadeError(
-      researchOnlyWriter.attachments.bindDocument(orphan2.attachment.id, inboxDoc.id),
+      researchOnlyWriter.attachments.bindEntity(orphan2.attachment.id, {
+        entityType: "document",
+        entityId: inboxDoc.id,
+        role: "inline",
+      }),
       { status: 404, code: "NOT_FOUND" },
     );
   });
@@ -194,7 +211,7 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
     expect(docAfterDelete.tags).toEqual(["keep"]);
 
     // Security boundaries: read/append tokens denied; write token allowed on exclusively in-scope tag;
-    // tagAllowlist & allowedKinds restrictions strictly enforced on update/rename/delete.
+    // tagAllowlist & allowedEntityTypes restrictions strictly enforced on update/rename/delete.
     const researchReader = await createScopedClient(harness.baseUrl, owner, {
       name: "tag-reader",
       permission: "read",
@@ -236,24 +253,54 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
       { status: 403, code: "FORBIDDEN" },
     );
 
-    // allowedKinds restriction blocks mutating a tag also attached to a disallowed kind (clip)
-    await owner.documents.create({
+    // allowedEntityTypes restriction blocks mutating a tag also attached to a disallowed entity type (task)
+    await owner.tasks.create({
       spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "clip",
-      title: "Clip With Keep Tag",
-      contentMarkdown: "Clipped",
+      title: "Task With Keep Tag",
       tags: ["keep"],
     });
-    const articleOnlyWriter = await createScopedClient(harness.baseUrl, owner, {
-      name: "article-only-writer",
+    const documentOnlyWriter = await createScopedClient(harness.baseUrl, owner, {
+      name: "document-only-writer",
       permission: "write",
       spaceIds: "*",
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document"],
     });
     await expectInkadeError(
-      articleOnlyWriter.tags.update("keep", { renameTo: "keep-renamed" }),
+      documentOnlyWriter.tags.update("keep", { renameTo: "keep-renamed" }),
       { status: 403, code: "FORBIDDEN" },
     );
+
+    // Entity tags listing enforces space/tagAllowlist boundaries, validates spaceId, and handles partial query params
+    const allDocEntityTags = await owner.entityTags.list({ entityType: "document" });
+    expect(allDocEntityTags.some((row) => row.entityId === rDoc.id && row.tagKey === "keep")).toBe(true);
+    expect(allDocEntityTags.some((row) => row.entityId === projectOnly.id && row.tagKey === "projects-secret")).toBe(true);
+
+    const researchEntityTags = await owner.entityTags.list({ spaceId: DEFAULT_SPACE_IDS.research });
+    expect(researchEntityTags.every((row) => row.spaceId === DEFAULT_SPACE_IDS.research)).toBe(true);
+    expect(researchEntityTags.length).toBeGreaterThan(0);
+
+    await expectInkadeError(
+      owner.entityTags.list({ spaceId: asSpaceId("spc_missing_entity_tags") }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+    await expectInkadeError(
+      owner.entityTags.attach({
+        entityType: "outline_node",
+        entityId: "nod_missing_tag_target",
+        tagKey: "orphan",
+      }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+
+    const researchOnlyEntityTags = await researchOnlyWriter.entityTags.list();
+    expect(researchOnlyEntityTags.length).toBeGreaterThan(0);
+    expect(researchOnlyEntityTags.every((row) => row.spaceId === DEFAULT_SPACE_IDS.research)).toBe(true);
+    expect(researchOnlyEntityTags.some((row) => row.tagKey === "projects-secret")).toBe(false);
+
+    const allowlistEntityTags = await tagRestrictedWriter.entityTags.list();
+    expect(allowlistEntityTags.length).toBeGreaterThan(0);
+    expect(allowlistEntityTags.every((row) => row.tagKey === "keep")).toBe(true);
+    expect(allowlistEntityTags.some((row) => row.tagKey === "projects-secret")).toBe(false);
   });
 
   test("document icon/docStatus roundtrips and GET /api/v1/spaces/:id/summary returns scoped stats", async () => {
@@ -301,19 +348,28 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
       checked: true,
     });
 
-    await owner.highlights.create(pinnedDoc.id, {
-      anchorKind: "document",
-      noteMarkdown: "Space summary highlight",
+    await owner.tasks.create({ spaceId, title: "Open task 1" });
+    await owner.tasks.create({ spaceId, title: "Open task 2" });
+    const doneTask1 = await owner.tasks.create({ spaceId, title: "Done task 1" });
+    const doneTask2 = await owner.tasks.create({ spaceId, title: "Done task 2" });
+    await owner.tasks.complete(doneTask1.id);
+    await owner.tasks.complete(doneTask2.id);
+
+    await owner.comments.create({
+      targetType: "document",
+      targetId: pinnedDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Space summary comment",
     });
     await owner.threadBindings.upsert({
-      documentId: pinnedDoc.id,
+      target: { entityType: "document", entityId: pinnedDoc.id },
       title: "Active Agent Thread",
       adeKind: "cursor",
       externalThreadId: "ext_active_1",
       status: "running",
     });
     await owner.threadBindings.upsert({
-      documentId: pinnedDoc.id,
+      target: { entityType: "document", entityId: pinnedDoc.id },
       title: "Waiting Agent Thread",
       adeKind: "codex",
       externalThreadId: "ext_waiting_1",
@@ -327,7 +383,7 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
     expect(summary.completedTaskCount).toBe(baseline.completedTaskCount + 2);
     expect(summary.activeThreadCount).toBe(baseline.activeThreadCount + 1);
     expect(summary.waitingThreadCount).toBe(baseline.waitingThreadCount + 1);
-    expect(summary.openHighlightCount).toBe(baseline.openHighlightCount + 1);
+    expect(summary.openCommentCount).toBe(baseline.openCommentCount + 1);
     expect(summary.pinnedDocuments.map((d) => d.id)).toContain(pinnedDoc.id);
 
     // Hidden / missing space returns 404 for unauthorized scoped token
@@ -354,10 +410,11 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
     // Verify InkadeApiError also matches missing doc ID
     let missingErr: InkadeApiError | null = null;
     try {
-      await owner.attachments.bindDocument(
-        "att_missing_0001" as never,
-        asDocumentId("doc_missing_0001"),
-      );
+      await owner.attachments.bindEntity("att_missing_0001" as never, {
+        entityType: "document",
+        entityId: asDocumentId("doc_missing_0001"),
+        role: "inline",
+      });
     } catch (err) {
       missingErr = err as InkadeApiError;
     }

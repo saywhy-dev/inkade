@@ -81,7 +81,6 @@ function useDailyRolloverMutations(params: {
 
       const sourceNodes = collectSourceNodesForRollover(queryClient, sourceDocId, currentBound.rolloverTodos);
       const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(sourceNodes, nodeIds, {
-        targetScheduledDate: currentBound.activeDate,
         tempIdPrefix: "rollover",
       });
       if (operations.length === 0) return;
@@ -107,7 +106,6 @@ function useDailyRolloverMutations(params: {
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId) });
       }
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
     },
     onError: (err, _nodeIds, _ctx, currentBound) => {
       if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
@@ -120,7 +118,6 @@ function useDailyRolloverMutations(params: {
         }
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
         inkadeNotifier.error(t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }), err);
         return;
       }
@@ -153,7 +150,6 @@ function useDailyDeferNodeHandler(
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documents({ kind: "outline" }) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
       };
       const notifyPartialChunk = (dateKey: string, err: OutlineBatchChunkError) => {
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(dateKey), (prev) =>
@@ -169,10 +165,7 @@ function useDailyDeferNodeHandler(
           queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate))?.nodes ?? sourceNodes;
         const targetDaily = await client.documents.getDaily(targetDate);
         targetDocId = targetDaily.document.id;
-        const cloned = buildClonedSubtreesBatchOps(latestSourceNodes, [node], {
-          targetScheduledDate: targetDate,
-          tempIdPrefix: "defer",
-        });
+        const cloned = buildClonedSubtreesBatchOps(latestSourceNodes, [node], { tempIdPrefix: "defer" });
         clonedSourceNodeIds = cloned.clonedSourceNodeIds;
         if (cloned.operations.length > 0) {
           if (syncCtx?.engine) {
@@ -201,10 +194,8 @@ function useDailyDeferNodeHandler(
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate), (prev) =>
           prev ? { ...prev, nodes: sourceResult.nodes } : prev,
         );
-        if (syncCtx?.engine) {
-          if (syncCtx.engine.getState().online) {
-            await syncCtx.engine.syncNow();
-          }
+        if (syncCtx?.engine && syncCtx.engine.getState().online) {
+          await syncCtx.engine.syncNow();
         }
         invalidateTargetAndWorkspace();
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(sourceDate) });
@@ -226,7 +217,6 @@ function useDailyDeferNodeHandler(
   );
 }
 
-/** Daily rollover (all / selected) and defer-to-future-day mutations. */
 export function useDailyRolloverAndDefer({
   t,
   activeDate,

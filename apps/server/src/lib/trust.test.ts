@@ -82,6 +82,16 @@ describe("Phase 52 — Trust tier classification & external data isolation", () 
         properties: { source: "collaborator" },
       }),
     ).toBe("collaborator_input");
+
+    expect(
+      deriveDocumentTrustTier(
+        {
+          kind: "article",
+          lastEditedByType: "human",
+        },
+        { isWorkspaceOwner: false },
+      ),
+    ).toBe("collaborator_input");
   });
 
   test("buildUntrustedDataNotice returns null for owner_authored and isolation notices otherwise", () => {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   documentIdSchema,
-  highlightIdSchema,
+  entityCommentIdSchema,
   outlineNodeIdSchema,
   spaceIdSchema,
   threadBindingIdSchema,
@@ -9,7 +9,7 @@ import {
   type AuditBatchId,
   type AuditLogId,
   type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
   type LinkId,
   type OutlineNodeId,
   type RevisionId,
@@ -29,7 +29,7 @@ import {
 } from "./common.ts";
 import type { ContentTrustTier } from "./trust.ts";
 
-export const DOCUMENT_VISIBILITIES = ["user", "system_hidden", "tasks_inbox"] as const;
+export const DOCUMENT_VISIBILITIES = ["user", "system_hidden"] as const;
 export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
 export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES);
 
@@ -50,7 +50,7 @@ export const documentTriagePatchSchema = z.object({
   archived: z.boolean().optional(),
   snoozedUntil: isoTimestampSchema.nullable().optional(),
   markedUnread: z.boolean().optional(),
-  noteMarkdown: z.string().max(10000).nullable().optional(),
+  noteMarkdown: z.string().max(10_000).nullable().optional(),
 });
 export type DocumentTriagePatch = z.infer<typeof documentTriagePatchSchema>;
 
@@ -60,6 +60,9 @@ export interface DocumentSummaryBase {
   readonly spaceId: SpaceId;
   readonly visibility?: DocumentVisibility | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
+  readonly ownerAttestedAt?: string | null | undefined;
+  readonly ownerAttestedBy?: UserId | null | undefined;
+  readonly ownerAttestedHash?: string | null | undefined;
   readonly triage?: DocumentTriageState | undefined;
   readonly title: string;
   readonly icon?: string | null | undefined;
@@ -143,18 +146,6 @@ export interface DocumentDisplayTitleInput {
   readonly contentText?: string | null | undefined;
 }
 
-export interface DocumentLink {
-  readonly id: LinkId;
-  readonly workspaceId: WorkspaceId;
-  readonly sourceDocumentId: DocumentId;
-  readonly sourceNodeId: OutlineNodeId | null;
-  readonly targetDocumentId: DocumentId | null;
-  readonly targetSlugOrTitle: string;
-  readonly anchorText: string | null;
-  readonly contextSnippet: string;
-  readonly createdAt: string;
-}
-
 export const diffPreviewSchema = z.object({
   oldSnippet: z.string(),
   newSnippet: z.string(),
@@ -206,7 +197,7 @@ export interface ViewerContextSnapshot {
   readonly headingSlug?: string | null | undefined;
   readonly activeNodeId?: OutlineNodeId | null | undefined;
   readonly selectedQuote?: string | null | undefined;
-  readonly selectedHighlightId?: HighlightId | null | undefined;
+  readonly selectedCommentId?: EntityCommentId | null | undefined;
   readonly updatedAt: string;
 }
 
@@ -363,7 +354,7 @@ export const updateViewerContextInputSchema = z.object({
   headingSlug: z.string().trim().min(1).max(300).nullable().optional(),
   activeNodeId: outlineNodeIdSchema.nullable().optional(),
   selectedQuote: z.string().trim().min(1).max(2000).nullable().optional(),
-  selectedHighlightId: highlightIdSchema.nullable().optional(),
+  selectedCommentId: entityCommentIdSchema.nullable().optional(),
 });
 export type UpdateViewerContextInput = z.input<typeof updateViewerContextInputSchema>;
 export type ParsedUpdateViewerContextInput = z.infer<typeof updateViewerContextInputSchema>;

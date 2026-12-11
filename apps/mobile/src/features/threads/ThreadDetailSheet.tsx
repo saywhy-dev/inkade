@@ -1,4 +1,12 @@
-import type { AdeThreadBinding, DocumentId, Space, SpaceId } from "@inkade/core";
+import {
+  asDocumentId,
+  asProjectId,
+  asTaskId,
+  type AdeThreadBinding,
+  type EntityRef,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
@@ -25,15 +33,16 @@ import {
   buildThreadDiffViewModel,
   hasPendingActionableApproval,
   resolveThreadScopeSummary,
+  resolveThreadTargetLabel,
   stripDiffCodeFences,
 } from "./threads-helpers.ts";
 
 export interface ThreadDetailSheetProps {
   readonly binding: AdeThreadBinding | null;
   readonly spaces?: readonly Space[] | undefined;
-  readonly documentSpaceId?: SpaceId | null | undefined;
+  readonly targetSpaceId?: SpaceId | null | undefined;
   readonly onClose: () => void;
-  readonly onOpenDocument: (documentId: DocumentId) => void;
+  readonly onOpenTarget: (target: EntityRef) => void;
   readonly onBindingUpdated?: ((updated: AdeThreadBinding) => void) | undefined;
 }
 
@@ -70,9 +79,23 @@ function useThreadApprovalActions(params: {
           bindingId: binding.id,
           input: { approvalId: binding.pendingApproval.id, decision },
         });
-        await Promise.all(
-          inkadeInvalidations.documentChanged(queryClient, { documentId: binding.documentId }),
-        );
+        const invalidations = [...inkadeInvalidations.threadBindingChanged(queryClient)];
+        if (binding.target.entityType === "document") {
+          invalidations.push(
+            ...inkadeInvalidations.documentChanged(queryClient, {
+              documentId: asDocumentId(binding.target.entityId),
+            }),
+          );
+        } else if (binding.target.entityType === "task") {
+          invalidations.push(
+            ...inkadeInvalidations.taskChanged(queryClient, asTaskId(binding.target.entityId)),
+          );
+        } else if (binding.target.entityType === "project") {
+          invalidations.push(
+            ...inkadeInvalidations.projectChanged(queryClient, asProjectId(binding.target.entityId)),
+          );
+        }
+        await Promise.all(invalidations);
         void triggerOutcomeHaptic(hapticsEnabled, decision === "approved" ? "success" : "warning");
         showToast({
           message: t(
@@ -124,9 +147,9 @@ function resolveFooterMode(binding: AdeThreadBinding | null): "pending" | "decid
 export function ThreadDetailSheet({
   binding,
   spaces,
-  documentSpaceId,
+  targetSpaceId,
   onClose,
-  onOpenDocument,
+  onOpenTarget,
   onBindingUpdated,
 }: ThreadDetailSheetProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
@@ -142,9 +165,9 @@ export function ThreadDetailSheet({
   const scopeSummary = useMemo(
     () =>
       binding
-        ? resolveThreadScopeSummary(binding, effectiveSpaces, { documentSpaceId, tokenPermission })
+        ? resolveThreadScopeSummary(binding, effectiveSpaces, { targetSpaceId, tokenPermission })
         : null,
-    [binding, documentSpaceId, effectiveSpaces, tokenPermission],
+    [binding, effectiveSpaces, targetSpaceId, tokenPermission],
   );
   const diffModel = useMemo(() => (binding ? buildThreadDiffViewModel(binding) : null), [binding]);
   const cleanedSummary = useMemo(() => {
@@ -160,12 +183,18 @@ export function ThreadDetailSheet({
     onBindingUpdated,
   });
 
-  const handleOpenLinkedDoc = useCallback((): void => {
+  const handleOpenTarget = useCallback((): void => {
     if (!binding) return;
     void triggerSelectionHaptic(hapticsEnabled);
     onClose();
-    onOpenDocument(binding.documentId);
-  }, [binding, hapticsEnabled, onClose, onOpenDocument]);
+    onOpenTarget(binding.target);
+  }, [binding, hapticsEnabled, onClose, onOpenTarget]);
+
+  const canOpenTarget =
+    binding?.target.entityType === "document" ||
+    binding?.target.entityType === "task" ||
+    binding?.target.entityType === "project" ||
+    binding?.target.entityType === "space";
 
   const footerMode = resolveFooterMode(binding);
   const progressSteps = binding?.progressSteps ?? [];
@@ -177,7 +206,7 @@ export function ThreadDetailSheet({
       onClose={onClose}
       detent="tall"
       title={binding?.title ?? t("editor.defaultThreadTitle")}
-      subtitle={binding?.documentTitle || binding?.documentId}
+      subtitle={binding ? resolveThreadTargetLabel(binding) : undefined}
       footer={
         binding && footerMode ? (
           <ThreadDetailFooter
@@ -197,7 +226,7 @@ export function ThreadDetailSheet({
             binding={binding}
             scopeSummary={scopeSummary}
             locale={locale}
-            onOpenLinkedDoc={handleOpenLinkedDoc}
+            onOpenTarget={canOpenTarget ? handleOpenTarget : undefined}
           />
           <View style={[styles.hairline, { backgroundColor: theme.colors.hairline }]} />
           {binding.pendingApproval ? <ThreadApprovalCallout approval={binding.pendingApproval} /> : null}

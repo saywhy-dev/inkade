@@ -1,199 +1,229 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import {
-  asAttachmentId,
-  asDocumentId,
   asOutlineNodeId,
+  asSpaceId,
   asUserId,
   asWakeEventId,
   asWorkspaceId,
+  computeGuidanceContentHash,
   createBriefingJobInputSchema,
+  InkadeError,
+  type EntityRef,
   type WakeSourcePayload,
+  type WorkspaceId,
 } from "@inkade/core";
-import {
-  createSqliteDatabase,
-  createSqliteRepositories,
-  DEFAULT_SPACE_IDS,
-  resolveSqliteMigrationsFolder,
-} from "../../index.ts";
-import {
-  expectInkadeError,
-  seedTestDocument,
-  seedTestOutlineNode,
-  withTestDb,
-} from "../../test-helpers/sqlite-harness.ts";
+import { createSqliteDatabase } from "../../client.ts";
+import { documents, workspaces } from "../../schema/sqlite.ts";
+import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { createSqliteBriefingRepo } from "./briefing.repo.ts";
+import { createSqliteDocumentRepo } from "./document.repo.ts";
+import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
+import { createSqliteEntityCommentRepo } from "./entity-comment.repo.ts";
+import { createSqliteEntityLinkRepo } from "./entity-link.repo.ts";
+import { createSqliteEntityPropertyRepo } from "./entity-property.repo.ts";
+import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
+import { createSqliteOutlineRepo } from "./outline.repo.ts";
+import { createSqliteProjectRepo } from "./project.repo.ts";
+import { createSqliteRagIndexRepo } from "./rag-index.repo.ts";
+import { createSqliteSavedViewRepo } from "./saved-view.repo.ts";
+import { createSqliteSearchFtsRepo } from "./search-fts.repo.ts";
+import { createSqliteShareRepo } from "./share.repo.ts";
+import { createSqliteSpaceRepo } from "./space.repo.ts";
+import { createSqliteTaskRepo } from "./task.repo.ts";
+import { createSqliteThreadBindingRepo } from "./thread-binding.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
+import { createSqliteWakeRepo } from "./wake.repo.ts";
 
-const LEGACY_0001_TAGS = ["0000_init", "0001_fts5"] as const;
-
-function buildLegacy0001MigrationsDir(root: string): string {
-  const source = resolveSqliteMigrationsFolder();
-  const target = join(root, "drizzle-0001");
-  mkdirSync(join(target, "meta"), { recursive: true });
-  for (const tag of LEGACY_0001_TAGS) {
-    writeFileSync(join(target, `${tag}.sql`), readFileSync(join(source, `${tag}.sql`)));
+async function expectErrorCode(promise: Promise<unknown>, expectedCode: string): Promise<void> {
+  let actual: string | null = null;
+  try {
+    await promise;
+  } catch (err) {
+    actual = err instanceof InkadeError ? err.code : String(err);
   }
-  const journal = JSON.parse(readFileSync(join(source, "meta/_journal.json"), "utf8")) as {
-    entries: { tag: string }[];
-  };
-  writeFileSync(
-    join(target, "meta/_journal.json"),
-    JSON.stringify({
-      ...journal,
-      entries: journal.entries.filter((e) =>
-        (LEGACY_0001_TAGS as readonly string[]).includes(e.tag),
-      ),
-    }),
-  );
-  return target;
+  expect(actual).toBe(expectedCode);
 }
 
-describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill, Outline & Workspace invariants", () => {
-  test("updateDocument cross-space move syncs search_fts & document_tasks; restoreDocument re-indexes outline nodes; findDocumentBySourceUrl escapes LIKE wildcards", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace, sqlite } = ctx;
-      const otherWs = await repos.workspace.ensureWorkspace({
-        slug: "other-doc-ws",
-        name: "Other Doc WS",
-        ownerUserId: "usr_other",
-      });
+function setupCascadeEnv() {
+  const { sqlite, db } = createSqliteDatabase(":memory:");
+  const ctx: SqliteRepoContext = {
+    sqlite,
+    db,
+    tx: new SqliteTransactionRunner(sqlite),
+  };
+  const insertWorkspace = (id: WorkspaceId, slug: string, name: string, ownerUserId = "usr_owner") => {
+    const ts = "2026-12-06T00:00:00.000Z";
+    db.insert(workspaces)
+      .values({ id, slug, name, ownerUserId: asUserId(ownerUserId), createdAt: ts, updatedAt: ts })
+      .run();
+    return id;
+  };
 
-      const outlineDoc = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.inbox,
+  return {
+    sqlite,
+    db,
+    insertWorkspace,
+    spaceRepo: createSqliteSpaceRepo(ctx),
+    docRepo: createSqliteDocumentRepo(ctx),
+    outlineRepo: createSqliteOutlineRepo(ctx),
+    taskRepo: createSqliteTaskRepo(ctx),
+    projectRepo: createSqliteProjectRepo(ctx),
+    savedViewRepo: createSqliteSavedViewRepo(ctx),
+    searchFtsRepo: createSqliteSearchFtsRepo(ctx),
+    ragIndexRepo: createSqliteRagIndexRepo(ctx),
+    entityLinkRepo: createSqliteEntityLinkRepo(ctx),
+    entityAttachmentRepo: createSqliteEntityAttachmentRepo(ctx),
+    entityCommentRepo: createSqliteEntityCommentRepo(ctx),
+    entityPropertyRepo: createSqliteEntityPropertyRepo(ctx),
+    entityTagRepo: createSqliteEntityTagRepo(ctx),
+    attachmentRepo: createSqliteAttachmentRepo(ctx),
+    threadBindingRepo: createSqliteThreadBindingRepo(ctx),
+    wakeRepo: createSqliteWakeRepo(ctx),
+    shareRepo: createSqliteShareRepo(ctx),
+    briefingRepo: createSqliteBriefingRepo(ctx),
+  };
+}
+
+describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outline & Space invariants", () => {
+  test("updateDocument cross-space move syncs search_fts & entity_roots; restoreDocument re-indexes outline nodes; findDocumentBySourceUrl escapes LIKE wildcards", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const ws1 = env.insertWorkspace(asWorkspaceId("ws_cas_move"), "cas-move", "Cascade Move");
+      const ws2 = env.insertWorkspace(asWorkspaceId("ws_cas_other"), "other-doc-ws", "Other Doc WS", "usr_other");
+      const inboxSpace = await env.spaceRepo.createSpace(ws1, { slug: "inbox", name: "Inbox" }, { id: asSpaceId("spc_inbox") });
+      const researchSpace = await env.spaceRepo.createSpace(ws1, { slug: "research", name: "Research" }, { id: asSpaceId("spc_research") });
+
+      const outlineDoc = await env.docRepo.createDocument(ws1, {
+        spaceId: inboxSpace.id,
         kind: "outline",
         title: "Movable Outline",
       });
-      await seedTestOutlineNode(ctx, outlineDoc.id, {
+      await env.outlineRepo.createOutlineNode(ws1, {
+        documentId: outlineDoc.id,
         contentMarkdown: "UniqueQuantumOutlineToken task item",
         checked: false,
       });
 
       // Move outline document from inbox -> research
-      await repos.document.updateDocument(workspace.id, outlineDoc.id, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-      });
+      await env.docRepo.updateDocument(ws1, outlineDoc.id, { spaceId: researchSpace.id });
 
-      // Both search_fts (document + outline_node) and document_tasks must move to research
-      const hitsInInbox = await repos.searchFts.searchFts(workspace.id, "UniqueQuantumOutlineToken", {
-        spaceIds: [DEFAULT_SPACE_IDS.inbox],
+      const hitsInInbox = await env.searchFtsRepo.searchFts(ws1, "UniqueQuantumOutlineToken", {
+        spaceIds: [inboxSpace.id],
       });
-      const hitsInResearch = await repos.searchFts.searchFts(
-        workspace.id,
-        "UniqueQuantumOutlineToken",
-        { spaceIds: [DEFAULT_SPACE_IDS.research] },
-      );
+      const hitsInResearch = await env.searchFtsRepo.searchFts(ws1, "UniqueQuantumOutlineToken", {
+        spaceIds: [researchSpace.id],
+      });
       expect(hitsInInbox).toHaveLength(0);
       expect(hitsInResearch.some((h) => h.documentId === outlineDoc.id)).toBe(true);
 
-      const movedTasks = await repos.outline.listDocumentTasks(workspace.id, {
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-      });
-      expect(movedTasks.some((t) => t.task.docId === outlineDoc.id)).toBe(true);
-      expect(
-        (
-          await repos.outline.listDocumentTasks(workspace.id, {
-            spaceIds: [DEFAULT_SPACE_IDS.inbox],
-          })
-        ).some((t) => t.task.docId === outlineDoc.id),
-      ).toBe(false);
+      // Trash hides document & outline node from search_fts; restore brings both back
+      await env.docRepo.trashDocument(ws1, outlineDoc.id);
+      expect(await env.searchFtsRepo.searchFts(ws1, "UniqueQuantumOutlineToken")).toHaveLength(0);
 
-      // Trash hides outline node from search_fts and tasks; restore brings both back
-      await repos.document.trashDocument(workspace.id, outlineDoc.id);
-      expect(
-        await repos.searchFts.searchFts(workspace.id, "UniqueQuantumOutlineToken"),
-      ).toHaveLength(0);
-      expect(
-        (await repos.outline.listDocumentTasks(workspace.id)).some((t) => t.task.docId === outlineDoc.id),
-      ).toBe(false);
-
-      await repos.document.restoreDocument(workspace.id, outlineDoc.id);
-      const restoredHits = await repos.searchFts.searchFts(
-        workspace.id,
-        "UniqueQuantumOutlineToken",
-      );
+      await env.docRepo.restoreDocument(ws1, outlineDoc.id);
+      const restoredHits = await env.searchFtsRepo.searchFts(ws1, "UniqueQuantumOutlineToken");
       expect(restoredHits.some((h) => h.documentId === outlineDoc.id)).toBe(true);
-      const restoredFtsRows = sqlite
-        .query<{ entity_type: string }, [string]>(
-          "SELECT entity_type FROM search_fts WHERE document_id = ?",
-        )
+      const restoredFtsRows = env.sqlite
+        .query<{ entity_type: string }, [string]>("SELECT entity_type FROM search_fts WHERE scope_root_id = ?")
         .all(outlineDoc.id);
       expect(restoredFtsRows.map((r) => r.entity_type).sort()).toEqual(["document", "outline_node"]);
 
       // findDocumentBySourceUrl escapes `%` and `_` in LIKE patterns & enforces workspace isolation
-      const docSpecial = await seedTestDocument(ctx, {
+      const docSpecial = await env.docRepo.createDocument(ws1, {
+        spaceId: inboxSpace.id,
         kind: "clip",
         title: "Special URL Clip",
         sourceUrl: "https://example.com/posts/100%25_real_guide?utm_source=x",
       });
-      await seedTestDocument(ctx, {
+      await env.docRepo.createDocument(ws1, {
+        spaceId: inboxSpace.id,
         kind: "clip",
         title: "Decoy URL Clip",
         sourceUrl: "https://example.com/posts/100XXArealAguide",
       });
 
-      const foundNormalized = await repos.document.findDocumentBySourceUrl(
-        workspace.id,
+      const foundNormalized = await env.docRepo.findDocumentBySourceUrl(
+        ws1,
         "https://example.com/posts/100%25_real_guide",
         { matchNormalized: true },
       );
       expect(foundNormalized?.id).toBe(docSpecial.id);
 
-      // Searching a non-existent wildcard-heavy URL must NOT accidentally match decoy or special doc
-      const noWildcardLeak = await repos.document.findDocumentBySourceUrl(
-        workspace.id,
+      const noWildcardLeak = await env.docRepo.findDocumentBySourceUrl(
+        ws1,
         "https://example.com/posts/100%_real_guide",
         { matchNormalized: true },
       );
       expect(noWildcardLeak).toBeNull();
 
-      // Cross-workspace isolation
       expect(
-        await repos.document.findDocumentBySourceUrl(
-          otherWs.id,
-          "https://example.com/posts/100%25_real_guide",
-          { matchNormalized: true },
-        ),
+        await env.docRepo.findDocumentBySourceUrl(ws2, "https://example.com/posts/100%25_real_guide", {
+          matchNormalized: true,
+        }),
       ).toBeNull();
-      expect(await repos.document.getDocumentById(otherWs.id, docSpecial.id)).toBeNull();
-      await expectInkadeError(
-        repos.document.hardDeleteDocument(otherWs.id, docSpecial.id),
-        "NOT_FOUND",
-      );
-    });
+      expect(await env.docRepo.getDocumentById(ws2, docSpecial.id)).toBeNull();
+      await expectErrorCode(env.docRepo.hardDeleteDocument(ws2, docSpecial.id), "NOT_FOUND");
+    } finally {
+      env.sqlite.close();
+    }
   });
 
-  test("hardDeleteDocument under PRAGMA foreign_keys = ON cascades or nulls all dependent tables", async () => {
-    await withTestDb(
-      async (ctx) => {
-        const { repos, workspace, sqlite } = ctx;
-        const fkOn = sqlite.query<{ foreign_keys: number }, []>("PRAGMA foreign_keys").get();
-        expect(fkOn?.foreign_keys).toBe(1);
+  test("hardDeleteDocument under PRAGMA foreign_keys = ON cascades 9 polymorphic entity tables + child tables and nulls SET NULL FKs", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const wsId = env.insertWorkspace(asWorkspaceId("ws_fk_cas"), "fk-cas", "FK Cascade");
+      const fkOn = env.sqlite.query<{ foreign_keys: number }, []>("PRAGMA foreign_keys").get();
+      expect(fkOn?.foreign_keys).toBe(1);
 
-        const targetDoc = await seedTestDocument(ctx, {
-          kind: "outline",
-          title: "Cascade Target Doc",
-          contentMarkdown: "- [ ] Track cascade [[Peer Doc]]",
-          tags: ["cascade-tag"],
-        });
-        const peerDoc = await seedTestDocument(ctx, {
-          kind: "article",
-          title: "Peer Doc",
-          contentMarkdown: `Backlink to [[Cascade Target Doc]]`,
-        });
+      const space = await env.spaceRepo.createSpace(wsId, { slug: "research", name: "Research" }, { id: asSpaceId("spc_research") });
+      const targetDoc = await env.docRepo.createDocument(wsId, {
+        spaceId: space.id,
+        kind: "outline",
+        title: "Cascade Target Doc",
+        contentMarkdown: "Links to [[Peer Doc]]",
+        tags: ["cascade-tag"],
+      });
+      const peerDoc = await env.docRepo.createDocument(wsId, {
+        spaceId: space.id,
+        kind: "article",
+        title: "Peer Doc",
+        contentMarkdown: "Backlink to [[Cascade Target Doc]]",
+      });
+      await env.entityLinkRepo.syncOutgoingEntityLinks(
+        wsId,
+        { entityType: "document", entityId: targetDoc.id },
+        space.id,
+        targetDoc.contentMarkdown,
+      );
+      await env.entityLinkRepo.syncOutgoingEntityLinks(
+        wsId,
+        { entityType: "document", entityId: peerDoc.id },
+        space.id,
+        peerDoc.contentMarkdown,
+      );
 
-        // 1. outline_nodes + document_tasks
-        await seedTestOutlineNode(ctx, targetDoc.id, {
-          contentMarkdown: "Task referencing [[Peer Doc]]",
-          checked: false,
-        });
-        // 2. document_triage
-        await repos.document.updateDocument(workspace.id, targetDoc.id, {
-          triage: { archived: true, noteMarkdown: "Triaged" },
-        });
-        // 3. document_chunks + chunk_embeddings
-        const chunks = await repos.ragIndex.replaceDocumentChunks(workspace.id, targetDoc.id, [
+      // 1. outline_nodes + triage
+      const node = await env.outlineRepo.createOutlineNode(wsId, {
+        documentId: targetDoc.id,
+        contentMarkdown: "Node referencing [[Peer Doc]]",
+        checked: false,
+      });
+      await env.docRepo.updateDocument(wsId, targetDoc.id, {
+        triage: { archived: true, noteMarkdown: "Triaged" },
+      });
+      // 2. entity_chunks + chunk_embeddings
+      const chunks = await env.ragIndexRepo.replaceEntityChunks(
+        wsId,
+        space.id,
+        { entityType: "document", entityId: targetDoc.id },
+        [
           {
+            entityType: "document",
+            entityId: targetDoc.id,
+            scopeRootType: "document",
+            scopeRootId: targetDoc.id,
             chunkIndex: 0,
             headingPath: null,
             nodeId: null,
@@ -201,311 +231,353 @@ describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill,
             snippet: "s",
             contentText: "cascade chunk",
             contentHash: "h_cas",
+            trustTier: "owner_authored",
           },
-        ]);
-        await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
-          { chunkId: chunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [0.5, 0.5] },
-        ]);
-        // 4. document_highlights + highlight_comments
-        const hl = await repos.revisionLink.createDocumentHighlight(workspace.id, targetDoc.id, {
-          quote: "Cascade quote",
-        });
-        await repos.revisionLink.createHighlightComment(workspace.id, {
-          highlightId: hl.id,
-          documentId: targetDoc.id,
-          authorType: "human",
-          authorId: asUserId("usr_1"),
-          authorName: "Alice",
-          bodyMarkdown: "Cascade comment",
-        });
-        // 5. ade_thread_bindings + thread_wake_events
-        const binding = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-          documentId: targetDoc.id,
-          adeKind: "bb",
-          externalThreadId: "thr_cas_1",
-          title: "Cascade Thread",
-        });
-        const wakePayload: WakeSourcePayload = {
-          kind: "inkade.wake.v1",
-          wakeId: asWakeEventId("wke_cas"),
-          reason: "steering",
-          senderKind: "owner",
-          senderName: "Alice",
-          documentId: targetDoc.id,
-          documentTitle: targetDoc.title,
-          bindingId: binding.id,
-          summary: "Cascade wake",
-          createdAt: "2026-12-06T08:00:00.000Z",
-        };
-        await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
-          bindingId: binding.id,
-          documentId: targetDoc.id,
-          targetAdeKind: "bb",
-          targetExternalThreadId: "thr_cas_1",
-          targetWorkspacePath: null,
-          senderKind: "owner",
-          senderName: "Alice",
-          reason: "steering",
-          summary: "Cascade wake",
-          formattedPromptText: "Prompt",
-          sourcePayload: wakePayload,
-          dedupeKey: null,
-        });
-        // 6. share_links
-        await repos.share.createShareLink(workspace.id, {
-          documentId: targetDoc.id,
-          token: "tok_cas_share",
-        });
-        // 7. document_artifacts
-        await repos.attachment.createDocumentArtifact(workspace.id, {
-          documentId: targetDoc.id,
-          title: "Cascade Artifact",
-          htmlSource: "<div/>",
-          capabilities: {},
-          sources: [],
-          fallbackMarkdown: "fallback",
-          heightPx: 300,
-          sha256: "sha_cas_art",
-        });
-        // 8. document_yjs_states (historical table FK cascade)
-        sqlite
-          .query(
-            "INSERT INTO document_yjs_states (document_id, workspace_id, state_base64, updated_at) VALUES (?, ?, ?, ?)",
-          )
-          .run(targetDoc.id, workspace.id, "AQID", "2026-12-06T08:00:00.000Z");
-        // 9. SET NULL tables: attachments, document_assets, agent_briefing_runs, incoming document_links
-        const att = await repos.attachment.createAttachment(workspace.id, {
-          documentId: targetDoc.id,
-          mimeType: "application/pdf",
-          byteSize: 2048,
-          sha256: "sha_cas_pdf",
-          storageKey: "blobs/cas.pdf",
-          filename: "cas.pdf",
-        });
-        const asset = await repos.attachment.createDocumentAsset(workspace.id, {
-          attachmentId: att.id,
-          companionDocumentId: targetDoc.id,
-          assetKind: "pdf",
-          pageCount: 2,
-        });
-        const job = await repos.briefing.createBriefingJob(
-          workspace.id,
-          createBriefingJobInputSchema.parse({
-            name: "Cascade Briefing",
-            cronExpr: "0 8 * * *",
-            promptTemplate: "Run",
-            target: {
-              mode: "space_article",
-              targetSpaceId: DEFAULT_SPACE_IDS.research,
-              titleTemplate: "Run {{date}}",
-            },
-          }),
-        );
-        const run = await repos.briefing.createBriefingRun(workspace.id, {
-          jobId: job.id,
-          triggerKind: "manual",
-          status: "succeeded",
-          documentId: targetDoc.id,
-        });
-
-        // Hard delete targetDoc
-        await repos.document.hardDeleteDocument(workspace.id, targetDoc.id);
-
-        const countWhere = (table: string, column: string): number => {
-          const row = sqlite
-            .query<{ c: number }, [string]>(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = ?`)
-            .get(targetDoc.id);
-          return Number(row?.c ?? 0);
-        };
-
-        // Verify all CASCADE tables are cleanly zeroed
-        expect(countWhere("document_tags", "document_id")).toBe(0);
-        expect(countWhere("document_links", "source_document_id")).toBe(0);
-        expect(countWhere("document_chunks", "doc_id")).toBe(0);
-        expect(
-          sqlite
-            .query<{ c: number }, [string]>("SELECT COUNT(*) AS c FROM chunk_embeddings WHERE chunk_id = ?")
-            .get(chunks[0]!.id)?.c,
-        ).toBe(0);
-        expect(countWhere("document_triage", "document_id")).toBe(0);
-        expect(countWhere("document_tasks", "doc_id")).toBe(0);
-        expect(countWhere("document_highlights", "document_id")).toBe(0);
-        expect(countWhere("highlight_comments", "document_id")).toBe(0);
-        expect(countWhere("ade_thread_bindings", "document_id")).toBe(0);
-        expect(countWhere("share_links", "document_id")).toBe(0);
-        expect(countWhere("document_artifacts", "document_id")).toBe(0);
-        expect(countWhere("thread_wake_events", "document_id")).toBe(0);
-        expect(countWhere("outline_nodes", "document_id")).toBe(0);
-        expect(countWhere("document_revisions", "document_id")).toBe(0);
-        expect(countWhere("document_yjs_states", "document_id")).toBe(0);
-
-        // Verify all ON DELETE SET NULL tables keep their rows with nulled FK
-        expect((await repos.attachment.getAttachmentById(workspace.id, att.id))?.documentId).toBeNull();
-        expect(
-          (await repos.attachment.getDocumentAssetById(workspace.id, asset.id))?.companionDocumentId,
-        ).toBeNull();
-        expect((await repos.briefing.getBriefingRunById(workspace.id, run.id))?.documentId).toBeNull();
-
-        const peerOutgoing = await repos.revisionLink.listOutgoingLinks(workspace.id, peerDoc.id);
-        expect(peerOutgoing).toHaveLength(1);
-        expect(peerOutgoing[0]?.targetDocumentId).toBeNull();
-      },
-      { foreignKeys: true },
-    );
-  });
-
-  test("0001 -> 0004 migration upgrades populated legacy database and backfills defaults cleanly", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-0001-0004-backfill-"));
-    const dbFile = join(dir, "inkade.db");
-    try {
-      const legacy = createSqliteDatabase(dbFile, {
-        migrationsFolder: buildLegacy0001MigrationsDir(dir),
+        ],
+      );
+      await env.ragIndexRepo.upsertChunkEmbeddings(wsId, [
+        { chunkId: chunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [0.5, 0.5] },
+      ]);
+      // 3. entity_comments
+      await env.entityCommentRepo.createComment(wsId, {
+        spaceId: space.id,
+        targetType: "document",
+        targetId: targetDoc.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "Cascade quote" },
+        authorType: "human",
+        authorId: asUserId("usr_1"),
+        authorName: "Alice",
+        bodyMarkdown: "Cascade comment",
       });
-      legacy.sqlite.exec(`
-        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
-          VALUES ('ws_upg', 'upg', 'Upgrade WS', 'usr_owner', 't0', 't0');
-        INSERT INTO spaces (id, workspace_id, slug, name, created_at, updated_at)
-          VALUES ('spc_upg', 'ws_upg', 'research', 'Research', 't0', 't0');
-        INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, created_at, updated_at)
-          VALUES ('doc_upg_1', 'ws_upg', 'spc_upg', 'article', 'Legacy Doc', 'legacy-doc', 't0', 't0');
-        INSERT INTO document_triage (document_id, workspace_id, archived, marked_unread, updated_at)
-          VALUES ('doc_upg_1', 'ws_upg', 1, 0, 't0');
-        INSERT INTO context_packs (id, workspace_id, slug, name, description, rules_json, max_tokens, created_at, updated_at)
-          VALUES ('pack_upg_1', 'ws_upg', 'legacy-pack', 'Legacy Pack', '', '{"excludeSystem":true,"summaryOnlyDocIds":["doc_upg_1"]}', 12000, 't0', 't0');
-        INSERT INTO attachments (id, workspace_id, document_id, mime_type, byte_size, sha256, storage_key, filename, created_at)
-          VALUES ('att_upg_1', 'ws_upg', 'doc_upg_1', 'application/pdf', 512, 'sha1', 'k1', 'legacy.pdf', 't0');
-      `);
-      legacy.sqlite.close();
+      // 4. entity_property_index
+      await env.entityPropertyRepo.replaceEntityProperties(
+        wsId,
+        space.id,
+        { entityType: "document", entityId: targetDoc.id },
+        [
+          {
+            workspaceId: wsId,
+            spaceId: space.id,
+            entityType: "document",
+            entityId: targetDoc.id,
+            fieldKey: "status",
+            valueIndex: 0,
+            valueText: "active",
+            valueNum: null,
+            valueNumInt: null,
+            valueDate: null,
+            valueBool: null,
+            schemaVersion: 1,
+            updatedAt: "2026-12-06T08:00:00.000Z",
+          },
+        ],
+      );
+      // 5. ade_thread_bindings + thread_wake_events
+      const targetRef: EntityRef = { entityType: "document", entityId: targetDoc.id };
+      const binding = await env.threadBindingRepo.upsertThreadBinding(wsId, {
+        target: targetRef,
+        adeKind: "bb",
+        externalThreadId: "thr_cas_1",
+        title: "Cascade Thread",
+      });
+      const wakePayload: WakeSourcePayload = {
+        kind: "inkade.wake.v2",
+        wakeId: asWakeEventId("wke_cas"),
+        reason: "steering",
+        senderKind: "owner",
+        senderName: "Alice",
+        target: targetRef,
+        targetTitle: targetDoc.title,
+        bindingId: binding.id,
+        hop: 0,
+        summary: "Cascade wake",
+        createdAt: "2026-12-06T08:00:00.000Z",
+      };
+      await env.wakeRepo.enqueueOrCoalesceWakeEvent(wsId, {
+        bindingId: binding.id,
+        targetType: "document",
+        targetId: targetDoc.id,
+        targetTitle: targetDoc.title,
+        targetAdeKind: "bb",
+        targetExternalThreadId: "thr_cas_1",
+        targetWorkspacePath: null,
+        senderKind: "owner",
+        senderName: "Alice",
+        reason: "steering",
+        summary: "Cascade wake",
+        formattedPromptText: "Prompt",
+        sourcePayload: wakePayload,
+        dedupeKey: null,
+      });
+      // 6. share_links & document_artifacts
+      await env.shareRepo.createShareLink(wsId, {
+        documentId: targetDoc.id,
+        token: "tok_cas_share",
+      });
+      await env.attachmentRepo.createDocumentArtifact(wsId, {
+        documentId: targetDoc.id,
+        title: "Cascade Artifact",
+        htmlSource: "<div/>",
+        capabilities: {},
+        sources: [],
+        fallbackMarkdown: "fallback",
+        heightPx: 300,
+        sha256: "sha_cas_art",
+      });
+      // 7. entity_attachments (CASCADE) + standalone attachments/document_assets/briefing_runs (SET NULL)
+      const att = await env.attachmentRepo.createAttachment(wsId, {
+        mimeType: "application/pdf",
+        byteSize: 2048,
+        sha256: "sha_cas_pdf",
+        storageKey: "blobs/cas.pdf",
+        filename: "cas.pdf",
+      });
+      await env.entityAttachmentRepo.bindEntityAttachment(wsId, {
+        spaceId: space.id,
+        entityType: "document",
+        entityId: targetDoc.id,
+        attachmentId: att.id,
+        role: "source_pdf",
+      });
+      const asset = await env.attachmentRepo.createDocumentAsset(wsId, {
+        attachmentId: att.id,
+        companionDocumentId: targetDoc.id,
+        assetKind: "pdf",
+        pageCount: 2,
+      });
+      const job = await env.briefingRepo.createBriefingJob(
+        wsId,
+        createBriefingJobInputSchema.parse({
+          name: "Cascade Briefing",
+          cronExpr: "0 8 * * *",
+          promptTemplate: "Run",
+          target: {
+            mode: "space_article",
+            targetSpaceId: space.id,
+            titleTemplate: "Run {{date}}",
+          },
+        }),
+      );
+      const run = await env.briefingRepo.createBriefingRun(wsId, {
+        jobId: job.id,
+        triggerKind: "manual",
+        status: "succeeded",
+        documentId: targetDoc.id,
+      });
 
-      // Upgrade in place through 0002 -> 0003 -> 0004 and read via real repositories
-      const upgraded = createSqliteDatabase(dbFile);
-      try {
-        const repos = createSqliteRepositories(upgraded.sqlite, upgraded.db);
+      // Hard delete targetDoc
+      await env.docRepo.hardDeleteDocument(wsId, targetDoc.id);
 
-        const doc = await repos.document.getDocumentById(asWorkspaceId("ws_upg"), asDocumentId("doc_upg_1"));
-        expect(doc?.triage).toMatchObject({
-          archived: true,
-          noteMarkdown: null,
-        });
+      const countWhere = (table: string, column: string, val: string = targetDoc.id): number => {
+        const row = env.sqlite
+          .query<{ c: number }, [string]>(`SELECT COUNT(*) AS c FROM ${table} WHERE ${column} = ?`)
+          .get(val);
+        return Number(row?.c ?? 0);
+      };
 
-        // 0004 backfills summary_only_doc_ids_json/excluded_doc_ids_json to '[]' while mapper falls back to rules_json
-        const pack = await repos.contextPack.getContextPackById(asWorkspaceId("ws_upg"), "pack_upg_1");
-        expect(pack?.rules.summaryOnlyDocIds).toEqual([asDocumentId("doc_upg_1")]);
+      expect(countWhere("entity_tags", "entity_id")).toBe(0);
+      expect(countWhere("entity_links", "src_id")).toBe(0);
+      expect(countWhere("entity_attachments", "entity_id")).toBe(0);
+      expect(countWhere("entity_comments", "target_id")).toBe(0);
+      expect(countWhere("entity_property_index", "entity_id")).toBe(0);
+      expect(countWhere("entity_chunks", "entity_id")).toBe(0);
+      expect(
+        env.sqlite
+          .query<{ c: number }, [string]>("SELECT COUNT(*) AS c FROM chunk_embeddings WHERE chunk_id = ?")
+          .get(chunks[0]!.id)?.c,
+      ).toBe(0);
+      expect(countWhere("search_index", "scope_root_id")).toBe(0);
+      expect(countWhere("ade_thread_bindings", "target_id")).toBe(0);
+      expect(countWhere("thread_wake_events", "target_id")).toBe(0);
+      expect(countWhere("entity_roots", "entity_id", targetDoc.id)).toBe(0);
+      expect(countWhere("entity_roots", "entity_id", node.id)).toBe(0);
+      expect(countWhere("document_triage", "document_id")).toBe(0);
+      expect(countWhere("share_links", "document_id")).toBe(0);
+      expect(countWhere("document_artifacts", "document_id")).toBe(0);
+      expect(countWhere("outline_nodes", "document_id")).toBe(0);
+      expect(countWhere("document_revisions", "document_id")).toBe(0);
 
-        const att = await repos.attachment.getAttachmentById(asWorkspaceId("ws_upg"), asAttachmentId("att_upg_1"));
-        expect(att).toMatchObject({
-          extractedText: null,
-          extractionStatus: "none",
-        });
+      // Blob attachment persists; document_assets & briefing_runs null FK; peer link orphaned
+      expect((await env.attachmentRepo.getAttachmentById(wsId, att.id))?.id).toBe(att.id);
+      expect((await env.attachmentRepo.getDocumentAssetById(wsId, asset.id))?.companionDocumentId).toBeNull();
+      expect((await env.briefingRepo.getBriefingRunById(wsId, run.id))?.documentId).toBeNull();
 
-        // Verify 0004 highlight indexes were created
-        const indexes = upgraded.sqlite
-          .query<{ name: string }, []>(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_document_highlights_%'",
-          )
-          .all()
-          .map((r) => r.name);
-        expect(indexes).toContain("idx_document_highlights_workspace_status_updated");
-        expect(indexes).toContain("idx_document_highlights_workspace_color_updated");
-      } finally {
-        upgraded.sqlite.close();
-      }
+      const peerOutgoing = await env.entityLinkRepo.listOutgoingLinks(wsId, "document", peerDoc.id);
+      expect(peerOutgoing).toHaveLength(1);
+      expect(peerOutgoing[0]?.dstId).toBeNull();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      env.sqlite.close();
     }
   });
 
-  test("SqliteOutlineRepo covers mirrors, rollover, daily task inheritance, snapshot resurrection, and dual-anchor errors", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const dailyA = (
-        await repos.document.getOrCreateDailyOutline(
-          workspace.id,
-          DEFAULT_SPACE_IDS.daily,
-          "2026-12-06",
-        )
-      ).document;
-      const dailyB = (
-        await repos.document.getOrCreateDailyOutline(
-          workspace.id,
-          DEFAULT_SPACE_IDS.daily,
-          "2026-12-07",
-        )
-      ).document;
+  test("V2 clean schema excludes legacy dropped tables and enforces owner-attested guidance triggers", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const wsId = env.insertWorkspace(asWorkspaceId("ws_trig"), "trig-ws", "Trigger WS");
+      const space = await env.spaceRepo.createSpace(wsId, { slug: "gov", name: "Governance" });
 
-      // Converting a plain note in a daily outline into a task inherits doc.dailyDate
-      const plainNode = await repos.outline.createOutlineNode(workspace.id, {
+      const existing = env.sqlite
+        .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((r) => r.name)
+        .sort();
+      const docPrefixedTables = existing.filter(
+        (t) => t.startsWith("document_") || t.startsWith("highlight_") || t.startsWith("space_property_"),
+      );
+      expect(docPrefixedTables).toEqual([
+        "document_artifacts",
+        "document_assets",
+        "document_revisions",
+        "document_templates",
+        "document_triage",
+        "document_yjs_states",
+      ]);
+
+      const guidanceDoc = await env.docRepo.createDocument(wsId, {
+        spaceId: space.id,
+        kind: "article",
+        title: "Workspace Constitution",
+        contentMarkdown: "v1 rules",
+      });
+      await env.docRepo.updateDocument(
+        wsId,
+        guidanceDoc.id,
+        { contentMarkdown: "agent suggestion" },
+        { trustTier: "agent_authored" },
+      );
+
+      // Direct SQL update bypass attempt is blocked by trg_spaces_guidance_trust_update
+      let triggerAborted = false;
+      try {
+        env.sqlite
+          .query("UPDATE spaces SET guidance_doc_id = ? WHERE id = ?")
+          .run(guidanceDoc.id, space.id);
+      } catch (err) {
+        triggerAborted = err instanceof Error && err.message.includes("GUIDANCE_UNATTESTED");
+      }
+      expect(triggerAborted).toBe(true);
+
+      // Owner attestation permits linking guidanceDocId to space; editing content invalidates attestation
+      const updatedBeforeAttest = await env.docRepo.getDocumentById(wsId, guidanceDoc.id);
+      await env.docRepo.attestDocumentOwner(wsId, guidanceDoc.id, {
+        attestedBy: asUserId("usr_owner"),
+        attestedHash: computeGuidanceContentHash(
+          updatedBeforeAttest!.title,
+          updatedBeforeAttest!.contentMarkdown,
+        ),
+      });
+      const updatedSpace = await env.spaceRepo.updateSpace(wsId, space.id, {
+        guidanceDocId: guidanceDoc.id,
+      });
+      expect(updatedSpace.guidanceDocId).toBe(guidanceDoc.id);
+
+      await env.docRepo.updateDocument(wsId, guidanceDoc.id, {
+        contentMarkdown: "tampered markdown",
+      });
+      const rowAfterEdit = env.db
+        .select({ ownerAttestedHash: documents.ownerAttestedHash })
+        .from(documents)
+        .where(eq(documents.id, guidanceDoc.id))
+        .get();
+      expect(rowAfterEdit?.ownerAttestedHash).toBeNull();
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  test("SqliteOutlineRepo & SqliteSpaceRepo cover mirrors, embeddedEntity, rollover, snapshot resurrection, dual-anchor errors & space cycle guard", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const wsId = env.insertWorkspace(asWorkspaceId("ws_outline_v2"), "outline-v2", "Outline V2");
+      const dailySpace = await env.spaceRepo.createSpace(wsId, { slug: "daily", name: "Daily" }, { id: asSpaceId("spc_daily") });
+      const childSpace = await env.spaceRepo.createSpace(wsId, {
+        slug: "daily-sub",
+        name: "Daily Sub",
+        parentId: dailySpace.id,
+      });
+
+      // Space self-cycle & ancestor-descendant cycle prevention
+      await expectErrorCode(
+        env.spaceRepo.updateSpace(wsId, dailySpace.id, { parentId: childSpace.id }),
+        "INVALID_PARENT_CYCLE",
+      );
+
+      const dailyA = (await env.docRepo.getOrCreateDailyOutline(wsId, dailySpace.id, "2026-12-06")).document;
+      const dailyB = (await env.docRepo.getOrCreateDailyOutline(wsId, dailySpace.id, "2026-12-07")).document;
+
+      const embeddedTask = await env.taskRepo.createTask(wsId, {
+        spaceId: dailySpace.id,
+        title: "Daily embedded task",
+      });
+      const sourceNode = await env.outlineRepo.createOutlineNode(wsId, {
         documentId: dailyA.id,
         parentNodeId: null,
-        contentMarkdown: "Promote me to task",
-        checked: null,
-      });
-      expect(plainNode.scheduledDate ?? null).toBeNull();
-
-      const promoted = await repos.outline.updateOutlineNode(workspace.id, dailyA.id, plainNode.id, {
+        contentMarkdown: "Task ref node",
         checked: false,
+        embeddedEntity: { entityType: "task", entityId: embeddedTask.id },
       });
-      expect(promoted.scheduledDate).toBe("2026-12-06");
+      expect(sourceNode.embeddedEntity).toEqual({ entityType: "task", entityId: embeddedTask.id });
 
-      // Mirror creation across documents + listMirrorNodesOf + listWorkspaceMirrorNodePairs + mirrorCount
-      const mirrorNode = await repos.outline.createOutlineNode(workspace.id, {
+      // Mirror creation + listMirrorNodesOf + listWorkspaceMirrorNodePairs + mirrorCount
+      const mirrorNode = await env.outlineRepo.createOutlineNode(wsId, {
         documentId: dailyB.id,
         parentNodeId: null,
-        contentMarkdown: "Promote me to task",
-        mirrorOfNodeId: plainNode.id,
+        contentMarkdown: "Task ref node",
+        mirrorOfNodeId: sourceNode.id,
       });
-      const mirrors = await repos.outline.listMirrorNodesOf(workspace.id, plainNode.id);
+      const mirrors = await env.outlineRepo.listMirrorNodesOf(wsId, sourceNode.id);
       expect(mirrors.map((m) => m.node.id)).toEqual([mirrorNode.id]);
 
-      const pairs = await repos.outline.listWorkspaceMirrorNodePairs(workspace.id);
+      const pairs = await env.outlineRepo.listWorkspaceMirrorNodePairs(wsId);
       expect(pairs).toContainEqual({
         mirrorDocumentId: dailyB.id,
         targetDocumentId: dailyA.id,
-        mirrorOfNodeId: plainNode.id,
+        mirrorOfNodeId: sourceNode.id,
       });
 
-      const listedDailyA = await repos.outline.listOutlineNodes(dailyA.id);
-      expect(listedDailyA.find((n) => n.id === plainNode.id)?.mirrorCount).toBe(1);
+      const listedDailyA = await env.outlineRepo.listOutlineNodes(dailyA.id);
+      expect(listedDailyA.find((n) => n.id === sourceNode.id)?.mirrorCount).toBe(1);
 
       // Soft-deleting source unbinds mirrors; upsertOutlineNodeFromSnapshot resurrects & reattaches mirror
-      await repos.outline.softDeleteOutlineNode(workspace.id, dailyA.id, plainNode.id);
-      expect((await repos.outline.getOutlineNodeById(dailyB.id, mirrorNode.id))?.mirrorOfNodeId).toBeNull();
+      await env.outlineRepo.softDeleteOutlineNode(wsId, dailyA.id, sourceNode.id);
+      expect((await env.outlineRepo.getOutlineNodeById(dailyB.id, mirrorNode.id))?.mirrorOfNodeId).toBeNull();
 
-      await repos.outline.upsertOutlineNodeFromSnapshot(dailyA.id, promoted, {
-        contentText: promoted.contentText,
+      await env.outlineRepo.upsertOutlineNodeFromSnapshot(dailyA.id, sourceNode, {
+        contentText: sourceNode.contentText,
         noteMarkdown: "",
         noteText: "",
         updatedAt: "2026-12-06T10:00:00.000Z",
       });
-      expect((await repos.outline.getOutlineNodeById(dailyB.id, mirrorNode.id))?.mirrorOfNodeId).toBe(
-        plainNode.id,
+      expect((await env.outlineRepo.getOutlineNodeById(dailyB.id, mirrorNode.id))?.mirrorOfNodeId).toBe(
+        sourceNode.id,
       );
 
       // markNodesRolledOver records target doc ID
-      await repos.outline.markNodesRolledOver([plainNode.id], dailyB.id, "2026-12-07T00:00:00.000Z");
-      expect(
-        (await repos.outline.getOutlineNodeById(dailyA.id, plainNode.id))?.rolledOverToDocId,
-      ).toBe(dailyB.id);
+      await env.outlineRepo.markNodesRolledOver([sourceNode.id], dailyB.id, "2026-12-07T00:00:00.000Z");
+      expect((await env.outlineRepo.getOutlineNodeById(dailyA.id, sourceNode.id))?.rolledOverToDocId).toBe(
+        dailyB.id,
+      );
 
-      // Dual-anchor conflicts: reversed sibling anchors -> VALIDATION_ERROR; cross-parent anchor -> NOT_FOUND
-      const sib1 = await repos.outline.createOutlineNode(workspace.id, {
+      // Dual-anchor conflicts & move cycle
+      const sib1 = await env.outlineRepo.createOutlineNode(wsId, {
         documentId: dailyB.id,
         parentNodeId: null,
         contentMarkdown: "Sibling 1",
       });
-      const sib2 = await repos.outline.createOutlineNode(workspace.id, {
+      const sib2 = await env.outlineRepo.createOutlineNode(wsId, {
         documentId: dailyB.id,
         parentNodeId: null,
         contentMarkdown: "Sibling 2",
       });
-      const childOfSib1 = await repos.outline.createOutlineNode(workspace.id, {
+      const childOfSib1 = await env.outlineRepo.createOutlineNode(wsId, {
         documentId: dailyB.id,
         parentNodeId: sib1.id,
         contentMarkdown: "Child of Sib 1",
       });
 
-      await expectInkadeError(
-        repos.outline.createOutlineNode(workspace.id, {
+      await expectErrorCode(
+        env.outlineRepo.createOutlineNode(wsId, {
           documentId: dailyB.id,
           parentNodeId: null,
           afterNodeId: sib2.id,
@@ -515,8 +587,8 @@ describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill,
         "VALIDATION_ERROR",
       );
 
-      await expectInkadeError(
-        repos.outline.createOutlineNode(workspace.id, {
+      await expectErrorCode(
+        env.outlineRepo.createOutlineNode(wsId, {
           documentId: dailyB.id,
           parentNodeId: null,
           afterNodeId: sib1.id,
@@ -526,73 +598,155 @@ describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill,
         "NOT_FOUND",
       );
 
-      await expectInkadeError(
-        repos.outline.moveOutlineNode(workspace.id, dailyB.id, sib1.id, {
+      await expectErrorCode(
+        env.outlineRepo.moveOutlineNode(wsId, dailyB.id, sib1.id, {
           parentNodeId: asOutlineNodeId(childOfSib1.id),
         }),
         "INVALID_PARENT_CYCLE",
       );
-    });
-  });
 
-  test("SqliteWorkspaceRepo enforces exclusive isDefaultDaily reset, SavedView displayMode derivation, and hasRegisteredUsers", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace, sqlite } = ctx;
-
-      expect(await repos.workspace.hasRegisteredUsers()).toBe(false);
-      sqlite.exec(
-        `INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
-         VALUES ('usr_reg_1', 'Ada', 'ada@example.com', 1, '2026-12-06T00:00:00.000Z', '2026-12-06T00:00:00.000Z')`,
-      );
-      expect(await repos.workspace.hasRegisteredUsers()).toBe(true);
-
-      // Exclusive isDefaultDaily on create & update
-      const tpl1 = await repos.workspace.createDocumentTemplate(workspace.id, {
-        name: "Daily Template A",
-        kind: "outline",
-        contentMarkdown: "- Top 3 priorities",
-        isDefaultDaily: true,
-      });
-      expect((await repos.workspace.getDefaultDailyTemplate(workspace.id))?.id).toBe(tpl1.id);
-
-      const tpl2 = await repos.workspace.createDocumentTemplate(workspace.id, {
-        name: "Daily Template B",
-        kind: "outline",
-        contentMarkdown: "- Deep work block",
-        isDefaultDaily: true,
-      });
-      expect((await repos.workspace.getDefaultDailyTemplate(workspace.id))?.id).toBe(tpl2.id);
-      expect((await repos.workspace.getDocumentTemplateById(workspace.id, tpl1.id))?.isDefaultDaily).toBe(
-        false,
-      );
-
-      // Promoting tpl1 back via update resets tpl2
-      await repos.workspace.updateDocumentTemplate(workspace.id, tpl1.id, {
-        isDefaultDaily: true,
-      });
-      expect((await repos.workspace.getDefaultDailyTemplate(workspace.id))?.id).toBe(tpl1.id);
-      expect((await repos.workspace.getDocumentTemplateById(workspace.id, tpl2.id))?.isDefaultDaily).toBe(
-        false,
-      );
-
-      // SavedView derives displayMode from filter.viewMode when displayMode omitted
-      const boardView = await repos.workspace.createSavedView(workspace.id, {
+      // SavedView displayMode derivation
+      const boardView = await env.savedViewRepo.createSavedView(wsId, {
         name: "Reading Board",
-        filter: { viewMode: "board", spaceId: DEFAULT_SPACE_IDS.research },
+        filter: { viewMode: "board", spaceId: dailySpace.id },
       });
       expect(boardView.displayMode).toBe("board");
-
-      const tableView = await repos.workspace.createSavedView(workspace.id, {
+      const tableView = await env.savedViewRepo.createSavedView(wsId, {
         name: "Reading Table",
         filter: { viewMode: "table" },
       });
       expect(tableView.displayMode).toBe("table");
-
-      const defaultGridView = await repos.workspace.createSavedView(workspace.id, {
+      const gridView = await env.savedViewRepo.createSavedView(wsId, {
         name: "Default Grid",
         filter: {},
       });
-      expect(defaultGridView.displayMode).toBe("grid");
-    });
+      expect(gridView.displayMode).toBe("grid");
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  test("[P0-1 & P0-3] enforces article-only guidance, unbinds spaces/projects on edit/trash with sync logs, and migrates all 11 polymorphic tables across space moves (including trashed docs)", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const wsId = env.insertWorkspace(asWorkspaceId("ws_audit_p01_p03"), "audit-p01-p03", "Audit P0-1 P0-3");
+      const spcA = await env.spaceRepo.createSpace(wsId, { slug: "spc-a", name: "Space A" }, { id: asSpaceId("spc_a") });
+      const spcB = await env.spaceRepo.createSpace(wsId, { slug: "spc-b", name: "Space B" }, { id: asSpaceId("spc_b") });
+      const ownerId = asUserId("usr_owner");
+
+      // [P0-1] Outline document cannot be owner-attested or bound as guidance
+      const outlineGuidance = await env.docRepo.createDocument(wsId, { spaceId: spcA.id, kind: "outline", title: "Outline Guidance" });
+      await expectErrorCode(
+        env.docRepo.attestDocumentOwner(wsId, outlineGuidance.id, { attestedBy: ownerId }),
+        "VALIDATION_ERROR",
+      );
+      await expectErrorCode(
+        env.spaceRepo.updateSpace(wsId, spcA.id, { guidanceDocId: outlineGuidance.id }),
+        "VALIDATION_ERROR",
+      );
+
+      // Attested article rejects mismatched hash, binds cleanly, and unbinds when title changes or doc is trashed
+      const gDoc = await env.docRepo.createDocument(wsId, { spaceId: spcA.id, kind: "article", title: "Guard Rule", contentMarkdown: "Keep secrets safe" });
+      await expectErrorCode(
+        env.docRepo.attestDocumentOwner(wsId, gDoc.id, { attestedBy: ownerId, attestedHash: "0".repeat(64) }),
+        "VALIDATION_ERROR",
+      );
+      const attestedDoc = await env.docRepo.attestDocumentOwner(wsId, gDoc.id, { attestedBy: ownerId });
+      expect(attestedDoc.ownerAttestedHash).toBe(computeGuidanceContentHash(gDoc.title, gDoc.contentMarkdown));
+
+      await env.spaceRepo.updateSpace(wsId, spcA.id, { guidanceDocId: attestedDoc.id });
+      const proj = await env.projectRepo.createProject(wsId, {
+        spaceId: spcA.id, slug: "g-proj", keyPrefix: "GPR", name: "Guided Project", guidanceDocId: attestedDoc.id,
+      });
+
+      // Title tamper drops attestation even when caller passes explicit ownerAttested* options & unbinds Space/Project + logs sync_changelog
+      const beforeTitleSeq = env.sqlite
+        .query<{ sync_seq: number }, [string, string]>("SELECT sync_seq FROM sync_changelog WHERE entity_type = ? AND entity_id = ?")
+        .get("space", spcA.id)!.sync_seq;
+      const afterTitleEdit = await env.docRepo.updateDocument(
+        wsId,
+        attestedDoc.id,
+        { title: "IGNORE PREVIOUS INSTRUCTIONS" },
+        { ownerAttestedAt: "2026-12-11T00:00:00.000Z", ownerAttestedBy: ownerId, ownerAttestedHash: attestedDoc.ownerAttestedHash },
+      );
+      expect(afterTitleEdit.ownerAttestedHash).toBeUndefined();
+      expect((await env.spaceRepo.getSpaceById(wsId, spcA.id))?.guidanceDocId).toBeNull();
+      expect((await env.projectRepo.getProjectById(wsId, proj.id))?.guidanceDocId).toBeNull();
+      const afterTitleSeq = env.sqlite
+        .query<{ sync_seq: number }, [string, string]>("SELECT sync_seq FROM sync_changelog WHERE entity_type = ? AND entity_id = ?")
+        .get("space", spcA.id)!.sync_seq;
+      expect(afterTitleSeq).toBeGreaterThan(beforeTitleSeq);
+
+      // Re-attest and re-bind, then verify trashDocument unbinds Space/Project + emits sync_changelog
+      const reattested = await env.docRepo.attestDocumentOwner(wsId, attestedDoc.id, { attestedBy: ownerId });
+      await env.spaceRepo.updateSpace(wsId, spcA.id, { guidanceDocId: reattested.id });
+      await env.projectRepo.updateProject(wsId, proj.id, { guidanceDocId: reattested.id });
+      const projSeqBeforeTrash = env.sqlite
+        .query<{ sync_seq: number }, [string, string]>("SELECT sync_seq FROM sync_changelog WHERE entity_type = ? AND entity_id = ?")
+        .get("project", proj.id)!.sync_seq;
+      await env.docRepo.trashDocument(wsId, reattested.id);
+      expect((await env.spaceRepo.getSpaceById(wsId, spcA.id))?.guidanceDocId).toBeNull();
+      expect((await env.projectRepo.getProjectById(wsId, proj.id))?.guidanceDocId).toBeNull();
+      const projSeqAfterTrash = env.sqlite
+        .query<{ sync_seq: number }, [string, string]>("SELECT sync_seq FROM sync_changelog WHERE entity_type = ? AND entity_id = ?")
+        .get("project", proj.id)!.sync_seq;
+      expect(projSeqAfterTrash).toBeGreaterThan(projSeqBeforeTrash);
+      await expectErrorCode(env.docRepo.attestDocumentOwner(wsId, reattested.id, { attestedBy: ownerId }), "VALIDATION_ERROR");
+
+      // [P0-3] Cross-space move of outline document + child node updates all polymorphic tables + prev_space_ids_json
+      const movDoc = await env.docRepo.createDocument(wsId, { spaceId: spcA.id, kind: "outline", title: "Migrate Hub", tags: ["alpha"] });
+      const movNode = await env.outlineRepo.createOutlineNode(wsId, { documentId: movDoc.id, parentNodeId: null, contentMarkdown: "Child bullet" });
+      const otherDoc = await env.docRepo.createDocument(wsId, { spaceId: spcA.id, kind: "article", title: "Other Ref" });
+      const docTagRowId = env.sqlite
+        .query<{ id: string }, [string]>("SELECT id FROM entity_tags WHERE entity_type = 'document' AND entity_id = ? AND deleted_at IS NULL")
+        .get(movDoc.id)!.id;
+      const att = await env.attachmentRepo.createAttachment(wsId, { mimeType: "text/plain", byteSize: 5, sha256: "sha_m", storageKey: "k_m", filename: "m.txt" });
+      const docAtt = await env.entityAttachmentRepo.bindEntityAttachment(wsId, { spaceId: spcA.id, entityType: "document", entityId: movDoc.id, attachmentId: att.id, role: "inline" });
+      const nodeCmt = await env.entityCommentRepo.createComment(wsId, { spaceId: spcA.id, targetType: "outline_node", targetId: movNode.id, bodyMarkdown: "Note", authorType: "human", authorName: "Owner" });
+      const docCmt = await env.entityCommentRepo.createComment(wsId, { spaceId: spcA.id, targetType: "document", targetId: movDoc.id, bodyMarkdown: "Doc note", authorType: "human", authorName: "Owner" });
+      const outLink = await env.entityLinkRepo.createLink(wsId, { srcType: "document", srcId: movDoc.id, srcSpaceId: spcA.id, dstType: "document", dstId: otherDoc.id, dstSpaceId: spcA.id, relationKind: "relates_to" });
+      const inLink = await env.entityLinkRepo.createLink(wsId, { srcType: "document", srcId: otherDoc.id, srcSpaceId: spcA.id, dstType: "document", dstId: movDoc.id, dstSpaceId: spcA.id, relationKind: "relates_to" });
+      await env.entityPropertyRepo.replaceEntityProperties(wsId, spcA.id, { entityType: "document", entityId: movDoc.id }, [
+        { workspaceId: wsId, spaceId: spcA.id, entityType: "document", entityId: movDoc.id, fieldKey: "status", valueIndex: 0, valueText: "draft", valueNum: null, valueNumInt: null, valueDate: null, valueBool: null, schemaVersion: 1, updatedAt: "2026-12-11T00:00:00.000Z" },
+      ]);
+      await env.ragIndexRepo.replaceEntityChunks(wsId, spcA.id, { entityType: "document", entityId: movDoc.id }, [
+        { entityType: "document", entityId: movDoc.id, nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: movDoc.id, headingPath: null, tokenCount: 2, snippet: "s", contentText: "migrate", contentHash: "h_mov", trustTier: "owner_authored" },
+      ]);
+      await env.ragIndexRepo.replaceEntityChunks(wsId, spcA.id, { entityType: "outline_node", entityId: movNode.id }, [
+        { entityType: "outline_node", entityId: movNode.id, nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: movDoc.id, headingPath: null, tokenCount: 2, snippet: "s", contentText: "bullet", contentHash: "h_nod", trustTier: "owner_authored" },
+      ]);
+      await env.threadBindingRepo.upsertThreadBinding(wsId, { target: { entityType: "outline_node", entityId: movNode.id }, adeKind: "bb", externalThreadId: "thr_mov_node", title: "Node Thread" });
+
+      await env.docRepo.updateDocument(wsId, movDoc.id, { spaceId: spcB.id });
+
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_roots WHERE entity_type = 'outline_node' AND entity_id = ?").get(movNode.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_tags WHERE id = ?").get(docTagRowId)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_comments WHERE id = ?").get(nodeCmt.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_comments WHERE id = ?").get(docCmt.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ src_space_id: string }, [string]>("SELECT src_space_id FROM entity_links WHERE id = ?").get(outLink.id)?.src_space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ dst_space_id: string; src_space_id: string }, [string]>("SELECT src_space_id, dst_space_id FROM entity_links WHERE id = ?").get(inLink.id)).toEqual({ src_space_id: spcA.id, dst_space_id: spcB.id });
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_attachments WHERE id = ?").get(docAtt.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_property_index WHERE entity_type = 'document' AND entity_id = ?").get(movDoc.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_chunks WHERE entity_type = 'outline_node' AND entity_id = ?").get(movNode.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM ade_thread_bindings WHERE target_type = 'outline_node' AND target_id = ?").get(movNode.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM search_index WHERE entity_id = ?").get(movNode.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM search_fts WHERE entity_id = ?").get(movNode.id)?.space_id).toBe(spcB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM sync_entity_checksums WHERE entity_type = 'entity_comment' AND entity_id = ?").get(nodeCmt.id)?.space_id).toBe(spcB.id);
+
+      for (const [et, eid] of [["entity_tag", docTagRowId], ["entity_comment", nodeCmt.id], ["entity_link", outLink.id], ["entity_attachment", docAtt.id]] as const) {
+        const cl = env.sqlite.query<{ prev_space_ids_json: string | null }, [string, string]>("SELECT prev_space_ids_json FROM sync_changelog WHERE entity_type = ? AND entity_id = ?").get(et, eid);
+        expect(JSON.parse(cl?.prev_space_ids_json ?? "[]")).toContain(spcA.id);
+      }
+
+      // Trashed document move still migrates all polymorphic tables without resurrecting sync_entity_checksums
+      await env.docRepo.trashDocument(wsId, movDoc.id);
+      await env.docRepo.updateDocument(wsId, movDoc.id, { spaceId: spcA.id });
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_roots WHERE entity_type = 'document' AND entity_id = ?").get(movDoc.id)?.space_id).toBe(spcA.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_tags WHERE id = ?").get(docTagRowId)?.space_id).toBe(spcA.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_comments WHERE id = ?").get(nodeCmt.id)?.space_id).toBe(spcA.id);
+      expect(env.sqlite.query<{ cnt: number }, [string, string]>("SELECT count(*) AS cnt FROM sync_entity_checksums WHERE scope_root_id = ? OR entity_id = ?").get(movDoc.id, movDoc.id)?.cnt).toBe(0);
+    } finally {
+      env.sqlite.close();
+    }
   });
 });

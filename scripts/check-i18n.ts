@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { enUS, zhCN } from "../packages/i18n/src/index.ts";
-import { walkFiles } from "./lib/fs-walk.ts";
+import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SCAN_DIRS = ["packages", "apps", "scripts"] as const;
@@ -10,6 +10,12 @@ const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"] as cons
 const LOCALE_DIR = join("packages", "i18n", "src", "locales");
 // The checker quotes key shapes in its own docs; never let that count as usage.
 const SELF_FILE = join("scripts", "check-i18n.ts");
+const TEST_OR_STORY_FILE_RE =
+  /(?:\.(?:test|spec|stories)\.[cm]?[jt]sx?$)|(?:^|\/)__tests__\//;
+
+export function isI18nTestOrStoryFile(relPath: string): boolean {
+  return TEST_OR_STORY_FILE_RE.test(normalizePosixPath(relPath));
+}
 
 export function flattenCatalog(
   node: Record<string, unknown>,
@@ -112,6 +118,7 @@ function extractStringRefsFromAst(
   text: string,
   literals: Set<string>,
   dynamicPrefixes: Set<string>,
+  collectDynamicPrefixes: boolean,
 ): void {
   const scriptKind =
     filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : undefined;
@@ -120,6 +127,7 @@ function extractStringRefsFromAst(
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       literals.add(node.text);
     } else if (
+      collectDynamicPrefixes &&
       (ts.isTemplateExpression(node) || ts.isTemplateLiteralTypeNode(node)) &&
       node.head.text.length > 0
     ) {
@@ -157,8 +165,9 @@ export function findUnusedKeys(
 }
 
 export function buildReferenceIndex(rootDir: string): I18nReferenceIndex {
+  const resolvedRoot = resolve(rootDir);
   const files = walkFiles(SCAN_DIRS, {
-    rootDir,
+    rootDir: resolvedRoot,
     extensions: SOURCE_EXTENSIONS,
     excludeRelDirs: [LOCALE_DIR],
     excludeRelFiles: [SELF_FILE],
@@ -167,8 +176,17 @@ export function buildReferenceIndex(rootDir: string): I18nReferenceIndex {
   const literals = new Set<string>();
   const dynamicPrefixes = new Set<string>();
   for (const file of files) {
+    const relPath = normalizePosixPath(relative(resolvedRoot, file));
     const text = readFileSync(file, "utf8");
-    extractStringRefsFromAst(file, text, literals, dynamicPrefixes);
+    // Do not collect template dynamicPrefixes from test/spec/stories files so a test helper
+    // like `t(\`foo.\${x}\`)` can never mask unused production catalog keys.
+    extractStringRefsFromAst(
+      file,
+      text,
+      literals,
+      dynamicPrefixes,
+      !isI18nTestOrStoryFile(relPath),
+    );
   }
   return { literals, dynamicPrefixes };
 }

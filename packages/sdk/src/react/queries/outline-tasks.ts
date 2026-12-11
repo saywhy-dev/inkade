@@ -5,9 +5,8 @@ import type {
   DocumentId,
   ListCalendarEventsQuery,
   OutlineNode,
-  WorkspaceTaskItem,
 } from "@inkade/core";
-import type { DailyOutlineResponse, InkadeClient, ListTasksParams } from "../../client.ts";
+import type { DailyOutlineResponse, InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -17,12 +16,7 @@ import {
   usePrimeQueryFromReplica,
 } from "../replica/replica-fallback.ts";
 import { readReplicaDailyOutline, readReplicaOutlineNodes } from "../replica/replica-readers.ts";
-import { readReplicaTasks } from "../replica/replica-tasks.ts";
-import {
-  applyBaseOptions,
-  pickDefinedTaskFilter,
-  type BaseQueryOptions,
-} from "./query-helpers.ts";
+import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const outlineTaskQueryOptions = {
   dailyOutline: (client: InkadeClient, date: string) =>
@@ -35,12 +29,6 @@ export const outlineTaskQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.outlineNodes(documentId),
       queryFn: () => client.outlineNodes.list(documentId),
-    }),
-
-  tasks: (client: InkadeClient, params: ListTasksParams = {}) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.tasks(pickDefinedTaskFilter(params)),
-      queryFn: () => client.tasks.list(params),
     }),
 
   calendarSubscriptions: (client: InkadeClient) =>
@@ -130,43 +118,6 @@ export function useInkadeDailyOutline(
       }),
     placeholderData: keepPreviousData,
     ...applyBaseOptions(options, Boolean(date)),
-  });
-}
-
-export function useInkadeTasks(
-  params: ListTasksParams = {},
-  options?: BaseQueryOptions,
-): UseQueryResult<readonly WorkspaceTaskItem[]> {
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
-  const client = sdkCtx?.client ?? null;
-  if (!client && !syncCtx?.replicaStore) {
-    requireInkadeClient(client);
-  }
-
-  const filter = pickDefinedTaskFilter(params);
-  const queryKey = inkadeQueryKeys.tasks(filter);
-  const enabled = options?.enabled ?? true;
-
-  usePrimeQueryFromReplica({
-    queryKey,
-    enabled,
-    syncCtx,
-    readReplica: (replicaStore) => readReplicaTasks(replicaStore, params),
-    shouldSeed: (tasks, hasBootstrap) => hasBootstrap || tasks.length > 0,
-  });
-
-  return useQuery({
-    queryKey,
-    queryFn: () =>
-      executeQueryWithReplicaFallback<readonly WorkspaceTaskItem[]>({
-        syncCtx,
-        fetchRemote: () => requireInkadeClient(client).tasks.list(params),
-        readReplica: (replicaStore) => readReplicaTasks(replicaStore, params),
-        emptyErrorMessage: "Tasks are not yet available in the offline replica",
-      }),
-    placeholderData: keepPreviousData,
-    ...applyBaseOptions(options),
   });
 }
 

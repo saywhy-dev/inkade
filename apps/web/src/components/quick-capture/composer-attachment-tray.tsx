@@ -15,7 +15,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useResolvedAttachmentUrl } from "../../lib/attachment-resolver.ts";
-import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
+import { useOptionalWebSyncContext } from "../../features/sync/web-sync-context.ts";
 import {
   QuickCaptureDisclosure,
   useQuickCaptureActions,

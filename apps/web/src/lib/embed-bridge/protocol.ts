@@ -3,6 +3,7 @@ import {
   type AdeThreadBinding,
   type EmbedHostCapability,
   type EmbedProjectContext,
+  type EntityRef,
   type HostGotoAnchorPayload,
   type HostToInkadeMessage,
   INKADE_EMBED_PROTOCOL,
@@ -12,6 +13,7 @@ import {
   type InkadeSaveStateChangedPayload,
   type InkadeStatusChangedPayload,
   type InkadeToHostMessage,
+  isPlainRecord,
   type SelectionAnchor,
 } from "@inkade/core";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
@@ -26,8 +28,10 @@ export interface EmbedBridgeHostInfo {
 }
 
 export interface EmbedSpawnThreadRequest {
-  readonly documentId: string;
-  readonly documentTitle: string;
+  readonly documentId?: string | undefined;
+  readonly documentTitle?: string | undefined;
+  readonly target?: EntityRef | undefined;
+  readonly entityTitle?: string | undefined;
   readonly nodeId?: string | null | undefined;
   readonly selectionAnchor?: SelectionAnchor | null | undefined;
   readonly prompt: string;
@@ -209,6 +213,12 @@ export function buildOpenThreadRequestMessage(
   requestId: string,
   binding: AdeThreadBinding,
 ): InkadeToHostMessage {
+  const anchorNodeId =
+    binding.target.entityType === "outline_node"
+      ? binding.target.entityId
+      : isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string"
+        ? binding.anchor.nodeId
+        : null;
   return {
     protocol: INKADE_EMBED_PROTOCOL,
     type: "inkade.request.open_thread",
@@ -217,8 +227,11 @@ export function buildOpenThreadRequestMessage(
       binding: {
         id: binding.id,
         workspaceId: binding.workspaceId,
-        documentId: binding.documentId,
-        nodeId: binding.nodeId,
+        target: binding.target,
+        ...(binding.target.entityType === "document"
+          ? { documentId: binding.target.entityId }
+          : {}),
+        nodeId: anchorNodeId,
         adeKind: binding.adeKind,
         externalWorkspaceId: binding.externalWorkspaceId,
         externalThreadId: binding.externalThreadId,

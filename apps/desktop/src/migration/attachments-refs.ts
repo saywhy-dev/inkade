@@ -1,5 +1,4 @@
-import { asAttachmentId } from "@inkade/core";
-import type { AttachmentId } from "@inkade/core";
+import { asAttachmentId, type AttachmentId } from "@inkade/core";
 
 const ATTACHMENT_URL_PATTERN = /(\/api\/v1\/attachments\/)(att_[A-Za-z0-9_-]+)/g;
 

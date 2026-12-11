@@ -113,7 +113,7 @@ export const OFFLINE_ACTION_REGISTRY: {
         ...(syncMeta
           ? {
               documentId: syncMeta.documentId,
-              highlightId: syncMeta.entityId as never,
+              commentId: syncMeta.entityId as never,
               mutationId: syncMeta.mutationId,
               clientId: syncMeta.clientId,
               clientSeq: syncMeta.clientSeq,
@@ -129,7 +129,7 @@ export const OFFLINE_ACTION_REGISTRY: {
         error: item.lastError,
         sections: [
           formatMarkdownBlockquote(item.payload.anchor.quote),
-          item.payload.noteMarkdown ?? "",
+          item.payload.bodyMarkdown ?? "",
         ],
       }),
   },

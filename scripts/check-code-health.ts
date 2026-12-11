@@ -13,6 +13,7 @@
  * Adding one new oversized file/function, silent catch, hardcoded CJK prompt, or
  * type-assertion escape makes `bun run check:health:strict` fail immediately.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import * as ts from "typescript";
@@ -632,17 +633,100 @@ const CEILING_METRICS = [
   "highComplexityFunctions",
 ] as const;
 
+const ALL_CEILING_KEYS = [...CEILING_METRICS, "maxCyclomaticComplexity"] as const;
+
+function unwrapTsExpr(expr: ts.Expression): ts.Expression {
+  let curr = expr;
+  while (ts.isAsExpression(curr) || ts.isSatisfiesExpression(curr) || ts.isParenthesizedExpression(curr)) {
+    curr = curr.expression;
+  }
+  return curr;
+}
+
+export function parseHealthRatchetCeilingsFromSource(sourceText: string): HealthRatchetCeilings {
+  const sf = ts.createSourceFile("check-code-health.ts", sourceText, ts.ScriptTarget.Latest, true);
+  let objectLit: ts.ObjectLiteralExpression | undefined;
+  const findDecl = (node: ts.Node): void => {
+    if (objectLit) return;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "HEALTH_RATCHET_CEILINGS" && node.initializer) {
+      const expr = unwrapTsExpr(node.initializer);
+      if (ts.isObjectLiteralExpression(expr)) objectLit = expr;
+      return;
+    }
+    ts.forEachChild(node, findDecl);
+  };
+  findDecl(sf);
+  if (!objectLit) throw new Error("HEALTH_RATCHET_CEILINGS object literal not found in source");
+
+  const parsed: Record<string, number> = {};
+  for (const prop of objectLit.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
+    const init = unwrapTsExpr(prop.initializer);
+    if (key && ts.isNumericLiteral(init)) parsed[key] = Number(init.text);
+  }
+  const getMetric = (key: keyof HealthRatchetCeilings): number => {
+    const val = parsed[key];
+    if (typeof val !== "number" || !Number.isFinite(val)) {
+      throw new Error(`Missing or non-numeric HEALTH_RATCHET_CEILINGS.${key} in source`);
+    }
+    return val;
+  };
+  return {
+    oversizedFiles: getMetric("oversizedFiles"), oversizedFunctions: getMetric("oversizedFunctions"),
+    oversizedHooks: getMetric("oversizedHooks"), silentCatches: getMetric("silentCatches"),
+    hardcodedCjkStrings: getMetric("hardcodedCjkStrings"), typeAssertionEscapes: getMetric("typeAssertionEscapes"),
+    highComplexityFunctions: getMetric("highComplexityFunctions"), maxCyclomaticComplexity: getMetric("maxCyclomaticComplexity"),
+  };
+}
+
+export function auditCeilingRegression(base: HealthRatchetCeilings, current: HealthRatchetCeilings): readonly string[] {
+  return ALL_CEILING_KEYS.flatMap((key) =>
+    current[key] > base[key]
+      ? [`HEALTH_RATCHET_CEILINGS.${key} increased from ${base[key]} to ${current[key]} (+${current[key] - base[key]})`]
+      : [],
+  );
+}
+
+function parseBaseRefArg(argv: readonly string[]): string {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--base-ref") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) throw new Error("--base-ref requires a git ref argument");
+      return next;
+    }
+    if (arg?.startsWith("--base-ref=")) {
+      const value = arg.slice("--base-ref=".length).trim();
+      if (!value) throw new Error("--base-ref= requires a non-empty git ref");
+      return value;
+    }
+  }
+  return "main";
+}
+
+function assertNoCeilingIncrease(baseRef: string, quietJson: boolean): void {
+  const gitRes = spawnSync("git", ["show", `${baseRef}:scripts/check-code-health.ts`], { cwd: REPO_ROOT, encoding: "utf8" });
+  if (gitRes.status !== 0 || !gitRes.stdout) {
+    console.error(`[check:health] FAIL: unable to read scripts/check-code-health.ts from "${baseRef}": ${gitRes.stderr.trim()}`);
+    process.exit(1);
+  }
+  const regressions = auditCeilingRegression(parseHealthRatchetCeilingsFromSource(gitRes.stdout), HEALTH_RATCHET_CEILINGS);
+  if (regressions.length > 0) {
+    reportFailures(`code health ceiling increase against ${baseRef}`, regressions);
+    process.exit(1);
+  }
+  if (!quietJson) console.log(`[check:health] ceiling increase check passed against ${baseRef}.`);
+}
+
 export function auditHealthRatchet(
   report: HealthReport,
   ceilings: HealthRatchetCeilings = HEALTH_RATCHET_CEILINGS,
 ): HealthRatchetAuditResult {
   const zeroToleranceDiagnostics = [...auditStrictFrontendHealth(report).diagnostics];
   if (report.staleExemptFiles.length > 0) {
-    zeroToleranceDiagnostics.push(
-      `staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`,
-    );
+    zeroToleranceDiagnostics.push(`staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`);
   }
-
   const ratchetDiagnostics: string[] = [];
   for (const metric of CEILING_METRICS) {
     const ceiling = ceilings[metric];
@@ -651,25 +735,13 @@ export function auditHealthRatchet(
       continue;
     }
     const count = report[metric].length;
-    if (count > ceiling) {
-      ratchetDiagnostics.push(`${metric}=${count} exceeds ratchet ceiling ${ceiling} (+${count - ceiling})`);
-    }
+    if (count > ceiling) ratchetDiagnostics.push(`${metric}=${count} exceeds ratchet ceiling ${ceiling} (+${count - ceiling})`);
   }
-
   if (report.maxCyclomaticComplexity > ceilings.maxCyclomaticComplexity) {
-    ratchetDiagnostics.push(
-      `maxCyclomaticComplexity=${report.maxCyclomaticComplexity} exceeds ceiling ${ceilings.maxCyclomaticComplexity}`,
-    );
+    ratchetDiagnostics.push(`maxCyclomaticComplexity=${report.maxCyclomaticComplexity} exceeds ceiling ${ceilings.maxCyclomaticComplexity}`);
   }
-
   const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];
-  return {
-    passed: diagnostics.length === 0,
-    zeroToleranceDiagnostics,
-    ratchetDiagnostics,
-    diagnostics,
-    ceilings,
-  };
+  return { passed: diagnostics.length === 0, zeroToleranceDiagnostics, ratchetDiagnostics, diagnostics, ceilings };
 }
 
 function reportFailures(title: string, diagnostics: readonly string[]): void {
@@ -678,17 +750,17 @@ function reportFailures(title: string, diagnostics: readonly string[]): void {
 }
 
 function main(): void {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
   const report = buildHealthReport();
   const strictFrontendMode = args.has("--strict-frontend");
   const strictMode = args.has("--strict");
+  if (args.has("--json")) console.log(JSON.stringify(report, null, 2));
+  else if (!strictFrontendMode || strictMode) printSummary(report);
 
-  if (args.has("--json")) {
-    console.log(JSON.stringify(report, null, 2));
-  } else if (!strictFrontendMode || strictMode) {
-    printSummary(report);
+  if (args.has("--assert-no-ceiling-increase")) {
+    assertNoCeilingIncrease(parseBaseRefArg(argv), args.has("--json"));
   }
-
   if (strictFrontendMode || strictMode) {
     const strictFrontend = auditStrictFrontendHealth(report);
     if (!strictFrontend.passed) {
@@ -696,12 +768,9 @@ function main(): void {
       process.exit(1);
     }
     if (!strictMode && !args.has("--json")) {
-      console.log(
-        `[check:health:strict] PASS: 0 oversized files/functions/hooks across ${STRICT_FRONTEND_PREFIXES.join(", ")} and all ${MOBILE_ROUTE_SHELL_PREFIX}* route shells <= ${MAX_MOBILE_ROUTE_SHELL_LINES}L.`,
-      );
+      console.log(`[check:health:strict] PASS: 0 oversized files/functions/hooks across ${STRICT_FRONTEND_PREFIXES.join(", ")} and all ${MOBILE_ROUTE_SHELL_PREFIX}* route shells <= ${MAX_MOBILE_ROUTE_SHELL_LINES}L.`);
     }
   }
-
   if (strictMode) {
     const ratchet = auditHealthRatchet(report);
     if (!ratchet.passed) {
@@ -709,9 +778,7 @@ function main(): void {
       process.exit(1);
     }
     if (!args.has("--json")) {
-      console.log(
-        `[check:health:strict] PASS: ${report.workspaces.length}/15 workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}).`,
-      );
+      console.log(`[check:health:strict] PASS: ${report.workspaces.length}/15 workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}).`);
     }
   }
 }

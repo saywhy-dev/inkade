@@ -162,7 +162,7 @@ export class TemplateService {
     assertScope(
       principal.scope,
       "write",
-      { spaceId: targetSpaceId, kind: template.kind, tags },
+      { entityType: "document", spaceId: targetSpaceId, tags },
       allSpaces,
     );
 

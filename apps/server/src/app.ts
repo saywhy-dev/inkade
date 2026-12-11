@@ -6,30 +6,12 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isInkadeError, type InkadeErrorCode } from "@inkade/core";
-import {
-  createSqliteDatabase,
-  createSqliteRepositories,
-  DEFAULT_WORKSPACE_ID,
-  seedDefaultWorkspace,
-  type InkadeRepositories,
-} from "@inkade/db";
-import {
-  createInkadeAuth,
-  isPlaceholderAuthSecret,
-  type InkadeAuth,
-} from "./auth/better-auth.ts";
+import { createSqliteDatabase, createSqliteRepositories, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace, type InkadeRepositories } from "@inkade/db";
+import { createInkadeAuth, isPlaceholderAuthSecret, type InkadeAuth } from "./auth/better-auth.ts";
 import { createUseCaseDispatcher } from "./application/dispatcher.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
-import {
-  buildCorsOriginAllowlist,
-  isAllowedCorsOrigin,
-  isSameWebSocketOrigin,
-} from "./auth/origin-policy.ts";
-import {
-  createPrincipalMiddleware,
-  parseBearerHeader,
-  resolvePrincipalContextFromRequest,
-} from "./auth/principal.ts";
+import { buildCorsOriginAllowlist, isAllowedCorsOrigin, isSameWebSocketOrigin } from "./auth/origin-policy.ts";
+import { createPrincipalMiddleware, parseBearerHeader, resolvePrincipalContextFromRequest } from "./auth/principal.ts";
 import {
   resolveProxyTrustFromEnv,
   sanitizeForwardedPrefix,
@@ -383,8 +365,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     ? Promise.resolve()
     : seedDefaultWorkspace(repos)
   ).then(async () => {
-    if (!closed && options.enableBriefingScheduler) {
-      await services.briefing.startScheduler();
+    if (!closed) {
+      services.wake.startBackgroundSweep({
+        workspaceIds: [defaultWorkspaceId],
+        onError: (err) => logger.warn({ err }, "Wake background sweep failed"),
+      });
+      if (options.enableBriefingScheduler) {
+        await services.briefing.startScheduler();
+      }
     }
   });
 
@@ -667,6 +655,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       );
     }
     await next();
+    return;
   });
 
   // Mount Better Auth handler.
@@ -694,6 +683,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const dispatcher = createUseCaseDispatcher({
     services,
     documentRepo: repos.document,
+    serverInstanceId: services.serverInstanceId,
     logger,
   });
   const apiV1 = createApiV1Router({
@@ -777,6 +767,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       lastTouchedByTokenId.clear();
       services.briefing.stopScheduler();
       services.semanticSearch.dispose();
+      services.wake.stopBackgroundSweep();
       services.wake.dispose();
       if (ownsSqlite) {
         closeOwnedSqliteCleanly(bundle.sqlite, dbPath, logger);

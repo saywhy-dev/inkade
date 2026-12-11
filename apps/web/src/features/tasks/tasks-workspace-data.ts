@@ -1,4 +1,4 @@
-import type { OutlineNode } from "@inkade/core";
+import type { TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
@@ -6,7 +6,10 @@ import type { useAppNavigation } from "../shell/navigation.ts";
 import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
 import { useTasksListModel } from "./hooks/useTasksListModel.ts";
 import { useTasksSavedViewMutations } from "./hooks/useTasksSavedViewMutations.ts";
-import { shouldResetGroupForCreatedNode, useTasksWorkspaceVisibleTasks } from "./tasks-workspace-derived.ts";
+import {
+  shouldResetGroupForCreatedTask,
+  useTasksWorkspaceVisibleTasks,
+} from "./tasks-workspace-derived.ts";
 import { TASK_RULE_STATUS } from "./tasks-filter-rules.ts";
 import { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
 import { useTasksMutations } from "./useTasksMutations.ts";
@@ -24,32 +27,29 @@ export interface TasksWorkspaceDataOptions {
   readonly clearBatchSelection: () => void;
 }
 
-/** Stable seed object for the rule layer so its memo does not invalidate on every render. */
 function useTaskRuleSeedState(filterState: ReturnType<typeof useTasksFilterAndUrlState>) {
   return useMemo(
     () => ({
       status: filterState.statusFilter,
+      statusId: filterState.statusIdFilter,
       priority: filterState.priorityFilter,
-      sourceEngine: filterState.sourceEngineFilter,
+      projectId: filterState.projectFilter,
       spaceId: filterState.spaceFilter,
       tag: filterState.tagFilter ? filterState.tagFilter : null,
       query: filterState.searchQuery,
     }),
     [
       filterState.priorityFilter,
+      filterState.projectFilter,
       filterState.searchQuery,
-      filterState.sourceEngineFilter,
       filterState.spaceFilter,
       filterState.statusFilter,
+      filterState.statusIdFilter,
       filterState.tagFilter,
     ],
   );
 }
 
-/**
- * Filter layer + list projection + mutations. `handleCreatedNode` is defined here because a fresh
- * quick-add row must not inherit a now-invalid status/group filter.
- */
 export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
   const { clearBatchSelection, isReadOnly, navigation, onUrlStateChange, t, todayStr, tomorrowStr, urlState } = options;
   const spacesQuery = useInkadeSpaces();
@@ -64,8 +64,9 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     ...(onUrlStateChange ? { onUrlStateChange } : {}),
     scalarSetters: {
       setStatusFilter: filterState.setStatusFilter,
+      setStatusIdFilter: filterState.setStatusIdFilter,
       setPriorityFilter: filterState.setPriorityFilter,
-      setSourceEngineFilter: filterState.setSourceEngineFilter,
+      setProjectFilter: filterState.setProjectFilter,
       setSpaceFilter: filterState.setSpaceFilter,
       setTagFilter: filterState.setTagFilter,
     },
@@ -80,15 +81,15 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     filterState: ruleSeedState,
     filterRules,
     viewMode: filterState.viewMode,
-    boardGroupBy: filterState.boardGroupBy,
+    boardGroupBy: filterState.persistedBoardGroup,
     groupFilter: filterState.groupFilter,
     statusFilter: effectiveStatusFilter,
   });
 
-  const handleCreatedNode = useCallback(
-    (createdNode: OutlineNode): void => {
+  const handleCreatedTask = useCallback(
+    (createdTask: TaskRecord): void => {
       if (filterState.statusFilter === "completed") filterState.setStatusFilter("open");
-      if (shouldResetGroupForCreatedNode(filterState.groupFilter, createdNode, todayStr)) {
+      if (shouldResetGroupForCreatedTask(filterState.groupFilter, createdTask, todayStr)) {
         filterState.setGroupFilter("all");
       }
     },
@@ -101,10 +102,11 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     todayStr,
     tomorrowStr,
     quickAddPreset: filterState.quickAddPreset,
-    spaceFilter: filterState.spaceFilter,
+    spaceFilter: filterRulesLayer.scalars.spaceFilter,
+    projectFilter: filterRulesLayer.scalars.projectFilter,
     spaces,
     navigation,
-    onCreatedNode: handleCreatedNode,
+    onCreatedTask: handleCreatedTask,
     onClearBatchSelection: clearBatchSelection,
   });
   const listModel = useTasksListModel({
@@ -116,8 +118,9 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     groupFilter: filterState.groupFilter,
     statusFilter: effectiveStatusFilter,
     showCompletedInAll: filterState.showCompletedInAll,
+    statusIdFilter: filterRulesLayer.scalars.statusIdFilter,
     priorityFilter: filterRulesLayer.scalars.priorityFilter,
-    sourceEngineFilter: filterRulesLayer.scalars.sourceEngineFilter,
+    projectFilter: filterRulesLayer.scalars.projectFilter,
     spaceFilter: filterRulesLayer.scalars.spaceFilter,
     tagFilter: filterRulesLayer.scalars.tagFilter,
     searchQuery: filterState.searchQuery,
@@ -134,6 +137,17 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     todayStr,
   });
 
-  return { t, spaces, filterState, savedViews, filterRulesLayer, filterRules, hasStatusRule, effectiveStatusFilter, mutations, listModel, ...visible };
+  return {
+    t,
+    spaces,
+    filterState,
+    savedViews,
+    filterRulesLayer,
+    filterRules,
+    hasStatusRule,
+    effectiveStatusFilter,
+    mutations,
+    listModel,
+    ...visible,
+  };
 }
-

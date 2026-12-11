@@ -3,7 +3,7 @@ import {
   ID_PREFIXES,
   isPrefixedId,
   type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -14,7 +14,7 @@ import { stripSyncMetaFromPayload } from "../offline-action-registry.ts";
 import {
   buildClipperSyncEnvelope,
   createClipperDocumentId,
-  createClipperHighlightId,
+  createClipperCommentId,
   createClipperMutationId,
   prepareSyncOpWithBlobChunking,
 } from "../sync-protocol.ts";
@@ -107,12 +107,12 @@ export async function prepareHighlightEntry(
   const hlPayload = stripSyncMetaFromPayload<HighlightPayload>(
     (itemWithMeta as Extract<ClipperOfflineQueueItem, { readonly kind: "save-highlight" }>).payload,
   );
-  const highlightId: HighlightId = isPrefixedId(ID_PREFIXES.highlight, syncMeta.entityId)
+  const commentId: EntityCommentId = isPrefixedId(ID_PREFIXES.entityComment, syncMeta.entityId)
     ? syncMeta.entityId
-    : createClipperHighlightId();
+    : createClipperCommentId();
   const envelopes: SyncMutationEnvelope[] = [];
   const companionMutationIds: string[] = [];
-  const { docId, baseVersion, dependsOn } = await resolveHighlightTargetDoc(
+  const { docId, dependsOn } = await resolveHighlightTargetDoc(
     client,
     itemWithMeta,
     syncMeta,
@@ -123,16 +123,22 @@ export async function prepareHighlightEntry(
   );
 
   const hlOp: SyncMutationOp = {
-    kind: "highlight.create",
-    entityId: highlightId,
-    documentId: docId,
-    baseDocVersion: baseVersion,
+    kind: "entity_comment.create",
+    entityId: commentId,
+    targetType: "document",
+    targetId: docId,
+    ...(hlPayload.spaceId ? { spaceId: hlPayload.spaceId } : {}),
     input: {
-      quote: hlPayload.anchor.quote,
-      prefixContext: hlPayload.anchor.prefixContext ?? "",
-      suffixContext: hlPayload.anchor.suffixContext ?? "",
+      targetType: "document",
+      targetId: docId,
+      anchorKind: "text_quote",
+      anchor: {
+        quote: hlPayload.anchor.quote,
+        prefixContext: hlPayload.anchor.prefixContext ?? "",
+        suffixContext: hlPayload.anchor.suffixContext ?? "",
+      },
       color: hlPayload.color ?? "amber",
-      noteMarkdown: hlPayload.noteMarkdown ?? "",
+      bodyMarkdown: hlPayload.bodyMarkdown ?? "",
     },
   };
   envelopes.push(

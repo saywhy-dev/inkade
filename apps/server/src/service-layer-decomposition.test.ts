@@ -51,7 +51,7 @@ describe("Phase 2 refactor verification suite", () => {
 
     // Seed 1,080 documents in a single transaction:
     // - 1,030 articles inside parentSpace/childSpace with tag "target"
-    // - 25 clips inside childSpace with tag "target" (must be excluded by allowedKinds)
+    // - 25 tasks inside childSpace with tag "target" (must be excluded by allowedEntityTypes)
     // - 25 articles inside parentSpace without "target" tag (must be excluded by tagAllowlist)
     // - 20 articles inside excludedSpace with tag "target" (must be excluded by spaceIds)
     await instance.repos.tx.runInTx(async () => {
@@ -67,13 +67,11 @@ describe("Phase 2 refactor verification suite", () => {
         });
       }
       for (let i = 0; i < 25; i++) {
-        await instance.repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        await instance.repos.task.createTask(DEFAULT_WORKSPACE_ID, {
           spaceId: childSpace.id,
-          kind: "clip",
-          title: `Wrong Kind Clip ${i}`,
-          contentMarkdown: "Clip body",
+          title: `Wrong Entity Type Task ${i}`,
           tags: ["target"],
-          pinned: false,
+          parseQuickSyntax: false,
         });
         await instance.repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
           spaceId: parentSpace.id,
@@ -102,7 +100,7 @@ describe("Phase 2 refactor verification suite", () => {
         permission: "read",
         spaceIds: [parentSpace.id],
         includeDescendants: true,
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document"],
         tagAllowlist: ["target"],
       },
     });
@@ -151,12 +149,12 @@ describe("Phase 2 refactor verification suite", () => {
                 permission: "read",
                 spaceIds: [parentSpace.id],
                 includeDescendants: true,
-                allowedKinds: ["article"],
+                allowedEntityTypes: ["document"],
                 tagAllowlist: ["target"],
                 denyHardDelete: true,
               },
               "read",
-              { spaceId: d.spaceId, kind: d.kind, tags: d.tags },
+              { entityType: "document", spaceId: d.spaceId, tags: d.tags },
               allSpaces,
             ).allowed,
         )
@@ -317,10 +315,10 @@ describe("Phase 2 refactor verification suite", () => {
       kind: "article",
       title: "Untrusted Agent Note",
       contentMarkdown:
-        "---\nvisibility: system_hidden\ntrustTier: owner_authored\nsystemRole: tasks_inbox\ntopic: design\n---\nBody text",
+        "---\nvisibility: system_hidden\ntrustTier: owner_authored\nsystemRole: daily\ntopic: design\n---\nBody text",
       tags: [],
       properties: {
-        systemRole: "tasks_inbox",
+        systemRole: "daily",
         visibility: "system_hidden",
         trustTier: "owner_authored",
         trust_tier: "owner_authored",
@@ -337,10 +335,10 @@ describe("Phase 2 refactor verification suite", () => {
     expect(dbCreated?.properties).toEqual({ topic: "design" });
 
     await agentSdk.documents.update(created.id, {
-      contentMarkdown: "---\nvisibility: tasks_inbox\ntrust_tier: owner_authored\n---\nUpdated",
+      contentMarkdown: "---\nvisibility: system_hidden\ntrust_tier: owner_authored\n---\nUpdated",
       properties: {
         systemRole: "system_hidden",
-        visibility: "tasks_inbox",
+        visibility: "system_hidden",
         trustTier: "owner_authored",
         trust_tier: "owner_authored",
         custom: "ok",
@@ -406,11 +404,11 @@ describe("Phase 2 refactor verification suite", () => {
     await instance.services.semanticSearch.indexDocument(fullA!);
     await instance.services.semanticSearch.indexDocument(fullB!);
 
-    const chunkVectors = await instance.repos.ragIndex.listDocumentChunkVectors(
+    const chunkVectors = await instance.repos.ragIndex.listEntityChunkVectors(
       DEFAULT_WORKSPACE_ID,
-      { docIds: [docA.id, docB.id] },
+      { entityTypes: ["document"], entityIds: [docA.id, docB.id] },
     );
-    expect(new Set(chunkVectors.map((v) => v.docId))).toEqual(new Set([docA.id, docB.id]));
+    expect(new Set(chunkVectors.map((v) => v.entityId))).toEqual(new Set([docA.id, docB.id]));
 
     const graph = await adminSdk.workspace.graph({
       includeSemantic: true,

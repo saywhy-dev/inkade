@@ -172,6 +172,7 @@ export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [
   { id: "workspace-rename", sectionId: "workspace", labelKey: "settings.workspaceNameTitle", descriptionKey: "settings.workspaceNameDesc", keywords: ["workspace", "rename", "tenant", "工作区", "重命名"] },
   { id: "workspace-members", sectionId: "workspace", labelKey: "settings.workspaceMembersTitle", descriptionKey: "settings.workspaceMembersDesc", keywords: ["members", "roles", "owner", "admin", "editor", "viewer", "成员", "角色"] },
   { id: "workspace-invitations", sectionId: "workspace", labelKey: "settings.workspaceInvitationsTitle", descriptionKey: "settings.workspaceInvitationsDesc", keywords: ["invite", "invitation", "link", "team", "邀请", "链接"] },
+  { id: "workflow-states", sectionId: "workspace", labelKey: "settings.workflowStatesTitle", descriptionKey: "settings.workflowStatesDesc", keywords: ["workflow", "state", "status", "kanban", "工作流", "状态", "看板"] },
   { id: "archive-space", sectionId: "spaces", labelKey: "settings.archiveSpaceRowTitle", descriptionKey: "settings.archiveSpaceRowDesc", keywords: ["archive", "space", "归档", "空间"] },
   { id: "delete-template", sectionId: "tags-templates", labelKey: "settings.deleteTemplateTitle", descriptionKey: "settings.deleteTemplateDesc", keywords: ["template", "tags", "delete", "daily", "模板", "标签"] },
   { id: "ai-enable", sectionId: "ai", labelKey: "settings.aiEnableTitle", descriptionKey: "settings.aiEnableDesc", keywords: ["ai", "gateway", "proxy", "rewrite", "开关", "网关"] },

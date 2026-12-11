@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises";
 import {
   createId,
   ID_PREFIXES,
@@ -33,18 +32,6 @@ import type { ImportServiceDeps } from "./import/types.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export type { ImportServiceDeps } from "./import/types.ts";
-
-async function cleanupImportedBlobFiles(paths: readonly string[]): Promise<void> {
-  await Promise.all(
-    paths.map(async (blobPath) => {
-      try {
-        await rm(blobPath, { force: true });
-      } catch (err) {
-        console.warn("Imported attachment blob rollback failed:", blobPath, err);
-      }
-    }),
-  );
-}
 
 /**
  * Import pipeline entry point. Parsing lives in `./import/parsers/*` (one module per format) and
@@ -158,17 +145,17 @@ export class ImportService {
 
     assertImportCommitScope(commitCtx);
 
-    const writtenBlobPaths: string[] = [];
+    const writtenStorageKeys: string[] = [];
     const committed = await this.deps.tx
       .runInTx(async () => {
         const spaceTree = await createSpaceTree(commitCtx);
-        const { attachmentIds } = await uploadImportedAttachments(commitCtx, writtenBlobPaths);
+        const { attachmentIds } = await uploadImportedAttachments(commitCtx, writtenStorageKeys);
         const docs = await writeImportedDocuments(commitCtx, spaceTree.ensureFolderSpace);
         const wikilinksReboundCount = await rebindImportedLinks(commitCtx, docs.importedDocMap);
         return { spaceTree, attachmentIds, docs, wikilinksReboundCount };
       })
       .catch(async (err: unknown) => {
-        await cleanupImportedBlobFiles(writtenBlobPaths);
+        await this.deps.attachmentService.deleteBlobsByStorageKeys(writtenStorageKeys);
         throw err;
       });
 

@@ -98,11 +98,19 @@ function deriveIntelligenceMetrics(params: {
   const providerName = lastResult?.provider ?? indexStatus?.provider ?? aiSettings?.embeddingProvider ?? "local";
   const modelName =
     lastResult?.model ?? indexStatus?.model ?? aiSettings?.embeddingModel ?? EMBEDDING_PROVIDER_DEFAULTS.local.model;
-  const indexedDocs = indexStatus?.indexedDocuments ?? buckets?.indexedCount ?? totalDocs;
-  const bucketTotalDocs = indexStatus?.totalDocuments ?? buckets?.totalDocumentCount ?? totalDocs;
+  const indexedDocs = indexStatus?.indexedEntities ?? buckets?.indexedCount ?? totalDocs;
+  const bucketTotalDocs = indexStatus?.totalEntities ?? buckets?.totalDocumentCount ?? totalDocs;
   const indexedChunks = indexStatus?.indexedChunks ?? 0;
   const indexedDimensions = indexStatus?.dimensions ?? EMBEDDING_PROVIDER_DEFAULTS.local.dimensions;
-  const reindexProgress = indexStatus?.reindexing;
+  const rawReindexing = indexStatus?.reindexing;
+  const reindexProgress = rawReindexing
+    ? {
+        active: rawReindexing.active,
+        processedDocs: rawReindexing.processedEntities,
+        totalDocs: rawReindexing.totalEntities,
+        processedChunks: rawReindexing.processedChunks,
+      }
+    : undefined;
   const progressPct =
     reindexProgress && reindexProgress.totalDocs > 0
       ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100))
@@ -201,8 +209,8 @@ export function useIntelligenceSettings() {
   const indexStatusQuery = useInkadeSearchIndexStatus({ refetchInterval: pollIndexActive ? 800 : false });
 
   useEffect(() => {
-    setPollIndexActive(Boolean(indexStatusQuery.data?.reindexing.active));
-  }, [indexStatusQuery.data?.reindexing.active]);
+    setPollIndexActive(Boolean(indexStatusQuery.data?.reindexing?.active));
+  }, [indexStatusQuery.data?.reindexing?.active]);
 
   useEffect(() => {
     if (!aiSettingsQuery.data || aiForm.formState.isDirty) return;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, seedDocumentsBatch, startTestServer } from "./test/harness.ts";
 
@@ -112,64 +112,61 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     expect(comboJson.documents.map((d) => d.id)).toEqual([target.id]);
   });
 
-  test("GET /api/v1/tasks paginates 550 tasks across 2 pages with accurate total and hasMore", async () => {
-    const { baseUrl } = await startTestServer({
+  test("GET /api/v1/tasks paginates 450 tasks across 3 pages with accurate total and hasMore", async () => {
+    const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-sz16-tasks-",
       localAutoAuth: true,
     });
-    const sdk = createInkadeClient({ baseUrl });
 
-    const outline = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "outline",
-      title: "550 Tasks Outline",
-      contentMarkdown: "",
+    await instance.repos.tx.runInTx(async () => {
+      for (let i = 0; i < 450; i += 1) {
+        await instance.repos.task.createTask(DEFAULT_WORKSPACE_ID, {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: `Paginated Task ${String(i).padStart(3, "0")}`,
+          parseQuickSyntax: false,
+        });
+      }
     });
 
-    await sdk.outlineNodes.batch({
-      documentId: outline.id,
-      operations: Array.from({ length: 500 }, (_, i) => ({
-        op: "create" as const,
-        contentMarkdown: `Paginated Task ${String(i).padStart(3, "0")}`,
-        checked: false,
-      })),
-    });
-    await sdk.outlineNodes.batch({
-      documentId: outline.id,
-      operations: Array.from({ length: 50 }, (_, i) => ({
-        op: "create" as const,
-        contentMarkdown: `Paginated Task ${String(500 + i).padStart(3, "0")}`,
-        checked: false,
-      })),
-    });
-
-    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?status=all&limit=500&offset=0`);
+    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=0`);
     expect(page1Res.status).toBe(200);
     const page1 = (await page1Res.json()) as {
-      readonly tasks: readonly { readonly taskId: string }[];
+      readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
     };
-    expect(page1.tasks.length).toBe(500);
-    expect(page1.total).toBe(550);
+    expect(page1.tasks.length).toBe(200);
+    expect(page1.total).toBe(450);
     expect(page1.hasMore).toBe(true);
 
-    const page2Res = await fetch(`${baseUrl}/api/v1/tasks?status=all&limit=500&offset=500`);
+    const page2Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=200`);
     expect(page2Res.status).toBe(200);
     const page2 = (await page2Res.json()) as {
-      readonly tasks: readonly { readonly taskId: string }[];
+      readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
     };
-    expect(page2.tasks.length).toBe(50);
-    expect(page2.total).toBe(550);
-    expect(page2.hasMore).toBe(false);
+    expect(page2.tasks.length).toBe(200);
+    expect(page2.total).toBe(450);
+    expect(page2.hasMore).toBe(true);
+
+    const page3Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=400`);
+    expect(page3Res.status).toBe(200);
+    const page3 = (await page3Res.json()) as {
+      readonly tasks: readonly { readonly id: string }[];
+      readonly total?: number;
+      readonly hasMore?: boolean;
+    };
+    expect(page3.tasks.length).toBe(50);
+    expect(page3.total).toBe(450);
+    expect(page3.hasMore).toBe(false);
 
     const allTaskIds = new Set([
-      ...page1.tasks.map((t) => t.taskId),
-      ...page2.tasks.map((t) => t.taskId),
+      ...page1.tasks.map((t) => t.id),
+      ...page2.tasks.map((t) => t.id),
+      ...page3.tasks.map((t) => t.id),
     ]);
-    expect(allTaskIds.size).toBe(550);
+    expect(allTaskIds.size).toBe(450);
   });
 
   test("listBindings attaches documentTitle in batch even past 300 documents", async () => {
@@ -197,7 +194,7 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     );
 
     await sdk.threadBindings.upsert({
-      documentId: boundDoc.id,
+      target: { entityType: "document", entityId: boundDoc.id },
       externalThreadId: "ext_sz16_1",
       title: "SZ-16 Thread",
       adeKind: "codex",
@@ -205,7 +202,111 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
 
     const bindings = await sdk.threadBindings.list();
     expect(bindings.length).toBe(1);
-    expect(bindings[0]?.documentId).toBe(boundDoc.id);
-    expect(bindings[0]?.documentTitle).toBe("Bound Early Document Beyond 300");
+    expect(bindings[0]?.target).toEqual({ entityType: "document", entityId: boundDoc.id });
+    expect(bindings[0]?.targetTitle).toBe("Bound Early Document Beyond 300");
+  });
+
+  async function seedInboxFeedOracleFixture(
+    adminSdk: ReturnType<typeof createInkadeClient>,
+    instance: Awaited<ReturnType<typeof startTestServer>>["instance"],
+  ) {
+    const researchDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Comment Feed Target",
+      contentMarkdown: "Discussion target",
+    });
+    const openComment = await adminSdk.comments.create({
+      targetType: "document",
+      targetId: researchDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Open reply visible only with entity_comment scope",
+    });
+    const trashedOutline = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Trashed Outline Binding Target",
+      contentMarkdown: "",
+    });
+    const outlineNode = await instance.repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+      documentId: trashedOutline.id,
+      parentNodeId: null,
+      contentMarkdown: "Pending outline bullet",
+    });
+    await adminSdk.threadBindings.upsert({
+      target: { entityType: "outline_node", entityId: outlineNode.id },
+      adeKind: "codex",
+      externalThreadId: "thr_trashed_outline_node",
+      title: "Should vanish when outline doc is trashed",
+      status: "waiting_input",
+    });
+    await adminSdk.documents.trash(trashedOutline.id);
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 462 }, (_, idx) => ({
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "article" as const,
+        title: `Inbox Item ${String(idx).padStart(3, "0")}`,
+        contentMarkdown: `Inbox body ${idx}`,
+      })),
+    );
+    return { openComment, outlineNode };
+  }
+
+  test("P1-7 & P1-8: inbox feed isolates comment_reply by entityType, filters trashed outline_node threads, and paginates 462+ triage docs via keyset", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-p1-7-p1-8-inbox-",
+      localAutoAuth: true,
+    });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { openComment, outlineNode } = await seedInboxFeedOracleFixture(adminSdk, instance);
+
+    const { rawToken: docOnlyTok } = await adminSdk.tokens.create({
+      name: "p1-7-doc-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document"],
+      },
+    });
+    const docOnlySdk = createInkadeClient({ baseUrl, token: docOnlyTok });
+    const initialFeed = await docOnlySdk.inbox.feed({ limit: 50 });
+    expect(initialFeed.counts.comment_reply).toBe(0);
+    expect(initialFeed.counts.triage).toBeGreaterThanOrEqual(462);
+    expect(initialFeed.items.some((item) => item.kind === "comment_reply")).toBe(false);
+    expect(
+      initialFeed.items.some(
+        (item) => item.kind === "thread_waiting" && item.target.entityId === outlineNode.id,
+      ),
+    ).toBe(false);
+
+    const collectedIds = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const res = await docOnlySdk.inbox.feed({ kind: "triage", limit: 100, cursor });
+      for (const item of res.items) {
+        expect(collectedIds.has(item.id)).toBe(false);
+        collectedIds.add(item.id);
+      }
+      if (!res.nextCursor) break;
+      cursor = res.nextCursor;
+    }
+    expect(collectedIds.size).toBe(462);
+
+    const { rawToken: commentOnlyTok } = await adminSdk.tokens.create({
+      name: "p1-7-comment-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["entity_comment"],
+      },
+    });
+    const commentOnlySdk = createInkadeClient({ baseUrl, token: commentOnlyTok });
+    const comments = await commentOnlySdk.comments.list({ spaceId: DEFAULT_SPACE_IDS.research });
+    expect(comments.some((c) => c.id === openComment.id)).toBe(true);
+    const commentFeed = await commentOnlySdk.inbox.feed({ limit: 50 });
+    expect(commentFeed.items.some((item) => item.kind === "comment_reply" && item.commentId === openComment.id)).toBe(
+      true,
+    );
   });
 });

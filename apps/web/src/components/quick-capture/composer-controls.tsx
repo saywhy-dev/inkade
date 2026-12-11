@@ -31,6 +31,7 @@ import {
   ComposerChip,
   DocKindChip,
   PriorityChip,
+  ProjectChip,
   ScheduleChip,
   SpaceChip,
   TemplateChip,
@@ -274,6 +275,7 @@ export function QuickCaptureChipBar({
       {isNoteMode || isTaskMode ? <SpaceChip selectedSpaceId={selectedSpaceId} /> : null}
       {isTaskMode ? (
         <>
+          <ProjectChip />
           <ScheduleChip />
           <PriorityChip />
         </>

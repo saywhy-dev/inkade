@@ -1,17 +1,24 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
-  asOutlineNodeId,
+  asEntityCommentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
+  asThreadBindingId,
+  asUserId,
+  asWorkflowStateId,
   asWorkspaceId,
   parseMobileHostMessage,
-  type DocumentHighlight,
+  type AdeThreadBinding,
   type DocumentRecord,
   type DocumentSummary,
+  type EntityCommentListItem,
+  type EntityCommentRecord,
+  type ProjectRecord,
   type Space,
-  type WorkspaceHighlightItem,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { toMobileCanvasInitMessage } from "../editor/editor-canvas-mappers.ts";
@@ -150,36 +157,43 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
     expect(screen.queryByTestId("library-doc-status-doc_plain")).toBeNull();
   });
 
-  test("LibraryHighlightsFeed renders anchorKind='document' discussions with discussionsTitle and noteMarkdown", async () => {
+  test("LibraryHighlightsFeed renders anchorKind='entity' discussions with discussionsTitle and bodyMarkdown", async () => {
     const space = makeSpace();
     const spaceById = new Map([[space.id, space]]);
-    const discussionHighlight: WorkspaceHighlightItem = {
-      id: asHighlightId("hl_doc_discussion"),
+    const discussionComment: EntityCommentListItem = {
+      id: asEntityCommentId("cmt_doc_discussion"),
       workspaceId: WS_ID,
-      documentId: asDocumentId("doc_1"),
-      anchorKind: "document",
-      quote: "",
-      prefixContext: "",
-      suffixContext: "",
-      color: "blue",
-      noteMarkdown: "Global structural critique across sections",
+      spaceId: SPC_ID,
+      targetType: "document",
+      targetId: asDocumentId("doc_1"),
+      parentId: null,
+      anchorKind: "entity",
+      color: "sky",
+      anchor: null,
+      bodyMarkdown: "Global structural critique across sections",
+      authorType: "human",
+      authorId: null,
+      authorName: "Alice",
+      trustTier: "owner_authored",
       bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
       status: "open",
       resolvedAt: null,
       resolvedByType: null,
+      version: 1,
       createdAt: NOW,
       updatedAt: NOW,
-      documentTitle: "RFC-001",
-      documentKind: "article",
-      spaceId: SPC_ID,
-      documentTags: [],
+      deletedAt: null,
+      targetTitle: "RFC-001",
+      targetTags: [],
     };
-    const quoteHighlight: WorkspaceHighlightItem = {
-      ...discussionHighlight,
-      id: asHighlightId("hl_quote_1"),
-      anchorKind: "quote",
-      quote: "Quoted passage stays anchored",
-      noteMarkdown: "",
+    const quoteComment: EntityCommentListItem = {
+      ...discussionComment,
+      id: asEntityCommentId("cmt_quote_1"),
+      anchorKind: "text_quote",
+      anchor: { quote: "Quoted passage stays anchored" },
+      bodyMarkdown: "",
       createdAt: "2026-12-09T08:00:00.000Z",
     };
 
@@ -187,93 +201,156 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
       <LibraryHighlightsFeed spaceId={null} spaceById={spaceById} />,
       {
         seedData: {
-          workspaceHighlights: [discussionHighlight, quoteHighlight],
+          entityComments: [discussionComment, quoteComment],
         },
       },
     );
     activeScreen = screen;
 
     const headerBadge = await screen.waitFor(() =>
-      screen.queryByTestId("highlight-discussion-header-hl_doc_discussion"),
+      screen.queryByTestId("highlight-discussion-header-cmt_doc_discussion"),
     );
     expect(headerBadge.textContent).toContain(enUS.document.discussionsTitle);
     expect(screen.getByText("Global structural critique across sections")).toBeTruthy();
     expect(screen.getByText("Quoted passage stays anchored")).toBeTruthy();
-    expect(screen.queryByTestId("highlight-discussion-header-hl_quote_1")).toBeNull();
+    expect(screen.queryByTestId("highlight-discussion-header-cmt_quote_1")).toBeNull();
   });
 
-  test("TaskDetailSheet shows source-document provenance link when sourceDocId differs from document.id", async () => {
-    const openedDocIds: string[] = [];
-    const taskWithProvenance: WorkspaceTaskItem = {
-      sourceEngine: "outline",
-      node: {
-        id: asOutlineNodeId("nod_prov"),
-        documentId: asDocumentId("doc_daily"),
-        parentNodeId: null,
-        orderKey: "a0",
-        contentMarkdown: "Follow up on architectural critique",
-        contentText: "Follow up on architectural critique",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        sourceDocId: asDocumentId("doc_clip_source"),
-        createdAt: NOW,
-        updatedAt: NOW,
-        deletedAt: null,
-      },
-      document: {
-        id: asDocumentId("doc_daily"),
-        title: "2026-12-09",
-        kind: "outline",
-        spaceId: SPC_ID,
-        dailyDate: "2026-12-09",
-        tags: [],
-      },
-      bindings: [],
+  test("TaskDetailSheet renders workflow state, project chip, assignee & AI delegate tracks", async () => {
+    const filteredProjects: string[] = [];
+    const openedBindings: string[] = [];
+    const stateStarted: WorkflowStateRecord = {
+      id: asWorkflowStateId("wst_started"),
+      workspaceId: WS_ID,
+      scopeType: "workspace",
+      scopeId: null,
+      name: "In Progress",
+      category: "started",
+      color: "sky",
+      position: 0,
+      isDefault: false,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const project: ProjectRecord = {
+      id: asProjectId("prj_kernel"),
+      workspaceId: WS_ID,
+      spaceId: SPC_ID,
+      slug: "kernel-v2",
+      keyPrefix: "KRN",
+      name: "Kernel V2",
+      summary: "",
+      icon: null,
+      color: "indigo",
+      status: "in_progress",
+      leadId: null,
+      descriptionDocId: null,
+      guidanceDocId: null,
+      startDate: null,
+      targetDate: null,
+      properties: null,
+      sortOrder: 0,
+      version: 1,
+      archivedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const delegatedBinding: AdeThreadBinding = {
+      id: asThreadBindingId("thr_delegate"),
+      workspaceId: WS_ID,
+      spaceId: SPC_ID,
+      target: { entityType: "task", entityId: "tsk_prov" },
+      targetTitle: "Follow up on architectural critique",
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "ext_del",
+      deepLink: null,
+      title: "Codex Worker",
+      status: "running",
+      lastSummary: null,
+      unreadResult: false,
+      lastSyncedAt: NOW,
+      createdAt: NOW,
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      activities: [],
+    };
+    const task: TaskRecord = {
+      id: asTaskId("tsk_prov"),
+      workspaceId: WS_ID,
+      spaceId: SPC_ID,
+      projectId: project.id,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 7,
+      taskKey: "KRN-7",
+      orderKey: "a0",
+      title: "Follow up on architectural critique",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: stateStarted.id,
+      cancelRevertStatusId: null,
+      priority: "p1",
+      assigneeId: asUserId("usr_alice"),
+      delegatedBindingId: delegatedBinding.id,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 1,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
     };
 
     const screen = await renderMobileScreen(
       <TaskDetailSheet
-        task={taskWithProvenance}
-        sourceDocTitle="Original Research Clip"
+        task={task}
+        workflowState={stateStarted}
+        workflowStates={[stateStarted]}
+        project={project}
+        assigneeName="Alice"
+        delegatedBinding={delegatedBinding}
         visible
         onClose={() => undefined}
         onToggleDone={() => undefined}
         onDeferTomorrow={() => undefined}
         onChangePriority={() => undefined}
-        onOpenDocument={(docId) => openedDocIds.push(docId)}
+        onFilterByProject={(p) => filteredProjects.push(p.id)}
+        onOpenDelegate={(b) => openedBindings.push(b.id)}
       />,
     );
     activeScreen = screen;
 
-    const sourceLink = screen.getByTestId("task-detail-source-doc-link");
-    expect(sourceLink.textContent).toContain(enUS.mirrorNode.openSourceDocLabel);
-    expect(sourceLink.textContent).toContain("Original Research Clip");
-    await screen.press(sourceLink);
-    expect(openedDocIds).toEqual(["doc_clip_source"]);
+    expect(screen.getByText("KRN-7")).toBeTruthy();
+    expect(screen.getByText("In Progress")).toBeTruthy();
+    expect(screen.getByText("Alice")).toBeTruthy();
 
-    const sameDocTask: WorkspaceTaskItem = {
-      ...taskWithProvenance,
-      node: { ...taskWithProvenance.node, sourceDocId: asDocumentId("doc_daily") },
-    };
-    await screen.unmount();
-    activeScreen = await renderMobileScreen(
-      <TaskDetailSheet
-        task={sameDocTask}
-        visible
-        onClose={() => undefined}
-        onToggleDone={() => undefined}
-        onDeferTomorrow={() => undefined}
-        onChangePriority={() => undefined}
-        onOpenDocument={() => undefined}
-      />,
-    );
-    expect(activeScreen.queryByTestId("task-detail-source-doc-link")).toBeNull();
+    await screen.press(screen.getByTestId("task-detail-project-chip"));
+    expect(filteredProjects).toEqual(["prj_kernel"]);
+
+    await screen.press(screen.getByTestId("task-detail-delegate-chip"));
+    expect(openedBindings).toEqual(["thr_delegate"]);
   });
 
-  test("toMobileCanvasInitMessage omits anchorKind='document' highlights so native bridge payload validates", () => {
+  test("toMobileCanvasInitMessage omits anchorKind='entity' comments so native bridge payload validates", () => {
     const doc: DocumentRecord = {
       id: asDocumentId("doc_bridge"),
       workspaceId: WS_ID,
@@ -295,40 +372,58 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
       contentMarkdown: "Sample prose",
       contentText: "Sample prose",
     };
-    const highlights: readonly DocumentHighlight[] = [
+    const comments: readonly EntityCommentRecord[] = [
       {
-        id: asHighlightId("hl_doc"),
+        id: asEntityCommentId("cmt_doc"),
         workspaceId: WS_ID,
-        documentId: doc.id,
-        anchorKind: "document",
-        quote: "",
-        prefixContext: "",
-        suffixContext: "",
-        color: "blue",
-        noteMarkdown: "Document discussion",
+        spaceId: SPC_ID,
+        targetType: "document",
+        targetId: doc.id,
+        parentId: null,
+        anchorKind: "entity",
+        color: "sky",
+        anchor: null,
+        bodyMarkdown: "Document discussion",
+        authorType: "human",
+        authorId: null,
+        authorName: "Alice",
+        trustTier: "owner_authored",
         bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
         status: "open",
         resolvedAt: null,
         resolvedByType: null,
+        version: 1,
         createdAt: NOW,
         updatedAt: NOW,
+        deletedAt: null,
       },
       {
-        id: asHighlightId("hl_quote"),
+        id: asEntityCommentId("cmt_quote"),
         workspaceId: WS_ID,
-        documentId: doc.id,
-        anchorKind: "quote",
-        quote: "Sample",
-        prefixContext: "",
-        suffixContext: "",
+        spaceId: SPC_ID,
+        targetType: "document",
+        targetId: doc.id,
+        parentId: null,
+        anchorKind: "text_quote",
         color: "amber",
-        noteMarkdown: "",
+        anchor: { quote: "Sample" },
+        bodyMarkdown: "",
+        authorType: "human",
+        authorId: null,
+        authorName: "Alice",
+        trustTier: "owner_authored",
         bindingId: null,
+        wakeEventId: null,
+        sentToAgentAt: null,
         status: "open",
         resolvedAt: null,
         resolvedByType: null,
+        version: 1,
         createdAt: NOW,
         updatedAt: NOW,
+        deletedAt: null,
       },
     ];
     const theme = buildMobileTheme({ preference: "light" });
@@ -336,9 +431,9 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
       document: doc,
       theme: buildThemePayloadFromMobileTheme(theme),
       mode: "read",
-      highlights,
+      comments,
     });
-    expect(msg.highlights.map((h) => h.id)).toEqual(["hl_quote"]);
+    expect(msg.comments.map((c) => c.id)).toEqual(["cmt_quote"]);
     const parsed = parseMobileHostMessage(JSON.stringify(msg));
     expect(parsed).not.toBeNull();
     expect(parsed?.kind).toBe("init");

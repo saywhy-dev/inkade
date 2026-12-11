@@ -1,12 +1,14 @@
 import {
+  asThreadBindingId,
   createId,
   ID_PREFIXES,
   InkadeError,
   pickLeastTrustedWakeSender,
+  shouldSkipWakeLoop,
   type AdeThreadBinding,
+  type ApiTokenId,
   type BridgeSessionRecord,
-  type DocumentId,
-  type DocumentRecord,
+  type EntityRef,
   type ThreadBindingId,
   type WakeEnvelope,
   type WakeSenderKind,
@@ -17,14 +19,21 @@ import type { SlidingWindowRateLimiter } from "../../lib/rate-limiter.ts";
 import { formatWakePromptText } from "../../lib/wake-prompt.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
-import { loadAuthorizedActiveDocument } from "../scope-guard.ts";
-import { assertBridgeSessionNotForeign, findRegisteredSessionOp, ownerTokenIdOfSession } from "./sessions.ts";
 import {
-  buildWakeRateLimitKey,
+  assertBridgeSessionNotForeign,
+  findRegisteredSessionOp,
+  ownerTokenIdOfSession,
+} from "./sessions.ts";
+import { authorizeTargetEntity, type LoadedEntityTarget } from "./target-auth.ts";
+import {
+  buildWakeSenderRateLimitKey,
+  buildWakeTargetRateLimitKey,
   extractWakeFeedbackBody,
+  resolvePrincipalSenderId,
   WAKE_COALESCE_WINDOW_MS,
   WAKE_RATE_LIMIT_MAX_PER_MIN,
   WAKE_RATE_LIMIT_WINDOW_MS,
+  WAKE_ROOT_HOPS_WINDOW_MS,
   type EnqueueWakeInput,
   type WakeServiceRepos,
 } from "./types.ts";
@@ -32,7 +41,7 @@ import {
 export function publishWakeEnqueuedEvent(
   sseHub: SseHub,
   notifyWaiters: (workspaceId: WorkspaceId) => void,
-  doc: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "tags">,
+  loaded: Pick<LoadedEntityTarget, "target" | "spaceId" | "entitySubtype" | "tags" | "document">,
   principal: Pick<Principal, "workspaceId" | "actorType">,
   wake: WakeEnvelope,
 ): void {
@@ -40,13 +49,27 @@ export function publishWakeEnqueuedEvent(
   sseHub.publish({
     type: "wake.enqueued",
     workspaceId: principal.workspaceId,
-    spaceId: doc.spaceId,
-    documentId: doc.id,
-    documentKind: doc.kind,
-    tags: doc.tags,
+    spaceId: loaded.spaceId,
+    entityType: loaded.target.entityType,
+    entityId: loaded.target.entityId,
+    ...(loaded.document
+      ? {
+          documentId: loaded.document.id,
+          documentKind: loaded.document.kind,
+        }
+      : {}),
+    tags: loaded.tags,
     actorType: principal.actorType,
     payload: { wake },
   });
+}
+
+function throwWakeRateLimitError(): never {
+  throw new InkadeError(
+    "RATE_LIMITED",
+    `Wake rate limit exceeded (max ${WAKE_RATE_LIMIT_MAX_PER_MIN} per minute). Please wait before sending again.`,
+    { limit: WAKE_RATE_LIMIT_MAX_PER_MIN, windowMs: WAKE_RATE_LIMIT_WINDOW_MS },
+  );
 }
 
 export async function assertWakeRateLimitAvailableOp(
@@ -55,33 +78,72 @@ export async function assertWakeRateLimitAvailableOp(
   workspaceId: WorkspaceId,
   target: {
     readonly bindingId?: ThreadBindingId | string | null | undefined;
-    readonly documentId: DocumentId;
+    readonly target: EntityRef;
+    readonly senderPrincipalId?: string | null | undefined;
   },
   nowMs: number = Date.now(),
 ): Promise<void> {
-  const key = buildWakeRateLimitKey(workspaceId, target.bindingId, target.documentId);
-  const memoryCount = rateLimiter.count(key, nowMs);
-  if (memoryCount >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
-    throw new InkadeError(
-      "RATE_LIMITED",
-      `Wake rate limit exceeded (max ${WAKE_RATE_LIMIT_MAX_PER_MIN} per minute). Please wait before sending again.`,
-      { limit: WAKE_RATE_LIMIT_MAX_PER_MIN, windowMs: WAKE_RATE_LIMIT_WINDOW_MS },
-    );
+  const sinceIso = new Date(nowMs - WAKE_RATE_LIMIT_WINDOW_MS).toISOString();
+  const targetKey = buildWakeTargetRateLimitKey(workspaceId, target.bindingId, target.target);
+  if (rateLimiter.count(targetKey, nowMs) >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
+    throwWakeRateLimitError();
   }
 
-  const sinceIso = new Date(nowMs - WAKE_RATE_LIMIT_WINDOW_MS).toISOString();
-  const dbCount = await repos.wakeRepo.countRecentWakeEvents(workspaceId, {
-    bindingId: target.bindingId ?? null,
-    documentId: target.documentId,
+  const targetDbCount = await repos.wakeRepo.countRecentWakeEvents(workspaceId, {
+    bindingId: target.bindingId ? asThreadBindingId(target.bindingId) : null,
+    targetType: target.target.entityType,
+    targetId: target.target.entityId,
     sinceIso,
   });
-  if (Math.max(memoryCount, dbCount) >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
-    throw new InkadeError(
-      "RATE_LIMITED",
-      `Wake rate limit exceeded (max ${WAKE_RATE_LIMIT_MAX_PER_MIN} per minute). Please wait before sending again.`,
-      { limit: WAKE_RATE_LIMIT_MAX_PER_MIN, windowMs: WAKE_RATE_LIMIT_WINDOW_MS },
-    );
+  if (targetDbCount >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
+    throwWakeRateLimitError();
   }
+
+  if (target.senderPrincipalId) {
+    const senderKey = buildWakeSenderRateLimitKey(workspaceId, target.senderPrincipalId);
+    if (rateLimiter.count(senderKey, nowMs) >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
+      throwWakeRateLimitError();
+    }
+    const senderDbCount = await repos.wakeRepo.countRecentWakeEvents(workspaceId, {
+      senderPrincipalId: target.senderPrincipalId,
+      sinceIso,
+    });
+    if (senderDbCount >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
+      throwWakeRateLimitError();
+    }
+  }
+}
+
+function isSelfTriggeredWake(params: {
+  readonly senderPrincipalId: string;
+  readonly senderBindingId?: ThreadBindingId | null | undefined;
+  readonly senderExternalThreadId?: string | null | undefined;
+  readonly effectiveBindingId: ThreadBindingId | null;
+  readonly targetExternalThreadId: string | null;
+  readonly targetTokenId: ApiTokenId | null;
+}): boolean {
+  if (
+    params.senderBindingId &&
+    params.effectiveBindingId &&
+    params.senderBindingId === params.effectiveBindingId
+  ) {
+    return true;
+  }
+  if (
+    params.senderExternalThreadId &&
+    params.targetExternalThreadId &&
+    params.senderExternalThreadId === params.targetExternalThreadId
+  ) {
+    return true;
+  }
+  if (
+    params.targetTokenId !== null &&
+    (params.senderPrincipalId === params.targetTokenId ||
+      params.senderPrincipalId === `token:${params.targetTokenId}`)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export async function enqueueWakeOp(params: {
@@ -91,17 +153,11 @@ export async function enqueueWakeOp(params: {
   readonly notifyWaiters: (workspaceId: WorkspaceId) => void;
   readonly principal: Principal;
   readonly input: EnqueueWakeInput;
-}): Promise<WakeEnvelope> {
+}): Promise<WakeEnvelope | null> {
   const { repos, sseHub, rateLimiter, notifyWaiters, principal, input } = params;
-  const authDeps = { documentRepo: repos.documentRepo, spaceRepo: repos.spaceRepo };
 
-  const { doc, wake, rateKey, nowMs } = await repos.tx.runInTx(async () => {
-    const { doc } = await loadAuthorizedActiveDocument(
-      authDeps,
-      principal,
-      input.documentId,
-      "append",
-    );
+  const outcome = await repos.tx.runInTx(async () => {
+    const { loaded } = await authorizeTargetEntity(repos, principal, input.target, "append");
 
     let resolvedBinding: AdeThreadBinding | null = null;
     if (input.bindingId) {
@@ -112,10 +168,13 @@ export async function enqueueWakeOp(params: {
       if (!resolvedBinding) {
         throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
       }
-      if (resolvedBinding.documentId !== doc.id) {
+      if (
+        resolvedBinding.target.entityType !== loaded.target.entityType ||
+        resolvedBinding.target.entityId !== loaded.target.entityId
+      ) {
         throw new InkadeError(
           "VALIDATION_ERROR",
-          `Thread binding "${input.bindingId}" does not belong to document "${doc.id}"`,
+          `Thread binding "${input.bindingId}" does not belong to ${loaded.target.entityType} "${loaded.target.entityId}"`,
         );
       }
     }
@@ -129,16 +188,14 @@ export async function enqueueWakeOp(params: {
       if (!resolvedBridgeSession) {
         throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
       }
-      // Same ownership rule as the poll path: another token's session may never be re-parented to
-      // the caller's document (that would steal its binding and blackhole its wake queue).
       assertBridgeSessionNotForeign(principal, resolvedBridgeSession);
       resolvedBinding = await repos.threadBindingRepo.upsertThreadBinding(principal.workspaceId, {
-        documentId: doc.id,
-        nodeId: input.nodeId ?? null,
+        target: loaded.target,
+        spaceId: loaded.spaceId,
         adeKind: resolvedBridgeSession.adeKind,
         externalWorkspaceId: resolvedBridgeSession.workspacePath,
         externalThreadId: resolvedBridgeSession.externalThreadId,
-        title: doc.title,
+        title: loaded.title,
         status: "running",
         lastSummary: input.summary.slice(0, 120),
         unreadResult: false,
@@ -146,15 +203,6 @@ export async function enqueueWakeOp(params: {
     }
 
     const effectiveBindingId = resolvedBinding?.id ?? null;
-    const nowMs = Date.now();
-    await assertWakeRateLimitAvailableOp(
-      repos,
-      rateLimiter,
-      principal.workspaceId,
-      { bindingId: effectiveBindingId, documentId: doc.id },
-      nowMs,
-    );
-
     const targetAdeKind =
       input.targetAdeKind ?? resolvedBinding?.adeKind ?? resolvedBridgeSession?.adeKind ?? null;
     const targetExternalThreadId =
@@ -168,13 +216,47 @@ export async function enqueueWakeOp(params: {
       resolvedBinding?.externalWorkspaceId ??
       null;
 
-    // Wakes are addressed to the token that registered the target thread, so no other
-    // token can read or claim them later.
     const targetTokenId =
       ownerTokenIdOfSession(resolvedBridgeSession) ??
       ownerTokenIdOfSession(
         await findRegisteredSessionOp(repos, principal.workspaceId, targetExternalThreadId),
       );
+
+    const hop = Math.max(0, Math.floor(input.hop ?? 0));
+    const rootWakeId = input.rootWakeId ?? null;
+    const senderPrincipalId = input.senderPrincipalId ?? resolvePrincipalSenderId(principal);
+
+    if (
+      isSelfTriggeredWake({
+        senderPrincipalId,
+        senderBindingId: input.senderBindingId,
+        senderExternalThreadId: input.senderExternalThreadId,
+        effectiveBindingId,
+        targetExternalThreadId,
+        targetTokenId,
+      })
+    ) {
+      return null;
+    }
+
+    const nowMs = Date.now();
+    const recentRootHops = rootWakeId
+      ? await repos.wakeRepo.countRecentWakeEvents(principal.workspaceId, {
+          rootWakeId,
+          sinceIso: new Date(nowMs - WAKE_ROOT_HOPS_WINDOW_MS).toISOString(),
+        })
+      : 0;
+    if (shouldSkipWakeLoop({ hop, recentRootHops })) {
+      return null;
+    }
+
+    await assertWakeRateLimitAvailableOp(
+      repos,
+      rateLimiter,
+      principal.workspaceId,
+      { bindingId: effectiveBindingId, target: loaded.target, senderPrincipalId },
+      nowMs,
+    );
 
     // Never allow an API token principal to forge "owner" sender trust.
     let senderKind: WakeSenderKind =
@@ -195,31 +277,34 @@ export async function enqueueWakeOp(params: {
       reason: input.reason,
       senderKind,
       senderName,
-      documentId: doc.id,
-      documentTitle: doc.title,
+      target: loaded.target,
+      targetTitle: loaded.title,
       summary,
       messageText: input.messageText,
       createdAt,
     });
 
     const sourcePayload: WakeSourcePayload = {
-      kind: "inkade.wake.v1",
+      kind: "inkade.wake.v2",
       wakeId,
       reason: input.reason,
       senderKind,
       senderName,
-      documentId: doc.id,
-      documentTitle: doc.title,
+      senderPrincipalId,
+      target: loaded.target,
+      targetTitle: loaded.title,
       ...(input.nodeId !== undefined ? { nodeId: input.nodeId } : {}),
-      ...(input.highlightId !== undefined ? { highlightId: input.highlightId } : {}),
+      ...(input.commentId !== undefined ? { commentId: input.commentId } : {}),
       ...(effectiveBindingId !== null ? { bindingId: effectiveBindingId } : {}),
+      ...(rootWakeId !== null ? { rootWakeId } : {}),
+      hop,
       summary,
       createdAt,
     };
 
     const canCoalesce = input.reason === "comment_sent" || input.reason === "steering";
     const dedupeKey = canCoalesce
-      ? `${effectiveBindingId ?? `doc:${doc.id}`}:${targetExternalThreadId ?? "unowned"}`
+      ? `${effectiveBindingId ?? `${loaded.target.entityType}:${loaded.target.entityId}`}:${targetExternalThreadId ?? "unowned"}`
       : null;
     const coalesceSinceIso = canCoalesce
       ? new Date(nowMs - WAKE_COALESCE_WINDOW_MS).toISOString()
@@ -228,7 +313,14 @@ export async function enqueueWakeOp(params: {
     const { wake } = await repos.wakeRepo.enqueueOrCoalesceWakeEvent(principal.workspaceId, {
       id: wakeId,
       bindingId: effectiveBindingId,
-      documentId: doc.id,
+      targetType: loaded.target.entityType,
+      targetId: loaded.target.entityId,
+      targetTitle: loaded.title,
+      targetTrashedAt: null,
+      commentId: input.commentId ?? null,
+      rootWakeId,
+      hop,
+      senderPrincipalId,
       targetAdeKind,
       targetExternalThreadId,
       targetWorkspacePath,
@@ -258,8 +350,8 @@ export async function enqueueWakeOp(params: {
           reason: input.reason,
           senderKind: mergedSenderKind,
           senderName: mergedSenderName,
-          documentId: doc.id,
-          documentTitle: doc.title,
+          target: loaded.target,
+          targetTitle: loaded.title,
           summary: mergedSummary,
           messageText: combinedMessageText,
           createdAt: existing.createdAt,
@@ -282,14 +374,23 @@ export async function enqueueWakeOp(params: {
     });
 
     return {
-      doc,
+      loaded,
       wake,
-      rateKey: buildWakeRateLimitKey(principal.workspaceId, effectiveBindingId, doc.id),
+      rateKeys: [
+        buildWakeTargetRateLimitKey(principal.workspaceId, effectiveBindingId, loaded.target),
+        buildWakeSenderRateLimitKey(principal.workspaceId, senderPrincipalId),
+      ] as const,
       nowMs,
     };
   });
 
-  rateLimiter.record(rateKey, nowMs);
-  publishWakeEnqueuedEvent(sseHub, notifyWaiters, doc, principal, wake);
-  return wake;
+  if (!outcome) {
+    return null;
+  }
+
+  for (const key of outcome.rateKeys) {
+    rateLimiter.record(key, outcome.nowMs);
+  }
+  publishWakeEnqueuedEvent(sseHub, notifyWaiters, outcome.loaded, principal, outcome.wake);
+  return outcome.wake;
 }

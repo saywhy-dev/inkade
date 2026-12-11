@@ -3,8 +3,8 @@
  *
  * Covers the permanent reversal gates for:
  *  - P1-01: empty `tagAllowlist: []` must be a deny-all scope on every document read channel
- *           (REST list/search/highlights/outline-search + MCP tools + briefing evidence).
- *  - P2-01: admin tokens narrowed by `tagAllowlist` / `allowedKinds` must never pass the
+ *           (REST list/search/comments/outline-search + MCP tools + briefing evidence).
+ *  - P2-01: admin tokens narrowed by `tagAllowlist` / `allowedEntityTypes` must never pass the
  *           "unrestricted admin" gate used by audit logs, audit batches, and token inventory.
  *  - P2-12: unauthenticated `GET /api/v1/bootstrap` redaction, remote-origin CORS loopback
  *           exclusion, and online brute-force rate limiting for `/api/auth/*` + `/api/v1/tokens`.
@@ -20,8 +20,13 @@ import {
 } from "../auth/origin-policy.ts";
 import {
   assertAdminPrincipal,
+  assertNonEmptyWritePrincipal,
+  buildEntityScopePushdown,
   buildScopeFilter,
   isUnrestrictedAdmin,
+  isWorkspaceOwnerPrincipal,
+  listAuthorizedSummaries,
+  scanAuthorizedSummaries,
 } from "../services/scope-guard.ts";
 import {
   DEFAULT_AUTH_BRUTE_FORCE_MAX_REQUESTS,
@@ -75,14 +80,17 @@ const CLASSIFIED_CLIP = {
 };
 
 describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", () => {
-  test("REST list/search/highlights/outline-search and MCP tools return zero rows", async () => {
+  test("REST list/search/comments/outline-search and MCP tools return zero rows", async () => {
     const { baseUrl } = await startTestServer();
     const owner = createInkadeClient({ baseUrl });
     const article = await owner.documents.create(CLASSIFIED_ARTICLE);
     await owner.documents.create(CLASSIFIED_CLIP);
-    await owner.highlights.create(article.id, {
-      quote: "CONFIDENTIAL HIGHLIGHT QUOTE",
-      noteMarkdown: "CONFIDENTIAL HIGHLIGHT NOTE",
+    await owner.comments.create({
+      targetType: "document",
+      targetId: article.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "CONFIDENTIAL COMMENT QUOTE" },
+      bodyMarkdown: "CONFIDENTIAL COMMENT NOTE",
       color: "amber",
     });
     await owner.outlineNodes.create({
@@ -109,7 +117,7 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
       rows(await readJson(baseUrl, "/api/v1/search?q=zebracrossingwire", denyAll.rawToken), "hits"),
     ).toEqual([]);
     expect(
-      rows(await readJson(baseUrl, "/api/v1/highlights?limit=50", denyAll.rawToken), "highlights"),
+      rows(await readJson(baseUrl, "/api/v1/comments?limit=50", denyAll.rawToken), "comments"),
     ).toEqual([]);
     expect(
       rows(
@@ -203,8 +211,11 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
     });
 
     const callerSdk = createInkadeClient({ baseUrl, token: caller.rawToken });
-    await callerSdk.briefings.runJobNow(job.id);
-    expect(captured.join("\n")).not.toContain("CONFIDENTIAL-DISJOINT-LEAK");
+    await expectInkadeError(callerSdk.briefings.runJobNow(job.id), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    expect(captured).toHaveLength(0);
   });
 
   test("briefing evidence re-validates scope even when the SQL pushdown over-returns rows", async () => {
@@ -223,15 +234,15 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
       title: "CONFIDENTIAL-PUSHDOWN-REGRESSION",
       sourceUrl: "https://example.com/regression",
     });
-    const denyAll = await owner.tokens.create({
-      name: "deny-all-briefing",
-      scope: { permission: "write", spaceIds: "*", tagAllowlist: [] },
+    const publicOnly = await owner.tokens.create({
+      name: "public-only-briefing",
+      scope: { permission: "write", spaceIds: "*", tagAllowlist: ["public"] },
     });
     const job = await owner.briefings.createJob({
       name: "pushdown-regression",
       cronExpr: "0 9 * * *",
       promptTemplate: "Summarize today's clips.",
-      tokenRuleId: denyAll.token.id,
+      tokenRuleId: publicOnly.token.id,
       executionPath: "builtin_rag",
       sources: {
         spaceIds: "*",
@@ -241,7 +252,7 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
         contextPackIds: [],
         maxItemsPerSource: 10,
       },
-      target: { mode: "daily_section" },
+      target: { mode: "daily_section", tags: ["public"] },
     });
 
     // Simulate a future regression in the SQL pushdown: the tag predicate is dropped and the
@@ -293,8 +304,8 @@ describe("P2-01 restricted admin tokens fail closed on admin-only read surfaces"
         scope: { permission: "admin", spaceIds: "*", tagAllowlist: [] },
       }),
       owner.tokens.create({
-        name: "kind-restricted-admin",
-        scope: { permission: "admin", spaceIds: "*", allowedKinds: ["outline"] },
+        name: "entity-type-restricted-admin",
+        scope: { permission: "admin", spaceIds: "*", allowedEntityTypes: ["outline_node"] },
       }),
     ]);
 
@@ -436,12 +447,14 @@ describe("P2-12 server security baseline", () => {
 
 describe("assertAdminPrincipal surface inventory", () => {
   test("attachment orphan listing falls back to the unrestricted admin gate", async () => {
-    const { baseUrl } = await startTestServer();
+    const { baseUrl, instance } = await startTestServer();
     const owner = createInkadeClient({ baseUrl });
-    await owner.attachments.upload({
-      filename: "orphan.png",
+    await instance.repos.attachment.createAttachment("ws_default" as never, {
       mimeType: "image/png",
-      data: TINY_PNG_BYTES,
+      byteSize: TINY_PNG_BYTES.byteLength,
+      sha256: "0".repeat(64),
+      storageKey: "ws_default/att_orphan_gate",
+      filename: "orphan.png",
     });
 
     const restricted = await owner.tokens.create({
@@ -463,7 +476,7 @@ describe("assertAdminPrincipal surface inventory", () => {
 });
 
 describe("scope-guard unrestricted-admin semantics", () => {
-  test("only an absent tagAllowlist/allowedKinds counts as unrestricted", () => {
+  test("only an absent tagAllowlist/allowedEntityTypes counts as unrestricted", () => {
     expect(isUnrestrictedAdmin(makeOwnerPrincipal())).toBe(true);
     expect(
       isUnrestrictedAdmin(makeScopedPrincipal({ permission: "admin", spaceIds: "*" })),
@@ -472,8 +485,12 @@ describe("scope-guard unrestricted-admin semantics", () => {
     const narrowedScopes = [
       { permission: "admin" as const, spaceIds: "*" as const, tagAllowlist: [] },
       { permission: "admin" as const, spaceIds: "*" as const, tagAllowlist: ["public"] },
-      { permission: "admin" as const, spaceIds: "*" as const, allowedKinds: ["article" as const] },
-      { permission: "admin" as const, spaceIds: "*" as const, allowedKinds: [] },
+      {
+        permission: "admin" as const,
+        spaceIds: "*" as const,
+        allowedEntityTypes: ["document" as const],
+      },
+      { permission: "admin" as const, spaceIds: "*" as const, allowedEntityTypes: [] },
       { permission: "write" as const, spaceIds: "*" as const },
     ];
     for (const scope of narrowedScopes) {
@@ -483,12 +500,120 @@ describe("scope-guard unrestricted-admin semantics", () => {
     }
   });
 
-  test("buildScopeFilter treats an empty tagAllowlist as an empty (zero-row) scope", () => {
+  test("buildScopeFilter treats an empty tagAllowlist or allowedEntityTypes as an empty (zero-row) scope", () => {
     expect(buildScopeFilter(makeScopedPrincipal({ tagAllowlist: [] }), []).isEmpty).toBe(true);
     expect(
       buildScopeFilter(makeScopedPrincipal({ tagAllowlist: ["classified"] }), []).isEmpty,
     ).toBe(false);
     expect(buildScopeFilter(makeScopedPrincipal({}), []).isEmpty).toBe(false);
-    expect(buildScopeFilter(makeScopedPrincipal({ allowedKinds: [] }), []).isEmpty).toBe(true);
+    expect(buildScopeFilter(makeScopedPrincipal({ allowedEntityTypes: [] }), []).isEmpty).toBe(
+      true,
+    );
+  });
+
+  test("isWorkspaceOwnerPrincipal, assertNonEmptyWritePrincipal, buildEntityScopePushdown & authorized summary pagination fail closed on boundaries", async () => {
+    expect(isWorkspaceOwnerPrincipal(makeOwnerPrincipal())).toBe(true);
+    expect(isWorkspaceOwnerPrincipal(makeOwnerPrincipal({ workspaceRole: "editor" }))).toBe(false);
+    expect(
+      isWorkspaceOwnerPrincipal(makeScopedPrincipal({ permission: "admin", spaceIds: "*" })),
+    ).toBe(false);
+
+    expect(() =>
+      assertNonEmptyWritePrincipal(
+        makeScopedPrincipal({ permission: "write", spaceIds: "*" }),
+        "write",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertNonEmptyWritePrincipal(
+        makeScopedPrincipal({ permission: "write", spaceIds: [] }),
+        "write",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertNonEmptyWritePrincipal(
+        makeScopedPrincipal({ permission: "write", spaceIds: "*", allowedEntityTypes: [] }),
+        "write",
+      ),
+    ).toThrow();
+
+    const taskOnlyPrincipal = makeScopedPrincipal({
+      permission: "read",
+      spaceIds: "*",
+      allowedEntityTypes: ["task"],
+    });
+    expect(buildEntityScopePushdown(taskOnlyPrincipal, [], "document").isEmpty).toBe(true);
+    expect(buildEntityScopePushdown(taskOnlyPrincipal, [], "task").isEmpty).toBe(false);
+
+    const { instance } = await startTestServer({ prefix: "inkade-scope-guard-summaries-" });
+    const owner = makeOwnerPrincipal();
+    const freshSpace = await instance.services.space.createSpace(owner, {
+      name: "SG Isolated Space",
+    });
+    const doc1 = await instance.services.document.createDocument(owner, {
+      spaceId: freshSpace.id,
+      kind: "article",
+      title: "SG Page 1",
+      contentMarkdown: "body 1",
+    });
+    const doc2 = await instance.services.document.createDocument(owner, {
+      spaceId: freshSpace.id,
+      kind: "article",
+      title: "SG Page 2",
+      contentMarkdown: "body 2",
+    });
+    const doc3 = await instance.services.document.createDocument(owner, {
+      spaceId: freshSpace.id,
+      kind: "article",
+      title: "SG Trashed",
+      contentMarkdown: "body 3",
+    });
+    await instance.services.document.trashDocument(owner, doc3.id);
+
+    const scopedResearch = makeScopedPrincipal({
+      permission: "read",
+      spaceIds: [freshSpace.id],
+    });
+    const deps = { documentRepo: instance.repos.document, spaceRepo: instance.repos.space };
+
+    // Explicit spaceId outside scope returns empty; inside scope returns non-trashed docs with limit/offset
+    const deniedSpace = await listAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+    });
+    expect(deniedSpace.documents).toHaveLength(0);
+
+    const allowedPage = await listAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: freshSpace.id,
+      limit: 1,
+      offset: 0,
+    });
+    expect(allowedPage.documents).toHaveLength(1);
+    const secondPage = await listAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: freshSpace.id,
+      limit: 2,
+      offset: 1,
+    });
+    expect(secondPage.documents).toHaveLength(1);
+    expect(secondPage.documents[0]?.id).not.toBe(allowedPage.documents[0]?.id);
+    expect([doc1.id, doc2.id]).toContain(allowedPage.documents[0]!.id);
+    expect([doc1.id, doc2.id]).toContain(secondPage.documents[0]!.id);
+
+    // Zero limit short-circuits cleanly; scan detects truncation across exact batch boundary
+    const zeroPage = await listAuthorizedSummaries(deps, owner, { limit: 0 });
+    expect(zeroPage.documents).toHaveLength(0);
+    const scanned = await scanAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: freshSpace.id,
+      batchSize: 1,
+      maxDocuments: 1,
+    });
+    expect(scanned.documents).toHaveLength(1);
+    expect(scanned.truncated).toBe(true);
+
+    // Explicitly passing includeTrashed: false hides trashed doc even when repo returns all
+    const activeOnly = await listAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: freshSpace.id,
+      includeTrashed: false,
+    });
+    expect(activeOnly.documents.some((d) => d.id === doc3.id)).toBe(false);
   });
 });

@@ -1,28 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asDocumentId,
-  asSpaceId,
-  asWorkspaceId,
   buildDocumentExportFrontmatter,
-  evaluateViewQueryOnDocuments,
   extractInkadeViewBlocks,
-  formatPropertyScalar,
-  getSavedViewTarget,
   importMarkdownWithFrontmatter,
-  isDocumentSavedView,
-  isTaskSavedView,
-  normalizeSortRules,
   parseInkadeViewBlock,
   parseMarkdownWithFrontmatter,
-  propertyFieldDefinitionSchema,
-  savedViewFilterSchema,
   serializeInkadeViewBlock,
   serializeMarkdownWithFrontmatter,
-  validatePropertiesAgainstSchema,
+} from "./frontmatter.ts";
+import {
+  asDocumentId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
+  asUserId,
+  asWorkflowStateId,
+  asWorkspaceId,
+} from "./ids.ts";
+import {
+  extractEntityPropertyIndexRows,
+  resolveEffectivePropertySchema,
+} from "./property-index.ts";
+import { validatePropertiesAgainstSchema } from "./property-validation.ts";
+import {
+  propertyFieldDefinitionSchema,
+  savedViewFilterSchema,
   viewQueryRequestSchema,
   type DocumentSummary,
+  type ProjectRecord,
   type PropertyFieldDefinition,
-} from "./index.ts";
+  type TaskRecord,
+} from "./types/index.ts";
+import {
+  evaluateViewQueryOnDocuments,
+  evaluateViewQueryOnProjects,
+  evaluateViewQueryOnTasks,
+  formatPropertyScalar,
+  getSavedViewTarget,
+  isDocumentSavedView,
+  isProjectSavedView,
+  isTaskSavedView,
+  normalizeSortRules,
+} from "./view-query.ts";
 
 const BOOK_FIELDS: readonly PropertyFieldDefinition[] = [
   propertyFieldDefinitionSchema.parse({
@@ -852,5 +871,416 @@ limit: 12
     );
     expect(badDateTs.valid).toBe(false);
     expect(badDateTs.errors.map((e) => e.key).sort()).toEqual(["dateField", "urlField"]);
+
+    const multiRel = validatePropertiesAgainstSchema(
+      { textField: "ok", relField: [" doc_1 ", "doc_2", "doc_1", ""] },
+      allFields,
+    );
+    expect(multiRel.valid).toBe(true);
+    expect(multiRel.normalizedProperties.relField).toEqual(["doc_1", "doc_2"]);
+
+    const badRelArr = validatePropertiesAgainstSchema(
+      { textField: "ok", relField: ["doc_1", 99] },
+      allFields,
+    );
+    expect(badRelArr.valid).toBe(false);
+    expect(badRelArr.errors.map((e) => e.key)).toEqual(["relField"]);
+  });
+
+  test("resolveEffectivePropertySchema enforces deterministic workspace -> spaceChain -> project -> template inheritance", () => {
+    const fBase = propertyFieldDefinitionSchema.parse({ key: "priority_band", label: "WS Band", type: "text" });
+    const fExtraWs = propertyFieldDefinitionSchema.parse({ key: "region", label: "Region", type: "select" });
+    const fSpaceOuter = propertyFieldDefinitionSchema.parse({
+      key: "priority_band",
+      label: "Outer Band",
+      type: "select",
+      options: [{ value: "high", label: "High", color: "rose" }],
+    });
+    const fSpaceInner = propertyFieldDefinitionSchema.parse({
+      key: "priority_band",
+      label: "Inner Band",
+      type: "select",
+      options: [{ value: "critical", label: "Critical", color: "rose" }],
+    });
+    const fProject = propertyFieldDefinitionSchema.parse({
+      key: "budget",
+      label: "Project Budget",
+      type: "number",
+      numberFormat: "currency",
+      numberUnit: "USD",
+    });
+    const fTemplate = propertyFieldDefinitionSchema.parse({
+      key: "priority_band",
+      label: "Template Band",
+      type: "text",
+      requiredByAgent: true,
+    });
+
+    const resolved = resolveEffectivePropertySchema({
+      workspace: [fBase, fExtraWs],
+      spaceChain: [[fSpaceOuter], { fields: [fSpaceInner] }],
+      project: { fields: [fProject] },
+      template: [fTemplate],
+    });
+
+    expect(resolved.map((f) => f.key)).toEqual(["priority_band", "region", "budget"]);
+    expect(resolved[0]).toEqual(fTemplate);
+    expect(resolved[1]).toEqual(fExtraWs);
+    expect(resolved[2]).toEqual(fProject);
+
+    expect(resolveEffectivePropertySchema({})).toEqual([]);
+  });
+
+  test("extractEntityPropertyIndexRows extracts multi-value rows, fixed-point numbers, ISO dates, URLs, and booleans", () => {
+    const schema: PropertyFieldDefinition[] = [
+      propertyFieldDefinitionSchema.parse({ key: "summary", label: "Summary", type: "text" }),
+      propertyFieldDefinitionSchema.parse({ key: "link", label: "Link", type: "url" }),
+      propertyFieldDefinitionSchema.parse({
+        key: "stage",
+        label: "Stage",
+        type: "select",
+        options: [{ value: "active", label: "Active", color: "emerald" }],
+      }),
+      propertyFieldDefinitionSchema.parse({
+        key: "labels",
+        label: "Labels",
+        type: "multi_select",
+        options: [{ value: "infra", label: "Infrastructure", color: "blue" }],
+      }),
+      propertyFieldDefinitionSchema.parse({ key: "refs", label: "Refs", type: "relation_doc" }),
+      propertyFieldDefinitionSchema.parse({
+        key: "budget",
+        label: "Budget",
+        type: "number",
+        numberFormat: "currency",
+        numberUnit: "USD",
+      }),
+      propertyFieldDefinitionSchema.parse({
+        key: "progress",
+        label: "Progress",
+        type: "number",
+        numberFormat: "percent",
+      }),
+      propertyFieldDefinitionSchema.parse({ key: "targetDate", label: "Target Date", type: "date" }),
+      propertyFieldDefinitionSchema.parse({ key: "approved", label: "Approved", type: "checkbox" }),
+    ];
+
+    expect(
+      extractEntityPropertyIndexRows({
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_work"),
+        entityType: "task",
+        entityId: "tsk_1",
+        schemaVersion: 3,
+        updatedAt: "2026-12-08T00:00:00.000Z",
+        properties: null,
+        fields: schema,
+      }),
+    ).toEqual([]);
+
+    const rows = extractEntityPropertyIndexRows({
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_work"),
+      entityType: "task",
+      entityId: "tsk_1",
+      schemaVersion: 3,
+      updatedAt: "2026-12-08T00:00:00.000Z",
+      fields: schema,
+      properties: {
+        summary: "  Kernel V2  ",
+        link: "https://inkade.dev/spec",
+        stage: "Active",
+        labels: "Infrastructure, security, infra",
+        refs: ["doc_a", " doc_b ", "doc_a"],
+        budget: "19.99",
+        progress: 0.125,
+        targetDate: "2026-12-31",
+        approved: "yes",
+        unindexedKey: "ignored",
+      },
+    });
+
+    expect(rows.map((r) => [r.fieldKey, r.valueIndex, r.valueText, r.valueNum, r.valueNumInt, r.valueDate, r.valueBool])).toEqual([
+      ["summary", 0, "Kernel V2", null, null, null, null],
+      ["link", 0, "https://inkade.dev/spec", null, null, null, null],
+      ["stage", 0, "active", null, null, null, null],
+      ["labels", 0, "infra", null, null, null, null],
+      ["labels", 1, "security", null, null, null, null],
+      ["refs", 0, "doc_a", null, null, null, null],
+      ["refs", 1, "doc_b", null, null, null, null],
+      ["budget", 0, null, 19.99, 199900, null, null],
+      ["progress", 0, null, 0.125, 1250, null, null],
+      ["targetDate", 0, null, null, null, "2026-12-31", null],
+      ["approved", 0, null, null, null, null, true],
+    ]);
+  });
+
+  test("generalizes SavedView target & ViewQuery across tasks and projects with entityType isolation", () => {
+    expect(getSavedViewTarget({ targetEntityType: "project" })).toBe("projects");
+    expect(isProjectSavedView({ filter: { target: "projects" } })).toBe(true);
+    expect(getSavedViewTarget({ filter: { targetEntityType: "task" } })).toBe("tasks");
+
+    const serialized = serializeInkadeViewBlock({
+      mode: "board",
+      entityType: "task",
+      projectId: asProjectId("prj_kernel"),
+      spaceId: asSpaceId("spc_eng"),
+    });
+    const parsedBlock = parseInkadeViewBlock(serialized);
+    expect(parsedBlock.ok).toBe(true);
+    if (parsedBlock.ok) {
+      expect(parsedBlock.spec.entityType).toBe("task");
+      expect(parsedBlock.spec.projectId).toBe(asProjectId("prj_kernel"));
+    }
+
+    const schema: PropertyFieldDefinition[] = [
+      propertyFieldDefinitionSchema.parse({ key: "points", label: "Points", type: "number" }),
+    ];
+
+    const tasks: TaskRecord[] = [
+      {
+        id: asTaskId("tsk_a"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        projectId: asProjectId("prj_kernel"),
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: 1,
+        taskKey: "KRN-1",
+        orderKey: "a0",
+        title: "Build sync layer",
+        descriptionMarkdown: "Implement SQLite delta sync",
+        descriptionText: "Implement SQLite delta sync",
+        statusId: asWorkflowStateId("wst_open"),
+        cancelRevertStatusId: null,
+        priority: "p1",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: 5,
+        scheduledDate: "2026-12-08",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 60,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: { points: 5 },
+        tags: ["sync", "backend/db"],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+      {
+        id: asTaskId("tsk_b"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        projectId: null,
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: null,
+        taskKey: null,
+        orderKey: "a1",
+        title: "Write docs",
+        descriptionMarkdown: "",
+        descriptionText: "",
+        statusId: asWorkflowStateId("wst_done"),
+        cancelRevertStatusId: null,
+        priority: "p3",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "completion",
+        spawnedNextTaskId: null,
+        sourceKind: "markdown_mirror",
+        trustTier: "agent_authored",
+        properties: { points: 2 },
+        tags: ["docs"],
+        version: 1,
+        completedAt: "2026-12-07T00:00:00.000Z",
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-07T00:00:00.000Z",
+      },
+    ];
+
+    const taskRes = evaluateViewQueryOnTasks(
+      tasks,
+      schema,
+      viewQueryRequestSchema.parse({
+        entityType: "task",
+        projectId: asProjectId("prj_kernel"),
+        tag: "backend",
+        query: "delta",
+      }),
+    );
+    expect(taskRes.items.map((t) => t.id)).toEqual([asTaskId("tsk_a")]);
+    expect(taskRes.numericAggregates[0]).toEqual({ field: "points", count: 1, sum: 5, avg: 5 });
+
+    const projects: ProjectRecord[] = [
+      {
+        id: asProjectId("prj_kernel"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        name: "Enterprise Kernel V2",
+        slug: "enterprise-kernel-v2",
+        keyPrefix: "KRN",
+        summary: "Core entity generalization",
+        icon: null,
+        color: "#3b82f6",
+        status: "in_progress",
+        leadId: asUserId("usr_owner"),
+        descriptionDocId: null,
+        guidanceDocId: null,
+        startDate: "2026-12-01",
+        targetDate: "2026-12-31",
+        properties: { points: 10 },
+        sortOrder: 0,
+        version: 1,
+        archivedAt: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-08T00:00:00.000Z",
+      },
+    ];
+
+    const projRes = evaluateViewQueryOnProjects(
+      projects,
+      schema,
+      viewQueryRequestSchema.parse({
+        entityType: "project",
+        query: "krn",
+        filter: { status: { op: "eq", value: "in_progress" } },
+      }),
+    );
+    expect(projRes.items.map((p) => p.id)).toEqual([asProjectId("prj_kernel")]);
+    expect(
+      evaluateViewQueryOnProjects(projects, schema, viewQueryRequestSchema.parse({ entityType: "task" })).items,
+    ).toEqual([]);
+    expect(
+      evaluateViewQueryOnProjects(projects, schema, viewQueryRequestSchema.parse({ projectId: asProjectId("prj_other") })).items,
+    ).toEqual([]);
+    expect(
+      evaluateViewQueryOnTasks(tasks, schema, viewQueryRequestSchema.parse({ entityType: "project" })).items,
+    ).toEqual([]);
+    expect(
+      evaluateViewQueryOnTasks(tasks, schema, viewQueryRequestSchema.parse({})).totalCount,
+    ).toBe(2);
+
+    // Kill view-query edge mutants: entityType on documents, mixed type compare, empty sort, non-string relation_doc elements
+    const relSchema: PropertyFieldDefinition[] = [
+      propertyFieldDefinitionSchema.parse({ key: "rel", label: "Rel", type: "relation_doc" }),
+      propertyFieldDefinitionSchema.parse({ key: "val", label: "Val", type: "text" }),
+    ];
+    const mixedDocs: DocumentSummary[] = [
+      {
+        id: asDocumentId("doc_m1"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        kind: "article",
+        title: "Mixed 1",
+        slug: "mixed-1",
+        dailyDate: null,
+        excerpt: "Mixed",
+        tags: [],
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        properties: { rel: [123, "doc_target"], val: "zeta" },
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      },
+      {
+        id: asDocumentId("doc_m2"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        kind: "article",
+        title: "Mixed 2",
+        slug: "mixed-2",
+        dailyDate: null,
+        excerpt: "Mixed",
+        tags: [],
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        properties: { rel: 999, val: "" },
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: asDocumentId("doc_m3"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: asSpaceId("spc_eng"),
+        kind: "article",
+        title: "Mixed 3",
+        slug: "mixed-3",
+        dailyDate: null,
+        excerpt: "Mixed",
+        tags: [],
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        properties: { rel: null, val: 10 },
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      },
+    ];
+    expect(
+      evaluateViewQueryOnDocuments(
+        mixedDocs,
+        relSchema,
+        viewQueryRequestSchema.parse({ entityType: "task" }),
+      ).documents,
+    ).toEqual([]);
+    expect(
+      evaluateViewQueryOnDocuments(
+        mixedDocs,
+        relSchema,
+        viewQueryRequestSchema.parse({ entityType: "document" }),
+        { relatedDocIdFilter: asDocumentId("doc_target") },
+      ).documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_m1")]);
+    expect(
+      evaluateViewQueryOnDocuments(
+        mixedDocs,
+        relSchema,
+        viewQueryRequestSchema.parse({
+          filter: { val: { op: "gt", value: 5 } },
+          sort: { field: "val", dir: "asc" },
+        }),
+      ).documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_m3"), asDocumentId("doc_m1")]);
+    expect(
+      evaluateViewQueryOnDocuments(
+        mixedDocs,
+        relSchema,
+        viewQueryRequestSchema.parse({ sort: { field: "val", dir: "desc" } }),
+      ).documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_m1"), asDocumentId("doc_m3"), asDocumentId("doc_m2")]);
   });
 });

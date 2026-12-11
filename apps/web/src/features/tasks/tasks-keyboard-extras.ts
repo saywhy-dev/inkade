@@ -1,4 +1,4 @@
-import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskId, TaskRecord } from "@inkade/core";
 import { useEventListener } from "usehooks-ts";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 
@@ -6,23 +6,19 @@ export interface UseTasksKeyboardExtrasOptions {
   readonly enabled: boolean;
   readonly isReadOnly: boolean;
   readonly dispatchOpen: boolean;
-  readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
-  readonly activeNodeId: OutlineNodeId | null;
-  readonly onOpenDetail: (item: WorkspaceTaskItem) => void;
-  readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
-  readonly onOpenPriorityPicker: (item: WorkspaceTaskItem) => void;
+  readonly visibleOrderedTasks: readonly TaskRecord[];
+  readonly activeTaskId: TaskId | null;
+  readonly onOpenDetail: (task: TaskRecord) => void;
+  readonly onJumpToContext: (task: TaskRecord) => void;
+  readonly onOpenPriorityPicker: (task: TaskRecord) => void;
 }
 
-/**
- * Capture-phase single-key extras for Tasks (list & board). Owns `Enter` (→ detail drawer),
- * `Shift+Enter` (→ jump to source document context), and `P` (→ open priority picker popover).
- */
 export function useTasksKeyboardExtras({
   enabled,
   isReadOnly,
   dispatchOpen,
   visibleOrderedTasks,
-  activeNodeId,
+  activeTaskId,
   onOpenDetail,
   onJumpToContext,
   onOpenPriorityPicker,
@@ -44,21 +40,21 @@ export function useTasksKeyboardExtras({
         return;
       }
 
-      const activeItem =
-        (activeNodeId
-          ? visibleOrderedTasks.find((item) => item.node.id === activeNodeId)
+      const activeTask =
+        (activeTaskId
+          ? visibleOrderedTasks.find((item) => item.id === activeTaskId)
           : undefined) ?? visibleOrderedTasks[0];
-      if (!activeItem) return;
+      if (!activeTask) return;
 
       if (event.key === "Enter") {
         event.preventDefault();
-        if (event.shiftKey) onJumpToContext(activeItem);
-        else onOpenDetail(activeItem);
+        if (event.shiftKey) onJumpToContext(activeTask);
+        else onOpenDetail(activeTask);
         return;
       }
       if (!isReadOnly && !event.shiftKey && event.key.toLowerCase() === "p") {
         event.preventDefault();
-        onOpenPriorityPicker(activeItem);
+        onOpenPriorityPicker(activeTask);
       }
     },
     undefined,

@@ -24,6 +24,7 @@ import type {
   EngineRuntimeContext,
   ResolveConflictDuplicateInput,
 } from "./engine-types.ts";
+import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
 
 function findPendingFollowupUpdate(
   all: readonly OutboxMutationRecord[],
@@ -111,7 +112,8 @@ async function applyConflictDocumentToReplicaAndSearch(
       entityType: "document",
       entityId: detail.entityId,
       spaceId: existing?.spaceId ?? null,
-      documentId: detail.entityId,
+      scopeRootType: "document",
+      scopeRootId: detail.entityId,
       syncSeq: existing?.syncSeq ?? 0,
       version: detail.serverVersion,
       updatedAt: nowIso,
@@ -177,7 +179,7 @@ export async function resolveConflictAcceptServer(
 ): Promise<void> {
   const appliedDoc = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
-    const detail = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+    const res = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
       if (!target || target.status !== "conflict" || !target.conflictDetail) {
@@ -189,10 +191,29 @@ export async function resolveConflictAcceptServer(
       if (followup) {
         await tx.deleteMutation(followup.mutationId);
       }
-      return detailSnapshot;
+      const removedSeeds = followup ? [target, followup] : [target];
+      const removedIds = new Set(removedSeeds.map((s) => s.mutationId));
+      const remainingAll = all.filter((m) => !removedIds.has(m.mutationId));
+      const blockedIds = await blockTransitiveDependentsInTx(tx, remainingAll, {
+        seeds: removedSeeds,
+        nowIso,
+        errorCode: "CONFLICT_DISCARDED_DEPENDENCY",
+        errorMessage: `Blocked because upstream conflict mutation ${mutationId} was discarded in favor of server version`,
+        includeInFlight: true,
+      });
+      return { detail: detailSnapshot, blockedIds };
     });
-    return { detail, nowIso };
+    return { detail: res.detail, blockedIds: res.blockedIds, nowIso };
   });
+
+  if (appliedDoc.blockedIds.length > 0) {
+    await ctx.recordDiagnostic(
+      "warn",
+      "push",
+      `Blocked ${appliedDoc.blockedIds.length} downstream/group mutation(s) after discarding conflict ${mutationId}`,
+      { blockedMutationIds: appliedDoc.blockedIds },
+    );
+  }
 
   if (appliedDoc.detail) {
     await applyConflictDocumentToReplicaAndSearch(
@@ -334,7 +355,8 @@ export async function resolveConflictDuplicateAsNew(
       entityType: "document",
       entityId: newDocId,
       spaceId: input.spaceId,
-      documentId: newDocId,
+      scopeRootType: "document",
+      scopeRootId: newDocId,
       syncSeq: 0,
       version: 1,
       updatedAt: nowIso,

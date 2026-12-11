@@ -160,7 +160,7 @@ export function hideAllEditorBubbleMenus(editor: Editor): void {
   }
 }
 
-export function resolveEditorScrollTarget(editor: Editor): HTMLElement | Window | undefined {
+function resolveEditorScrollTarget(editor: Editor): HTMLElement | Window | undefined {
   if (typeof window === "undefined") return undefined;
   if (editor.isDestroyed) return window;
 

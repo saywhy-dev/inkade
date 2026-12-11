@@ -1,64 +1,78 @@
 import type { SyncEntityType } from "@inkade/core";
 import type { SyncHydratedEntityItem, SyncScopeFilter } from "../ports/sync.port.ts";
-import type { SqliteRepoContext } from "./helpers.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
 import {
   groupItemsByEntityType,
   hydrateSpaceEntities,
   hydrateWorkspaceEntity,
+  type SyncHydrateContext,
 } from "./sync-hydrate-core.ts";
 import {
   hydrateAttachmentEntities,
-  hydrateArtifactEntities,
+  hydrateDocumentArtifactEntities,
   hydrateDocumentAssetEntities,
   hydrateDocumentEntities,
-  hydrateHighlightCommentEntities,
-  hydrateHighlightEntities,
+  hydrateEntityAttachmentEntities,
+  hydrateEntityCommentEntities,
+  hydrateEntityLinkEntities,
+  hydrateEntityTagEntities,
   hydrateOutlineNodeEntities,
-  hydrateThreadBindingEntities,
 } from "./sync-hydrate-documents.ts";
 import {
   hydrateCalendarEventEntities,
   hydrateContextPackEntities,
+  hydrateEntityPropertySchemaEntities,
   hydrateSavedViewEntities,
-  hydrateSpacePropertySchemaEntities,
   hydrateTemplateEntities,
   hydrateUserPreferencesEntity,
   hydrateWorkspaceTagEntities,
 } from "./sync-hydrate-metadata.ts";
-import type { SyncHydrateContext } from "./sync-hydrate-core.ts";
+import {
+  hydrateFocusSessionEntities,
+  hydrateProjectEntities,
+  hydrateProjectMilestoneEntities,
+  hydrateTaskEntities,
+  hydrateTaskReminderEntities,
+  hydrateThreadBindingEntities,
+  hydrateWorkflowStateEntities,
+} from "./sync-hydrate-work.ts";
 
 type EntityHydrator = (
   hydrate: SyncHydrateContext,
   map: Map<string, number> | undefined,
 ) => SyncHydratedEntityItem[];
 
-/**
- * Entity families in wire order. Every hydrator is scope-aware and side-effect free, so the
- * main entry stays a pure dispatch table instead of one 550-line branching function.
- */
-const ENTITY_HYDRATORS: Readonly<Record<SyncEntityType, EntityHydrator | null>> = {
+const ENTITY_HYDRATORS: Readonly<Record<SyncEntityType, EntityHydrator>> = {
   workspace: hydrateWorkspaceEntity,
   space: hydrateSpaceEntities,
+  workflow_state: hydrateWorkflowStateEntities,
+  project: hydrateProjectEntities,
+  project_milestone: hydrateProjectMilestoneEntities,
   document: hydrateDocumentEntities,
   outline_node: hydrateOutlineNodeEntities,
-  document_highlight: hydrateHighlightEntities,
-  highlight_comment: hydrateHighlightCommentEntities,
+  task: hydrateTaskEntities,
+  entity_tag: hydrateEntityTagEntities,
+  entity_comment: hydrateEntityCommentEntities,
+  entity_link: hydrateEntityLinkEntities,
+  entity_attachment: hydrateEntityAttachmentEntities,
+  entity_property_schema: hydrateEntityPropertySchemaEntities,
   document_template: hydrateTemplateEntities,
   saved_view: hydrateSavedViewEntities,
   workspace_tag: hydrateWorkspaceTagEntities,
-  space_property_schema: hydrateSpacePropertySchemaEntities,
   user_preferences: hydrateUserPreferencesEntity,
   attachment_meta: hydrateAttachmentEntities,
   document_asset: hydrateDocumentAssetEntities,
-  document_artifact: hydrateArtifactEntities,
+  document_artifact: hydrateDocumentArtifactEntities,
   thread_binding: hydrateThreadBindingEntities,
   calendar_event: hydrateCalendarEventEntities,
   context_pack: hydrateContextPackEntities,
+  task_reminder: hydrateTaskReminderEntities,
+  focus_session: hydrateFocusSessionEntities,
 };
 
 /**
- * Hydrates sync entities for Pull responses while enforcing Server-Enforced Scope,
- * stripping server-only `extractedPagesJson` on `document_asset`, and isolating `user_preferences`.
+ * Hydrates sync entities across all 25 SyncEntityTypes while enforcing Server-Enforced Scope,
+ * stripping server-only `extractedPages` on `document_asset`, and isolating `user_preferences`.
  */
 export function hydrateEntitiesForSyncSync(
   ctx: SqliteRepoContext,

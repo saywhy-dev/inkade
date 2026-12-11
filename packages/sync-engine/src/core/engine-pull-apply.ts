@@ -20,7 +20,9 @@ import {
   isSessionExpiredError,
   isTokenRevokedError,
   KNOWN_ENTITY_TYPES,
+  UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
+import { resolveScopeRootForRecord } from "./rebase-replica.ts";
 import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
 import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
 import { evictColdReplicaDocuments } from "./quota-eviction.ts";
@@ -95,7 +97,7 @@ export async function hydratePullEntries(
 
   for (const entry of entries) {
     if (!KNOWN_ENTITY_TYPES.has(entry.entityType)) {
-      continue;
+      throw new UnknownSyncEntityTypeError(entry.entityType, entry.entityId);
     }
     if (isReplicaEntrySupersededByPullWatermark(entry.syncSeq, options?.appliedSeqFloor)) {
       continue;
@@ -126,21 +128,21 @@ export async function hydratePullEntries(
     const spaceId =
       entry.spaceId ??
       (dataRec && typeof dataRec.spaceId === "string" ? asSpaceId(dataRec.spaceId) : null);
-    let documentId = entry.documentId ?? null;
-    if (documentId === null) {
-      if (entry.entityType === "document") {
-        documentId = asDocumentId(entry.entityId);
-      } else if (dataRec && typeof dataRec.documentId === "string") {
-        documentId = asDocumentId(dataRec.documentId);
-      }
-    }
+    const inferredScope = resolveScopeRootForRecord(
+      entry.entityType,
+      entry.entityId,
+      dataRec ?? {},
+    );
+    const scopeRootType = entry.scopeRootType ?? inferredScope.scopeRootType;
+    const scopeRootId = entry.scopeRootId ?? inferredScope.scopeRootId;
 
     puts.push({
       key: `${entry.entityType}:${entry.entityId}`,
       entityType: entry.entityType,
       entityId: entry.entityId,
       spaceId,
-      documentId,
+      scopeRootType,
+      scopeRootId,
       syncSeq: entry.syncSeq,
       version,
       updatedAt,

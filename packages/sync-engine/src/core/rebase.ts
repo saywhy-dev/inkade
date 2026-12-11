@@ -41,13 +41,21 @@ export interface SettlePushResultOutcome {
   readonly blockedMutationIds?: readonly string[] | undefined;
 }
 
-const DELETE_MUTATION_KINDS = new Set<OutboxMutationRecord["op"]["kind"]>([
+export const DELETE_MUTATION_KINDS = new Set<OutboxMutationRecord["op"]["kind"]>([
   "document.trash",
-  "highlight.delete",
-  "highlight_comment.delete",
+  "task.delete",
+  "project.delete",
+  "project_milestone.delete",
+  "workflow_state.delete",
+  "entity_comment.delete",
+  "entity_link.delete",
+  "tag.detach",
+  "attachment.unbind_entity",
+  "entity_property_schema.delete",
   "space.delete",
   "document_template.delete",
   "saved_view.delete",
+  "pdf_annotation.delete",
 ]);
 
 /**
@@ -67,7 +75,9 @@ export async function settlePushResult(
     (result.status === "applied" ||
       result.status === "merged" ||
       result.status === "redirected") &&
-    (result.entity !== undefined || DELETE_MUTATION_KINDS.has(mutation.op.kind));
+    (result.entity !== undefined ||
+      result.assignedFields !== undefined ||
+      DELETE_MUTATION_KINDS.has(mutation.op.kind));
 
   if (shouldApplyReplica) {
     const replicaOutcome = await applySettledEntityToReplica(
@@ -123,8 +133,6 @@ export async function settlePushResult(
     ...(redirectAlias !== undefined ? { redirectAlias } : {}),
     ...(searchUpsertDoc !== undefined ? { searchUpsertDoc } : {}),
     ...(searchDeleteDocId !== undefined ? { searchDeleteDocId } : {}),
-    ...(blockedMutationIds !== undefined && blockedMutationIds.length > 0
-      ? { blockedMutationIds }
-      : {}),
+    ...(blockedMutationIds !== undefined ? { blockedMutationIds } : {}),
   };
 }

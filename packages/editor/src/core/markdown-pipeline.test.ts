@@ -11,6 +11,7 @@ import {
   type MdastLinkNode,
   type MdastRoot,
   parseWikilinkInner,
+  remarkInkadeAgentMentions,
   remarkInkadeCallouts,
   remarkInkadeWikilinks,
 } from "./markdown-pipeline.ts";
@@ -103,11 +104,13 @@ describe("remarkInkadeWikilinks", () => {
   it("shares unified remark/rehype builders and HTML compiler across reader and exporter", () => {
     const remarkPlugins = createInkadeRemarkPlugins({ includeMath: true, includeInkadeSyntax: true });
     const rehypePlugins = createInkadeRehypePlugins({ includeSlug: true, includeMath: true });
-    expect(remarkPlugins).toHaveLength(6);
+    expect(remarkPlugins).toHaveLength(7);
+    expect(remarkPlugins).toContain(remarkInkadeAgentMentions);
     expect(rehypePlugins).toHaveLength(2);
 
     const urlTransform = createInkadeMarkdownUrlTransform({ allowInkadeSchemes: true });
     expect(urlTransform("wikilink:Test")).toBe("wikilink:Test");
+    expect(urlTransform("binding:bnd_1")).toBe("binding:bnd_1");
     expect(urlTransform("javascript:alert(1)")).toBe("");
 
     const html = String(

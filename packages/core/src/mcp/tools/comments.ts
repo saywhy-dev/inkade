@@ -1,0 +1,165 @@
+import { z } from "zod";
+import { ID_PREFIXES, entityCommentIdSchema, threadBindingIdSchema } from "../../ids.ts";
+import {
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_COLORS,
+  commentAnchorKindSchema,
+  commentAnchorSchema,
+  commentColorSchema,
+  entityTypeSchema,
+} from "../../types/index.ts";
+import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
+import { defineToolDefinition } from "../tool-builder.ts";
+
+const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.map((k) => `'${k}'`).join("|");
+const COMMENT_COLORS_LABEL = COMMENT_COLORS.map((c) => `'${c}'`).join("|");
+
+export const COMMENTS_MCP_TOOL_DEFINITIONS = {
+  manage_comment: defineToolDefinition({
+    mcpName: "manage_comment",
+    title: "Manage Entity Comments & Marginalia",
+    toolset: "comments",
+    description:
+      "List, create, reply, update, resolve, or delete entity comments and quote/PDF marginalia (`cmt_*`), with optional @agent binding mention.",
+    whenToUse:
+      "Read or annotate documents, tasks, or projects with threaded comments and text_quote/pdf_region marginalia.",
+    requiredPermission: "append",
+    requiredEntityTypes: ["entity_comment"],
+    actionCategory: "write",
+    mutating: true,
+    idempotentHint: true,
+    openWorldHint: false,
+    inputShape: {
+      action: z
+        .enum(["list", "create", "reply", "update", "resolve", "delete"])
+        .describe("'list', 'create', 'reply', 'update', 'resolve', or 'delete'."),
+      commentId: entityCommentIdSchema
+        .optional()
+        .describe(`Comment ID (${ID_PREFIXES.entityComment}_*); required for update/resolve/delete or root for reply.`),
+      targetType: entityTypeSchema.optional().describe("Target entity type (required for create; filter on list)."),
+      targetId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe(
+          `Target entity ID (${ID_PREFIXES.document}_*, ${ID_PREFIXES.task}_*, ${ID_PREFIXES.project}_*, ${ID_PREFIXES.outlineNode}_*); required for create.`,
+        ),
+      parentId: entityCommentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Parent comment ID (${ID_PREFIXES.entityComment}_*) for threaded reply.`),
+      spaceId: mcpSpaceRefSchema.optional(),
+      anchorKind: commentAnchorKindSchema
+        .optional()
+        .describe(`Anchor kind: ${ANCHOR_KINDS_LABEL} (default 'entity' on create).`),
+      color: commentColorSchema.optional().describe(`Highlight/comment color: ${COMMENT_COLORS_LABEL}.`),
+      anchor: commentAnchorSchema
+        .nullable()
+        .optional()
+        .describe("Quote or PDF region anchor ({ quote, prefixContext, suffixContext, page, rects, nodeId })."),
+      bodyMarkdown: z.string().max(20_000).optional().describe("Comment or reply Markdown body."),
+      status: z
+        .enum(["all", "open", "resolved"])
+        .optional()
+        .describe("Status filter on list ('all'|'open'|'resolved') or target status on update."),
+      mentionBindingId: threadBindingIdSchema
+        .nullable()
+        .optional()
+        .describe(`Structured @agent target binding ID (${ID_PREFIXES.threadBinding}_*) to notify.`),
+      limit: z.number().int().min(1).max(200).optional().describe("Page size on list (1–200; default 50)."),
+    },
+    refineInput: (schema) =>
+      schema.superRefine((val, ctx) => {
+        if (val.action === "create") {
+          if (!val.targetType || !val.targetId) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["targetType"],
+              message: "targetType and targetId are required when action is 'create'",
+            });
+          }
+          const anchorKind = val.anchorKind ?? "entity";
+          if (anchorKind === "text_quote" && !val.anchor?.quote?.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["anchor"],
+              message: "anchor.quote is required when anchorKind is 'text_quote'",
+            });
+          }
+          if (anchorKind === "pdf_region" && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["anchor"],
+              message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
+            });
+          }
+          if (anchorKind === "entity" && !val.bodyMarkdown?.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["bodyMarkdown"],
+              message: "bodyMarkdown is required when anchorKind is 'entity'",
+            });
+          }
+          return;
+        }
+        if (val.action === "reply") {
+          if (!val.commentId && !val.parentId) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["commentId"],
+              message: "commentId or parentId is required when action is 'reply'",
+            });
+          }
+          if (!val.bodyMarkdown?.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["bodyMarkdown"],
+              message: "bodyMarkdown is required when action is 'reply'",
+            });
+          }
+          return;
+        }
+        if ((val.action === "update" || val.action === "resolve" || val.action === "delete") && !val.commentId) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["commentId"],
+            message: `commentId is required when action is '${val.action}'`,
+          });
+        }
+      }),
+    outputShape: {
+      action: z.enum(["list", "create", "reply", "update", "resolve", "delete"]),
+      comment: mcpGenericRecordSchema.optional(),
+      comments: z.array(mcpGenericRecordSchema).optional(),
+      threads: z.array(mcpGenericRecordSchema).optional(),
+      total: z.number().optional(),
+      hasMore: z.boolean().optional(),
+      deleted: z.boolean().optional(),
+    },
+  }),
+
+  reply_comment_thread: defineToolDefinition({
+    mcpName: "reply_comment_thread",
+    title: "Reply Comment Thread",
+    toolset: "comments",
+    description: "Post an agent reply to an entity comment thread (`cmt_*`), optionally resolving it.",
+    whenToUse: "Answer human marginalia or comment feedback after inspecting or patching the target.",
+    requiredPermission: "append",
+    requiredEntityTypes: ["entity_comment"],
+    actionCategory: "write",
+    mutating: true,
+    openWorldHint: false,
+    inputShape: {
+      commentId: entityCommentIdSchema.describe(`Root comment ID (${ID_PREFIXES.entityComment}_*).`),
+      bodyMarkdown: z.string().trim().min(1).max(10_000).describe("Reply Markdown."),
+      resolve: z.boolean().optional().describe("Resolve thread after replying."),
+    },
+    outputShape: {
+      comment: mcpGenericRecordSchema.optional(),
+      rootComment: mcpGenericRecordSchema.optional(),
+      resolved: z.boolean().optional(),
+    },
+  }),
+} as const;

@@ -8,11 +8,14 @@ import {
   type CreateTaskInput,
   type DocumentId,
   type DocumentRecord,
+  type ProjectId,
   type Space,
   type SpaceId,
   type TaskPriority,
+  type TaskRecord,
+  type TaskScheduleSlot,
   type UpdateTaskInput,
-  type WorkspaceTaskItem,
+  type WorkflowStateId,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
@@ -26,25 +29,30 @@ export interface NoteConversionResult {
   readonly nextNote: string;
   readonly beforeNote: string;
   readonly wikilinkSnippet: string;
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
 }
 
 export function buildQuickAddCreateInput(options: {
   readonly rawText: string;
-  readonly noteMarkdown?: string | undefined;
-  readonly documentId?: DocumentId | undefined;
+  readonly descriptionMarkdown?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: "today" | "morning" | "afternoon" | "evening" | null | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
   readonly priority?: TaskPriority | undefined;
   readonly todayStr: string;
   readonly tomorrowStr: string;
   readonly quickAddPreset: QuickAddPreset;
   readonly spaceFilter: SpaceId | null;
+  readonly spaces: readonly Space[];
 }): CreateTaskInput {
   const {
     rawText,
-    noteMarkdown,
-    documentId,
+    descriptionMarkdown,
+    spaceId,
+    projectId,
+    statusId,
     scheduledDate,
     scheduledSlot,
     priority,
@@ -52,6 +60,7 @@ export function buildQuickAddCreateInput(options: {
     tomorrowStr,
     quickAddPreset,
     spaceFilter,
+    spaces,
   } = options;
 
   const refDate = parseIsoToLocalCalendarDate(todayStr);
@@ -62,18 +71,21 @@ export function buildQuickAddCreateInput(options: {
   else if (quickAddPreset === "tomorrow") effectiveScheduledDate = tomorrowStr;
   else if (quickAddPreset === "anytime") effectiveScheduledDate = null;
 
-  let effectiveSlot = parsed.scheduledSlot ?? scheduledSlot;
+  let effectiveSlot = parsed.scheduledSlot ?? scheduledSlot ?? undefined;
   if (effectiveSlot === undefined && quickAddPreset === "tonight" && effectiveScheduledDate === todayStr) {
     effectiveSlot = "evening";
   }
 
+  const targetSpaceId = spaceId ?? resolveDefaultWritableSpaceId(spaces, undefined, spaceFilter ?? undefined);
+
   return {
-    title: rawText,
+    spaceId: targetSpaceId,
+    title: parsed.title.trim() || rawText.trim(),
     parseQuickSyntax: true,
     referenceDate: todayStr,
-    ...(noteMarkdown?.trim() ? { noteMarkdown: noteMarkdown.trim() } : {}),
-    ...(documentId ? { documentId } : {}),
-    ...(spaceFilter !== null && !documentId ? { spaceId: spaceFilter } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
+    ...(statusId !== undefined ? { statusId } : {}),
+    ...(descriptionMarkdown?.trim() ? { descriptionMarkdown: descriptionMarkdown.trim() } : {}),
     ...(scheduledDate !== undefined
       ? { scheduledDate }
       : parsed.scheduledDate === undefined
@@ -87,8 +99,12 @@ export function buildQuickAddCreateInput(options: {
     ...(parsed.scheduledStartMin !== undefined
       ? { scheduledStartMin: parsed.scheduledStartMin }
       : {}),
+    ...(parsed.durationMin !== undefined ? { durationMin: parsed.durationMin } : {}),
     ...(parsed.dueDate !== undefined ? { dueDate: parsed.dueDate } : {}),
-    ...(priority !== undefined ? { priority } : {}),
+    ...(parsed.dueTimeMin !== undefined ? { dueTimeMin: parsed.dueTimeMin } : {}),
+    ...(parsed.recurrenceRule !== undefined ? { recurrenceRule: parsed.recurrenceRule } : {}),
+    ...(parsed.tags?.length ? { tags: [...parsed.tags] } : {}),
+    ...(priority !== undefined ? { priority } : parsed.priority ? { priority: parsed.priority } : {}),
   };
 }
 
@@ -104,16 +120,18 @@ export function buildScheduleUpdateInput(patch: TaskSchedulePatch): UpdateTaskIn
     ...(derivedSlot !== undefined ? { scheduledSlot: derivedSlot } : {}),
     ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
     ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+    ...(patch.priority !== undefined ? { priority: patch.priority ?? "none" } : {}),
     ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
     ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+    ...(patch.statusId !== undefined ? { statusId: patch.statusId } : {}),
+    ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
   };
 }
 
 export async function convertTaskNoteToDocument(options: {
   readonly client: InkadeClient;
   readonly spaces: readonly Space[];
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly noteMarkdown: string;
   readonly t: SharedI18nTranslateFn;
   readonly createArticle?: (input: {
@@ -122,20 +140,15 @@ export async function convertTaskNoteToDocument(options: {
     readonly title: string;
     readonly contentMarkdown: string;
   }) => Promise<DocumentRecord>;
-  readonly updateTaskNote?: (item: WorkspaceTaskItem, noteMarkdown: string) => Promise<void>;
+  readonly updateTaskNote?: (task: TaskRecord, descriptionMarkdown: string) => Promise<void>;
 }): Promise<NoteConversionResult> {
-  const { client, spaces, item, noteMarkdown, t, createArticle, updateTaskNote } = options;
+  const { client, spaces, task, noteMarkdown, t, createArticle, updateTaskNote } = options;
   const trimmedNote = noteMarkdown.trim();
   if (!trimmedNote) throw new Error(t("validation.required"));
 
-  const targetSpaceId = resolveDefaultWritableSpaceId(
-    spaces,
-    undefined,
-    item.document.dailyDate ? undefined : item.document.spaceId,
-  );
+  const targetSpaceId = resolveDefaultWritableSpaceId(spaces, undefined, task.spaceId);
   const rawTitle = (
-    item.node.contentText ||
-    item.node.contentMarkdown ||
+    task.title ||
     trimmedNote.split("\n")[0]?.replace(/^#+\s*/, "") ||
     ""
   )
@@ -152,35 +165,42 @@ export async function convertTaskNoteToDocument(options: {
   const article = createArticle
     ? await createArticle(articleInput)
     : await client.documents.create(articleInput);
+
+  await client.links.create({
+    srcType: "task",
+    srcId: task.id,
+    dstType: "document",
+    dstId: article.id,
+    relationKind: "relates_to",
+  }).catch(() => undefined);
+
   const wikilinkSnippet = formatDocumentWikilinkTarget(article, untitled);
   if (updateTaskNote) {
-    await updateTaskNote(item, wikilinkSnippet);
+    await updateTaskNote(task, wikilinkSnippet);
   } else {
-    await client.tasks.update(item.taskId ?? item.node.id, { noteMarkdown: wikilinkSnippet });
+    await client.tasks.update(task.id, { descriptionMarkdown: wikilinkSnippet });
   }
-  return { article, nextNote: wikilinkSnippet, beforeNote: noteMarkdown, wikilinkSnippet, item };
+  return { article, nextNote: wikilinkSnippet, beforeNote: noteMarkdown, wikilinkSnippet, task };
 }
 
 export async function undoTaskNoteConversion(options: {
   readonly client: InkadeClient;
   readonly result: NoteConversionResult;
-  readonly updateTaskNote?: (item: WorkspaceTaskItem, noteMarkdown: string) => Promise<void>;
+  readonly updateTaskNote?: (task: TaskRecord, descriptionMarkdown: string) => Promise<void>;
   readonly trashArticle?: (documentId: DocumentId) => Promise<void>;
 }): Promise<void> {
   const { client, result, updateTaskNote, trashArticle } = options;
-  const { article, nextNote, beforeNote, wikilinkSnippet, item } = result;
-  const targetId = item.taskId ?? item.node.id;
-  const liveNodes = await client.outlineNodes.list(item.document.id).catch(() => []);
-  const liveNode = liveNodes.find((n) => n.id === item.node.id);
-  const currentNote = liveNode?.noteMarkdown ?? nextNote;
+  const { article, nextNote, beforeNote, wikilinkSnippet, task } = result;
+  const liveTask = await client.tasks.get(task.id).catch(() => task);
+  const currentNote = liveTask.descriptionMarkdown || nextNote;
   const revertedNote =
     currentNote === nextNote
       ? beforeNote
       : currentNote.replace(wikilinkSnippet, beforeNote).trim();
   if (updateTaskNote) {
-    await updateTaskNote(item, revertedNote);
+    await updateTaskNote(task, revertedNote);
   } else {
-    await client.tasks.update(targetId, { noteMarkdown: revertedNote });
+    await client.tasks.update(task.id, { descriptionMarkdown: revertedNote });
   }
   if (trashArticle) {
     await trashArticle(article.id);

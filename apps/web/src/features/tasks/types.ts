@@ -1,18 +1,22 @@
 import type {
+  ProjectId,
   SpaceId,
   TaskBucket,
   TaskPriority,
-  TaskSourceEngine,
+  TaskRecord,
+  TasksBoardGroupBy,
+  TasksGroupFilter,
   TasksQuickAddPreset,
   TasksStatusFilter,
-  WorkspaceTaskItem,
+  TasksViewMode,
+  WorkflowStateId,
 } from "@inkade/core";
 
-export type TasksBoardGroupMode = "schedule" | "priority";
-export type TasksWorkspaceMode = "list" | "board" | "agenda";
+export type TasksBoardGroupMode = TasksBoardGroupBy;
+export type ExtendedTasksBoardGroupMode = TasksBoardGroupMode | "status" | "project";
+export type TasksWorkspaceMode = TasksViewMode;
 export type TaskStatusFilter = "all" | "open" | "completed";
-export type TaskGroupFilter = "all" | "today" | "overdue" | "anytime" | "ade";
-export type TaskSourceEngineFilter = "all" | TaskSourceEngine;
+export type TaskGroupFilter = TasksGroupFilter;
 export type QuickAddPreset = TasksQuickAddPreset;
 
 export interface TasksViewUrlState {
@@ -20,8 +24,9 @@ export interface TasksViewUrlState {
   readonly boardGroup?: TasksBoardGroupMode | undefined;
   readonly group?: TaskGroupFilter | undefined;
   readonly status?: TasksStatusFilter | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly priority?: TaskPriority | undefined;
-  readonly engine?: TaskSourceEngine | undefined;
+  readonly project?: ProjectId | undefined;
   readonly space?: SpaceId | undefined;
   readonly tag?: string | undefined;
   readonly q?: string | undefined;
@@ -54,7 +59,7 @@ export interface TaskKpiGroup {
   readonly tone?: "warning" | "primary" | undefined;
 }
 
-export type TasksBucketedGroups = Record<TaskBucket, WorkspaceTaskItem[]>;
+export type TasksBucketedGroups = Record<TaskBucket, TaskRecord[]>;
 
 export type TaskSectionIconKey =
   | "alert"
@@ -90,5 +95,5 @@ export type TasksFlatVirtualRow =
   | {
       readonly kind: "task";
       readonly key: string;
-      readonly item: WorkspaceTaskItem;
+      readonly task: TaskRecord;
     };

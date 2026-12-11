@@ -54,23 +54,27 @@ describe("scoped token existence oracle", () => {
     const hiddenId = (JSON.parse(hiddenDoc.text) as { readonly document: { readonly id: string } })
       .document.id;
 
-    const highlight = await call(`/api/v1/documents/${hiddenId}/highlights`, {
+    const comment = await call("/api/v1/comments", {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ quote: "oracle", startOffset: 0, endOffset: 3 }),
+      body: JSON.stringify({
+        targetType: "document",
+        targetId: hiddenId,
+        anchorKind: "text_quote",
+        anchor: { quote: "oracle" },
+        bodyMarkdown: "oracle note",
+      }),
     });
-    const highlightId = (
-      JSON.parse(highlight.text) as {
-        readonly highlight?: { readonly id: string };
-        readonly id?: string;
-      }
-    );
-    const realHighlightId = highlightId.highlight?.id ?? highlightId.id;
+    const commentBody = JSON.parse(comment.text) as {
+      readonly comment?: { readonly id: string };
+      readonly id?: string;
+    };
+    const realCommentId = commentBody.comment?.id ?? commentBody.id;
 
     const task = await call("/api/v1/tasks", {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ title: "oracle task", documentId: hiddenId }),
+      body: JSON.stringify({ spaceId: "spc_inbox", title: "oracle task" }),
     });
     const taskBody = JSON.parse(task.text) as {
       readonly task?: { readonly id: string };
@@ -97,7 +101,7 @@ describe("scoped token existence oracle", () => {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({
-        documentId: hiddenId,
+        target: { entityType: "document", entityId: hiddenId },
         adeKind: "bb",
         externalThreadId: "oracle-thread",
         title: "oracle binding",
@@ -182,26 +186,18 @@ describe("scoped token existence oracle", () => {
         randomId: RANDOM_DOC_ID,
       },
       {
-        name: "GET /documents/:id/highlights",
-        path: (id) => `/api/v1/documents/${id}/highlights`,
+        name: "GET /comments/:id",
+        path: (id) => `/api/v1/comments/${id}`,
         method: "GET",
-        realId: hiddenId,
-        randomId: RANDOM_DOC_ID,
+        realId: realCommentId ?? "cmt_missing",
+        randomId: "cmt_zzzzzzzzzzzz9999",
       },
       {
-        name: "GET /highlights/:id/comments",
-        path: (id) => `/api/v1/highlights/${id}/comments`,
-        method: "GET",
-        realId: realHighlightId ?? "hl_missing",
-        randomId: "hl_zzzzzzzzzzzz9999",
-      },
-      {
-        name: "PATCH /tasks/:taskId",
+        name: "GET /tasks/:taskId",
         path: (id) => `/api/v1/tasks/${id}`,
-        method: "PATCH",
+        method: "GET",
         realId: taskId ?? "tsk_missing",
         randomId: "tsk_zzzzzzzzzzzz9999",
-        body: { title: "oracle mutation" },
       },
       {
         name: "GET /spaces/:id",
@@ -367,22 +363,24 @@ describe("scoped token existence oracle · secondary resource families", () => {
     };
     const artifactId = artifactBody.artifact?.id ?? artifactBody.id;
 
-    const highlightText = (
-      await json(`/api/v1/documents/${hiddenDocId}/highlights`, "POST", {
-        quote: "oracle",
-        startOffset: 0,
-        endOffset: 6,
+    const commentText = (
+      await json("/api/v1/comments", "POST", {
+        targetType: "document",
+        targetId: hiddenDocId,
+        anchorKind: "text_quote",
+        anchor: { quote: "oracle" },
+        bodyMarkdown: "oracle note",
       })
     ).text;
-    const highlightBody = JSON.parse(highlightText) as {
-      readonly highlight?: { readonly id: string };
+    const commentBody = JSON.parse(commentText) as {
+      readonly comment?: { readonly id: string };
       readonly id?: string;
     };
-    const highlightId = highlightBody.highlight?.id ?? highlightBody.id;
+    const commentId = commentBody.comment?.id ?? commentBody.id;
 
     const bindingText = (
       await json("/api/v1/thread-bindings", "POST", {
-        documentId: hiddenDocId,
+        target: { entityType: "document", entityId: hiddenDocId },
         adeKind: "bb",
         externalThreadId: "oracle-thread-families",
         title: "oracle binding",
@@ -435,6 +433,19 @@ describe("scoped token existence oracle · secondary resource families", () => {
     const briefingJobId = (JSON.parse(briefingText) as { readonly job?: { readonly id: string } })
       .job?.id;
 
+    const secretTaskBody = JSON.parse(
+      (
+        await json("/api/v1/tasks", "POST", {
+          spaceId: "spc_inbox",
+          title: "oracle secret task",
+        })
+      ).text,
+    ) as {
+      readonly task?: { readonly id: string };
+      readonly id?: string;
+    };
+    const secretTaskId = secretTaskBody.task?.id ?? secretTaskBody.id;
+
     // Visible source document for the link-target oracle.
     const allowedDocId = (
       JSON.parse(
@@ -467,7 +478,8 @@ describe("scoped token existence oracle · secondary resource families", () => {
 
     expect(nodeId).toBeDefined();
     expect(artifactId).toBeDefined();
-    expect(highlightId).toBeDefined();
+    expect(commentId).toBeDefined();
+    expect(secretTaskId).toBeDefined();
     expect(bindingId).toBeDefined();
     expect(pdfAssetId).toBeDefined();
     expect(briefingJobId).toBeDefined();
@@ -484,13 +496,36 @@ describe("scoped token existence oracle · secondary resource families", () => {
     };
     const randomAbsent = {
       artifact: "art_zzzzzzzzzzzz9999",
-      highlight: "hl_zzzzzzzzzzzz9999",
+      comment: "cmt_zzzzzzzzzzzz9999",
       binding: "bnd_zzzzzzzzzzzz9999",
       attachment: "att_zzzzzzzzzzzz9999",
       pdf: "ast_zzzzzzzzzzzz9999",
       node: "nod_zzzzzzzzzzzz9999",
+      task: "tsk_zzzzzzzzzzzz9999",
     };
     const families: readonly Family[] = [
+      {
+        name: "GET /tasks/:id",
+        method: "GET",
+        path: (id) => `/api/v1/tasks/${id}`,
+        realId: secretTaskId as string,
+        absentId: randomAbsent.task,
+      },
+      {
+        name: "PATCH /tasks/:id",
+        method: "PATCH",
+        path: (id) => `/api/v1/tasks/${id}`,
+        realId: secretTaskId as string,
+        absentId: randomAbsent.task,
+        body: { title: "oracle task patched" },
+      },
+      {
+        name: "DELETE /tasks/:id",
+        method: "DELETE",
+        path: (id) => `/api/v1/tasks/${id}`,
+        realId: secretTaskId as string,
+        absentId: randomAbsent.task,
+      },
       {
         name: "PATCH /documents/:id",
         method: "PATCH",
@@ -522,7 +557,7 @@ describe("scoped token existence oracle · secondary resource families", () => {
         absentId: RANDOM_DOC_ID,
         bodyFor: (id) => ({ targetDocumentId: id }),
       },
-      ...["nodes", "backlinks", "revisions", "comment-threads", "artifacts", "highlights"].map(
+      ...["nodes", "backlinks", "revisions", "artifacts"].map(
         (suffix): Family => ({
           name: `GET /documents/:id/${suffix}`,
           method: "GET",
@@ -600,55 +635,41 @@ describe("scoped token existence oracle · secondary resource families", () => {
         body: { handoffNote: "oracle" },
       },
       {
-        name: "GET /highlights/:id/comments",
+        name: "GET /comments/:id",
         method: "GET",
-        path: (id) => `/api/v1/highlights/${id}/comments`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
+        path: (id) => `/api/v1/comments/${id}`,
+        realId: commentId as string,
+        absentId: randomAbsent.comment,
       },
       {
-        name: "POST /highlights/:id/comments",
+        name: "POST /comments/:id/replies",
         method: "POST",
-        path: (id) => `/api/v1/highlights/${id}/comments`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
+        path: (id) => `/api/v1/comments/${id}/replies`,
+        realId: commentId as string,
+        absentId: randomAbsent.comment,
         body: { bodyMarkdown: "oracle comment" },
       },
       {
-        name: "PATCH /highlights/:id",
+        name: "PATCH /comments/:id",
         method: "PATCH",
-        path: (id) => `/api/v1/highlights/${id}`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
-        body: { color: "blue" },
+        path: (id) => `/api/v1/comments/${id}`,
+        realId: commentId as string,
+        absentId: randomAbsent.comment,
+        body: { color: "sky" },
       },
       {
-        name: "DELETE /highlights/:id",
+        name: "DELETE /comments/:id",
         method: "DELETE",
-        path: (id) => `/api/v1/highlights/${id}`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
+        path: (id) => `/api/v1/comments/${id}`,
+        realId: commentId as string,
+        absentId: randomAbsent.comment,
       },
       {
-        name: "POST /highlights/:id/resolve",
+        name: "POST /comments/:id/dispatch",
         method: "POST",
-        path: (id) => `/api/v1/highlights/${id}/resolve`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
-      },
-      {
-        name: "POST /highlights/:id/reopen",
-        method: "POST",
-        path: (id) => `/api/v1/highlights/${id}/reopen`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
-      },
-      {
-        name: "POST /highlights/:id/send-to-agent",
-        method: "POST",
-        path: (id) => `/api/v1/highlights/${id}/send-to-agent`,
-        realId: highlightId as string,
-        absentId: randomAbsent.highlight,
+        path: (id) => `/api/v1/comments/${id}/dispatch`,
+        realId: commentId as string,
+        absentId: randomAbsent.comment,
         body: {},
       },
       {

@@ -1,4 +1,4 @@
-import { sha256Hex, type WorkspaceId } from "@inkade/core";
+import { sha256Hex, SYNC_SCHEMA_VERSION, type WorkspaceId } from "@inkade/core";
 import type {
   LocalOutboxStore,
   SyncNamespaceInput,
@@ -29,7 +29,7 @@ export interface AccountSwitchGuardResult {
 
 /**
  * Derives a deterministic 24-hex-char namespace identifier isolating local stores
- * by server instance (or origin fallback), workspace, and principal.
+ * by schema version, server instance (or origin fallback), workspace, and principal.
  */
 export function computeSyncNamespace(input: SyncNamespaceInput): string {
   const identity =
@@ -38,7 +38,9 @@ export function computeSyncNamespace(input: SyncNamespaceInput): string {
     input.serverInstanceId.length > 0
       ? input.serverInstanceId
       : input.serverOrigin;
-  return sha256Hex(`${identity}|${input.workspaceId}|${input.principalId}`).slice(0, 24);
+  return sha256Hex(
+    `${SYNC_SCHEMA_VERSION}|${identity}|${input.workspaceId}|${input.principalId}`,
+  ).slice(0, 24);
 }
 
 /**

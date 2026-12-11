@@ -240,6 +240,13 @@ describe("GlobalStatusBannerHost", () => {
       clickAriaButton(harness.container, "Dismiss Safari notice");
       expect(safariDismissed).toBe(1);
 
+      act(() => {
+        sessionConnectivityStore.setDroppedLegacyMutations({ count: 3, dismissed: false });
+      });
+      const droppedBanner = harness.container.querySelector('[data-banner-kind="dropped_legacy_mutations"]');
+      expect(droppedBanner?.textContent).toContain("3");
+      clickAriaButton(harness.container, "Dismiss legacy offline queue notice");
+
       expect(harness.container.querySelectorAll('[data-testid="global-status-banner"]').length).toBe(0);
     } finally {
       await handle.unmount();

@@ -1,25 +1,26 @@
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { InkadeRichText } from "@inkade/editor/render";
-import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
+import type { CommentColor, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
 import { MapPinIcon, TrashIcon } from "@inkade/ui/icons";
 import { useState } from "react";
+import { getCommentQuote, isTextQuoteComment } from "../../shared/comment-helpers.ts";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import type { NoteSaveState } from "../stores/sidepanel-store.ts";
 
 export interface SidePanelHighlightsCardProps {
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly noteDrafts: Readonly<Record<string, string>>;
   readonly noteSaveStates: Readonly<Record<string, NoteSaveState>>;
   readonly driftedHighlightIds: readonly string[];
-  readonly busyHlId: HighlightId | null;
-  readonly onUpdateColor: (highlightId: HighlightId, color: HighlightColor) => void;
-  readonly onLocate: (highlightId: HighlightId) => void;
-  readonly onDelete: (hl: DocumentHighlight) => void;
-  readonly onNoteChange: (highlightId: HighlightId, value: string) => void;
-  readonly onFlushNoteNow: (highlightId: HighlightId) => void;
+  readonly busyHlId: EntityCommentId | null;
+  readonly onUpdateColor: (highlightId: EntityCommentId, color: CommentColor) => void;
+  readonly onLocate: (highlightId: EntityCommentId) => void;
+  readonly onDelete: (hl: EntityCommentRecord) => void;
+  readonly onNoteChange: (highlightId: EntityCommentId, value: string) => void;
+  readonly onFlushNoteNow: (highlightId: EntityCommentId) => void;
 }
 
 export function SidePanelHighlightsCard({
@@ -35,7 +36,7 @@ export function SidePanelHighlightsCard({
   onFlushNoteNow,
 }: SidePanelHighlightsCardProps) {
   const { t } = useInkadeTranslation();
-  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
+  const [editingHighlightId, setEditingHighlightId] = useState<EntityCommentId | null>(null);
 
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
@@ -45,7 +46,8 @@ export function SidePanelHighlightsCard({
       {highlights.length > 0 ? (
         highlights.map((hl, index) => {
           const saveState = noteSaveStates[hl.id];
-          const isDiscussion = hl.anchorKind === "document" || hl.quote.trim().length === 0;
+          const quote = getCommentQuote(hl);
+          const isDiscussion = !isTextQuoteComment(hl);
           const isDrifted = !isDiscussion && driftedHighlightIds.includes(hl.id);
           let saveStateLabel = "";
           if (saveState === "saving") saveStateLabel = t("clipper.noteSaving");
@@ -62,7 +64,7 @@ export function SidePanelHighlightsCard({
                   style={{ background: HIGHLIGHT_SWATCH_CSS[hl.color] }}
                 />
                 <span className={isDiscussion ? "min-w-0 flex-1 font-medium" : "min-w-0 flex-1"}>
-                  {isDiscussion ? t("document.discussionsTitle") : hl.quote}
+                  {isDiscussion ? t("clipper.discussionsTitle") : quote}
                 </span>
               </div>
               {isDrifted ? (
@@ -75,7 +77,7 @@ export function SidePanelHighlightsCard({
                     label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
                     showLabel
                     size="xs"
-                    value={hl.quote}
+                    value={quote}
                     variant="outline"
                   />
                 </div>

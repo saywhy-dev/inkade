@@ -9,25 +9,34 @@ import type {
   DocumentAssetId,
   DocumentId,
   DocumentKind,
-  HighlightColor,
-  HighlightId,
-  HighlightStatus,
+  EntityCommentId,
+  EntityType,
   InboxFeedQuery,
   ListBridgeSessionsInput,
   ListCalendarEventsQuery,
   OutlineNodeId,
+  ParsedListEntityCommentsQuery,
+  ParsedListEntityLinksQuery,
+  ParsedListTasksQuery,
   PollWakeEventsInput,
+  ProjectId,
+  ProjectStatus,
+  PropertySchemaScopeType,
   SemanticSearchMode,
   SpaceId,
-  TaskBucket,
-  TaskPriority,
-  TaskSourceEngine,
-  TemplateId,
+  TaskId,
   ViewQueryRequestInput,
+  WorkflowScopeType,
+  WorkflowStateId,
   WorkspaceGraphQuery,
   WorkspaceId,
 } from "@inkade/core";
 import type { ListBriefingRunsParams } from "./resources/briefings.ts";
+import type {
+  DiscoverSchemaInput,
+  QueryEntitiesInput,
+  ResolveGuidanceInput,
+} from "./resources/entities.ts";
 
 export interface DocumentListFilter {
   readonly spaceId?: SpaceId | undefined;
@@ -42,48 +51,55 @@ export interface DocumentListFilter {
   readonly offset?: number | undefined;
 }
 
-export interface WorkspaceHighlightsListFilter {
-  readonly spaceId?: SpaceId | undefined;
-  readonly tag?: string | undefined;
-  readonly color?: HighlightColor | undefined;
-  readonly status?: HighlightStatus | undefined;
-  readonly kind?: DocumentKind | undefined;
-  readonly query?: string | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-}
-
 export interface UnifiedSearchQueryFilter {
   readonly query: string;
   readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly entityType?: EntityType | undefined;
   readonly kind?: DocumentKind | undefined;
   readonly tag?: string | undefined;
   readonly limit?: number | undefined;
 }
 
 export interface ThreadBindingListFilter {
-  readonly documentId?: DocumentId | undefined;
-  readonly nodeId?: OutlineNodeId | undefined;
+  readonly targetType?: EntityType | undefined;
+  readonly targetId?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
   readonly status?: AdeThreadStatus | undefined;
 }
 
-export interface TaskListFilter {
-  readonly status?: "open" | "completed" | "all" | undefined;
-  readonly sourceEngine?: TaskSourceEngine | undefined;
+export type TaskListFilter = Partial<ParsedListTasksQuery>;
+
+export interface ProjectListFilter {
   readonly spaceId?: SpaceId | undefined;
-  readonly docId?: DocumentId | undefined;
-  readonly tag?: string | undefined;
-  readonly priority?: TaskPriority | undefined;
-  readonly bucket?: TaskBucket | undefined;
-  readonly scheduledDate?: string | undefined;
-  readonly dueDate?: string | undefined;
-  readonly includeAnytime?: boolean | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
+  readonly status?: ProjectStatus | undefined;
+  readonly includeArchived?: boolean | undefined;
+}
+
+export interface WorkflowStateListFilter {
+  readonly scopeType?: WorkflowScopeType | undefined;
+  readonly scopeId?: string | undefined;
+}
+
+export type EntityCommentsListFilter = Partial<ParsedListEntityCommentsQuery>;
+export type EntityLinksListFilter = Partial<ParsedListEntityLinksQuery>;
+
+export interface PropertySchemasListFilter {
+  readonly entityType?: EntityType | undefined;
+  readonly scopeType?: PropertySchemaScopeType | undefined;
+  readonly scopeId?: string | undefined;
+}
+
+export interface EntityAttachmentsListFilter {
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly attachmentId?: AttachmentId | undefined;
 }
 
 export interface AuditLogListFilter {
   readonly tokenId?: ApiTokenId | undefined;
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
   readonly documentId?: DocumentId | undefined;
   readonly batchId?: AuditBatchId | undefined;
   readonly decision?: AuditDecision | undefined;
@@ -122,10 +138,6 @@ export const inkadeQueryKeys = {
   tags: () => queryCollectionKey("tags"),
   inboxFeedPrefix: () => queryCollectionKey("inbox-feed"),
   inboxFeed: (query: InboxFeedQuery = {}) => queryCollectionKey("inbox-feed", query),
-  spaceSchemas: () => queryCollectionKey("space-schemas"),
-  spaceSchemaPrefix: () => queryCollectionKey("space-schema"),
-  spaceSchema: (spaceId: SpaceId, templateId?: TemplateId) =>
-    queryCollectionKey("space-schema", spaceId, { templateId }),
   viewQueryPrefix: () => queryCollectionKey("view-query"),
   viewQuery: (input: ViewQueryRequestInput) => queryCollectionKey("view-query", input),
   documentsPrefix: () => queryCollectionKey("documents"),
@@ -149,8 +161,14 @@ export const inkadeQueryKeys = {
   threadBindings: (filter: ThreadBindingListFilter = {}) =>
     queryCollectionKey("thread-bindings", filter),
   searchPrefix: () => queryCollectionKey("search"),
-  search: (query: string, spaceId?: SpaceId, kind?: DocumentKind, tag?: string) =>
-    queryCollectionKey("search", { query, spaceId, kind, tag }),
+  search: (
+    query: string,
+    spaceId?: SpaceId,
+    kind?: DocumentKind,
+    tag?: string,
+    projectId?: ProjectId,
+    entityType?: EntityType,
+  ) => queryCollectionKey("search", { query, spaceId, kind, tag, projectId, entityType }),
   unifiedSearchPrefix: () => queryCollectionKey("unified-search"),
   unifiedSearch: (filter: UnifiedSearchQueryFilter) =>
     queryCollectionKey("unified-search", filter),
@@ -161,7 +179,9 @@ export const inkadeQueryKeys = {
     spaceId?: SpaceId,
     kind?: DocumentKind,
     tag?: string,
-  ) => queryCollectionKey("semantic-search", { query, mode, spaceId, kind, tag }),
+    projectId?: ProjectId,
+    entityType?: EntityType,
+  ) => queryCollectionKey("semantic-search", { query, mode, spaceId, kind, tag, projectId, entityType }),
   relatedDocumentsPrefix: () => queryCollectionKey("related-documents"),
   relatedDocuments: (documentId: DocumentId, limit = 10) =>
     queryCollectionKey("related-documents", documentId, limit),
@@ -169,35 +189,70 @@ export const inkadeQueryKeys = {
   scopeRules: () => queryCollectionKey("scope-rules"),
   attachment: (attachmentId: AttachmentId) => queryCollectionKey("attachment", attachmentId),
   attachmentsPrefix: () => queryCollectionKey("attachments"),
-  attachments: (filter: { documentId?: DocumentId; orphanOnly?: boolean } = {}) =>
+  attachments: (filter: { entityType?: EntityType; entityId?: string; orphanOnly?: boolean } = {}) =>
     queryCollectionKey("attachments", filter),
   workspaceSummary: () => queryCollectionKey("workspace-summary"),
   storageBuckets: () => queryCollectionKey("storage-buckets"),
   threadConflictsPrefix: () => queryCollectionKey("thread-conflicts"),
-  threadConflicts: (documentId?: DocumentId) =>
-    queryCollectionKey("thread-conflicts", { documentId }),
+  threadConflicts: (targetType?: EntityType, targetId?: string) =>
+    queryCollectionKey("thread-conflicts", { targetType, targetId }),
   tasksPrefix: () => queryCollectionKey("tasks"),
   tasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter),
+  taskPrefix: () => queryCollectionKey("task"),
+  task: (taskId: TaskId) => queryCollectionKey("task", taskId),
+  taskSubtasksPrefix: () => queryCollectionKey("task-subtasks"),
+  taskSubtasks: (taskId: TaskId) => queryCollectionKey("task-subtasks", taskId),
+  taskReminders: (taskId: TaskId) => queryCollectionKey("task-reminders", taskId),
+  taskFocusSessions: (taskId: TaskId) => queryCollectionKey("task-focus-sessions", taskId),
+  taskAssignments: (taskId: TaskId) => queryCollectionKey("task-assignments", taskId),
+  projectsPrefix: () => queryCollectionKey("projects"),
+  projects: (filter: ProjectListFilter = {}) => queryCollectionKey("projects", filter),
+  projectPrefix: () => queryCollectionKey("project"),
+  project: (projectId: ProjectId) => queryCollectionKey("project", projectId),
+  projectMilestones: (projectId: ProjectId) => queryCollectionKey("project-milestones", projectId),
+  projectGuidance: (projectId: ProjectId) => queryCollectionKey("project-guidance", projectId),
+  workflowStatesPrefix: () => queryCollectionKey("workflow-states"),
+  workflowStates: (filter: WorkflowStateListFilter = {}) =>
+    queryCollectionKey("workflow-states", filter),
+  workflowStatePrefix: () => queryCollectionKey("workflow-state"),
+  workflowState: (stateId: WorkflowStateId) => queryCollectionKey("workflow-state", stateId),
+  entityCommentsPrefix: () => queryCollectionKey("entity-comments"),
+  entityComments: (filter: EntityCommentsListFilter = {}) =>
+    queryCollectionKey("entity-comments", filter),
+  entityCommentPrefix: () => queryCollectionKey("entity-comment"),
+  entityComment: (commentId: EntityCommentId) => queryCollectionKey("entity-comment", commentId),
+  entityCommentThreadsPrefix: (targetType?: EntityType, targetId?: string) =>
+    targetType && targetId
+      ? queryCollectionKey("entity-comment-threads", targetType, targetId)
+      : queryCollectionKey("entity-comment-threads"),
+  entityCommentThreads: (
+    targetType: EntityType,
+    targetId: string,
+    status: "all" | "open" | "resolved" = "all",
+  ) => queryCollectionKey("entity-comment-threads", targetType, targetId, { status }),
+  entityLinksPrefix: () => queryCollectionKey("entity-links"),
+  entityLinks: (filter: EntityLinksListFilter = {}) => queryCollectionKey("entity-links", filter),
+  entityTagsPrefix: () => queryCollectionKey("entity-tags"),
+  entityTags: (targetType: EntityType, targetId: string) =>
+    queryCollectionKey("entity-tags", targetType, targetId),
+  entityAttachmentsPrefix: () => queryCollectionKey("entity-attachments"),
+  entityAttachments: (filter: EntityAttachmentsListFilter = {}) =>
+    queryCollectionKey("entity-attachments", filter),
+  propertySchemasPrefix: () => queryCollectionKey("property-schemas"),
+  propertySchemas: (filter: PropertySchemasListFilter = {}) =>
+    queryCollectionKey("property-schemas", filter),
+  entitiesQueryPrefix: () => queryCollectionKey("entities-query"),
+  entitiesQuery: (input: QueryEntitiesInput) => queryCollectionKey("entities-query", input),
+  schemaDiscoveryPrefix: () => queryCollectionKey("schema-discover"),
+  schemaDiscovery: (input: DiscoverSchemaInput = {}) =>
+    queryCollectionKey("schema-discover", input),
+  guidancePrefix: () => queryCollectionKey("guidance"),
+  guidance: (input: ResolveGuidanceInput = {}) => queryCollectionKey("guidance", input),
   unlinkedMentionsPrefix: () => queryCollectionKey("unlinked-mentions"),
-  unlinkedMentions: (documentId: DocumentId) =>
-    queryCollectionKey("unlinked-mentions", documentId),
+  unlinkedMentions: (documentId: DocumentId) => queryCollectionKey("unlinked-mentions", documentId),
   documentGraphPrefix: () => queryCollectionKey("document-graph"),
   documentGraph: (documentId: DocumentId, depth = 2) =>
     queryCollectionKey("document-graph", documentId, depth),
-  highlightsPrefix: () => queryCollectionKey("highlights"),
-  highlights: (documentId: DocumentId) => queryCollectionKey("highlights", documentId),
-  workspaceHighlightsPrefix: () => queryCollectionKey("workspace-highlights"),
-  workspaceHighlights: (filter: WorkspaceHighlightsListFilter = {}) =>
-    queryCollectionKey("workspace-highlights", filter),
-  commentThreadsPrefix: (documentId?: DocumentId) =>
-    documentId
-      ? queryCollectionKey("comment-threads", documentId)
-      : queryCollectionKey("comment-threads"),
-  commentThreads: (documentId: DocumentId, status: HighlightStatus | "all" = "all") =>
-    queryCollectionKey("comment-threads", documentId, { status }),
-  highlightCommentsPrefix: () => queryCollectionKey("highlight-comments"),
-  highlightComments: (highlightId: HighlightId) =>
-    queryCollectionKey("highlight-comments", highlightId),
   viewerContext: () => queryCollectionKey("viewer-context"),
   artifactRuntimeConfig: () => queryCollectionKey("artifact-runtime-config"),
   artifactsPrefix: () => queryCollectionKey("artifacts"),
@@ -224,8 +279,7 @@ export const inkadeQueryKeys = {
   auditBatches: (limit = 20) => queryCollectionKey("audit-batches", limit),
   calendarSubscriptions: () => queryCollectionKey("calendar-subscriptions"),
   calendarEventsPrefix: () => queryCollectionKey("calendar-events"),
-  calendarEvents: (filter: ListCalendarEventsQuery) =>
-    queryCollectionKey("calendar-events", filter),
+  calendarEvents: (filter: ListCalendarEventsQuery) => queryCollectionKey("calendar-events", filter),
   pdfAssets: () => queryCollectionKey("pdf-assets"),
   pdfAssetByDocumentPrefix: () => queryCollectionKey("pdf-asset-doc"),
   pdfAssetByDocument: (documentId: DocumentId) => queryCollectionKey("pdf-asset-doc", documentId),
@@ -235,21 +289,17 @@ export const inkadeQueryKeys = {
   outlineNodeSearch: (query: string) => queryCollectionKey("outline-node-search", query),
   outlineNodeRoot: (nodeId: OutlineNodeId) => queryCollectionKey("outline-node", nodeId),
   workspaceGraphPrefix: () => queryCollectionKey("workspace-graph"),
-  workspaceGraph: (filter: WorkspaceGraphQuery = {}) =>
-    queryCollectionKey("workspace-graph", filter),
+  workspaceGraph: (filter: WorkspaceGraphQuery = {}) => queryCollectionKey("workspace-graph", filter),
   publicSites: () => queryCollectionKey("public-sites"),
   publicSitePrefix: () => queryCollectionKey("public-site"),
   publicSite: (slug: string) => queryCollectionKey("public-site", slug),
   publicSiteDocPrefix: () => queryCollectionKey("public-site-doc"),
-  publicSiteDoc: (slug: string, docSlug: string) =>
-    queryCollectionKey("public-site-doc", slug, docSlug),
+  publicSiteDoc: (slug: string, docSlug: string) => queryCollectionKey("public-site-doc", slug, docSlug),
   briefingJobs: () => queryCollectionKey("briefing-jobs"),
   briefingRunsPrefix: () => queryCollectionKey("briefing-runs"),
-  briefingRuns: (filter: ListBriefingRunsParams = {}) =>
-    queryCollectionKey("briefing-runs", filter),
+  briefingRuns: (filter: ListBriefingRunsParams = {}) => queryCollectionKey("briefing-runs", filter),
   bridgeSessionsPrefix: () => queryCollectionKey("bridge-sessions"),
-  bridgeSessions: (filter: ListBridgeSessionsInput = {}) =>
-    queryCollectionKey("bridge-sessions", filter),
+  bridgeSessions: (filter: ListBridgeSessionsInput = {}) => queryCollectionKey("bridge-sessions", filter),
   wakeEventsPrefix: () => queryCollectionKey("wake-events"),
   wakeEvents: (filter: PollWakeEventsInput = {}) => queryCollectionKey("wake-events", filter),
 };

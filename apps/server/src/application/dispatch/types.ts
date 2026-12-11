@@ -2,7 +2,7 @@ import {
   type ApplyDocumentTemplateInput,
   type BatchOutlineNodesInput,
   type ClaimThreadBindingInput,
-  type CreateDocumentHighlightInput,
+  type CommentStatus,
   type CreateDocumentInput,
   type CreateOutlineNodeInput,
   type CreateSpaceInput,
@@ -10,6 +10,7 @@ import {
   type DocumentArtifactId,
   type DocumentId,
   type DocumentKind,
+  type EntityType,
   type IngestClipUrlInput,
   type OutlineNodeId,
   type ParsedCreateDocumentArtifactInput,
@@ -28,7 +29,6 @@ import {
   type UpdateOutlineNodeInput,
   type UpdateSpaceInput,
   type UpdateThreadBindingInput,
-  type UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
 import type { DocumentRepo } from "@inkade/db";
 import type { ServerLogger } from "../../logger.ts";
@@ -54,11 +54,6 @@ export interface RestUseCaseArgsMap {
   readonly list_spaces: { readonly includeArchived?: boolean | undefined };
   readonly create_space: CreateSpaceInput;
   readonly update_space: { readonly spaceId: SpaceId } & UpdateSpaceInput;
-  readonly get_space_schema: {
-    readonly spaceId: SpaceId;
-    readonly templateId?: TemplateId | undefined;
-  };
-  readonly upsert_space_schema: { readonly spaceId: SpaceId } & UpsertSpacePropertySchemaInput;
   readonly list_templates: { readonly kind?: DocumentKind | undefined };
   readonly create_from_template: { readonly templateId: TemplateId } & ApplyDocumentTemplateInput;
   readonly search_documents: {
@@ -96,8 +91,9 @@ export interface RestUseCaseArgsMap {
     readonly bindingId: ThreadBindingId;
   } & UpdateThreadBindingInput;
   readonly list_bound_threads: {
-    readonly documentId?: DocumentId | undefined;
-    readonly nodeId?: OutlineNodeId | undefined;
+    readonly targetType?: EntityType | undefined;
+    readonly targetId?: string | undefined;
+    readonly spaceId?: SpaceId | undefined;
     readonly status?: CreateThreadBindingInput["status"] | undefined;
   };
   readonly claim_thread_binding: {
@@ -108,7 +104,8 @@ export interface RestUseCaseArgsMap {
     readonly consumeSteering?: boolean | undefined;
   };
   readonly request_human_decision: {
-    readonly documentId?: DocumentId | undefined;
+    readonly targetType?: EntityType | undefined;
+    readonly targetId?: string | undefined;
     readonly bindingId?: ThreadBindingId | undefined;
     readonly nodeId?: OutlineNodeId | undefined;
     readonly question: string;
@@ -119,11 +116,10 @@ export interface RestUseCaseArgsMap {
   readonly poll_wake_events: PollWakeEventsInput;
   readonly clip_url: IngestClipUrlInput;
   readonly reschedule_task: RescheduleTaskInput;
-  readonly list_highlights: { readonly documentId: DocumentId };
-  readonly create_highlight: { readonly documentId: DocumentId } & CreateDocumentHighlightInput;
   readonly list_comment_threads: {
-    readonly documentId: DocumentId;
-    readonly status?: "open" | "resolved" | "all" | undefined;
+    readonly targetType: EntityType;
+    readonly targetId: string;
+    readonly status?: CommentStatus | "all" | undefined;
   };
   readonly get_audit_logs: ParsedListAuditLogsQuery;
   readonly list_context_packs: Record<string, never>;
@@ -146,7 +142,6 @@ export type RestUseCaseOp = keyof RestUseCaseArgsMap;
 export const MUTATING_REST_OPS = new Set<RestUseCaseOp>([
   "create_space",
   "update_space",
-  "upsert_space_schema",
   "create_from_template",
   "create_document",
   "scaffold_document",
@@ -163,7 +158,6 @@ export const MUTATING_REST_OPS = new Set<RestUseCaseOp>([
   "request_human_decision",
   "clip_url",
   "reschedule_task",
-  "create_highlight",
   "create_document_artifact",
   "update_document_artifact",
 ]);

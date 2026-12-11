@@ -1,26 +1,19 @@
 import type {
-  PaginatedTaskListResponse,
+  ProjectId,
+  SpaceId,
   TaskPriority,
-  UpdateTaskInput,
-  WorkspaceTaskItem,
+  TaskRecord,
+  WorkflowStateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useLocalFirstMarkdownTaskPatch,
-  useLocalFirstOutlineBatch,
-  type LocalFirstMarkdownTaskPatchInput,
-  type LocalFirstOutlineBatchInput,
-} from "@inkade/sdk/react";
-import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useLocalFirstTaskMutations, type UseLocalFirstTaskMutationsResult } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
-import {
-  buildTaskPatchTarget,
-  computeTomorrowIsoDate,
-  getMobileTaskRowKey,
-} from "./task-helpers.ts";
+import { computeTomorrowIsoDate } from "./task-helpers.ts";
 
 export interface TaskUndoToastState {
   readonly message: string;
@@ -28,175 +21,213 @@ export interface TaskUndoToastState {
   readonly onUndo?: (() => void | Promise<void>) | undefined;
 }
 
-type CachedTasksData =
-  | readonly WorkspaceTaskItem[]
-  | InfiniteData<PaginatedTaskListResponse, number>;
-
-function patchCachedTaskItem(item: WorkspaceTaskItem, patch: UpdateTaskInput): WorkspaceTaskItem {
-  const nextChecked = patch.checked ?? patch.completed;
-  const nowIso = new Date().toISOString();
-  return {
-    ...item,
-    node: {
-      ...item.node,
-      ...(nextChecked !== undefined ? { checked: nextChecked, completedAt: nextChecked ? nowIso : null } : {}),
-      ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-      ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-      ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-      ...(patch.noteMarkdown !== undefined ? { noteMarkdown: patch.noteMarkdown } : {}),
-      updatedAt: nowIso,
-    },
-  };
+interface TaskActionRunnerContext {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly hapticsEnabled: boolean;
+  readonly taskMutations: UseLocalFirstTaskMutationsResult;
+  readonly invalidateTasks: (taskId?: TaskRecord["id"]) => Promise<void>;
+  readonly setUndoToast: (next: TaskUndoToastState | null) => void;
 }
 
-function isInfiniteTasksData(data: unknown): data is InfiniteData<PaginatedTaskListResponse, number> {
-  return Boolean(data && typeof data === "object" && "pages" in data && Array.isArray((data as { pages?: unknown }).pages));
-}
-
-function applyOptimisticTaskCachePatch(
-  queryClient: QueryClient,
-  targetRowKey: string,
-  patch: UpdateTaskInput,
-): void {
-  const patchList = (list: readonly WorkspaceTaskItem[]) =>
-    list.map((entry) =>
-      getMobileTaskRowKey(entry) === targetRowKey ? patchCachedTaskItem(entry, patch) : entry,
-    );
-
-  queryClient.setQueriesData<CachedTasksData>(
-    { queryKey: inkadeQueryKeys.tasksPrefix() },
-    (prev) => {
-      if (!prev) return prev;
-      if (Array.isArray(prev)) return patchList(prev);
-      if (isInfiniteTasksData(prev)) {
-        return {
-          ...prev,
-          pages: prev.pages.map((page) => ({ ...page, tasks: patchList(page.tasks) })),
-        };
-      }
-      return prev;
-    },
-  );
-}
-
-async function dispatchTaskPatchMutation(
-  task: WorkspaceTaskItem,
-  patch: UpdateTaskInput,
-  markdownPatch: (vars: LocalFirstMarkdownTaskPatchInput) => Promise<unknown>,
-  outlineBatch: (vars: LocalFirstOutlineBatchInput) => Promise<unknown>,
+async function executeToggleTaskDone(
+  ctx: TaskActionRunnerContext,
+  task: TaskRecord,
+  isCurrentlyCompleted: boolean,
 ): Promise<void> {
-  const target = buildTaskPatchTarget(task);
-  if (target.engine === "markdown") {
-    await markdownPatch({
-      documentId: target.documentId,
-      selector: target.selector,
-      patch,
-      ...(target.taskId ? { taskId: target.taskId } : {}),
+  const nextCompleted = !isCurrentlyCompleted;
+  void triggerImpactHaptic(ctx.hapticsEnabled, "light");
+  try {
+    await ctx.taskMutations.complete.mutateAsync({
+      taskId: task.id,
+      completed: nextCompleted,
+      baseVersion: task.version,
     });
-    return;
-  }
-  const checkedVal = patch.checked ?? patch.completed;
-  await outlineBatch({
-    documentId: target.documentId,
-    ...(target.dailyDate ? { dailyDate: target.dailyDate } : {}),
-    operations: [
-      {
-        op: "update",
-        nodeId: target.nodeId,
-        ...(checkedVal !== undefined ? { checked: checkedVal } : {}),
-        ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-        ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-        ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-        ...(patch.noteMarkdown !== undefined ? { noteMarkdown: patch.noteMarkdown } : {}),
+    void ctx.invalidateTasks(task.id);
+    ctx.setUndoToast({
+      message: nextCompleted
+        ? ctx.t("tasks.completedUndoToast", { title: task.title })
+        : ctx.t("tasks.batchReopen"),
+      tone: nextCompleted ? "success" : "default",
+      onUndo: () => {
+        ctx.setUndoToast(null);
+        void ctx.taskMutations.complete
+          .mutateAsync({
+            taskId: task.id,
+            completed: isCurrentlyCompleted,
+            baseVersion: task.version + 1,
+          })
+          .then(() => ctx.invalidateTasks(task.id))
+          .catch(() => {
+            ctx.setUndoToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+          });
       },
-    ],
-  });
+    });
+  } catch {
+    void ctx.invalidateTasks(task.id);
+    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
+    ctx.setUndoToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+  }
+}
+
+async function executeDeferTaskToTomorrow(
+  ctx: TaskActionRunnerContext,
+  task: TaskRecord,
+): Promise<void> {
+  const tomorrowIso = computeTomorrowIsoDate();
+  const prevScheduled = task.scheduledDate;
+  void triggerImpactHaptic(ctx.hapticsEnabled, "medium");
+  try {
+    await ctx.taskMutations.update.mutateAsync({
+      taskId: task.id,
+      patch: { scheduledDate: tomorrowIso },
+      baseVersion: task.version,
+    });
+    void ctx.invalidateTasks(task.id);
+    ctx.setUndoToast({
+      message: ctx.t("tasks.whenRescheduledToast", { date: tomorrowIso }),
+      tone: "default",
+      onUndo: () => {
+        ctx.setUndoToast(null);
+        void ctx.taskMutations.update
+          .mutateAsync({
+            taskId: task.id,
+            patch: { scheduledDate: prevScheduled },
+            baseVersion: task.version + 1,
+          })
+          .then(() => ctx.invalidateTasks(task.id))
+          .catch(() => {
+            ctx.setUndoToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+          });
+      },
+    });
+  } catch (err) {
+    void ctx.invalidateTasks(task.id);
+    ctx.setUndoToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
+  }
+}
+
+async function executeCreateFirstClassTask(
+  ctx: TaskActionRunnerContext,
+  input: {
+    readonly title: string;
+    readonly descriptionMarkdown: string;
+    readonly spaceId: SpaceId;
+    readonly projectId: ProjectId | null;
+    readonly scheduledDate: string | null;
+    readonly priority: TaskPriority;
+  },
+): Promise<boolean> {
+  try {
+    const res = await ctx.taskMutations.create.mutateAsync({
+      input: {
+        title: input.title,
+        descriptionMarkdown: input.descriptionMarkdown,
+        spaceId: input.spaceId,
+        projectId: input.projectId,
+        scheduledDate: input.scheduledDate,
+        priority: input.priority,
+      },
+    });
+    void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
+    void ctx.invalidateTasks(res.task?.id);
+    ctx.setUndoToast({ message: ctx.t("mobile.tasks.createdToast"), tone: "success" });
+    return true;
+  } catch (err) {
+    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
+    ctx.setUndoToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
+    return false;
+  }
 }
 
 export function useMobileTaskActions() {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const markdownPatch = useLocalFirstMarkdownTaskPatch();
-  const outlineBatch = useLocalFirstOutlineBatch();
+  const taskMutations = useLocalFirstTaskMutations();
   const [undoToast, setUndoToast] = useState<TaskUndoToastState | null>(null);
 
   const dismissUndoToast = useCallback(() => setUndoToast(null), []);
 
-  const applyTaskPatch = useCallback(
-    async (task: WorkspaceTaskItem, patch: UpdateTaskInput): Promise<boolean> => {
-      applyOptimisticTaskCachePatch(queryClient, getMobileTaskRowKey(task), patch);
-      try {
-        await dispatchTaskPatchMutation(
-          task,
-          patch,
-          (vars) => markdownPatch.mutateAsync(vars),
-          (vars) => outlineBatch.mutateAsync(vars),
-        );
-        void Promise.all(inkadeInvalidations.taskChanged(queryClient)).catch(() => {
-          /* Best-effort task query refresh after local-first enqueue */
-        });
-        return true;
-      } catch {
-        void Promise.all(inkadeInvalidations.taskChanged(queryClient)).catch(() => {
-          /* Best-effort rollback refresh */
-        });
-        void triggerOutcomeHaptic(hapticsEnabled, "error");
-        setUndoToast({ message: t("tasks.toggleFailed"), tone: "error" });
-        return false;
-      }
-    },
-    [hapticsEnabled, markdownPatch, outlineBatch, queryClient, t],
-  );
+  const invalidateTasks = useCallback(async (taskId?: TaskRecord["id"]) => {
+    await Promise.all(inkadeInvalidations.taskChanged(queryClient, taskId)).catch(() => {
+      /* Best-effort task cache refresh after local-first mutation */
+    });
+  }, [queryClient]);
 
   const toggleTaskDone = useCallback(
-    async (task: WorkspaceTaskItem): Promise<void> => {
-      const prevChecked = task.node.checked === true;
-      const nextChecked = !prevChecked;
-      void triggerImpactHaptic(hapticsEnabled, "light");
-      const ok = await applyTaskPatch(task, { checked: nextChecked, completed: nextChecked });
-      if (!ok) return;
-
-      const label = (task.node.contentText || task.node.contentMarkdown).trim();
-      setUndoToast({
-        message: nextChecked ? t("tasks.completedUndoToast", { title: label }) : t("tasks.batchReopen"),
-        tone: nextChecked ? "success" : "default",
-        onUndo: () => {
-          setUndoToast(null);
-          void applyTaskPatch(task, { checked: prevChecked, completed: prevChecked });
-        },
-      });
-    },
-    [applyTaskPatch, hapticsEnabled, t],
+    (task: TaskRecord, isCurrentlyCompleted: boolean) =>
+      executeToggleTaskDone(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, setUndoToast },
+        task,
+        isCurrentlyCompleted,
+      ),
+    [hapticsEnabled, invalidateTasks, t, taskMutations],
   );
 
   const deferTaskToTomorrow = useCallback(
-    async (task: WorkspaceTaskItem): Promise<void> => {
-      const tomorrowIso = computeTomorrowIsoDate();
-      const prevScheduled = task.node.scheduledDate ?? null;
-      void triggerImpactHaptic(hapticsEnabled, "medium");
-      const ok = await applyTaskPatch(task, { scheduledDate: tomorrowIso });
-      if (!ok) return;
-
-      setUndoToast({
-        message: t("tasks.whenRescheduledToast", { date: tomorrowIso }),
-        tone: "default",
-        onUndo: () => {
-          setUndoToast(null);
-          void applyTaskPatch(task, { scheduledDate: prevScheduled });
-        },
-      });
-    },
-    [applyTaskPatch, hapticsEnabled, t],
+    (task: TaskRecord) =>
+      executeDeferTaskToTomorrow(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, setUndoToast },
+        task,
+      ),
+    [hapticsEnabled, invalidateTasks, t, taskMutations],
   );
 
   const updateTaskPriority = useCallback(
-    async (task: WorkspaceTaskItem, priority: TaskPriority | null): Promise<void> => {
+    async (task: TaskRecord, priority: TaskPriority): Promise<void> => {
       void triggerImpactHaptic(hapticsEnabled, "light");
-      await applyTaskPatch(task, { priority });
+      try {
+        await taskMutations.update.mutateAsync({
+          taskId: task.id,
+          patch: { priority },
+          baseVersion: task.version,
+        });
+        void invalidateTasks(task.id);
+      } catch (err) {
+        setUndoToast({ message: formatErrorMessage(err, t), tone: "error" });
+      }
     },
-    [applyTaskPatch, hapticsEnabled],
+    [hapticsEnabled, invalidateTasks, t, taskMutations.update],
   );
+
+  const updateTaskStatus = useCallback(
+    async (task: TaskRecord, statusId: WorkflowStateId): Promise<void> => {
+      void triggerImpactHaptic(hapticsEnabled, "light");
+      try {
+        await taskMutations.update.mutateAsync({
+          taskId: task.id,
+          patch: { statusId },
+          baseVersion: task.version,
+        });
+        void invalidateTasks(task.id);
+        setUndoToast({ message: t("mobile.tasks.statusUpdatedToast"), tone: "success" });
+      } catch (err) {
+        setUndoToast({ message: formatErrorMessage(err, t), tone: "error" });
+      }
+    },
+    [hapticsEnabled, invalidateTasks, t, taskMutations.update],
+  );
+
+  const createFirstClassTask = useCallback(
+    (input: {
+      readonly title: string;
+      readonly descriptionMarkdown: string;
+      readonly spaceId: SpaceId;
+      readonly projectId: ProjectId | null;
+      readonly scheduledDate: string | null;
+      readonly priority: TaskPriority;
+    }) =>
+      executeCreateFirstClassTask(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, setUndoToast },
+        input,
+      ),
+    [hapticsEnabled, invalidateTasks, t, taskMutations],
+  );
+
+  const isMutating =
+    taskMutations.create.isPending ||
+    taskMutations.update.isPending ||
+    taskMutations.complete.isPending;
 
   return useMemo(
     () => ({
@@ -205,16 +236,19 @@ export function useMobileTaskActions() {
       toggleTaskDone,
       deferTaskToTomorrow,
       updateTaskPriority,
-      isMutating: markdownPatch.isPending || outlineBatch.isPending,
+      updateTaskStatus,
+      createFirstClassTask,
+      isMutating,
     }),
     [
+      createFirstClassTask,
       deferTaskToTomorrow,
       dismissUndoToast,
-      markdownPatch.isPending,
-      outlineBatch.isPending,
+      isMutating,
       toggleTaskDone,
       undoToast,
       updateTaskPriority,
+      updateTaskStatus,
     ],
   );
 }

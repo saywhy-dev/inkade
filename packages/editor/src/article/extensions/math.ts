@@ -10,7 +10,7 @@ const CURRENCY_RANGE_LATEX_REGEX = /^\d+(?:[.,]\d+)?\s*[-/–—]\s*$/;
 const INLINE_MATH_MULTI_INPUT_REGEX = /(?:^|[^\\$])(\$(?!\$)(?!\s)([^$\n]*?[^\s\\$])\$(?!\$))$/;
 const INLINE_MATH_SINGLE_INPUT_REGEX = /(?:^|[^\\$])(\$([^\s$\\])\$(?!\$))$/;
 
-export function isCurrencyRangeLatex(latex: string): boolean {
+function isCurrencyRangeLatex(latex: string): boolean {
   return CURRENCY_RANGE_LATEX_REGEX.test(latex);
 }
 

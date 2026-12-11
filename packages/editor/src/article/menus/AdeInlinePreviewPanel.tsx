@@ -12,7 +12,7 @@ import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 
 export type IntentId = "polish" | "concise" | "expand" | "translate" | "summarize" | "custom";
 
-export const IDLE_AI_REQUEST_STATE: AiActionRequestState = { phase: "idle" };
+const IDLE_AI_REQUEST_STATE: AiActionRequestState = { phase: "idle" };
 
 export const AI_QUICK_INTENTS: ReadonlyArray<{
   readonly id: Exclude<IntentId, "custom">;

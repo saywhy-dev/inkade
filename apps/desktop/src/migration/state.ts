@@ -1,6 +1,14 @@
-import { ID_PREFIXES, asWorkspaceId, createClientDeterministicId } from "@inkade/core";
-import type { WorkspaceId } from "@inkade/core";
+import {
+  ID_PREFIXES,
+  asWorkspaceId,
+  createClientDeterministicId,
+  type SyncEntityType,
+  type SyncMutationEnvelope,
+  type SyncMutationOp,
+  type WorkspaceId,
+} from "@inkade/core";
 import type {
+  AssignedTaskFieldsEntry,
   MigrateLocalToRemoteInput,
   MigrationCheckpoint,
   MigrationClientLike,
@@ -9,11 +17,13 @@ import type {
   MigrationRemapPlan,
   MutableMigrationState,
   PulledWorkspaceBundle,
-  SyncMutationEnvelope,
-  SyncMutationOp,
 } from "./types.ts";
 
 export function createSnapshotCheckpoint(state: MutableMigrationState): MigrationCheckpoint {
+  const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
+  for (const [taskId, entry] of state.assignedTaskFields.entries()) {
+    assignedTaskFields[taskId] = entry;
+  }
   return {
     mode: state.mode,
     clientId: state.clientId,
@@ -25,6 +35,7 @@ export function createSnapshotCheckpoint(state: MutableMigrationState): Migratio
     completedAttachmentIds: Array.from(state.completedAttachmentIds),
     skippedAttachmentIds: Array.from(state.skippedAttachmentIds),
     nextClientSeq: state.nextClientSeq,
+    ...(Object.keys(assignedTaskFields).length > 0 ? { assignedTaskFields } : {}),
   };
 }
 
@@ -41,6 +52,10 @@ export function asMutableState(input: MigrateLocalToRemoteInput): MutableMigrati
     completedMutationIds: new Set(cp?.completedMutationIds ?? []),
     completedAttachmentIds: new Set(cp?.completedAttachmentIds ?? []),
     skippedAttachmentIds: new Set(cp?.skippedAttachmentIds ?? []),
+    assignedTaskFields: new Map(Object.entries(cp?.assignedTaskFields ?? {})),
+    mappedExistingIdsByType: new Map(),
+    expectedRemoteIdsByType: new Map(),
+    pushedCountByType: new Map(),
     nextClientSeq: cp?.nextClientSeq ?? 1,
   };
 }
@@ -69,6 +84,62 @@ export function makeEnvelope(
     createdAt: nowIso,
     op,
   };
+}
+
+export function recordMappedExistingEntity(
+  state: MutableMigrationState,
+  entityType: SyncEntityType,
+  remoteEntityId: string,
+): void {
+  let mapped = state.mappedExistingIdsByType.get(entityType);
+  if (!mapped) {
+    mapped = new Set<string>();
+    state.mappedExistingIdsByType.set(entityType, mapped);
+  }
+  mapped.add(remoteEntityId);
+
+  let expected = state.expectedRemoteIdsByType.get(entityType);
+  if (!expected) {
+    expected = new Set<string>();
+    state.expectedRemoteIdsByType.set(entityType, expected);
+  }
+  expected.add(remoteEntityId);
+}
+
+export function recordExpectedTargetEntity(
+  state: MutableMigrationState,
+  entityType: SyncEntityType,
+  remoteEntityId: string,
+): void {
+  let expected = state.expectedRemoteIdsByType.get(entityType);
+  if (!expected) {
+    expected = new Set<string>();
+    state.expectedRemoteIdsByType.set(entityType, expected);
+  }
+  expected.add(remoteEntityId);
+}
+
+export function replaceExpectedTargetEntity(
+  state: MutableMigrationState,
+  entityType: SyncEntityType,
+  previousId: string,
+  canonicalId: string,
+): void {
+  const expected = state.expectedRemoteIdsByType.get(entityType);
+  if (expected) {
+    expected.delete(previousId);
+    expected.add(canonicalId);
+    return;
+  }
+  recordExpectedTargetEntity(state, entityType, canonicalId);
+}
+
+export function incrementPushedEntityCount(
+  state: MutableMigrationState,
+  entityType: SyncEntityType,
+  delta = 1,
+): void {
+  state.pushedCountByType.set(entityType, (state.pushedCountByType.get(entityType) ?? 0) + delta);
 }
 
 export async function resolveTargetWorkspaceId(

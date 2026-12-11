@@ -113,8 +113,7 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     });
 
     const pendingBinding = await sdk.threadBindings.upsert({
-      documentId: daily.document.id,
-      nodeId: node.id,
+      target: { entityType: "outline_node", entityId: node.id },
       adeKind: "bb",
       externalThreadId: "thr_pending_race_1",
       title: "Pending Mobile Dispatch",
@@ -141,15 +140,18 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.reason).toMatchObject({ status: 409, code: "CONFLICT" });
 
-    const bindings = await sdk.threadBindings.list({ documentId: daily.document.id });
+    const bindings = await sdk.threadBindings.list({
+      targetType: "outline_node",
+      targetId: node.id,
+    });
     expect(bindings).toHaveLength(1);
     expect(["thr_real_worker_a", "thr_real_worker_b"]).toContain(
       bindings[0]?.externalThreadId ?? "",
     );
   });
 
-  test("Enforces scope & records audit_logs across summary, tasks, graph, mentions, highlights, templates, shares, views, syncBacklinks & MCP", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-sec-scope-audit-" });
+  test("Enforces scope & records audit_logs across summary, tasks, graph, mentions, comments, templates, shares, views, syncBacklinks & MCP", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-sec-scope-audit-" });
     const adminSdk = createInkadeClient({ baseUrl });
 
     const researchTarget = await adminSdk.documents.create({
@@ -165,7 +167,14 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
       title: "Search Overview",
-      contentMarkdown: "Links to [[Vector Search Spec]] and mentions Vector Search Spec again.",
+      contentMarkdown: "Links to [[Vector Search Spec]].",
+      tags: [],
+    });
+    const researchMentioner = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Unlinked Mention Source",
+      contentMarkdown: "Discusses Vector Search Spec in plain prose.",
       tags: [],
     });
 
@@ -178,14 +187,18 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     });
 
     const daily = await adminSdk.documents.getDaily("2026-11-24");
-    const taskNode = await adminSdk.outlineNodes.create({
+    await adminSdk.outlineNodes.create({
       documentId: daily.document.id,
-      contentMarkdown: "Benchmark CJK FTS5 #perf",
+      contentMarkdown: "Outline dispatch item #perf",
       checked: false,
     });
+    const benchTask = await adminSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Benchmark CJK FTS5",
+      tags: ["perf"],
+    });
     await adminSdk.threadBindings.upsert({
-      documentId: daily.document.id,
-      nodeId: taskNode.id,
+      target: { entityType: "task", entityId: benchTask.id },
       adeKind: "bb",
       externalThreadId: "thr_attention_1",
       title: "Awaiting user decision",
@@ -213,12 +226,14 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     expect(scopedSummary.spaces.some((s) => s.spaceId === DEFAULT_SPACE_IDS.inbox)).toBe(false);
     expect(scopedSummary.inboxCount).toBe(0);
 
-    const openTasks = await scopedSdk.tasks.list({ status: "open" });
-    expect(openTasks.some((t) => t.node.id === taskNode.id)).toBe(true);
-    expect(openTasks.find((t) => t.node.id === taskNode.id)?.bindings).toHaveLength(1);
+    const openTasks = await scopedSdk.tasks.list({ includeCompleted: false });
+    expect(openTasks.some((t) => t.id === benchTask.id)).toBe(true);
+    expect(
+      await scopedSdk.threadBindings.list({ targetType: "task", targetId: benchTask.id }),
+    ).toHaveLength(1);
 
     const scopedMentions = await scopedSdk.documents.unlinkedMentions(researchTarget.id);
-    expect(scopedMentions.some((m) => m.documentId === researchSource.id)).toBe(true);
+    expect(scopedMentions.some((m) => m.documentId === researchMentioner.id)).toBe(true);
     expect(scopedMentions.some((m) => m.documentId === inboxSecret.id)).toBe(false);
 
     const scopedGraph = await scopedSdk.documents.graph(researchTarget.id, 2);
@@ -238,16 +253,31 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
       "[[Vector Search Spec]]",
     );
 
-    const hl = await scopedSdk.highlights.create(researchTarget.id, {
-      quote: "BM25 and CJK tokenization",
+    const comment = await scopedSdk.comments.create({
+      targetType: "document",
+      targetId: researchTarget.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "BM25 and CJK tokenization" },
       color: "emerald",
-      noteMarkdown: "Verify 1-char queries",
+      bodyMarkdown: "Verify 1-char queries",
     });
-    expect((await scopedSdk.highlights.list(researchTarget.id)).map((h) => h.id)).toContain(hl.id);
-    await expectInkadeError(scopedSdk.highlights.create(inboxSecret.id, { quote: "Mentions" }), {
-      status: 404,
-      code: "NOT_FOUND",
-    });
+    expect(
+      (await scopedSdk.comments.list({ targetType: "document", targetId: researchTarget.id })).map(
+        (c) => c.id,
+      ),
+    ).toContain(comment.id);
+    await expectInkadeError(
+      scopedSdk.comments.create({
+        targetType: "document",
+        targetId: inboxSecret.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "Mentions" },
+      }),
+      {
+        status: 404,
+        code: "NOT_FOUND",
+      },
+    );
 
     const dailyTpl = await adminSdk.templates.create({
       name: "Auto Daily",
@@ -292,18 +322,26 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
       filter: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article" },
     });
     expect((await scopedSdk.savedViews.list()).map((v) => v.id)).toContain(view.id);
-    await expectInkadeError(scopedSdk.savedViews.create({ name: "Unauthorized View" }), {
-      status: 403,
-      code: "FORBIDDEN",
-    });
+    await expectInkadeError(
+      scopedSdk.savedViews.create({
+        name: "Unauthorized View",
+        filter: { spaceId: DEFAULT_SPACE_IDS.inbox },
+      }),
+      {
+        status: 404,
+        code: "NOT_FOUND",
+      },
+    );
 
-    const orphanUpload = await adminSdk.attachments.upload({
+    const orphanAtt = await instance.repos.attachment.createAttachment("ws_default" as never, {
       filename: "orphan.txt",
       mimeType: "text/plain",
-      data: new TextEncoder().encode("orphan bytes"),
+      byteSize: 12,
+      sha256: "0".repeat(64),
+      storageKey: "ws_default/att_orphan_clipper_test",
     });
     const cleanupRes = await adminSdk.attachments.cleanupOrphans();
-    expect(cleanupRes.deletedIds).toContain(orphanUpload.attachment.id);
+    expect(cleanupRes.deletedIds).toContain(orphanAtt.id);
     expect(cleanupRes.deletedCount).toBeGreaterThanOrEqual(1);
 
     await expectInkadeError(scopedSdk.auditLogs.list(), {
@@ -320,8 +358,8 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
     });
     try {
       const tasksRes = await mcpConn.client.callTool({
-        name: "list_tasks",
-        arguments: { status: "open" },
+        name: "query_entities",
+        arguments: { entityTypes: ["task"], q: "Benchmark" },
       });
       expect(tasksRes.isError).not.toBe(true);
       expect(readMcpToolText(tasksRes)).toContain("Benchmark CJK FTS5");
@@ -343,21 +381,28 @@ describe("Server Security, Scope Audit, Batch Outline & AI Rate-Limit", () => {
       expect(batchMcpRes.isError).not.toBe(true);
       expect(readMcpToolText(batchMcpRes)).toContain("Batch via MCP");
 
-      const hlMcpRes = await mcpConn.client.callTool({
-        name: "create_highlight",
+      const cmtMcpRes = await mcpConn.client.callTool({
+        name: "manage_comment",
         arguments: {
-          documentId: researchTarget.id,
-          quote: "CJK tokenization",
-          color: "blue",
+          action: "create",
+          targetType: "document",
+          targetId: researchTarget.id,
+          anchorKind: "text_quote",
+          anchor: { quote: "CJK tokenization" },
+          color: "amber",
         },
       });
-      expect(hlMcpRes.isError).not.toBe(true);
+      expect(cmtMcpRes.isError).not.toBe(true);
 
-      const listHlMcpRes = await mcpConn.client.callTool({
-        name: "list_highlights",
-        arguments: { documentId: researchTarget.id },
+      const listCmtMcpRes = await mcpConn.client.callTool({
+        name: "manage_comment",
+        arguments: {
+          action: "list",
+          targetType: "document",
+          targetId: researchTarget.id,
+        },
       });
-      expect(readMcpToolText(listHlMcpRes)).toContain("CJK tokenization");
+      expect(readMcpToolText(listCmtMcpRes)).toContain("CJK tokenization");
 
       const listTplRes = await mcpConn.client.callTool({
         name: "list_templates",

@@ -13,6 +13,7 @@ import {
   lookupClipState,
   resolveClipperConnection,
 } from "../../core/connection.ts";
+import { commentsToTemplateHighlights } from "../../shared/comment-helpers.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { loadPopupDraft } from "../../shared/storage/popup-draft.ts";
@@ -64,11 +65,16 @@ export function usePopupBootAndDraft() {
   });
 
   const applyTemplatePreview = useCallback(
-    (tpl: ClipperTemplate, article: ExtractedArticle, baseTags: readonly string[], hlList?: ClipLookupResult["highlights"]) => {
+    (
+      tpl: ClipperTemplate,
+      article: ExtractedArticle,
+      baseTags: readonly string[],
+      commentList?: ClipLookupResult["comments"],
+    ) => {
       const plan = renderClipTemplate(tpl, {
         article,
         doc: parseArticleSnapshotDocument(article.htmlSnapshot),
-        highlights: hlList,
+        highlights: commentsToTemplateHighlights(commentList),
       });
       patch({
         title: plan.title || article.title,

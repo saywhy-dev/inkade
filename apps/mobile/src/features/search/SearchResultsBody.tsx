@@ -17,12 +17,16 @@ const KIND_FILTERS: readonly {
     | "mobile.common.all"
     | "mobile.library.kindArticle"
     | "mobile.library.kindOutline"
-    | "mobile.library.kindClip";
+    | "mobile.library.kindClip"
+    | "mobile.library.viewTasks"
+    | "projects.title";
 }[] = [
   { value: "all", labelKey: "mobile.common.all" },
   { value: "article", labelKey: "mobile.library.kindArticle" },
   { value: "outline", labelKey: "mobile.library.kindOutline" },
   { value: "clip", labelKey: "mobile.library.kindClip" },
+  { value: "task", labelKey: "mobile.library.viewTasks" },
+  { value: "project", labelKey: "projects.title" },
 ];
 
 export interface SearchResultsBodyProps {
@@ -128,16 +132,26 @@ export function SearchResultsBody({
   );
 
   const renderResultRow = useCallback(
-    ({ item }: { readonly item: MobileSearchResultItem }) => (
-      <SearchResultRow
-        item={item}
-        space={item.spaceId ? spaceById.get(item.spaceId) : undefined}
-        kindLabel={kindLabels[item.kind]}
-        locale={i18n.language}
-        hapticsEnabled={hapticsEnabled}
-      />
-    ),
-    [hapticsEnabled, i18n.language, kindLabels, spaceById],
+    ({ item }: { readonly item: MobileSearchResultItem }) => {
+      let badgeLabel = t("mobile.library.kindArticle");
+      if (item.entityType === "task") {
+        badgeLabel = t("mobile.library.viewTasks");
+      } else if (item.entityType === "project") {
+        badgeLabel = t("projects.title");
+      } else if (item.kind) {
+        badgeLabel = kindLabels[item.kind];
+      }
+      return (
+        <SearchResultRow
+          item={item}
+          space={item.spaceId ? spaceById.get(item.spaceId) : undefined}
+          kindLabel={badgeLabel}
+          locale={i18n.language}
+          hapticsEnabled={hapticsEnabled}
+        />
+      );
+    },
+    [hapticsEnabled, i18n.language, kindLabels, spaceById, t],
   );
 
   let emptyTitle = t("mobile.search.empty");
@@ -183,7 +197,7 @@ export function SearchResultsBody({
           <LegendList
             data={trimmedQuery.length > 0 ? results : []}
             extraData={themeExtraData}
-            keyExtractor={(item) => item.id}
+            keyExtractor={(item) => `${item.entityType}:${item.entityId}`}
             estimatedItemSize={88}
             recycleItems
             keyboardDismissMode="on-drag"

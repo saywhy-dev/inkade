@@ -74,7 +74,7 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
             found: true,
             normalizedUrl: SAMPLE_ARTICLE.url,
             document: existingDoc,
-            highlights: [],
+            comments: [],
             threadBindings: [],
           }),
         );
@@ -100,7 +100,6 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
             mutationId: mut.mutationId,
             status: "applied" as const,
             canonicalEntityId: "doc_daily",
-            canonicalDocumentId: "doc_daily",
             newVersion: 1,
             entity: { ...existingDoc, id: "doc_daily", kind: "outline" },
           };

@@ -1,6 +1,4 @@
 import {
-  evaluateScopeAccess,
-  formatUtcWeekdayName,
   InkadeError,
   isValidDailyDate,
   renderTemplateVariables,
@@ -10,11 +8,16 @@ import {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { resolveTargetSpaceOrThrow } from "../../lib/default-space-resolver.ts";
 import { buildTemplateOutlineCreateOps } from "../../lib/outline-markdown.ts";
-import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
 import { batchMutateOutlineInTx } from "../outline-tx-workflows.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
-import type { DailyOutlineResult, OutlineServiceDeps, PendingOutlineEvent } from "./types.ts";
+import { getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertOutlineDocScope,
+  publishOutlineChanged,
+  type DailyOutlineResult,
+  type OutlineServiceDeps,
+  type PendingOutlineEvent,
+} from "./types.ts";
 
 export async function getDailyOutlineOp(
   deps: OutlineServiceDeps,
@@ -27,44 +30,43 @@ export async function getDailyOutlineOp(
       `Invalid dailyDate "${dailyDate}" (expected YYYY-MM-DD)`,
     );
   }
-
-  const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.repos.spaceRepo,
+    principal.workspaceId,
+  );
   const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
     preferredPresets: ["daily"],
     fallbackKind: "outline",
-    allowFirstActiveFallback: false,
-    notFoundMessage: "Daily outline space not found",
+    notFoundMessage: "No active outline space available for Daily notes",
   });
 
-  const existingDocId = await deps.repos.documentRepo.findActiveDailyDocumentId(
+  const existingDocs = await deps.repos.documentRepo.listDocumentSummaries(
     principal.workspaceId,
-    dailyDate,
+    {
+      spaceId: dailySpace.id,
+      kind: "outline",
+      limit: 50,
+    },
   );
-
-  if (existingDocId) {
+  const existingSummary = existingDocs.find((d) => d.dailyDate === dailyDate);
+  if (existingSummary) {
     const existingDoc = await deps.repos.documentRepo.getDocumentById(
       principal.workspaceId,
-      existingDocId,
+      existingSummary.id,
     );
     if (existingDoc) {
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: existingDoc.spaceId, kind: existingDoc.kind, tags: existingDoc.tags },
-        allSpaces,
-      );
+      assertOutlineDocScope(principal, "read", existingDoc, allSpaces);
       const nodes = await deps.repos.outlineRepo.listOutlineNodes(existingDoc.id);
       return { document: existingDoc, nodes, created: false };
     }
   }
 
-  assertScope(
-    principal.scope,
+  assertOutlineDocScope(
+    principal,
     "read",
     { spaceId: dailySpace.id, kind: "outline", tags: [] },
     allSpaces,
   );
-
   throw new InkadeError("NOT_FOUND", `Daily outline for "${dailyDate}" not found`);
 }
 
@@ -81,52 +83,39 @@ export async function getOrCreateDailyOutlineOp(
       `Invalid dailyDate "${dailyDate}" (expected YYYY-MM-DD)`,
     );
   }
-
-  const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.repos.spaceRepo,
+    principal.workspaceId,
+  );
   const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
     preferredPresets: ["daily"],
     fallbackKind: "outline",
-    allowFirstActiveFallback: false,
-    notFoundMessage: "Daily outline space not found",
+    notFoundMessage: "No active outline space available for Daily notes",
   });
 
-  // Read-only principals never get an implicit write: serve the existing Daily (404 when absent)
-  // instead of failing with a 403 that reveals the append requirement.
-  const canAppend =
-    evaluateScopeAccess(
-      principal.scope,
-      "append",
-      { spaceId: dailySpace.id, kind: "outline", tags: [] },
-      allSpaces,
-    ).allowed;
-  if (!canAppend) {
-    return getDailyOutlineOp(deps, principal, dailyDate);
-  }
-
-  const existingDocId = await deps.repos.documentRepo.findActiveDailyDocumentId(
+  const existingDocs = await deps.repos.documentRepo.listDocumentSummaries(
     principal.workspaceId,
-    dailyDate,
+    {
+      spaceId: dailySpace.id,
+      kind: "outline",
+      limit: 50,
+    },
   );
-
-  if (existingDocId) {
+  const existingSummary = existingDocs.find((d) => d.dailyDate === dailyDate);
+  if (existingSummary) {
     const existingDoc = await deps.repos.documentRepo.getDocumentById(
       principal.workspaceId,
-      existingDocId,
+      existingSummary.id,
     );
     if (existingDoc) {
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: existingDoc.spaceId, kind: existingDoc.kind, tags: existingDoc.tags },
-        allSpaces,
-      );
+      assertOutlineDocScope(principal, "read", existingDoc, allSpaces);
       const nodes = await deps.repos.outlineRepo.listOutlineNodes(existingDoc.id);
       return { document: existingDoc, nodes, created: false };
     }
   }
 
-  assertScope(
-    principal.scope,
+  assertOutlineDocScope(
+    principal,
     "append",
     { spaceId: dailySpace.id, kind: "outline", tags: [] },
     allSpaces,
@@ -140,38 +129,35 @@ export async function getOrCreateDailyOutlineOp(
   );
 
   if (created) {
-    // Daily documents are created implicitly by a GET/resource read, so the creation must be
-    // attributable in the audit log (it previously left no trace).
-    await deps.auditService?.recordPrincipalEvent(
+    await deps.auditService?.captureOrRecord(
       principal,
       {
-        transport: ctx?.transport ?? "rest",
+        fallbackAction: "daily_outline.create",
+        fallbackResource: `document:${document.id}`,
         action: "daily_outline.create",
         resource: `document:${document.id}`,
         spaceId: document.spaceId,
         documentId: document.id,
-        decision: "allowed",
-        summary: `Created daily outline "${document.title}"`,
+        summary: `Auto-create Daily outline ${dailyDate}`,
         reversible: true,
-        executionMode: "autonomous",
       },
       ctx,
     );
-    await applyDefaultDailyTemplate(deps, principal, dailySpace, dailyDate, document);
 
-    const createdEvent: PendingOutlineEvent = {
-      doc: document,
-      payload: {
+    await applyDefaultDailyTemplate(deps, principal, dailySpace, document, dailyDate);
+    if (pendingEvents) {
+      pendingEvents.push({
+        doc: document,
         entity: "document",
         action: "created",
         entityId: document.id,
-      },
-      notifyDocumentChanged: false,
-    };
-    if (pendingEvents) {
-      pendingEvents.push(createdEvent);
+      });
     } else {
-      publishDocumentEntityChanged(deps.sseHub, principal, document, createdEvent.payload);
+      publishOutlineChanged(deps.sseHub, principal, document, {
+        entity: "document",
+        action: "created",
+        entityId: document.id,
+      });
     }
   }
 
@@ -179,18 +165,30 @@ export async function getOrCreateDailyOutlineOp(
   return { document, nodes, created };
 }
 
-/** Renders the workspace's default daily template into a freshly created Daily outline. */
+function formatUtcWeekdayName(date: Date): string {
+  const names = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+  ] as const;
+  return names[date.getUTCDay()] ?? "";
+}
+
 async function applyDefaultDailyTemplate(
   deps: OutlineServiceDeps,
   principal: Principal,
   dailySpace: Space,
-  dailyDate: string,
   document: DocumentRecord,
+  dailyDate: string,
 ): Promise<void> {
   const defaultTemplate = await deps.repos.workspaceRepo.getDefaultDailyTemplate(
     principal.workspaceId,
   );
-  if (!defaultTemplate || defaultTemplate.contentMarkdown.trim().length === 0) return;
+  if (!defaultTemplate || defaultTemplate.kind !== "outline") return;
 
   const rendered = renderTemplateVariables(defaultTemplate.contentMarkdown, {
     date: dailyDate,
@@ -199,7 +197,12 @@ async function applyDefaultDailyTemplate(
     title: document.title,
   });
   const actorType = principal.actorType === "agent" ? "agent" : "human";
-  const ops = buildTemplateOutlineCreateOps(document.id, rendered, actorType, principal.actorId);
+  const ops = buildTemplateOutlineCreateOps(
+    document.id,
+    rendered,
+    actorType,
+    principal.actorId,
+  );
   if (ops.length === 0) return;
   await batchMutateOutlineInTx(deps.repos, principal.workspaceId, document, ops, {
     actorType,

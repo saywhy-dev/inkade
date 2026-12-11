@@ -1,0 +1,341 @@
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import {
+  asSpaceId, asTaskId, createId, createOrderKeyBetween, createTaskInputSchema, ID_PREFIXES, InkadeError,
+  markdownToPlainText, parseQuickTaskSyntax, updateTaskInputSchema,
+  type BatchUpdateTasksInput, type CreateTaskInput, type PaginatedTaskListResponse,
+  type ProjectId, type RescheduleTaskInput, type SpaceId, type TaskId, type TaskRecord,
+  type ThreadBindingId, type UpdateTaskInput, type WorkflowStateCategory,
+  type WorkflowStateId, type WorkspaceId,
+} from "@inkade/core";
+import { adeThreadBindings, tasks } from "../../schema/sqlite.ts";
+import type {
+  CreateTaskRepoOptions, ListTasksOptions, TaskRepo, TaskSequenceAllocation, UpdateTaskRepoOptions,
+} from "../ports/task.port.ts";
+import {
+  loadTagsForEntitiesSync, migrateEntitySpaceSync, nowIso, replaceEntityTagsSync, syncToPromise,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
+import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "./scope-pushdown.ts";
+import {
+  getTaskByIdSync, getTaskByKeySync, getTaskSubtreeSync, hydrateTaskRowsSync, listSubtasksSync, listTasksSync,
+} from "./task-queries.ts";
+import {
+  allocateTaskSequenceSync, assertTaskMilestoneSync, assertTaskParentCycleSync,
+  assertTaskSpaceAndProjectSync, assertTaskStatusInScopeSync, hardDeleteTaskTreeSync,
+  moveSpaceForProjectTasksSync, resolveDefaultWorkflowStateForTaskSync, resolveTaskStatusTransitionSync,
+  restoreTaskSync, syncDescendantDepthsSync, syncTaskIndexAndChangeSync, trashTaskTreeSync,
+} from "./task-tree.ts";
+
+function serializePropertiesPatch(properties: Record<string, unknown> | null | undefined, existingJson: string | null): string | null {
+  if (properties === undefined) return existingJson;
+  return properties === null ? null : JSON.stringify(properties);
+}
+
+function resolveStatusTimingForUpdate(
+  existing: typeof tasks.$inferSelect, input: UpdateTaskInput, statusCategory: WorkflowStateCategory,
+  ts: string, options?: UpdateTaskRepoOptions,
+): { readonly completedAt: string | null; readonly canceledAt: string | null } {
+  if (options?.completedAt !== undefined || options?.canceledAt !== undefined) {
+    return {
+      completedAt: options.completedAt !== undefined ? options.completedAt : existing.completedAt,
+      canceledAt: options.canceledAt !== undefined ? options.canceledAt : existing.canceledAt,
+    };
+  }
+  if (statusCategory === "completed" || input.completed === true) return { completedAt: existing.completedAt ?? ts, canceledAt: null };
+  if (statusCategory === "canceled" || input.canceled === true) return { completedAt: null, canceledAt: existing.canceledAt ?? ts };
+  return { completedAt: null, canceledAt: null };
+}
+
+function resolveQuickCreateFields(rawInput: CreateTaskInput) {
+  const parsed = createTaskInputSchema.parse(rawInput);
+  const refDate = parsed.referenceDate ? new Date(`${parsed.referenceDate}T12:00:00`) : new Date();
+  const quick = parsed.parseQuickSyntax ? parseQuickTaskSyntax(parsed.title, refDate) : null;
+  return {
+    parsed,
+    title: (quick?.title ?? parsed.title).trim(),
+    priority: rawInput.priority ?? quick?.priority ?? "none",
+    scheduledDate: rawInput.scheduledDate !== undefined ? parsed.scheduledDate : (quick?.scheduledDate ?? null),
+    scheduledSlot: rawInput.scheduledSlot !== undefined ? parsed.scheduledSlot : (quick?.scheduledSlot ?? null),
+    scheduledStartMin: rawInput.scheduledStartMin !== undefined ? parsed.scheduledStartMin : (quick?.scheduledStartMin ?? null),
+    durationMin: rawInput.durationMin !== undefined ? parsed.durationMin : (quick?.durationMin ?? null),
+    dueDate: rawInput.dueDate !== undefined ? parsed.dueDate : (quick?.dueDate ?? null),
+    dueTimeMin: rawInput.dueTimeMin !== undefined ? parsed.dueTimeMin : (quick?.dueTimeMin ?? null),
+    recurrenceRule: rawInput.recurrenceRule !== undefined ? parsed.recurrenceRule : (quick?.recurrenceRule ?? null),
+    mergedTags: Array.from(new Set([...parsed.tags, ...(quick?.tags ?? [])])),
+  };
+}
+
+function applySingleTaskUpdateSync(
+  ctx: SqliteRepoContext, workspaceId: WorkspaceId, existing: typeof tasks.$inferSelect,
+  input: UpdateTaskInput, ts: string, options?: UpdateTaskRepoOptions,
+): TaskRecord {
+  if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
+    throw new InkadeError("CONFLICT", `Task "${existing.id}" version conflict`);
+  }
+  const spaceId = input.spaceId ?? existing.spaceId;
+  const projectId = input.projectId !== undefined ? input.projectId : existing.projectId;
+  const milestoneId = input.milestoneId !== undefined ? input.milestoneId : existing.milestoneId;
+  const parentTaskId = input.parentTaskId !== undefined ? input.parentTaskId : existing.parentTaskId;
+  assertTaskSpaceAndProjectSync(ctx, workspaceId, spaceId, projectId);
+  assertTaskMilestoneSync(ctx, workspaceId, projectId, milestoneId);
+
+  const treeDepth = parentTaskId !== existing.parentTaskId
+    ? assertTaskParentCycleSync(ctx, workspaceId, existing.id, parentTaskId)
+    : existing.treeDepth;
+  const statusInfo = resolveTaskStatusTransitionSync(ctx, workspaceId, existing, spaceId, projectId, {
+    explicitStatusId: options?.statusId ?? input.statusId, completed: input.completed, canceled: input.canceled,
+  });
+  const timing = resolveStatusTimingForUpdate(existing, input, statusInfo.category, ts, options);
+  const title = input.title !== undefined ? input.title.trim() : existing.title;
+  const descMd = input.descriptionMarkdown ?? existing.descriptionMarkdown;
+  const descText = input.descriptionMarkdown !== undefined ? markdownToPlainText(descMd) : existing.descriptionText;
+  const trashedNow = input.trashed === true && existing.trashedAt === null;
+  const restoredNow = input.trashed === false && existing.trashedAt !== null;
+  const nextVersion = trashedNow || restoredNow ? existing.version : existing.version + 1;
+  const trustTier = options?.trustTier ?? existing.trustTier;
+
+  ctx.db.update(tasks).set({
+    spaceId, projectId, milestoneId, parentTaskId, treeDepth,
+    orderKey: input.orderKey ?? existing.orderKey, title, descriptionMarkdown: descMd, descriptionText: descText,
+    statusId: statusInfo.statusId,
+    cancelRevertStatusId: options?.cancelRevertStatusId !== undefined ? options.cancelRevertStatusId : existing.cancelRevertStatusId,
+    priority: input.priority ?? existing.priority,
+    assigneeId: input.assigneeId !== undefined ? input.assigneeId : existing.assigneeId,
+    estimate: input.estimate !== undefined ? input.estimate : existing.estimate,
+    scheduledDate: input.scheduledDate !== undefined ? input.scheduledDate : existing.scheduledDate,
+    scheduledSlot: input.scheduledSlot !== undefined ? input.scheduledSlot : existing.scheduledSlot,
+    scheduledStartMin: input.scheduledStartMin !== undefined ? input.scheduledStartMin : existing.scheduledStartMin,
+    durationMin: input.durationMin !== undefined ? input.durationMin : existing.durationMin,
+    dueDate: input.dueDate !== undefined ? input.dueDate : existing.dueDate,
+    dueTimeMin: input.dueTimeMin !== undefined ? input.dueTimeMin : existing.dueTimeMin,
+    timezone: input.timezone ?? existing.timezone,
+    recurrenceRule: input.recurrenceRule !== undefined ? input.recurrenceRule : existing.recurrenceRule,
+    recurrenceMode: input.recurrenceMode ?? existing.recurrenceMode,
+    spawnedNextTaskId: options?.spawnedNextTaskId !== undefined ? options.spawnedNextTaskId : existing.spawnedNextTaskId,
+    trustTier, propertiesJson: serializePropertiesPatch(input.properties, existing.propertiesJson),
+    version: nextVersion, completedAt: timing.completedAt, canceledAt: timing.canceledAt,
+    trashedAt: existing.trashedAt, updatedAt: ts,
+  }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, existing.id))).run();
+
+  if (treeDepth !== existing.treeDepth) syncDescendantDepthsSync(ctx, workspaceId, existing.id, treeDepth, ts);
+  if (spaceId !== existing.spaceId) {
+    migrateEntitySpaceSync(ctx, workspaceId, "task", [existing.id], asSpaceId(spaceId), ts);
+  }
+
+  const tags = input.tags !== undefined
+    ? replaceEntityTagsSync(ctx.db, { workspaceId, spaceId, entityType: "task", entityId: existing.id, tags: input.tags })
+    : (loadTagsForEntitiesSync(ctx.db, workspaceId, "task", [existing.id]).get(existing.id) ?? []);
+  if (trashedNow) {
+    trashTaskTreeSync(ctx, workspaceId, existing.id as TaskId, ts);
+  } else if (restoredNow) {
+    restoreTaskSync(ctx, workspaceId, existing.id as TaskId, ts);
+  } else {
+    syncTaskIndexAndChangeSync(ctx, {
+      workspaceId, taskId: existing.id, spaceId, projectId, sourceKind: existing.sourceKind,
+      trustTier, title, descriptionText: descText, taskKey: existing.taskKey, tags,
+      trashedAt: existing.trashedAt, occurredAt: ts,
+    });
+  }
+  const updated = getTaskByIdSync(ctx, workspaceId, existing.id as TaskId);
+  if (!updated) throw new InkadeError("NOT_FOUND", `Task "${existing.id}" not found after update`);
+  return updated;
+}
+
+export class SqliteTaskRepo implements TaskRepo {
+  constructor(private readonly ctx: SqliteRepoContext) {}
+
+  listTasks(workspaceId: WorkspaceId, options?: ListTasksOptions): Promise<PaginatedTaskListResponse> {
+    return syncToPromise(() => listTasksSync(this.ctx, workspaceId, options));
+  }
+
+  getTaskById(workspaceId: WorkspaceId, taskId: TaskId): Promise<TaskRecord | null> {
+    return syncToPromise(() => getTaskByIdSync(this.ctx, workspaceId, taskId));
+  }
+
+  getTaskByKey(workspaceId: WorkspaceId, taskKey: string): Promise<TaskRecord | null> {
+    return syncToPromise(() => getTaskByKeySync(this.ctx, workspaceId, taskKey));
+  }
+
+  listSubtasks(workspaceId: WorkspaceId, parentTaskId: TaskId, scope?: EntityScopePushdownFilter): Promise<readonly TaskRecord[]> {
+    return syncToPromise(() => listSubtasksSync(this.ctx, workspaceId, parentTaskId, scope));
+  }
+
+  getTaskSubtree(workspaceId: WorkspaceId, rootTaskId: TaskId): Promise<readonly TaskRecord[]> {
+    return syncToPromise(() => getTaskSubtreeSync(this.ctx, workspaceId, rootTaskId));
+  }
+
+  allocateTaskSequence(workspaceId: WorkspaceId, projectId: ProjectId | null): Promise<TaskSequenceAllocation> {
+    return this.ctx.tx.runAtomic(() => allocateTaskSequenceSync(this.ctx, workspaceId, projectId));
+  }
+
+  createTask(workspaceId: WorkspaceId, rawInput: CreateTaskInput, options?: CreateTaskRepoOptions): Promise<TaskRecord> {
+    const resolved = resolveQuickCreateFields(rawInput);
+    const { parsed, mergedTags } = resolved;
+    return this.ctx.tx.runAtomic(() => {
+      const projectId = parsed.projectId ?? null;
+      const milestoneId = parsed.milestoneId ?? null;
+      const parentTaskId = parsed.parentTaskId ?? null;
+      assertTaskSpaceAndProjectSync(this.ctx, workspaceId, parsed.spaceId, projectId);
+      assertTaskMilestoneSync(this.ctx, workspaceId, projectId, milestoneId);
+
+      const id = options?.id ?? asTaskId(createId(ID_PREFIXES.task));
+      const treeDepth = assertTaskParentCycleSync(this.ctx, workspaceId, id, parentTaskId);
+      const reqStatus = options?.statusId ?? parsed.statusId;
+      const statusId = reqStatus
+        ? assertTaskStatusInScopeSync(this.ctx, workspaceId, reqStatus, parsed.spaceId, projectId).id
+        : resolveDefaultWorkflowStateForTaskSync(this.ctx, workspaceId, parsed.spaceId, projectId);
+      const statusRow = assertTaskStatusInScopeSync(this.ctx, workspaceId, statusId, parsed.spaceId, projectId);
+      const alloc = allocateTaskSequenceSync(this.ctx, workspaceId, projectId, options?.sequenceNumber, options?.taskKey);
+      const lastOrder = this.ctx.db.select({ orderKey: tasks.orderKey }).from(tasks)
+        .where(and(eq(tasks.workspaceId, workspaceId), parentTaskId ? eq(tasks.parentTaskId, parentTaskId) : isNull(tasks.parentTaskId)))
+        .orderBy(desc(tasks.orderKey)).limit(1).get();
+      const orderKey = parsed.orderKey ?? createOrderKeyBetween(lastOrder?.orderKey ?? null, null);
+      const ts = nowIso();
+      const descText = markdownToPlainText(parsed.descriptionMarkdown);
+      const trustTier = options?.trustTier ?? "owner_authored";
+
+      this.ctx.db.insert(tasks).values({
+        id, workspaceId, spaceId: parsed.spaceId, projectId, milestoneId, parentTaskId, treeDepth,
+        sequenceNumber: alloc.sequenceNumber, taskKey: alloc.taskKey, orderKey, title: resolved.title,
+        descriptionMarkdown: parsed.descriptionMarkdown, descriptionText: descText, statusId, cancelRevertStatusId: null,
+        priority: resolved.priority, assigneeId: parsed.assigneeId ?? null, delegatedBindingId: null,
+        reporterId: options?.reporterId ?? null, estimate: parsed.estimate ?? null,
+        scheduledDate: resolved.scheduledDate, scheduledSlot: resolved.scheduledSlot,
+        scheduledStartMin: resolved.scheduledStartMin, durationMin: resolved.durationMin,
+        dueDate: resolved.dueDate, dueTimeMin: resolved.dueTimeMin, timezone: parsed.timezone,
+        recurrenceRule: resolved.recurrenceRule, recurrenceMode: parsed.recurrenceMode, spawnedNextTaskId: null,
+        sourceKind: parsed.sourceKind, trustTier, propertiesJson: serializePropertiesPatch(parsed.properties, null),
+        version: 1, completedAt: statusRow.category === "completed" ? ts : null,
+        canceledAt: statusRow.category === "canceled" ? ts : null, trashedAt: null, createdAt: ts, updatedAt: ts,
+      }).run();
+
+      syncTaskIndexAndChangeSync(this.ctx, {
+        workspaceId, taskId: id, spaceId: parsed.spaceId, projectId, sourceKind: parsed.sourceKind,
+        trustTier, title: resolved.title, descriptionText: descText, taskKey: alloc.taskKey,
+        tags: mergedTags, trashedAt: null, occurredAt: ts, ensureRoot: true,
+      });
+      if (mergedTags.length > 0) {
+        replaceEntityTagsSync(this.ctx.db, { workspaceId, spaceId: parsed.spaceId, entityType: "task", entityId: id, tags: mergedTags });
+      }
+      const created = getTaskByIdSync(this.ctx, workspaceId, id);
+      if (!created) throw new InkadeError("NOT_FOUND", `Task "${id}" not found after creation`);
+      return created;
+    });
+  }
+
+  updateTask(workspaceId: WorkspaceId, taskId: TaskId, input: UpdateTaskInput, options?: UpdateTaskRepoOptions): Promise<TaskRecord> {
+    const parsed = updateTaskInputSchema.parse(input);
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db.select().from(tasks)
+        .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).get();
+      if (!existing) throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+      return applySingleTaskUpdateSync(this.ctx, workspaceId, existing, parsed, nowIso(), options);
+    });
+  }
+
+  batchUpdateTasks(workspaceId: WorkspaceId, input: BatchUpdateTasksInput, scope?: EntityScopePushdownFilter): Promise<readonly TaskRecord[]> {
+    const uniqueIds = Array.from(new Set(input.taskIds));
+    if (uniqueIds.length === 0) return syncToPromise(() => []);
+    return this.ctx.tx.runAtomic(() => {
+      const scopeConds = buildEntityScopeConditions(
+        workspaceId, ["task"], { ...scope, includeTrashed: scope?.includeTrashed ?? false },
+        { workspaceCol: tasks.workspaceId, spaceIdCol: tasks.spaceId, fixedEntityType: "task", entitySubtypeCol: tasks.sourceKind, entityIdCol: tasks.id, trashedAtCol: tasks.trashedAt, trustTierCol: tasks.trustTier },
+      );
+      if (scopeConds === null) throw new InkadeError("FORBIDDEN", "Token scope denies batch task mutation");
+      const rows = this.ctx.db.select().from(tasks)
+        .where(and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, uniqueIds), ...scopeConds)).all();
+      if (rows.length !== uniqueIds.length) {
+        const allExisting = this.ctx.db.select({ id: tasks.id }).from(tasks)
+          .where(and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, uniqueIds))).all();
+        if (allExisting.length > rows.length) throw new InkadeError("FORBIDDEN", "One or more tasks are outside caller scope");
+        throw new InkadeError("NOT_FOUND", "One or more tasks were not found");
+      }
+      const ts = nowIso();
+      const orderedRows = [...rows].sort((a, b) => a.treeDepth - b.treeDepth);
+      return orderedRows.map((row) => applySingleTaskUpdateSync(this.ctx, workspaceId, row, input, ts));
+    });
+  }
+
+  rescheduleTask(workspaceId: WorkspaceId, input: RescheduleTaskInput): Promise<TaskRecord> {
+    return this.updateTask(workspaceId, input.taskId, {
+      scheduledDate: input.scheduledDate, scheduledSlot: input.scheduledSlot,
+      scheduledStartMin: input.scheduledStartMin, durationMin: input.durationMin,
+    });
+  }
+
+  trashTaskTree(workspaceId: WorkspaceId, taskId: TaskId, trashedAt?: string): Promise<readonly TaskRecord[]> {
+    return this.ctx.tx.runAtomic(() => {
+      const ids = trashTaskTreeSync(this.ctx, workspaceId, taskId, trashedAt ?? nowIso());
+      const rows = this.ctx.db.select().from(tasks)
+        .where(and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, ids))).all();
+      return hydrateTaskRowsSync(this.ctx, workspaceId, rows);
+    });
+  }
+
+  restoreTask(workspaceId: WorkspaceId, taskId: TaskId): Promise<TaskRecord> {
+    return this.ctx.tx.runAtomic(() => {
+      restoreTaskSync(this.ctx, workspaceId, taskId, nowIso());
+      const restored = getTaskByIdSync(this.ctx, workspaceId, taskId);
+      if (!restored) throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+      return restored;
+    });
+  }
+
+  hardDeleteTaskTree(workspaceId: WorkspaceId, taskId: TaskId): Promise<readonly TaskId[]> {
+    return this.ctx.tx.runAtomic(() => hardDeleteTaskTreeSync(this.ctx, workspaceId, taskId));
+  }
+
+  setTaskDelegation(
+    workspaceId: WorkspaceId, taskId: TaskId,
+    input: {
+      readonly bindingId: ThreadBindingId | null;
+      readonly nextStatusId?: WorkflowStateId | undefined;
+      readonly cancelRevertStatusId?: WorkflowStateId | null | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+  ): Promise<TaskRecord> {
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db.select().from(tasks)
+        .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).get();
+      if (!existing) throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+      if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
+        throw new InkadeError("CONFLICT", `Task "${taskId}" version mismatch`);
+      }
+      if (input.bindingId !== null) {
+        const binding = this.ctx.db.select({ id: adeThreadBindings.id }).from(adeThreadBindings)
+          .where(and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.id, input.bindingId))).get();
+        if (!binding) throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
+      }
+      const nextStatusId = input.nextStatusId
+        ? assertTaskStatusInScopeSync(this.ctx, workspaceId, input.nextStatusId, existing.spaceId, existing.projectId).id
+        : existing.statusId;
+      const ts = nowIso();
+      this.ctx.db.update(tasks).set({
+        delegatedBindingId: input.bindingId, statusId: nextStatusId,
+        cancelRevertStatusId: input.cancelRevertStatusId !== undefined ? input.cancelRevertStatusId : existing.cancelRevertStatusId,
+        version: existing.version + 1, updatedAt: ts,
+      }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).run();
+      const updated = getTaskByIdSync(this.ctx, workspaceId, taskId);
+      if (!updated) throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+      syncTaskIndexAndChangeSync(this.ctx, ctxSyncInput(workspaceId, updated, ts));
+      return updated;
+    });
+  }
+
+  moveSpaceForProjectTasks(workspaceId: WorkspaceId, projectId: ProjectId, spaceId: SpaceId): Promise<number> {
+    return this.ctx.tx.runAtomic(() => moveSpaceForProjectTasksSync(this.ctx, workspaceId, projectId, spaceId));
+  }
+}
+
+function ctxSyncInput(workspaceId: WorkspaceId, task: TaskRecord, ts: string) {
+  return {
+    workspaceId, taskId: task.id, spaceId: task.spaceId, projectId: task.projectId,
+    sourceKind: task.sourceKind, trustTier: task.trustTier, title: task.title,
+    descriptionText: task.descriptionText, taskKey: task.taskKey, tags: task.tags,
+    trashedAt: task.trashedAt, occurredAt: ts,
+  };
+}
+
+export function createSqliteTaskRepo(ctx: SqliteRepoContext): TaskRepo {
+  return new SqliteTaskRepo(ctx);
+}

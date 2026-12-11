@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { asApprovalId, asAuditBatchId, quietModeToScopePatch } from "@inkade/core";
+import { zipSync } from "fflate";
+import { asApprovalId, asAuditBatchId, asSpaceId, quietModeToScopePatch } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
 import {
@@ -38,7 +39,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     });
 
     const binding = await adminSdk.threadBindings.upsert({
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       adeKind: "bb",
       externalThreadId: "thr_ctrl_1",
       title: "Rewrite Control Spec",
@@ -52,7 +53,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       },
     });
     const inboxBinding = await adminSdk.threadBindings.upsert({
-      documentId: secretInboxDoc.id,
+      target: { entityType: "document", entityId: secretInboxDoc.id },
       adeKind: "bb",
       externalThreadId: "thr_inbox_secret",
       title: "Secret Inbox Thread",
@@ -160,7 +161,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
       // A late decision answers only the prompt it saw: changed, missing, expired, or already answered
       const staleBinding = await adminSdk.threadBindings.upsert({
-        documentId: researchDoc.id,
+        target: { entityType: "document", entityId: researchDoc.id },
         adeKind: "bb",
         externalThreadId: "thr_ctrl_stale",
         title: "Stale Prompt",
@@ -186,7 +187,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
         { status: 409, code: "CONFLICT" },
       );
       const expiredBinding = await adminSdk.threadBindings.upsert({
-        documentId: researchDoc.id,
+        target: { entityType: "document", entityId: researchDoc.id },
         adeKind: "bb",
         externalThreadId: "thr_ctrl_expired",
         title: "Expired Prompt",
@@ -344,7 +345,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const secondEditLog = articleLogs.find((l) => l.summary === "Second edit");
     const createLog = articleLogs.find((l) => l.action === "create_document");
 
-    const articleRevisions = await instance.repos.revisionLink.listRevisions(article.id);
+    const articleRevisions = await instance.repos.revision.listRevisions(article.id);
     const articleRevisionIds = new Set(articleRevisions.map((r) => r.id));
 
     expect(firstEditLog?.reversible).toBe(true);
@@ -391,7 +392,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     );
     await expectInkadeError(
       createInkadeClient({ baseUrl, token: wrongSpaceToken }).auditLogs.rollback(firstEditLog!.id),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
     );
 
     // Irreversible creation entry cannot be rolled back
@@ -405,10 +406,10 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       baseUrl,
       token: researchWriteToken,
     }).auditLogs.rollback(firstEditLog!.id);
-    expect(rollbackRes.restoredRevisionId).toBe(firstEditLog!.beforeRevisionId!);
+    expect(rollbackRes.restoredRevisionId).toBe(firstEditLog!.beforeRevisionId);
     expect(rollbackRes.affectedAuditIds).toContain(secondEditLog!.id);
-    expect(rollbackRes.document.contentMarkdown).toContain("Original paragraph.");
-    expect(rollbackRes.document.contentMarkdown).not.toContain("First agent edit.");
+    expect(rollbackRes.document?.contentMarkdown).toContain("Original paragraph.");
+    expect(rollbackRes.document?.contentMarkdown).not.toContain("First agent edit.");
     expect(rollbackRes.rollbackAuditLog.reversible).toBe(true);
     expect(rollbackRes.rollbackAuditLog.action).toBe("audit.rollback");
 
@@ -432,8 +433,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       checked: false,
     });
     const bound = await adminSdk.threadBindings.upsert({
-      documentId: daily.document.id,
-      nodeId: rootNode.id,
+      target: { entityType: "outline_node", entityId: rootNode.id },
       adeKind: "bb",
       externalThreadId: "thr_outline_keep",
       title: "Bound to Outline Node",
@@ -527,7 +527,8 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
         name: "manage_thread_binding",
         arguments: {
           action: "bind",
-          documentId: inboxDoc.id,
+          targetType: "document",
+          targetId: inboxDoc.id,
           adeKind: "bb",
           externalThreadId: "thr_forbidden_mcp",
           title: "Should fail",
@@ -541,7 +542,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
     const dailyLogs = await adminSdk.auditLogs.list({ documentId: daily.document.id });
     const dailyRevisionIds = new Set(
-      (await instance.repos.revisionLink.listRevisions(daily.document.id)).map((r) => r.id),
+      (await instance.repos.revision.listRevisions(daily.document.id)).map((r) => r.id),
     );
     const mcpNodeEditLog = dailyLogs.find(
       (l) => l.transport === "mcp" && l.action === "batch_mutate_outline",
@@ -556,7 +557,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     expect(mcpNodeEditLog?.diffPreview?.newSnippet).toContain("Mutated by MCP Agent");
 
     const outlineRollback = await adminSdk.auditLogs.rollback(mcpNodeEditLog!.id);
-    expect(outlineRollback.document.kind).toBe("outline");
+    expect(outlineRollback.document?.kind).toBe("outline");
     expect(outlineRollback.nodes?.find((n) => n.id === rootNode.id)?.contentMarkdown).toBe(
       "Original Outline Node",
     );
@@ -567,12 +568,15 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
     // Binding reference on stable nodeId MUST still be intact!
     const preservedBindings = await adminSdk.threadBindings.list({
-      documentId: daily.document.id,
-      nodeId: rootNode.id,
+      targetType: "outline_node",
+      targetId: rootNode.id,
     });
     expect(preservedBindings).toHaveLength(1);
     expect(preservedBindings[0]?.id).toBe(bound.id);
-    expect(preservedBindings[0]?.nodeId).toBe(rootNode.id);
+    expect(preservedBindings[0]?.target).toEqual({
+      entityType: "outline_node",
+      entityId: rootNode.id,
+    });
   });
 
   test("P0-5: ConflictRadar detects real concurrent edits beyond 500-row audit window and blocks rollback on trashed/version-conflicted documents", async () => {
@@ -652,7 +656,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const conflictResult = await adminSdk.auditLogs.rollbackBatch(batchId, { force: false });
     expect(conflictResult.rolledBackCount).toBe(0);
     expect(conflictResult.conflicts.length).toBeGreaterThanOrEqual(1);
-    expect(conflictResult.conflicts[0]?.documentId).toBe(doc.id);
+    expect(conflictResult.conflicts[0]?.target.entityId).toBe(doc.id);
     expect(conflictResult.conflicts[0]?.conflictingAuditIds.length).toBeGreaterThanOrEqual(1);
 
     const preservedDoc = await adminSdk.documents.get(doc.id);
@@ -721,7 +725,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     });
     expect(realConflict.rolledBackCount).toBe(0);
     expect(realConflict.conflicts).toHaveLength(1);
-    expect(realConflict.conflicts[0]?.documentId).toBe(concurrentDoc.id);
+    expect(realConflict.conflicts[0]?.target.entityId).toBe(concurrentDoc.id);
 
     // Trashing the target document causes real 409 CONFLICT even with force=true
     await adminSdk.documents.delete(concurrentDoc.id);
@@ -742,14 +746,14 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       contentMarkdown: "# Steer",
     });
     const bindingA = await adminSdk.threadBindings.upsert({
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "codex",
       externalThreadId: "thr_steer_a",
       title: "Session A",
       status: "running",
     });
     const bindingB = await adminSdk.threadBindings.upsert({
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "codex",
       externalThreadId: "thr_steer_b",
       title: "Session B",
@@ -814,5 +818,40 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       writeSdk.threadBindings.steer(bindingB.id, { text: "Note 4 over limit", mode: "queued" }),
       { status: 429, code: "RATE_LIMITED" },
     );
+  });
+
+  test("P1-6: rollbackBatch enforces hard_delete scope permission when reversing newly imported/created documents", async () => {
+    const { baseUrl } = await startPhase18Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { rawToken: writeOnlyToken } = await adminSdk.tokens.create({
+      name: "p1-6-write-no-hard-delete",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+    });
+    const obsidianZip = zipSync({
+      "ImportedBatchNote.md": new TextEncoder().encode("# Imported\nCreated inside import batch.\n"),
+    });
+    const committed = await adminSdk.importHub.commit({
+      format: "obsidian",
+      filename: "p1-6-import.zip",
+      payloadBase64: Buffer.from(obsidianZip).toString("base64"),
+      targetSpaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+    });
+    expect(committed.createdDocumentIds).toHaveLength(1);
+    const createdDocId = committed.createdDocumentIds[0];
+    if (!createdDocId) throw new Error("Expected imported document ID");
+
+    const writeSdk = createInkadeClient({ baseUrl, token: writeOnlyToken });
+    await expectInkadeError(writeSdk.auditLogs.rollbackBatch(committed.batchId), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    const stillPresent = await adminSdk.documents.get(createdDocId);
+    expect(stillPresent.id).toBe(createdDocId);
+    expect(stillPresent.trashedAt).toBeNull();
   });
 });

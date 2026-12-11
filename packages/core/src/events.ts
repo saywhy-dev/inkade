@@ -1,30 +1,34 @@
-import type { HostToInkadeMessage, InkadeToHostMessage } from "./embed-bridge.ts";
 import type { AuditRollbackResult, BatchRollbackResult } from "./agent-control.ts";
+import type { HostToInkadeMessage, InkadeToHostMessage } from "./embed-bridge.ts";
 import type {
   ApiTokenId,
   AuditBatchId,
   BriefingJobId,
   BriefingRunId,
   DocumentId,
+  EntityCommentId,
   EventId,
-  HighlightId,
+  ProjectId,
   SpaceId,
+  TaskId,
   ThreadBindingId,
   UserId,
   WakeEventId,
   WorkspaceId,
 } from "./ids.ts";
 import type {
+  ActorType,
+  BriefingTargetConfig,
+  DocumentKind,
+  EntityRef,
+  EntityType,
+  ScopeEffectiveSummary,
+} from "./types/index.ts";
+import type {
   BridgeSessionRecord,
   WakeDeliveryStatus,
   WakeEnvelope,
 } from "./wake.ts";
-import type {
-  ActorType,
-  BriefingTargetConfig,
-  DocumentKind,
-  ScopeEffectiveSummary,
-} from "./types/index.ts";
 
 export interface AgentToolActivityPayload {
   readonly invocationId: string;
@@ -38,26 +42,15 @@ export interface AgentToolActivityPayload {
 }
 
 export type InkadeEntityKind =
-  | "document"
-  | "outline"
-  | "thread_binding"
-  | "highlight"
+  | EntityType
   | "template"
-  | "share_link"
-  | "saved_view"
-  | "space"
-  | "workspace_tag"
-  | "space_schema"
-  | "calendar_subscription"
-  | "token"
   | "preferences"
   | "context_pack"
-  | "document_asset"
-  | "document_artifact"
   | "rss_feed"
   | "ingest_webhook"
   | "briefing_job"
-  | "briefing_run";
+  | "briefing_run"
+  | "artifact";
 
 export type InkadeEntityChangeAction =
   | "created"
@@ -67,7 +60,6 @@ export type InkadeEntityChangeAction =
   | "restored"
   | "moved"
   | "batch_mutated"
-  | "rolled_over"
   | "claimed"
   | "approved"
   | "steered"
@@ -85,8 +77,12 @@ export interface EntityChangedPayload {
   readonly entity: InkadeEntityKind;
   readonly action: InkadeEntityChangeAction;
   readonly entityId?: string | null | undefined;
+  readonly entitySubtype?: string | null | undefined;
+  readonly target?: EntityRef | null | undefined;
   readonly relatedDocumentId?: DocumentId | null | undefined;
-  readonly highlightId?: HighlightId | null | undefined;
+  readonly commentId?: EntityCommentId | null | undefined;
+  readonly taskId?: TaskId | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly targetTokenId?: ApiTokenId | null | undefined;
   readonly targetUserId?: UserId | null | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
@@ -102,7 +98,8 @@ export interface InkadeEventPayloadMap {
   readonly "wake.acked": {
     readonly wakeId: WakeEventId;
     readonly bindingId: ThreadBindingId | null;
-    readonly documentId: DocumentId;
+    readonly target?: EntityRef | null | undefined;
+    readonly documentId?: DocumentId | null | undefined;
     readonly deliveryStatus: WakeDeliveryStatus;
     readonly ackedAt: string | null;
   };
@@ -159,6 +156,8 @@ export interface InkadeEventEnvelopeBase {
   readonly eventId: EventId;
   readonly workspaceId: WorkspaceId;
   readonly spaceId: SpaceId | null;
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
   readonly documentId?: DocumentId | undefined;
   readonly documentKind?: DocumentKind | undefined;
   readonly tags?: readonly string[] | undefined;

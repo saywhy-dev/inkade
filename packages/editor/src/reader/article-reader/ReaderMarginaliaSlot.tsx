@@ -3,9 +3,8 @@
 import type {
   AdeThreadBinding,
   BridgeSessionRecord,
-  DocumentHighlight,
-  HighlightComment,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -20,6 +19,7 @@ import {
 import { ChatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { readBindingQuote } from "../../core/ade-status.ts";
 import {
   MarginaliaInlineLayer,
   MarginaliaOverlay,
@@ -30,7 +30,7 @@ import {
 } from "../../core/MarginaliaOverlay.tsx";
 import type {
   ArticleReaderAgentActions,
-  ArticleReaderHighlightActions,
+  ArticleReaderCommentActions,
 } from "./reader-actions.ts";
 import type { useReaderInteractions } from "./use-reader-interactions.ts";
 
@@ -38,48 +38,52 @@ export interface ReaderMarginaliaSlotProps {
   readonly mode: "inline" | "rail";
   readonly docTitle: string;
   readonly docMarkdown: string;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly bindings: readonly AdeThreadBinding[];
-  readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
+  readonly repliesByCommentId: Readonly<Record<string, readonly EntityCommentRecord[]>> | undefined;
   readonly bridgeSessions: readonly BridgeSessionRecord[] | undefined;
   readonly anchorPositions: ReturnType<typeof useReaderInteractions>["anchorPositions"];
-  readonly activeHighlightId: HighlightId | null;
-  readonly hoveredHighlightId: HighlightId | null;
-  readonly onHoverHighlight: (hlId: HighlightId | null) => void;
+  readonly activeCommentId: EntityCommentId | null;
+  readonly hoveredCommentId: EntityCommentId | null;
+  readonly onHoverComment: (commentId: EntityCommentId | null) => void;
   readonly statusFilter: MarginaliaStatusFilter | undefined;
-  readonly sendingHighlightId: HighlightId | null | undefined;
-  readonly replyingHighlightId: HighlightId | null | undefined;
+  readonly sendingCommentId: EntityCommentId | null | undefined;
+  readonly replyingCommentId: EntityCommentId | null | undefined;
   readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
   readonly readOnly: boolean;
-  readonly linkedTasksByHighlightId?: MarginaliaOverlayProps["linkedTasksByHighlightId"] | undefined;
+  readonly linkedTasksByCommentId?: MarginaliaOverlayProps["linkedTasksByCommentId"] | undefined;
   readonly onConvertToTask?: MarginaliaOverlayProps["onConvertToTask"] | undefined;
   readonly onToggleLinkedTask?: MarginaliaOverlayProps["onToggleLinkedTask"] | undefined;
   readonly shouldSubmitOnKeyDown?: MarginaliaOverlayProps["shouldSubmitOnKeyDown"] | undefined;
-  readonly highlightActions: ArticleReaderHighlightActions | undefined;
+  readonly commentActions: ArticleReaderCommentActions | undefined;
   readonly agentActions: ArticleReaderAgentActions | undefined;
-  readonly onJumpToHighlight: (hlId: HighlightId) => void;
+  readonly onJumpToComment: (commentId: EntityCommentId) => void;
 }
 
 export function ReaderMarginaliaSlot(slotProps: ReaderMarginaliaSlotProps): React.ReactElement {
-  const { highlightActions, agentActions, onJumpToHighlight, ...rest } = slotProps;
+  const { commentActions, agentActions, onJumpToComment, ...rest } = slotProps;
   return (
     <MarginaliaOverlay
       {...rest}
-      batchSending={agentActions?.batchSendingHighlights}
-      onAddComment={highlightActions?.onAddComment}
-      onAskFromHighlight={agentActions?.onAskAgent ? (hl) => agentActions.onAskAgent?.({ quote: hl.quote }) : undefined}
-      onBatchSendHighlights={agentActions?.onBatchSendHighlights}
-      onDeleteHighlight={highlightActions?.onDelete}
+      batchSending={agentActions?.batchSendingComments}
+      onAddComment={commentActions?.onAddComment}
+      onAskFromComment={
+        agentActions?.onAskAgent
+          ? (comment) => agentActions.onAskAgent?.({ quote: comment.anchor?.quote ?? comment.bodyMarkdown })
+          : undefined
+      }
+      onBatchSendComments={agentActions?.onBatchSendComments}
+      onDeleteComment={commentActions?.onDelete}
       onOpenBinding={agentActions?.onOpenBinding}
-      onReopenHighlight={highlightActions?.onReopen}
-      onResolveHighlight={highlightActions?.onResolve}
-      onSelectHighlight={(hlId) => {
-        onJumpToHighlight(hlId);
-        highlightActions?.onSelect?.(hlId);
+      onReopenComment={commentActions?.onReopen}
+      onResolveComment={commentActions?.onResolve}
+      onSelectComment={(commentId) => {
+        onJumpToComment(commentId);
+        commentActions?.onSelect?.(commentId);
       }}
       onSendToAgent={agentActions?.onSendToAgent}
-      onStatusFilterChange={highlightActions?.onStatusFilterChange}
-      onUpdateHighlight={highlightActions?.onUpdate}
+      onStatusFilterChange={commentActions?.onStatusFilterChange}
+      onUpdateComment={commentActions?.onUpdate}
     />
   );
 }
@@ -92,8 +96,8 @@ export function ReaderTopMarginaliaDrawerTrigger({
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
   const count =
-    slotProps.highlights.length +
-    slotProps.bindings.filter((b) => Boolean(b.selectionAnchor?.quote)).length;
+    slotProps.comments.length +
+    slotProps.bindings.filter((b) => Boolean(readBindingQuote(b))).length;
 
   return (
     <div className="flex items-center justify-end" data-testid="reader-top-marginalia-bar">
@@ -118,9 +122,9 @@ export function ReaderTopMarginaliaDrawerTrigger({
           <DrawerPanel>
             <ReaderMarginaliaSlot
               {...slotProps}
-              onJumpToHighlight={(hlId) => {
+              onJumpToComment={(commentId) => {
                 setOpen(false);
-                slotProps.onJumpToHighlight(hlId);
+                slotProps.onJumpToComment(commentId);
               }}
             />
           </DrawerPanel>
@@ -147,41 +151,43 @@ export function ReaderInlineMarginaliaLayer({
   target,
   onTargetChange,
 }: ReaderInlineMarginaliaLayerProps): React.ReactElement {
-  const { highlightActions, agentActions, onJumpToHighlight } = slotProps;
+  const { commentActions, agentActions, onJumpToComment } = slotProps;
   return (
     <MarginaliaInlineLayer
-      activeHighlightId={slotProps.activeHighlightId}
+      activeCommentId={slotProps.activeCommentId}
       bindings={slotProps.bindings}
       bridgeSessions={slotProps.bridgeSessions}
-      commentsByHighlightId={slotProps.commentsByHighlightId}
+      comments={slotProps.comments}
       containerRef={containerRef}
       deliveryReceipts={slotProps.deliveryReceipts}
       docMarkdown={slotProps.docMarkdown}
       docTitle={slotProps.docTitle}
       enabled={enabled}
-      highlights={slotProps.highlights}
-      linkedTasksByHighlightId={slotProps.linkedTasksByHighlightId}
+      linkedTasksByCommentId={slotProps.linkedTasksByCommentId}
       measureKey={measureKey}
-      onAddComment={highlightActions?.onAddComment}
-      onAskFromHighlight={
-        agentActions?.onAskAgent ? (hl) => agentActions.onAskAgent?.({ quote: hl.quote }) : undefined
+      onAddComment={commentActions?.onAddComment}
+      onAskFromComment={
+        agentActions?.onAskAgent
+          ? (comment) => agentActions.onAskAgent?.({ quote: comment.anchor?.quote ?? comment.bodyMarkdown })
+          : undefined
       }
       onConvertToTask={slotProps.onConvertToTask}
-      onDeleteHighlight={highlightActions?.onDelete}
+      onDeleteComment={commentActions?.onDelete}
       onOpenBinding={agentActions?.onOpenBinding}
-      onReopenHighlight={highlightActions?.onReopen}
-      onResolveHighlight={highlightActions?.onResolve}
-      onSelectHighlight={(hlId) => {
-        onJumpToHighlight(hlId);
-        highlightActions?.onSelect?.(hlId);
+      onReopenComment={commentActions?.onReopen}
+      onResolveComment={commentActions?.onResolve}
+      onSelectComment={(commentId) => {
+        onJumpToComment(commentId);
+        commentActions?.onSelect?.(commentId);
       }}
       onSendToAgent={agentActions?.onSendToAgent}
       onTargetChange={onTargetChange}
       onToggleLinkedTask={slotProps.onToggleLinkedTask}
-      onUpdateHighlight={highlightActions?.onUpdate}
+      onUpdateComment={commentActions?.onUpdate}
       readOnly={slotProps.readOnly}
-      replyingHighlightId={slotProps.replyingHighlightId}
-      sendingHighlightId={slotProps.sendingHighlightId}
+      repliesByCommentId={slotProps.repliesByCommentId}
+      replyingCommentId={slotProps.replyingCommentId}
+      sendingCommentId={slotProps.sendingCommentId}
       shouldSubmitOnKeyDown={slotProps.shouldSubmitOnKeyDown}
       target={target}
     />

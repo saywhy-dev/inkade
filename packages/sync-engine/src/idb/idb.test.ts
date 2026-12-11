@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
   computeSyncEntityChecksum,
@@ -118,7 +118,8 @@ function makeReplicaEntity<T = Record<string, unknown>>(
   version: number | null,
   options?: {
     readonly spaceId?: SpaceId | null;
-    readonly documentId?: DocumentId | null;
+    readonly scopeRootType?: SyncEntityType | null;
+    readonly scopeRootId?: string | null;
     readonly updatedAt?: string;
     readonly data?: T;
   },
@@ -128,7 +129,8 @@ function makeReplicaEntity<T = Record<string, unknown>>(
     entityType,
     entityId,
     spaceId: options?.spaceId ?? null,
-    documentId: options?.documentId ?? null,
+    scopeRootType: options?.scopeRootType ?? null,
+    scopeRootId: options?.scopeRootId ?? null,
     syncSeq,
     version,
     updatedAt: options?.updatedAt ?? "2026-12-07T00:00:00.000Z",
@@ -349,7 +351,8 @@ describe("@inkade/sync-engine/idb", () => {
       await replica.applyEntriesMonotonic([
         makeReplicaEntity("document", "doc_1", 42, 3, {
           spaceId: asSpaceId("spc_1"),
-          documentId: asDocumentId("doc_1"),
+          scopeRootType: "document",
+          scopeRootId: "doc_1",
         }),
       ]);
       await replica.saveSearchIndexChunks("gen_1", 42, ["chunk-a", "chunk-b"]);
@@ -366,7 +369,18 @@ describe("@inkade/sync-engine/idb", () => {
 
       // Outbox remained 100% intact across replica deletion
       expect(await outbox.getMutation(mut1.mutationId)).toEqual(mut1);
-      expect(await outbox.listDeadLetters()).toEqual([dl1]);
+      const fetchedDl = await outbox.listDeadLetters();
+      expect(fetchedDl).toEqual([dl1]);
+      // P1-3: DeadLetterRecord preserves optional groupId & derivedFromMutationId in IndexedDB
+      const groupedDl: DeadLetterRecord = {
+        ...makeDeadLetter("002_grp", 3),
+        groupId: "grp_idb_1",
+        derivedFromMutationId: "mut_parent_idb",
+      };
+      await outbox.putDeadLetter(groupedDl);
+      const afterGroupDl = await outbox.listDeadLetters();
+      expect(afterGroupDl.find((d) => d.mutationId === groupedDl.mutationId)).toEqual(groupedDl);
+      await outbox.deleteDeadLetter(groupedDl.mutationId);
       const fetchedBlob = await outbox.getPendingBlob(blob1.attachmentId);
       expect(fetchedBlob?.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
       expect(await outbox.listDiagnostics()).toEqual([diag1]);
@@ -423,10 +437,10 @@ describe("@inkade/sync-engine/idb", () => {
       expect(strictThrowsCount).toBeGreaterThan(0);
       expect(await outbox.getMutation(mut.mutationId)).toEqual(mut);
 
-      // A sibling tab opening a higher schema version (native IDB version 30 = Dexie verno 3)
+      // A sibling tab opening a higher schema version (native IDB version 40 = Dexie verno 4)
       // triggers versionchange and closes the old handle cleanly.
       await new Promise<void>((resolve, reject) => {
-        const upgradeReq = baseFactory.open(outbox.dbName, 30);
+        const upgradeReq = baseFactory.open(outbox.dbName, 40);
         upgradeReq.onupgradeneeded = () => {
           // Schema upgrade simulated by sibling tab
         };
@@ -534,7 +548,7 @@ describe("@inkade/sync-engine/idb", () => {
         mergedVersion: 3,
         baseContentMarkdown: "base",
         mergedContentMarkdown: "merged",
-        orphanedHighlightIds: [asHighlightId("hl_1")],
+        orphanedCommentIds: [asEntityCommentId("cmt_1")],
         mergedAt: "2026-12-07T01:00:00.000Z",
         dismissed: false,
       };
@@ -613,48 +627,92 @@ describe("@inkade/sync-engine/idb", () => {
       const doc3 = asDocumentId("doc_3");
 
       await replica.applyEntriesMonotonic([
-        makeReplicaEntity("space", spc1, 1, null, { spaceId: spc1 }),
-        makeReplicaEntity("space", spc2, 2, null, { spaceId: spc2 }),
-        makeReplicaEntity("space_property_schema", "sps_1", 3, null, { spaceId: spc1 }),
-        makeReplicaEntity("document", doc1, 4, 1, { spaceId: spc1, documentId: doc1 }),
-        makeReplicaEntity("outline_node", "nod_1", 5, null, { spaceId: spc1, documentId: doc1 }),
-        makeReplicaEntity("document_highlight", "hl_1", 6, null, {
+        makeReplicaEntity("space", spc1, 1, null, {
           spaceId: spc1,
-          documentId: doc1,
+          scopeRootType: "space",
+          scopeRootId: spc1,
         }),
-        makeReplicaEntity("highlight_comment", "cmt_1", 7, null, {
+        makeReplicaEntity("space", spc2, 2, null, {
+          spaceId: spc2,
+          scopeRootType: "space",
+          scopeRootId: spc2,
+        }),
+        makeReplicaEntity("entity_property_schema", "eps_1", 3, null, {
           spaceId: spc1,
-          documentId: doc1,
+          scopeRootType: "space",
+          scopeRootId: spc1,
         }),
-        makeReplicaEntity("document", doc2, 8, 1, { spaceId: spc1, documentId: doc2 }),
-        // Child whose spaceId is null, linked only via documentId
-        makeReplicaEntity("attachment_meta", "att_doc2", 9, null, {
+        makeReplicaEntity("document", doc1, 4, 1, {
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: doc1,
+        }),
+        makeReplicaEntity("outline_node", "nod_1", 5, null, {
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: doc1,
+        }),
+        makeReplicaEntity("entity_comment", "cmt_parent_1", 6, null, {
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: doc1,
+          data: { id: "cmt_parent_1", targetType: "document", targetId: doc1, parentId: null },
+        }),
+        makeReplicaEntity("entity_comment", "cmt_reply_1", 7, null, {
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: doc1,
+          data: {
+            id: "cmt_reply_1",
+            targetType: "document",
+            targetId: doc1,
+            parentId: "cmt_parent_1",
+          },
+        }),
+        makeReplicaEntity("document", doc2, 8, 1, {
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: doc2,
+        }),
+        // Child whose spaceId is null, linked only via scopeRootType/scopeRootId
+        makeReplicaEntity("entity_attachment", "eatt_doc2", 9, null, {
           spaceId: null,
-          documentId: doc2,
+          scopeRootType: "document",
+          scopeRootId: doc2,
+          data: { id: "eatt_doc2", entityType: "document", entityId: doc2 },
         }),
         makeReplicaEntity("document_artifact", "art_doc2", 10, null, {
           spaceId: spc1,
-          documentId: doc2,
+          scopeRootType: "document",
+          scopeRootId: doc2,
         }),
-        makeReplicaEntity("document", doc3, 11, 1, { spaceId: spc2, documentId: doc3 }),
-        makeReplicaEntity("outline_node", "nod_3", 12, null, { spaceId: spc2, documentId: doc3 }),
+        makeReplicaEntity("document", doc3, 11, 1, {
+          spaceId: spc2,
+          scopeRootType: "document",
+          scopeRootId: doc3,
+        }),
+        makeReplicaEntity("outline_node", "nod_3", 12, null, {
+          spaceId: spc2,
+          scopeRootType: "document",
+          scopeRootId: doc3,
+        }),
       ]);
 
       const deletedDoc1 = await replica.deleteByRoot("document", doc1);
       expect(deletedDoc1).toBe(4);
       expect(await replica.getEntity("document", doc1)).toBeNull();
       expect(await replica.getEntity("outline_node", "nod_1")).toBeNull();
-      expect(await replica.getEntity("document_highlight", "hl_1")).toBeNull();
-      expect(await replica.getEntity("highlight_comment", "cmt_1")).toBeNull();
+      expect(await replica.getEntity("entity_comment", "cmt_parent_1")).toBeNull();
+      expect(await replica.getEntity("entity_comment", "cmt_reply_1")).toBeNull();
       expect(await replica.getEntity("document", doc2)).not.toBeNull();
 
       const deletedSpc1 = await replica.deleteByRoot("space", spc1);
-      // spc1 + sps_1 + doc2 + att_doc2 + art_doc2 = 5
+      // spc1 + eps_1 + doc2 + eatt_doc2 + art_doc2 = 5
       expect(deletedSpc1).toBe(5);
       expect(await replica.getEntity("space", spc1)).toBeNull();
-      expect(await replica.getEntity("space_property_schema", "sps_1")).toBeNull();
+      expect(await replica.getEntity("entity_property_schema", "eps_1")).toBeNull();
       expect(await replica.getEntity("document", doc2)).toBeNull();
-      expect(await replica.getEntity("attachment_meta", "att_doc2")).toBeNull();
+      expect(await replica.getEntity("entity_attachment", "eatt_doc2")).toBeNull();
       expect(await replica.getEntity("document_artifact", "art_doc2")).toBeNull();
 
       // Space 2 subtree remains untouched
@@ -676,21 +734,48 @@ describe("@inkade/sync-engine/idb", () => {
     try {
       const doc = asDocumentId("doc_tombstone_1");
       const otherDoc = asDocumentId("doc_tombstone_2");
-      const highlight = asHighlightId("hl_tombstone_1");
+      const comment = asEntityCommentId("cmt_tombstone_1");
 
       await replica.applyEntriesMonotonic([
-        makeReplicaEntity("document", doc, 10, 1, { documentId: doc }),
-        makeReplicaEntity("outline_node", "nod_tomb_1", 11, null, { documentId: doc }),
-        makeReplicaEntity("outline_node", "nod_tomb_2", 12, null, { documentId: doc }),
-        makeReplicaEntity("document_highlight", highlight, 13, null, { documentId: doc }),
-        makeReplicaEntity("highlight_comment", "cmt_tomb_1", 14, null, {
-          documentId: doc,
-          data: { id: "cmt_tomb_1", highlightId: highlight },
+        makeReplicaEntity("document", doc, 10, 1, {
+          scopeRootType: "document",
+          scopeRootId: doc,
         }),
-        makeReplicaEntity("attachment_meta", "att_tomb_1", 15, null, { documentId: doc }),
-        makeReplicaEntity("document_asset", "ast_tomb_1", 16, null, { documentId: doc }),
-        makeReplicaEntity("document", otherDoc, 17, 1, { documentId: otherDoc }),
-        makeReplicaEntity("outline_node", "nod_other", 18, null, { documentId: otherDoc }),
+        makeReplicaEntity("outline_node", "nod_tomb_1", 11, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+        }),
+        makeReplicaEntity("outline_node", "nod_tomb_2", 12, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+        }),
+        makeReplicaEntity("entity_comment", comment, 13, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+          data: { id: comment, targetType: "document", targetId: doc, parentId: null },
+        }),
+        makeReplicaEntity("entity_comment", "cmt_reply_tomb_1", 14, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+          data: { id: "cmt_reply_tomb_1", targetType: "document", targetId: doc, parentId: comment },
+        }),
+        makeReplicaEntity("entity_attachment", "eatt_tomb_1", 15, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+          data: { id: "eatt_tomb_1", entityType: "document", entityId: doc },
+        }),
+        makeReplicaEntity("document_asset", "ast_tomb_1", 16, null, {
+          scopeRootType: "document",
+          scopeRootId: doc,
+        }),
+        makeReplicaEntity("document", otherDoc, 17, 1, {
+          scopeRootType: "document",
+          scopeRootId: otherDoc,
+        }),
+        makeReplicaEntity("outline_node", "nod_other", 18, null, {
+          scopeRootType: "document",
+          scopeRootId: otherDoc,
+        }),
       ]);
 
       await replica.applyEntriesMonotonic([], [{ entityType: "document", entityId: doc }]);
@@ -699,9 +784,9 @@ describe("@inkade/sync-engine/idb", () => {
         ["document", doc],
         ["outline_node", "nod_tomb_1"],
         ["outline_node", "nod_tomb_2"],
-        ["document_highlight", highlight],
-        ["highlight_comment", "cmt_tomb_1"],
-        ["attachment_meta", "att_tomb_1"],
+        ["entity_comment", comment],
+        ["entity_comment", "cmt_reply_tomb_1"],
+        ["entity_attachment", "eatt_tomb_1"],
         ["document_asset", "ast_tomb_1"],
       ] as const) {
         expect(await replica.getEntity(entityType, entityId)).toBeNull();
@@ -709,20 +794,25 @@ describe("@inkade/sync-engine/idb", () => {
       expect(await replica.getEntity("document", otherDoc)).not.toBeNull();
       expect(await replica.getEntity("outline_node", "nod_other")).not.toBeNull();
 
-      // A highlight tombstone must also drop its comments (parity with MemoryReplicaStore).
+      // An entity_comment tombstone must also drop its reply comments (parity with MemoryReplicaStore).
       await replica.applyEntriesMonotonic([
-        makeReplicaEntity("document_highlight", highlight, 20, null, { documentId: otherDoc }),
-        makeReplicaEntity("highlight_comment", "cmt_tomb_2", 21, null, {
-          documentId: otherDoc,
-          data: { id: "cmt_tomb_2", highlightId: highlight },
+        makeReplicaEntity("entity_comment", comment, 20, null, {
+          scopeRootType: "document",
+          scopeRootId: otherDoc,
+          data: { id: comment, targetType: "document", targetId: otherDoc, parentId: null },
+        }),
+        makeReplicaEntity("entity_comment", "cmt_tomb_2", 21, null, {
+          scopeRootType: "document",
+          scopeRootId: otherDoc,
+          data: { id: "cmt_tomb_2", targetType: "document", targetId: otherDoc, parentId: comment },
         }),
       ]);
       await replica.applyEntriesMonotonic(
         [],
-        [{ entityType: "document_highlight", entityId: highlight }],
+        [{ entityType: "entity_comment", entityId: comment }],
       );
-      expect(await replica.getEntity("document_highlight", highlight)).toBeNull();
-      expect(await replica.getEntity("highlight_comment", "cmt_tomb_2")).toBeNull();
+      expect(await replica.getEntity("entity_comment", comment)).toBeNull();
+      expect(await replica.getEntity("entity_comment", "cmt_tomb_2")).toBeNull();
     } finally {
       await replica.close();
     }
@@ -869,7 +959,8 @@ describe("@inkade/sync-engine/idb", () => {
       const pinnedId = asDocumentId("doc_pinned_oldest");
       await replica.applyEntriesMonotonic([
         makeReplicaEntity("document", pinnedId, 1, 1, {
-          documentId: pinnedId,
+          scopeRootType: "document",
+          scopeRootId: pinnedId,
           updatedAt: "2026-01-01T00:00:00.000Z",
           data: { pinned: true },
         }),
@@ -879,12 +970,14 @@ describe("@inkade/sync-engine/idb", () => {
         const docId = asDocumentId(`doc_cold_${i}`);
         await replica.applyEntriesMonotonic([
           makeReplicaEntity("document", docId, i + 1, 1, {
-            documentId: docId,
+            scopeRootType: "document",
+            scopeRootId: docId,
             updatedAt: `2026-12-0${i}T00:00:00.000Z`,
             data: { pinned: false },
           }),
           makeReplicaEntity("outline_node", `nod_cold_${i}`, i + 10, null, {
-            documentId: docId,
+            scopeRootType: "document",
+            scopeRootId: docId,
           }),
         ]);
       }
@@ -1211,14 +1304,23 @@ describe("@inkade/sync-engine/idb", () => {
       const spcA = asSpaceId("spc_a");
       const docA = asDocumentId("doc_a");
       await replica.applyEntriesMonotonic([
-        makeReplicaEntity("outline_node", "nod_a1", 1, null, { spaceId: spcA, documentId: docA }),
+        makeReplicaEntity("outline_node", "nod_a1", 1, null, {
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: docA,
+        }),
         makeReplicaEntity("outline_node", "nod_b1", 2, null, {
           spaceId: asSpaceId("spc_b"),
-          documentId: asDocumentId("doc_b"),
+          scopeRootType: "document",
+          scopeRootId: asDocumentId("doc_b"),
         }),
       ]);
       expect((await replica.listEntities("outline_node", { spaceId: spcA })).map((e) => e.entityId)).toEqual(["nod_a1"]);
-      expect((await replica.listEntities("outline_node", { documentId: docA })).map((e) => e.entityId)).toEqual(["nod_a1"]);
+      expect(
+        (await replica.listEntities("outline_node", { scopeRootType: "document", scopeRootId: docA })).map(
+          (e) => e.entityId,
+        ),
+      ).toEqual(["nod_a1"]);
       await replica.deleteEntity("outline_node", "nod_a1");
       expect(await replica.getEntity("outline_node", "nod_a1")).toBeNull();
       await replica.clearAll();

@@ -75,19 +75,19 @@ describe("SidePeekDrawer", () => {
 
     const client = createTestInkadeClient();
     client.spaces.list = () => Promise.resolve([space]);
-    client.spaces.getSchema = () => Promise.resolve(null);
+    client.propertySchemas.list = () => Promise.resolve([]);
     client.documents.list = () => Promise.resolve([doc]);
     client.documents.get = () => Promise.resolve(doc);
     client.documents.listRevisions = () => Promise.resolve([]);
     client.documents.listBacklinks = () => Promise.resolve([]);
     client.documents.unlinkedMentions = () => Promise.resolve([]);
     client.documents.related = () => Promise.resolve([]);
-    client.highlights.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
     client.threadBindings.list = () => Promise.resolve([]);
     client.attachments.list = () => Promise.resolve([]);
+    client.entityAttachments.list = () => Promise.resolve([]);
     client.tags.list = () => Promise.resolve([]);
     client.tasks.list = () => Promise.resolve([]);
-    client.tasks.listPage = () => Promise.resolve({ tasks: [], total: 0, hasMore: false });
 
     const router = createTestPeekRouter(<SidePeekDrawer />);
     rendered = await renderWithApp(<RouterProvider router={router} />, {

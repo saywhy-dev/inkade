@@ -1,15 +1,23 @@
 import { FileHandler } from "@tiptap/extension-file-handler";
 import { Table, TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-table";
 import { Plugin } from "@tiptap/pm/state";
-import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  EntityCommentId,
+  EntityCommentRecord,
+  EntityType,
+} from "@inkade/core";
 import type { Extensions } from "@tiptap/react";
 import type React from "react";
 import {
   ARTICLE_TYPOGRAPHY_EXTENSION,
   createInkadeBaseExtensions,
 } from "../../core/extensions/create-base-extensions.ts";
+import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
+import { createInkadeTaskExtension } from "../../task-embed/inkade-task-extension.ts";
 import { WikilinkNodeView } from "../node-views/WikilinkNodeView.tsx";
 import { AdeThreadChipExtension } from "./ade-thread-chip-extension.tsx";
+import { AgentMentionExtension } from "./agent-mention.tsx";
 import { InkadeCalloutExtension } from "./callout.ts";
 import { InkadeCodeBlockExtension } from "./code-block.ts";
 import { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
@@ -171,9 +179,13 @@ export interface CreateEditorExtensionsOptions {
   readonly getEmptyDocPlaceholder?: (() => string) | undefined;
   readonly getFocusedLinePlaceholder?: (() => string) | undefined;
   readonly getBindingById: (id: string) => AdeThreadBinding | undefined;
-  readonly getHighlights?: (() => readonly DocumentHighlight[]) | undefined;
-  readonly getActiveHighlightId?: (() => HighlightId | null) | undefined;
-  readonly getHoveredHighlightId?: (() => HighlightId | null) | undefined;
+  readonly commentTargetType?: EntityType | undefined;
+  readonly getComments?: (() => readonly EntityCommentRecord[]) | undefined;
+  readonly getActiveCommentId?: (() => EntityCommentId | null) | undefined;
+  readonly getHoveredCommentId?: (() => EntityCommentId | null) | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
   readonly onFilesDroppedOrPasted?: ((files: File[], pos?: number) => void) | undefined;
@@ -185,9 +197,13 @@ export function createArticleEditorExtensions({
   getEmptyDocPlaceholder,
   getFocusedLinePlaceholder,
   getBindingById,
-  getHighlights,
-  getActiveHighlightId,
-  getHoveredHighlightId,
+  commentTargetType,
+  getComments,
+  getActiveCommentId,
+  getHoveredCommentId,
+  resolveTask,
+  onToggleTaskComplete,
+  onOpenTask,
   onOpenBinding,
   onOpenWikilink,
   onFilesDroppedOrPasted,
@@ -221,6 +237,12 @@ export function createArticleEditorExtensions({
       InkadePendingExtension,
       InkadeViewExtension,
       InkadeArtifactExtension,
+      createInkadeTaskExtension({
+        resolveTask,
+        onToggleTaskComplete,
+        onOpenTask,
+        onOpenBinding,
+      }),
       InkadeCodeBlockExtension,
       InkadeNodeRangeExtension.configure({
         key: "Mod",
@@ -253,12 +275,17 @@ export function createArticleEditorExtensions({
         onOpenBinding,
         getBindingById,
       }),
-      ...(getHighlights
+      AgentMentionExtension.configure({
+        onOpenBinding,
+        getBindingById,
+      }),
+      ...(getComments
         ? [
             InkadeHighlightsDecorationExtension.configure({
-              getHighlights,
-              getActiveHighlightId: getActiveHighlightId ?? (() => null),
-              getHoveredHighlightId: getHoveredHighlightId ?? (() => null),
+              targetType: commentTargetType ?? "document",
+              getComments,
+              getActiveCommentId: getActiveCommentId ?? (() => null),
+              getHoveredCommentId: getHoveredCommentId ?? (() => null),
             }),
           ]
         : []),

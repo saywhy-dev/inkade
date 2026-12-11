@@ -3,8 +3,13 @@ import type React from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
 import type { BindingActionDescriptor } from "./thread-binding-actions.ts";
-import { resolveThreadScopePosture } from "./thread-projections.ts";
 import {
+  getBindingEntityKey,
+  openBindingTarget,
+  resolveThreadScopePosture,
+} from "./thread-projections.ts";
+import {
+  ThreadBindingActivitiesBlock,
   ThreadBindingCardFooter,
   ThreadBindingCardHeader,
   ThreadBindingSteeringPanel,
@@ -18,25 +23,136 @@ export interface ThreadBindingCardProps {
   readonly variant?: "card" | "detail" | undefined;
 }
 
+function dispatchBindingAction(
+  action: BindingActionDescriptor,
+  bindingId: AdeThreadBinding["id"],
+  state: ThreadsWorkspaceState,
+): void {
+  if (action.patch) {
+    state.updateBindingMutation.mutate({ id: bindingId, patch: action.patch });
+  } else if (action.id === "cancel") {
+    state.cancelBindingMutation.mutate(bindingId);
+  } else if (action.id === "release") {
+    state.releaseBindingMutation.mutate(bindingId);
+  } else {
+    state.deleteBindingMutation.mutate(bindingId);
+  }
+}
+
+function ThreadBindingCardBody({
+  binding,
+  state,
+  isDetail,
+  isRunning,
+  hasPendingApproval,
+  onOpenTarget,
+}: {
+  readonly binding: AdeThreadBinding;
+  readonly state: ThreadsWorkspaceState;
+  readonly isDetail: boolean;
+  readonly isRunning: boolean;
+  readonly hasPendingApproval: boolean;
+  readonly onOpenTarget: () => void;
+}): React.ReactElement {
+  const steeringDraft = state.steeringDraftById[binding.id] ?? "";
+  const steeringMode = state.steeringModeById[binding.id] ?? "queued";
+
+  return (
+    <div className={isDetail ? "flex flex-col gap-3 py-4" : "flex flex-col gap-2.5"}>
+      <ThreadBindingSummaryBlock
+        binding={binding}
+        isDetail={isDetail}
+        onOpenTarget={onOpenTarget}
+      />
+
+      {hasPendingApproval && binding.pendingApproval && (
+        <ApprovalCard
+          adeKind={binding.adeKind}
+          approval={binding.pendingApproval}
+          createdAt={binding.createdAt}
+          onDecision={(decision, note) =>
+            state.approveBindingMutation.mutateAsync({
+              id: binding.id,
+              approvalId: binding.pendingApproval?.id,
+              decision,
+              note,
+            })
+          }
+          onUndo={() => state.undoApprovalMutation.mutateAsync(binding)}
+          pending={state.approveBindingMutation.isPending}
+          title={binding.title}
+          variant="embedded"
+        />
+      )}
+
+      {((binding.progressSteps?.length ?? 0) > 0 || isRunning) && (
+        <AgentStepsLog
+          collapseOnComplete={!isDetail}
+          defaultExpanded={isRunning || isDetail}
+          steps={binding.progressSteps ?? []}
+          variant="embedded"
+        />
+      )}
+
+      {isDetail && binding.activities.length > 0 && (
+        <ThreadBindingActivitiesBlock activities={binding.activities} />
+      )}
+
+      {isRunning && (
+        <ThreadBindingSteeringPanel
+          binding={binding}
+          isPending={state.steerBindingMutation.isPending}
+          onDraftChange={(value) =>
+            state.setSteeringDraftById((prev) => ({ ...prev, [binding.id]: value }))
+          }
+          onSend={() =>
+            state.steerBindingMutation.mutate({
+              bindingId: binding.id,
+              text: steeringDraft.trim(),
+              mode: steeringMode,
+            })
+          }
+          onToggleMode={() =>
+            state.setSteeringModeById((prev) => ({
+              ...prev,
+              [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
+            }))
+          }
+          steeringDraft={steeringDraft}
+          steeringMode={steeringMode}
+        />
+      )}
+    </div>
+  );
+}
+
 export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBindingCardProps): React.ReactElement {
-  const { navigation, isReadOnly, scopePermission, docMap, steeringDraftById, setSteeringDraftById, steeringModeById, setSteeringModeById, recentApprovalIds, updateBindingMutation, approveBindingMutation, undoApprovalMutation, steerBindingMutation, deleteBindingMutation } = state;
+  const {
+    navigation,
+    isReadOnly,
+    scopePermission,
+    entityTitlesByKey,
+    recentApprovalIds,
+    updateBindingMutation,
+    deleteBindingMutation,
+  } = state;
 
   const isRunning = binding.status === "running";
   const isCompletedCalm =
-    (binding.status === "completed" || binding.status === "archived") && !binding.unreadResult;
-  const steeringDraft = steeringDraftById[binding.id] ?? "";
-  const steeringMode = steeringModeById[binding.id] ?? "queued";
+    (binding.status === "completed" ||
+      binding.status === "archived" ||
+      binding.status === "canceled") &&
+    !binding.unreadResult;
   const hasPendingApproval = Boolean(
     binding.pendingApproval &&
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
   const isDetail = variant === "detail";
   const scopePosture = resolveThreadScopePosture({ scopePermission, isReadOnly, binding });
-
-  const invokeBindingAction = (action: BindingActionDescriptor): void => {
-    if (action.patch) updateBindingMutation.mutate({ id: binding.id, patch: action.patch });
-    else deleteBindingMutation.mutate(binding.id);
-  };
+  const entityKey = getBindingEntityKey(binding);
+  const invokeBindingAction = (action: BindingActionDescriptor): void =>
+    dispatchBindingAction(action, binding.id, state);
+  const handleOpenTarget = (): void => openBindingTarget(binding, navigation);
 
   return (
     <div
@@ -57,69 +173,22 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
         scopePosture={scopePosture}
       />
 
-      <div className={isDetail ? "flex flex-col gap-3 py-4" : "flex flex-col gap-2.5"}>
-        <ThreadBindingSummaryBlock
-          binding={binding}
-          isDetail={isDetail}
-          onOpenDocument={() => navigation.openDocument(binding.documentId)}
-        />
-
-        {hasPendingApproval && binding.pendingApproval && (
-          <ApprovalCard
-            adeKind={binding.adeKind}
-            approval={binding.pendingApproval}
-            createdAt={binding.createdAt}
-            onDecision={(decision, note) =>
-              approveBindingMutation.mutateAsync({
-                id: binding.id,
-                approvalId: binding.pendingApproval?.id,
-                decision,
-                note,
-              })
-            }
-            onUndo={() => undoApprovalMutation.mutateAsync(binding)}
-            pending={approveBindingMutation.isPending}
-            title={binding.title}
-            variant="embedded"
-          />
-        )}
-
-        {((binding.progressSteps?.length ?? 0) > 0 || isRunning) && (
-          <AgentStepsLog
-            collapseOnComplete={!isDetail}
-            defaultExpanded={isRunning || isDetail}
-            steps={binding.progressSteps ?? []}
-            variant="embedded"
-          />
-        )}
-
-        {isRunning && (
-          <ThreadBindingSteeringPanel
-            binding={binding}
-            isPending={steerBindingMutation.isPending}
-            onDraftChange={(value) => setSteeringDraftById((prev) => ({ ...prev, [binding.id]: value }))}
-            onSend={() =>
-              steerBindingMutation.mutate({ bindingId: binding.id, text: steeringDraft.trim(), mode: steeringMode })
-            }
-            onToggleMode={() =>
-              setSteeringModeById((prev) => ({
-                ...prev,
-                [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
-              }))
-            }
-            steeringDraft={steeringDraft}
-            steeringMode={steeringMode}
-          />
-        )}
-      </div>
+      <ThreadBindingCardBody
+        binding={binding}
+        hasPendingApproval={hasPendingApproval}
+        isDetail={isDetail}
+        isRunning={isRunning}
+        onOpenTarget={handleOpenTarget}
+        state={state}
+      />
 
       <ThreadBindingCardFooter
         binding={binding}
         hasPendingApproval={hasPendingApproval}
         isDetail={isDetail}
         onInvokeAction={invokeBindingAction}
-        onOpenDocument={() => navigation.openDocument(binding.documentId)}
-        sourceDocTitle={docMap.get(binding.documentId)?.title}
+        onOpenTarget={handleOpenTarget}
+        sourceTargetTitle={entityTitlesByKey.get(entityKey)}
       />
     </div>
   );

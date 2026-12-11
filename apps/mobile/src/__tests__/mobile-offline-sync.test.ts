@@ -154,7 +154,8 @@ async function seedLocalFirstInboxDoc(
       entityType: "document",
       entityId: input.documentId,
       spaceId: input.spaceId,
-      documentId: input.documentId,
+      scopeRootType: "document",
+      scopeRootId: input.documentId,
       syncSeq: 0,
       version: 1,
       updatedAt: nowIso,
@@ -221,7 +222,8 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
         entityType: "document",
         entityId: dailyDocId,
         spaceId: asSpaceId("spc_daily"),
-        documentId: dailyDocId,
+        scopeRootType: "document",
+        scopeRootId: dailyDocId,
         syncSeq: 0,
         version: 1,
         updatedAt: dailyNowIso,
@@ -276,6 +278,45 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       (await queryMobileOfflineSearch(stores, "Daily")).map((h) => h.id),
     ).toContain(dailyDocId);
     expect(sha256Hex("HypernovaKeyword")).toHaveLength(64);
+
+    // Secondary-index replica reads across all V2 Class A entity types using scopeRootType/scopeRootId.
+    const classAEntities = [
+      { entityType: "workflow_state", entityId: "wst_idx_1", scopeRootType: "space", scopeRootId: "spc_research" },
+      { entityType: "project", entityId: "prj_idx_1", scopeRootType: "project", scopeRootId: "prj_idx_1" },
+      { entityType: "project_milestone", entityId: "ms_idx_1", scopeRootType: "project", scopeRootId: "prj_idx_1" },
+      { entityType: "task", entityId: "tsk_idx_1", scopeRootType: "project", scopeRootId: "prj_idx_1" },
+      { entityType: "task_reminder", entityId: "rem_idx_1", scopeRootType: "task", scopeRootId: "tsk_idx_1" },
+      { entityType: "entity_comment", entityId: "cmt_idx_1", scopeRootType: "document", scopeRootId: inboxDocId },
+      { entityType: "entity_link", entityId: "lnk_idx_1", scopeRootType: "document", scopeRootId: inboxDocId },
+      { entityType: "entity_tag", entityId: "etag_idx_1", scopeRootType: "task", scopeRootId: "tsk_idx_1" },
+      { entityType: "entity_attachment", entityId: "eatt_idx_1", scopeRootType: "document", scopeRootId: inboxDocId },
+      { entityType: "entity_property_schema", entityId: "psch_idx_1", scopeRootType: "space", scopeRootId: "spc_research" },
+    ] as const;
+
+    await stores.replicaStore.applyEntriesMonotonic(
+      classAEntities.map((entry, idx) => ({
+        key: `${entry.entityType}:${entry.entityId}`,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        spaceId: asSpaceId("spc_research"),
+        scopeRootType: entry.scopeRootType,
+        scopeRootId: entry.scopeRootId,
+        syncSeq: idx + 1,
+        version: 1,
+        updatedAt: dailyNowIso,
+        data: { id: entry.entityId },
+      })),
+    );
+    const projectTasks = await stores.replicaStore.listEntities("task", {
+      scopeRootType: "project",
+      scopeRootId: "prj_idx_1",
+    });
+    expect(projectTasks.map((item) => item.entityId)).toEqual(["tsk_idx_1"]);
+    const docComments = await stores.replicaStore.listEntities("entity_comment", {
+      scopeRootType: "document",
+      scopeRootId: inboxDocId,
+    });
+    expect(docComments.map((item) => item.entityId)).toEqual(["cmt_idx_1"]);
   });
 
   test("replicaStore.selfHealReset() rebuilds replica & FTS5 while preserving Outbox intact", async () => {
@@ -394,7 +435,6 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
         const attachment: AttachmentRecord = {
           id: asAttachmentId("att_det_1"),
           workspaceId: asWorkspaceId("ws_1"),
-          documentId: asDocumentId("doc_1"),
           filename: "test.bin",
           mimeType: "application/octet-stream",
           byteSize: 3,
@@ -453,7 +493,6 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     await transport.uploadBlobChunk("abc", 0, 2, new Uint8Array([1, 2, 3, 4]));
     const uploaded = await transport.uploadAttachment({
       id: asAttachmentId("att_det_1"),
-      documentId: asDocumentId("doc_1"),
       filename: "test.bin",
       mimeType: "application/octet-stream",
       bytes: new Uint8Array([1, 2, 3]),
@@ -770,7 +809,7 @@ class MainApplication : Application(), ReactApplication {
         allowedSpaceIds: "*",
         includeDescendants: true,
         tagAllowlist: null,
-        allowedKinds: null,
+        allowedEntityTypes: null,
         denyHardDelete: false,
       },
     });
@@ -1007,7 +1046,7 @@ class MainApplication : Application(), ReactApplication {
         allowedSpaceIds: "*",
         includeDescendants: true,
         tagAllowlist: null,
-        allowedKinds: null,
+        allowedEntityTypes: null,
         denyHardDelete: false,
       },
     });

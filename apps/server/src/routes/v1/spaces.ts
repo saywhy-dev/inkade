@@ -10,13 +10,11 @@ import {
   publicSiteIdParamSchema,
   savedViewIdParamSchema,
   spaceIdParamSchema,
-  spaceSchemaQuerySchema,
   templateIdParamSchema,
   updateDocumentTemplateInputSchema,
   updatePublicSiteInputSchema,
   updateSavedViewInputSchema,
   updateSpaceInputSchema,
-  upsertSpacePropertySchemaInputSchema,
   viewQueryRequestSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
@@ -41,11 +39,6 @@ export function registerSpaceRoutes(
       ctx: c.get("execCtx"),
     });
     return c.json(result);
-  });
-
-  router.get("/spaces/schemas", async (c) => {
-    const schemas = await services.space.listSpaceSchemas(c.get("principal"));
-    return c.json({ schemas });
   });
 
   router.post("/spaces", zValidate("json", createSpaceInputSchema), async (c) => {
@@ -77,43 +70,6 @@ export function registerSpaceRoutes(
       rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
     }
   });
-
-  router.get(
-    "/spaces/:id/schema",
-    zValidate("param", spaceIdParamSchema),
-    zValidate("query", spaceSchemaQuerySchema),
-    async (c) => {
-      const query = c.req.valid("query");
-      const result = await dispatcher.dispatch({
-        op: "get_space_schema",
-        principal: c.get("principal"),
-        input: {
-          spaceId: c.req.valid("param").id,
-          templateId: query.templateId,
-        },
-        ctx: c.get("execCtx"),
-      });
-      return c.json(result);
-    },
-  );
-
-  router.put(
-    "/spaces/:id/schema",
-    zValidate("param", spaceIdParamSchema),
-    zValidate("json", upsertSpacePropertySchemaInputSchema),
-    async (c) => {
-      const result = await dispatcher.dispatch({
-        op: "upsert_space_schema",
-        principal: c.get("principal"),
-        input: {
-          spaceId: c.req.valid("param").id,
-          ...c.req.valid("json"),
-        },
-        ctx: c.get("execCtx"),
-      });
-      return c.json(result);
-    },
-  );
 
   router.patch(
     "/spaces/:id",

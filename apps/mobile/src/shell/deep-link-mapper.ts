@@ -67,6 +67,22 @@ function appendQuery(basePath: string, entries: ReadonlyArray<readonly [string, 
   return query ? `${basePath}?${query}` : basePath;
 }
 
+function mapEntityRouteToShellAction(entityType: string, entityId: string): DeepLinkShellAction {
+  if (entityType === "document") {
+    return { kind: "native_route", path: buildMobileDocumentRoutePath(entityId) };
+  }
+  if (entityType === "task") {
+    return { kind: "native_route", path: appendQuery("/tasks", [["taskId", entityId]]) };
+  }
+  if (entityType === "project") {
+    return { kind: "native_route", path: appendQuery("/tasks", [["projectId", entityId]]) };
+  }
+  if (entityType === "space") {
+    return { kind: "native_route", path: appendQuery("/(tabs)/library", [["spaceId", entityId]]) };
+  }
+  return { kind: "native_route", path: "/(tabs)/library" };
+}
+
 function mapParsedRouteToShellAction(
   route: InkadeDeepLinkRoute,
   parsed: URL,
@@ -96,9 +112,7 @@ function mapParsedRouteToShellAction(
       }
       return { kind: "native_route", path: "/(tabs)/inbox" };
     case "document": {
-      if (route.documentId.toLowerCase() === "new") {
-        return { kind: "capture", params: {} };
-      }
+      if (route.documentId.toLowerCase() === "new") return { kind: "capture", params: {} };
       const nodeId = route.nodeId ?? (parsed.searchParams.get("nodeId")?.trim() || undefined);
       const mode = parsed.searchParams.get("mode") === "edit" ? "edit" : undefined;
       return {
@@ -123,10 +137,7 @@ function mapParsedRouteToShellAction(
       const nodeId = route.nodeId ?? (parsed.searchParams.get("nodeId")?.trim() || undefined);
       return {
         kind: "native_route",
-        path: appendQuery("/(tabs)/daily", [
-          ["date", date],
-          ["nodeId", nodeId],
-        ]),
+        path: appendQuery("/(tabs)/daily", [["date", date], ["nodeId", nodeId]]),
       };
     }
     case "library":
@@ -139,8 +150,20 @@ function mapParsedRouteToShellAction(
       };
     case "trash":
       return { kind: "native_route", path: "/(tabs)/library?view=trash" };
+    case "task":
+      return { kind: "native_route", path: appendQuery("/tasks", [["taskId", route.taskId]]) };
+    case "project":
+      return { kind: "native_route", path: appendQuery("/tasks", [["projectId", route.projectId]]) };
+    case "entity":
+      return mapEntityRouteToShellAction(route.entityType, route.entityId);
     case "tasks":
-      return { kind: "native_route", path: "/tasks" };
+      return {
+        kind: "native_route",
+        path: appendQuery("/tasks", [
+          ["projectId", parsed.searchParams.get("projectId")?.trim()],
+          ["taskId", parsed.searchParams.get("taskId")?.trim()],
+        ]),
+      };
     case "threads":
       return {
         kind: "native_route",

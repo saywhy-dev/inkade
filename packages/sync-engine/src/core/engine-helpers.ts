@@ -19,7 +19,7 @@ export const DEFAULT_LOCAL_DEBOUNCE_MS = 250;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
 export const DEFAULT_FALLBACK_PULL_INTERVAL_MS = 60_000;
 export const DEFAULT_CHECKSUM_COOLDOWN_MS = 15 * 60 * 1000;
-export const MAX_RETRY_BACKOFF_MS = 30_000;
+const MAX_RETRY_BACKOFF_MS = 30_000;
 export const MAX_BOOTSTRAP_RESTARTS = 2;
 export const SINGLE_MUTATION_413_DLQ_MIN_BYTES = 16 * 1024;
 export const KNOWN_ENTITY_TYPES = new Set<string>(SYNC_ENTITY_TYPES);
@@ -32,6 +32,19 @@ export class SyncEngineOperationError extends Error {
     super(message);
     this.name = "SyncEngineOperationError";
     this.code = code;
+  }
+}
+
+/** Raised when pull/bootstrap payload contains an entity type missing from the client registry. */
+export class UnknownSyncEntityTypeError extends Error {
+  readonly entityType: string;
+  readonly entityId: string;
+
+  constructor(entityType: string, entityId: string) {
+    super(`Unknown sync entity type "${entityType}" for entity ${entityId}`);
+    this.name = "UnknownSyncEntityTypeError";
+    this.entityType = entityType;
+    this.entityId = entityId;
   }
 }
 
@@ -115,7 +128,7 @@ export function buildSearchDocInputFromRecord(
   if (typeof data.id !== "string" || typeof data.spaceId !== "string") {
     return null;
   }
-  if (data.visibility === "system_hidden" || data.visibility === "tasks_inbox") {
+  if (data.visibility === "system_hidden") {
     return null;
   }
   if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) {
@@ -248,7 +261,8 @@ export function buildEngineStateSnapshot(
     prev.mergeReviewCount === state.cachedCounts.mergeReviewCount &&
     prev.lastSyncAt === state.lastSyncAt &&
     prev.lastError === state.lastError &&
-    prev.quotaDegradedLevel === state.quotaDegradedLevel
+    prev.quotaDegradedLevel === state.quotaDegradedLevel &&
+    prev.droppedLegacyMutationsCount === state.droppedLegacyMutationsCount
   ) {
     return prev;
   }
@@ -271,6 +285,7 @@ export function buildEngineStateSnapshot(
     lastSyncAt: state.lastSyncAt,
     lastError: state.lastError,
     quotaDegradedLevel: state.quotaDegradedLevel,
+    droppedLegacyMutationsCount: state.droppedLegacyMutationsCount,
   };
   state.cachedStateSnapshot = next;
   return next;

@@ -1,10 +1,70 @@
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import {
   getContextFilename,
+  getObjectPropertyName,
   isTestFilePath,
   normalizePath,
   unwrapExpr,
 } from "./ast-utils.ts";
+
+function isOverFetchLimitProperty(node: AstNodeLike): boolean {
+  if (getObjectPropertyName(node) !== "limit") return false;
+  const val = unwrapExpr(node.value as AstNodeLike | undefined);
+  if (!val) return false;
+  if (val.type === "Literal" && typeof val.value === "number" && val.value >= 500) return true;
+  if (val.type !== "CallExpression") return false;
+  const callee = unwrapExpr(val.callee as AstNodeLike | undefined);
+  const obj = callee?.object as AstNodeLike | undefined;
+  const prop = callee?.property as AstNodeLike | undefined;
+  if (callee?.type !== "MemberExpression" || callee.computed || obj?.name !== "Math" || prop?.name !== "max") {
+    return false;
+  }
+  return ((val.arguments as readonly AstNodeLike[] | undefined) ?? []).some((raw) => {
+    const arg = unwrapExpr(raw);
+    return arg?.type === "Literal" && typeof arg.value === "number" && arg.value >= 100;
+  });
+}
+
+function exprMentionsPaginationSize(node: AstNodeLike | null | undefined): boolean {
+  const expr = unwrapExpr(node);
+  if (!expr) return false;
+  if (expr.type === "Identifier" && typeof expr.name === "string") {
+    return /(?:limit|pageSize|page_size)/i.test(expr.name);
+  }
+  if (expr.type === "MemberExpression") {
+    return exprMentionsPaginationSize(expr.property as AstNodeLike | undefined) || exprMentionsPaginationSize(expr.object as AstNodeLike | undefined);
+  }
+  if (expr.type === "BinaryExpression" || expr.type === "LogicalExpression") {
+    return exprMentionsPaginationSize(expr.left as AstNodeLike | undefined) || exprMentionsPaginationSize(expr.right as AstNodeLike | undefined);
+  }
+  if (expr.type === "ConditionalExpression") {
+    return exprMentionsPaginationSize(expr.consequent as AstNodeLike | undefined) || exprMentionsPaginationSize(expr.alternate as AstNodeLike | undefined);
+  }
+  if (expr.type === "CallExpression") {
+    return ((expr.arguments as readonly AstNodeLike[] | undefined) ?? []).some((a) => exprMentionsPaginationSize(a));
+  }
+  return false;
+}
+
+function isPaginationSliceZeroCall(node: AstNodeLike): boolean {
+  const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+  const prop = callee?.property as AstNodeLike | undefined;
+  if (callee?.type !== "MemberExpression" || callee.computed || prop?.type !== "Identifier" || prop.name !== "slice") {
+    return false;
+  }
+  const args = (node.arguments as readonly AstNodeLike[] | undefined) ?? [];
+  const startArg = args.length === 2 ? unwrapExpr(args[0]) : undefined;
+  return startArg?.type === "Literal" && startArg.value === 0 && exprMentionsPaginationSize(args[1]);
+}
+
+function readLegacyPaginationAllowlist(context: EslintRuleContext): readonly string[] {
+  const withOpts = context as EslintRuleContext & { readonly options?: readonly unknown[] };
+  const first = withOpts.options?.[0];
+  if (!first || typeof first !== "object" || Array.isArray(first)) return [];
+  const rawList = (first as { readonly legacyAllowlist?: unknown }).legacyAllowlist;
+  if (!Array.isArray(rawList)) return [];
+  return rawList.filter((e): e is string => typeof e === "string" && e.length > 0).map((e) => normalizePath(e).replace(/^\.?\//, ""));
+}
 
 export const hygieneRules: Record<string, EslintRuleModule> = {
   "no-raw-sentinel-literals": {
@@ -257,6 +317,56 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
           if (first.startsWith(KEY_PREFIX)) {
             context.report({ node, messageId: "rawClipperKey" });
           }
+        },
+      };
+    },
+  },
+
+  "no-memory-pagination": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow over-fetching (limit >= 500 or Math.max(>= 100, ...)) combined with in-memory .slice(0, limit/pageSize) pagination inside server services.",
+      },
+      schema: [
+        {
+          type: "object",
+          properties: { legacyAllowlist: { type: "array", items: { type: "string" } } },
+          additionalProperties: false,
+        },
+      ],
+      messages: {
+        memoryPagination:
+          "Do not over-fetch (limit >= 500 or Math.max(>= 100, ...)) and paginate in memory with .slice(0, limit/pageSize); push filtering and cursor/SQL pagination into @inkade/db.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (!/(?:^|\/)apps\/server\/src\/services\/.*\.ts$/.test(normalized) || isTestFilePath(normalized)) return {};
+      const allowlist = readLegacyPaginationAllowlist(context);
+      if (allowlist.some((entry) => normalized === entry || normalized.endsWith(`/${entry}`))) return {};
+      const stack: Array<{ overFetchCount: number; readonly sliceNodes: AstNodeLike[] }> = [];
+      const enter = (): void => { stack.push({ overFetchCount: 0, sliceNodes: [] }); };
+      const exit = (): void => {
+        const frame = stack.pop();
+        if (!frame || frame.overFetchCount === 0) return;
+        for (const sliceNode of frame.sliceNodes) context.report({ node: sliceNode, messageId: "memoryPagination" });
+      };
+      return {
+        FunctionDeclaration: enter,
+        "FunctionDeclaration:exit": exit,
+        FunctionExpression: enter,
+        "FunctionExpression:exit": exit,
+        ArrowFunctionExpression: enter,
+        "ArrowFunctionExpression:exit": exit,
+        Property(node: AstNodeLike) {
+          const frame = stack[stack.length - 1];
+          if (frame && isOverFetchLimitProperty(node)) frame.overFetchCount += 1;
+        },
+        CallExpression(node: AstNodeLike) {
+          const frame = stack[stack.length - 1];
+          if (frame && isPaginationSliceZeroCall(node)) frame.sliceNodes.push(node);
         },
       };
     },

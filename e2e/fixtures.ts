@@ -86,6 +86,9 @@ export async function resetClientAppearanceAndLocale(page: Page): Promise<void> 
 export interface E2eSeeder {
   trackDocument(documentId: string): void;
   trackOutlineNode(nodeId: string): void;
+  trackTask(taskId: string): void;
+  trackComment(commentId: string): void;
+  trackProject(projectId: string): void;
   trackToken(tokenId: string): void;
   trackBinding(bindingId: string): void;
   trackShare(shareId: string): void;
@@ -115,6 +118,9 @@ export interface E2eSeeder {
 function createE2eSeeder(request: APIRequestContext): E2eSeeder {
   const docIds = new Set<string>();
   const outlineNodeIds = new Set<string>();
+  const taskIds = new Set<string>();
+  const commentIds = new Set<string>();
+  const projectIds = new Set<string>();
   const tokenIds = new Set<string>();
   const bindingIds = new Set<string>();
   const shareIds = new Set<string>();
@@ -131,6 +137,15 @@ function createE2eSeeder(request: APIRequestContext): E2eSeeder {
     },
     trackOutlineNode(id) {
       outlineNodeIds.add(id);
+    },
+    trackTask(id) {
+      taskIds.add(id);
+    },
+    trackComment(id) {
+      commentIds.add(id);
+    },
+    trackProject(id) {
+      projectIds.add(id);
     },
     trackToken(id) {
       tokenIds.add(id);
@@ -244,6 +259,21 @@ function createE2eSeeder(request: APIRequestContext): E2eSeeder {
           `/api/v1/documents/${encodeURIComponent(id)}?hard=true`,
         ).catch(() => undefined);
       }
+      for (const id of [...commentIds]) {
+        await apiJson(request, "DELETE", `/api/v1/comments/${encodeURIComponent(id)}`).catch(
+          () => undefined,
+        );
+      }
+      for (const id of [...taskIds]) {
+        await apiJson(request, "DELETE", `/api/v1/tasks/${encodeURIComponent(id)}?hard=true`).catch(
+          () => undefined,
+        );
+      }
+      for (const id of [...projectIds]) {
+        await apiJson(request, "DELETE", `/api/v1/projects/${encodeURIComponent(id)}`).catch(
+          () => undefined,
+        );
+      }
       for (const id of [...spaceIds]) {
         await apiJson(request, "POST", `/api/v1/spaces/${encodeURIComponent(id)}/archive`).catch(
           () => undefined,
@@ -257,6 +287,9 @@ function createE2eSeeder(request: APIRequestContext): E2eSeeder {
       cleanupCallbacks.length = 0;
       bindingIds.clear();
       outlineNodeIds.clear();
+      taskIds.clear();
+      commentIds.clear();
+      projectIds.clear();
       shareIds.clear();
       siteIds.clear();
       viewIds.clear();

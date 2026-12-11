@@ -7,6 +7,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import { GripVerticalIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef, useState } from "react";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
 import { isConvertibleArticleBlockType } from "./block-turn-into.ts";
 import { insertSlashLineAdjacent, type DragBlockTarget } from "./drag-handle-actions.ts";
 import { DragHandleActionMenu } from "./DragHandleActionMenu.tsx";
@@ -17,6 +18,7 @@ import {
 
 export interface EditorDragHandleProps {
   readonly editor: Editor;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?:
     | ((payload: {
         readonly markdown: string;
@@ -61,6 +63,7 @@ const DRAG_HANDLE_NESTED_CONFIG: DragHandleNestedConfig = {
 
 export function EditorDragHandle({
   editor,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: EditorDragHandleProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -198,6 +201,7 @@ export function EditorDragHandle({
               onChangeFilter={setActionFilter}
               onCloseMenu={() => handleMenuOpenChange(false)}
               onExtractBlockToDocument={onExtractBlockToDocument}
+              onPromoteChecklistToTask={onPromoteChecklistToTask}
             />
           </Menu>
         </div>

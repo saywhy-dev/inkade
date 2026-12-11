@@ -27,7 +27,7 @@ export interface SplitMetricNumeral {
  * tabular numeral and trailing muted unit label so KPI Bento cards style them on one baseline
  * without duplicating or hardcoding localized unit copy.
  */
-export function splitLocalizedMetricNumeral(formatted: string): SplitMetricNumeral {
+function splitLocalizedMetricNumeral(formatted: string): SplitMetricNumeral {
   const trimmed = formatted.trim();
   const match = /^([\d.,]+)\s*(.*)$/.exec(trimmed);
   if (match && match[1]) {

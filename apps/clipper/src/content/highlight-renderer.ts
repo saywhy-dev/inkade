@@ -2,7 +2,8 @@ import {
   CLIPPER_ROOT_ELEMENT_ID,
   CLIPPER_UI_CHROME_ATTR,
 } from "@inkade/clipper-core/dom";
-import { matchHighlightAnchor, type AnchorSpec, type DocumentHighlight } from "@inkade/core/clipper-lite";
+import { matchHighlightAnchor, type AnchorSpec, type EntityCommentRecord } from "@inkade/core/clipper-lite";
+import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
 
 export interface TextNodeSegment {
   readonly node: Text;
@@ -23,7 +24,7 @@ export interface ViewportRect {
 }
 
 export interface HighlightOverlayGeometry {
-  readonly highlight: DocumentHighlight;
+  readonly highlight: EntityCommentRecord;
   readonly rects: readonly ViewportRect[];
   readonly anchorRect: ViewportRect;
 }
@@ -264,7 +265,7 @@ function mergeLineRects(rawRects: readonly ViewportRect[]): ViewportRect[] {
  */
 export function computeHighlightGeometries(
   doc: Document,
-  highlights: readonly DocumentHighlight[],
+  highlights: readonly EntityCommentRecord[],
   rootNode?: Node | null,
 ): HighlightOverlayGeometry[] {
   const targetRoot = rootNode ?? doc.body;
@@ -274,13 +275,13 @@ export function computeHighlightGeometries(
   const results: HighlightOverlayGeometry[] = [];
 
   for (const highlight of highlights) {
-    if (highlight.anchorKind === "document" || highlight.quote.trim().length === 0) continue;
+    if (!isTextQuoteComment(highlight)) continue;
     const located = locateHighlightRange(
       doc,
       {
-        quote: highlight.quote,
-        prefixContext: highlight.prefixContext,
-        suffixContext: highlight.suffixContext,
+        quote: getCommentQuote(highlight),
+        prefixContext: highlight.anchor?.prefixContext,
+        suffixContext: highlight.anchor?.suffixContext,
       },
       index,
       targetRoot,

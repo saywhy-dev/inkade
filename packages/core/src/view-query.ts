@@ -1,6 +1,7 @@
 import type { DocumentId, SpaceId } from "./ids.ts";
-import type { SortDirection } from "./types/common.ts";
+import type { EntityType, SortDirection } from "./types/common.ts";
 import type { DocumentSummary } from "./types/document.ts";
+import type { ProjectRecord } from "./types/project.ts";
 import {
   inkadeViewStructuredConditionSchema,
   type InkadeViewSortRule,
@@ -10,24 +11,35 @@ import {
   type ViewQueryRequest,
   type ViewQueryResponse,
 } from "./types/property-schema.ts";
-import type { SavedView, SavedViewFilter, SavedViewTarget } from "./types/saved-view.ts";
+import type { SavedViewFilter, SavedViewTarget } from "./types/saved-view.ts";
+import type { TaskRecord } from "./types/task.ts";
 
-export function getSavedViewTarget(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): SavedViewTarget {
-  return view.filter?.target === "tasks" ? "tasks" : "documents";
+export interface SavedViewTargetInput {
+  readonly targetEntityType?: EntityType | undefined;
+  readonly filter?: SavedViewFilter | undefined;
 }
 
-export function isDocumentSavedView(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): boolean {
+export function getSavedViewTarget(view: SavedViewTargetInput): SavedViewTarget {
+  const filterTarget = view.filter?.target;
+  if (filterTarget === "tasks" || filterTarget === "projects" || filterTarget === "documents") {
+    return filterTarget;
+  }
+  const entityType = view.filter?.targetEntityType ?? view.targetEntityType;
+  if (entityType === "task") return "tasks";
+  if (entityType === "project") return "projects";
+  return "documents";
+}
+
+export function isDocumentSavedView(view: SavedViewTargetInput): boolean {
   return getSavedViewTarget(view) === "documents";
 }
 
-export function isTaskSavedView(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): boolean {
+export function isTaskSavedView(view: SavedViewTargetInput): boolean {
   return getSavedViewTarget(view) === "tasks";
+}
+
+export function isProjectSavedView(view: SavedViewTargetInput): boolean {
+  return getSavedViewTarget(view) === "projects";
 }
 
 function readDocumentFieldValue(
@@ -48,18 +60,115 @@ function readDocumentFieldValue(
   >,
   field: string,
 ): unknown {
-  if (field === "id") return doc.id;
-  if (field === "title") return doc.title;
-  if (field === "kind") return doc.kind;
-  if (field === "spaceId" || field === "space") return doc.spaceId;
-  if (field === "tags") return doc.tags;
-  if (field === "pinned") return doc.pinned;
-  if (field === "unreadAgentUpdate") return doc.unreadAgentUpdate;
-  if (field === "sourceUrl") return doc.sourceUrl ?? doc.properties?.["sourceUrl"] ?? null;
-  if (field === "createdAt") return doc.createdAt;
-  if (field === "updatedAt") return doc.updatedAt;
-  if (field === "dailyDate") return doc.dailyDate;
-  return doc.properties?.[field];
+  switch (field) {
+    case "id":
+      return doc.id;
+    case "title":
+      return doc.title;
+    case "kind":
+      return doc.kind;
+    case "spaceId":
+    case "space":
+      return doc.spaceId;
+    case "tags":
+      return doc.tags;
+    case "pinned":
+      return doc.pinned;
+    case "unreadAgentUpdate":
+      return doc.unreadAgentUpdate;
+    case "sourceUrl":
+      return doc.sourceUrl ?? doc.properties?.["sourceUrl"] ?? null;
+    case "createdAt":
+      return doc.createdAt;
+    case "updatedAt":
+      return doc.updatedAt;
+    case "dailyDate":
+      return doc.dailyDate;
+    default:
+      return doc.properties?.[field];
+  }
+}
+
+function readTaskFieldValue(task: TaskRecord, field: string): unknown {
+  switch (field) {
+    case "id":
+      return task.id;
+    case "title":
+      return task.title;
+    case "spaceId":
+    case "space":
+      return task.spaceId;
+    case "projectId":
+    case "project":
+      return task.projectId;
+    case "milestoneId":
+      return task.milestoneId;
+    case "statusId":
+      return task.statusId;
+    case "priority":
+      return task.priority;
+    case "scheduledDate":
+      return task.scheduledDate;
+    case "scheduledSlot":
+      return task.scheduledSlot;
+    case "scheduledStartMin":
+      return task.scheduledStartMin;
+    case "durationMin":
+      return task.durationMin;
+    case "dueDate":
+      return task.dueDate;
+    case "dueTimeMin":
+      return task.dueTimeMin;
+    case "recurrenceRule":
+      return task.recurrenceRule;
+    case "sourceKind":
+      return task.sourceKind;
+    case "tags":
+      return task.tags;
+    case "completedAt":
+      return task.completedAt;
+    case "canceledAt":
+      return task.canceledAt;
+    case "createdAt":
+      return task.createdAt;
+    case "updatedAt":
+      return task.updatedAt;
+    default:
+      return task.properties?.[field];
+  }
+}
+
+function readProjectFieldValue(project: ProjectRecord, field: string): unknown {
+  switch (field) {
+    case "id":
+      return project.id;
+    case "name":
+    case "title":
+      return project.name;
+    case "slug":
+      return project.slug;
+    case "keyPrefix":
+      return project.keyPrefix;
+    case "spaceId":
+    case "space":
+      return project.spaceId;
+    case "status":
+      return project.status;
+    case "leadId":
+      return project.leadId;
+    case "startDate":
+      return project.startDate;
+    case "targetDate":
+      return project.targetDate;
+    case "sortOrder":
+      return project.sortOrder;
+    case "createdAt":
+      return project.createdAt;
+    case "updatedAt":
+      return project.updatedAt;
+    default:
+      return project.properties?.[field];
+  }
 }
 
 export function formatPropertyScalar(value: unknown): string {
@@ -90,6 +199,28 @@ function matchesEquality(actual: unknown, expected: unknown): boolean {
   return actual === expected;
 }
 
+function compareNumericOrText(
+  actual: unknown,
+  value: unknown,
+  op: "gt" | "gte" | "lt" | "lte",
+): boolean {
+  const aNum = typeof actual === "number" ? actual : Number(actual);
+  const bNum = typeof value === "number" ? value : Number(value);
+  if (Number.isFinite(aNum) && Number.isFinite(bNum)) {
+    if (op === "gt") return aNum > bNum;
+    if (op === "gte") return aNum >= bNum;
+    if (op === "lt") return aNum < bNum;
+    return aNum <= bNum;
+  }
+  const aStr = formatPropertyScalar(actual);
+  const bStr = formatPropertyScalar(value);
+  if (!aStr) return false;
+  if (op === "gt") return aStr > bStr;
+  if (op === "gte") return aStr >= bStr;
+  if (op === "lt") return aStr < bStr;
+  return aStr <= bStr;
+}
+
 function matchesCondition(actual: unknown, rawCond: unknown): boolean {
   if (
     rawCond &&
@@ -117,26 +248,13 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
       case "gt":
       case "gte":
       case "lt":
-      case "lte": {
-        const aNum = typeof actual === "number" ? actual : Number(actual);
-        const bNum = typeof value === "number" ? value : Number(value);
-        if (Number.isFinite(aNum) && Number.isFinite(bNum)) {
-          if (op === "gt") return aNum > bNum;
-          if (op === "gte") return aNum >= bNum;
-          if (op === "lt") return aNum < bNum;
-          return aNum <= bNum;
-        }
-        const aStr = formatPropertyScalar(actual);
-        const bStr = formatPropertyScalar(value);
-        if (!aStr) return false;
-        if (op === "gt") return aStr > bStr;
-        if (op === "gte") return aStr >= bStr;
-        if (op === "lt") return aStr < bStr;
-        return aStr <= bStr;
-      }
-      case "in": {
-        if (!Array.isArray(value)) return false;
-        return value.some((item) => matchesEquality(actual, item));
+      case "lte":
+        return compareNumericOrText(actual, value, op);
+      case "in":
+        return Array.isArray(value) && value.some((item) => matchesEquality(actual, item));
+      default: {
+        const _exhaustive: never = op;
+        return _exhaustive;
       }
     }
   }
@@ -191,81 +309,73 @@ function matchesRelatedDocId(value: unknown, targetDocId: string): boolean {
   return false;
 }
 
-/**
- * Pure deterministic evaluator for SavedView / ```inkade-view``` queries across already-authorized documents.
- */
-export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
-  authorizedDocs: readonly T[],
-  schemaFields: readonly PropertyFieldDefinition[],
+function matchesTagHierarchy(tags: readonly string[], tagFilter: string | undefined): boolean {
+  if (!tagFilter) return true;
+  return tags.some(
+    (tag) => tag.toLowerCase() === tagFilter || tag.toLowerCase().startsWith(`${tagFilter}/`),
+  );
+}
+
+interface ViewQueryableEntity {
+  readonly id: string;
+  readonly spaceId: SpaceId | null;
+  readonly tags?: readonly string[] | undefined;
+  readonly properties?: Readonly<Record<string, unknown>> | null | undefined;
+  readonly updatedAt: string;
+}
+
+export interface GenericViewQueryResult<T> {
+  readonly items: readonly T[];
+  readonly totalCount: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly hasMore: boolean;
+  readonly schemaFields: readonly PropertyFieldDefinition[];
+  readonly numericAggregates: readonly ViewQueryNumericAggregate[];
+}
+
+function matchesBaseEntityFilters<T extends ViewQueryableEntity>(
+  item: T,
   request: ViewQueryRequest,
+  queryNeedle: string,
+  filterEntries: ReadonlyArray<readonly [string, unknown]>,
+  relationFieldKeys: readonly string[],
+  readField: (item: T, field: string) => unknown,
+  matchesSpecificFilters: (item: T, queryNeedle: string) => boolean,
   options?: {
     readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
-    readonly relatedDocIdFilter?: DocumentId | undefined;
+    readonly relatedDocIdFilter?: string | undefined;
+    readonly tagFilter?: string | undefined;
   },
-): Omit<ViewQueryResponse, "documents"> & { readonly documents: readonly T[] } {
-  const queryNeedle = request.query?.trim().toLowerCase() ?? "";
-  const filterEntries = Object.entries(request.filter ?? {});
-  const tagFilter = request.tag?.trim().toLowerCase();
-  const relatedDocIdFilter = options?.relatedDocIdFilter?.trim() || undefined;
-  const relationFieldKeys = relatedDocIdFilter
-    ? schemaFields.filter((field) => field.type === "relation_doc").map((field) => field.key)
-    : [];
+): boolean {
+  if (options?.matchingSpaceIds) {
+    if (!item.spaceId || !options.matchingSpaceIds.has(item.spaceId)) return false;
+  } else if (request.spaceId && item.spaceId !== request.spaceId) {
+    return false;
+  }
+  if (options?.relatedDocIdFilter) {
+    const targetDocId = options.relatedDocIdFilter;
+    const hasRelationMatch = relationFieldKeys.some((key) =>
+      matchesRelatedDocId(item.properties?.[key], targetDocId),
+    );
+    if (!hasRelationMatch) return false;
+  }
+  if (!matchesTagHierarchy(item.tags ?? [], options?.tagFilter)) return false;
+  if (!matchesSpecificFilters(item, queryNeedle)) return false;
+  return filterEntries.every(([field, cond]) => matchesCondition(readField(item, field), cond));
+}
 
-  const filtered = authorizedDocs.filter((doc) => {
-    if (options?.matchingSpaceIds) {
-      if (!options.matchingSpaceIds.has(doc.spaceId)) return false;
-    } else if (request.spaceId && doc.spaceId !== request.spaceId) {
-      return false;
-    }
-    if (relatedDocIdFilter) {
-      const hasRelationMatch = relationFieldKeys.some((key) =>
-        matchesRelatedDocId(doc.properties?.[key], relatedDocIdFilter),
-      );
-      if (!hasRelationMatch) return false;
-    }
-    if (request.kind && doc.kind !== request.kind) return false;
-    if (tagFilter) {
-      const hasTag = doc.tags.some(
-        (tag) => tag.toLowerCase() === tagFilter || tag.toLowerCase().startsWith(`${tagFilter}/`),
-      );
-      if (!hasTag) return false;
-    }
-    if (request.pinnedOnly && !doc.pinned) return false;
-    if (request.unreadOnly && !doc.unreadAgentUpdate) return false;
-    if (queryNeedle) {
-      const hit =
-        doc.title.toLowerCase().includes(queryNeedle) ||
-        doc.excerpt.toLowerCase().includes(queryNeedle) ||
-        doc.tags.some((t) => t.toLowerCase().includes(queryNeedle));
-      if (!hit) return false;
-    }
-    for (const [field, cond] of filterEntries) {
-      const actual = readDocumentFieldValue(doc, field);
-      if (!matchesCondition(actual, cond)) return false;
-    }
-    return true;
-  });
-
-  const effectiveSortRules = normalizeSortRules(request.sort, request.sortRules);
-  const sorted = [...filtered].sort((a, b) => {
-    for (const rule of effectiveSortRules) {
-      const cmp = compareSortValues(
-        readDocumentFieldValue(a, rule.field),
-        readDocumentFieldValue(b, rule.field),
-        rule.dir,
-      );
-      if (cmp !== 0) return cmp;
-    }
-    return b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
-  });
-
+function computeNumericAggregates<T extends ViewQueryableEntity>(
+  items: readonly T[],
+  schemaFields: readonly PropertyFieldDefinition[],
+): readonly ViewQueryNumericAggregate[] {
   const numericAggregates: ViewQueryNumericAggregate[] = [];
   for (const field of schemaFields) {
     if (field.type !== "number") continue;
     let count = 0;
     let sum = 0;
-    for (const doc of sorted) {
-      const raw = doc.properties?.[field.key];
+    for (const item of items) {
+      const raw = item.properties?.[field.key];
       const num = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
       if (Number.isFinite(num)) {
         count += 1;
@@ -279,16 +389,176 @@ export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
       avg: count > 0 ? sum / count : 0,
     });
   }
+  return numericAggregates;
+}
 
+function evaluateEntityViewQuery<T extends ViewQueryableEntity>(
+  entities: readonly T[],
+  schemaFields: readonly PropertyFieldDefinition[],
+  request: ViewQueryRequest,
+  readField: (item: T, field: string) => unknown,
+  matchesSpecificFilters: (item: T, queryNeedle: string) => boolean,
+  options?: {
+    readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
+    readonly relatedDocIdFilter?: DocumentId | undefined;
+  },
+): GenericViewQueryResult<T> {
+  const queryNeedle = request.query?.trim().toLowerCase() ?? "";
+  const filterEntries = Object.entries(request.filter ?? {});
+  const tagFilter = request.tag?.trim().toLowerCase();
+  const relatedDocIdFilter = options?.relatedDocIdFilter?.trim() || undefined;
+  const relationFieldKeys = relatedDocIdFilter
+    ? schemaFields.filter((field) => field.type === "relation_doc").map((field) => field.key)
+    : [];
+
+  const filterOptions = {
+    matchingSpaceIds: options?.matchingSpaceIds,
+    relatedDocIdFilter,
+    tagFilter,
+  };
+  const filtered = entities.filter((item) =>
+    matchesBaseEntityFilters(
+      item,
+      request,
+      queryNeedle,
+      filterEntries,
+      relationFieldKeys,
+      readField,
+      matchesSpecificFilters,
+      filterOptions,
+    ),
+  );
+
+  const effectiveSortRules = normalizeSortRules(request.sort, request.sortRules);
+  const sorted = [...filtered].sort((a, b) => {
+    for (const rule of effectiveSortRules) {
+      const cmp = compareSortValues(
+        readField(a, rule.field),
+        readField(b, rule.field),
+        rule.dir,
+      );
+      if (cmp !== 0) return cmp;
+    }
+    return b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
+  });
+
+  const numericAggregates = computeNumericAggregates(sorted, schemaFields);
   const limit = Math.max(1, Math.min(200, request.limit ?? 50));
   const offset = Math.max(0, request.offset ?? 0);
+  const items = sorted.slice(offset, offset + limit);
 
   return {
-    documents: sorted.slice(offset, offset + limit),
+    items,
     totalCount: sorted.length,
     limit,
     offset,
+    hasMore: offset + items.length < sorted.length,
     schemaFields,
     numericAggregates,
   };
+}
+
+/**
+ * Pure deterministic evaluator for SavedView / ```inkade-view``` queries across already-authorized documents.
+ */
+export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
+  authorizedDocs: readonly T[],
+  schemaFields: readonly PropertyFieldDefinition[],
+  request: ViewQueryRequest,
+  options?: {
+    readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
+    readonly relatedDocIdFilter?: DocumentId | undefined;
+  },
+): Omit<ViewQueryResponse, "documents"> & { readonly documents: readonly T[] } {
+  const result = evaluateEntityViewQuery(
+    authorizedDocs,
+    schemaFields,
+    request,
+    readDocumentFieldValue,
+    (doc, queryNeedle) => {
+      if (request.entityType && request.entityType !== "document") return false;
+      if (request.kind && doc.kind !== request.kind) return false;
+      if (request.pinnedOnly && !doc.pinned) return false;
+      if (request.unreadOnly && !doc.unreadAgentUpdate) return false;
+      if (!queryNeedle) return true;
+      return (
+        doc.title.toLowerCase().includes(queryNeedle) ||
+        doc.excerpt.toLowerCase().includes(queryNeedle) ||
+        doc.tags.some((t) => t.toLowerCase().includes(queryNeedle))
+      );
+    },
+    options,
+  );
+  return {
+    documents: result.items,
+    totalCount: result.totalCount,
+    limit: result.limit,
+    offset: result.offset,
+    hasMore: result.hasMore,
+    schemaFields: result.schemaFields,
+    numericAggregates: result.numericAggregates,
+  };
+}
+
+/**
+ * Pure deterministic evaluator for SavedView / query expressions across already-authorized first-class `TaskRecord`s.
+ */
+export function evaluateViewQueryOnTasks<T extends TaskRecord>(
+  authorizedTasks: readonly T[],
+  schemaFields: readonly PropertyFieldDefinition[],
+  request: ViewQueryRequest,
+  options?: {
+    readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
+    readonly relatedDocIdFilter?: DocumentId | undefined;
+  },
+): GenericViewQueryResult<T> {
+  return evaluateEntityViewQuery(
+    authorizedTasks,
+    schemaFields,
+    request,
+    readTaskFieldValue,
+    (task, queryNeedle) => {
+      if (request.entityType && request.entityType !== "task") return false;
+      if (request.projectId && task.projectId !== request.projectId) return false;
+      if (!queryNeedle) return true;
+      return (
+        task.title.toLowerCase().includes(queryNeedle) ||
+        task.descriptionMarkdown.toLowerCase().includes(queryNeedle) ||
+        task.tags.some((t) => t.toLowerCase().includes(queryNeedle))
+      );
+    },
+    options,
+  );
+}
+
+/**
+ * Pure deterministic evaluator for SavedView / query expressions across already-authorized first-class `ProjectRecord`s.
+ */
+export function evaluateViewQueryOnProjects<T extends ProjectRecord>(
+  authorizedProjects: readonly T[],
+  schemaFields: readonly PropertyFieldDefinition[],
+  request: ViewQueryRequest,
+  options?: {
+    readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
+    readonly relatedDocIdFilter?: DocumentId | undefined;
+  },
+): GenericViewQueryResult<T> {
+  return evaluateEntityViewQuery(
+    authorizedProjects,
+    schemaFields,
+    request,
+    readProjectFieldValue,
+    (project: T, queryNeedle: string) => {
+      if (request.entityType && request.entityType !== "project") return false;
+      if (request.projectId && project.id !== request.projectId) return false;
+      if (!queryNeedle) return true;
+      return (
+        project.name.toLowerCase().includes(queryNeedle) ||
+        project.slug.toLowerCase().includes(queryNeedle) ||
+        project.keyPrefix.toLowerCase().includes(queryNeedle) ||
+        project.summary.toLowerCase().includes(queryNeedle)
+      );
+    },
+    options,
+  );
 }

@@ -39,7 +39,7 @@ export class ScopeRuleService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { spaceId: space.id, resourceType: "space" },
+          { entityType: "space", spaceId: space.id },
           allSpaces,
         ).allowed,
     );

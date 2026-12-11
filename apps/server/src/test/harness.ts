@@ -6,6 +6,7 @@ import {
   asApiTokenId,
   asUserId,
   asWorkspaceId,
+  DEFAULT_LOCAL_OWNER_ID,
   InkadeError,
   resolveScopeForWorkspaceRole,
   type CreateDocumentInput,
@@ -227,7 +228,7 @@ export function makeOwnerPrincipal(
     readonly workspaceRole?: WorkspaceRole | undefined;
   } = {},
 ): Principal {
-  const userId = asUserId(overrides.userId ?? "usr_test_owner");
+  const userId = asUserId(overrides.userId ?? DEFAULT_LOCAL_OWNER_ID);
   const workspaceRole = overrides.workspaceRole ?? "owner";
   return {
     kind: "user",
@@ -259,7 +260,9 @@ export function makeScopedPrincipal(
       spaceIds: scope.spaceIds ?? "*",
       includeDescendants: scope.includeDescendants ?? true,
       denyHardDelete: scope.denyHardDelete ?? true,
-      ...(scope.allowedKinds !== undefined ? { allowedKinds: scope.allowedKinds } : {}),
+      ...(scope.allowedEntityTypes !== undefined
+        ? { allowedEntityTypes: scope.allowedEntityTypes }
+        : {}),
       ...(scope.tagAllowlist !== undefined ? { tagAllowlist: scope.tagAllowlist } : {}),
     },
     actorType: "agent",
@@ -440,26 +443,11 @@ export async function subscribeSseUntil(options: {
   const events: InkadeEvent[] = [];
   let opened = false;
   const sub = subscribeInkadeEvents(
-    {
-      baseUrl: options.baseUrl,
-      ...(options.token ? { token: options.token } : {}),
-    },
-    {
-      onOpen: () => {
-        opened = true;
-      },
-      onEvent: (evt) => {
-        events.push(evt);
-      },
-    },
+    { baseUrl: options.baseUrl, ...(options.token ? { token: options.token } : {}) },
+    { onOpen: () => { opened = true; }, onEvent: (evt) => { events.push(evt); } },
   );
-  const close = (): void => {
-    sub.unsubscribe();
-  };
-  await waitForCondition(() => opened, {
-    timeoutMs: options.timeoutMs ?? 5_000,
-    label: "SSE open",
-  });
+  const close = (): void => { sub.unsubscribe(); };
+  await waitForCondition(() => opened, { timeoutMs: options.timeoutMs ?? 5_000, label: "SSE open" });
   return {
     events,
     async waitForEvent(predicate, label = "SSE event", timeoutMs = 5_000): Promise<InkadeEvent> {

@@ -1,16 +1,23 @@
 import type {
   AdeKind,
-  DocumentId,
-  HighlightId,
+  EntityCommentId,
+  EntityRef,
+  HarnessWakeProfile,
   OutlineNodeId,
   ThreadBindingId,
+  WakeEventId,
   WakeReason,
   WakeSenderKind,
   WorkspaceId,
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  EntityTagRepo,
+  OutlineRepo,
+  ProjectRepo,
   SpaceRepo,
+  TaskAssignmentRepo,
+  TaskRepo,
   ThreadBindingRepo,
   TransactionRunner,
   WakeRepo,
@@ -19,11 +26,15 @@ import type {
 export const WAKE_COALESCE_WINDOW_MS = 1_500;
 export const WAKE_RATE_LIMIT_MAX_PER_MIN = 20;
 export const WAKE_RATE_LIMIT_WINDOW_MS = 60_000;
+export const WAKE_ROOT_HOPS_WINDOW_MS = 60 * 60 * 1_000;
 export const DEFAULT_WAIT_TIMEOUT_MS = 25_000;
 export const MAX_WAIT_TIMEOUT_MS = 30_000;
-export const WAKE_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-/** Per-poll sweep budget for dead queue entries, so cleanup never spikes one poll. */
+export const WAKE_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 export const WAKE_TRASHED_SWEEP_LIMIT = 200;
+export const WAKE_SWEEP_INTERVAL_MS = 30_000;
+export const WAKE_SPACE_CACHE_TTL_MS = 10_000;
+export const WAKE_SPACE_CACHE_MAX_ENTRIES = 256;
+
 /** Bridge sessions keep their owning token in `capabilities` so wakes can be addressed to it. */
 export const BRIDGE_TOKEN_CAPABILITY_KEY = "inkadeTokenId";
 
@@ -33,17 +44,42 @@ export interface WakeServiceRepos {
   readonly wakeRepo: WakeRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
+  readonly taskRepo?: TaskRepo | undefined;
+  readonly projectRepo?: ProjectRepo | undefined;
+  readonly outlineRepo?: OutlineRepo | undefined;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
+  readonly taskAssignmentRepo?: TaskAssignmentRepo | undefined;
+}
+
+export interface WakeServiceOptions {
+  readonly sweepIntervalMs?: number | undefined;
+  readonly cancelAckProfiles?:
+    | Readonly<Record<string, Pick<HarnessWakeProfile, "level">>>
+    | undefined;
+}
+
+export interface WakeMaintenanceSweepResult {
+  readonly sweptWorkspaces: number;
+  readonly skippedTrashedCount: number;
+  readonly expiredPendingCount: number;
+  readonly forceReleasedBindings: number;
+  readonly revertedTasks: number;
 }
 
 export interface EnqueueWakeInput {
-  readonly documentId: DocumentId;
+  readonly target: EntityRef;
   readonly bindingId?: ThreadBindingId | null | undefined;
   readonly bridgeSessionId?: string | null | undefined;
   readonly targetAdeKind?: AdeKind | null | undefined;
   readonly targetExternalThreadId?: string | null | undefined;
   readonly targetWorkspacePath?: string | null | undefined;
   readonly nodeId?: OutlineNodeId | null | undefined;
-  readonly highlightId?: HighlightId | null | undefined;
+  readonly commentId?: EntityCommentId | null | undefined;
+  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly hop?: number | undefined;
+  readonly senderPrincipalId?: string | null | undefined;
+  readonly senderBindingId?: ThreadBindingId | null | undefined;
+  readonly senderExternalThreadId?: string | null | undefined;
   readonly reason: WakeReason;
   readonly senderKind?: WakeSenderKind | undefined;
   readonly senderName?: string | undefined;
@@ -76,10 +112,29 @@ export function readHeaderValue(
   return record[name] ?? record[name.toLowerCase()];
 }
 
-export function buildWakeRateLimitKey(
+export function buildWakeTargetRateLimitKey(
   workspaceId: WorkspaceId,
   bindingId: ThreadBindingId | string | null | undefined,
-  documentId: DocumentId,
+  target: EntityRef,
 ): string {
-  return bindingId ? `${workspaceId}:bnd:${bindingId}` : `${workspaceId}:doc:${documentId}`;
+  return bindingId
+    ? `${workspaceId}:bnd:${bindingId}`
+    : `${workspaceId}:target:${target.entityType}:${target.entityId}`;
+}
+
+export function buildWakeSenderRateLimitKey(
+  workspaceId: WorkspaceId,
+  senderPrincipalId: string,
+): string {
+  return `${workspaceId}:sender:${senderPrincipalId}`;
+}
+
+export function resolvePrincipalSenderId(principal: {
+  readonly kind: "user" | "token";
+  readonly userId?: string;
+  readonly tokenId?: string;
+}): string {
+  return principal.kind === "user"
+    ? `user:${principal.userId ?? "unknown"}`
+    : `token:${principal.tokenId ?? "unknown"}`;
 }

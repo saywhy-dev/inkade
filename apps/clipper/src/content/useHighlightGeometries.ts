@@ -1,5 +1,5 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight } from "@inkade/core/clipper-lite";
+import type { EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   computeHighlightGeometries,
@@ -23,11 +23,11 @@ export function useHighlightGeometries({
   onHitHighlight,
   onClearActive,
 }: {
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly rootNode?: HTMLElement | null | undefined;
   readonly scrollContainer?: HTMLElement | null | undefined;
   readonly hasActivePopover?: boolean | undefined;
-  readonly onHitHighlight: (highlight: DocumentHighlight) => void;
+  readonly onHitHighlight: (highlight: EntityCommentRecord) => void;
   readonly onClearActive: () => void;
 }): readonly HighlightOverlayGeometry[] {
   const [measured, setMeasured] = useState<readonly PageSpaceGeometry[]>([]);

@@ -1,7 +1,8 @@
-import type { DocumentId, Space, SpaceId } from "@inkade/core";
+import { asDocumentId, type DocumentId, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInfiniteInkadeDocuments,
+  useInkadeEntityLinks,
   useInkadeSpaces,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
@@ -15,7 +16,6 @@ import {
   subscribeReadingProgress,
 } from "../../storage/reading-progress.ts";
 import { useAppStore } from "../../store/app-store.ts";
-import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
 import {
   filterAndSortLibraryDocuments,
   parseLibrarySpaceIdParam,
@@ -34,26 +34,44 @@ interface LibraryFilterUiState {
 
 function useLibraryRelationIds(enabled: boolean) {
   const threadsQuery = useInkadeThreadBindings({}, { enabled });
-  const highlightsFeed = useMobileHighlightsFeed({ enabled });
-  const openTasksQuery = useInfiniteMobileTasks({ status: "open" }, { enabled });
+  const commentsFeed = useMobileHighlightsFeed({ enabled });
+  const taskToDocLinksQuery = useInkadeEntityLinks({ srcType: "task", dstType: "document" }, { enabled });
+  const docToTaskLinksQuery = useInkadeEntityLinks({ srcType: "document", dstType: "task" }, { enabled });
 
   const linkedThreadDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
-    for (const binding of threadsQuery.data ?? []) ids.add(binding.documentId);
+    for (const binding of threadsQuery.data ?? []) {
+      if (binding.target.entityType === "document") {
+        ids.add(asDocumentId(binding.target.entityId));
+      }
+    }
     return ids;
   }, [threadsQuery.data]);
 
   const highlightedDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
-    for (const item of highlightsFeed.items) ids.add(item.documentId);
+    for (const item of commentsFeed.items) {
+      if (item.targetType === "document") {
+        ids.add(asDocumentId(item.targetId));
+      }
+    }
     return ids;
-  }, [highlightsFeed.items]);
+  }, [commentsFeed.items]);
 
   const taskDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
-    for (const task of openTasksQuery.tasks) ids.add(task.document.id);
+    for (const link of taskToDocLinksQuery.data ?? []) {
+      if (link.dstType === "document" && link.dstId) {
+        ids.add(asDocumentId(link.dstId));
+      }
+    }
+    for (const link of docToTaskLinksQuery.data ?? []) {
+      if (link.srcType === "document") {
+        ids.add(asDocumentId(link.srcId));
+      }
+    }
     return ids;
-  }, [openTasksQuery.tasks]);
+  }, [docToTaskLinksQuery.data, taskToDocLinksQuery.data]);
 
   return { linkedThreadDocIds, highlightedDocIds, taskDocIds };
 }
@@ -136,6 +154,7 @@ export function useLibraryTabState(params: {
   const viewSegmentOptions = useMemo<readonly MobileSegmentedOption<LibraryViewMode>[]>(
     () => [
       { value: "documents", label: t("mobile.library.viewDocuments"), testID: "library-seg-documents" },
+      { value: "projects", label: t("mobile.library.viewProjects"), testID: "library-seg-projects" },
       { value: "highlights", label: t("mobile.library.viewHighlights"), testID: "library-seg-highlights" },
       { value: "tasks", label: t("mobile.library.viewTasks"), testID: "library-seg-tasks" },
       { value: "trash", label: t("mobile.library.viewTrash"), testID: "library-seg-trash" },

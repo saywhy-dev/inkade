@@ -8,7 +8,7 @@ import {
   type SyncPushMutationResult,
 } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
-import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
+import { extractClipperReferencedAttachmentIds } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { prepareClipImages, type PreparedClipImage } from "../image-mirror.ts";
 import {
@@ -76,7 +76,7 @@ async function prepareClipPageUpdateEntry(
 ): Promise<PreparedSyncReplayEntry> {
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractReferencedAttachmentIds(effectiveMarkdown),
+      ...extractClipperReferencedAttachmentIds(effectiveMarkdown),
       ...preparedImages.map((img) => img.attachmentId),
     ]),
   ];
@@ -160,7 +160,7 @@ async function prepareClipPageCreateEntry(
   const snapshotSha256 = snapshotBytes ? sha256Hex(snapshotBytes) : undefined;
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractReferencedAttachmentIds(effectiveMarkdown),
+      ...extractClipperReferencedAttachmentIds(effectiveMarkdown),
       ...preparedImages.map((img) => img.attachmentId),
       ...(snapshotAttachmentId ? [snapshotAttachmentId] : []),
     ]),

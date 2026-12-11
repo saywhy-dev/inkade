@@ -4,6 +4,7 @@ import type { SyncEngineState } from "@inkade/sync-engine";
 import {
   Badge,
   Button,
+  InlineCallout,
   Menu,
   MenuItem,
   MenuPopup,
@@ -15,6 +16,7 @@ import {
   cn,
 } from "@inkade/ui";
 import {
+  AlertTriangleIcon,
   CheckCircleIcon,
   DatabaseIcon,
   DownloadIcon,
@@ -24,6 +26,7 @@ import {
   SsdIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import {
   formatSyncPhaseLabel,
@@ -313,9 +316,23 @@ export function SyncEngineStatusCard({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const registry = useSettingsSearchRegistry();
+  const [droppedLegacyDismissed, setDroppedLegacyDismissed] = useState(false);
 
   return (
     <SettingsGroup title={t("sync.settingsEngineTitle")}>
+      {engineState.droppedLegacyMutationsCount > 0 && !droppedLegacyDismissed ? (
+        <InlineCallout
+          dismissLabel={t("sync.droppedLegacyDismissAria")}
+          icon={<AlertTriangleIcon className="size-4" />}
+          onDismiss={() => setDroppedLegacyDismissed(true)}
+          testId="sync-dropped-legacy-banner"
+          title={t("sync.droppedLegacyTitle")}
+          tone="warning"
+        >
+          {t("sync.droppedLegacyDesc", { count: engineState.droppedLegacyMutationsCount })}
+        </InlineCallout>
+      ) : null}
+
       <SyncSummaryRow
         engineState={engineState}
         onVerify={onVerify}

@@ -1,16 +1,12 @@
 import {
-  TASK_PRIORITIES,
   type AdeThreadBinding,
   type OutlineNode,
   type OutlineNodeId,
-  type TaskPriority,
 } from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import {
-  getTaskPriorityLabelKey,
   resolveTaskDisplayTitle,
-  TASK_PRIORITY_STYLES,
   type KanbanGroupMode,
 } from "../shared/task-presenters.ts";
 
@@ -22,7 +18,6 @@ export interface KanbanColumnModel {
   readonly cards: readonly OutlineNode[];
   readonly targetParentId: OutlineNodeId | null;
   readonly targetChecked?: boolean | null | undefined;
-  readonly targetPriority?: TaskPriority | undefined;
 }
 
 export function buildKanbanColumns(options: {
@@ -45,36 +40,6 @@ export function buildKanbanColumns(options: {
         accentClass: "bg-primary",
         cards: children,
         targetParentId: root.id,
-      };
-    });
-  }
-
-  if (groupBy === "priority") {
-    const byPriority: Record<TaskPriority, OutlineNode[]> = {
-      p1: [],
-      p2: [],
-      p3: [],
-      p4: [],
-      none: [],
-    };
-    for (const node of activeNodes) {
-      const nodeBindings = bindingsByNode.get(node.id) ?? [];
-      if (node.checked === null && nodeBindings.length === 0) continue;
-      const p: TaskPriority = node.priority ?? "none";
-      byPriority[p].push(node);
-    }
-
-    return TASK_PRIORITIES.map((priority) => {
-      const cards = byPriority[priority];
-      return {
-        id: `priority:${priority}`,
-        title: t(getTaskPriorityLabelKey(priority, false)),
-        count: cards.length,
-        accentClass: TASK_PRIORITY_STYLES[priority].dotClass,
-        cards,
-        targetParentId: null,
-        targetChecked: false,
-        targetPriority: priority,
       };
     });
   }

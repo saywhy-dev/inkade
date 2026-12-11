@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
-import { readKvString } from "../storage/kv.ts";
+import { readKvString, writeKvString } from "../storage/kv.ts";
 import { useAppStore } from "./app-store.ts";
-import { loadCachedWhoami } from "./whoami-cache.ts";
+import { loadCachedWhoami, WHOAMI_CACHE_VERSION } from "./whoami-cache.ts";
 
 const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
   workspaceId: asWorkspaceId("ws_mobile_store"),
@@ -23,7 +23,7 @@ const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
     allowedSpaceIds: "*",
     includeDescendants: true,
     tagAllowlist: null,
-    allowedKinds: null,
+    allowedEntityTypes: null,
     denyHardDelete: true,
   },
   visibleSpaces: [
@@ -63,6 +63,30 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     useAppStore.getState().clearConnection();
     expect(useAppStore.getState().connection).toEqual({ status: "unconfigured" });
     expect(loadCachedWhoami()).toBeNull();
+
+    // Fail-closed eviction: stale version or legacy scope keys are rejected and wiped.
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({ version: WHOAMI_CACHE_VERSION - 1, whoami: SAMPLE_WHOAMI }),
+    );
+    expect(loadCachedWhoami()).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.whoamiCache)).toBeNull();
+
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({
+        version: WHOAMI_CACHE_VERSION,
+        whoami: {
+          ...SAMPLE_WHOAMI,
+          effectiveSummary: {
+            ...SAMPLE_WHOAMI.effectiveSummary,
+            legacyField: ["article"],
+          },
+        },
+      }),
+    );
+    expect(loadCachedWhoami()).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.whoamiCache)).toBeNull();
   });
 
   test("tracks sync state, bundled shell resolution, and caps toast stack to 3 items", () => {

@@ -18,13 +18,20 @@ export interface FilterRuleDraft {
   readonly values: readonly string[];
 }
 
-export interface LegacyScalarFilterParams {
+export interface ScalarFilterParams {
   readonly space?: string | null | undefined;
   readonly spaceId?: string | null | undefined;
   readonly tag?: string | null | undefined;
   readonly kind?: string | null | undefined;
+  readonly entityType?: string | null | undefined;
+  readonly project?: string | null | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly statusId?: string | null | undefined;
+  readonly assigneeId?: string | null | undefined;
   readonly priority?: string | null | undefined;
 }
+
+export type LegacyScalarFilterParams = ScalarFilterParams;
 
 const MAX_ENCODED_FILTER_PARAM_CHARS = 16_384;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -52,10 +59,8 @@ function decodeUtf8Base64Url(encoded: string): string | null {
       bytes[i] = binary.charCodeAt(i);
     }
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch (error) {
-    if (error instanceof Error) {
-      return null;
-    }
+  } catch {
+    // intentional-fallback: reject malformed base64/utf8 URL payloads cleanly
     return null;
   }
 }
@@ -115,10 +120,8 @@ export function decodeFilterRulesFromParam(raw: string | null | undefined): Cano
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(decoded);
-  } catch (error) {
-    if (error instanceof Error) {
-      return [];
-    }
+  } catch {
+    // intentional-fallback: reject non-JSON decoded payloads cleanly
     return [];
   }
   const validated = canonicalFilterRulesArraySchema.safeParse(parsedJson);
@@ -129,12 +132,12 @@ export function decodeFilterRulesFromParam(raw: string | null | undefined): Cano
 }
 
 /**
- * Seeds rules from legacy scalar URL params (`?space=&tag=&kind=&priority=`)
+ * Seeds rules from scalar URL params (`?space=&tag=&kind=&entityType=&projectId=&statusId=&assigneeId=&priority=`)
  * without overwriting explicit rules already targeting the same `dimId`.
  */
 export function mergeLegacyScalarParams(
   rules: readonly (CanonicalFilterRule | FilterRuleDraft)[],
-  scalars: LegacyScalarFilterParams,
+  scalars: ScalarFilterParams,
 ): CanonicalFilterRule[] {
   const normalized = normalizeFilterRules(rules);
   const explicitDims = new Set(normalized.map((rule) => rule.dimId));
@@ -144,6 +147,10 @@ export function mergeLegacyScalarParams(
     ["space", scalars.space ?? scalars.spaceId],
     ["tag", scalars.tag],
     ["kind", scalars.kind],
+    ["entityType", scalars.entityType],
+    ["project", scalars.project ?? scalars.projectId],
+    ["statusId", scalars.statusId],
+    ["assigneeId", scalars.assigneeId],
     ["priority", scalars.priority],
   ];
 

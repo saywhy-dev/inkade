@@ -2,12 +2,18 @@ import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
 import { initInkadeI18n } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import type { DocumentHighlight, HighlightId } from "@inkade/core";
+import {
+  asEntityCommentId,
+  asSpaceId,
+  asWorkspaceId,
+  type EntityCommentRecord,
+  type EntityType,
+} from "@inkade/core";
 import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 
 /**
- * Every full `buildHighlightDecorations` pass starts with `createNormalizedTextIndex`, so counting
- * that call is a precise proxy for "did a keystroke rebuild the whole highlight index?".
+ * Every full `buildCommentDecorations` pass starts with `createNormalizedTextIndex`, so counting
+ * that call is a precise proxy for "did a keystroke rebuild the whole comment index?".
  */
 let textIndexBuilds = 0;
 
@@ -26,37 +32,55 @@ await mock.module("@inkade/core", () => ({
 const { inkadeHighlightsDecorationKey, InkadeHighlightsDecorationExtension, REFRESH_HIGHLIGHT_DECORATIONS_META } =
   await import("./highlights-decoration.ts");
 
-function makeHighlight(index: number): DocumentHighlight {
+function makeComment(
+  index: number,
+  overrides: Partial<EntityCommentRecord> = {},
+): EntityCommentRecord {
   return {
-    id: `hl_${index}` as HighlightId,
-    documentId: "doc_highlight" as DocumentHighlight["documentId"],
-    workspaceId: "ws_highlight" as DocumentHighlight["workspaceId"],
-    anchorKind: "quote",
+    id: asEntityCommentId(`cmt_${index}`),
+    workspaceId: asWorkspaceId("ws_highlight"),
+    spaceId: asSpaceId("spc_highlight"),
+    targetType: "document",
+    targetId: "doc_highlight",
+    parentId: null,
+    anchorKind: "text_quote",
     color: "amber",
-    quote: `anchored clause ${index}`,
-    prefixContext: "",
-    suffixContext: "",
-    noteMarkdown: "",
-    bindingId: null,
+    anchor: {
+      quote: `anchored clause ${index}`,
+      prefixContext: "",
+      suffixContext: "",
+    },
+    bodyMarkdown: "",
     status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: "usr_1",
+    authorName: "Owner",
+    bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
+    deletedAt: null,
+    ...overrides,
   };
 }
 
-let highlights: DocumentHighlight[] = [makeHighlight(0), makeHighlight(1), makeHighlight(2)];
+let comments: EntityCommentRecord[] = [makeComment(0), makeComment(1), makeComment(2)];
 
-function makeEditor(env: EditorDomEnv): Editor {
+function makeEditor(env: EditorDomEnv, targetType: EntityType = "document"): Editor {
   return new Editor({
     element: env.document.createElement("div"),
     extensions: [
       StarterKit,
       InkadeHighlightsDecorationExtension.configure({
-        getHighlights: () => highlights,
-        getActiveHighlightId: () => null,
-        getHoveredHighlightId: () => null,
+        targetType,
+        getComments: () => comments,
+        getActiveCommentId: () => null,
+        getHoveredCommentId: () => null,
       }),
     ],
     content: [
@@ -81,10 +105,10 @@ afterAll(() => {
   initInkadeI18n("zh-CN");
 });
 
-describe("highlight decoration rebuild scope", () => {
+describe("comment decoration rebuild scope", () => {
   it("builds the text index once on init and never again for plain document edits", () => {
     const env = installEditorDomEnv({ locale: "en-US" });
-    highlights = [makeHighlight(0), makeHighlight(1), makeHighlight(2)];
+    comments = [makeComment(0), makeComment(1), makeComment(2)];
     const editor = makeEditor(env);
     try {
       expect(textIndexBuilds).toBe(1);
@@ -93,7 +117,6 @@ describe("highlight decoration rebuild scope", () => {
       for (let index = 0; index < 10; index += 1) {
         editor.view.dispatch(editor.state.tr.insertText("x", 1));
       }
-      // Pure edits remap the existing DecorationSet; the 120k-char text index is not rebuilt.
       expect(textIndexBuilds).toBe(1);
       expect(countMarks(editor)).toBe(3);
     } finally {
@@ -102,14 +125,40 @@ describe("highlight decoration rebuild scope", () => {
     }
   });
 
-  it("rebuilds only when the highlight list identity changes or a refresh is requested", () => {
+  it("filters by targetType, deletedAt === null, anchorKind === text_quote, and non-empty quote", () => {
     const env = installEditorDomEnv({ locale: "en-US" });
-    highlights = [makeHighlight(0), makeHighlight(1), makeHighlight(2)];
+    comments = [
+      makeComment(0),
+      makeComment(1, { deletedAt: "2026-02-01T00:00:00.000Z" }),
+      makeComment(2, { targetType: "task", targetId: "tsk_1" }),
+      makeComment(3, { anchorKind: "entity", anchor: null }),
+    ];
+    const editor = makeEditor(env, "document");
+    try {
+      expect(countMarks(editor)).toBe(1);
+      const taskEditor = makeEditor(env, "task");
+      try {
+        expect(countMarks(taskEditor)).toBe(1);
+        expect(
+          taskEditor.view.dom.querySelector('mark[data-comment-id="cmt_2"]'),
+        ).not.toBeNull();
+      } finally {
+        taskEditor.destroy();
+      }
+    } finally {
+      editor.destroy();
+      env.cleanup();
+    }
+  });
+
+  it("rebuilds only when the comment list identity changes or a refresh is requested", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    comments = [makeComment(0), makeComment(1), makeComment(2)];
     const editor = makeEditor(env);
     try {
       const buildsAfterInit = textIndexBuilds;
 
-      highlights = [makeHighlight(0), makeHighlight(1), makeHighlight(2), makeHighlight(3)];
+      comments = [makeComment(0), makeComment(1), makeComment(2), makeComment(3)];
       editor.view.dispatch(editor.state.tr.insertText("y", 1));
       expect(textIndexBuilds).toBe(buildsAfterInit + 1);
       expect(countMarks(editor)).toBe(3);
@@ -125,13 +174,12 @@ describe("highlight decoration rebuild scope", () => {
     }
   });
 
-  it("keeps a highlight decoration across an edit that breaks its anchor until an explicit refresh", () => {
+  it("keeps a comment decoration across an edit that breaks its anchor until an explicit refresh", () => {
     const env = installEditorDomEnv({ locale: "en-US" });
-    highlights = [makeHighlight(0)];
+    comments = [makeComment(0)];
     const editor = makeEditor(env);
     try {
       expect(countMarks(editor)).toBe(1);
-      // Rewrite the anchored phrase: a rebuild would drop the decoration immediately.
       let clausePos: number | null = null;
       editor.state.doc.descendants((node, pos) => {
         if (clausePos !== null) return false;

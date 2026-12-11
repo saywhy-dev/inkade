@@ -7,7 +7,6 @@ import type {
   DocumentId,
   DocumentRecord,
   ReaderPaperModePref,
-  SendHighlightToAgentResult,
   Space,
   SubmitArtifactCommentInput,
   ViewQueryRequestInput,
@@ -15,6 +14,8 @@ import type {
 } from "@inkade/core";
 import type React from "react";
 import { createContext, useContext } from "react";
+import type { DispatchEntityCommentResult } from "./marginalia-helpers.ts";
+import type { TaskEmbedSummary } from "./task-embed-types.ts";
 
 export type EditorWorkspaceDocSummary = Pick<
   DocumentRecord,
@@ -37,8 +38,12 @@ export interface EditorSurfaceContextValue {
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
-  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
 }
 
@@ -55,6 +60,10 @@ const DEFAULT_SURFACE_CTX: EditorSurfaceContextValue = {
   onCreateMissingDoc: undefined,
   onQueryInkadeView: undefined,
   embeddedViewSnapshots: undefined,
+  resolveTask: undefined,
+  embeddedTaskSnapshots: undefined,
+  onToggleTaskComplete: undefined,
+  onOpenTask: undefined,
   onIssueArtifactTicket: undefined,
   onSubmitArtifactComment: undefined,
   onOpenSecuritySettings: undefined,

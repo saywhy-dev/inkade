@@ -1,25 +1,34 @@
 import { z } from "zod";
-import {
-  ID_PREFIXES,
-  documentIdSchema,
-  outlineNodeIdSchema,
-  threadBindingIdSchema,
-} from "../../ids.ts";
+import { ID_PREFIXES, threadBindingIdSchema } from "../../ids.ts";
 import {
   HUMAN_DECISION_URGENCIES,
   adeKindSchema,
   adeThreadStatusSchema,
+  agentActivityItemSchema,
+  agentActivityKindSchema,
   agentPendingApprovalSchema,
-  agentSteeringNoteSchema,
   agentStepItemSchema,
+  entityTypeSchema,
   humanDecisionUrgencySchema,
-  selectionAnchorSchema,
+  isoTimestampSchema,
 } from "../../types/index.ts";
-import { mcpGenericRecordSchema } from "../schemas.ts";
+import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
 const URGENCY_LABEL = HUMAN_DECISION_URGENCIES.map((u) => `'${u}'`).join("|");
+
+const targetEntityIdDescription = (role: string): string =>
+  `${role} (${ID_PREFIXES.document}_*, ${ID_PREFIXES.task}_*, ${ID_PREFIXES.project}_*, ${ID_PREFIXES.outlineNode}_*).`;
+
+const threadActivityWireSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  kind: agentActivityKindSchema,
+  summary: z.string().trim().min(1).max(2000),
+  detail: z.string().max(16_000).nullable().optional(),
+  createdAt: z.string().trim().min(1).max(64),
+  meta: mcpGenericRecordSchema.optional(),
+});
 
 const threadBindingActionSharedFields = {
   adeKind: adeKindSchema.optional(),
@@ -27,25 +36,25 @@ const threadBindingActionSharedFields = {
   deepLink: z.string().min(1).nullable().optional(),
   status: adeThreadStatusSchema.optional(),
   lastSummary: z.string().nullable().optional(),
-  unreadResult: z.boolean().optional(),
   parentBindingId: threadBindingIdSchema.nullable().optional(),
   progressSteps: z.array(agentStepItemSchema).max(100).optional(),
+  activities: z.array(agentActivityItemSchema).max(200).optional(),
   pendingApproval: agentPendingApprovalSchema.nullable().optional(),
-  steeringQueue: z.array(agentSteeringNoteSchema).max(100).optional(),
+  cancelRequestedAt: isoTimestampSchema.nullable().optional(),
 };
 
 /**
  * Strict handler-boundary schema for `manage_thread_binding` enforcing action-specific required fields
- * while keeping the exported MCP tool `inputSchema` as a flat object for host compatibility.
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
  */
 export const manageThreadBindingStrictSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("bind"),
-    documentId: documentIdSchema,
+    targetType: entityTypeSchema,
+    targetId: z.string().trim().min(1).max(160),
     externalThreadId: z.string().min(1),
     title: z.string().trim().min(1).max(300),
-    nodeId: outlineNodeIdSchema.nullable().optional(),
-    selectionAnchor: selectionAnchorSchema.nullable().optional(),
+    anchor: mcpGenericRecordSchema.nullable().optional(),
     ...threadBindingActionSharedFields,
   }),
   z.object({
@@ -60,6 +69,12 @@ export const manageThreadBindingStrictSchema = z.discriminatedUnion("action", [
     title: z.string().trim().min(1).max(300).optional(),
     ...threadBindingActionSharedFields,
   }),
+  z.object({
+    action: z.literal("cancel"),
+    bindingId: threadBindingIdSchema,
+    cancelRequestedAt: isoTimestampSchema.nullable().optional(),
+    lastSummary: z.string().nullable().optional(),
+  }),
 ]);
 export type ManageThreadBindingStrictInput = z.infer<typeof manageThreadBindingStrictSchema>;
 
@@ -69,14 +84,21 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     title: "List Bound Threads",
     toolset: "ade",
     description: "List ADE thread bindings visible under TokenScope.",
-    whenToUse: "Inspect queued, running, or waiting-input tasks dispatched from Inkade.",
+    whenToUse: "Inspect queued, running, waiting-input, or canceled bindings dispatched from Inkade.",
     requiredPermission: "read",
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
     inputShape: {
-      documentId: documentIdSchema.optional().describe(`Filter by doc ID (${ID_PREFIXES.document}_*).`),
-      nodeId: outlineNodeIdSchema.optional().describe(`Filter by node ID (${ID_PREFIXES.outlineNode}_*).`),
+      targetType: entityTypeSchema.optional().describe("Filter by target EntityType (e.g. 'task', 'document')."),
+      targetId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe(targetEntityIdDescription("Filter by target entity ID")),
+      spaceId: mcpSpaceRefSchema.optional(),
       status: adeThreadStatusSchema.optional().describe("Status filter."),
       responseFormat: mcpResponseFormatSchema,
     },
@@ -106,29 +128,30 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
 
   manage_thread_binding: defineToolDefinition({
     mcpName: "manage_thread_binding",
-    title: "Bind, Claim, or Update Thread",
+    title: "Bind, Claim, Update, or Cancel Thread",
     toolset: "ade",
     description:
-      "Bind a session (`action:'bind'`), claim a queued binding (`action:'claim'`), or sync progress (`action:'update'`).",
-    whenToUse: "Manage ADE thread binding lifecycle, steps, summary, and approvals.",
+      "Bind a session (`action:'bind'`), claim a queued binding (`action:'claim'`), sync progress (`action:'update'`), or request/ack cancel (`action:'cancel'`).",
+    whenToUse: "Manage entity-agnostic ADE thread binding lifecycle, steps, activities, and approvals.",
     requiredPermission: "append",
     actionCategory: "write",
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
     inputShape: {
-      action: z.enum(["bind", "claim", "update"]).describe("'bind', 'claim', or 'update'."),
+      action: z.enum(["bind", "claim", "update", "cancel"]).describe("'bind', 'claim', 'update', or 'cancel'."),
       bindingId: threadBindingIdSchema
         .optional()
-        .describe(`Binding ID (${ID_PREFIXES.threadBinding}_*); required for claim/update.`),
-      documentId: documentIdSchema
+        .describe(`Binding ID (${ID_PREFIXES.threadBinding}_*); required for claim/update/cancel.`),
+      targetType: entityTypeSchema.optional().describe("Target EntityType (required for bind)."),
+      targetId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
         .optional()
-        .describe(`Doc ID (${ID_PREFIXES.document}_*); required for bind.`),
-      nodeId: outlineNodeIdSchema
-        .nullable()
-        .optional()
-        .describe(`Anchor node ID (${ID_PREFIXES.outlineNode}_*) on bind.`),
-      selectionAnchor: selectionAnchorSchema.nullable().optional().describe("Selection anchor on bind."),
+        .describe(targetEntityIdDescription("Target entity ID; required for bind")),
+      anchor: mcpGenericRecordSchema.nullable().optional().describe("Optional selection/node anchor metadata on bind."),
       adeKind: adeKindSchema.optional().describe("Host slug (e.g. 'claude-code', 'codex', 'any')."),
       externalWorkspaceId: z.string().min(1).nullable().optional().describe("Host workspace ID."),
       externalThreadId: z.string().min(1).optional().describe("External session ID; required for bind/claim."),
@@ -136,14 +159,21 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
       title: z.string().trim().min(1).max(300).optional().describe("Thread title; required for bind."),
       status: adeThreadStatusSchema.optional().describe("Thread status."),
       lastSummary: z.string().nullable().optional().describe("Latest progress/result summary."),
-      unreadResult: z.boolean().optional().describe("Mark result unread for human."),
       parentBindingId: threadBindingIdSchema
         .nullable()
         .optional()
         .describe(`Parent binding ID (${ID_PREFIXES.threadBinding}_*).`),
       progressSteps: z.array(agentStepItemSchema).max(100).optional().describe("Progress steps list."),
+      activities: z.array(threadActivityWireSchema).max(200).optional().describe("Structured session activity stream."),
       pendingApproval: agentPendingApprovalSchema.nullable().optional().describe("Pending approval or null."),
-      steeringQueue: z.array(agentSteeringNoteSchema).max(100).optional().describe("Steering notes."),
+      cancelRequestedAt: z
+        .string()
+        .trim()
+        .min(1)
+        .max(64)
+        .nullable()
+        .optional()
+        .describe("Cancel request ISO timestamp or null."),
     },
     outputShape: {
       binding: mcpGenericRecordSchema,
@@ -161,11 +191,17 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     openWorldHint: false,
     inputShape: {
-      documentId: documentIdSchema.optional().describe(`Related doc ID (${ID_PREFIXES.document}_*).`),
+      targetType: entityTypeSchema.optional().describe("Related entity type (e.g. 'task', 'document', 'project')."),
+      targetId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe(targetEntityIdDescription("Related entity ID")),
       bindingId: threadBindingIdSchema
         .optional()
         .describe(`Related binding ID (${ID_PREFIXES.threadBinding}_*).`),
-      nodeId: outlineNodeIdSchema.optional().describe(`Related node ID (${ID_PREFIXES.outlineNode}_*).`),
       question: z.string().trim().min(1).max(1000).describe("Blocking question."),
       context: z.string().trim().max(4000).optional().describe("Supporting context."),
       options: z
@@ -179,7 +215,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     outputShape: {
       binding: mcpGenericRecordSchema.optional(),
       decision: mcpGenericRecordSchema.optional(),
-      documentId: z.string().nullable().optional(),
+      targetType: z.string().optional(),
+      targetId: z.string().nullable().optional(),
     },
   }),
 
@@ -187,8 +224,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     mcpName: "poll_wake_events",
     title: "Poll Wake Events",
     toolset: "ade",
-    description: "Poll or long-poll pending wake events for the current session, binding, or document.",
-    whenToUse: "Fetch steering notes, approvals, or comment wakes without hooks/watch.",
+    description: "Poll or long-poll pending wake events (`inkade.wake.v2`) for the current session, binding, or entity.",
+    whenToUse: "Fetch steering notes, approvals, or @agent comment wakes without hooks/watch.",
     requiredPermission: "read",
     actionCategory: "read",
     mutating: false,
@@ -201,7 +238,14 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
       bindingId: threadBindingIdSchema
         .optional()
         .describe(`Filter by binding ID (${ID_PREFIXES.threadBinding}_*).`),
-      documentId: documentIdSchema.optional().describe(`Filter by doc ID (${ID_PREFIXES.document}_*).`),
+      targetType: entityTypeSchema.optional().describe("Filter by target EntityType."),
+      targetId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe(targetEntityIdDescription("Filter by target entity ID")),
       limit: z.number().int().min(1).max(50).optional().describe("Max events (1–50)."),
       timeoutMs: z.number().int().min(0).max(30000).optional().describe("Long-poll ms (0–30000)."),
       markDelivered: z.boolean().optional().describe("Mark delivered (default true)."),

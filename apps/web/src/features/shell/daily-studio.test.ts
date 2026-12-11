@@ -217,7 +217,7 @@ describe("daily-studio helpers", () => {
     expect(isPendingAdeStatus("completed")).toBe(false);
   });
 
-  test("buildClonedSubtreesBatchOps preserves all task metadata, sourceBindingId, authorId, and deduplicates overlapping parent/child selection", () => {
+  test("buildClonedSubtreesBatchOps preserves outline metadata, sourceBindingId, authorId, embeddedEntity, and deduplicates overlapping parent/child selection", () => {
     const parentId = asOutlineNodeId("n_parent");
     const childTaskId = asOutlineNodeId("n_child_task");
     const childNoteId = asOutlineNodeId("n_child_note");
@@ -234,13 +234,7 @@ describe("daily-studio helpers", () => {
       authorId: asUserId("usr_1"),
       sourceBindingId: asThreadBindingId("bnd_parent"),
       mirrorOfNodeId: asOutlineNodeId("n_mirror_src"),
-      priority: "p1",
-      scheduledDate: "2026-11-24",
-      scheduledSlot: "morning",
-      scheduledStartMin: 570,
-      dueDate: "2026-11-30",
-      durationMin: 90,
-      recurrenceRule: "weekly",
+      embeddedEntity: { entityType: "task", entityId: "tsk_embed_1" },
     });
     const childTask = makeOutlineNode({
       id: childTaskId,
@@ -249,10 +243,6 @@ describe("daily-studio helpers", () => {
       contentMarkdown: "Subtask with binding",
       checked: false,
       sourceBindingId: asThreadBindingId("bnd_child"),
-      priority: "p2",
-      scheduledDate: null,
-      dueDate: "2026-11-28",
-      durationMin: 30,
     });
     const childNote = makeOutlineNode({
       id: childNoteId,
@@ -271,7 +261,7 @@ describe("daily-studio helpers", () => {
     const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(
       [parent, childTask, childNote, standalone],
       [childTaskId, parentId, standaloneId],
-      { targetScheduledDate: "2026-11-25", tempIdPrefix: "rollover" },
+      { tempIdPrefix: "rollover" },
     );
 
     expect(clonedSourceNodeIds).toEqual([parentId, childTaskId, childNoteId, standaloneId]);
@@ -288,13 +278,7 @@ describe("daily-studio helpers", () => {
       authorId: asUserId("usr_1"),
       sourceBindingId: asThreadBindingId("bnd_parent"),
       mirrorOfNodeId: asOutlineNodeId("n_mirror_src"),
-      priority: "p1",
-      scheduledDate: "2026-11-25",
-      scheduledSlot: "morning",
-      scheduledStartMin: 570,
-      dueDate: "2026-11-30",
-      durationMin: 90,
-      recurrenceRule: "weekly",
+      embeddedEntity: { entityType: "task", entityId: "tsk_embed_1" },
     });
     expect(operations[1]).toEqual({
       op: "create",
@@ -305,10 +289,6 @@ describe("daily-studio helpers", () => {
       collapsed: false,
       authorType: "human",
       sourceBindingId: asThreadBindingId("bnd_child"),
-      priority: "p2",
-      scheduledDate: "2026-11-25",
-      dueDate: "2026-11-28",
-      durationMin: 30,
     });
     expect(operations[2]).toEqual({
       op: "create",
@@ -325,7 +305,6 @@ describe("daily-studio helpers", () => {
       parentNodeId: null,
       contentMarkdown: "Second root todo",
       checked: false,
-      scheduledDate: "2026-11-25",
     });
   });
 

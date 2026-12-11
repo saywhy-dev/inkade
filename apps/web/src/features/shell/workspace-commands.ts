@@ -37,6 +37,7 @@ export const PANE_WIDTH_BOUNDS: Readonly<Record<PersistedPaneId, PaneWidthSpec>>
 export type WorkspaceNavIconKey =
   | "daily"
   | "tasks"
+  | "projects"
   | "inbox"
   | "library"
   | "threads"
@@ -56,6 +57,7 @@ export type WorkspaceNavLabelKey =
 export type WorkspaceNavId =
   | "daily"
   | "tasks"
+  | "projects"
   | "inbox"
   | "library"
   | "threads"
@@ -101,6 +103,18 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     iconKey: "tasks",
     chord: "G K",
     tinykeysBinding: "g k",
+    inPrimarySidebar: true,
+    inMobileSwitcher: true,
+    inCommandPalette: true,
+  },
+  {
+    id: "projects",
+    routePath: "/projects",
+    matchPrefixes: ["/projects"],
+    labelKey: "nav.projects",
+    iconKey: "projects",
+    chord: "G P",
+    tinykeysBinding: "g p",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -217,6 +231,7 @@ export const WORKSPACE_BREADCRUMB_RULES: readonly WorkspaceBreadcrumbRule[] = [
   { id: "daily", exactPaths: ["/daily"], prefixes: ["/daily/"], labelKey: "nav.tabToday", iconKey: "daily" },
   { id: "inbox", exactPaths: ["/inbox"], labelKey: "nav.inbox", iconKey: "inbox" },
   { id: "tasks", exactPaths: ["/tasks"], labelKey: "nav.tasks", iconKey: "tasks" },
+  { id: "projects", exactPaths: ["/projects"], prefixes: ["/projects/"], labelKey: "nav.projects", iconKey: "projects" },
   { id: "library", exactPaths: ["/library"], labelKey: "nav.library", iconKey: "library" },
   { id: "space", prefixes: ["/spaces/"], labelKey: "nav.library", iconKey: "space" },
   { id: "threads", exactPaths: ["/threads"], labelKey: "nav.threads", iconKey: "threads" },

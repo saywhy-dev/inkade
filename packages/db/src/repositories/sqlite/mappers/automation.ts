@@ -1,13 +1,14 @@
 import {
+  agentActivityItemSchema,
   agentSteeringListSchema,
   agentStepsListSchema,
+  asActorId,
   asApiTokenId,
   asAuditBatchId,
   asAuditLogId,
   asBriefingJobId,
   asBriefingRunId,
   asDocumentId,
-  asOutlineNodeId,
   asProjectRuleId,
   asRevisionId,
   asSpaceId,
@@ -20,12 +21,13 @@ import {
   DEFAULT_BRIEFING_SOURCES_CONFIG,
   DEFAULT_BRIEFING_TARGET_CONFIG,
   diffPreviewSchema,
+  jsonRecordSchema,
   nullablePendingApprovalSchema,
-  nullableSelectionAnchorSchema,
   parseJsonWithSchema,
   stringArraySchema,
   tokenScopeSchema,
   type AdeThreadBinding,
+  type AgentActivityItem,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type ApiTokenRecord,
@@ -51,6 +53,23 @@ const EMPTY_TOKEN_SCOPE_FALLBACK: TokenScope = {
   denyHardDelete: true,
 };
 
+function parseActivitiesArray(raw: string | null | undefined): AgentActivityItem[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: AgentActivityItem[] = [];
+    for (const item of parsed) {
+      const checked = agentActivityItemSchema.safeParse(item);
+      if (checked.success) out.push(checked.data);
+    }
+    return out;
+  } catch {
+    // intentional-fallback: corrupt activities JSON degrades cleanly to an empty activity feed.
+    return [];
+  }
+}
+
 export function mapThreadBindingRow(row: typeof adeThreadBindings.$inferSelect): AdeThreadBinding {
   const progressSteps = row.progressStepsJson
     ? parseJsonWithSchema(row.progressStepsJson, agentStepsListSchema, undefined)
@@ -67,13 +86,12 @@ export function mapThreadBindingRow(row: typeof adeThreadBindings.$inferSelect):
   return {
     id: asThreadBindingId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
-    documentId: asDocumentId(row.documentId),
-    nodeId: row.nodeId ? asOutlineNodeId(row.nodeId) : null,
-    selectionAnchor: parseJsonWithSchema(
-      row.selectionAnchorJson,
-      nullableSelectionAnchorSchema,
-      null,
-    ),
+    spaceId: asSpaceId(row.spaceId),
+    target: {
+      entityType: row.targetType,
+      entityId: row.targetId,
+    },
+    anchor: parseJsonWithSchema(row.anchorJson, jsonRecordSchema.nullable(), null),
     adeKind: row.adeKind,
     externalWorkspaceId: row.externalWorkspaceId,
     externalThreadId: row.externalThreadId,
@@ -87,8 +105,13 @@ export function mapThreadBindingRow(row: typeof adeThreadBindings.$inferSelect):
     ...(row.runningSince !== null ? { runningSince: row.runningSince } : {}),
     parentBindingId: row.parentBindingId ? asThreadBindingId(row.parentBindingId) : null,
     ...(progressSteps !== undefined ? { progressSteps } : {}),
+    activities: parseActivitiesArray(row.activitiesJson),
     pendingApproval,
     ...(steeringQueue !== undefined ? { steeringQueue } : {}),
+    lastAckAt: row.lastAckAt,
+    cancelRequestedAt: row.cancelRequestedAt,
+    leaseExpiresAt: row.leaseExpiresAt,
+    releasedAt: row.releasedAt,
   };
 }
 
@@ -142,6 +165,10 @@ export function mapAuditLogRow(row: typeof auditLogs.$inferSelect): AuditLogReco
     resource: row.resource,
     spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
     documentId: row.documentId ? asDocumentId(row.documentId) : null,
+    entityType: row.entityType ?? null,
+    entityId: row.entityId ?? null,
+    entityVersionBefore: row.entityVersionBefore ?? null,
+    entityVersionAfter: row.entityVersionAfter ?? null,
     decision: row.decision,
     reason: row.reason,
     summary: row.summary,
@@ -190,6 +217,9 @@ export function mapBriefingJobRow(
     executionPath: row.executionPath,
     bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
     tokenRuleId: row.tokenRuleId ? asApiTokenId(row.tokenRuleId) : null,
+    targetEntityType: row.targetEntityType ?? null,
+    targetEntityId: row.targetEntityId ?? null,
+    creatorPrincipalId: row.creatorPrincipalId ? asActorId(row.creatorPrincipalId) : null,
     promptTemplate: row.promptTemplate,
     sources: parseJsonWithSchema(
       row.sourcesJson,

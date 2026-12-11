@@ -1,298 +1,323 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
-  asDocumentChunkId,
-  asDocumentId,
+  asEntityChunkId,
+  asSpaceId,
   asWorkspaceId,
   createId,
   ID_PREFIXES,
   type ChunkEmbeddingRecord,
-  type DocumentChunkDraft,
-  type DocumentChunkId,
-  type DocumentChunkRecord,
-  type DocumentId,
+  type ContentTrustTier,
+  type EntityChunkDraft,
+  type EntityChunkId,
+  type EntityChunkRecord,
+  type EntityRef,
+  type EntityType,
+  type SpaceId,
+  type WorkspaceId,
 } from "@inkade/core";
-import { chunkEmbeddings, documentChunks } from "../../schema/sqlite.ts";
-import type { DocumentChunkVectorRow, RagIndexRepo } from "../ports/rag-index.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapDocumentChunkRow } from "./mappers/index.ts";
+import { chunkEmbeddings, entityChunks } from "../../schema/sqlite.ts";
+import type {
+  EntityChunkVectorRow,
+  ListEntityChunksOptions,
+  ListEntityChunkVectorsFilter,
+  RagIndexRepo,
+} from "../ports/rag-index.port.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { decodeFloat32Vector, encodeFloat32Vector, mapEntityChunkRow } from "./mappers/entities.ts";
+import { buildSqlEntityScopePushdown } from "./scope-pushdown.ts";
 
-function encodeFloat32Vector(vector: readonly number[]): Buffer {
-  const arr = new Float32Array(vector.length);
-  for (let i = 0; i < vector.length; i++) {
-    arr[i] = vector[i] ?? 0;
-  }
-  return Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength);
+interface RawChunkVectorRow {
+  readonly chunkId: string;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly scopeRootType: EntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: string;
+  readonly trustTier: ContentTrustTier;
+  readonly modelKey: string;
+  readonly dimensions: number;
+  readonly vectorBlob: Uint8Array;
 }
 
-function decodeFloat32Vector(raw: Uint8Array | Buffer): number[] {
-  if (!raw || raw.byteLength === 0 || raw.byteLength % 4 !== 0) {
-    return [];
+interface RawChunkEmbeddingRow {
+  readonly chunkId: string;
+  readonly workspaceId: string;
+  readonly modelKey: string;
+  readonly dimensions: number;
+  readonly vectorBlob: Uint8Array;
+  readonly updatedAt: string;
+}
+
+const CHUNK_DOC_VISIBILITY_JOINS = `LEFT JOIN outline_nodes ec_on ON ec.entity_type = 'outline_node' AND ec_on.id = ec.entity_id LEFT JOIN documents d ON d.id = CASE WHEN ec.entity_type = 'document' THEN ec.entity_id WHEN ec.scope_root_type = 'document' THEN ec.scope_root_id WHEN ec.entity_type = 'outline_node' THEN ec_on.document_id ELSE NULL END`;
+
+function appendChunkVisibilityAndIds(whereClauses: string[], params: Array<string | number>, includeSystem: boolean | undefined, entityIds: readonly string[] | undefined): void {
+  if (!includeSystem) whereClauses.push("(d.id IS NULL OR d.visibility = 'user')");
+  if (entityIds && entityIds.length > 0) {
+    whereClauses.push(`ec.entity_id IN (${entityIds.map(() => "?").join(", ")})`);
+    params.push(...entityIds);
   }
-  const aligned = new Uint8Array(raw.byteLength);
-  aligned.set(raw);
-  const f32 = new Float32Array(aligned.buffer);
-  return Array.from(f32);
+}
+
+function hasChunkMetadataDiff(
+  prev: typeof entityChunks.$inferSelect,
+  draft: EntityChunkDraft,
+  spaceId: SpaceId,
+  trashedAt: string | null,
+): boolean {
+  return (
+    prev.spaceId !== spaceId ||
+    prev.scopeRootType !== draft.scopeRootType ||
+    prev.scopeRootId !== draft.scopeRootId ||
+    prev.headingPath !== (draft.headingPath ?? null) ||
+    prev.snippet !== draft.snippet ||
+    prev.tokenCount !== draft.tokenCount ||
+    prev.trustTier !== draft.trustTier ||
+    prev.trashedAt !== trashedAt
+  );
 }
 
 export class SqliteRagIndexRepo implements RagIndexRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  replaceDocumentChunks(
-    workspaceId: string,
-    docId: DocumentId | string,
-    chunks: readonly DocumentChunkDraft[],
-  ): Promise<readonly DocumentChunkRecord[]> {
+  replaceEntityChunks(
+    workspaceId: WorkspaceId,
+    spaceId: SpaceId,
+    target: EntityRef,
+    chunks: readonly EntityChunkDraft[],
+    options?: { readonly trashedAt?: string | null | undefined },
+  ): Promise<readonly EntityChunkRecord[]> {
     return this.ctx.tx.runAtomic(() => {
+      const trashedAt = options?.trashedAt ?? null;
       const existing = this.ctx.db
         .select()
-        .from(documentChunks)
-        .where(and(eq(documentChunks.workspaceId, workspaceId), eq(documentChunks.docId, docId)))
-        .orderBy(asc(documentChunks.chunkIndex))
+        .from(entityChunks)
+        .where(
+          and(
+            eq(entityChunks.workspaceId, workspaceId),
+            eq(entityChunks.entityType, target.entityType),
+            eq(entityChunks.entityId, target.entityId),
+          ),
+        )
+        .orderBy(entityChunks.chunkIndex)
         .all();
 
       const existingByIdx = new Map(existing.map((r) => [r.chunkIndex, r]));
-      const isUnchanged =
+      const unchanged =
         existing.length === chunks.length &&
-        chunks.every((draft, i) => {
+        chunks.every((d, i) => {
           const cur = existing[i];
-          return (
-            cur &&
-            cur.chunkIndex === draft.chunkIndex &&
-            cur.contentHash === draft.contentHash &&
-            cur.headingPath === (draft.headingPath ?? null) &&
-            cur.nodeId === (draft.nodeId ?? null)
-          );
+          return cur && cur.chunkIndex === d.chunkIndex && cur.contentHash === d.contentHash && !hasChunkMetadataDiff(cur, d, spaceId, trashedAt);
         });
+      if (unchanged) return existing.map(mapEntityChunkRow);
 
-      if (isUnchanged) {
-        return existing.map(mapDocumentChunkRow);
-      }
+      const dropOverflowIds = existing.filter((r) => r.chunkIndex >= chunks.length).map((r) => r.id);
+      if (dropOverflowIds.length > 0) this.ctx.db.delete(entityChunks).where(inArray(entityChunks.id, dropOverflowIds)).run();
 
       const ts = nowIso();
       const keptIds = new Set<string>();
-      const results: DocumentChunkRecord[] = [];
-
-      if (existing.length > chunks.length) {
-        const dropIds = existing
-          .filter((row) => row.chunkIndex >= chunks.length)
-          .map((row) => row.id);
-        if (dropIds.length > 0) {
-          this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, dropIds)).run();
-        }
-      }
+      const results: EntityChunkRecord[] = [];
 
       for (const draft of chunks) {
         const prev = existingByIdx.get(draft.chunkIndex);
         if (prev && prev.contentHash === draft.contentHash) {
-          if (
-            prev.headingPath !== (draft.headingPath ?? null) ||
-            prev.nodeId !== (draft.nodeId ?? null) ||
-            prev.snippet !== draft.snippet ||
-            prev.tokenCount !== draft.tokenCount
-          ) {
-            this.ctx.db
-              .update(documentChunks)
-              .set({
-                headingPath: draft.headingPath ?? null,
-                nodeId: draft.nodeId ?? null,
-                tokenCount: draft.tokenCount,
-                snippet: draft.snippet,
-                updatedAt: ts,
-              })
-              .where(eq(documentChunks.id, prev.id))
-              .run();
-          }
-          keptIds.add(prev.id);
-          results.push({
-            id: asDocumentChunkId(prev.id),
-            workspaceId: asWorkspaceId(workspaceId),
-            docId: asDocumentId(docId),
-            chunkIndex: draft.chunkIndex,
+          const patch = {
+            spaceId,
+            scopeRootType: draft.scopeRootType,
+            scopeRootId: draft.scopeRootId,
             headingPath: draft.headingPath ?? null,
-            nodeId: draft.nodeId ?? null,
             tokenCount: draft.tokenCount,
             snippet: draft.snippet,
-            contentText: draft.contentText,
-            contentHash: draft.contentHash,
-            updatedAt: prev.updatedAt,
-          });
+            trustTier: draft.trustTier,
+            trashedAt,
+            updatedAt: ts,
+          };
+          const row = hasChunkMetadataDiff(prev, draft, spaceId, trashedAt)
+            ? this.ctx.db.update(entityChunks).set(patch).where(eq(entityChunks.id, prev.id)).returning().get()
+            : prev;
+          keptIds.add(prev.id);
+          results.push(mapEntityChunkRow(row));
           continue;
         }
 
-        if (prev) {
-          this.ctx.db.delete(documentChunks).where(eq(documentChunks.id, prev.id)).run();
-        }
-        const newId = createId(ID_PREFIXES.documentChunk);
-        this.ctx.db
-          .insert(documentChunks)
-          .values({
-            id: newId,
-            workspaceId,
-            docId,
-            chunkIndex: draft.chunkIndex,
-            headingPath: draft.headingPath ?? null,
-            nodeId: draft.nodeId ?? null,
-            tokenCount: draft.tokenCount,
-            snippet: draft.snippet,
-            contentText: draft.contentText,
-            contentHash: draft.contentHash,
-            updatedAt: ts,
-          })
-          .run();
-        keptIds.add(newId);
-        results.push({
-          id: newId,
-          workspaceId: asWorkspaceId(workspaceId),
-          docId: asDocumentId(docId),
+        if (prev) this.ctx.db.delete(entityChunks).where(eq(entityChunks.id, prev.id)).run();
+        const inserted: typeof entityChunks.$inferSelect = {
+          id: createId(ID_PREFIXES.entityChunk),
+          workspaceId,
+          spaceId,
+          scopeRootType: draft.scopeRootType,
+          scopeRootId: draft.scopeRootId,
+          entityType: target.entityType,
+          entityId: target.entityId,
           chunkIndex: draft.chunkIndex,
           headingPath: draft.headingPath ?? null,
-          nodeId: draft.nodeId ?? null,
           tokenCount: draft.tokenCount,
           snippet: draft.snippet,
           contentText: draft.contentText,
           contentHash: draft.contentHash,
+          trustTier: draft.trustTier,
+          trashedAt,
           updatedAt: ts,
-        });
+        };
+        this.ctx.db.insert(entityChunks).values(inserted).run();
+        keptIds.add(inserted.id);
+        results.push(mapEntityChunkRow(inserted));
       }
 
       const staleIds = existing.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
-      if (staleIds.length > 0) {
-        this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, staleIds)).run();
-      }
-
+      if (staleIds.length > 0) this.ctx.db.delete(entityChunks).where(inArray(entityChunks.id, staleIds)).run();
       return results;
     });
   }
 
-  listDocumentChunks(
-    workspaceId: string,
-    options?: {
-      readonly docId?: DocumentId | string | undefined;
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
-    },
-  ): Promise<readonly DocumentChunkRecord[]> {
+  listEntityChunks(
+    workspaceId: WorkspaceId,
+    options: ListEntityChunksOptions = {},
+  ): Promise<readonly EntityChunkRecord[]> {
     return syncToPromise(() => {
-      if (options?.docIds !== undefined && options.docIds.length === 0) {
-        return [];
+      if (options.entityIds !== undefined && options.entityIds.length === 0) return [];
+      const whereClauses: string[] = ["ec.workspace_id = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
+      const params: Array<string | number> = [workspaceId];
+      if (options.entityId) {
+        whereClauses.push("ec.entity_id = ?");
+        params.push(options.entityId);
       }
-      const conds = [eq(documentChunks.workspaceId, workspaceId)];
-      if (options?.docId) {
-        conds.push(eq(documentChunks.docId, options.docId));
-      }
-      if (options?.docIds && options.docIds.length > 0) {
-        conds.push(inArray(documentChunks.docId, [...options.docIds]));
-      }
-      return this.ctx.db
-        .select()
-        .from(documentChunks)
-        .where(and(...conds))
-        .orderBy(asc(documentChunks.docId), asc(documentChunks.chunkIndex))
-        .all()
-        .map(mapDocumentChunkRow);
+      appendChunkVisibilityAndIds(whereClauses, params, options.includeSystem, options.entityIds);
+
+      const entityTypes = options.entityType ? [options.entityType] : (["*"] as const);
+      const scopeOk = buildSqlEntityScopePushdown(
+        whereClauses,
+        params,
+        entityTypes,
+        { spaceIds: options.spaceIds, allowedEntityTypes: options.allowedEntityTypes, allowedTrustTiers: options.allowedTrustTiers, tagAllowlist: options.tagAllowlist },
+        { workspaceIdExpr: "ec.workspace_id", entityIdExpr: "ec.entity_id", spaceIdCol: "ec.space_id", entityTypeCol: "ec.entity_type", trustTierCol: "ec.trust_tier" },
+      );
+      if (!scopeOk) return [];
+
+      const rows = this.ctx.sqlite
+        .query<typeof entityChunks.$inferSelect, Array<string | number>>(
+          `SELECT ec.id, ec.workspace_id AS workspaceId, ec.space_id AS spaceId,
+                  ec.scope_root_type AS scopeRootType, ec.scope_root_id AS scopeRootId,
+                  ec.entity_type AS entityType, ec.entity_id AS entityId,
+                  ec.chunk_index AS chunkIndex, ec.heading_path AS headingPath,
+                  ec.token_count AS tokenCount, ec.snippet, ec.content_text AS contentText,
+                  ec.content_hash AS contentHash, ec.trust_tier AS trustTier,
+                  ec.trashed_at AS trashedAt, ec.updated_at AS updatedAt
+           FROM entity_chunks ec
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
+           WHERE ${whereClauses.join(" AND ")}
+           ORDER BY ec.entity_type ASC, ec.entity_id ASC, ec.chunk_index ASC`,
+        )
+        .all(...params);
+      return rows.map(mapEntityChunkRow);
     });
   }
 
-  deleteDocumentChunks(workspaceId: string, docId: DocumentId | string): Promise<void> {
+  deleteEntityChunks(workspaceId: WorkspaceId, target: EntityRef): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       this.ctx.db
-        .delete(documentChunks)
-        .where(and(eq(documentChunks.workspaceId, workspaceId), eq(documentChunks.docId, docId)))
+        .delete(entityChunks)
+        .where(and(eq(entityChunks.workspaceId, workspaceId), eq(entityChunks.entityType, target.entityType), eq(entityChunks.entityId, target.entityId)))
         .run();
     });
   }
 
   listChunkEmbeddings(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     modelKey: string,
-    options?: {
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
-    },
+    options?: { readonly entityType?: EntityType | undefined; readonly entityIds?: readonly string[] | undefined; readonly includeSystem?: boolean | undefined },
   ): Promise<readonly ChunkEmbeddingRecord[]> {
     return syncToPromise(() => {
-      if (options?.docIds !== undefined && options.docIds.length === 0) {
-        return [];
+      if (options?.entityIds !== undefined && options.entityIds.length === 0) return [];
+      const whereClauses: string[] = ["ce.workspace_id = ?", "ce.model_key = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
+      const params: Array<string | number> = [workspaceId, modelKey];
+      if (options?.entityType) {
+        whereClauses.push("ec.entity_type = ?");
+        params.push(options.entityType);
       }
-      const conds = [
-        eq(chunkEmbeddings.workspaceId, workspaceId),
-        eq(chunkEmbeddings.modelKey, modelKey),
-      ];
-      if (options?.docIds && options.docIds.length > 0) {
-        conds.push(inArray(documentChunks.docId, [...options.docIds]));
-      }
-      const rows = this.ctx.db
-        .select({
-          chunkId: chunkEmbeddings.chunkId,
-          workspaceId: chunkEmbeddings.workspaceId,
-          modelKey: chunkEmbeddings.modelKey,
-          dimensions: chunkEmbeddings.dimensions,
-          vectorBlob: chunkEmbeddings.vectorBlob,
-          updatedAt: chunkEmbeddings.updatedAt,
-        })
-        .from(chunkEmbeddings)
-        .innerJoin(documentChunks, eq(chunkEmbeddings.chunkId, documentChunks.id))
-        .where(and(...conds))
-        .all();
-
+      appendChunkVisibilityAndIds(whereClauses, params, options?.includeSystem, options?.entityIds);
+      const rows = this.ctx.sqlite
+        .query<RawChunkEmbeddingRow, Array<string | number>>(
+          `SELECT ce.chunk_id AS chunkId, ce.workspace_id AS workspaceId, ce.model_key AS modelKey,
+                  ce.dimensions, ce.vector_blob AS vectorBlob, ce.updated_at AS updatedAt
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS} WHERE ${whereClauses.join(" AND ")}`,
+        )
+        .all(...params);
       return rows.map((row) => ({
-        chunkId: asDocumentChunkId(row.chunkId),
-        workspaceId: asWorkspaceId(row.workspaceId),
-        modelKey: row.modelKey,
-        dimensions: row.dimensions,
-        vector: decodeFloat32Vector(row.vectorBlob),
-        updatedAt: row.updatedAt,
+        chunkId: asEntityChunkId(row.chunkId), workspaceId: asWorkspaceId(row.workspaceId), modelKey: row.modelKey,
+        dimensions: Number(row.dimensions), vector: decodeFloat32Vector(row.vectorBlob), updatedAt: row.updatedAt,
       }));
     });
   }
 
-  listDocumentChunkVectors(
-    workspaceId: string,
-    options?: {
-      readonly modelKey?: string | undefined;
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
-    },
-  ): Promise<readonly DocumentChunkVectorRow[]> {
+  listEntityChunkVectors(
+    workspaceId: WorkspaceId,
+    filter: ListEntityChunkVectorsFilter,
+  ): Promise<readonly EntityChunkVectorRow[]> {
     return syncToPromise(() => {
-      if (options?.docIds !== undefined && options.docIds.length === 0) {
-        return [];
+      if (filter.entityIds !== undefined && filter.entityIds.length === 0) return [];
+      const whereClauses: string[] = ["ce.workspace_id = ?", "ec.workspace_id = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
+      const params: Array<string | number> = [workspaceId, workspaceId];
+      if (filter.modelKey) {
+        whereClauses.push("ce.model_key = ?");
+        params.push(filter.modelKey);
       }
-      const conds = [eq(chunkEmbeddings.workspaceId, workspaceId)];
-      if (options?.modelKey) {
-        conds.push(eq(chunkEmbeddings.modelKey, options.modelKey));
+      appendChunkVisibilityAndIds(whereClauses, params, filter.includeSystem, filter.entityIds);
+      if (filter.projectId) {
+        whereClauses.push(
+          `(ec.scope_root_type = 'project' AND ec.scope_root_id = ?
+            OR (ec.entity_type = 'project' AND ec.entity_id = ?)
+            OR EXISTS (SELECT 1 FROM tasks t WHERE ec.entity_type = 'task' AND t.id = ec.entity_id AND t.project_id = ?)
+            OR EXISTS (SELECT 1 FROM search_index si WHERE si.entity_type = ec.entity_type AND si.entity_id = ec.entity_id AND si.project_id = ?))`,
+        );
+        params.push(filter.projectId, filter.projectId, filter.projectId, filter.projectId);
       }
-      if (options?.docIds && options.docIds.length > 0) {
-        conds.push(inArray(documentChunks.docId, [...options.docIds]));
-      }
-      const rows = this.ctx.db
-        .select({
-          chunkId: chunkEmbeddings.chunkId,
-          docId: documentChunks.docId,
-          modelKey: chunkEmbeddings.modelKey,
-          dimensions: chunkEmbeddings.dimensions,
-          vectorBlob: chunkEmbeddings.vectorBlob,
-        })
-        .from(chunkEmbeddings)
-        .innerJoin(documentChunks, eq(chunkEmbeddings.chunkId, documentChunks.id))
-        .where(and(...conds))
-        .all();
+
+      const entityTypes = filter.entityTypes && filter.entityTypes.length > 0 ? filter.entityTypes : (["*"] as const);
+      const scopeOk = buildSqlEntityScopePushdown(
+        whereClauses,
+        params,
+        entityTypes,
+        { spaceIds: filter.spaceIds, allowedEntityTypes: filter.allowedEntityTypes, allowedTrustTiers: filter.allowedTrustTiers, tagAllowlist: filter.tagAllowlist, tag: filter.tag },
+        { workspaceIdExpr: "ec.workspace_id", entityIdExpr: "ec.entity_id", spaceIdCol: "ec.space_id", entityTypeCol: "ec.entity_type", trustTierCol: "ec.trust_tier" },
+      );
+      if (!scopeOk) return [];
+
+      const rows = this.ctx.sqlite
+        .query<RawChunkVectorRow, Array<string | number>>(
+          `SELECT ce.chunk_id AS chunkId, ec.entity_type AS entityType, ec.entity_id AS entityId,
+                  ec.scope_root_type AS scopeRootType, ec.scope_root_id AS scopeRootId,
+                  ec.space_id AS spaceId, ec.trust_tier AS trustTier,
+                  ce.model_key AS modelKey, ce.dimensions, ce.vector_blob AS vectorBlob
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
+           WHERE ${whereClauses.join(" AND ")}`,
+        )
+        .all(...params);
 
       return rows.map((row) => ({
-        chunkId: asDocumentChunkId(row.chunkId),
-        docId: asDocumentId(row.docId),
+        chunkId: asEntityChunkId(row.chunkId),
+        entityType: row.entityType,
+        entityId: row.entityId,
+        scopeRootType: row.scopeRootType,
+        scopeRootId: row.scopeRootId,
+        spaceId: asSpaceId(row.spaceId),
+        trustTier: row.trustTier,
         modelKey: row.modelKey,
-        dimensions: row.dimensions,
+        dimensions: Number(row.dimensions),
         vector: decodeFloat32Vector(row.vectorBlob),
       }));
     });
   }
 
   upsertChunkEmbeddings(
-    workspaceId: string,
-    items: readonly {
-      readonly chunkId: DocumentChunkId | string;
-      readonly modelKey: string;
-      readonly dimensions: number;
-      readonly vector: readonly number[];
-    }[],
+    workspaceId: WorkspaceId,
+    items: readonly { readonly chunkId: EntityChunkId; readonly modelKey: string; readonly dimensions: number; readonly vector: readonly number[] }[],
   ): Promise<void> {
     if (items.length === 0) return Promise.resolve();
     return this.ctx.tx.runAtomic(() => {
@@ -301,22 +326,10 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
         const vectorBlob = encodeFloat32Vector(item.vector);
         this.ctx.db
           .insert(chunkEmbeddings)
-          .values({
-            chunkId: item.chunkId,
-            workspaceId,
-            modelKey: item.modelKey,
-            dimensions: item.dimensions,
-            vectorBlob,
-            updatedAt: ts,
-          })
+          .values({ chunkId: item.chunkId, workspaceId, modelKey: item.modelKey, dimensions: item.dimensions, vectorBlob, updatedAt: ts })
           .onConflictDoUpdate({
             target: [chunkEmbeddings.chunkId, chunkEmbeddings.modelKey],
-            set: {
-              workspaceId,
-              dimensions: item.dimensions,
-              vectorBlob,
-              updatedAt: ts,
-            },
+            set: { workspaceId, dimensions: item.dimensions, vectorBlob, updatedAt: ts },
           })
           .run();
       }
@@ -324,12 +337,12 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
   }
 
   getEmbeddingIndexStats(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     modelKey: string,
   ): Promise<{
     readonly totalChunks: number;
     readonly indexedChunks: number;
-    readonly indexedDocuments: number;
+    readonly indexedEntities: number;
     readonly dimensions: number | null;
     readonly lastIndexedAt: string | null;
   }> {
@@ -337,38 +350,36 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
       const chunkStats = this.ctx.sqlite
         .query<{ total_chunks: number }, [string]>(
           `SELECT COUNT(*) AS total_chunks
-           FROM document_chunks dc
-           INNER JOIN documents d ON d.id = dc.doc_id
-           WHERE dc.workspace_id = ? AND d.trashed_at IS NULL`,
+           FROM entity_chunks ec
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           WHERE ec.workspace_id = ? AND ec.trashed_at IS NULL AND er.trashed_at IS NULL`,
         )
         .get(workspaceId);
 
       const embStats = this.ctx.sqlite
-        .query<{
-          indexed_chunks: number;
-          indexed_docs: number;
-          dimensions: number | null;
-          last_indexed_at: string | null;
-        }, [string, string]>(
-          `SELECT
-             COUNT(ce.chunk_id) AS indexed_chunks,
-             COUNT(DISTINCT dc.doc_id) AS indexed_docs,
-             MAX(ce.dimensions) AS dimensions,
-             MAX(ce.updated_at) AS last_indexed_at
+        .query<{ indexed_chunks: number; indexed_entities: number; dimensions: number | null; last_indexed_at: string | null }, [string, string]>(
+          `SELECT COUNT(ce.chunk_id) AS indexed_chunks,
+                  COUNT(DISTINCT ec.entity_type || ':' || ec.entity_id) AS indexed_entities,
+                  MAX(ce.dimensions) AS dimensions,
+                  MAX(ce.updated_at) AS last_indexed_at
            FROM chunk_embeddings ce
-           INNER JOIN document_chunks dc ON dc.id = ce.chunk_id
-           INNER JOIN documents d ON d.id = dc.doc_id
-           WHERE ce.workspace_id = ? AND ce.model_key = ? AND d.trashed_at IS NULL`,
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           WHERE ce.workspace_id = ? AND ce.model_key = ? AND ec.trashed_at IS NULL AND er.trashed_at IS NULL`,
         )
         .get(workspaceId, modelKey);
 
       return {
         totalChunks: chunkStats?.total_chunks ?? 0,
         indexedChunks: embStats?.indexed_chunks ?? 0,
-        indexedDocuments: embStats?.indexed_docs ?? 0,
+        indexedEntities: embStats?.indexed_entities ?? 0,
         dimensions: embStats?.dimensions ?? null,
         lastIndexedAt: embStats?.last_indexed_at ?? null,
       };
     });
   }
+}
+
+export function createSqliteRagIndexRepo(ctx: SqliteRepoContext): RagIndexRepo {
+  return new SqliteRagIndexRepo(ctx);
 }

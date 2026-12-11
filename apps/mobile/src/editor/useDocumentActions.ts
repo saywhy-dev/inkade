@@ -1,17 +1,17 @@
 import {
   asDocumentId,
   isSafeExternalUrl,
-  type DocumentHighlight,
   type DocumentRecord,
   type DocumentSummary,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type MobileSelectionIntent,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
-  useLocalFirstHighlightMutations,
+  useLocalFirstEntityCommentMutations,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
 } from "@inkade/sdk/react";
@@ -117,7 +117,7 @@ function useDocumentMetaAndTrashActions({
   };
 }
 
-function useDocumentSelectionAndHighlightActions(
+function useDocumentSelectionAndCommentActions(
   document: DocumentRecord | undefined,
   displayTitle: string,
 ) {
@@ -125,7 +125,7 @@ function useDocumentSelectionAndHighlightActions(
   const queryClient = useQueryClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const highlightMutations = useLocalFirstHighlightMutations();
+  const commentMutations = useLocalFirstEntityCommentMutations();
 
   const handleDispatchSelection = useCallback(
     (payload: {
@@ -138,16 +138,25 @@ function useDocumentSelectionAndHighlightActions(
 
       if (payload.intent === "highlight") {
         const targetDocId = asDocumentId(payload.documentId);
-        highlightMutations.create.mutate(
+        commentMutations.create.mutate(
           {
-            documentId: targetDocId,
-            input: { quote: cleanQuote, color: "amber", noteMarkdown: "" },
-            baseDocVersion: document?.version,
+            ...(document ? { spaceId: document.spaceId } : {}),
+            input: {
+              targetType: "document",
+              targetId: targetDocId,
+              anchorKind: "text_quote",
+              color: "amber",
+              anchor: { quote: cleanQuote },
+              bodyMarkdown: "",
+            },
           },
           {
             onSuccess: () => {
               void Promise.all(
-                inkadeInvalidations.highlightChanged(queryClient, { documentId: targetDocId }),
+                inkadeInvalidations.entityCommentChanged(queryClient, {
+                  targetType: "document",
+                  targetId: targetDocId,
+                }),
               );
               void triggerOutcomeHaptic(hapticsEnabled, "success");
               showToast({ message: t("document.highlightCreated"), tone: "success" });
@@ -171,15 +180,15 @@ function useDocumentSelectionAndHighlightActions(
         },
       });
     },
-    [displayTitle, document, hapticsEnabled, highlightMutations.create, queryClient, showToast, t],
+    [commentMutations.create, displayTitle, document, hapticsEnabled, queryClient, showToast, t],
   );
 
-  const handleToggleResolveHighlight = useCallback(
-    (highlight: DocumentHighlight): void => {
+  const handleToggleResolveComment = useCallback(
+    (comment: EntityCommentRecord): void => {
       if (!document) return;
-      const nextStatus = highlight.status === "resolved" ? "open" : "resolved";
-      highlightMutations.patch.mutate(
-        { highlightId: highlight.id, documentId: document.id, patch: { status: nextStatus } },
+      const nextStatus = comment.status === "resolved" ? "open" : "resolved";
+      commentMutations.update.mutate(
+        { commentId: comment.id, patch: { status: nextStatus }, baseVersion: comment.version },
         {
           onSuccess: () =>
             showToast({
@@ -193,24 +202,24 @@ function useDocumentSelectionAndHighlightActions(
         },
       );
     },
-    [document, highlightMutations.patch, showToast, t],
+    [commentMutations.update, document, showToast, t],
   );
 
-  const handleDeleteHighlight = useCallback(
-    (highlightId: HighlightId): void => {
+  const handleDeleteComment = useCallback(
+    (commentId: EntityCommentId): void => {
       if (!document) return;
-      highlightMutations.remove.mutate(
-        { highlightId, documentId: document.id },
+      commentMutations.remove.mutate(
+        { commentId, targetType: "document", targetId: document.id },
         {
           onSuccess: () => showToast({ message: t("document.highlightDeleted"), tone: "success" }),
           onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
         },
       );
     },
-    [document, highlightMutations.remove, showToast, t],
+    [commentMutations.remove, document, showToast, t],
   );
 
-  return { handleDispatchSelection, handleToggleResolveHighlight, handleDeleteHighlight };
+  return { handleDispatchSelection, handleToggleResolveComment, handleDeleteComment };
 }
 
 /**
@@ -228,7 +237,7 @@ export function useDocumentActions({
   const showToast = useAppStore((s) => s.showToast);
 
   const metaActions = useDocumentMetaAndTrashActions({ document, displayTitle, onNavigateBack });
-  const highlightActions = useDocumentSelectionAndHighlightActions(document, displayTitle);
+  const commentActions = useDocumentSelectionAndCommentActions(document, displayTitle);
 
   const handleNavigateWikilink = useCallback(
     (target: string): void => {
@@ -294,7 +303,7 @@ export function useDocumentActions({
 
   return {
     ...metaActions,
-    ...highlightActions,
+    ...commentActions,
     handleNavigateWikilink,
     handleOpenExternalUrl,
     handleOpenAdeBinding,

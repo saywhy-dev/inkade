@@ -311,7 +311,7 @@ describe("Session isolation & CSP enforcement", () => {
                 permission: "write",
                 spaceIds: "*",
                 tagAllowlist: null,
-                allowedKinds: null,
+                allowedEntityTypes: null,
                 denyHardDelete: false,
               },
               visibleSpaces: [
@@ -332,7 +332,7 @@ describe("Session isolation & CSP enforcement", () => {
                 permission: "write",
                 spaceIds: "*",
                 tagAllowlist: null,
-                allowedKinds: null,
+                allowedEntityTypes: null,
                 denyHardDelete: false,
               },
             }),

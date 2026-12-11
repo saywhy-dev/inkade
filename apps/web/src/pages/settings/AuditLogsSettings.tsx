@@ -1,29 +1,35 @@
 import {
   type ApiTokenId,
+  type AuditBatchDigestSummary,
+  type AuditBatchId,
   type AuditDecision,
   type AuditLogId,
   type AuditTransport,
-  computeLedgerCascade,
+  computeEntityCascade,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useInkadeAuditBatches,
   useInkadeAuditLogs,
   useInkadeDocuments,
   useInkadeMutation,
   useInkadeTokens,
+  useRollbackAuditBatchMutation,
 } from "@inkade/sdk/react";
 import {
+  Badge,
   Button,
   CopyButton,
   SettingsGroup,
   SettingsSectionHeader,
   cn,
 } from "@inkade/ui";
-import { RefreshIcon } from "@inkade/ui/icons";
+import { RefreshIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { formatTimestamp } from "../../features/shell/dates.ts";
 import {
   formatAuditLedgerSummary,
   isReadOnlyAuditPollingEntry,
@@ -44,18 +50,108 @@ function useAuditRollbackMutation(onSettledHoverReset: () => void) {
       onSuccessInvalidate: ({ queryClient }) => [
         ...inkadeInvalidations.auditChanged(queryClient),
         ...inkadeInvalidations.documentChanged(queryClient),
+        ...inkadeInvalidations.taskChanged(queryClient),
+        ...inkadeInvalidations.projectChanged(queryClient),
       ],
     },
     {
       onSuccess: (result) => {
         onSettledHoverReset();
+        const revLabel =
+          result.restoredRevisionId?.slice(0, 8) ??
+          (result.restoredVersion != null ? `v${result.restoredVersion}` : result.target.entityId);
         inkadeNotifier.success(
-          t("settings.ledgerRollbackSuccessTitle", { rev: result.restoredRevisionId.slice(0, 8) }),
+          t("settings.ledgerRollbackSuccessTitle", { rev: revLabel }),
           t("settings.ledgerRollbackSuccessDesc", { count: result.affectedAuditIds.length }),
         );
       },
       onError: (err) => inkadeNotifier.error(t("settings.ledgerRollbackFailedToast"), err),
     },
+  );
+}
+
+function AuditBatchesStrip({
+  batches,
+  selectedBatchId,
+  rollingBackBatchId,
+  onSelectBatch,
+  onRollbackBatch,
+}: {
+  readonly batches: readonly AuditBatchDigestSummary[];
+  readonly selectedBatchId: AuditBatchId | null;
+  readonly rollingBackBatchId: AuditBatchId | null;
+  readonly onSelectBatch: (batchId: AuditBatchId | null) => void;
+  readonly onRollbackBatch: (batchId: AuditBatchId) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (batches.length === 0) return null;
+
+  return (
+    <div className="border-t border-border/70 px-4 py-3 sm:px-5" data-testid="audit-batches-strip">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">{t("settings.auditBatchesTitle")}</span>
+        {selectedBatchId ? (
+          <Button onClick={() => onSelectBatch(null)} size="xs" type="button" variant="ghost">
+            {t("settings.auditBatchClearFilterBtn")}
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {batches.slice(0, 8).map((batch) => {
+          const isSelected = selectedBatchId === batch.batchId;
+          return (
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs",
+                isSelected ? "border-primary bg-primary/[0.04]" : "border-border/70 bg-muted/20",
+              )}
+              key={batch.batchId}
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <code className="font-mono text-[11px] text-muted-foreground">{batch.batchId}</code>
+                <span className="truncate font-medium text-foreground">
+                  {batch.summary || batch.tokenName || batch.executionMode}
+                </span>
+                <Badge size="sm" variant="outline">
+                  {t("settings.auditBatchMutationCount", { count: batch.mutationCount })}
+                </Badge>
+                {batch.reversed ? (
+                  <Badge size="sm" variant="secondary">
+                    {t("settings.auditBatchReversedBadge")}
+                  </Badge>
+                ) : null}
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {formatTimestamp(batch.createdAt, { variant: "local-short" })}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  onClick={() => onSelectBatch(isSelected ? null : batch.batchId)}
+                  size="xs"
+                  type="button"
+                  variant={isSelected ? "secondary" : "ghost"}
+                >
+                  {isSelected ? t("settings.auditBatchClearFilterBtn") : t("settings.auditBatchFilterBtn")}
+                </Button>
+                {batch.reversible && !batch.reversed ? (
+                  <Button
+                    data-testid={`rollback-batch-${batch.batchId}`}
+                    loading={rollingBackBatchId === batch.batchId}
+                    onClick={() => onRollbackBatch(batch.batchId)}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    <RotateCcwIcon className="size-3" />
+                    <span>{t("settings.auditBatchRollbackBtn")}</span>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -97,46 +193,56 @@ function AuditLogsGroupAction({
   );
 }
 
-export function AuditLogsSection(): React.ReactElement {
+function useAuditLogsController() {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
-  const registry = useSettingsSearchRegistry();
-
   const [viewMode, setViewMode] = useState<"timeline" | "table">("timeline");
   const [hoveredAuditId, setHoveredAuditId] = useState<AuditLogId | null>(null);
   const [transportFilter, setTransportFilter] = useState<AuditTransport | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<AuditDecision | null>(null);
   const [tokenFilter, setTokenFilter] = useState<ApiTokenId | null>(null);
+  const [batchFilter, setBatchFilter] = useState<AuditBatchId | null>(null);
   const [actionFilter, setActionFilter] = useState("");
   const [includeReadOnly, setIncludeReadOnly] = useState(false);
 
   const tokensQuery = useInkadeTokens();
   const docsQuery = useInkadeDocuments({ limit: 300 });
+  const batchesQuery = useInkadeAuditBatches(20);
   const filterParams = useMemo(
     () => ({
       ...(transportFilter ? { transport: transportFilter } : {}),
       ...(decisionFilter ? { decision: decisionFilter } : {}),
       ...(tokenFilter ? { tokenId: tokenFilter } : {}),
+      ...(batchFilter ? { batchId: batchFilter } : {}),
       ...(actionFilter.trim() ? { action: actionFilter.trim() } : {}),
       limit: 100,
     }),
-    [actionFilter, decisionFilter, tokenFilter, transportFilter],
+    [actionFilter, batchFilter, decisionFilter, tokenFilter, transportFilter],
   );
   const logsQuery = useInkadeAuditLogs(filterParams);
   const rollbackMutation = useAuditRollbackMutation(() => setHoveredAuditId(null));
+  const rollbackBatchMutation = useRollbackAuditBatchMutation({
+    onSuccess: (res) => {
+      inkadeNotifier.success(
+        t("settings.auditBatchRollbackSuccessTitle"),
+        t("settings.auditBatchRollbackSuccessDesc", { count: res.items.length }),
+      );
+    },
+    onError: (err) => inkadeNotifier.error(t("settings.auditBatchRollbackFailedToast"), err),
+  });
 
   const tokens = useMemo(() => tokensQuery.data ?? [], [tokensQuery.data]);
+  const batches = useMemo(() => batchesQuery.data ?? [], [batchesQuery.data]);
   const rawLogs = useMemo(() => logsQuery.data ?? [], [logsQuery.data]);
   const visibleLogs = useMemo(
     () => (includeReadOnly ? rawLogs : rawLogs.filter((entry) => !isReadOnlyAuditPollingEntry(entry))),
     [includeReadOnly, rawLogs],
   );
   const docTitleById = useMemo(
-    () => new Map((docsQuery.data ?? []).map((doc) => [doc.id, doc.title])),
+    () => new Map<string, string>((docsQuery.data ?? []).map((doc) => [doc.id, doc.title])),
     [docsQuery.data],
   );
   const cascadePreview = useMemo(
-    () => (hoveredAuditId ? computeLedgerCascade(visibleLogs, hoveredAuditId) : null),
+    () => (hoveredAuditId ? computeEntityCascade(visibleLogs, hoveredAuditId) : null),
     [hoveredAuditId, visibleLogs],
   );
   const affectedCascadeIdSet = useMemo(
@@ -148,6 +254,27 @@ export function AuditLogsSection(): React.ReactElement {
     () => ({ allowed: t("settings.decisionAllowed"), denied: t("settings.decisionDenied") }),
     [t],
   );
+
+  return {
+    viewMode, setViewMode,
+    hoveredAuditId, setHoveredAuditId,
+    transportFilter, setTransportFilter,
+    decisionFilter, setDecisionFilter,
+    tokenFilter, setTokenFilter,
+    batchFilter, setBatchFilter,
+    actionFilter, setActionFilter,
+    includeReadOnly, setIncludeReadOnly,
+    logsQuery, rollbackMutation, rollbackBatchMutation,
+    tokens, batches, visibleLogs, docTitleById,
+    affectedCascadeIdSet, ledgerSummaryText, decisionLabels,
+  };
+}
+
+export function AuditLogsSection(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  const registry = useSettingsSearchRegistry();
+  const ctrl = useAuditLogsController();
 
   return (
     <div
@@ -161,42 +288,51 @@ export function AuditLogsSection(): React.ReactElement {
       <SettingsGroup
         action={
           <AuditLogsGroupAction
-            hasLogs={visibleLogs.length > 0}
-            isFetching={logsQuery.isFetching}
-            ledgerSummaryText={ledgerSummaryText}
-            onRefresh={() => void logsQuery.refetch()}
+            hasLogs={ctrl.visibleLogs.length > 0}
+            isFetching={ctrl.logsQuery.isFetching}
+            ledgerSummaryText={ctrl.ledgerSummaryText}
+            onRefresh={() => void ctrl.logsQuery.refetch()}
           />
         }
         description={t("settings.auditLogsDesc")}
         title={t("settings.auditLogsTitle")}
       >
         <AuditLogsFilterToolbar
-          actionFilter={actionFilter}
-          decisionFilter={decisionFilter}
-          decisionLabels={decisionLabels}
-          includeReadOnly={includeReadOnly}
-          onActionChange={setActionFilter}
-          onDecisionChange={setDecisionFilter}
-          onIncludeReadOnlyChange={setIncludeReadOnly}
-          onTokenChange={setTokenFilter}
-          onTransportChange={setTransportFilter}
-          onViewModeChange={setViewMode}
-          tokenFilter={tokenFilter}
-          tokens={tokens}
-          transportFilter={transportFilter}
-          viewMode={viewMode}
+          actionFilter={ctrl.actionFilter}
+          decisionFilter={ctrl.decisionFilter}
+          decisionLabels={ctrl.decisionLabels}
+          includeReadOnly={ctrl.includeReadOnly}
+          onActionChange={ctrl.setActionFilter}
+          onDecisionChange={ctrl.setDecisionFilter}
+          onIncludeReadOnlyChange={ctrl.setIncludeReadOnly}
+          onTokenChange={ctrl.setTokenFilter}
+          onTransportChange={ctrl.setTransportFilter}
+          onViewModeChange={ctrl.setViewMode}
+          tokenFilter={ctrl.tokenFilter}
+          tokens={ctrl.tokens}
+          transportFilter={ctrl.transportFilter}
+          viewMode={ctrl.viewMode}
+        />
+        <AuditBatchesStrip
+          batches={ctrl.batches}
+          onRollbackBatch={(batchId) => ctrl.rollbackBatchMutation.mutate({ batchId })}
+          onSelectBatch={ctrl.setBatchFilter}
+          rollingBackBatchId={
+            ctrl.rollbackBatchMutation.isPending ? (ctrl.rollbackBatchMutation.variables?.batchId ?? null) : null
+          }
+          selectedBatchId={ctrl.batchFilter}
         />
         <AuditLogsListBody
-          affectedCascadeIdSet={affectedCascadeIdSet}
-          decisionLabels={decisionLabels}
-          docTitleById={docTitleById}
-          hoveredAuditId={hoveredAuditId}
-          isPending={logsQuery.isPending}
-          logs={visibleLogs}
-          onHoverRollback={setHoveredAuditId}
-          onRollback={(id) => rollbackMutation.mutate(id)}
-          rollingBackId={rollbackMutation.isPending ? (rollbackMutation.variables ?? null) : null}
-          viewMode={viewMode}
+          affectedCascadeIdSet={ctrl.affectedCascadeIdSet}
+          decisionLabels={ctrl.decisionLabels}
+          docTitleById={ctrl.docTitleById}
+          hoveredAuditId={ctrl.hoveredAuditId}
+          isPending={ctrl.logsQuery.isPending}
+          logs={ctrl.visibleLogs}
+          onHoverRollback={ctrl.setHoveredAuditId}
+          onRollback={(id) => ctrl.rollbackMutation.mutate(id)}
+          rollingBackId={ctrl.rollbackMutation.isPending ? (ctrl.rollbackMutation.variables ?? null) : null}
+          viewMode={ctrl.viewMode}
         />
       </SettingsGroup>
     </div>

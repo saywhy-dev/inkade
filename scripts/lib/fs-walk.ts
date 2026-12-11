@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-export const DEFAULT_WALK_IGNORE_DIRS: ReadonlySet<string> = new Set([
+const DEFAULT_WALK_IGNORE_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   "dist-mobile-editor",

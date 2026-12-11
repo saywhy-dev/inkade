@@ -4,8 +4,8 @@ import {
   stripLeadingDuplicateTitle,
   stripMarkdownSpeakerNotes,
   type AdeThreadBinding,
-  type DocumentHighlight,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type ReaderTypographyPrefs,
   type Space,
   type ThreadBindingId,
@@ -19,7 +19,7 @@ import { useReaderInteractions } from "./use-reader-interactions.ts";
 
 const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];
 const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
-const EMPTY_HIGHLIGHTS: readonly DocumentHighlight[] = [];
+const EMPTY_COMMENTS: readonly EntityCommentRecord[] = [];
 const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
 
 export function useArticleReaderController(props: ArticleReaderProps) {
@@ -28,10 +28,10 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     toc: tocProp,
     workspaceDocs = EMPTY_WORKSPACE_DOCS,
     spaces = EMPTY_SPACES,
-    highlights = EMPTY_HIGHLIGHTS,
+    comments = EMPTY_COMMENTS,
     bindings = EMPTY_BINDINGS,
-    activeHighlightId: controlledActiveHighlightId,
-    hoveredHighlightId,
+    activeCommentId: controlledActiveCommentId,
+    hoveredCommentId,
     enableKeyboardNav = true,
     showToc = true,
     typographyPrefs: typographyPrefsProp,
@@ -39,7 +39,7 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     readerFont: readerFontProp,
     readerFontSize: readerFontSizeProp,
     readerMeasure: readerMeasureProp,
-    highlightActions,
+    commentActions,
     agentActions,
     navigationActions,
   } = props;
@@ -84,26 +84,26 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     renderedMarkdown,
     toc,
     showToc,
-    highlights,
+    comments,
     bindings,
-    hoveredHighlightId,
+    hoveredCommentId,
     prefs,
     enableKeyboardNav,
     rootRef,
     proseRef,
     progressBarRef,
-    onCreateHighlight: highlightActions?.onCreate,
+    onCreateComment: commentActions?.onCreate,
     onAskAgent: agentActions?.onAskAgent,
     onCopyQuoteLink: navigationActions?.onCopyQuoteLink,
   });
 
-  const onSelectionQuoteChangeRef = useRef(highlightActions?.onSelectionQuoteChange);
-  const onAnchorPositionsChangeRef = useRef(highlightActions?.onAnchorPositionsChange);
+  const onSelectionQuoteChangeRef = useRef(commentActions?.onSelectionQuoteChange);
+  const onAnchorPositionsChangeRef = useRef(commentActions?.onAnchorPositionsChange);
   const bindingByIdRef = useRef(bindingById);
   const onOpenBindingRef = useRef(agentActions?.onOpenBinding);
   useLayoutEffect(() => {
-    onSelectionQuoteChangeRef.current = highlightActions?.onSelectionQuoteChange;
-    onAnchorPositionsChangeRef.current = highlightActions?.onAnchorPositionsChange;
+    onSelectionQuoteChangeRef.current = commentActions?.onSelectionQuoteChange;
+    onAnchorPositionsChangeRef.current = commentActions?.onAnchorPositionsChange;
     bindingByIdRef.current = bindingById;
     onOpenBindingRef.current = agentActions?.onOpenBinding;
   });
@@ -117,21 +117,21 @@ export function useArticleReaderController(props: ArticleReaderProps) {
     onAnchorPositionsChangeRef.current?.(interactions.anchorPositions);
   }, [interactions.anchorPositions]);
 
-  const { setActiveHighlightId, handleJumpToHighlight } = interactions;
-  const lastJumpedHighlightIdRef = useRef<HighlightId | null | undefined>(undefined);
+  const { setActiveCommentId, handleJumpToComment } = interactions;
+  const lastJumpedCommentIdRef = useRef<EntityCommentId | null | undefined>(undefined);
   useEffect(() => {
-    if (controlledActiveHighlightId === undefined) return;
-    setActiveHighlightId(controlledActiveHighlightId);
+    if (controlledActiveCommentId === undefined) return;
+    setActiveCommentId(controlledActiveCommentId);
     if (
-      controlledActiveHighlightId &&
-      lastJumpedHighlightIdRef.current !== controlledActiveHighlightId
+      controlledActiveCommentId &&
+      lastJumpedCommentIdRef.current !== controlledActiveCommentId
     ) {
-      lastJumpedHighlightIdRef.current = controlledActiveHighlightId;
-      handleJumpToHighlight(controlledActiveHighlightId);
-    } else if (!controlledActiveHighlightId) {
-      lastJumpedHighlightIdRef.current = controlledActiveHighlightId;
+      lastJumpedCommentIdRef.current = controlledActiveCommentId;
+      handleJumpToComment(controlledActiveCommentId);
+    } else if (!controlledActiveCommentId) {
+      lastJumpedCommentIdRef.current = controlledActiveCommentId;
     }
-  }, [controlledActiveHighlightId, handleJumpToHighlight, setActiveHighlightId]);
+  }, [controlledActiveCommentId, handleJumpToComment, setActiveCommentId]);
 
   const handleOpenBindingById = useCallback((id: string) => {
     if (!id.trim()) return;

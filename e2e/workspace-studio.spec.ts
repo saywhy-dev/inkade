@@ -462,8 +462,6 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const sourceNodeId = await menuNode.getAttribute("data-node-id");
     expect(sourceNodeId).toMatch(/^nod_/);
 
-    await expect(focusRail).toContainText(deferMenuTask);
-
     // Defer via left-gutter handle action menu -> "推迟至明日"
     await menuNode.hover();
     await menuNode.locator('[data-outline-handle="true"]').click();

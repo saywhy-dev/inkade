@@ -1,18 +1,17 @@
 import type {
   DocumentId,
-  DocumentSummary,
+  DocumentRecord,
   RelatedDocumentHit,
   WorkspaceId,
 } from "@inkade/core";
-import type { RagIndexRepo } from "@inkade/db";
+import type { EntityChunkVectorRow } from "@inkade/db";
 import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import { averageVectors, cosineSimilarity } from "../../lib/rag.ts";
 import type { CachedDocCentroid } from "./types.ts";
 
 const MAX_CENTROID_BUCKETS = 32;
 const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
-export const MAX_RELATED_CANDIDATES = 1500;
-const DOC_VECTOR_QUERY_BATCH_SIZE = 500;
+const MAX_RELATED_CANDIDATES = 1500;
 
 export class CentroidLruCache {
   private readonly buckets = new BoundedLruCache<
@@ -61,94 +60,82 @@ export class CentroidLruCache {
   }
 }
 
-export async function hydrateDocCentroids(params: {
-  readonly ragIndexRepo: RagIndexRepo;
+export function rankRelatedDocumentVectors(params: {
   readonly cache: CentroidLruCache;
   readonly workspaceId: WorkspaceId;
   readonly modelKey: string;
-  readonly candidateDocs: readonly DocumentSummary[];
+  readonly vectorRows: readonly EntityChunkVectorRow[];
   readonly sourceDoc: { readonly id: DocumentId; readonly updatedAt: string };
-}): Promise<BoundedLruCache<DocumentId, CachedDocCentroid>> {
-  const { ragIndexRepo, cache, workspaceId, modelKey, candidateDocs, sourceDoc } = params;
+  readonly limit: number;
+}): {
+  readonly sourceCentroid: readonly number[] | null;
+  readonly scoredDocIds: readonly { readonly docId: DocumentId; readonly similarity: number }[];
+} {
+  const { cache, workspaceId, modelKey, vectorRows, sourceDoc, limit } = params;
   const bucket = cache.getOrCreateBucket(workspaceId, modelKey);
-  const docsToHydrate: Array<{ readonly id: DocumentId; readonly updatedAt: string }> = [];
-  let sourceInWindow = false;
 
-  for (const doc of candidateDocs) {
-    if (doc.id === sourceDoc.id) sourceInWindow = true;
-    const cached = bucket.get(doc.id);
-    if (!cached || cached.updatedAt !== doc.updatedAt) {
-      docsToHydrate.push({ id: doc.id, updatedAt: doc.updatedAt });
-    }
-  }
-  if (!sourceInWindow) {
-    const cachedSource = bucket.get(sourceDoc.id);
-    if (!cachedSource || cachedSource.updatedAt !== sourceDoc.updatedAt) {
-      docsToHydrate.push({ id: sourceDoc.id, updatedAt: sourceDoc.updatedAt });
-    }
+  const grouped = new Map<DocumentId, Array<readonly number[]>>();
+  for (const row of vectorRows) {
+    if (row.entityType !== "document" || row.vector.length === 0) continue;
+    const docId = row.entityId as DocumentId;
+    const list = grouped.get(docId);
+    if (list) list.push(row.vector);
+    else grouped.set(docId, [row.vector]);
   }
 
-  if (docsToHydrate.length === 0) {
-    return bucket;
-  }
-
-  const vectorsByDocId = new Map<DocumentId, Array<readonly number[]>>();
-  for (let i = 0; i < docsToHydrate.length; i += DOC_VECTOR_QUERY_BATCH_SIZE) {
-    const batchIds = docsToHydrate.slice(i, i + DOC_VECTOR_QUERY_BATCH_SIZE).map((d) => d.id);
-    const chunkVectors = await ragIndexRepo.listDocumentChunkVectors(workspaceId, {
-      modelKey,
-      docIds: batchIds,
-    });
-    for (const row of chunkVectors) {
-      if (row.vector.length === 0) continue;
-      const list = vectorsByDocId.get(row.docId);
-      if (list) list.push(row.vector);
-      else vectorsByDocId.set(row.docId, [row.vector]);
+  const centroids = new Map<DocumentId, readonly number[]>();
+  for (const [docId, vecs] of grouped) {
+    const centroid = averageVectors(vecs);
+    if (centroid.length > 0) {
+      centroids.set(docId, centroid);
     }
   }
 
-  for (const item of docsToHydrate) {
-    const vecs = vectorsByDocId.get(item.id);
-    const centroid = vecs && vecs.length > 0 ? averageVectors(vecs) : [];
-    cache.updateEntry(workspaceId, modelKey, item.id, {
-      updatedAt: item.updatedAt,
-      vector: centroid.length > 0 ? centroid : null,
-    });
+  const cachedSource = bucket.get(sourceDoc.id);
+  const sourceCentroid =
+    (cachedSource?.updatedAt === sourceDoc.updatedAt ? cachedSource.vector : null) ??
+    centroids.get(sourceDoc.id) ??
+    null;
+
+  if (!sourceCentroid || sourceCentroid.length === 0) {
+    return { sourceCentroid: null, scoredDocIds: [] };
   }
 
-  return bucket;
+  const scored: Array<{ readonly docId: DocumentId; readonly similarity: number }> = [];
+  for (const [docId, centroid] of centroids) {
+    if (docId === sourceDoc.id || centroid.length !== sourceCentroid.length) continue;
+    if (scored.length >= MAX_RELATED_CANDIDATES) break;
+    const similarity = cosineSimilarity(sourceCentroid, centroid);
+    if (similarity > 0) {
+      scored.push({ docId, similarity });
+    }
+  }
+
+  scored.sort((a, b) => b.similarity - a.similarity);
+  return {
+    sourceCentroid,
+    scoredDocIds: scored.slice(0, Math.max(1, Math.min(limit, 50))),
+  };
 }
 
-export function rankRelatedDocuments(params: {
-  readonly bucket: Pick<ReadonlyMap<DocumentId, CachedDocCentroid>, "get">;
-  readonly candidateDocs: readonly DocumentSummary[];
-  readonly sourceDocId: DocumentId;
-  readonly sourceCentroid: readonly number[];
-  readonly limit: number;
-}): readonly RelatedDocumentHit[] {
-  const { bucket, candidateDocs, sourceDocId, sourceCentroid, limit } = params;
-  const candidates: RelatedDocumentHit[] = [];
-
-  for (const doc of candidateDocs) {
-    if (doc.id === sourceDocId) continue;
-    const emb = bucket.get(doc.id)?.vector ?? null;
-    if (!emb || emb.length !== sourceCentroid.length) {
-      continue;
-    }
-    const similarity = cosineSimilarity(sourceCentroid, emb);
-    if (similarity <= 0) continue;
-    candidates.push({
+export function buildRelatedDocumentHits(
+  scored: readonly { readonly docId: DocumentId; readonly similarity: number }[],
+  docsById: ReadonlyMap<DocumentId, DocumentRecord>,
+): readonly RelatedDocumentHit[] {
+  const hits: RelatedDocumentHit[] = [];
+  for (const item of scored) {
+    const doc = docsById.get(item.docId);
+    if (!doc || doc.trashedAt !== null) continue;
+    hits.push({
       documentId: doc.id,
       spaceId: doc.spaceId,
       kind: doc.kind,
       title: doc.title,
       excerpt: doc.excerpt,
       tags: doc.tags,
-      similarity,
+      similarity: item.similarity,
       updatedAt: doc.updatedAt,
     });
   }
-
-  candidates.sort((a, b) => b.similarity - a.similarity);
-  return candidates.slice(0, Math.max(1, Math.min(limit, 50)));
+  return hits;
 }

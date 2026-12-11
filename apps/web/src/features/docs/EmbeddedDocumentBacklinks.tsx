@@ -110,7 +110,7 @@ export function EmbeddedDocumentBacklinks({
   const mentions = unlinkedMentionsQuery.data ?? [];
   const distinctRelatedDocs = useMemo(() => {
     const relatedDocs = relatedQuery.data ?? [];
-    const linkedIds = new Set(links.map((item) => item.sourceDocumentId));
+    const linkedIds = new Set(links.filter((item) => item.srcType === "document").map((item) => item.srcId));
     return relatedDocs.filter((hit) => !linkedIds.has(hit.documentId));
   }, [links, relatedQuery.data]);
   const totalCount = links.length + mentions.length + distinctRelatedDocs.length;

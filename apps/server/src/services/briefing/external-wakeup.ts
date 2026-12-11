@@ -35,8 +35,7 @@ async function appendBindingWakeupStep(
     return fallbackSpaceId;
   }
 
-  const bindingDoc = await deps.documentRepo.getDocumentById(workspaceId, binding.documentId);
-  const eventSpaceId = bindingDoc ? bindingDoc.spaceId : fallbackSpaceId;
+  const eventSpaceId = binding.spaceId || fallbackSpaceId;
   const nextStep: AgentStepItem = {
     id: createId(ID_PREFIXES.agentStep),
     label: `Briefing wakeup: ${job.name} (${triggerKind}, batch ${batchId})`,
@@ -104,6 +103,8 @@ export async function dispatchExternalWakeup(params: {
       action: "briefing.wakeup",
       resource: `briefing-job:${job.id}`,
       spaceId: eventSpaceId,
+      entityType: job.targetEntityType ?? "space",
+      entityId: job.targetEntityId ?? eventSpaceId,
       summary: summaryText,
       reversible: false,
       irreversibleReason: "External ADE wakeup signal dispatch",

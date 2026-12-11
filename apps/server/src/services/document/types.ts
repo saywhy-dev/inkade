@@ -9,11 +9,13 @@ import type {
 import type {
   AttachmentRepo,
   DocumentRepo,
+  EntityAttachmentRepo,
+  EntityLinkRepo,
+  EntityPropertyRepo,
   OutlineRepo,
   OutlineRevisionRestoreResult,
-  PropertySchemaRepo,
   RagIndexRepo,
-  RevisionLinkRepo,
+  RevisionRepo,
   SearchFtsRepo,
   SpaceRepo,
   TransactionRunner,
@@ -29,12 +31,18 @@ export interface DocumentServiceRepos {
   readonly tx: TransactionRunner;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly revisionRepo: RevisionRepo;
+  readonly entityLinkRepo: EntityLinkRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly propertySchemaRepo: PropertySchemaRepo;
+  readonly entityPropertyRepo: EntityPropertyRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
+  readonly entityAttachmentRepo?: EntityAttachmentRepo | undefined;
   readonly ragIndexRepo?: RagIndexRepo | undefined;
   readonly searchFtsRepo?: SearchFtsRepo | undefined;
+}
+
+export interface AttestOwnerDocumentInput {
+  readonly expectedContentHash?: string | undefined;
 }
 
 export interface PurgedDocumentResources {

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   computeSyncEntityChecksum,
   type SyncChecksumBucket,
@@ -112,7 +112,8 @@ function makeDocEntity(params: {
     entityType: "document",
     entityId: docId,
     spaceId,
-    documentId: docId,
+    scopeRootType: "document",
+    scopeRootId: docId,
     syncSeq: params.syncSeq,
     version: params.version,
     updatedAt,
@@ -147,7 +148,9 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
       clientId: "cli_mobile_1",
       clientSeq: await outbox.nextClientSeq(),
       partitionKey: "doc:doc_outbox_1",
+      groupId: "grp_mobile_1",
       dependsOn: [],
+      derivedFromMutationId: "mut_prev_1",
       op: mutation.op,
       errorCode: "CONFLICT",
       errorMessage: "Version mismatch",
@@ -181,7 +184,7 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
       mergedVersion: 2,
       baseContentMarkdown: "base",
       mergedContentMarkdown: "merged",
-      orphanedHighlightIds: [asHighlightId("hl_1")],
+      orphanedCommentIds: [asEntityCommentId("cmt_1")],
       mergedAt: "2026-12-06T01:00:00.000Z",
       dismissed: false,
     });
@@ -216,9 +219,12 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
     expect(await replica.loadSearchIndexChunks()).toBeNull();
     expect(await search.search("离线同步")).toEqual([]);
 
-    // Outbox Zone must remain 100% intact
+    // Outbox Zone must remain 100% intact (including dead-letter groupId & derivedFromMutationId)
     expect(await outbox.getMutation("mut_1")).toEqual(mutation);
-    expect((await outbox.listDeadLetters()).length).toBe(1);
+    const deadLetters = await outbox.listDeadLetters();
+    expect(deadLetters.length).toBe(1);
+    expect(deadLetters[0]?.groupId).toBe("grp_mobile_1");
+    expect(deadLetters[0]?.derivedFromMutationId).toBe("mut_prev_1");
     expect((await outbox.getPendingBlob(asAttachmentId("att_1")))?.bytes).toEqual(blobBytes);
     expect((await outbox.listDiagnostics()).length).toBe(1);
     expect((await outbox.listMergeReviews()).length).toBe(1);
@@ -286,7 +292,8 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
       entityType: "outline_node",
       entityId: "nod_1",
       spaceId: asSpaceId("spc_1"),
-      documentId: asDocumentId("doc_mono_1"),
+      scopeRootType: "document",
+      scopeRootId: "doc_mono_1",
       syncSeq: 10,
       version: null,
       updatedAt: "2026-12-06T00:00:00.000Z",
@@ -312,7 +319,8 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
         entityType: "space",
         entityId: "spc_a",
         spaceId: asSpaceId("spc_a"),
-        documentId: null,
+        scopeRootType: "space",
+        scopeRootId: "spc_a",
         syncSeq: 1,
         version: null,
         updatedAt: "2026-12-06T00:00:00.000Z",
@@ -331,7 +339,8 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
         entityType: "outline_node",
         entityId: "nod_a1",
         spaceId: asSpaceId("spc_a"),
-        documentId: asDocumentId("doc_a1"),
+        scopeRootType: "document",
+        scopeRootId: "doc_a1",
         syncSeq: 3,
         version: null,
         updatedAt: "2026-12-06T00:00:00.000Z",
@@ -396,7 +405,8 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
         entityType: "space" as const,
         entityId: "spc_1",
         spaceId: asSpaceId("spc_1"),
-        documentId: null,
+        scopeRootType: "space" as const,
+        scopeRootId: "spc_1",
         syncSeq: 5,
         version: null,
         updatedAt: "2026-12-06T00:00:00.000Z",

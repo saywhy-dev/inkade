@@ -1,10 +1,20 @@
-import type { HighlightColor, SpaceId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeWorkspaceHighlights,
-  useReopenHighlightMutation,
-  useResolveHighlightMutation,
+  COMMENT_COLORS,
+  type CommentColor,
+  type EntityCommentId,
+  type EntityType,
+  type PaginatedEntityCommentsResponse,
+  type ParsedListEntityCommentsQuery,
+  type SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  useInkadeClient,
+  useReopenEntityCommentMutation,
+  useResolveEntityCommentMutation,
 } from "@inkade/sdk/react";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDebouncedSearchText } from "./useDebouncedSearchText.ts";
@@ -18,64 +28,73 @@ export function useLibraryHighlightsFeed({
 }: {
   readonly activeSpaceId?: SpaceId | undefined;
   readonly tagFilter?: string | null | undefined;
-  readonly colorFilter: HighlightColor | null;
+  readonly colorFilter: CommentColor | null;
   readonly statusFilter: "all" | "open" | "resolved";
   readonly searchText: string;
 }) {
   const { t } = useInkadeTranslation();
-  // One server search per keystroke would return up to 100 unvirtualized cards each time.
+  const client = useInkadeClient();
   const debouncedSearchText = useDebouncedSearchText(searchText);
+  const normalizedQuery = debouncedSearchText.trim();
 
-  const highlightsQuery = useInkadeWorkspaceHighlights({
-    spaceId: activeSpaceId,
-    tag: tagFilter,
-    color: colorFilter,
+  const baseFilter: Partial<ParsedListEntityCommentsQuery> = {
+    ...(activeSpaceId ? { spaceId: activeSpaceId } : {}),
+    ...(tagFilter ? { tag: tagFilter } : {}),
     status: statusFilter,
-    query: debouncedSearchText,
+    ...(normalizedQuery ? { query: normalizedQuery } : {}),
     limit: 100,
+  };
+  const activeFilter: Partial<ParsedListEntityCommentsQuery> = {
+    ...baseFilter,
+    ...(colorFilter ? { color: colorFilter } : {}),
+  };
+
+  const commentsQuery = useQuery<PaginatedEntityCommentsResponse>({
+    queryKey: [...inkadeQueryKeys.entityComments(activeFilter), "page"] as const,
+    queryFn: () => client.comments.listPage(activeFilter),
   });
 
-  // Shares the exact query key when `colorFilter === null`, keeping per-color badge counts accurate.
-  const allColorHighlightsQuery = useInkadeWorkspaceHighlights({
-    spaceId: activeSpaceId,
-    tag: tagFilter,
-    color: null,
-    status: statusFilter,
-    query: debouncedSearchText,
-    limit: 100,
+  // Shares cache when `colorFilter === null`, keeping per-color badge counts accurate.
+  const allColorCommentsQuery = useQuery<PaginatedEntityCommentsResponse>({
+    queryKey: [...inkadeQueryKeys.entityComments(baseFilter), "page"] as const,
+    queryFn: () => client.comments.listPage(baseFilter),
   });
 
-  const colorCounts = useMemo<Readonly<Record<HighlightColor, number>>>(() => {
-    const counts: Record<HighlightColor, number> = {
+  const colorCounts = useMemo<Readonly<Record<CommentColor, number>>>(() => {
+    const counts: Record<CommentColor, number> = {
       amber: 0,
-      emerald: 0,
-      blue: 0,
       rose: 0,
+      emerald: 0,
+      sky: 0,
+      violet: 0,
+      slate: 0,
     };
-    for (const item of allColorHighlightsQuery.data?.highlights ?? []) {
-      if (item.color in counts) counts[item.color] += 1;
+    for (const item of allColorCommentsQuery.data?.comments ?? []) {
+      if (COMMENT_COLORS.includes(item.color)) counts[item.color] += 1;
     }
     return counts;
-  }, [allColorHighlightsQuery.data?.highlights]);
+  }, [allColorCommentsQuery.data?.comments]);
 
-  const resolveMutation = useResolveHighlightMutation({
+  const resolveMutation = useResolveEntityCommentMutation({
     onSuccess: () => inkadeNotifier.success(t("document.threadResolved")),
-    onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err),
   });
 
-  const reopenMutation = useReopenHighlightMutation({
+  const reopenMutation = useReopenEntityCommentMutation({
     onSuccess: () => inkadeNotifier.success(t("document.threadReopened")),
-    onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err),
   });
 
   return {
-    items: highlightsQuery.data?.highlights ?? [],
-    total: highlightsQuery.data?.total ?? 0,
+    items: commentsQuery.data?.comments ?? [],
+    total: commentsQuery.data?.total ?? 0,
     colorCounts,
-    isPending: highlightsQuery.isPending,
-    isError: highlightsQuery.isError,
-    refetch: () => void highlightsQuery.refetch(),
-    resolveHighlight: resolveMutation.mutate,
-    reopenHighlight: reopenMutation.mutate,
+    isPending: commentsQuery.isPending,
+    isError: commentsQuery.isError,
+    refetch: () => void commentsQuery.refetch(),
+    resolveComment: (commentId: EntityCommentId, targetType: EntityType, targetId: string) =>
+      resolveMutation.mutate({ commentId, targetType, targetId }),
+    reopenComment: (commentId: EntityCommentId, targetType: EntityType, targetId: string) =>
+      reopenMutation.mutate({ commentId, targetType, targetId }),
   };
 }

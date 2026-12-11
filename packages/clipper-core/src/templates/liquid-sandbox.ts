@@ -8,7 +8,7 @@ import type { FS, LiquidOptions } from "liquidjs";
 export const LIQUID_FS_DENIED_ERROR_CODE = "INKADE_LIQUID_FS_DENIED";
 
 /** Returns the canonical refusal message for any template-driven file-system access. */
-export function liquidFsDeniedMessage(operation: string, filepath?: string): string {
+function liquidFsDeniedMessage(operation: string, filepath?: string): string {
   const target = filepath?.trim() ? ` "${filepath.trim()}"` : "";
   return `${LIQUID_FS_DENIED_ERROR_CODE}: template file-system access is disabled (${operation}${target})`;
 }

@@ -1,11 +1,9 @@
 "use client";
 
-import {
-  HIGHLIGHT_COLOR_SPEC_MAP,
-  type AdeThreadBinding,
-  type DocumentHighlight,
-  type HighlightComment,
-  type HighlightId,
+import type {
+  AdeThreadBinding,
+  EntityCommentId,
+  EntityCommentRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, GridDisclosure } from "@inkade/ui";
@@ -14,23 +12,25 @@ import type React from "react";
 import { useEffect, useState } from "react";
 import { MarginaliaBindingCard } from "./MarginaliaBindingCard.tsx";
 import { MarginaliaFilterBar } from "./MarginaliaStatusFilterBar.tsx";
+import { getCommentColorSpec } from "./marginalia-colors.ts";
 import {
-  partitionMarginaliaHighlights,
-  type computeMarginaliaLayout,
+  partitionMarginaliaComments,
+  readCommentMarkId,
   type MarginaliaStatusFilter,
 } from "./marginalia-helpers.ts";
+import type { computeMarginaliaLayout } from "./marginalia-layout.ts";
 
 type AnchoredCard = ReturnType<typeof computeMarginaliaLayout>["anchoredCards"][number];
 
 export interface MarginaliaSurfaceProps {
   readonly mode: "rail" | "inline";
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly anchoredBindings: readonly AdeThreadBinding[];
-  readonly filteredHighlights: readonly DocumentHighlight[];
+  readonly filteredComments: readonly EntityCommentRecord[];
   readonly anchoredCards: readonly AnchoredCard[];
-  readonly orphanHighlights: readonly DocumentHighlight[];
+  readonly orphanComments: readonly EntityCommentRecord[];
   readonly renderCard: (
-    highlight: DocumentHighlight,
+    comment: EntityCommentRecord,
     style?: React.CSSProperties,
     isDrifted?: boolean,
   ) => React.ReactElement;
@@ -44,10 +44,10 @@ export interface MarginaliaSurfaceProps {
 }
 
 function OrphanMarginaliaDisclosure({
-  orphanHighlights,
+  orphanComments,
   renderCard,
 }: {
-  readonly orphanHighlights: readonly DocumentHighlight[];
+  readonly orphanComments: readonly EntityCommentRecord[];
   readonly renderCard: MarginaliaSurfaceProps["renderCard"];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -66,11 +66,11 @@ function OrphanMarginaliaDisclosure({
           {open ? <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />}
           <span className="truncate">{t("document.orphanAnnotationsTitle")}</span>
         </span>
-        <Badge size="sm" variant="warning">{orphanHighlights.length}</Badge>
+        <Badge size="sm" variant="warning">{orphanComments.length}</Badge>
       </button>
       <GridDisclosure duration="quick" open={open}>
         <div className="mt-2 flex flex-col gap-2">
-          {orphanHighlights.map((hl) => renderCard(hl, undefined, true))}
+          {orphanComments.map((comment) => renderCard(comment, undefined, true))}
         </div>
       </GridDisclosure>
     </div>
@@ -83,11 +83,11 @@ function OrphanMarginaliaDisclosure({
  */
 export function MarginaliaSurface({
   mode,
-  highlights,
+  comments,
   anchoredBindings,
-  filteredHighlights,
+  filteredComments,
   anchoredCards,
-  orphanHighlights,
+  orphanComments,
   renderCard,
   getCardRefCallback,
   onOpenBinding,
@@ -98,7 +98,7 @@ export function MarginaliaSurface({
   className,
 }: MarginaliaSurfaceProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const totalCount = highlights.length + anchoredBindings.length;
+  const totalCount = comments.length + anchoredBindings.length;
 
   if (mode === "inline") {
     return (
@@ -108,12 +108,12 @@ export function MarginaliaSurface({
             {t("reader.marginaliaCount", { count: totalCount })}
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
-            <MarginaliaFilterBar highlights={highlights} onChange={onStatusFilterChange} statusFilter={statusFilter} />
+            <MarginaliaFilterBar comments={comments} onChange={onStatusFilterChange} statusFilter={statusFilter} />
             {batchHeaderToggle}
           </div>
         </div>
         <div className="grid min-w-0 grid-cols-1 gap-2.5 @[540px]/marginalia-inline:grid-cols-2">
-          {filteredHighlights.map((hl) => renderCard(hl))}
+          {filteredComments.map((comment) => renderCard(comment))}
           {anchoredBindings.map((b) => <MarginaliaBindingCard binding={b} key={b.id} mode="inline" onOpenBinding={onOpenBinding} />)}
         </div>
         {batchBar}
@@ -131,14 +131,14 @@ export function MarginaliaSurface({
           </span>
           {batchHeaderToggle}
         </div>
-        <MarginaliaFilterBar highlights={highlights} onChange={onStatusFilterChange} statusFilter={statusFilter} />
+        <MarginaliaFilterBar comments={comments} onChange={onStatusFilterChange} statusFilter={statusFilter} />
       </div>
-      {orphanHighlights.length > 0 && (
-        <OrphanMarginaliaDisclosure orphanHighlights={orphanHighlights} renderCard={renderCard} />
+      {orphanComments.length > 0 && (
+        <OrphanMarginaliaDisclosure orphanComments={orphanComments} renderCard={renderCard} />
       )}
       <div className="relative" style={{ minHeight: `${maxRailHeight}px` }}>
         {anchoredCards.map(({ top, item }) => {
-          if (item.kind === "highlight" && item.highlight) return renderCard(item.highlight, { top: `${top}px` });
+          if (item.kind === "comment" && item.comment) return renderCard(item.comment, { top: `${top}px` });
           if (item.kind === "binding" && item.binding) {
             return <MarginaliaBindingCard binding={item.binding} cardRef={getCardRefCallback(`binding:${item.binding.id}`)} key={item.id} mode="rail" onOpenBinding={onOpenBinding} top={top} />;
           }
@@ -151,8 +151,8 @@ export function MarginaliaSurface({
 }
 
 export interface MarginaliaInlineBadgeLayout {
-  readonly highlight: DocumentHighlight;
-  readonly commentCount: number;
+  readonly comment: EntityCommentRecord;
+  readonly replyCount: number;
   readonly top: number;
   readonly left: number;
 }
@@ -160,25 +160,25 @@ export interface MarginaliaInlineBadgeLayout {
 export interface MarginaliaInlineAnchorBadgesProps {
   readonly enabled: boolean;
   readonly containerRef: React.RefObject<HTMLElement | null>;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly commentsByHighlightId?: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
-  readonly activeHighlightId?: HighlightId | null | undefined;
-  readonly openHighlightId?: HighlightId | null | undefined;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly repliesByCommentId?: Readonly<Record<string, readonly EntityCommentRecord[]>> | undefined;
+  readonly activeCommentId?: EntityCommentId | null | undefined;
+  readonly openCommentId?: EntityCommentId | null | undefined;
   readonly measureKey?: string | undefined;
-  readonly onBadgeClick: (highlight: DocumentHighlight, badgeEl: HTMLElement) => void;
+  readonly onBadgeClick: (comment: EntityCommentRecord, badgeEl: HTMLElement) => void;
 }
 
-export function measureHighlightInlineBadges(
+export function measureCommentInlineBadges(
   container: HTMLElement,
-  highlights: readonly DocumentHighlight[],
-  commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>>,
+  comments: readonly EntityCommentRecord[],
+  repliesByCommentId: Readonly<Record<string, readonly EntityCommentRecord[]>>,
 ): MarginaliaInlineBadgeLayout[] {
-  const { anchoredHighlights } = partitionMarginaliaHighlights(highlights);
-  if (anchoredHighlights.length === 0) return [];
+  const { anchoredComments } = partitionMarginaliaComments(comments);
+  if (anchoredComments.length === 0) return [];
 
   const lastMarkById = new Map<string, HTMLElement>();
-  for (const mark of container.querySelectorAll<HTMLElement>("mark[data-highlight-id]")) {
-    const id = mark.getAttribute("data-highlight-id")?.trim();
+  for (const mark of container.querySelectorAll<HTMLElement>("mark[data-comment-id], mark[data-highlight-id]")) {
+    const id = readCommentMarkId(mark);
     if (id) lastMarkById.set(id, mark);
   }
 
@@ -198,8 +198,8 @@ export function measureHighlightInlineBadges(
   const badges: MarginaliaInlineBadgeLayout[] = [];
   const placedBoxes: PlacedInlineBadge[] = [];
 
-  for (const hl of anchoredHighlights) {
-    const mark = lastMarkById.get(hl.id);
+  for (const comment of anchoredComments) {
+    const mark = lastMarkById.get(comment.id);
     if (!mark) continue;
     const rects = typeof mark.getClientRects === "function" ? mark.getClientRects() : null;
     const tailRect =
@@ -207,10 +207,8 @@ export function measureHighlightInlineBadges(
         ? (typeof rects.item === "function" ? rects.item(rects.length - 1) : rects[rects.length - 1])
         : null;
     const rect = tailRect ?? mark.getBoundingClientRect();
-    const commentCount = (commentsByHighlightId[hl.id] ?? []).length;
-    const badgeWidth = commentCount > 0 ? 34 : 20;
-    // Anchor inline comment pills in the outer right margin whitespace when space permits,
-    // or flush against the container's right safe edge — never at `rect.right + 2` over prose.
+    const replyCount = (repliesByCommentId[comment.id] ?? []).filter((r) => r.deletedAt === null).length;
+    const badgeWidth = replyCount > 0 ? 34 : 20;
     const anchorLeft =
       outerSpaceRight >= badgeWidth + 10
         ? hostWidth + 6
@@ -242,7 +240,7 @@ export function measureHighlightInlineBadges(
     }
 
     placedBoxes.push({ top, left, width: badgeWidth });
-    badges.push({ highlight: hl, commentCount, top, left });
+    badges.push({ comment, replyCount, top, left });
   }
   return badges;
 }
@@ -256,27 +254,27 @@ function areBadgeLayoutsEqual(
     const candidate = next[idx];
     return (
       candidate !== undefined &&
-      item.highlight.id === candidate.highlight.id &&
-      item.commentCount === candidate.commentCount &&
+      item.comment.id === candidate.comment.id &&
+      item.replyCount === candidate.replyCount &&
       item.top === candidate.top &&
       item.left === candidate.left
     );
   });
 }
 
-const EMPTY_COMMENTS: Readonly<Record<string, readonly HighlightComment[]>> = {};
+const EMPTY_REPLIES: Readonly<Record<string, readonly EntityCommentRecord[]>> = {};
 
 /**
- * Floating inline highlight anchor badges rendered right beside `mark[data-highlight-id]`
+ * Floating inline comment anchor badges rendered right beside `mark[data-comment-id]`
  * when the outer margin rail is inactive (`< 1152px`, right rail open, split, or `full` measure).
  */
 export function MarginaliaInlineAnchorBadges({
   enabled,
   containerRef,
-  highlights,
-  commentsByHighlightId = EMPTY_COMMENTS,
-  activeHighlightId,
-  openHighlightId,
+  comments,
+  repliesByCommentId = EMPTY_REPLIES,
+  activeCommentId,
+  openCommentId,
   measureKey,
   onBadgeClick,
 }: MarginaliaInlineAnchorBadgesProps): React.ReactElement | null {
@@ -285,7 +283,7 @@ export function MarginaliaInlineAnchorBadges({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!enabled || !container || highlights.length === 0) {
+    if (!enabled || !container || comments.length === 0) {
       setBadges((prev) => (prev.length === 0 ? prev : []));
       return;
     }
@@ -294,7 +292,7 @@ export function MarginaliaInlineAnchorBadges({
     const syncBadges = (): void => {
       const host = containerRef.current;
       if (!host) return;
-      const next = measureHighlightInlineBadges(host, highlights, commentsByHighlightId);
+      const next = measureCommentInlineBadges(host, comments, repliesByCommentId);
       setBadges((prev) => (areBadgeLayoutsEqual(prev, next) ? prev : next));
     };
 
@@ -327,7 +325,7 @@ export function MarginaliaInlineAnchorBadges({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-highlight-id"],
+      attributeFilter: ["data-comment-id", "data-highlight-id"],
     });
 
     return () => {
@@ -335,7 +333,7 @@ export function MarginaliaInlineAnchorBadges({
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [commentsByHighlightId, containerRef, enabled, highlights, measureKey]);
+  }, [comments, containerRef, enabled, measureKey, repliesByCommentId]);
 
   if (!enabled || badges.length === 0) return null;
 
@@ -345,14 +343,14 @@ export function MarginaliaInlineAnchorBadges({
       data-inkade-ui-overlay="true"
       data-slot="marginalia-inline-badges"
     >
-      {badges.map(({ highlight: hl, commentCount, top, left }) => {
-        const colorSpec = HIGHLIGHT_COLOR_SPEC_MAP[hl.color];
-        const isActive = openHighlightId === hl.id || activeHighlightId === hl.id;
+      {badges.map(({ comment, replyCount, top, left }) => {
+        const colorSpec = getCommentColorSpec(comment.color);
+        const isActive = openCommentId === comment.id || activeCommentId === comment.id;
         return (
           <button
             aria-label={
-              commentCount > 0
-                ? t("reader.commentCountLabel", { count: commentCount })
+              replyCount > 0
+                ? t("reader.commentCountLabel", { count: replyCount })
                 : t("reader.jumpToHighlight")
             }
             className={cn(
@@ -361,23 +359,24 @@ export function MarginaliaInlineAnchorBadges({
                 ? "border-primary/65 bg-primary/10"
                 : "border-border/80 bg-popover/95 hover:border-primary/50 hover:bg-popover",
             )}
-            data-highlight-id={hl.id}
+            data-comment-id={comment.id}
+            data-highlight-id={comment.id}
             data-inkade-ui-overlay="true"
-            data-marginalia-anchor-badge={hl.id}
-            data-testid={`marginalia-inline-badge-${hl.id}`}
-            key={hl.id}
+            data-marginalia-anchor-badge={comment.id}
+            data-testid={`marginalia-inline-badge-${comment.id}`}
+            key={comment.id}
             onClick={(event) => {
               event.stopPropagation();
-              onBadgeClick(hl, event.currentTarget);
+              onBadgeClick(comment, event.currentTarget);
             }}
             style={{ top: `${top}px`, left: `${left}px` }}
-            title={hl.noteMarkdown || hl.quote}
+            title={comment.bodyMarkdown || comment.anchor?.quote || ""}
             type="button"
           >
             <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", colorSpec.dotClass)} />
-            {commentCount > 0 ? (
-              <span className="tabular-nums" data-testid={`marginalia-inline-badge-count-${hl.id}`}>
-                {commentCount}
+            {replyCount > 0 ? (
+              <span className="tabular-nums" data-testid={`marginalia-inline-badge-count-${comment.id}`}>
+                {replyCount}
               </span>
             ) : null}
           </button>

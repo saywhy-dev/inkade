@@ -2,11 +2,11 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
   type DocumentSummary,
-  type WorkspaceHighlightItem,
+  type EntityCommentListItem,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act, useState } from "react";
@@ -121,7 +121,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [spaceA, spaceB]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
     queryClient.setQueryData(inkadeQueryKeys.savedViews(), []);
 
@@ -135,9 +135,9 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
           }),
         );
       }
-      if (url.includes("/api/v1/highlights")) {
+      if (url.includes("/api/v1/comments")) {
         return Promise.resolve(
-          new Response(JSON.stringify({ highlights: [], total: 0, hasMore: false }), { status: 200 }),
+          new Response(JSON.stringify({ comments: [], total: 0, hasMore: false }), { status: 200 }),
         );
       }
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -193,30 +193,36 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
       title: "Table Pinned Doc",
       pinned: true,
     });
-    const hl: WorkspaceHighlightItem = {
-      id: asHighlightId("hl_amber_1"),
+    const commentItem: EntityCommentListItem = {
+      id: asEntityCommentId("cmt_amber_1"),
       workspaceId: asWorkspaceId("ws_default"),
-      documentId: doc.id,
-      anchorKind: "quote",
-      quote: "Highlight craft quote",
-      prefixContext: "",
-      suffixContext: "",
+      spaceId: space.id,
+      targetType: "document",
+      targetId: doc.id,
+      parentId: null,
+      anchorKind: "text_quote",
       color: "amber",
-      noteMarkdown: "",
-      bindingId: null,
+      anchor: { quote: "Highlight craft quote", prefixContext: "", suffixContext: "" },
+      bodyMarkdown: "",
       status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
       resolvedAt: null,
       resolvedByType: null,
-      commentCount: 0,
+      version: 1,
       createdAt: WEB_TEST_ISO,
       updatedAt: WEB_TEST_ISO,
-      documentTitle: "Table Pinned Doc",
-      documentKind: "article",
-      spaceId: space.id,
-      documentTags: [],
+      deletedAt: null,
+      targetTitle: "Table Pinned Doc",
+      targetTags: [],
     };
 
-    const openedHighlights: Array<{ docId: string; hlId?: string | undefined }> = [];
+    const openedComments: Array<{ docId: string; cmtId?: string | undefined }> = [];
     const client = createTestInkadeClient((input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -225,9 +231,9 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
           new Response(JSON.stringify({ documents: [doc], total: 1, hasMore: false }), { status: 200 }),
         );
       }
-      if (url.includes("/api/v1/highlights")) {
+      if (url.includes("/api/v1/comments")) {
         return Promise.resolve(
-          new Response(JSON.stringify({ highlights: [hl], total: 1, hasMore: false }), { status: 200 }),
+          new Response(JSON.stringify({ comments: [commentItem], total: 1, hasMore: false }), { status: 200 }),
         );
       }
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -237,7 +243,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
     queryClient.setQueryData(inkadeQueryKeys.savedViews(), []);
 
@@ -253,7 +259,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
           <LibraryHighlightsMode
             isReadOnly={false}
             onOpenDocument={(docId, opts) =>
-              openedHighlights.push({ docId, hlId: opts?.highlightId })
+              openedComments.push({ docId, cmtId: opts?.commentId })
             }
             spaces={[space]}
           />
@@ -300,11 +306,11 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     expect(amberBtn.getAttribute("aria-label")).toContain("Amber");
     expect(amberBtn.getAttribute("title")).toContain("Amber");
     expect(
-      harness.container.querySelector('[data-testid="highlight-resolve-btn-hl_amber_1"]')?.textContent,
+      harness.container.querySelector('[data-testid="highlight-resolve-btn-cmt_amber_1"]')?.textContent,
     ).toContain("Mark resolved");
 
-    clickEl(harness.container.querySelector('[data-testid="highlight-doc-link-hl_amber_1"]'));
-    expect(openedHighlights).toEqual([{ docId: doc.id, hlId: hl.id }]);
+    clickEl(harness.container.querySelector('[data-testid="highlight-doc-link-cmt_amber_1"]'));
+    expect(openedComments).toEqual([{ docId: doc.id, cmtId: commentItem.id }]);
 
     // L2-12: hide List/Grid/Table/Board view switcher in highlights surface tab
     clickEl(harness.container.querySelector('[data-testid="library-surface-highlights"]'));

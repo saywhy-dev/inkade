@@ -78,7 +78,8 @@ function pulledDocEntity(doc: DocumentRecord, syncSeq: number): StoredSyncEntity
     entityType: "document",
     entityId: doc.id,
     spaceId: doc.spaceId,
-    documentId: doc.id,
+    scopeRootType: "document",
+    scopeRootId: doc.id,
     syncSeq,
     version: doc.version,
     updatedAt: doc.updatedAt,
@@ -92,7 +93,8 @@ function pulledNodeEntity(node: OutlineNode, syncSeq: number): StoredSyncEntity 
     entityType: "outline_node",
     entityId: node.id,
     spaceId: SPACE_ID,
-    documentId: OUTLINE_DOC_ID,
+    scopeRootType: "document",
+    scopeRootId: OUTLINE_DOC_ID,
     syncSeq,
     version: null,
     updatedAt: node.updatedAt,
@@ -160,13 +162,15 @@ describe("hydrateQueryClientFromReplica outline node-set freshness", () => {
     await store.applyEntriesMonotonic([
       buildReplicaEntityRecord("document", OUTLINE_DOC_ID, doc, {
         spaceId: SPACE_ID,
-        documentId: OUTLINE_DOC_ID,
+        scopeRootType: "document",
+        scopeRootId: OUTLINE_DOC_ID,
         version: 7,
         updatedAt: doc.updatedAt,
       }),
       buildReplicaEntityRecord("outline_node", NODE_A.id, NODE_A, {
         spaceId: SPACE_ID,
-        documentId: OUTLINE_DOC_ID,
+        scopeRootType: "document",
+        scopeRootId: OUTLINE_DOC_ID,
         updatedAt: NODE_A.updatedAt,
       }),
     ]);
@@ -188,13 +192,15 @@ describe("hydrateQueryClientFromReplica outline node-set freshness", () => {
       [
         buildReplicaEntityRecord("document", OUTLINE_DOC_ID, doc, {
           spaceId: SPACE_ID,
-          documentId: OUTLINE_DOC_ID,
+          scopeRootType: "document",
+          scopeRootId: OUTLINE_DOC_ID,
           version: 6,
           updatedAt: doc.updatedAt,
         }),
         buildReplicaEntityRecord("outline_node", NODE_B.id, NODE_B, {
           spaceId: SPACE_ID,
-          documentId: OUTLINE_DOC_ID,
+          scopeRootType: "document",
+          scopeRootId: OUTLINE_DOC_ID,
           updatedAt: NODE_B.updatedAt,
         }),
       ],

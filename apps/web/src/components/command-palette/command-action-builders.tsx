@@ -25,6 +25,8 @@ export type { CommandNavigateFn, CommandTranslateFn } from "./command-translate-
 
 type CommandNavTranslationKey =
   | `command.${keyof InkadeTranslationSchema["command"]}`
+  | "nav.projects"
+  | "cmdk.goProjectsDesc"
   | "graph.shortcutNav"
   | "graph.subtitle"
   | "common.trash"
@@ -47,6 +49,11 @@ const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescrip
     labelKey: "command.goTasksLabel",
     descriptionKey: "command.goTasksDesc",
     keywords: ["tasks", "todo", "overdue"],
+  },
+  projects: {
+    labelKey: "nav.projects",
+    descriptionKey: "cmdk.goProjectsDesc",
+    keywords: ["projects", "milestones", "roadmap", "项目"],
   },
   inbox: {
     labelKey: "command.goInboxLabel",

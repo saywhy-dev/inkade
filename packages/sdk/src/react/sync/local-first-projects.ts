@@ -1,0 +1,374 @@
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
+import {
+  asUserId,
+  createClientDeterministicId,
+  ID_PREFIXES,
+  isPlainRecord,
+  slugifyTitle,
+  type CreateMilestoneInput,
+  type CreateProjectInput,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectMilestoneRecord,
+  type ProjectRecord,
+  type UpdateMilestoneInput,
+  type UpdateProjectInput,
+} from "@inkade/core";
+import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { InkadeClient } from "../../client.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
+import { inkadeQueryKeys } from "../../query-keys.ts";
+import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import { requireInkadeClient } from "../replica/replica-fallback.ts";
+import { buildReplicaEntityRecord, readReplicaProjects } from "../replica/replica-readers.ts";
+import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
+import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
+
+export interface LocalFirstCreateProjectInput {
+  readonly id?: ProjectId | undefined;
+  readonly input: CreateProjectInput;
+}
+
+export interface LocalFirstUpdateProjectInput {
+  readonly projectId: ProjectId;
+  readonly patch: UpdateProjectInput;
+  readonly baseVersion?: number | undefined;
+}
+
+export interface LocalFirstProjectResult {
+  readonly project: ProjectRecord | null;
+  readonly mutationId: string | null;
+}
+
+export interface LocalFirstUpsertMilestoneInput {
+  readonly projectId: ProjectId;
+  readonly milestoneId?: ProjectMilestoneId | undefined;
+  readonly input: CreateMilestoneInput | UpdateMilestoneInput;
+}
+
+export interface LocalFirstDeleteMilestoneInput {
+  readonly projectId: ProjectId;
+  readonly milestoneId: ProjectMilestoneId;
+}
+
+export interface UseLocalFirstProjectMutationsResult {
+  readonly create: UseMutationResult<LocalFirstProjectResult, Error, LocalFirstCreateProjectInput>;
+  readonly update: UseMutationResult<LocalFirstProjectResult, Error, LocalFirstUpdateProjectInput>;
+  readonly remove: UseMutationResult<{ readonly mutationId: string | null }, Error, ProjectId>;
+  readonly upsertMilestone: UseMutationResult<
+    { readonly milestone: ProjectMilestoneRecord | null; readonly mutationId: string | null },
+    Error,
+    LocalFirstUpsertMilestoneInput
+  >;
+  readonly removeMilestone: UseMutationResult<
+    { readonly mutationId: string | null },
+    Error,
+    LocalFirstDeleteMilestoneInput
+  >;
+}
+
+interface ProjectRunnerDeps {
+  readonly syncCtx: SyncEngineContextValue | null;
+  readonly client: InkadeClient | null;
+  readonly queryClient: QueryClient;
+}
+
+async function syncProjectListCaches(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore | null,
+): Promise<void> {
+  if (!replicaStore) return;
+  const [active, all] = await Promise.all([
+    readReplicaProjects(replicaStore, { includeArchived: false }),
+    readReplicaProjects(replicaStore, { includeArchived: true }),
+  ]);
+  queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: false }), active);
+  queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: true }), all);
+  queryClient.setQueryData(inkadeQueryKeys.projects({}), active);
+}
+
+async function runCreateProject(
+  deps: ProjectRunnerDeps,
+  vars: LocalFirstCreateProjectInput,
+): Promise<LocalFirstProjectResult> {
+  if (!deps.syncCtx?.engine) {
+    const created = await requireInkadeClient(deps.client).projects.create(vars.input);
+    deps.queryClient.setQueryData(inkadeQueryKeys.project(created.id), created);
+    await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, created.id));
+    return { project: created, mutationId: null };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const projectId = vars.id ?? createClientDeterministicId(ID_PREFIXES.project);
+  const workspaceId = await resolveWorkspaceId(replicaStore, deps.queryClient);
+  const nowIso = new Date().toISOString();
+  const slug = vars.input.slug ?? slugifyTitle(vars.input.name || "project");
+  const keyPrefix = vars.input.keyPrefix ?? slug.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase().padEnd(2, "X");
+  const optimistic: ProjectRecord = {
+    id: projectId,
+    workspaceId,
+    spaceId: vars.input.spaceId,
+    slug,
+    keyPrefix,
+    name: vars.input.name,
+    summary: vars.input.summary ?? "",
+    icon: vars.input.icon ?? null,
+    color: vars.input.color ?? "indigo",
+    status: vars.input.status ?? "planned",
+    leadId: vars.input.leadId ? asUserId(vars.input.leadId) : null,
+    descriptionDocId: vars.input.descriptionDocId ?? null,
+    guidanceDocId: vars.input.guidanceDocId ?? null,
+    startDate: vars.input.startDate ?? null,
+    targetDate: vars.input.targetDate ?? null,
+    properties: vars.input.properties ?? null,
+    sortOrder: vars.input.sortOrder ?? 0,
+    version: 1,
+    archivedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", projectId, optimistic, {
+        spaceId: optimistic.spaceId,
+        scopeRootType: "space",
+        scopeRootId: optimistic.spaceId,
+        version: 1,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncProjectListCaches(deps.queryClient, replicaStore);
+  }
+  deps.queryClient.setQueryData(inkadeQueryKeys.project(projectId), optimistic);
+
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    kind: "project.create",
+    entityId: projectId,
+    input: vars.input,
+  });
+  return { project: optimistic, mutationId: record.mutationId };
+}
+
+async function runUpdateProject(
+  deps: ProjectRunnerDeps,
+  vars: LocalFirstUpdateProjectInput,
+): Promise<LocalFirstProjectResult> {
+  if (!deps.syncCtx?.engine) {
+    const updated = await requireInkadeClient(deps.client).projects.update(vars.projectId, vars.patch);
+    deps.queryClient.setQueryData(inkadeQueryKeys.project(updated.id), updated);
+    await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, updated.id));
+    return { project: updated, mutationId: null };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const existingEntity = replicaStore
+    ? await replicaStore.getEntity<ProjectRecord>("project", vars.projectId)
+    : null;
+  const existing =
+    (existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null) ??
+    deps.queryClient.getQueryData<ProjectRecord>(inkadeQueryKeys.project(vars.projectId)) ??
+    null;
+  const nowIso = new Date().toISOString();
+  const updated: ProjectRecord | null = existing
+    ? {
+        ...existing,
+        ...(vars.patch.spaceId !== undefined ? { spaceId: vars.patch.spaceId } : {}),
+        ...(vars.patch.slug !== undefined ? { slug: vars.patch.slug } : {}),
+        ...(vars.patch.name !== undefined ? { name: vars.patch.name } : {}),
+        ...(vars.patch.summary !== undefined ? { summary: vars.patch.summary } : {}),
+        ...(vars.patch.icon !== undefined ? { icon: vars.patch.icon } : {}),
+        ...(vars.patch.color !== undefined ? { color: vars.patch.color } : {}),
+        ...(vars.patch.status !== undefined ? { status: vars.patch.status } : {}),
+        ...(vars.patch.leadId !== undefined
+          ? { leadId: vars.patch.leadId ? asUserId(vars.patch.leadId) : null }
+          : {}),
+        ...(vars.patch.descriptionDocId !== undefined ? { descriptionDocId: vars.patch.descriptionDocId } : {}),
+        ...(vars.patch.guidanceDocId !== undefined ? { guidanceDocId: vars.patch.guidanceDocId } : {}),
+        ...(vars.patch.startDate !== undefined ? { startDate: vars.patch.startDate } : {}),
+        ...(vars.patch.targetDate !== undefined ? { targetDate: vars.patch.targetDate } : {}),
+        ...(vars.patch.properties !== undefined ? { properties: vars.patch.properties } : {}),
+        ...(vars.patch.sortOrder !== undefined ? { sortOrder: vars.patch.sortOrder } : {}),
+        archivedAt:
+          vars.patch.archived === undefined
+            ? existing.archivedAt
+            : vars.patch.archived
+              ? nowIso
+              : null,
+        updatedAt: nowIso,
+      }
+    : null;
+
+  if (updated && replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", vars.projectId, updated, {
+        existing: existingEntity,
+        spaceId: updated.spaceId,
+        scopeRootType: "space",
+        scopeRootId: updated.spaceId,
+        version: updated.version,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncProjectListCaches(deps.queryClient, replicaStore);
+  }
+  if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.project(vars.projectId), updated);
+
+  const baseVersion = vars.baseVersion ?? existing?.version;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    kind: "project.update",
+    entityId: vars.projectId,
+    ...(baseVersion !== undefined ? { baseVersion } : {}),
+    patch: vars.patch,
+  });
+  return { project: updated, mutationId: record.mutationId };
+}
+
+async function runRemoveProject(
+  deps: ProjectRunnerDeps,
+  projectId: ProjectId,
+): Promise<{ readonly mutationId: string | null }> {
+  if (!deps.syncCtx?.engine) {
+    await requireInkadeClient(deps.client).projects.delete(projectId);
+    await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, projectId));
+    return { mutationId: null };
+  }
+  const replicaStore = deps.syncCtx.replicaStore;
+  if (replicaStore) {
+    await replicaStore.deleteByRoot("project", projectId);
+    await replicaStore.deleteEntity("project", projectId);
+    await syncProjectListCaches(deps.queryClient, replicaStore);
+  }
+  deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.project(projectId) });
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    kind: "project.delete",
+    entityId: projectId,
+  });
+  return { mutationId: record.mutationId };
+}
+
+async function runUpsertMilestone(
+  deps: ProjectRunnerDeps,
+  vars: LocalFirstUpsertMilestoneInput,
+): Promise<{ readonly milestone: ProjectMilestoneRecord | null; readonly mutationId: string | null }> {
+  if (!deps.syncCtx?.engine) {
+    const client = requireInkadeClient(deps.client);
+    const milestone = vars.milestoneId
+      ? await client.projects.updateMilestone(vars.milestoneId, vars.input)
+      : await client.projects.createMilestone(vars.projectId, vars.input as CreateMilestoneInput);
+    await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, vars.projectId));
+    return { milestone, mutationId: null };
+  }
+  const replicaStore = deps.syncCtx.replicaStore;
+  const milestoneId = vars.milestoneId ?? createClientDeterministicId(ID_PREFIXES.projectMilestone);
+  const existingEntity = replicaStore
+    ? await replicaStore.getEntity<ProjectMilestoneRecord>("project_milestone", milestoneId)
+    : null;
+  const nowIso = new Date().toISOString();
+  const projectEntity = replicaStore
+    ? await replicaStore.getEntity<ProjectRecord>("project", vars.projectId)
+    : null;
+  const workspaceId = await resolveWorkspaceId(replicaStore, deps.queryClient);
+  const existing = existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null;
+  const milestone: ProjectMilestoneRecord | null = existing
+    ? {
+        ...existing,
+        ...(vars.input.name !== undefined ? { name: vars.input.name } : {}),
+        ...(vars.input.description !== undefined ? { description: vars.input.description } : {}),
+        ...(vars.input.targetDate !== undefined ? { targetDate: vars.input.targetDate } : {}),
+        ...(vars.input.sortOrder !== undefined ? { sortOrder: vars.input.sortOrder } : {}),
+        ...("completed" in vars.input && vars.input.completed !== undefined
+          ? { completedAt: vars.input.completed ? nowIso : null }
+          : {}),
+        updatedAt: nowIso,
+      }
+    : "name" in vars.input && typeof vars.input.name === "string"
+      ? {
+          id: milestoneId,
+          workspaceId,
+          projectId: vars.projectId,
+          name: vars.input.name,
+          description: vars.input.description ?? "",
+          targetDate: vars.input.targetDate ?? null,
+          sortOrder: vars.input.sortOrder ?? 0,
+          completedAt: null,
+          version: 1,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }
+      : null;
+
+  if (milestone && replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project_milestone", milestoneId, milestone, {
+        existing: existingEntity,
+        spaceId: projectEntity?.spaceId ?? null,
+        scopeRootType: "project",
+        scopeRootId: vars.projectId,
+        version: milestone.version,
+        updatedAt: nowIso,
+      }),
+    ]);
+  }
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    kind: "project_milestone.upsert",
+    entityId: milestoneId,
+    projectId: vars.projectId,
+    input: vars.input,
+  });
+  return { milestone, mutationId: record.mutationId };
+}
+
+async function runRemoveMilestone(
+  deps: ProjectRunnerDeps,
+  vars: LocalFirstDeleteMilestoneInput,
+): Promise<{ readonly mutationId: string | null }> {
+  if (!deps.syncCtx?.engine) {
+    await requireInkadeClient(deps.client).projects.deleteMilestone(vars.milestoneId);
+    await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, vars.projectId));
+    return { mutationId: null };
+  }
+  await deps.syncCtx.replicaStore?.deleteEntity("project_milestone", vars.milestoneId);
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    kind: "project_milestone.delete",
+    entityId: vars.milestoneId,
+    projectId: vars.projectId,
+  });
+  return { mutationId: record.mutationId };
+}
+
+/** Local-first V2 project and milestone lifecycle mutations. */
+export function useLocalFirstProjectMutations(): UseLocalFirstProjectMutationsResult {
+  const syncCtx = useOptionalSyncEngine();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const queryClient = useQueryClient();
+  const deps: ProjectRunnerDeps = { syncCtx, client: sdkCtx?.client ?? null, queryClient };
+
+  const create = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstCreateProjectInput) => runCreateProject(deps, vars),
+  });
+  const update = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstUpdateProjectInput) => runUpdateProject(deps, vars),
+  });
+  const remove = useMutation({
+    networkMode: "always",
+    mutationFn: (projectId: ProjectId) => runRemoveProject(deps, projectId),
+  });
+  const upsertMilestone = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstUpsertMilestoneInput) => runUpsertMilestone(deps, vars),
+  });
+  const removeMilestone = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstDeleteMilestoneInput) => runRemoveMilestone(deps, vars),
+  });
+
+  return { create, update, remove, upsertMilestone, removeMilestone };
+}

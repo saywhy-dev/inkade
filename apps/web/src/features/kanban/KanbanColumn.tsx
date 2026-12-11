@@ -36,7 +36,7 @@ export function KanbanColumn({
   column,
   bindingsByNode,
   childrenMap,
-  currentDate,
+  currentDate: _currentDate,
   renderCardScheduleTrigger,
   readOnly,
   onDropCard,
@@ -98,7 +98,6 @@ export function KanbanColumn({
             <KanbanCard
               bindings={bindingsByNode.get(node.id) ?? []}
               childCount={(childrenMap.get(node.id) ?? []).length}
-              currentDate={currentDate}
               key={node.id}
               node={node}
               onDispatchToAde={onDispatchToAde ? () => onDispatchToAde(node) : undefined}

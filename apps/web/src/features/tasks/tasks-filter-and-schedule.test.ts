@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { asSpaceId, type SavedViewTaskFilter } from "@inkade/core";
+import { asProjectId, asSpaceId, asWorkflowStateId, type SavedViewTaskFilter } from "@inkade/core";
 import { buildQuickSchedulePresets } from "./schedule-presets.ts";
 import {
   countActiveTaskFilters,
@@ -8,26 +8,27 @@ import {
   serializeTaskFilterToUrl,
 } from "./task-filters.ts";
 
-describe("tasks filter model & schedule presets", () => {
+describe("tasks V2 filter model & schedule presets", () => {
   it("serializes and deserializes TaskFilterState without sentinel string leaks", () => {
-    const emptyCount = countActiveTaskFilters(DEFAULT_TASK_FILTER_STATE);
-    expect(emptyCount).toBe(0);
+    expect(countActiveTaskFilters(DEFAULT_TASK_FILTER_STATE)).toBe(0);
 
     const activeState = {
       status: "open" as const,
+      statusId: asWorkflowStateId("wfs_doing"),
       priority: "p1" as const,
-      sourceEngine: "markdown" as const,
+      projectId: asProjectId("prj_kernel"),
       spaceId: asSpaceId("spc_work"),
       tag: "infra",
       query: "telemetry",
     };
 
-    expect(countActiveTaskFilters(activeState)).toBe(4);
+    expect(countActiveTaskFilters(activeState)).toBe(5);
 
     const urlPatch = serializeTaskFilterToUrl(activeState);
     expect(urlPatch).toEqual({
+      statusId: asWorkflowStateId("wfs_doing"),
       priority: "p1",
-      engine: "markdown",
+      project: asProjectId("prj_kernel"),
       space: asSpaceId("spc_work"),
       tag: "infra",
       q: "telemetry",
@@ -35,8 +36,9 @@ describe("tasks filter model & schedule presets", () => {
 
     const clearedPatch = serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE);
     expect(clearedPatch).toEqual({
+      statusId: undefined,
       priority: undefined,
-      engine: undefined,
+      project: undefined,
       space: undefined,
       tag: undefined,
       q: undefined,
@@ -49,8 +51,9 @@ describe("tasks filter model & schedule presets", () => {
       boardGroup: "priority",
       group: "today",
       status: "completed",
+      statusId: asWorkflowStateId("wfs_done"),
       priority: "p2",
-      sourceEngine: "outline",
+      projectId: asProjectId("prj_ops"),
       spaceId: asSpaceId("spc_ops"),
       tag: "release",
       query: "check",
@@ -60,8 +63,9 @@ describe("tasks filter model & schedule presets", () => {
     expect(parsed.resolvedStatus).toBe("done");
     expect(parsed.filterState).toEqual({
       status: "completed",
+      statusId: asWorkflowStateId("wfs_done"),
       priority: "p2",
-      sourceEngine: "outline",
+      projectId: asProjectId("prj_ops"),
       spaceId: asSpaceId("spc_ops"),
       tag: "release",
       query: "check",
@@ -79,7 +83,6 @@ describe("tasks filter model & schedule presets", () => {
     expect(presets[0]?.dateLabel).toMatch(/^\d{2}-\d{2}$/);
     expect(presets[0]?.patch).toEqual({
       scheduledDate: "2026-12-06",
-      scheduledSlot: "today",
     });
     expect(presets[3]?.patch).toEqual({
       scheduledDate: null,

@@ -120,8 +120,9 @@ function handleSelectedDocShortcut(
   } else if (lowerKey === "d") {
     event.preventDefault();
     deps.setDispatchTarget({
-      documentId: selectedDoc.id,
-      documentTitle: selectedDoc.title,
+      target: { entityType: "document", entityId: selectedDoc.id },
+      spaceId: selectedDoc.spaceId,
+      title: selectedDoc.title,
       excerpt: selectedDoc.excerpt || deps.selectedFullDoc?.contentText.slice(0, 260) || "",
     });
   } else if (lowerKey === "e") {
@@ -182,7 +183,7 @@ export function processInboxMoveMenuCaptureKeyDown(
   return false;
 }
 
-export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
+function shouldIgnoreInboxKeyEvent(event: KeyboardEvent): boolean {
   if (
     event.defaultPrevented ||
     isImeEvent(event) ||
@@ -191,60 +192,49 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
     event.ctrlKey ||
     event.altKey
   ) {
-    return;
+    return true;
   }
   const target = event.target as HTMLElement | null;
   if (
     hasActiveModalDialogInDom() ||
     target?.closest('[role="dialog"]:not([data-popup-kind="toast"])')
   ) {
-    return;
+    return true;
   }
-  if (deps.moveMenuOpen) {
-    processInboxMoveMenuCaptureKeyDown(event, deps);
-    return;
-  }
-  if (hasActiveOverlayInDom()) return;
-  if (target?.closest('[role="menu"]')) return;
-  if (deps.dispatchTarget) return;
+  return false;
+}
 
-  if (event.shiftKey && event.key === "Backspace") {
-    event.preventDefault();
-    if (!deps.clearReadMutation.isPending && !deps.isReadOnly) deps.clearReadMutation.mutate();
-    return;
+function handleInboxNavigationShortcut(
+  event: KeyboardEvent,
+  lowerKey: string,
+  deps: InboxKeyboardDeps,
+): boolean {
+  if (event.key !== "ArrowDown" && lowerKey !== "j" && event.key !== "ArrowUp" && lowerKey !== "k") {
+    return false;
   }
-  if (isEditableEventTarget(event.target)) {
-    const queueRow =
-      event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
-    if (!queueRow || event.key === " " || event.key === "Enter") return;
-  }
-  if (deps.snoozePopoverOpen || deps.filteredItems.length === 0) return;
-
-  const lowerKey = event.key.toLowerCase();
-  if (deps.hasReviewDiff && ["y", "n", "z"].includes(lowerKey)) return;
-
+  event.preventDefault();
   const currentIdx = deps.selectedItem
     ? deps.filteredItems.findIndex((item) => item.id === deps.selectedItem?.id)
     : -1;
-  if (event.key === "ArrowDown" || lowerKey === "j" || event.key === "ArrowUp" || lowerKey === "k") {
-    event.preventDefault();
-    const isDown = event.key === "ArrowDown" || lowerKey === "j";
-    const nextIdx = isDown
-      ? Math.min(deps.filteredItems.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)
-      : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
-    const nextItem = deps.filteredItems[nextIdx];
-    if (nextItem) {
-      deps.setSelectedItemId(nextItem.id);
-      deps.scrollToIndexRef.current?.(nextIdx);
-    }
-    return;
+  const isDown = event.key === "ArrowDown" || lowerKey === "j";
+  const nextIdx = isDown
+    ? Math.min(deps.filteredItems.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)
+    : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
+  const nextItem = deps.filteredItems[nextIdx];
+  if (nextItem) {
+    deps.setSelectedItemId(nextItem.id);
+    deps.scrollToIndexRef.current?.(nextIdx);
   }
+  return true;
+}
 
-  const item = deps.selectedItem;
-  if (!item) return;
-  if (!deps.isReadOnly && handleBlockingQuestionShortcut(event, item, deps.approveBindingMutation)) {
-    return;
-  }
+function handleInboxItemShortcut(
+  event: KeyboardEvent,
+  lowerKey: string,
+  item: UnifiedInboxEntry,
+  deps: InboxKeyboardDeps,
+): void {
+  if (!deps.isReadOnly && handleBlockingQuestionShortcut(event, item, deps.approveBindingMutation)) return;
   if (lowerKey === "h") {
     event.preventDefault();
     deps.setCustomSnoozeDate(deps.todayStr);
@@ -258,20 +248,43 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
   }
   if (lowerKey === "e" && isArchivableBindingInboxItem(item)) {
     event.preventDefault();
-    if (!deps.archiveBindingMutation.isPending && !deps.isReadOnly) {
-      deps.archiveBindingMutation.mutate(item.binding.id);
-    }
+    if (!deps.archiveBindingMutation.isPending && !deps.isReadOnly) deps.archiveBindingMutation.mutate(item.binding.id);
     return;
   }
   if (item.kind === "briefing_failed" && lowerKey === "e") {
     event.preventDefault();
-    if (!deps.dismissBriefingMutation.isPending && !deps.isReadOnly) {
-      deps.dismissBriefingMutation.mutate(item.briefingRun.id);
-    }
+    if (!deps.dismissBriefingMutation.isPending && !deps.isReadOnly) deps.dismissBriefingMutation.mutate(item.briefingRun.id);
     return;
   }
-  if (!deps.selectedDoc || deps.isReadOnly) return;
-  handleSelectedDocShortcut(event, lowerKey, item, deps.selectedDoc, deps);
+  if (deps.selectedDoc && !deps.isReadOnly) {
+    handleSelectedDocShortcut(event, lowerKey, item, deps.selectedDoc, deps);
+  }
+}
+
+export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
+  if (shouldIgnoreInboxKeyEvent(event)) return;
+  if (deps.moveMenuOpen) {
+    processInboxMoveMenuCaptureKeyDown(event, deps);
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (hasActiveOverlayInDom() || target?.closest('[role="menu"]') || deps.dispatchTarget) return;
+
+  if (event.shiftKey && event.key === "Backspace") {
+    event.preventDefault();
+    if (!deps.clearReadMutation.isPending && !deps.isReadOnly) deps.clearReadMutation.mutate();
+    return;
+  }
+  if (isEditableEventTarget(event.target)) {
+    const queueRow = event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
+    if (!queueRow || event.key === " " || event.key === "Enter") return;
+  }
+  if (deps.snoozePopoverOpen || deps.filteredItems.length === 0) return;
+
+  const lowerKey = event.key.toLowerCase();
+  if (deps.hasReviewDiff && ["y", "n", "z"].includes(lowerKey)) return;
+  if (handleInboxNavigationShortcut(event, lowerKey, deps)) return;
+  if (deps.selectedItem) handleInboxItemShortcut(event, lowerKey, deps.selectedItem, deps);
 }
 
 /** Registers global inbox keyboard triage shortcuts with queue-row focus and modal guards. */

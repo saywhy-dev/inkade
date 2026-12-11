@@ -1,16 +1,20 @@
-import { and, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type {
+  CreateDocumentInput,
   DocumentId,
   DocumentRecord,
   DocumentSummary,
-  CreateDocumentInput,
+  SpaceId,
   UpdateDocumentInput,
+  UserId,
+  WorkspaceId,
 } from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
 import type {
   CreateDocumentOptions,
   DocumentRepo,
   FindDocumentBySourceUrlOptions,
+  InboxCandidateDocumentCounts,
   ListDocumentsOptions,
   ListInboxCandidateDocumentsOptions,
   UpdateDocumentOptions,
@@ -19,36 +23,39 @@ import {
   buildDocumentListConditions,
   buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
+  unbindGuidanceRefsForDocumentSync,
 } from "./document-helpers.ts";
-import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers/index.ts";
-import { buildDrizzleDocumentScopeConditions } from "./scope-pushdown.ts";
+import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-repo-create.ts";
 import { hydrateDocumentRowSync, hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
+import {
+  addDocumentTagsToDocSync,
+  attestDocumentOwnerSync,
+  hardDeleteDocumentSync,
+  restoreDocumentSync,
+  setDocumentUnreadAgentUpdateSync,
+  trashDocumentSync,
+} from "./document-repo-lifecycle.ts";
+import {
+  countInboxCandidateDocumentsSync,
+  findActiveDailyDocumentIdSync,
+  findDocumentBySourceUrlRowSync,
+  listInboxCandidateDocumentsSync,
+} from "./document-repo-lookup.ts";
+import { applyDocumentUpdateEffectsSync } from "./document-repo-update-effects.ts";
 import {
   buildDocumentUpdatePlan,
   persistDocumentUpdateSync,
   reloadUpdatedDocumentSync,
   resolveSavedTagsSync,
 } from "./document-repo-update-plan.ts";
-import { applyDocumentUpdateEffectsSync } from "./document-repo-update-effects.ts";
-import {
-  findActiveDailyDocumentIdSync,
-  findDocumentBySourceUrlRowSync,
-} from "./document-repo-lookup.ts";
-import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-repo-create.ts";
-import {
-  addDocumentTagsToDocSync,
-  hardDeleteDocumentSync,
-  restoreDocumentSync,
-  setDocumentUnreadAgentUpdateSync,
-  trashDocumentSync,
-} from "./document-repo-lifecycle.ts";
+import { syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers/documents.ts";
 
 export class SqliteDocumentRepo implements DocumentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
   listDocumentSummaries(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
     return syncToPromise(() => {
@@ -67,7 +74,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
     });
   }
 
-  countDocumentSummaries(workspaceId: string, options?: ListDocumentsOptions): Promise<number> {
+  countDocumentSummaries(workspaceId: WorkspaceId, options?: ListDocumentsOptions): Promise<number> {
     return syncToPromise(() => {
       const conditions = buildDocumentListConditions(workspaceId, options);
       if (!conditions) return 0;
@@ -81,7 +88,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
   }
 
   listDocuments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentRecord[]> {
     return syncToPromise(() => {
@@ -101,54 +108,20 @@ export class SqliteDocumentRepo implements DocumentRepo {
   }
 
   listInboxCandidateDocuments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListInboxCandidateDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
-    return syncToPromise(() => {
-      const conditions = buildDrizzleDocumentScopeConditions(
-        workspaceId,
-        {
-          spaceIds: options?.spaceIds,
-          allowedKinds: options?.allowedKinds,
-          tagAllowlist: options?.tagAllowlist,
-          includeSystem: false,
-          includeTrashed: false,
-        },
-        { allowedVisibilities: ["user"] },
-      );
-      if (!conditions) return [];
-
-      const eligibilityClauses: SQL[] = [
-        eq(documents.kind, "clip"),
-        eq(documents.unreadAgentUpdate, true),
-        sql`EXISTS (SELECT 1 FROM document_triage dt WHERE dt.document_id = ${documents.id} AND dt.workspace_id = ${workspaceId} AND (dt.marked_unread = 1 OR dt.snoozed_until IS NOT NULL OR dt.archived = 0))`,
-        sql`EXISTS (SELECT 1 FROM ade_thread_bindings tb WHERE tb.document_id = ${documents.id} AND tb.workspace_id = ${workspaceId} AND (tb.status = 'waiting_input' OR tb.pending_approval_json IS NOT NULL))`,
-      ];
-      if (options?.inboxSpaceId) {
-        eligibilityClauses.push(eq(documents.spaceId, options.inboxSpaceId));
-      }
-      if (options?.includeRead) {
-        eligibilityClauses.push(eq(documents.lastEditedByType, "agent"));
-      }
-      const inboxEligibility = or(...eligibilityClauses);
-      if (inboxEligibility) {
-        conditions.push(inboxEligibility);
-      }
-
-      let query = this.ctx.db
-        .select(DOCUMENT_SUMMARY_COLUMNS)
-        .from(documents)
-        .where(and(...conditions))
-        .orderBy(...buildDocumentListOrder())
-        .$dynamic();
-      if (typeof options?.limit === "number") {
-        query = query.limit(options.limit);
-      }
-      return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
-    });
+    return syncToPromise(() => listInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
   }
 
-  getDocumentById(workspaceId: string, documentId: string): Promise<DocumentRecord | null> {
+  countInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: Omit<ListInboxCandidateDocumentsOptions, "limit" | "before" | "stream">,
+  ): Promise<InboxCandidateDocumentCounts> {
+    return syncToPromise(() => countInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
+  }
+
+  getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null> {
     return syncToPromise(() => {
       const row = this.ctx.db
         .select()
@@ -159,7 +132,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
     });
   }
 
-  getDocumentBySlug(workspaceId: string, slug: string): Promise<DocumentRecord | null> {
+  getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null> {
     return syncToPromise(() => {
       const row = this.ctx.db
         .select()
@@ -171,7 +144,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
   }
 
   findDocumentBySourceUrl(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     sourceUrl: string,
     options?: FindDocumentBySourceUrlOptions,
   ): Promise<DocumentRecord | null> {
@@ -181,13 +154,13 @@ export class SqliteDocumentRepo implements DocumentRepo {
     });
   }
 
-  findActiveDailyDocumentId(workspaceId: string, dailyDate: string): Promise<DocumentId | null> {
+  findActiveDailyDocumentId(workspaceId: WorkspaceId, dailyDate: string): Promise<DocumentId | null> {
     return syncToPromise(() => findActiveDailyDocumentIdSync(this.ctx, workspaceId, dailyDate));
   }
 
   getOrCreateDailyOutline(
-    workspaceId: string,
-    dailySpaceId: string,
+    workspaceId: WorkspaceId,
+    dailySpaceId: SpaceId,
     dailyDate: string,
     title?: string,
   ): Promise<{ readonly document: DocumentRecord; readonly created: boolean }> {
@@ -197,26 +170,24 @@ export class SqliteDocumentRepo implements DocumentRepo {
   }
 
   createDocument(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentInput,
     options?: CreateDocumentOptions,
   ): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() => createDocumentSync(this.ctx, workspaceId, input, options));
   }
 
-  /**
-   * Update pipeline: validate + resolve the whole next state (`buildDocumentUpdatePlan`),
-   * persist it (`persistDocumentUpdateSync`), then run every derived side effect in order
-   * (`applyDocumentUpdateEffectsSync`). Every step stays a named single-responsibility unit.
-   */
   updateDocument(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     input: UpdateDocumentInput,
     options?: UpdateDocumentOptions,
   ): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() => {
       const plan = buildDocumentUpdatePlan(this.ctx, workspaceId, documentId, input, options);
+      if (plan.current.ownerAttestedHash !== null && plan.nextAttestedHash === null) {
+        unbindGuidanceRefsForDocumentSync(this.ctx, workspaceId, documentId, plan.ts);
+      }
       persistDocumentUpdateSync(this.ctx, workspaceId, documentId, plan, options);
       const savedTags = resolveSavedTagsSync(this.ctx, documentId, input, plan);
       applyDocumentUpdateEffectsSync(
@@ -232,27 +203,42 @@ export class SqliteDocumentRepo implements DocumentRepo {
     });
   }
 
-  trashDocument(workspaceId: string, documentId: string): Promise<DocumentRecord> {
+  attestDocumentOwner(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: {
+      readonly attestedBy: UserId;
+      readonly attestedHash?: string | undefined;
+      readonly attestedAt?: string | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+  ): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() =>
+      attestDocumentOwnerSync(this.ctx, workspaceId, documentId, input),
+    );
+  }
+
+  trashDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() => trashDocumentSync(this.ctx, workspaceId, documentId));
   }
 
-  restoreDocument(workspaceId: string, documentId: string): Promise<DocumentRecord> {
+  restoreDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() => restoreDocumentSync(this.ctx, workspaceId, documentId));
   }
 
-  hardDeleteDocument(workspaceId: string, documentId: string): Promise<void> {
+  hardDeleteDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       hardDeleteDocumentSync(this.ctx, workspaceId, documentId);
     });
   }
 
-  markDocumentAgentUpdateRead(workspaceId: string, documentId: string): Promise<DocumentRecord> {
+  markDocumentAgentUpdateRead(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
     return this.setDocumentUnreadAgentUpdate(workspaceId, documentId, false);
   }
 
   setDocumentUnreadAgentUpdate(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     unread: boolean,
   ): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() =>
@@ -260,9 +246,17 @@ export class SqliteDocumentRepo implements DocumentRepo {
     );
   }
 
-  addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]> {
+  addDocumentTags(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    extraTags: readonly string[],
+  ): Promise<readonly string[]> {
     return this.ctx.tx.runAtomic(() =>
-      addDocumentTagsToDocSync(this.ctx, documentId, extraTags),
+      addDocumentTagsToDocSync(this.ctx, workspaceId, documentId, extraTags),
     );
   }
+}
+
+export function createSqliteDocumentRepo(ctx: SqliteRepoContext): DocumentRepo {
+  return new SqliteDocumentRepo(ctx);
 }

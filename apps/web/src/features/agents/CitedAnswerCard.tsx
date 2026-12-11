@@ -1,16 +1,25 @@
 "use client";
 
 import type {
+  ContentTrustTier,
   DocumentId,
   DocumentKind,
   DocumentSummary,
+  EntityRef,
   OutlineNodeId,
   SpaceId,
 } from "@inkade/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, GridDisclosure } from "@inkade/ui";
-import { ExternalLinkIcon, FileTextIcon } from "@inkade/ui/icons";
+import { Badge, cn, GridDisclosure } from "@inkade/ui";
+import {
+  ChatCodeIcon,
+  CheckSquareIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  FolderKanbanIcon,
+  ListTreeIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
@@ -27,6 +36,11 @@ function formatCitationHeading(headingPath: string, t: SharedI18nTranslateFn): s
 export interface CitedSourceItem {
   readonly id?: string | undefined;
   readonly index?: number | undefined;
+  readonly target?: EntityRef | undefined;
+  readonly citationKind?: "text" | "record" | undefined;
+  readonly fieldKeys?: readonly string[] | undefined;
+  readonly hop?: 0 | 1 | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly documentId?: DocumentId | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly headingPath?: string | null | undefined;
@@ -35,6 +49,21 @@ export interface CitedSourceItem {
   readonly excerpt: string;
   readonly highlightTerms?: readonly string[] | undefined;
   readonly kind?: DocumentKind | undefined;
+}
+
+function renderCitationEntityIcon(target: EntityRef | undefined): React.ReactElement {
+  switch (target?.entityType) {
+    case "task":
+      return <CheckSquareIcon className="size-3.5" />;
+    case "project":
+      return <FolderKanbanIcon className="size-3.5" />;
+    case "outline_node":
+      return <ListTreeIcon className="size-3.5" />;
+    case "entity_comment":
+      return <ChatCodeIcon className="size-3.5" />;
+    default:
+      return <FileTextIcon className="size-3.5" />;
+  }
 }
 
 export interface ExcerptHighlightSegment {
@@ -168,11 +197,21 @@ function CitedSourceExcerptCard({
             aria-hidden="true"
             className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
           >
-            <FileTextIcon className="size-3.5" />
+            {renderCitationEntityIcon(citation.target)}
           </span>
           <span className="truncate text-xs font-semibold text-foreground">
             {citation.documentTitle.trim() || t("common.untitled")}
           </span>
+          {citation.citationKind === "record" ? (
+            <Badge data-citation-kind="record" size="sm" variant="info">
+              {t("ask.citationKindRecord")}
+            </Badge>
+          ) : null}
+          {citation.hop === 1 ? (
+            <Badge size="sm" variant="outline">
+              {t("ask.citationHopBadge")}
+            </Badge>
+          ) : null}
           {citation.headingPath &&
           citation.headingPath.trim().toLowerCase() !== citation.documentTitle.trim().toLowerCase() ? (
             <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -182,6 +221,11 @@ function CitedSourceExcerptCard({
           {citation.nodeId ? (
             <span className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               {t("agentControl.citationAnchorNode", { nodeId: citation.nodeId })}
+            </span>
+          ) : null}
+          {citation.citationKind === "record" && citation.fieldKeys && citation.fieldKeys.length > 0 ? (
+            <span className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {citation.fieldKeys.slice(0, 4).join(", ")}
             </span>
           ) : null}
         </div>

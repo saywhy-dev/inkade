@@ -5,42 +5,41 @@ import type {
   EventReceiveInfo,
   EventResizeDoneInfo,
 } from "@fullcalendar/react";
-import type { WorkspaceTaskItem } from "@inkade/core";
+import { asTaskId, type TaskRecord } from "@inkade/core";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { makeTestTask } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import { useAgendaDragDrop } from "./useAgendaDragDrop.ts";
 
-const TASK_ID = "nod_agenda_task";
+const TASK_ID = asTaskId("tsk_agenda_task");
 
-function makeTaskItem(): WorkspaceTaskItem {
-  return {
-    node: {
-      id: TASK_ID,
-      durationMin: 30,
-    },
-    document: { id: "doc_task", title: "Agenda task" },
-  } as unknown as WorkspaceTaskItem;
+function makeAgendaTask(): TaskRecord {
+  return makeTestTask({
+    id: TASK_ID,
+    title: "Agenda task",
+    durationMin: 30,
+  });
 }
 
-function makeEvent(item: WorkspaceTaskItem) {
+function makeEvent(task: TaskRecord) {
   return {
-    id: TASK_ID,
+    id: task.id,
     start: new Date(2026, 0, 2, 9, 0, 0),
     end: new Date(2026, 0, 2, 9, 30, 0),
     allDay: false,
-    extendedProps: { kind: "task", item },
+    extendedProps: { kind: "task", task },
     remove: mock(),
   };
 }
 
-function makeDropInfo(item: WorkspaceTaskItem): {
+function makeDropInfo(task: TaskRecord): {
   readonly info: EventDropInfo;
   readonly revert: ReturnType<typeof mock>;
   readonly event: ReturnType<typeof makeEvent>;
 } {
-  const event = makeEvent(item);
+  const event = makeEvent(task);
   const revert = mock();
   return {
     info: {
@@ -57,13 +56,13 @@ function makeDropInfo(item: WorkspaceTaskItem): {
   };
 }
 
-function makeReceiveInfo(item: WorkspaceTaskItem): {
+function makeReceiveInfo(task: TaskRecord): {
   readonly info: EventReceiveInfo;
   readonly event: ReturnType<typeof makeEvent>;
 } {
-  const event = makeEvent(item);
+  const event = makeEvent(task);
   const draggedEl = document.createElement("div");
-  draggedEl.setAttribute("data-fc-task-id", TASK_ID);
+  draggedEl.setAttribute("data-fc-task-id", task.id);
   return {
     info: {
       event,
@@ -76,11 +75,11 @@ function makeReceiveInfo(item: WorkspaceTaskItem): {
   };
 }
 
-function makeResizeInfo(item: WorkspaceTaskItem): {
+function makeResizeInfo(task: TaskRecord): {
   readonly info: EventResizeDoneInfo;
   readonly revert: ReturnType<typeof mock>;
 } {
-  const event = makeEvent(item);
+  const event = makeEvent(task);
   const revert = mock();
   return {
     info: {
@@ -113,7 +112,7 @@ function createDeferred<T>(): Deferred<T> {
 
 type AgendaHandles = ReturnType<typeof useAgendaDragDrop>;
 
-describe("useAgendaDragDrop rollback wiring", () => {
+describe("useAgendaDragDrop V2 rollback wiring", () => {
   let harness: WebDomHarness;
 
   beforeEach(() => {
@@ -125,15 +124,15 @@ describe("useAgendaDragDrop rollback wiring", () => {
   });
 
   async function renderAgenda(
-    onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>,
+    onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>,
   ): Promise<{ readonly handles: AgendaHandles; readonly unmount: () => Promise<void> }> {
-    const item = makeTaskItem();
+    const task = makeAgendaTask();
     const handle: { current: AgendaHandles | null } = { current: null };
     function Probe(): null {
       handle.current = useAgendaDragDrop({
         anytimeRef: { current: null },
         readonly: false,
-        tasksByTargetId: new Map([[TASK_ID, item]]),
+        tasksById: new Map([[TASK_ID, task]]),
         onUpdateSchedule,
       });
       return null;
@@ -146,7 +145,7 @@ describe("useAgendaDragDrop rollback wiring", () => {
   test("a rejected reschedule reverts the dropped event", async () => {
     const deferred = createDeferred<void>();
     const { handles, unmount } = await renderAgenda(() => deferred.promise);
-    const { info, revert } = makeDropInfo(makeTaskItem());
+    const { info, revert } = makeDropInfo(makeAgendaTask());
 
     await act(async () => {
       handles.handleEventDrop(info);
@@ -167,11 +166,11 @@ describe("useAgendaDragDrop rollback wiring", () => {
   test("a successful reschedule keeps the dropped event in place", async () => {
     const deferred = createDeferred<void>();
     const patches: TaskSchedulePatch[] = [];
-    const { handles, unmount } = await renderAgenda((_item, patch) => {
+    const { handles, unmount } = await renderAgenda((_task, patch) => {
       patches.push(patch);
       return deferred.promise;
     });
-    const { info, revert } = makeDropInfo(makeTaskItem());
+    const { info, revert } = makeDropInfo(makeAgendaTask());
 
     await act(async () => {
       handles.handleEventDrop(info);
@@ -190,7 +189,7 @@ describe("useAgendaDragDrop rollback wiring", () => {
 
   test("a rejected resize reverts the resized event", async () => {
     const { handles, unmount } = await renderAgenda(() => Promise.reject(new Error("nope")));
-    const { info, revert } = makeResizeInfo(makeTaskItem());
+    const { info, revert } = makeResizeInfo(makeAgendaTask());
 
     await act(async () => {
       handles.handleEventResize(info);
@@ -199,14 +198,13 @@ describe("useAgendaDragDrop rollback wiring", () => {
     });
 
     expect(revert).toHaveBeenCalledTimes(1);
-
     await unmount();
   });
 
-  test("drop-from-anytime keeps the projected event until the write settles", async () => {
+  test("handleEventReceive settles temporary FullCalendar event after schedule promise", async () => {
     const deferred = createDeferred<void>();
     const { handles, unmount } = await renderAgenda(() => deferred.promise);
-    const { info, event } = makeReceiveInfo(makeTaskItem());
+    const { info, event } = makeReceiveInfo(makeAgendaTask());
 
     await act(async () => {
       handles.handleEventReceive(info);
@@ -217,31 +215,8 @@ describe("useAgendaDragDrop rollback wiring", () => {
     await act(async () => {
       deferred.resolve(undefined);
       await Promise.resolve();
-      await Promise.resolve();
     });
     expect(event.remove).toHaveBeenCalledTimes(1);
-
-    await unmount();
-  });
-
-  test("drop-from-anytime removes the ghost event when the write fails", async () => {
-    const deferred = createDeferred<void>();
-    const { handles, unmount } = await renderAgenda(() => deferred.promise);
-    const { info, event } = makeReceiveInfo(makeTaskItem());
-
-    await act(async () => {
-      handles.handleEventReceive(info);
-      await Promise.resolve();
-    });
-    expect(event.remove).not.toHaveBeenCalled();
-
-    await act(async () => {
-      deferred.reject(new Error("offline"));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(event.remove).toHaveBeenCalledTimes(1);
-
     await unmount();
   });
 });

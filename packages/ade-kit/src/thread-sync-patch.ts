@@ -1,9 +1,11 @@
 import {
+  resolveCancelAckTimeoutMs,
   truncateText,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentPendingApproval,
   type AgentStepItem,
+  type HarnessWakeProfile,
   type UpdateThreadBindingInput,
 } from "@inkade/core";
 
@@ -17,6 +19,10 @@ export interface HostThreadTransition {
   readonly unreadResult?: boolean | undefined;
   readonly progressSteps?: readonly AgentStepItem[] | undefined;
   readonly pendingApproval?: AgentPendingApproval | null | undefined;
+  readonly lastAckAt?: string | null | undefined;
+  readonly cancelRequestedAt?: string | null | undefined;
+  readonly leaseExpiresAt?: string | null | undefined;
+  readonly releasedAt?: string | null | undefined;
 }
 
 export interface HostThreadSnapshot {
@@ -37,6 +43,20 @@ export interface SyncedSnapshot {
   unreadResult: boolean;
   progressStepsJson: string | undefined;
   pendingApprovalJson: string | undefined;
+  lastAckAt: string | null;
+  cancelRequestedAt: string | null;
+  leaseExpiresAt: string | null;
+  releasedAt: string | null;
+}
+
+/**
+ * Resolves the graceful cancel acknowledgment timeout (ms) for an ADE thread binding.
+ */
+export function resolveBindingCancelTimeoutMs(
+  binding: Pick<AdeThreadBinding, "adeKind">,
+  profilesByName?: Readonly<Record<string, Pick<HarnessWakeProfile, "level">>>,
+): number {
+  return resolveCancelAckTimeoutMs(binding.adeKind, profilesByName);
 }
 
 export const DEFAULT_DEBOUNCE_MS = 150;
@@ -71,6 +91,10 @@ export function snapshotFromBinding(binding: AdeThreadBinding): SyncedSnapshot {
       binding.progressSteps !== undefined ? JSON.stringify(binding.progressSteps) : undefined,
     pendingApprovalJson:
       binding.pendingApproval !== undefined ? JSON.stringify(binding.pendingApproval) : undefined,
+    lastAckAt: binding.lastAckAt ?? null,
+    cancelRequestedAt: binding.cancelRequestedAt ?? null,
+    leaseExpiresAt: binding.leaseExpiresAt ?? null,
+    releasedAt: binding.releasedAt ?? null,
   };
 }
 
@@ -110,6 +134,17 @@ export function computeThreadSyncPatch(
       ? JSON.stringify(transition.pendingApproval)
       : baseline.pendingApprovalJson;
 
+  const nextLastAckAt =
+    transition.lastAckAt !== undefined ? transition.lastAckAt : baseline.lastAckAt;
+  const nextCancelRequestedAt =
+    transition.cancelRequestedAt !== undefined
+      ? transition.cancelRequestedAt
+      : baseline.cancelRequestedAt;
+  const nextLeaseExpiresAt =
+    transition.leaseExpiresAt !== undefined ? transition.leaseExpiresAt : baseline.leaseExpiresAt;
+  const nextReleasedAt =
+    transition.releasedAt !== undefined ? transition.releasedAt : baseline.releasedAt;
+
   const patchFields: {
     status?: AdeThreadStatus;
     lastSummary?: string | null;
@@ -118,6 +153,10 @@ export function computeThreadSyncPatch(
     unreadResult?: boolean;
     progressSteps?: UpdateThreadBindingInput["progressSteps"];
     pendingApproval?: AgentPendingApproval | null;
+    lastAckAt?: string | null;
+    cancelRequestedAt?: string | null;
+    leaseExpiresAt?: string | null;
+    releasedAt?: string | null;
   } = {};
 
   if (transition.status !== baseline.status) patchFields.status = transition.status;
@@ -125,6 +164,14 @@ export function computeThreadSyncPatch(
   if (trimmedTitle !== baseline.title) patchFields.title = trimmedTitle;
   if (nextDeepLink !== baseline.deepLink) patchFields.deepLink = nextDeepLink;
   if (nextUnread !== baseline.unreadResult) patchFields.unreadResult = nextUnread;
+  if (nextLastAckAt !== baseline.lastAckAt) patchFields.lastAckAt = nextLastAckAt;
+  if (nextCancelRequestedAt !== baseline.cancelRequestedAt) {
+    patchFields.cancelRequestedAt = nextCancelRequestedAt;
+  }
+  if (nextLeaseExpiresAt !== baseline.leaseExpiresAt) {
+    patchFields.leaseExpiresAt = nextLeaseExpiresAt;
+  }
+  if (nextReleasedAt !== baseline.releasedAt) patchFields.releasedAt = nextReleasedAt;
   if (
     transition.progressSteps !== undefined &&
     nextProgressStepsJson !== baseline.progressStepsJson
@@ -159,6 +206,10 @@ export function computeThreadSyncPatch(
       unreadResult: nextUnread,
       progressStepsJson: nextProgressStepsJson,
       pendingApprovalJson: nextPendingApprovalJson,
+      lastAckAt: nextLastAckAt,
+      cancelRequestedAt: nextCancelRequestedAt,
+      leaseExpiresAt: nextLeaseExpiresAt,
+      releasedAt: nextReleasedAt,
     },
     patch: {
       ...patchFields,

@@ -1,5 +1,6 @@
 import { buildSpacePathIndex } from "../../lib/space-tree-utils.ts";
-import { projectSpaceForMcp, projectWhoAmIScopeForMcp } from "../projections.ts";
+import { projectSpaceForMcp } from "../projections.ts";
+import { projectWhoAmIScopeForMcp } from "../projections-docs.ts";
 import { executeEnsureSpacePath, resolveSpaceRefForMcp } from "../resolvers.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
@@ -61,6 +62,7 @@ export function createCoreSpaceHandlers(
         ...(args.icon !== undefined ? { icon: args.icon } : {}),
         ...(args.color !== undefined ? { color: args.color } : {}),
         ...(args.defaultKind !== undefined ? { defaultKind: args.defaultKind } : {}),
+        ...(args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
         ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
       });
       if (ctx.auditSink) {

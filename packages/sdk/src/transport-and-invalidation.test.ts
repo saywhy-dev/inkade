@@ -106,7 +106,7 @@ describe("sdk transport encoding, SSE framing & entity invalidation contracts", 
     } as Pick<QueryClient, "invalidateQueries">;
 
     expect(inkadeQueryKeys.searchPrefix()).toEqual(["inkade", "search"]);
-    expect(inkadeQueryKeys.highlightsPrefix()).toEqual(["inkade", "highlights"]);
+    expect(inkadeQueryKeys.entityCommentsPrefix()).toEqual(["inkade", "entity-comments"]);
     expect(typeof ENTITY_INVALIDATION_DISPATCH.document_asset).toBe("function");
 
     applyInkadeEventToQueryCache(queryClient, {

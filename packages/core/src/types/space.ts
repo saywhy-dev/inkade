@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { spaceIdSchema, type SpaceId, type UserId, type WorkspaceId } from "../ids.ts";
+import {
+  documentIdSchema,
+  spaceIdSchema,
+  type DocumentId,
+  type SpaceId,
+  type UserId,
+  type WorkspaceId,
+} from "../ids.ts";
 import { documentKindSchema, type DocumentKind } from "./common.ts";
 import type { DocumentSummary } from "./document.ts";
 
@@ -21,6 +28,7 @@ export interface Space {
   readonly icon?: string | undefined;
   readonly color?: string | undefined;
   readonly defaultKind?: DocumentKind | undefined;
+  readonly guidanceDocId?: DocumentId | null | undefined;
   readonly sortOrder: number;
   readonly archivedAt: string | null;
   readonly createdAt: string;
@@ -61,6 +69,7 @@ export const createSpaceInputSchema = z.object({
   icon: spaceIconSchema.optional(),
   color: z.string().trim().min(1).max(32).optional(),
   defaultKind: documentKindSchema.optional(),
+  guidanceDocId: documentIdSchema.nullable().optional(),
   sortOrder: z.number().int().optional(),
 });
 export type CreateSpaceInput = z.input<typeof createSpaceInputSchema>;
@@ -73,6 +82,7 @@ export const updateSpaceInputSchema = z.object({
   icon: spaceIconSchema.nullable().optional(),
   color: z.string().trim().min(1).max(32).nullable().optional(),
   defaultKind: documentKindSchema.nullable().optional(),
+  guidanceDocId: documentIdSchema.nullable().optional(),
   sortOrder: z.number().int().optional(),
 });
 export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
@@ -84,6 +94,6 @@ export interface SpaceSummaryResponse {
   readonly completedTaskCount: number;
   readonly activeThreadCount: number;
   readonly waitingThreadCount: number;
-  readonly openHighlightCount: number;
+  readonly openCommentCount: number;
   readonly pinnedDocuments: readonly DocumentSummary[];
 }

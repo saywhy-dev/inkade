@@ -1,26 +1,35 @@
 import { z } from "zod";
 import {
   documentIdSchema,
+  projectIdSchema,
   spaceIdSchema,
-  type DocumentChunkId,
   type DocumentId,
+  type EntityChunkId,
   type OutlineNodeId,
+  type ProjectId,
   type SpaceId,
   type WorkspaceId,
 } from "../ids.ts";
 import {
   documentKindSchema,
+  entityTypeSchema,
   semanticSearchModeSchema,
   type DocumentKind,
+  type EntityType,
   type SemanticSearchMode,
 } from "./common.ts";
+import { contentTrustTierSchema, type ContentTrustTier } from "./trust.ts";
 
 export interface SearchHit {
-  readonly entityType: "document" | "outline_node";
-  readonly documentId: DocumentId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly entitySubtype?: string | null | undefined;
+  readonly documentId: DocumentId | null;
   readonly nodeId: OutlineNodeId | null;
+  readonly projectId?: ProjectId | null | undefined;
   readonly spaceId: SpaceId;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | null | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly title: string;
   readonly snippet: string;
   readonly tags: readonly string[];
@@ -31,8 +40,11 @@ export interface SearchHit {
 export const searchQueryInputSchema = z.object({
   q: z.string().trim().min(1).max(300),
   spaceId: spaceIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  entityType: entityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
+  cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.number().int().min(1).max(100).default(25),
 });
 export type SearchQueryInput = z.input<typeof searchQueryInputSchema>;
@@ -46,6 +58,7 @@ export interface WorkspaceSummary {
     readonly activeCount: number;
   }[];
   readonly inboxCount: number;
+  readonly openTaskCount?: number | undefined;
   readonly attentionThreadsCount: number;
   readonly runningThreadsCount: number;
   readonly failedThreadsCount: number;
@@ -65,22 +78,27 @@ export interface WorkspaceSummary {
   }[];
 }
 
-export interface DocumentChunkRecord {
-  readonly id: DocumentChunkId;
+export interface EntityChunkRecord {
+  readonly id: EntityChunkId;
   readonly workspaceId: WorkspaceId;
-  readonly docId: DocumentId;
+  readonly spaceId: SpaceId;
+  readonly scopeRootType: EntityType;
+  readonly scopeRootId: string;
+  readonly entityType: EntityType;
+  readonly entityId: string;
   readonly chunkIndex: number;
   readonly headingPath: string | null;
-  readonly nodeId: OutlineNodeId | null;
   readonly tokenCount: number;
   readonly snippet: string;
   readonly contentText: string;
   readonly contentHash: string;
+  readonly trustTier: ContentTrustTier;
+  readonly trashedAt: string | null;
   readonly updatedAt: string;
 }
 
 export interface ChunkEmbeddingRecord {
-  readonly chunkId: DocumentChunkId;
+  readonly chunkId: EntityChunkId;
   readonly workspaceId: WorkspaceId;
   readonly modelKey: string;
   readonly dimensions: number;
@@ -93,16 +111,16 @@ export interface SearchIndexStatus {
   readonly model: string;
   readonly modelKey: string;
   readonly dimensions: number;
-  readonly totalDocuments: number;
-  readonly indexedDocuments: number;
+  readonly totalEntities: number;
+  readonly indexedEntities: number;
   readonly totalChunks: number;
   readonly indexedChunks: number;
   readonly pendingJobs: number;
   readonly lastIndexedAt: string | null;
   readonly reindexing: {
     readonly active: boolean;
-    readonly processedDocs: number;
-    readonly totalDocs: number;
+    readonly processedEntities: number;
+    readonly totalEntities: number;
     readonly processedChunks: number;
   };
 }
@@ -110,8 +128,11 @@ export interface SearchIndexStatus {
 export const semanticSearchInputSchema = z.object({
   q: z.string().trim().min(1).max(500),
   spaceId: spaceIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  entityType: entityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
+  allowedTrustTiers: z.array(contentTrustTierSchema).max(5).optional(),
   limit: z.number().int().min(1).max(100).default(20),
   mode: semanticSearchModeSchema.default("hybrid"),
 });
@@ -119,9 +140,13 @@ export type SemanticSearchRequestInput = z.input<typeof semanticSearchInputSchem
 export type SemanticSearchInput = z.infer<typeof semanticSearchInputSchema>;
 
 export interface SemanticSearchHit {
-  readonly documentId: DocumentId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly documentId?: DocumentId | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly spaceId: SpaceId;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | null | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly title: string;
   readonly snippet: string;
   readonly tags: readonly string[];
@@ -131,7 +156,7 @@ export interface SemanticSearchHit {
   readonly matchSource: "hybrid" | "semantic" | "keyword";
   readonly headingPath?: string | null | undefined;
   readonly nodeId?: OutlineNodeId | null | undefined;
-  readonly chunkId?: DocumentChunkId | null | undefined;
+  readonly chunkId?: EntityChunkId | null | undefined;
   readonly updatedAt: string;
 }
 
@@ -160,7 +185,7 @@ export interface ReindexSearchResult {
   readonly model: string;
 }
 
-export const CONTEXTUAL_RELATED_MATCH_REASONS = ["keyword", "highlight", "semantic"] as const;
+export const CONTEXTUAL_RELATED_MATCH_REASONS = ["keyword", "comment", "semantic"] as const;
 export type ContextualRelatedMatchReason = (typeof CONTEXTUAL_RELATED_MATCH_REASONS)[number];
 
 export const contextualRelatedInputSchema = z.object({

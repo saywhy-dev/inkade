@@ -6,12 +6,12 @@ import {
   useInkadeDocument,
   useInkadeDocumentGraph,
   useInkadeDocuments,
+  useInkadePropertySchemas,
   useInkadeRelatedDocuments,
   useInkadeRevisionDiff,
   useInkadeRevisions,
   useInkadeShareLinks,
   useInkadeSpaces,
-  useInkadeSpaceSchema,
   useInkadeThreadBindings,
   useInkadeUnlinkedMentions,
 } from "@inkade/sdk/react";
@@ -33,8 +33,14 @@ export function useDocumentInspectorQueries(options: {
   const docId = doc?.id ?? documentId ?? null;
 
   const spacesQuery = useInkadeSpaces({ enabled: Boolean(open && doc) });
-  const spaceSchemaQuery = useInkadeSpaceSchema(open ? doc?.spaceId : undefined);
-  const bindingsQuery = useInkadeThreadBindings(docId ? { documentId: docId } : {}, { enabled: Boolean(open && docId) });
+  const spaceSchemasQuery = useInkadePropertySchemas(
+    doc?.spaceId ? { entityType: "document", scopeType: "space", scopeId: doc.spaceId } : {},
+    { enabled: Boolean(open && doc?.spaceId) },
+  );
+  const bindingsQuery = useInkadeThreadBindings(
+    docId ? { targetType: "document", targetId: docId } : {},
+    { enabled: Boolean(open && docId) },
+  );
   const backlinksQuery = useInkadeBacklinks(open ? (docId ?? undefined) : undefined);
   const unlinkedMentionsQuery = useInkadeUnlinkedMentions(
     open && activeTab === "relations" && backlinksView === "links" ? (docId ?? undefined) : undefined,
@@ -45,10 +51,13 @@ export function useDocumentInspectorQueries(options: {
   );
   const allDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: Boolean(open && docId) });
   const relatedQuery = useInkadeRelatedDocuments(open && activeTab === "relations" ? (docId ?? undefined) : undefined, 8);
-  const attachmentsQuery = useInkadeAttachments(docId ? { documentId: docId } : {}, { enabled: Boolean(open && docId) });
+  const attachmentsQuery = useInkadeAttachments(
+    docId ? { entityType: "document", entityId: docId } : {},
+    { enabled: Boolean(open && docId) },
+  );
   const revisionsQuery = useInkadeRevisions(open && activeTab === "activity" ? (docId ?? undefined) : undefined);
   const auditLogsQuery = useInkadeAuditLogs(
-    docId ? { documentId: docId, limit: 100 } : {},
+    docId ? { entityType: "document", entityId: docId, limit: 100 } : {},
     { enabled: Boolean(open && docId && activeTab === "activity") },
   );
   const shareLinksQuery = useInkadeShareLinks(docId ?? undefined, { enabled: Boolean(open && docId) });
@@ -60,7 +69,7 @@ export function useDocumentInspectorQueries(options: {
     doc,
     docId,
     spacesQuery,
-    spaceSchemaQuery,
+    spaceSchemasQuery,
     bindingsQuery,
     backlinksQuery,
     unlinkedMentionsQuery,

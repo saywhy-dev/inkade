@@ -9,7 +9,7 @@ import {
   useInfiniteInkadeDocuments,
   useInkadeBacklinks,
   useInkadeDocument,
-  useInkadeHighlights,
+  useInkadeEntityComments,
   useInkadeOutlineNodes,
   useInkadeRelatedDocuments,
   useInkadeSpaces,
@@ -92,23 +92,27 @@ export function useDocumentQueriesAndSync({
   const outlineQuery = useInkadeOutlineNodes(documentId, {
     enabled: isConnected && Boolean(documentId) && document?.kind === "outline",
   });
-  const highlightsQuery = useInkadeHighlights(documentId, {
-    enabled: isConnected && Boolean(documentId),
-  });
+  const commentsQuery = useInkadeEntityComments(
+    documentId ? { targetType: "document", targetId: documentId } : {},
+    { enabled: isConnected && Boolean(documentId) },
+  );
   const backlinksQuery = useInkadeBacklinks(documentId, {
     enabled: isConnected && isOnline && Boolean(documentId),
   });
   const relatedQuery = useInkadeRelatedDocuments(documentId, RELATED_DOCS_FETCH_LIMIT, {
     enabled: isConnected && isOnline && Boolean(documentId),
   });
-  const bindingsQuery = useInkadeThreadBindings(documentId ? { documentId } : {}, {
-    enabled: isConnected && isOnline && Boolean(documentId),
-  });
+  const bindingsQuery = useInkadeThreadBindings(
+    documentId ? { targetType: "document", targetId: documentId } : {},
+    {
+      enabled: isConnected && isOnline && Boolean(documentId),
+    },
+  );
   const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const syncState = useSyncEngineState();
 
-  const highlights = useMemo(() => highlightsQuery.data ?? [], [highlightsQuery.data]);
+  const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
   const backlinks = useMemo(() => backlinksQuery.data ?? [], [backlinksQuery.data]);
   const relatedDocs = useMemo(
     () => (relatedQuery.data ?? []).slice(0, RELATED_DOCS_FETCH_LIMIT),
@@ -124,10 +128,10 @@ export function useDocumentQueriesAndSync({
     outlineNodes,
   );
 
-  const snapshotRef = useRef({ document, outlineNodes, highlights, bindings });
+  const snapshotRef = useRef({ document, outlineNodes, comments, bindings });
   useLayoutEffect(() => {
-    snapshotRef.current = { document, outlineNodes, highlights, bindings };
-  }, [bindings, document, highlights, outlineNodes]);
+    snapshotRef.current = { document, outlineNodes, comments, bindings };
+  }, [bindings, comments, document, outlineNodes]);
 
   const rebaseHandler = useCallback(
     (event: ActiveEditorRebaseEvent) =>
@@ -137,7 +141,7 @@ export function useDocumentQueriesAndSync({
           latestDraftMarkdownRef.current ?? snapshotRef.current.document?.contentMarkdown ?? "",
         getDocument: () => snapshotRef.current.document,
         getOutlineNodes: () => snapshotRef.current.outlineNodes,
-        getHighlights: () => snapshotRef.current.highlights,
+        getComments: () => snapshotRef.current.comments,
         getBindings: () => snapshotRef.current.bindings,
         sendCanvasMessage: (msg) => canvasRef.current?.sendMessage(msg),
         updateDocumentCache: (docId, mergedMarkdown, mergedVersion) =>
@@ -165,7 +169,7 @@ export function useDocumentQueriesAndSync({
     document,
     outlineNodes,
     taskCounts,
-    highlights,
+    comments,
     backlinks,
     relatedDocs,
     bindings,

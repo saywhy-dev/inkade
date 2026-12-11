@@ -84,7 +84,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.keyboard.press("Escape");
     await expect(shortcutsDrawer).toHaveCount(0);
 
-    // Inline `todo <text>` inside Command Palette -> creates checked=false todo in Today's outline
+    // Inline `todo <text>` inside Command Palette -> creates first-class Task via V2 SyncEngine / REST
     await page.keyboard.press(`${MOD_KEY}+k`);
     const paletteInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
     await expect(paletteInput).toBeVisible();
@@ -93,12 +93,19 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await expect(addTodoOption).toBeVisible();
     await addTodoOption.click();
 
-    await page.reload();
-    const outlineTodo = page.locator(".inkade-pm-outliner [data-outline-item]", {
-      hasText: cmdTodoTitle,
-    });
-    await expect(outlineTodo.first()).toBeVisible();
-    await expect(outlineTodo.first()).toHaveAttribute("data-checked", "false");
+    await expect
+      .poll(async () => {
+        const res = await page.request.get("/api/v1/tasks?includeCompleted=false");
+        if (!res.ok()) return false;
+        const json = (await res.json()) as {
+          readonly tasks?: ReadonlyArray<{ readonly title: string }>;
+        };
+        return Boolean(json.tasks?.some((t) => t.title.includes(cmdTodoTitle)));
+      })
+      .toBe(true);
+
+    await page.goto("/tasks");
+    await expect(page.locator('[data-slot="task-item-card"]', { hasText: cmdTodoTitle }).first()).toBeVisible();
   });
 
   test("2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo", async ({

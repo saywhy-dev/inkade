@@ -11,9 +11,11 @@ import type {
   RevisionId,
   UpdateOutlineNodeInput,
   UpdateOutlineNodeResult,
-  WorkspaceId,
 } from "@inkade/core";
-import type { OutlineRevisionRestoreResult, WorkspaceOutlineNodeMatch } from "@inkade/db";
+import type {
+  OutlineRevisionRestoreResult,
+  WorkspaceOutlineNodeMatch,
+} from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -40,31 +42,43 @@ import type {
   OutlineServiceDeps,
   OutlineServiceRepos,
 } from "./outline/types.ts";
-import type { WakeService } from "./wake-service.ts";
 
-export type { DailyOutlineResult, OutlineServiceRepos };
+export type { DailyOutlineResult, OutlineServiceDeps, OutlineServiceRepos };
 
+export interface OutlineServiceOptions {
+  readonly auditService?: AuditService | undefined;
+  readonly onDocumentChanged?:
+    | ((workspaceId: Principal["workspaceId"], documentId: DocumentId) => void)
+    | undefined;
+  readonly onOutlineWriteWake?: OutlineServiceDeps["onOutlineWriteWake"] | undefined;
+}
+
+/**
+ * Pure V2 structural outline service for bullet trees, embedded EntityRefs, mirrors, daily
+ * journals, batch mutations, and revision snapshots — decoupled from legacy task-in-outline fields.
+ */
 export class OutlineService {
   private readonly deps: OutlineServiceDeps;
 
   constructor(
     repos: OutlineServiceRepos,
     sseHub: SseHub,
-    onDocumentChanged?: (workspaceId: WorkspaceId, documentId: DocumentId) => void,
-    auditService?: AuditService,
-    wakeService?: WakeService,
+    options?: OutlineServiceOptions,
   ) {
-    this.deps = { repos, sseHub, onDocumentChanged, auditService, wakeService };
+    this.deps = {
+      repos,
+      sseHub,
+      onDocumentChanged: options?.onDocumentChanged,
+      onOutlineWriteWake: options?.onOutlineWriteWake,
+      auditService: options?.auditService,
+    };
   }
 
-  async getDailyOutline(
-    principal: Principal,
-    dailyDate: string,
-  ): Promise<DailyOutlineResult> {
+  getDailyOutline(principal: Principal, dailyDate: string): Promise<DailyOutlineResult> {
     return getDailyOutlineOp(this.deps, principal, dailyDate);
   }
 
-  async getOrCreateDailyOutline(
+  getOrCreateDailyOutline(
     principal: Principal,
     dailyDate: string,
     ctx?: ExecutionContext,
@@ -72,11 +86,11 @@ export class OutlineService {
     return getOrCreateDailyOutlineOp(this.deps, principal, dailyDate, undefined, ctx);
   }
 
-  async listNodes(principal: Principal, documentId: DocumentId): Promise<readonly OutlineNode[]> {
+  listNodes(principal: Principal, documentId: DocumentId): Promise<readonly OutlineNode[]> {
     return listNodesOp(this.deps, principal, documentId);
   }
 
-  async createNode(
+  createNode(
     principal: Principal,
     input: CreateOutlineNodeInput,
     ctx?: ExecutionContext,
@@ -84,7 +98,7 @@ export class OutlineService {
     return createNodeOp(this.deps, principal, input, ctx);
   }
 
-  async createMirrorNode(
+  createMirrorNode(
     principal: Principal,
     sourceNodeId: OutlineNodeId,
     input: CreateMirrorNodeInput,
@@ -97,7 +111,7 @@ export class OutlineService {
     return createMirrorNodeOp(this.deps, principal, sourceNodeId, input, ctx);
   }
 
-  async searchWorkspaceNodes(
+  searchWorkspaceNodes(
     principal: Principal,
     query: string,
     limit = 20,
@@ -112,7 +126,24 @@ export class OutlineService {
     documentIdHint?: DocumentId,
     ctx?: ExecutionContext,
   ): Promise<OutlineNode> {
-    const result = await updateNodeWithResultOp(
+    const res = await this.updateNodeWithResult(
+      principal,
+      nodeId,
+      input,
+      documentIdHint,
+      ctx,
+    );
+    return res.node;
+  }
+
+  updateNodeWithResult(
+    principal: Principal,
+    nodeId: OutlineNodeId,
+    input: UpdateOutlineNodeInput,
+    documentIdHint?: DocumentId,
+    ctx?: ExecutionContext,
+  ): Promise<UpdateOutlineNodeResult> {
+    return updateNodeWithResultOp(
       this.deps,
       principal,
       nodeId,
@@ -120,20 +151,9 @@ export class OutlineService {
       documentIdHint,
       ctx,
     );
-    return result.node;
   }
 
-  async updateNodeWithResult(
-    principal: Principal,
-    nodeId: OutlineNodeId,
-    input: UpdateOutlineNodeInput,
-    documentIdHint?: DocumentId,
-    ctx?: ExecutionContext,
-  ): Promise<UpdateOutlineNodeResult> {
-    return updateNodeWithResultOp(this.deps, principal, nodeId, input, documentIdHint, ctx);
-  }
-
-  async moveNode(
+  moveNode(
     principal: Principal,
     nodeId: OutlineNodeId,
     input: MoveOutlineNodeInput,
@@ -143,7 +163,7 @@ export class OutlineService {
     return moveNodeOp(this.deps, principal, nodeId, input, documentIdHint, ctx);
   }
 
-  async softDeleteNode(
+  softDeleteNode(
     principal: Principal,
     nodeId: OutlineNodeId,
     documentIdHint?: DocumentId,
@@ -152,7 +172,7 @@ export class OutlineService {
     return softDeleteNodeOp(this.deps, principal, nodeId, documentIdHint, ctx);
   }
 
-  async rolloverUncheckedNodes(
+  rolloverUncheckedNodes(
     principal: Principal,
     fromDocumentId: DocumentId,
     toDocumentId: DocumentId,
@@ -160,7 +180,7 @@ export class OutlineService {
     return rolloverUncheckedNodesOp(this.deps, principal, fromDocumentId, toDocumentId);
   }
 
-  async batchMutate(
+  batchMutate(
     principal: Principal,
     input: BatchOutlineNodesInput | BatchOutlineNodesRequestInput,
     ctx?: ExecutionContext,
@@ -168,7 +188,7 @@ export class OutlineService {
     return batchMutateOp(this.deps, principal, input, ctx);
   }
 
-  async restoreRevisionSnapshot(
+  restoreRevisionSnapshot(
     principal: Principal,
     documentId: DocumentId,
     targetRevisionId: RevisionId,

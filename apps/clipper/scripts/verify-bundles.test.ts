@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   buildBundleGraph,
+  buildTargetBundleAttribution,
+  formatTargetBundleAttribution,
   parseStaticImportSpecifiers,
   reachableClosure,
   verifyTargetBundle,
@@ -150,5 +152,67 @@ describe("clipper verify-bundles closure gates", () => {
     expect(() => verifyTargetBundle("chrome", dir)).toThrow(
       /content-page-ui\.js contains forbidden heavy dependency marker "ZodError"/,
     );
+  });
+
+  it("attributes per-chunk byte sizes, share percentages, and per-entry closure totals", () => {
+    const dir = fixture({
+      "chunk-shared.js": "x".repeat(4096),
+      "popup.js": 'import "./chunk-shared.js";\n' + "y".repeat(2048),
+      "sidepanel.js": 'import "./chunk-shared.js";\n' + "z".repeat(1024),
+      "styles.css": "a".repeat(2048),
+    });
+    const attr = verifyTargetBundle("chrome", dir);
+    expect(attr.totalModuleCount).toBe(8);
+    expect(attr.extensionClosureCount).toBe(5);
+    expect(attr.assets[0]?.rel).toBe("chunk-shared.js");
+    expect(attr.assets[0]?.role).toBe("shared-chunk");
+    const popupClosure = attr.closures.find((c) => c.root === "popup.js");
+    expect(popupClosure).toBeDefined();
+    expect(popupClosure?.moduleCount).toBe(2);
+    expect(popupClosure?.sharedChunkBytes).toBe(4096);
+    expect(popupClosure?.closureBytes).toBe((popupClosure?.ownBytes ?? 0) + 4096);
+
+    const rendered = formatTargetBundleAttribution(attr, {
+      "content-loader.js": attr.assets.find((a) => a.rel === "content-loader.js")?.bytes ?? 0,
+    });
+    expect(rendered).toContain("chrome closures:");
+    expect(rendered).toContain("popup.js=");
+    expect(rendered).toContain("chrome top-chunks");
+    expect(rendered).toContain("chunk-shared.js=");
+  });
+});
+
+describe("buildTargetBundleAttribution standalone calculation", () => {
+  it("sums shared percentages accurately without double-counting shared chunks in top-chunks", () => {
+    const attr = buildTargetBundleAttribution({
+      targetName: "chrome",
+      moduleBytes: new Map([
+        ["popup.js", 1000],
+        ["chunk-ui.js", 3000],
+      ]),
+      stylesBytes: 1000,
+      graph: new Map([
+        ["popup.js", ["chunk-ui.js"]],
+        ["chunk-ui.js", []],
+      ]),
+      classicScripts: [],
+      extensionPageRoots: new Set(["popup.js"]),
+      extensionClosureSize: 2,
+    });
+    expect(attr.totalBytes).toBe(5000);
+    expect(attr.assets.map((a) => [a.rel, a.sharePct])).toEqual([
+      ["chunk-ui.js", 60],
+      ["popup.js", 20],
+      ["styles.css", 20],
+    ]);
+    expect(attr.closures).toEqual([
+      {
+        root: "popup.js",
+        ownBytes: 1000,
+        sharedChunkBytes: 3000,
+        closureBytes: 4000,
+        moduleCount: 2,
+      },
+    ]);
   });
 });

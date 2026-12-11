@@ -102,7 +102,7 @@ export function useInboxPopoverState({
   }, []);
 
   const animateTriageExit = useCallback(
-    (itemId: string, docId?: DocumentId) => {
+    (itemId: string, docId?: DocumentId, opts?: { readonly skipInvalidate?: boolean | undefined }) => {
       setExitingItemIds((prev) => new Set(prev).add(itemId));
       const timerId = window.setTimeout(() => {
         exitTimersRef.current.delete(timerId);
@@ -111,7 +111,7 @@ export function useInboxPopoverState({
           next.delete(itemId);
           return next;
         });
-        invalidateAllTriageQueries(docId);
+        if (!opts?.skipInvalidate) invalidateAllTriageQueries(docId);
       }, 150);
       exitTimersRef.current.add(timerId);
     },

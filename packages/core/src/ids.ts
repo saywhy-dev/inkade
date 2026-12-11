@@ -5,7 +5,7 @@ import {
   ID_PREFIXES,
   SAFE_UNPREFIXED_ID_PATTERN,
 } from "./ids-pure.ts";
-import type { BrandedId, IdPrefix, TaskTargetId } from "./ids-pure.ts";
+import type { BrandedId, IdPrefix } from "./ids-pure.ts";
 
 export * from "./ids-pure.ts";
 
@@ -43,21 +43,13 @@ export const threadBindingIdSchema = idSchema(ID_PREFIXES.threadBinding);
 export const apiTokenIdSchema = idSchema(ID_PREFIXES.apiToken);
 export const projectRuleIdSchema = idSchema(ID_PREFIXES.projectRule);
 export const attachmentIdSchema = idSchema(ID_PREFIXES.attachment);
-export const highlightIdSchema = idSchema(ID_PREFIXES.highlight);
 export const auditLogIdSchema = idSchema(ID_PREFIXES.auditLog);
 export const templateIdSchema = idSchema(ID_PREFIXES.template);
 export const shareLinkIdSchema = idSchema(ID_PREFIXES.shareLink);
 export const savedViewIdSchema = idSchema(ID_PREFIXES.savedView);
 export const auditBatchIdSchema = idSchema(ID_PREFIXES.auditBatch);
-export const documentTaskIdSchema = idSchema(ID_PREFIXES.documentTask);
 export const calendarSubIdSchema = idSchema(ID_PREFIXES.calendarSub);
 export const calendarEventIdSchema = idSchema(ID_PREFIXES.calendarEvent);
-export const taskTargetIdSchema = z.union([
-  outlineNodeIdSchema,
-  documentTaskIdSchema,
-]) as unknown as z.ZodType<TaskTargetId, TaskTargetId>;
-export const spacePropertySchemaIdSchema = idSchema(ID_PREFIXES.spacePropertySchema);
-export const documentChunkIdSchema = idSchema(ID_PREFIXES.documentChunk);
 export const contextPackIdSchema = idSchema(ID_PREFIXES.contextPack);
 export const documentAssetIdSchema = idSchema(ID_PREFIXES.documentAsset);
 export const rssFeedIdSchema = idSchema(ID_PREFIXES.rssFeed);
@@ -67,11 +59,22 @@ export const briefingJobIdSchema = idSchema(ID_PREFIXES.briefingJob);
 export const briefingRunIdSchema = idSchema(ID_PREFIXES.briefingRun);
 export const wakeEventIdSchema = idSchema(ID_PREFIXES.wakeEvent);
 export const bridgeSessionIdSchema = idSchema(ID_PREFIXES.bridgeSession);
-export const highlightCommentIdSchema = idSchema(ID_PREFIXES.highlightComment);
 export const documentArtifactIdSchema = idSchema(ID_PREFIXES.documentArtifact);
 export const pdfAnnotationIdSchema = idSchema(ID_PREFIXES.pdfAnnotation);
 export const sandboxIdSchema = idSchema(ID_PREFIXES.sandbox);
 export const workspaceInvitationIdSchema = idSchema(ID_PREFIXES.workspaceInvitation);
+export const taskIdSchema = idSchema(ID_PREFIXES.task);
+export const projectIdSchema = idSchema(ID_PREFIXES.project);
+export const projectMilestoneIdSchema = idSchema(ID_PREFIXES.projectMilestone);
+export const workflowStateIdSchema = idSchema(ID_PREFIXES.workflowState);
+export const taskReminderIdSchema = idSchema(ID_PREFIXES.taskReminder);
+export const focusSessionIdSchema = idSchema(ID_PREFIXES.focusSession);
+export const taskAssignmentIdSchema = idSchema(ID_PREFIXES.taskAssignment);
+export const entityTagIdSchema = idSchema(ID_PREFIXES.entityTag);
+export const entityAttachmentIdSchema = idSchema(ID_PREFIXES.entityAttachment);
+export const entityCommentIdSchema = idSchema(ID_PREFIXES.entityComment);
+export const entityPropertySchemaIdSchema = idSchema(ID_PREFIXES.entityPropertySchema);
+export const entityChunkIdSchema = idSchema(ID_PREFIXES.entityChunk);
 
 export function singleIdParamSchema<T extends z.ZodType>(idSchema: T) {
   return z.object({ id: idSchema });

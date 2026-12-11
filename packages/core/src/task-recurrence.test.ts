@@ -52,7 +52,7 @@ describe("Phase 41 NLP tasks, RRULE recurrence, and Schedule × Deadline", () =>
 
   test("analyzes Schedule × Deadline quadrants and countdown days", () => {
     const res = analyzeTaskTiming(
-      { checked: false, scheduledDate: null, dueDate: "2026-11-27" },
+      { completedAt: null, scheduledDate: null, dueDate: "2026-11-27" },
       "2026-11-25",
     );
     expect(res.quadrant).toBe("due_only");
@@ -61,7 +61,7 @@ describe("Phase 41 NLP tasks, RRULE recurrence, and Schedule × Deadline", () =>
     expect(res.bucket).toBe("week");
 
     const overdueUnscheduled = analyzeTaskTiming(
-      { checked: false, scheduledDate: null, dueDate: "2026-11-24" },
+      { completedAt: null, scheduledDate: null, dueDate: "2026-11-24" },
       "2026-11-25",
     );
     expect(overdueUnscheduled.deadlineStatus).toBe("overdue");

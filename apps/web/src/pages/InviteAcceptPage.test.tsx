@@ -103,7 +103,7 @@ describe("InviteAcceptPage public invitation flow", () => {
               allowedSpaceIds: "*",
               includeDescendants: true,
               tagAllowlist: null,
-              allowedKinds: null,
+              allowedEntityTypes: null,
               denyHardDelete: false,
             },
           }),

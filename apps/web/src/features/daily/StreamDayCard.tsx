@@ -1,11 +1,13 @@
-import type {
-  AdeThreadBinding,
-  BatchOutlineNodesResult,
-  DocumentId,
-  OutlineBatchOperation,
-  OutlineNode,
-  OutlineNodeId,
-  ThreadBindingId,
+import {
+  asOutlineNodeId,
+  isPlainRecord,
+  type AdeThreadBinding,
+  type BatchOutlineNodesResult,
+  type DocumentId,
+  type OutlineBatchOperation,
+  type OutlineNode,
+  type OutlineNodeId,
+  type ThreadBindingId,
 } from "@inkade/core";
 import {
   type OutlineDeferTarget,
@@ -67,6 +69,14 @@ export interface StreamDayCardProps {
   readonly onUnbindBinding: (bindingId: ThreadBindingId) => void;
 }
 
+function resolveBindingOutlineNodeId(binding: AdeThreadBinding): OutlineNodeId | null {
+  if (binding.target.entityType === "outline_node") return asOutlineNodeId(binding.target.entityId);
+  if (isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string" && binding.anchor.nodeId.trim()) {
+    return asOutlineNodeId(binding.anchor.nodeId);
+  }
+  return null;
+}
+
 function useStreamDayBatchHandler(params: {
   readonly dayDate: string;
   readonly docId: DocumentId | undefined;
@@ -94,7 +104,6 @@ function useStreamDayBatchHandler(params: {
   );
   const handleStreamRecoverySuccess = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
   }, [queryClient]);
 
   useOutlineEmergencyRecovery({
@@ -166,14 +175,18 @@ export function StreamDayCard({
   const rawNodes = dayQuery.data?.nodes;
   const nodes = useMemo(() => rawNodes ?? [], [rawNodes]);
   const mirrorActions = useOutlineMirrorActions({ documentId: doc?.id });
-  const bindingsQuery = useInkadeThreadBindings(doc?.id ? { documentId: doc.id } : {}, { enabled: Boolean(doc?.id) });
+  const bindingsQuery = useInkadeThreadBindings(
+    doc?.id ? { targetType: "document", targetId: doc.id } : {},
+    { enabled: Boolean(doc?.id) },
+  );
   const displayNodes = useMemo(() => {
     const map = new Map<OutlineNodeId, AdeThreadBinding[]>();
     for (const binding of bindingsQuery.data ?? []) {
-      if (!binding.nodeId) continue;
-      const list = map.get(binding.nodeId);
+      const nodeId = resolveBindingOutlineNodeId(binding);
+      if (!nodeId) continue;
+      const list = map.get(nodeId);
       if (list) list.push(binding);
-      else map.set(binding.nodeId, [binding]);
+      else map.set(nodeId, [binding]);
     }
     return omitLeadingGhostEmptyRootNodes(nodes, map);
   }, [bindingsQuery.data, nodes]);
@@ -215,8 +228,9 @@ export function StreamDayCard({
           onDeferNode={(node, target) => onDeferNode(doc.id, dayDate, nodes, node, target)}
           onDispatchToAde={(node) =>
             onDispatch({
-              documentId: doc.id,
-              documentTitle: doc.title,
+              target: { entityType: "document", entityId: doc.id },
+              spaceId: doc.spaceId,
+              title: doc.title,
               nodeId: node.id,
               excerpt: node.contentText || node.contentMarkdown,
             })

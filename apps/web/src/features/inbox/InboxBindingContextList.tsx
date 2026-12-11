@@ -3,6 +3,7 @@ import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
+import { getBindingAnchorNodeId, getBindingAnchorSelection } from "./inbox-binding-helpers.ts";
 
 const OUTCOME_STATUS_DETAILS: Readonly<
   Record<
@@ -12,16 +13,20 @@ const OUTCOME_STATUS_DETAILS: Readonly<
         | "threads.groupWaitingHeading"
         | "threads.groupRunningHeading"
         | "threads.groupQueuedHeading"
-        | "threads.groupCompletedHeading"
-        | "threads.groupFailedHeading"
-        | "threads.groupArchivedHeading";
+      | "threads.groupCompletedHeading"
+      | "threads.groupFailedHeading"
+      | "threads.groupArchivedHeading"
+      | "threads.groupCanceledHeading"
+      | "threads.groupExpiredHeading";
       readonly descKey:
         | "threads.groupWaitingDesc"
         | "threads.groupRunningDesc"
         | "threads.groupQueuedDesc"
         | "threads.groupCompletedDesc"
         | "threads.groupFailedDesc"
-        | "threads.groupArchivedDesc";
+        | "threads.groupArchivedDesc"
+        | "threads.groupCanceledDesc"
+        | "threads.groupExpiredDesc";
     }
   >
 > = {
@@ -31,6 +36,8 @@ const OUTCOME_STATUS_DETAILS: Readonly<
   completed: { headingKey: "threads.groupCompletedHeading", descKey: "threads.groupCompletedDesc" },
   failed: { headingKey: "threads.groupFailedHeading", descKey: "threads.groupFailedDesc" },
   archived: { headingKey: "threads.groupArchivedHeading", descKey: "threads.groupArchivedDesc" },
+  canceled: { headingKey: "threads.groupCanceledHeading", descKey: "threads.groupCanceledDesc" },
+  expired: { headingKey: "threads.groupExpiredHeading", descKey: "threads.groupExpiredDesc" },
 };
 
 function maskNodeIdentifier(nodeId: string): string {
@@ -39,12 +46,13 @@ function maskNodeIdentifier(nodeId: string): string {
 }
 
 function formatInboxBoundTargetLabel(
-  binding: Pick<AdeThreadBinding, "nodeId" | "selectionAnchor" | "documentTitle">,
+  binding: Pick<AdeThreadBinding, "target" | "targetTitle" | "anchor">,
   documentTitle?: string,
 ): string {
-  const title = (documentTitle ?? binding.documentTitle ?? "").trim();
-  const headingSlug = binding.selectionAnchor?.headingSlug?.trim();
-  const quote = binding.selectionAnchor?.quote?.trim();
+  const title = (documentTitle ?? binding.targetTitle ?? "").trim();
+  const selectionAnchor = getBindingAnchorSelection(binding);
+  const headingSlug = selectionAnchor?.headingSlug?.trim();
+  const quote = selectionAnchor?.quote?.trim();
   if (headingSlug) {
     return title ? `${title} · #${headingSlug}` : `#${headingSlug}`;
   }
@@ -52,10 +60,11 @@ function formatInboxBoundTargetLabel(
     const compact = quote.length > 48 ? `${quote.slice(0, 48)}…` : quote;
     return title ? `${title} · “${compact}”` : `“${compact}”`;
   }
-  if (binding.nodeId) {
-    return title || maskNodeIdentifier(binding.nodeId);
+  const nodeId = getBindingAnchorNodeId(binding);
+  if (nodeId) {
+    return title || maskNodeIdentifier(nodeId);
   }
-  return "—";
+  return title || "—";
 }
 
 /** Displays thread context metadata inside Inbox detail views without exposing raw `nod_*` identifiers. */

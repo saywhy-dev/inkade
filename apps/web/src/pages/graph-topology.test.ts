@@ -25,6 +25,7 @@ function makeGraphNode(
 ): WorkspaceGraphNode {
   return {
     id: asDocumentId(id),
+    entityType: "document",
     title: `Doc ${id}`,
     slug: id,
     kind: "article",
@@ -44,7 +45,9 @@ function makeGraphEdge(
 ): WorkspaceGraphEdge {
   return {
     id,
+    sourceType: "document",
     source: asDocumentId(source),
+    targetType: "document",
     target: asDocumentId(target),
     kind: "explicit",
     weight: 1,

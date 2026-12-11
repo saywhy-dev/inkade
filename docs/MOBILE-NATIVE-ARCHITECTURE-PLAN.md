@@ -1,24 +1,26 @@
 # Inkade 移动端原生化（Native-First）UX/交互设计与分层架构落地计划
 
-> **状态**：待审阅确认（设计方案，尚未修改仓库代码）
-> **基线提交**：`inkade @ main (51b7c9b9)` · `Expo ~58.0.26` / `React Native 0.88.1 (Fabric)` / `React 19.3.1`
-> **对齐上游规范**：[PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md](file:///Users/euanguo/Documents/projects/personal/inkade/docs/PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md) · [UNIVERSAL-PRIMITIVES-UX-SPEC.md](file:///Users/euanguo/Documents/projects/personal/inkade/docs/UNIVERSAL-PRIMITIVES-UX-SPEC.md) · [UX-DESIGN-SYSTEM.md](file:///Users/euanguo/Documents/projects/personal/inkade/docs/UX-DESIGN-SYSTEM.md) · [AGENTS.md](file:///Users/euanguo/Documents/projects/personal/inkade/AGENTS.md)
+> **状态**：已随 Enterprise Kernel V2（M7/M8）同步对齐当前真实源码与多端门禁（Native-First 分层架构与独立移动编辑器闭环持续演进）
+> **核心技术栈**：`Expo ~58.0.26` / `React Native 0.88.1 (Fabric)` / `React 19.3.1`
+> **对齐上游规范**：[PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md](./PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md) · [UNIVERSAL-PRIMITIVES-UX-SPEC.md](./UNIVERSAL-PRIMITIVES-UX-SPEC.md) · [UX-DESIGN-SYSTEM.md](./UX-DESIGN-SYSTEM.md) · [DEVELOPMENT-STANDARDS.md](./DEVELOPMENT-STANDARDS.md) · [AGENTS.md](../AGENTS.md)
 
 ---
 
 ## 0. 执行摘要与北极星定位
 
 ### 0.1 问题根因：桌面工作台 ≠ 移动伴侣
-当前 `apps/mobile` 本质是「RN 极薄外壳 + 整站桌面 Web 缩进 WebView」（`app/web.tsx`）。即便功能闭环与离线同步已跑通，在真实手机上依然暴露出系统性体验撕裂：
+早期 `apps/mobile` 原型本质是「RN 极薄外壳 + 整站桌面 Web 缩进 WebView」（旧整站套壳入口已于 Native-First 重构中移除）。即便功能闭环与离线同步已跑通，在真实手机上依然暴露出系统性体验撕裂：
 1. **排版失调**：桌面 Linear 高密字号（`11–14px`）直接裸跑在 `390px` 手机屏，比 iOS HIG（`17pt`）和 Material 3（`16sp`）整整小 `2–4px`，且不响应系统字体缩放。
 2. **交互范式错位**：鼠标 `hover` 操作、顶栏拥挤按钮、桌面悬浮 `Popover`、无跟手转场动画、WebView 内软键盘遮挡与选区漂移，导致单手操作别扭。
 3. **双端互相掣肘**：放大移动端触控热区会撑爆桌面大纲密度，收紧桌面布局又会把移动端压回不可读。
 
-### 0.2 北极星架构原则：**“底层 100% 同源，外围 80% 真原生，重型编辑器剥壳复用”**
-- **数据与业务逻辑 100% 跨端同源**：直接复用 Inkade 已经具备的零 DOM 基座（`@inkade/core`、`@inkade/i18n`、`@inkade/sdk/react`、`@inkade/sync-engine/sqlite-adapter`），绝不重写同步引擎与 API 层。
-- **UI 组件仓坚决不强行同构**：不碰 `@inkade/ui`（`@base-ui/react` + `@ctrl-ui/react` + Tailwind v4 + 10 套纯 CSS 皮肤），仅通过 `@inkade/core` 共享**纯 TS 语义 Token 与零 DOM 解析器**，零破坏 Web/Desktop/Clipper。
-- **富文本按 4 级分层处理**：行内只读（原生 `<Text>`）→ 块级只读（`react-native-enriched-markdown`）→ 快捷捕获/轻编辑（原生输入 + 键盘工具栏）→ 重型文档/大纲编辑（剥壳 `Editor-Only` WebView 预热单例 + 原生键盘格式条）。
-- **严守仓库红线**：全部新增依赖必须为 MIT/Apache-2.0/BSD/ISC；100% `@inkade/i18n` 键对称；零违反 `.dependency-cruiser.cjs` 依赖方向。
+### 0.2 北极星架构原则：**“V2 内核 100% 同源，外围 80% 真原生，独立移动编辑器硬隔离”**
+- **V2 数据底座与安全边界 100% 跨端同源**：复用 `@inkade/core`（26 类 `EntityType` / `ENTITY_TYPE_MANIFEST_HASH`）、`@inkade/i18n`、`@inkade/sdk/react`（`useLocalFirstTaskMutations`、`useLocalFirstOutlineBatch` 等）与 `@inkade/sync-engine/sqlite-adapter`：
+  - `StoredSyncEntity`（`packages/sync-engine/src/types/storage.ts`）统一携带 `scopeRootType` 与 `scopeRootId`，由 SQLite `local_replica_entities`（`apps/mobile/src/storage/sync-sqlite-store.ts`）建立同源索引，启动时强制校验 `mobile_sync_schema_contract = ${SYNC_SCHEMA_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`，失配时 fail-closed 自动清理可重建副本区而完好隔离 Outbox；
+  - 身份缓存 `WHOAMI_CACHE_VERSION = 2`（`apps/mobile/src/store/whoami-cache.ts`）执行 fail-closed 版本校核，拒绝解析任何旧版或格式不符缓存；
+- **UI 组件仓坚决不强行同构**：不直接引入 `@inkade/ui` 桌面 CSS/Base UI 层，而是经 `@inkade/core` 共享纯 TS 语义令牌与零 DOM 解析器；
+- **独立 `dist-mobile-editor` 构建隔离与动态预算**：`apps/web/vite.mobile-editor.config.ts` 通过 `VIRTUAL_NOOP_TASK_EMBED`（`mobile-editor-vite-shims.ts`）剥离桌面/交互重型任务嵌块与日期选择器依赖，`apps/mobile/scripts/mobile-editor-bundle-contract.ts` 显式禁止 `vendor-datepicker` 与 PWA Service Worker 标记，设立 **`MOBILE_EDITOR_ADVISORY_BYTES = 7.00 MiB`（`[WARN]` 软基线）** 与 **`MOBILE_EDITOR_MAX_BYTES = 8.50 MiB`（硬天花板）**；当前实测为 **`7.02 MiB` / `73` 文件（`7,356,210` 字节）**，并通过 `verify:mobile-editor` 对 `apps/web/dist-mobile-editor` 与 `apps/mobile/assets/web-dist` 执行 73 文件 SHA-256 双向校验；
+- **严守仓库红线**：全部依赖保持 100% MIT/Apache-2.0/BSD/ISC；100% `@inkade/i18n` 键对称；零违反 `.dependency-cruiser.cjs` 依赖方向。
 
 ---
 
@@ -49,7 +51,7 @@ flowchart TB
   TABS["NativeTabs（4 主 Tab）"]
   T1["今日 Daily\n今日焦点 + 记录流 + 回涌"]
   T2["收件箱 Inbox\n剪藏/异常左滑 Triage"]
-  T3["资料库 Library\n空间 + 列表 + 高亮流 + 任务"]
+  T3["资料库 Library\n空间 + 文档 + 只读项目 + 高亮流 + 任务 + 回收站"]
   T4["协同 Threads\nADE 线程 + Diff 审查"]
   FAB["全局拇指区 + 速记\n短按 <150ms 弹 Capture Sheet\n长按直进 G3 语音捕获"]
 
@@ -60,14 +62,15 @@ flowchart TB
   TABS --> T4
   TABS -.-> FAB
 
-  ROOT --> DOC["doc/[docId]\n原生顶/底壳 + 剥壳 Editor-Only WebView"]
+  ROOT --> TASKS["/tasks (Stack)\n一等 TaskRecord 视图 + NativeTasksList"]
+  ROOT --> DOC["doc/[docId]\n原生顶/底壳 + 剥壳 dist-mobile-editor WebView"]
   ROOT --> CAP["capture (formSheet)\n2秒捕获 + 语音 + 拍照 + Share Intent"]
   ROOT --> SEARCH["search (modal)\n0ms SQLite FTS5 全文检索"]
   ROOT --> SETTINGS["settings/* (Stack)\n连接 / 同步诊断 / 冲突解决 / 外观与字号"]
 ```
 
 > [!NOTE]
-> **导航极简纪律**：单层顶栏（`≤ 4` 个常驻槽位），不放桌面端面包屑/多级筛选栏；所有二级筛选、排序、空间切换、视图切换（文档列表 / 全局高亮流 `G2` / 待办 `Tasks` / 回收站）全部收敛进原生 `true-sheet`。
+> **导航极简纪律**：单层顶栏（`≤ 4` 个常驻槽位），不放桌面端面包屑/多级筛选栏；`LibraryTabScreen`（`apps/mobile/app/(tabs)/library.tsx`）统一承载 `"documents" | "projects" | "highlights" | "tasks" | "trash"` 视图切换（并经独立 `/tasks` 栈页面支持按项目下钻）。
 
 ### 2.2 六大核心页面精细交互剧本
 
@@ -75,7 +78,7 @@ flowchart TB
 - **定位**：打开 App 的第一落点（零配置瞬开，直接从本地 SQLite Replica 水合，0 白屏）。
 - **结构与交互**：
   - **顶部日期带**：横向轻滑切换前/后日，点击日期弹原生月历 `true-sheet`（带已记录小圆点）；右侧仅放「搜索」与「离线/同步小圆点（点击弹同步状态 Sheet）」。
-  - **折叠式「今日焦点任务」卡**：最多展示 3–5 条高优待办，使用 `NativeInlineMarkdown` 渲染标题（可点 `[[wikilink]]`）；**轻点勾选框**带 Haptics 震动直接走 `useLocalFirstMarkdownTaskPatch` 乐观更新；**左滑**一键「顺延到明天 / 设日期 / 进详情 Sheet」。
+  - **折叠式「今日焦点任务」卡**：展示一等 `TaskRecord` 今日高优待办，使用 `NativeInlineMarkdown` 渲染标题；**轻点勾选框**带 Haptics 震动直接走 `useLocalFirstTaskMutations` 乐观更新并同步生成 `Sync V2` 出站变更；**左滑**一键「顺延到明天 / 设日期 / 进详情 Sheet」。
   - **今日记录流（Daily Stream）**：展示当天大纲节点（原生渲染，点击节点圆点可聚焦缩放），底部常驻轻便的「追加一条记录…」伪输入框（点击即拉起键盘 + `KeyboardToolbar` 直接走 `useLocalFirstDailyAppend`，无需冷启 WebView！）；若需深度多级拖拽编辑整篇 Daily 大纲，点击右上角「完整编辑」秒切 `Editor-Only` 视图。
   - **静默关联回涌（`G4`）**：位于底部折叠区，仅在存在高相关笔记时低调显示 `≤ 3` 条，零红点弹窗。
 
@@ -88,13 +91,13 @@ flowchart TB
     - **左滑**：露出「移入空间（弹空间 Sheet）/ 转任务 / 移入回收站」三个高对比操作块。
   - **零冷启阅读剪藏**：点进单条剪藏默认先用 **`react-native-enriched-markdown` 原生秒开正文**（支持原生选字高亮/添加 `G1` 批注/查看原链接），需要深度改稿时再点「编辑」切入 `Editor-Only` WebView。
 
-#### 3. 资料库 `Library`（知识空间 + 全局高亮流 `G2` + 待办 `Tasks` · 原生 RN）
+#### 3. 资料库 `Library` & 一等 Tasks / 只读 Projects 列表（原生 RN）
 - **结构与交互**：
-  - **搜索前置**：顶部常驻原生搜索栏（点击进入 `0ms` SQLite FTS5 搜索页，支持按空间/类型/标签筛选胶囊）。
-  - **横向空间切换胶囊**：`全部` + 各 Space 彩色胶囊（点击右上角「视图」图标弹 `true-sheet` 切换：`文档列表` / `全局高亮流 G2` / `任务清单 Tasks` / `回收站`；切换排序与类型过滤也在同一 Sheet 完成）。
-  - **Things 3 列表密度**：行高 `>= 68pt`（标题 `16pt` 最多两行 + 单行 `13.5pt` 摘要 + 底部单行元信息：空间点 + 更新时间 + 最多 2 个标签，超出折叠 `+N`）。
-  - **全局高亮流 `G2`**：原生卡片流直接用 `react-native-enriched-markdown` 渲染引用高亮与个人批注，点击卡片直接跳回原文对应锚点。
-  - **任务清单 `Tasks`**：原生分组列表（今日 / 即将到期 / 无日期 / 已完成），点击任务行滑出 65% `TaskDetailSheet`（原生改截止日期、优先级、状态、子任务、并用 Tier 3 轻编辑器写任务备注）。
+  - **搜索前置**：顶部常驻原生搜索栏（点击进入 `0ms` SQLite FTS5 全文检索页，基于 10 列 `search_fts` + SQL 作用域下推）。
+  - **五视图切换（`LibraryTabScreen`）**：`文档 (documents)` / `只读项目 (projects)` / `全局高亮流 (highlights)` / `任务清单 (tasks)` / `回收站 (trash)`，配合空间胶囊过滤；
+  - **只读 `Projects` 列表（`NativeProjectsList`）**：清晰展示项目冻结前缀（`keyPrefix`）、名称、状态徽章（`planned | in_progress | paused | completed` 等）、摘要、进度比例与目标日期；点击项目卡片直接下钻跳转 `/tasks?projectId=...` 查看并管理该项目下的任务；
+  - **全局高亮流（`LibraryHighlightsFeed`）**：基于统一多态 `EntityComments` 渲染文本引文批注与个人笔记，点击跳回原文对应位置；
+  - **一等 `Tasks` 工作台（`/tasks` 独立路由 + `NativeTasksList`）**：完全基于强类型 `TaskRecord`（支持 Space / Project / WorkflowState / 优先级 / 到期与排期 / 人类 `assigneeId` 与 AI `delegatedBindingId` 委派状态胶囊 / `useLocalFirstTaskMutations` 离线乐观变更与 `groupId` 同步）。
 
 #### 4. 协同中心 `Threads`（ADE 线程与变更审查 · 原生 RN）
 - **结构与交互**：
@@ -159,15 +162,15 @@ flowchart LR
     I18N["packages/i18n\n• zh-CN & en-US 100% 对称"]
   end
 
-  subgraph L1["跨平台业务逻辑层（零 DOM · 已验证）"]
-    SYNC["packages/sync-engine\n• core + sqlite-adapter"]
-    SDK["packages/sdk/react\n• ES2023 零 DOM Hooks\n• SyncEngineProvider\n• useLocalFirst* Mutations"]
+  subgraph L1["跨平台业务逻辑层（零 DOM · Sync V2 已验证）"]
+    SYNC["packages/sync-engine\n• core + sqlite-adapter\n• StoredSyncEntity(scopeRootType/Id)\n• SYNC_SCHEMA_VERSION = 2"]
+    SDK["packages/sdk/react\n• ES2023 零 DOM Hooks\n• SyncEngineProvider\n• useLocalFirst* V2 Mutations"]
   end
 
   subgraph L2W["Web / Desktop / Clipper DOM 层"]
     UI["packages/ui (保持原样 · 不强行同构)"]
-    ED["packages/editor (改为引用 @inkade/core 纯逻辑)"]
-    WEB["apps/web\n• 桌面工作台\n• 新增 /mobile-editor/$docId 无壳裸路由"]
+    ED["packages/editor (消费 @inkade/core · 含 ./task-embed)"]
+    WEB["apps/web\n• 桌面工作台 (/tasks, /projects)\n• /mobile-editor/$docId (VIRTUAL_NOOP_TASK_EMBED)"]
   end
 
   subgraph L2M["Native-First Mobile 层"]
@@ -206,9 +209,10 @@ flowchart LR
 - **Canvas (WebView) → Host (RN)**：
   - 既有：`ready`、`save_markdown`、`navigate_wikilink`、`open_ade_binding`、`copy_text`、`scroll_progress`、`dispatch_selection`、`open_external_url`。
   - 新增：`selection_state`（当前激活 marks/block、大纲缩进可用性、`canUndo`/`canRedo`、`zoomBreadcrumb`，驱动原生 `KeyboardToolbar` 高亮与禁用态）、`trigger_open` / `trigger_close`（输入 `/`, `[[`, `#`, `@` 时拉起原生 `true-sheet` 补全）、`toc_updated`（文档标题大纲树）、`outline_ops`（直走原生 `useLocalFirstOutlineBatch` 保持 `nodeId` 稳定）、`scroll_direction`（`"up" | "down"`，驱动阅读态原生顶/底栏自动显隐）、`dirty_state`。
-- **单实例 WebView 预热池（消灭冷启白屏）**：
-  - `apps/mobile` 登录并启动后，在根部后台挂载 1 个隐藏的离线 `Editor-Only` WebView（指向打包在 APK/IPA 内的 `https://appassets.androidplatform.net/mobile-editor/__preload__` / `inkade-app://localhost/mobile-editor/__preload__`）。
-  - 进入 `doc/[docId]` 时直接复用该实例，通过 `document_update` 注入本地 SQLite Replica 文档内容，实现 **`< 50ms` 瞬开**且 100% 离线可用。
+- **单实例 WebView 预热池、`VIRTUAL_NOOP_TASK_EMBED` 与打包门禁**：
+  - `apps/mobile` 挂载离线 `Editor-Only` WebView 单例（路由 `/mobile-editor/$docId` 与 `/mobile-editor/preload`），通过 `flush_now` / `flush_ack`、`outline_batch` 与 `save_markdown` 实现 `< 50ms` 切换且断网可用；
+  - `apps/web/vite.mobile-editor.config.ts` 配置 **`VIRTUAL_NOOP_TASK_EMBED`** 虚拟模块将重型 ```` ```inkade-task ```` 交互面板与日期选择器图表隔离出移动端构建图，将 ```` ```inkade-task ```` 降级为轻量移动端状态卡片，防止桌面重包泄漏；
+  - `apps/mobile/scripts/mobile-editor-bundle-contract.ts` 将 `vendor-datepicker` 与 `vendor-pdf` / `vendor-graph` / `vendor-calendar` / `vendor-temporal` / Service Worker 一并列入 `FORBIDDEN_MOBILE_EDITOR_TOKENS`，以 **`7.00 MiB` (`[WARN]`) 软基线 / `8.50 MiB` 硬天花板** 执行双重审计——当前 `bun run verify:mobile-editor` 实测双目录 **`7.02 MiB` / `73` 文件（`7,356,210` 字节）** 与 73 文件 SHA-256 双向一致，触发非阻断 `[WARN]` 并 `[PASS]` 通过。
 
 ### 4.3 2026 MIT 依赖选型清单（全部通过 `check:licenses`）
 

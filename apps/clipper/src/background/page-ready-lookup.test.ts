@@ -36,7 +36,7 @@ describe("@inkade/clipper automatic page lookup privacy", () => {
       requested.push(
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
       );
-      return Promise.resolve(jsonResponse({ found: false, document: null, highlights: [] }));
+      return Promise.resolve(jsonResponse({ found: false, document: null, comments: [] }));
     }) as unknown as typeof globalThis.fetch;
 
     await handlePageReady(23, "https://example.com/toolbar-only?token=SECRET#frag");
@@ -61,7 +61,7 @@ describe("@inkade/clipper automatic page lookup privacy", () => {
       requested.push(
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
       );
-      return Promise.resolve(jsonResponse({ found: false, document: null, highlights: [] }));
+      return Promise.resolve(jsonResponse({ found: false, document: null, comments: [] }));
     }) as unknown as typeof globalThis.fetch;
 
     await handlePageReady(

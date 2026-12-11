@@ -16,6 +16,7 @@ import { GraphToolbar } from "./GraphToolbar.tsx";
 function makeNode(id: string, spaceId: string): WorkspaceGraphNode {
   return {
     id: asDocumentId(id),
+    entityType: "document",
     title: `Node ${id}`,
     slug: id,
     kind: "article",

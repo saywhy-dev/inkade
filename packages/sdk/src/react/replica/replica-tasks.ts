@@ -1,26 +1,19 @@
 import {
-  asDocumentTaskId,
-  asOutlineNodeId,
-  classifyTaskBucket,
-  extractMarkdownTasks,
   normalizeTagKey,
-  slotForScheduledStartMin,
-  todayLocalDateString,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type WorkspaceTaskItem,
-  type WorkspaceTaskSubtask,
+  type TaskId,
+  type TaskRecord,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { ListTasksParams } from "../../client.ts";
 import {
   compareLexicalAsc,
   hasBootstrappedReplica,
-  isStoredDocumentRecord,
-  isStoredOutlineNode,
-} from "./replica-readers.ts";
+  isStoredEntityTagRecord,
+  isStoredTaskRecord,
+  isStoredWorkflowStateRecord,
+} from "./replica-reader-primitives.ts";
 
 const REPLICA_TASK_PRIORITY_RANK: Readonly<Record<string, number>> = {
   p1: 1,
@@ -30,251 +23,157 @@ const REPLICA_TASK_PRIORITY_RANK: Readonly<Record<string, number>> = {
   none: 5,
 };
 
-interface ReplicaTaskFilterPredicates {
-  readonly docMatches: (doc: DocumentRecord) => boolean;
-  readonly taskMatches: (task: {
-    readonly completed: boolean;
-    readonly priority: OutlineNode["priority"];
-    readonly scheduledDate: string | null;
-    readonly dueDate: string | null;
-  }) => boolean;
-}
-
-function sortReplicaTaskItems(items: WorkspaceTaskItem[]): WorkspaceTaskItem[] {
-  return [...items].sort((a, b) => {
-    const schedA = a.node.scheduledDate ?? "9999-12-31";
-    const schedB = b.node.scheduledDate ?? "9999-12-31";
+function sortReplicaTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
+  return [...tasks].sort((a, b) => {
+    const schedA = a.scheduledDate ?? "9999-12-31";
+    const schedB = b.scheduledDate ?? "9999-12-31";
     if (schedA !== schedB) return compareLexicalAsc(schedA, schedB);
-    const startA = a.node.scheduledStartMin ?? 9999;
-    const startB = b.node.scheduledStartMin ?? 9999;
+    const startA = a.scheduledStartMin ?? 9999;
+    const startB = b.scheduledStartMin ?? 9999;
     if (startA !== startB) return startA - startB;
-    const rankA = REPLICA_TASK_PRIORITY_RANK[a.node.priority ?? "none"] ?? 5;
-    const rankB = REPLICA_TASK_PRIORITY_RANK[b.node.priority ?? "none"] ?? 5;
+    const rankA = REPLICA_TASK_PRIORITY_RANK[a.priority] ?? 5;
+    const rankB = REPLICA_TASK_PRIORITY_RANK[b.priority] ?? 5;
     if (rankA !== rankB) return rankA - rankB;
-    return compareLexicalAsc(a.node.orderKey, b.node.orderKey);
+    const orderCmp = compareLexicalAsc(a.orderKey, b.orderKey);
+    return orderCmp !== 0 ? orderCmp : compareLexicalAsc(a.id, b.id);
   });
 }
 
-function buildTaskFilterPredicates(params: ListTasksParams): ReplicaTaskFilterPredicates {
-  const normalizedTag = params.tag !== undefined ? normalizeTagKey(params.tag) : null;
-  const todayIso = todayLocalDateString();
-  const statusFilter = params.status ?? "all";
-  const includeAnytime = params.includeAnytime !== false;
-
-  return {
-    docMatches(doc) {
-      if (params.spaceId !== undefined && doc.spaceId !== params.spaceId) return false;
-      if (normalizedTag !== null) {
-        const tags = Array.isArray(doc.tags) ? doc.tags : [];
-        if (!tags.some((t) => typeof t === "string" && normalizeTagKey(t) === normalizedTag)) {
-          return false;
-        }
-      }
-      return true;
-    },
-    taskMatches(task) {
-      if (statusFilter === "open" && task.completed) return false;
-      if (statusFilter === "completed" && !task.completed) return false;
-      if (params.priority !== undefined && (task.priority ?? null) !== params.priority) return false;
-      if (params.scheduledDate !== undefined && task.scheduledDate !== params.scheduledDate) {
-        return false;
-      }
-      if (params.dueDate !== undefined && task.dueDate !== params.dueDate) return false;
-      if (!includeAnytime && task.scheduledDate === null && task.dueDate === null) return false;
-      if (params.bucket !== undefined) {
-        const itemBucket = classifyTaskBucket(
-          {
-            checked: task.completed,
-            scheduledDate: task.scheduledDate,
-            dueDate: task.dueDate,
-          },
-          todayIso,
-        );
-        if (itemBucket !== params.bucket) return false;
-      }
-      return true;
-    },
-  };
+function isTaskCompleted(
+  task: TaskRecord,
+  statesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
+): boolean {
+  if (task.completedAt !== null) return true;
+  return statesById.get(task.statusId)?.category === "completed";
 }
 
-function toTaskDocumentSummary(doc: DocumentRecord): WorkspaceTaskItem["document"] {
-  return {
-    id: doc.id,
-    title: doc.title,
-    kind: doc.kind,
-    spaceId: doc.spaceId,
-    dailyDate: doc.dailyDate,
-    tags: Array.isArray(doc.tags) ? doc.tags : [],
-  };
-}
-
-function collectOutlineReplicaTasks(
-  outlineNodes: readonly OutlineNode[],
-  subtasksByParent: ReadonlyMap<OutlineNodeId, readonly WorkspaceTaskSubtask[]>,
-  activeDocs: ReadonlyMap<DocumentId, DocumentRecord>,
-  predicates: ReplicaTaskFilterPredicates,
-  docIdFilter?: DocumentId,
-): WorkspaceTaskItem[] {
-  const items: WorkspaceTaskItem[] = [];
-  for (const node of outlineNodes) {
-    if (node.checked === null) continue;
-    if (docIdFilter !== undefined && node.documentId !== docIdFilter && node.sourceDocId !== docIdFilter) {
-      continue;
-    }
-    const doc = activeDocs.get(node.documentId);
-    if (!doc || !predicates.docMatches(doc)) continue;
-    const effectiveScheduledDate = node.scheduledDate ?? doc.dailyDate ?? null;
-    if (
-      !predicates.taskMatches({
-        completed: node.checked === true,
-        priority: node.priority ?? null,
-        scheduledDate: effectiveScheduledDate,
-        dueDate: node.dueDate ?? null,
-      })
-    ) {
-      continue;
-    }
-    const subtasks = subtasksByParent.get(node.id);
-    items.push({
-      taskId: node.id,
-      sourceEngine: "outline",
-      blockKey: node.id,
-      lineIndex: null,
-      node:
-        effectiveScheduledDate !== node.scheduledDate
-          ? { ...node, scheduledDate: effectiveScheduledDate }
-          : node,
-      document: toTaskDocumentSummary(doc),
-      bindings: [],
-      ...(subtasks && subtasks.length > 0 ? { subtasks } : {}),
-    });
+function matchesTaskScalarFields(task: TaskRecord, params: ListTasksParams): boolean {
+  const checks: ReadonlyArray<readonly [unknown, unknown]> = [
+    [params.spaceId, task.spaceId],
+    [params.projectId, task.projectId],
+    [params.milestoneId, task.milestoneId],
+    [params.parentTaskId, task.parentTaskId],
+    [params.statusId, task.statusId],
+    [params.priority, task.priority],
+    [params.assigneeId, task.assigneeId],
+    [params.delegatedBindingId, task.delegatedBindingId],
+    [params.scheduledDate, task.scheduledDate],
+    [params.dueDate, task.dueDate],
+  ];
+  for (const [expected, actual] of checks) {
+    if (expected !== undefined && actual !== expected) return false;
   }
-  return items;
+  return true;
 }
 
-function collectMarkdownReplicaTasks(
-  activeDocs: ReadonlyMap<DocumentId, DocumentRecord>,
-  predicates: ReplicaTaskFilterPredicates,
-  docIdFilter?: DocumentId,
-): WorkspaceTaskItem[] {
-  const items: WorkspaceTaskItem[] = [];
-  for (const doc of activeDocs.values()) {
-    if (docIdFilter !== undefined && doc.id !== docIdFilter) continue;
-    if (doc.kind === "outline" || !predicates.docMatches(doc)) continue;
-    const md = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
-    if (!md.includes("[ ]") && !md.includes("[x]") && !md.includes("[X]")) continue;
-    for (const task of extractMarkdownTasks(md)) {
-      if (
-        !predicates.taskMatches({
-          completed: task.completed,
-          priority: task.priority,
-          scheduledDate: task.scheduledDate,
-          dueDate: task.dueDate,
-        })
-      ) {
-        continue;
-      }
-      const syntheticId = asDocumentTaskId(`tsk_${doc.id}_${task.blockKey}`);
-      const syntheticNode: OutlineNode = {
-        id: asOutlineNodeId(syntheticId),
-        documentId: doc.id,
-        parentNodeId: null,
-        orderKey: String(task.lineIndex).padStart(6, "0"),
-        contentMarkdown: task.bodyMarkdown.trim().length > 0 ? task.bodyMarkdown : task.title,
-        contentText: task.title,
-        noteMarkdown: "",
-        noteText: "",
-        checked: task.completed,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        ...(task.priority ? { priority: task.priority } : {}),
-        ...(task.scheduledDate ? { scheduledDate: task.scheduledDate } : {}),
-        ...(task.scheduledStartMin !== null
-          ? {
-              scheduledStartMin: task.scheduledStartMin,
-              scheduledSlot: slotForScheduledStartMin(task.scheduledStartMin),
-            }
-          : {}),
-        ...(task.durationMin !== null ? { durationMin: task.durationMin } : {}),
-        ...(task.dueDate ? { dueDate: task.dueDate } : {}),
-        ...(task.recurrenceRule ? { recurrenceRule: task.recurrenceRule } : {}),
-        createdAt: doc.updatedAt,
-        updatedAt: doc.updatedAt,
-        deletedAt: null,
-      };
-      items.push({
-        taskId: syntheticId,
-        sourceEngine: "markdown",
-        blockKey: task.blockKey,
-        lineIndex: task.lineIndex,
-        node: syntheticNode,
-        document: toTaskDocumentSummary(doc),
-        bindings: [],
-      });
-    }
+function matchesTaskTag(
+  task: TaskRecord,
+  taskTagsById: ReadonlyMap<string, ReadonlySet<string>>,
+  normalizedTag: string,
+): boolean {
+  if (taskTagsById.get(task.id)?.has(normalizedTag)) return true;
+  const inlineTags: readonly string[] = task.tags ?? [];
+  return inlineTags.some((tag) => typeof tag === "string" && normalizeTagKey(tag) === normalizedTag);
+}
+
+function matchesTaskText(task: TaskRecord, normalizedQuery: string): boolean {
+  const haystacks = [task.title, task.descriptionText, task.taskKey ?? ""];
+  return haystacks.some((value) => value.toLowerCase().includes(normalizedQuery));
+}
+
+function matchesTaskFilter(
+  task: TaskRecord,
+  params: ListTasksParams,
+  statesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
+  taskTagsById: ReadonlyMap<string, ReadonlySet<string>>,
+  normalizedTag: string | null,
+  normalizedQuery: string | null,
+): boolean {
+  if (!params.includeTrashed && task.trashedAt !== null) return false;
+  if (!params.includeCompleted && isTaskCompleted(task, statesById)) return false;
+  if (!matchesTaskScalarFields(task, params)) return false;
+  if (params.statusCategory !== undefined) {
+    const state = statesById.get(task.statusId);
+    if (!state || state.category !== params.statusCategory) return false;
   }
-  return items;
+  if (normalizedTag !== null && !matchesTaskTag(task, taskTagsById, normalizedTag)) return false;
+  if (normalizedQuery && !matchesTaskText(task, normalizedQuery)) return false;
+  return true;
 }
 
-/**
- * Derives workspace tasks (outline checkbox nodes + markdown tasks in article/clip documents)
- * from `LocalReplicaStore`, matching server filter and bucket semantics when offline.
- */
+/** Reads and filters first-class `TaskRecord` entities purely from `replicaStore.listEntities("task", ...)`. */
 export async function readReplicaTasks(
   replicaStore: LocalReplicaStore,
   params: ListTasksParams = {},
-): Promise<WorkspaceTaskItem[] | null> {
-  const [meta, docEntities, nodeEntities] = await Promise.all([
+): Promise<TaskRecord[] | null> {
+  const listFilter = params.spaceId !== undefined ? { spaceId: params.spaceId } : undefined;
+  const [meta, taskEntities, stateEntities, entityTagEntities] = await Promise.all([
     replicaStore.getMeta(),
-    replicaStore.listEntities("document"),
-    replicaStore.listEntities("outline_node"),
+    replicaStore.listEntities("task", listFilter),
+    replicaStore.listEntities("workflow_state"),
+    replicaStore.listEntities("entity_tag", { scopeRootType: "task" }),
   ]);
 
-  if (!hasBootstrappedReplica(meta) && docEntities.length === 0 && nodeEntities.length === 0) {
+  if (!hasBootstrappedReplica(meta) && taskEntities.length === 0) {
     return null;
   }
 
-  const activeDocs = new Map<DocumentId, DocumentRecord>();
-  for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data)) continue;
-    const doc = entity.data;
-    if (typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) continue;
-    if (doc.visibility === "system_hidden") continue;
-    activeDocs.set(doc.id, doc);
-  }
-
-  const subtasksByParent = new Map<OutlineNodeId, WorkspaceTaskSubtask[]>();
-  const outlineNodes: OutlineNode[] = [];
-  for (const entity of nodeEntities) {
-    if (!isStoredOutlineNode(entity.data) || entity.data.deletedAt !== null) continue;
-    const node = entity.data;
-    outlineNodes.push(node);
-    if (node.parentNodeId && node.checked !== null) {
-      const list = subtasksByParent.get(node.parentNodeId) ?? [];
-      list.push({
-        id: node.id,
-        contentMarkdown: node.contentMarkdown,
-        contentText: node.contentText,
-        checked: node.checked === true,
-      });
-      subtasksByParent.set(node.parentNodeId, list);
+  const statesById = new Map<WorkflowStateId, WorkflowStateRecord>();
+  for (const entity of stateEntities) {
+    if (isStoredWorkflowStateRecord(entity.data)) {
+      statesById.set(entity.data.id, entity.data);
     }
   }
 
-  const predicates = buildTaskFilterPredicates(params);
-  const items: WorkspaceTaskItem[] = [
-    ...(params.sourceEngine === undefined || params.sourceEngine === "outline"
-      ? collectOutlineReplicaTasks(outlineNodes, subtasksByParent, activeDocs, predicates, params.docId)
-      : []),
-    ...(params.sourceEngine === undefined || params.sourceEngine === "markdown"
-      ? collectMarkdownReplicaTasks(activeDocs, predicates, params.docId)
-      : []),
-  ];
+  const taskTagsById = new Map<string, Set<string>>();
+  for (const entity of entityTagEntities) {
+    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
+    if (entity.data.entityType !== "task") continue;
+    let set = taskTagsById.get(entity.data.entityId);
+    if (!set) {
+      set = new Set<string>();
+      taskTagsById.set(entity.data.entityId, set);
+    }
+    set.add(normalizeTagKey(entity.data.tagKey));
+  }
 
-  const sorted = sortReplicaTaskItems(items);
+  const normalizedTag = params.tag !== undefined ? normalizeTagKey(params.tag) : null;
+  const normalizedQuery = params.q?.trim().toLowerCase() || null;
+
+  const matched: TaskRecord[] = [];
+  for (const entity of taskEntities) {
+    if (!isStoredTaskRecord(entity.data)) continue;
+    if (
+      matchesTaskFilter(
+        entity.data,
+        params,
+        statesById,
+        taskTagsById,
+        normalizedTag,
+        normalizedQuery,
+      )
+    ) {
+      matched.push(entity.data);
+    }
+  }
+
+  const sorted = sortReplicaTasks(matched);
   const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
   const end = params.limit !== undefined && params.limit >= 0 ? offset + params.limit : undefined;
   return sorted.slice(offset, end);
+}
+
+export async function readReplicaTask(
+  replicaStore: LocalReplicaStore,
+  taskId: TaskId,
+): Promise<TaskRecord | null> {
+  const entity = await replicaStore.getEntity("task", taskId);
+  return entity && isStoredTaskRecord(entity.data) ? entity.data : null;
+}
+
+export async function readReplicaTaskSubtasks(
+  replicaStore: LocalReplicaStore,
+  parentTaskId: TaskId,
+): Promise<TaskRecord[]> {
+  return (await readReplicaTasks(replicaStore, { parentTaskId, includeCompleted: true })) ?? [];
 }

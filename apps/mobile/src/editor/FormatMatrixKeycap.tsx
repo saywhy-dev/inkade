@@ -43,7 +43,7 @@ export interface FormatMatrixKeycapAppearance {
 /**
  * Resolves Bear 2 physical keycap geometry & surface tokens for inner, outer, and accent keys.
  */
-export function resolveFormatMatrixKeycapAppearance(
+function resolveFormatMatrixKeycapAppearance(
   theme: Pick<MobileTheme, "isDark" | "radii" | "colors">,
   zone: FormatMatrixTileZone,
   active: boolean,

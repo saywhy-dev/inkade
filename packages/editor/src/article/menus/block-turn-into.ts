@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/react";
 import { ARTICLE_BLOCK_TYPE_MAP } from "../../core/editor-actions.ts";
 import type { BlockTurnIntoTarget } from "../types.ts";
 
-export const NON_CONVERTIBLE_ARTICLE_BLOCK_TYPES = new Set<string>([
+const NON_CONVERTIBLE_ARTICLE_BLOCK_TYPES = new Set<string>([
   "image",
   "inkadeMathBlock",
   "inkadeColumns",

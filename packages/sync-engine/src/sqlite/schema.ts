@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS local_outbox_mutations (
   client_id TEXT NOT NULL,
   client_seq INTEGER NOT NULL,
   partition_key TEXT NOT NULL,
+  group_id TEXT,
   depends_on_json TEXT NOT NULL,
   op_json TEXT NOT NULL,
   status TEXT NOT NULL,
@@ -29,7 +30,9 @@ CREATE TABLE IF NOT EXISTS local_dead_letters (
   client_id TEXT NOT NULL,
   client_seq INTEGER NOT NULL,
   partition_key TEXT NOT NULL,
+  group_id TEXT,
   depends_on_json TEXT NOT NULL,
+  derived_from_mutation_id TEXT,
   op_json TEXT NOT NULL,
   error_code TEXT NOT NULL,
   error_message TEXT NOT NULL,
@@ -68,7 +71,7 @@ CREATE TABLE IF NOT EXISTS local_merge_reviews (
   merged_version INTEGER NOT NULL,
   base_content_markdown TEXT NOT NULL,
   merged_content_markdown TEXT NOT NULL,
-  orphaned_highlight_ids_json TEXT NOT NULL,
+  orphaned_comment_ids_json TEXT NOT NULL,
   merged_at TEXT NOT NULL,
   dismissed INTEGER NOT NULL
 );
@@ -97,7 +100,8 @@ CREATE TABLE IF NOT EXISTS local_replica_entities (
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
   space_id TEXT,
-  document_id TEXT,
+  scope_root_type TEXT,
+  scope_root_id TEXT,
   sync_seq INTEGER NOT NULL,
   version INTEGER,
   updated_at TEXT NOT NULL,
@@ -108,15 +112,15 @@ CREATE TABLE IF NOT EXISTS local_replica_entities (
 );
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_space
   ON local_replica_entities (entity_type, space_id);
-CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_doc
-  ON local_replica_entities (entity_type, document_id);
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_scope_root
+  ON local_replica_entities (entity_type, scope_root_id);
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_seq
   ON local_replica_entities (entity_type, sync_seq);
--- Tombstone cascade candidate lookups (document_id / space_id without a leading entity_type):
+-- Tombstone cascade candidate lookups (scope_root_id / space_id without a leading entity_type):
 -- composite (entity_type, ...) indexes cannot serve them, and a full scan reintroduces the
 -- O(deletes x replica) stall that buildCascadeCandidateFilters removes.
-CREATE INDEX IF NOT EXISTS idx_local_replica_entities_document
-  ON local_replica_entities (document_id);
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_scope_root
+  ON local_replica_entities (scope_root_id);
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_space
   ON local_replica_entities (space_id);
 
@@ -154,8 +158,24 @@ const initializedExecutors = new WeakMap<SqliteExecutor, Promise<void>>();
  * Initializes both strictly separated SQLite zones (Outbox Zone + Replica Zone + FTS5)
  * idempotently. Safe to call repeatedly across `expo-sqlite` and `bun:sqlite`.
  */
+async function ensureDeadLetterGroupColumns(executor: SqliteExecutor): Promise<void> {
+  const columns = await executor.all<{ readonly name: string }>(
+    "PRAGMA table_info(local_dead_letters)",
+  );
+  const existing = new Set(columns.map((c) => c.name));
+  if (!existing.has("group_id")) {
+    await executor.exec("ALTER TABLE local_dead_letters ADD COLUMN group_id TEXT;");
+  }
+  if (!existing.has("derived_from_mutation_id")) {
+    await executor.exec(
+      "ALTER TABLE local_dead_letters ADD COLUMN derived_from_mutation_id TEXT;",
+    );
+  }
+}
+
 export async function initializeSqliteSyncSchema(executor: SqliteExecutor): Promise<void> {
   await executor.exec(OUTBOX_ZONE_SCHEMA_SQL);
+  await ensureDeadLetterGroupColumns(executor);
   await executor.exec(REPLICA_ZONE_SCHEMA_SQL);
 }
 

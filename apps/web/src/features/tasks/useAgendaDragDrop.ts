@@ -7,7 +7,7 @@ import { Draggable } from "@fullcalendar/react/interaction";
 import {
   formatLocalIsoDate,
   slotForScheduledStartMin,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
 import type React from "react";
 import { useEffect } from "react";
@@ -30,7 +30,7 @@ function extractPatchFromEvent(
     return {
       scheduledDate,
       scheduledStartMin: null,
-      scheduledSlot: "today",
+      scheduledSlot: null,
     };
   }
   const startMin = Math.max(
@@ -51,9 +51,9 @@ function extractPatchFromEvent(
 export interface UseAgendaDragDropOptions {
   readonly anytimeRef: React.RefObject<HTMLDivElement | null>;
   readonly readonly: boolean;
-  readonly tasksByTargetId: ReadonlyMap<string, WorkspaceTaskItem>;
+  readonly tasksById: ReadonlyMap<string, TaskRecord>;
   readonly onUpdateSchedule: (
-    item: WorkspaceTaskItem,
+    task: TaskRecord,
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
 }
@@ -61,7 +61,7 @@ export interface UseAgendaDragDropOptions {
 export function useAgendaDragDrop({
   anytimeRef,
   readonly,
-  tasksByTargetId,
+  tasksById,
   onUpdateSchedule,
 }: UseAgendaDragDropOptions) {
   useEffect(() => {
@@ -89,30 +89,28 @@ export function useAgendaDragDrop({
 
   const handleEventReceive = (info: EventReceiveInfo): void => {
     const taskId = info.draggedEl.getAttribute("data-fc-task-id") ?? info.event.id;
-    const item = tasksByTargetId.get(taskId);
-    const patch = item
+    const task = tasksById.get(taskId);
+    const patch = task
       ? extractPatchFromEvent(
           info.event.start,
           info.event.end,
           info.event.allDay,
-          item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
+          task.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
         )
       : null;
-    if (!item || !patch) {
+    if (!task || !patch) {
       info.event.remove();
       return;
     }
-    // Keep the projected event until the write settles: on success the task projection takes over,
-    // on failure the anytime row is still there, so either way no duplicate ghost is left behind.
     const settle = (): void => {
       info.event.remove();
     };
-    void Promise.resolve(onUpdateSchedule(item, patch)).then(settle, settle);
+    void Promise.resolve(onUpdateSchedule(task, patch)).then(settle, settle);
   };
 
   const handleEventDrop = (info: EventDropInfo): void => {
     const ext = info.event.extendedProps as Partial<AgendaEventExt>;
-    if (ext.kind !== "task" || !ext.item) {
+    if (ext.kind !== "task" || !ext.task) {
       info.revert();
       return;
     }
@@ -120,20 +118,20 @@ export function useAgendaDragDrop({
       info.event.start,
       info.event.end,
       info.event.allDay,
-      ext.item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
+      ext.task.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
     );
     if (!patch) {
       info.revert();
       return;
     }
-    void Promise.resolve(onUpdateSchedule(ext.item, patch)).catch(() => {
+    void Promise.resolve(onUpdateSchedule(ext.task, patch)).catch(() => {
       info.revert();
     });
   };
 
   const handleEventResize = (info: EventResizeDoneInfo): void => {
     const ext = info.event.extendedProps as Partial<AgendaEventExt>;
-    if (ext.kind !== "task" || !ext.item || !info.event.start || !info.event.end) {
+    if (ext.kind !== "task" || !ext.task || !info.event.start || !info.event.end) {
       info.revert();
       return;
     }
@@ -147,7 +145,7 @@ export function useAgendaDragDrop({
       scheduledStartMin: startMin,
       scheduledSlot: slotForScheduledStartMin(startMin),
     };
-    void Promise.resolve(onUpdateSchedule(ext.item, patch)).catch(() => {
+    void Promise.resolve(onUpdateSchedule(ext.task, patch)).catch(() => {
       info.revert();
     });
   };

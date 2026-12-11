@@ -1,17 +1,32 @@
 import { z } from "zod";
-import { documentIdSchema, spaceIdSchema, type DocumentId, type SpaceId } from "../ids.ts";
+import {
+  documentIdSchema,
+  projectIdSchema,
+  spaceIdSchema,
+  type SpaceId,
+} from "../ids.ts";
 import { coercedBooleanSchema } from "../normalizers.ts";
-import { documentKindSchema, type DocumentKind } from "./common.ts";
+import {
+  documentKindSchema,
+  entityTypeSchema,
+  type DocumentKind,
+  type EntityType,
+} from "./common.ts";
+import {
+  entityLinkRelationKindSchema,
+  type EntityLinkRelationKind,
+} from "./entity-link.ts";
 
 export const WORKSPACE_GRAPH_EDGE_KINDS = ["explicit", "mirror", "semantic"] as const;
 export type WorkspaceGraphEdgeKind = (typeof WORKSPACE_GRAPH_EDGE_KINDS)[number];
 export const workspaceGraphEdgeKindSchema = z.enum(WORKSPACE_GRAPH_EDGE_KINDS);
 
 export interface WorkspaceGraphNode {
-  readonly id: DocumentId;
+  readonly id: string;
+  readonly entityType: EntityType;
   readonly title: string;
-  readonly slug: string;
-  readonly kind: DocumentKind;
+  readonly slug?: string | null | undefined;
+  readonly kind?: DocumentKind | null | undefined;
   readonly spaceId: SpaceId;
   readonly tags: readonly string[];
   readonly updatedAt: string;
@@ -20,8 +35,11 @@ export interface WorkspaceGraphNode {
 
 export interface WorkspaceGraphEdge {
   readonly id: string;
-  readonly source: DocumentId;
-  readonly target: DocumentId;
+  readonly sourceType: EntityType;
+  readonly source: string;
+  readonly targetType: EntityType;
+  readonly target: string;
+  readonly relationKind?: EntityLinkRelationKind | undefined;
   readonly kind: WorkspaceGraphEdgeKind;
   readonly weight: number;
 }
@@ -33,6 +51,8 @@ export interface WorkspaceGraph {
 
 export const workspaceGraphQuerySchema = z.object({
   spaceId: spaceIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  entityTypes: z.array(entityTypeSchema).max(20).optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().trim().min(1).optional(),
   includeSemantic: coercedBooleanSchema.optional(),
@@ -43,5 +63,13 @@ export type WorkspaceGraphQuery = z.infer<typeof workspaceGraphQuerySchema>;
 
 export const linkDocumentTargetInputSchema = z.object({
   targetDocumentId: documentIdSchema,
+  relationKind: entityLinkRelationKindSchema.optional(),
 });
 export type LinkDocumentTargetInput = z.infer<typeof linkDocumentTargetInputSchema>;
+
+export const linkEntityTargetInputSchema = z.object({
+  targetType: entityTypeSchema,
+  targetId: z.string().trim().min(1).max(160),
+  relationKind: entityLinkRelationKindSchema.default("relates_to"),
+});
+export type LinkEntityTargetInput = z.input<typeof linkEntityTargetInputSchema>;

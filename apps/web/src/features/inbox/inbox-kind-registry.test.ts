@@ -48,7 +48,7 @@ describe("inbox-kind-registry & inbox-presenter", () => {
     });
     const binding = makeTestBinding({
       id: asThreadBindingId("bnd_1"),
-      documentId: docDigest.id,
+      target: { entityType: "document", entityId: docDigest.id },
       status: "waiting_input",
       pendingApproval: {
         id: asApprovalId("apr_1"),
@@ -100,8 +100,9 @@ describe("inbox-kind-registry & inbox-presenter", () => {
         unread: true,
         snoozedUntil: null,
         conflict: {
+          entityKey: `document:${docDigest.id}`,
           scope: "document",
-          documentId: docDigest.id,
+          target: { entityType: "document", entityId: docDigest.id },
           nodeId: null,
           reason: "overlap",
           bindingIds: [binding.id],

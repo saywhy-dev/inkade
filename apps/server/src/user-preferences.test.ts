@@ -59,7 +59,7 @@ describe("Phase 36 — User Preferences Server Persistence & SSE Sync", () => {
       name: "Scoped Agent Prefs",
       scope: {
         spaceIds: [DEFAULT_SPACE_IDS.daily],
-        allowedKinds: ["outline"],
+        allowedEntityTypes: ["outline_node"],
         permission: "write",
         includeDescendants: true,
         denyHardDelete: true,

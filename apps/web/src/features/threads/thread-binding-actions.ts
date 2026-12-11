@@ -1,5 +1,12 @@
 import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
-import { ArchiveIcon, CheckCircleIcon, EyeIcon, RotateCcwIcon, UnlinkIcon } from "@inkade/ui/icons";
+import {
+  ArchiveIcon,
+  CheckCircleIcon,
+  CloseCircleIcon,
+  EyeIcon,
+  RotateCcwIcon,
+  UnlinkIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 
 export type BindingActionPatch = {
@@ -8,11 +15,13 @@ export type BindingActionPatch = {
 };
 
 export interface BindingActionDescriptor {
-  readonly id: "mark_read" | "retry" | "mark_completed" | "archive" | "unbind";
+  readonly id: "mark_read" | "retry" | "mark_completed" | "cancel" | "release" | "archive" | "unbind";
   readonly labelKey:
     | "threads.markRead"
     | "agentControl.awayActionRetry"
     | "threads.markCompleted"
+    | "threads.cancelThread"
+    | "threads.releaseThread"
     | "threads.archiveThread"
     | "threads.unbindThread";
   readonly Icon: React.ComponentType<{ readonly className?: string | undefined }>;
@@ -37,18 +46,34 @@ export const BINDING_ACTION_DESCRIPTORS: readonly BindingActionDescriptor[] = [
     id: "retry",
     labelKey: "agentControl.awayActionRetry",
     Icon: RotateCcwIcon,
-    whenInMenu: (binding) => binding.status === "failed",
+    whenInMenu: (binding) =>
+      binding.status === "failed" || binding.status === "canceled" || binding.status === "expired",
     patch: { status: "queued" },
   },
   {
     id: "mark_completed",
     labelKey: "threads.markCompleted",
     Icon: CheckCircleIcon,
-    whenInMenu: (binding) => binding.status !== "completed",
+    whenInMenu: (binding) =>
+      binding.status !== "completed" && binding.status !== "canceled" && binding.status !== "expired",
     whenInFooter: (binding, hasPendingApproval) =>
       binding.status === "waiting_input" && !hasPendingApproval,
     footerVariant: "outline",
     patch: { status: "completed", unreadResult: false },
+  },
+  {
+    id: "cancel",
+    labelKey: "threads.cancelThread",
+    Icon: CloseCircleIcon,
+    whenInMenu: (binding) =>
+      (binding.status === "queued" || binding.status === "running" || binding.status === "waiting_input") &&
+      binding.cancelRequestedAt === null,
+  },
+  {
+    id: "release",
+    labelKey: "threads.releaseThread",
+    Icon: UnlinkIcon,
+    whenInMenu: (binding) => binding.releasedAt === null,
   },
   {
     id: "archive",

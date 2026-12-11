@@ -7,10 +7,10 @@ import type { ExecutionContext } from "../execution-context.ts";
 
 export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDispatcher {
   const { services, documentRepo, logger } = deps;
-  const attachmentDataDir = (services.attachment as { readonly dataDir?: string } | undefined)?.dataDir;
   const serverInstanceId =
     deps.serverInstanceId ??
-    resolveOrCreateServerInstanceId(deps.dataDir ?? attachmentDataDir ?? ":memory:");
+    services.serverInstanceId ??
+    resolveOrCreateServerInstanceId(deps.dataDir ?? ":memory:");
   const handlers = createHandlers(deps, documentRepo, logger, serverInstanceId);
 
   return {

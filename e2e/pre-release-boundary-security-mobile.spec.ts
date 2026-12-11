@@ -269,6 +269,20 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
       title: spaceBTitle,
       contentMarkdown: `# ${spaceBTitle}\n\n- [ ] ${spaceBTask}`,
     });
+    const spaceBTaskRes = await apiJson<{ readonly task: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: spaceBId,
+          title: spaceBTask,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(spaceBTaskRes.status).toBe(201);
+    seeder.trackTask(spaceBTaskRes.body.task.id);
 
     const roToken = await seeder.createToken({
       name: `ReadOnlyBob-${suffix}`,
@@ -327,6 +341,7 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
 
   test("4. Mobile viewport (390x844) delivers zero horizontal overflow online & offline, readable Mermaid SVG, and 1-tap TaskDetailDrawer", async ({
     browser,
+    request,
     seeder,
     baseURL,
   }) => {
@@ -353,6 +368,20 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
         "```",
       ].join("\n"),
     });
+    const mobileTaskRes = await apiJson<{ readonly task: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(mobileTaskRes.status).toBe(201);
+    seeder.trackTask(mobileTaskRes.body.task.id);
 
     const context = await browser.newContext({
       baseURL: appOrigin,

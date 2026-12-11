@@ -43,6 +43,7 @@ interface SentinelSelectSharedProps<T extends string> {
 function SentinelSelect<T extends string>({
   sentinel,
   sentinelLabel,
+  preferPlaceholderWhenNull = false,
   value,
   onValueChange,
   options,
@@ -62,6 +63,7 @@ function SentinelSelect<T extends string>({
 }: SentinelSelectSharedProps<T> & {
   readonly sentinel: string;
   readonly sentinelLabel: string;
+  readonly preferPlaceholderWhenNull?: boolean | undefined;
 }): React.ReactElement {
   const items = useMemo(() => {
     if (!options) return undefined;
@@ -74,8 +76,17 @@ function SentinelSelect<T extends string>({
   const rawValue = value === null ? sentinel : value;
 
   const selectedOption = options?.find((opt) => opt.value === value);
-  const displayValue =
-    value === null ? sentinelLabel : selectedOption ? selectedOption.label : undefined;
+  let displayValue: React.ReactNode;
+  if (value === null) {
+    displayValue =
+      preferPlaceholderWhenNull && placeholder !== undefined ? (
+        <span className="truncate text-muted-foreground">{placeholder}</span>
+      ) : (
+        sentinelLabel
+      );
+  } else if (selectedOption) {
+    displayValue = selectedOption.label;
+  }
 
   return (
     <Select
@@ -135,7 +146,14 @@ export function OptionalSelect<T extends string = string>({
   emptyLabel,
   ...props
 }: OptionalSelectProps<T>): React.ReactElement {
-  return <SentinelSelect {...props} sentinel={NONE_SENTINEL} sentinelLabel={emptyLabel} />;
+  return (
+    <SentinelSelect
+      {...props}
+      preferPlaceholderWhenNull
+      sentinel={NONE_SENTINEL}
+      sentinelLabel={emptyLabel}
+    />
+  );
 }
 
 export interface FilterSelectProps<T extends string = string>

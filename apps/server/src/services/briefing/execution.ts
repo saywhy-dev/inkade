@@ -13,9 +13,9 @@ import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { extractUpstreamErrorMessage } from "../ai-provider-factory.ts";
 import { redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
-import { assertScope } from "../scope-guard.ts";
 import { gatherBriefingEvidence } from "./evidence.ts";
 import { dispatchExternalWakeup } from "./external-wakeup.ts";
+import { authorizeBriefingJobRuntimeTargetOp } from "./job-ops.ts";
 import { runBuiltinRagBriefing } from "./rag-runner.ts";
 import { resolveExecutionScope } from "./schedule.ts";
 import type { BriefingRuntimeTransport, BriefingServiceDeps } from "./types.ts";
@@ -78,6 +78,8 @@ async function recordFailedBriefingRun(params: {
           action: "briefing.run.failed",
           resource: `briefing-job:${job.id}`,
           spaceId: targetSpaceId,
+          entityType: job.targetEntityType ?? "space",
+          entityId: job.targetEntityId ?? targetSpaceId,
           decision: "allowed",
           summary: `Briefing "${job.name}" failed: ${errorMessage}`,
           reversible: false,
@@ -136,7 +138,6 @@ export async function executeBriefingJob(params: {
     callerPrincipal,
     job,
     allSpaces,
-    targetSpaceId,
     triggerKind,
     simulateError,
     ctx,
@@ -156,22 +157,18 @@ export async function executeBriefingJob(params: {
       ? { ...callerPrincipal, scope: effectiveScope, actorType: "agent" }
       : { ...callerPrincipal, scope: effectiveScope };
 
-  // Validate effective scope against the target BEFORE executing or creating anything.
+  // Validate effective scope against the live target entity & space BEFORE executing or creating anything.
   const requiredTargetPerm =
     job.executionPath === "external_ade"
       ? "append"
       : job.target.mode === "daily_section"
         ? "append"
         : "write";
-  assertScope(
-    effectiveScope,
+  const effectiveTargetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
+    deps,
+    executionPrincipal,
+    job,
     requiredTargetPerm,
-    {
-      spaceId: targetSpaceId,
-      kind: job.target.mode === "daily_section" ? "outline" : "article",
-      tags: job.target.tags,
-      resourceType: "space",
-    },
     allSpaces,
   );
 
@@ -191,7 +188,7 @@ export async function executeBriefingJob(params: {
       job,
       runId: run.id,
       batchId,
-      targetSpaceId,
+      targetSpaceId: effectiveTargetSpaceId,
       startedMs,
       rawMessage,
       execCtx: ctx,
@@ -210,7 +207,7 @@ export async function executeBriefingJob(params: {
         job,
         run,
         batchId,
-        targetSpaceId,
+        targetSpaceId: effectiveTargetSpaceId,
         allSpaces,
         evidence,
         triggerKind,
@@ -226,7 +223,7 @@ export async function executeBriefingJob(params: {
       job,
       run,
       batchId,
-      targetSpaceId,
+      targetSpaceId: effectiveTargetSpaceId,
       allSpaces,
       evidence,
       startedMs,

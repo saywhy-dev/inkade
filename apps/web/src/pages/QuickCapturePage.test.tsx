@@ -1,6 +1,12 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId, type Space } from "@inkade/core";
+import {
+  asDocumentId,
+  asSpaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_MAX_PROTOCOL_VERSION,
+  type Space,
+} from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -70,7 +76,8 @@ function setNavigatorOnline(value: boolean): void {
 
 function buildSyncPullResponse() {
   return {
-    protocolVersion: 1,
+    protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: "srv_test_1",
     syncEpoch: "epoch_1",
     serverCurrentSeq: 1,
@@ -93,7 +100,8 @@ function buildSyncPushAck(body: unknown) {
     readonly mutations?: readonly { readonly mutationId: string; readonly op: RecordedPushOp }[];
   };
   return {
-    protocolVersion: 1,
+    protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     syncEpoch: "epoch_1",
     serverCurrentSeq: 2,
     results: (payload.mutations ?? []).map((m) => ({

@@ -1,11 +1,12 @@
 import {
+  asDocumentId,
   evaluateScopeAccess,
   formatDocumentWikilinkTarget,
   InkadeError,
   isSystemInternalDocument,
   type DocumentId,
-  type DocumentLink,
   type DocumentRecord,
+  type EntityLinkRecord,
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
@@ -32,28 +33,46 @@ export async function listBacklinksOp(
   deps: DocumentServiceDeps,
   principal: Principal,
   documentId: DocumentId,
-): Promise<readonly DocumentLink[]> {
+): Promise<readonly EntityLinkRecord[]> {
   await getDocumentOp(deps, principal, documentId);
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  const links = await deps.repos.revisionLinkRepo.listBacklinks(principal.workspaceId, documentId);
+  const links = await deps.repos.entityLinkRepo.listBacklinks(
+    principal.workspaceId,
+    "document",
+    documentId,
+  );
   if (links.length === 0) return [];
 
   const sourceDocs = new Map<DocumentId, DocumentRecord | null>();
-  const uniqueSourceIds = [...new Set(links.map((link) => link.sourceDocumentId))];
+  const uniqueDocIds = [
+    ...new Set(
+      links
+        .filter((link) => link.srcType === "document")
+        .map((link) => asDocumentId(link.srcId)),
+    ),
+  ];
   await Promise.all(
-    uniqueSourceIds.map(async (srcId) => {
+    uniqueDocIds.map(async (srcId) => {
       const doc = await deps.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
       sourceDocs.set(srcId, doc);
     }),
   );
 
   return links.filter((link) => {
-    const src = sourceDocs.get(link.sourceDocumentId);
-    if (!src || src.trashedAt !== null) return false;
+    if (link.srcType === "document") {
+      const src = sourceDocs.get(asDocumentId(link.srcId));
+      if (!src || src.trashedAt !== null) return false;
+      return evaluateScopeAccess(
+        principal.scope,
+        "read",
+        { entityType: "document", spaceId: src.spaceId, tags: src.tags },
+        allSpaces,
+      ).allowed;
+    }
     return evaluateScopeAccess(
       principal.scope,
       "read",
-      { spaceId: src.spaceId, kind: src.kind, tags: src.tags },
+      { entityType: link.srcType, spaceId: link.srcSpaceId },
       allSpaces,
     ).allowed;
   });
@@ -80,7 +99,7 @@ export async function promoteOutlineSubtreeToArticleOp(
   assertScope(
     principal.scope,
     "write",
-    { spaceId: input.targetSpaceId, kind: "article", tags },
+    { entityType: "document", spaceId: input.targetSpaceId, tags },
     allSpaces,
   );
 
@@ -89,7 +108,7 @@ export async function promoteOutlineSubtreeToArticleOp(
     assertScope(
       principal.scope,
       "write",
-      { spaceId: sourceDoc.spaceId, kind: sourceDoc.kind, tags: sourceDoc.tags },
+      { entityType: "document", spaceId: sourceDoc.spaceId, tags: sourceDoc.tags },
       allSpaces,
     );
   }
@@ -133,7 +152,7 @@ export async function promoteOutlineSubtreeToArticleOp(
     );
 
     publishDocumentEntityChanged(deps.sseHub, principal, sourceDoc, {
-      entity: "outline",
+      entity: "outline_node",
       action: "updated",
       entityId: updatedNode.id,
       relatedDocumentId: sourceDoc.id,
@@ -169,7 +188,7 @@ async function linkWikilinkToOutline(
   );
 
   publishDocumentEntityChanged(deps.sseHub, principal, sourceDoc, {
-    entity: "outline",
+    entity: "outline_node",
     action: "created",
     entityId: createdNode.id,
     relatedDocumentId: sourceDoc.id,
@@ -220,7 +239,7 @@ export async function linkDocumentTargetOp(
     assertScope(
       principal.scope,
       "write",
-      { spaceId: sourceDoc.spaceId, kind: sourceDoc.kind, tags: sourceDoc.tags },
+      { entityType: "document", spaceId: sourceDoc.spaceId, tags: sourceDoc.tags },
       allSpaces,
     );
   } catch (err) {
@@ -231,18 +250,19 @@ export async function linkDocumentTargetOp(
     assertScope(
       principal.scope,
       "read",
-      { spaceId: targetDoc.spaceId, kind: targetDoc.kind, tags: targetDoc.tags },
+      { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags },
       allSpaces,
     );
   } catch (err) {
     rethrowAsResourceNotFound(err, `Target document "${targetDocumentId}" not found`);
   }
 
-  const outgoing = await deps.repos.revisionLinkRepo.listOutgoingLinks(
+  const outgoing = await deps.repos.entityLinkRepo.listOutgoingLinks(
     principal.workspaceId,
+    "document",
     sourceDoc.id,
   );
-  if (outgoing.some((link) => link.targetDocumentId === targetDoc.id)) {
+  if (outgoing.some((link) => link.dstType === "document" && link.dstId === targetDoc.id)) {
     return { document: sourceDoc, linked: true, alreadyLinked: true, createdNodeId: null };
   }
 

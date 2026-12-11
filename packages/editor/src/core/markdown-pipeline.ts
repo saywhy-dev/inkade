@@ -9,6 +9,7 @@ import remarkRehype from "remark-rehype";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
 import {
+  remarkInkadeAgentMentions,
   remarkInkadeCallouts,
   remarkInkadeContainers,
   remarkInkadeHighlights,
@@ -22,6 +23,7 @@ export {
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
   parseWikilinkInner,
+  remarkInkadeAgentMentions,
   remarkInkadeCallouts,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
@@ -54,7 +56,12 @@ export function createInkadeRemarkPlugins(options?: InkadeRemarkOptions): Plugga
     plugins.push(remarkMath);
   }
   if (includeInkadeSyntax) {
-    plugins.push(remarkInkadeCallouts, remarkInkadeHighlights, remarkInkadeWikilinks);
+    plugins.push(
+      remarkInkadeCallouts,
+      remarkInkadeHighlights,
+      remarkInkadeWikilinks,
+      remarkInkadeAgentMentions,
+    );
   }
   return plugins;
 }

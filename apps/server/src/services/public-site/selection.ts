@@ -1,4 +1,6 @@
 import {
+  asDocumentId,
+  asOutlineNodeId,
   asSpaceId,
   evaluateViewQueryOnDocuments,
   fnv1a32,
@@ -19,7 +21,7 @@ import {
   type SavedViewFilter,
   type Space,
 } from "@inkade/core";
-import type { PropertySchemaRepo } from "@inkade/db";
+import type { EntityPropertyRepo } from "@inkade/db";
 import { collectSpaceSubtreeIds } from "../../lib/space-tree-utils.ts";
 import {
   degradeArtifactBlocksInMarkdown,
@@ -77,7 +79,7 @@ function matchesSavedViewFilter(
   return false;
 }
 
-export async function selectGardenDocsOp(
+async function selectGardenDocsOp(
   repos: PublicSiteServiceRepos,
   site: PublicSite,
 ): Promise<GardenDocsSelection> {
@@ -86,7 +88,7 @@ export async function selectGardenDocsOp(
   });
   const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
 
-  let schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null = null;
+  let schemas: Awaited<ReturnType<EntityPropertyRepo["listPropertySchemas"]>> | null = null;
   let matchingDocs: DocumentSummary[] = [];
 
   if (site.sourceType === "space") {
@@ -110,13 +112,13 @@ export async function selectGardenDocsOp(
     }
   } else {
     const [loadedSchemas, workspaceDocs, savedView] = await Promise.all([
-      repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId),
+      repos.entityPropertyRepo.listPropertySchemas(site.workspaceId, "document"),
       repos.documentRepo.listDocumentSummaries(site.workspaceId, {
         includeTrashed: false,
         includeSystem: false,
         limit: null,
       }),
-      repos.workspaceRepo.getSavedViewById(site.workspaceId, site.sourceId),
+      repos.savedViewRepo.getSavedViewById(site.workspaceId, site.sourceId),
     ]);
     schemas = loadedSchemas;
     if (savedView && isDocumentSavedView(savedView)) {
@@ -240,7 +242,7 @@ export async function resolveGardenContextOp(
   const activeSpaces = selection.activeSpaces;
   const schemas =
     selection.schemas ??
-    (await repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId));
+    (await repos.entityPropertyRepo.listPropertySchemas(site.workspaceId, "document"));
   const matchingDocs = selection.matchingDocs;
 
   const schemaBySpaceId = indexSpaceSchemaFields(schemas);
@@ -336,7 +338,7 @@ export async function resolvePublicDocDetailOp(
 
   const [rawOutlineNodes, rawBacklinks] = await Promise.all([
     doc.kind === "outline" ? repos.outlineRepo.listOutlineNodes(doc.id) : Promise.resolve(undefined),
-    repos.revisionLinkRepo.listBacklinks(ctx.site.workspaceId, doc.id),
+    repos.entityLinkRepo.listBacklinks(ctx.site.workspaceId, "document", doc.id),
   ]);
   const outlineNodes = rawOutlineNodes?.map((node) => ({
     ...node,
@@ -350,15 +352,17 @@ export async function resolvePublicDocDetailOp(
   const backlinkSeen = new Set<DocumentId>();
   const backlinks: PublicSiteBacklinkRef[] = [];
   for (const link of rawBacklinks) {
-    const src = visibleById.get(link.sourceDocumentId);
+    const srcDocId =
+      link.srcType === "document"
+        ? asDocumentId(link.srcId)
+        : link.srcType === "outline_node"
+          ? await repos.outlineRepo.findDocumentIdByNodeId(ctx.site.workspaceId, asOutlineNodeId(link.srcId))
+          : null;
+    if (!srcDocId) continue;
+    const src = visibleById.get(srcDocId);
     if (!src || src.id === doc.id || backlinkSeen.has(src.id)) continue;
     backlinkSeen.add(src.id);
-    backlinks.push({
-      id: src.id,
-      slug: src.slug,
-      title: resolveDocumentDisplayTitle(src),
-      excerpt: src.excerpt,
-    });
+    backlinks.push({ id: src.id, slug: src.slug, title: resolveDocumentDisplayTitle(src), excerpt: src.excerpt });
   }
 
   const validBlocks = extractValidInkadeViewBlocks(bodyMarkdown);

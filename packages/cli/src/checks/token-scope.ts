@@ -40,13 +40,20 @@ export async function buildTokenScopeCheck(
     const principalKind =
       typeof whoamiRes.data.principalKind === "string" ? whoamiRes.data.principalKind : "unknown";
     const tokenName = typeof whoamiRes.data.tokenName === "string" ? whoamiRes.data.tokenName : null;
+    const allowedEntityTypes = Array.isArray(scopeObj.allowedEntityTypes)
+      ? scopeObj.allowedEntityTypes
+      : null;
+    const emptyEntityScope = Array.isArray(allowedEntityTypes) && allowedEntityTypes.length === 0;
+    const baseSummary = ctx.token
+      ? `Token ${maskedTokenPrefix} active (${tokenName ?? principalKind}, permission=${permission}, spaces=${visibleSpaces.length})`
+      : `Authenticated via ${server.authMode ?? principalKind} session (permission=${permission}, spaces=${visibleSpaces.length})`;
 
     return {
       id: "token_scope",
-      status: "pass",
-      summary: ctx.token
-        ? `Token ${maskedTokenPrefix} active (${tokenName ?? principalKind}, permission=${permission}, spaces=${visibleSpaces.length})`
-        : `Authenticated via ${server.authMode ?? principalKind} session (permission=${permission}, spaces=${visibleSpaces.length})`,
+      status: emptyEntityScope ? "warn" : "pass",
+      summary: emptyEntityScope
+        ? `${baseSummary} (warning: allowedEntityTypes=[] yields fail-closed zero entity access)`
+        : baseSummary,
       details: {
         tokenConfigured: Boolean(ctx.token),
         tokenPrefix: maskedTokenPrefix,
@@ -55,7 +62,7 @@ export async function buildTokenScopeCheck(
         tokenName,
         permission,
         allowedSpaceIds: scopeObj.spaceIds ?? null,
-        allowedKinds: scopeObj.allowedKinds ?? null,
+        allowedEntityTypes,
         denyHardDelete: scopeObj.denyHardDelete ?? null,
         allowGovernanceMutation: scopeObj.allowGovernanceMutation === true,
         visibleSpaces: visibleSpaces.map((sp) => ({

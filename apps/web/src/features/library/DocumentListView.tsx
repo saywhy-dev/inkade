@@ -75,7 +75,7 @@ function LibraryBulkBarOverlay({
         onBulkAddTag={(tag) => bulkAddTagMutation.mutate(tag)}
         onBulkAsk={() =>
           useWorkspaceShellStore.getState().openAskWithScope({
-            contextMode: "documents",
+            contextMode: "entities",
             selectedDocIds: selectedDocs.map((d) => d.id),
             strictGrounded: true,
           })
@@ -120,9 +120,11 @@ function LibraryMainSurface({
         onOpenDocument={(docId, opts) =>
           state.navigation.openDocument(
             docId,
-            opts?.highlightId ? { highlight: opts.highlightId } : undefined,
+            opts?.commentId ? { comment: opts.commentId } : undefined,
           )
         }
+        onOpenProject={(projectId) => state.navigation.openProject(projectId)}
+        onOpenTasks={() => state.navigation.openTasks()}
         spaces={state.spaces}
         tagFilter={state.tagFilter}
       />

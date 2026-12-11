@@ -1,0 +1,149 @@
+import type {
+  PropertyFieldDefinition,
+  PropertySchemaScopeType,
+  SpaceId,
+  ProjectId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
+import {
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
+import { DatabaseIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useEffect, useMemo, useState } from "react";
+import { inkadeNotifier } from "../shell/notifier.ts";
+import { SpaceSchemaEditor } from "../shell/SpaceSchemaEditor.tsx";
+
+const EMPTY_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
+const EDITABLE_ENTITY_TYPES = ["document", "task", "project"] as const;
+type SchemaEntityOption = (typeof EDITABLE_ENTITY_TYPES)[number];
+
+export interface SpaceEntitySchemaDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly spaceId: SpaceId;
+  readonly spaceName: string;
+  readonly defaultEntityType?: SchemaEntityOption | undefined;
+  readonly lockEntityType?: boolean | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly readOnly?: boolean | undefined;
+}
+
+type EntityLabelKey = "entities.document" | "entities.task" | "entities.project";
+
+const ENTITY_LABEL_KEYS: Readonly<Record<SchemaEntityOption, EntityLabelKey>> = {
+  document: "entities.document",
+  task: "entities.task",
+  project: "entities.project",
+};
+
+/**
+ * V2 Entity Property Schema dialog supporting `document`, `task`, and `project` scopes
+ * over `@inkade/sdk/react`'s `useInkadePropertySchemas` and `useUpsertPropertySchemaMutation`.
+ */
+export function SpaceEntitySchemaDialog({
+  open,
+  onOpenChange,
+  spaceId,
+  spaceName,
+  defaultEntityType = "document",
+  lockEntityType = false,
+  projectId,
+  readOnly = false,
+}: SpaceEntitySchemaDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [entityType, setEntityType] = useState<SchemaEntityOption>(defaultEntityType);
+
+  useEffect(() => {
+    if (open) setEntityType(defaultEntityType);
+  }, [defaultEntityType, open]);
+
+  const scopeType: PropertySchemaScopeType = projectId && entityType === "project" ? "project" : "space";
+  const scopeId: string = scopeType === "project" && projectId ? projectId : spaceId;
+
+  const schemasQuery = useInkadePropertySchemas(
+    { entityType, scopeType, scopeId },
+    { enabled: open },
+  );
+  const currentFields = useMemo(() => {
+    const matched = (schemasQuery.data ?? []).find(
+      (s) => s.entityType === entityType && s.scopeType === scopeType && s.scopeId === scopeId,
+    );
+    return matched?.fields ?? EMPTY_SCHEMA_FIELDS;
+  }, [entityType, schemasQuery.data, scopeId, scopeType]);
+
+  const upsertMutation = useUpsertPropertySchemaMutation({
+    onSuccess: () => {
+      inkadeNotifier.success(t("schema.savedToast"));
+      onOpenChange(false);
+    },
+    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
+  });
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-2xl" data-testid="space-entity-schema-dialog">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <DatabaseIcon className="size-4 text-primary" />
+            <span>
+              {t("schema.drawerTitle")} · {spaceName}
+            </span>
+          </DialogTitle>
+          <DialogDescription>{t("schema.drawerSubtitle")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          {!lockEntityType ? (
+            <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("spaceHub.schemaEntityTypeLabel")}
+              </span>
+              <SegmentedControl size="sm">
+                {EDITABLE_ENTITY_TYPES.map((kind) => (
+                  <SegmentedControlItem
+                    data-testid={`schema-entity-type-${kind}`}
+                    key={kind}
+                    onClick={() => setEntityType(kind)}
+                    pressed={entityType === kind}
+                  >
+                    {t(ENTITY_LABEL_KEYS[kind])}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </div>
+          ) : null}
+
+          <SpaceSchemaEditor
+            fields={currentFields}
+            onSave={async (nextFields) => {
+              await upsertMutation.mutateAsync({
+                entityType,
+                scopeType,
+                scopeId,
+                spaceId,
+                fields: [...nextFields],
+              });
+            }}
+            readOnly={readOnly}
+            saving={upsertMutation.isPending}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
+            {t("common.close")}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

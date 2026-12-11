@@ -24,6 +24,77 @@ export interface SyncSettingsSectionProps {
   readonly onLayoutY?: ((y: number) => void) | undefined;
 }
 
+function SyncConflictRowLink({
+  conflictCount,
+  conflictRowFocused,
+  hapticsEnabled,
+  onOpenConflictSheet,
+}: {
+  readonly conflictCount: number;
+  readonly conflictRowFocused: boolean;
+  readonly hapticsEnabled: boolean;
+  readonly onOpenConflictSheet: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const hasConflicts = conflictCount > 0;
+  let conflictRowBg = theme.colors.subtleSurface;
+  let conflictRowBorder = theme.colors.surfaceRim;
+  if (hasConflicts) {
+    conflictRowBg = theme.isDark ? "rgba(251, 191, 36, 0.10)" : "rgba(217, 119, 6, 0.08)";
+    conflictRowBorder = theme.isDark ? "rgba(251, 191, 36, 0.24)" : "rgba(217, 119, 6, 0.20)";
+  } else if (conflictRowFocused) {
+    conflictRowBg = theme.colors.actionTintSubtle;
+  }
+  const conflictRowRadius = theme.radii.pill === 0 ? 0 : 14;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("mobile.settings.conflicts")}
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        onOpenConflictSheet();
+      }}
+      style={({ pressed }) => [
+        styles.conflictRow,
+        {
+          backgroundColor: conflictRowBg,
+          borderRadius: conflictRowRadius,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: conflictRowBorder,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      <ShieldWarningIcon
+        size={19}
+        color={hasConflicts ? theme.colors.warning : theme.colors.statusIconForeground}
+      />
+      <Text
+        style={[
+          styles.conflictRowTitle,
+          { color: hasConflicts ? theme.colors.warning : theme.colors.foreground },
+        ]}
+      >
+        {t("mobile.settings.conflicts")}
+      </Text>
+      <Text
+        style={[
+          styles.conflictRowCount,
+          theme.typography.tabularNums,
+          { color: hasConflicts ? theme.colors.warning : theme.colors.mutedForeground },
+        ]}
+      >
+        {String(conflictCount)}
+      </Text>
+      <AltArrowRightIcon
+        size={18}
+        color={hasConflicts ? theme.colors.warning : theme.colors.statusIconForeground}
+      />
+    </Pressable>
+  );
+}
+
 export function SyncSettingsSection({
   conflictRowFocused,
   onOpenConflictSheet,
@@ -43,19 +114,7 @@ export function SyncSettingsSection({
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = conflicts.length;
   const deadLetterCount = deadLetters.length;
-  const hasConflicts = conflictCount > 0;
-  const showTransientFocus = !hasConflicts && conflictRowFocused;
-
-  let conflictRowBg = theme.colors.subtleSurface;
-  let conflictRowBorder = theme.colors.surfaceRim;
-  if (hasConflicts) {
-    conflictRowBg = theme.isDark ? "rgba(251, 191, 36, 0.10)" : "rgba(217, 119, 6, 0.08)";
-    conflictRowBorder = theme.isDark ? "rgba(251, 191, 36, 0.24)" : "rgba(217, 119, 6, 0.20)";
-  } else if (showTransientFocus) {
-    conflictRowBg = theme.colors.actionTintSubtle;
-  }
-
-  const conflictRowRadius = theme.radii.pill === 0 ? 0 : 14;
+  const droppedLegacyCount = syncState?.droppedLegacyMutationsCount ?? 0;
   const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
@@ -85,54 +144,24 @@ export function SyncSettingsSection({
           label={t("mobile.offline.deadLetterSectionLabel")}
           value={t("mobile.offline.deadLetterCount", { count: deadLetterCount })}
           valueColor={deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground}
-          isLast
+          isLast={droppedLegacyCount === 0}
         />
+        {droppedLegacyCount > 0 ? (
+          <TelemetryRow
+            label={t("mobile.settings.droppedLegacyLabel")}
+            value={t("mobile.settings.droppedLegacyCount", { count: droppedLegacyCount })}
+            valueColor={theme.colors.warning}
+            isLast
+          />
+        ) : null}
       </SettingsTelemetryCard>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.settings.conflicts")}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onOpenConflictSheet();
-        }}
-        style={({ pressed }) => [
-          styles.conflictRow,
-          {
-            backgroundColor: conflictRowBg,
-            borderRadius: conflictRowRadius,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: conflictRowBorder,
-            opacity: pressed ? 0.8 : 1,
-          },
-        ]}
-      >
-        <ShieldWarningIcon
-          size={19}
-          color={conflictCount > 0 ? theme.colors.warning : theme.colors.statusIconForeground}
-        />
-        <Text
-          style={[
-            styles.conflictRowTitle,
-            { color: conflictCount > 0 ? theme.colors.warning : theme.colors.foreground },
-          ]}
-        >
-          {t("mobile.settings.conflicts")}
-        </Text>
-        <Text
-          style={[
-            styles.conflictRowCount,
-            theme.typography.tabularNums,
-            { color: conflictCount > 0 ? theme.colors.warning : theme.colors.mutedForeground },
-          ]}
-        >
-          {String(conflictCount)}
-        </Text>
-        <AltArrowRightIcon
-          size={18}
-          color={conflictCount > 0 ? theme.colors.warning : theme.colors.statusIconForeground}
-        />
-      </Pressable>
+      <SyncConflictRowLink
+        conflictCount={conflictCount}
+        conflictRowFocused={conflictRowFocused}
+        hapticsEnabled={hapticsEnabled}
+        onOpenConflictSheet={onOpenConflictSheet}
+      />
 
       <MobileActionButton
         disabled={!isOnline}

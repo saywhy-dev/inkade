@@ -88,7 +88,7 @@ export class PublicSiteService {
       }
       return;
     }
-    const view = await this.repos.workspaceRepo.getSavedViewById(workspaceId, sourceId);
+    const view = await this.repos.savedViewRepo.getSavedViewById(workspaceId, sourceId);
     if (!view) {
       throw new InkadeError("NOT_FOUND", `Saved view "${sourceId}" not found`);
     }

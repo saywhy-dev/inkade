@@ -1,31 +1,46 @@
 import {
   asDocumentId,
+  asTaskId,
   cleanDisplaySnippet,
   containsCjk,
   evaluateScopeAccess,
   InkadeError,
+  matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   type AgentBriefingJobRecord,
   type BriefingCitation,
   type DocumentId,
   type DocumentRecord,
+  type EntityType,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
+import { buildEntityScopePushdown } from "../scope-guard.ts";
+import { loadEntityTargetRecord, toLoadedScopeTarget, type LoadedEntityTarget } from "../wake/target-auth.ts";
+import { toTargetRepos } from "./job-ops.ts";
 import { extractClipSourceMeta, renderTemplateTokens } from "./render.ts";
 import type { BriefingServiceDeps, GatheredBriefingEvidence, OpenTaskSummary } from "./types.ts";
 
 interface CitationAccumulator {
   readonly list: BriefingCitation[];
   push(params: {
-    readonly docId: DocumentId;
+    readonly entityType: EntityType;
+    readonly entityId: string;
+    readonly docId?: DocumentId | undefined;
+    readonly projectId?: BriefingCitation["projectId"] | undefined;
     readonly title: string;
-    readonly kind: DocumentRecord["kind"];
+    readonly kind?: DocumentRecord["kind"] | undefined;
     readonly spaceId: SpaceId;
     readonly excerpt: string;
     readonly url?: string | undefined;
   }): void;
+}
+
+function isEntityTypeAllowedInScope(principal: Principal, entityType: EntityType): boolean {
+  const patterns = principal.scope.allowedEntityTypes;
+  if (!patterns) return true;
+  return patterns.some((pattern) => matchesEntityTypePattern(entityType, pattern));
 }
 
 function resolveEffectiveSourceSpaces(
@@ -46,28 +61,48 @@ function resolveEffectiveSourceSpaces(
 
 function createCitationAccumulator(): CitationAccumulator {
   const list: BriefingCitation[] = [];
-  const seenDocIds = new Set<DocumentId>();
+  const seenKeys = new Set<string>();
 
   return {
     list,
     push(params) {
-      if (seenDocIds.has(params.docId)) return;
-      seenDocIds.add(params.docId);
+      const dedupeKey = `${params.entityType}:${params.entityId}`;
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
       const cleanExcerpt = cleanDisplaySnippet(params.excerpt, {
         title: params.title,
         maxLength: 280,
       });
       list.push({
         index: list.length + 1,
-        docId: params.docId,
+        entityType: params.entityType,
+        entityId: params.entityId,
+        ...(params.docId !== undefined ? { docId: params.docId } : {}),
+        ...(params.projectId !== undefined ? { projectId: params.projectId } : {}),
         title: params.title,
-        kind: params.kind,
+        ...(params.kind !== undefined ? { kind: params.kind } : {}),
         spaceId: params.spaceId,
         excerpt: cleanExcerpt,
         ...(params.url ? { url: params.url } : {}),
       });
     },
   };
+}
+
+function pushClipSummaryCitation(
+  citations: CitationAccumulator,
+  summary: { readonly id: DocumentId; readonly title: string; readonly kind: DocumentRecord["kind"]; readonly spaceId: SpaceId; readonly excerpt: string; readonly sourceUrl?: string | undefined },
+): void {
+  citations.push({
+    entityType: "document",
+    entityId: summary.id,
+    docId: summary.id,
+    title: summary.title,
+    kind: summary.kind,
+    spaceId: summary.spaceId,
+    excerpt: summary.excerpt || summary.title,
+    url: summary.sourceUrl,
+  });
 }
 
 async function collectClipAndRssEvidence(
@@ -77,14 +112,13 @@ async function collectClipAndRssEvidence(
   effectiveSourceSpaces: SpaceId[] | undefined,
   citations: CitationAccumulator,
 ): Promise<void> {
-  if (job.sources.includeClipsLastDays <= 0 && !job.sources.includeRssFeeds) {
-    return;
-  }
+  if (!isEntityTypeAllowedInScope(principal, "document")) return;
+  if (job.sources.includeClipsLastDays <= 0 && !job.sources.includeRssFeeds) return;
 
   const clipSummaries = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
     spaceIds: effectiveSourceSpaces,
     kind: "clip",
-    allowedKinds: principal.scope.allowedKinds,
+    allowedEntityTypes: principal.scope.allowedEntityTypes,
     tagAllowlist: principal.scope.tagAllowlist,
     limit: Math.max(20, job.sources.maxItemsPerSource * 3),
   });
@@ -97,31 +131,13 @@ async function collectClipAndRssEvidence(
     const { isRss } = extractClipSourceMeta(summary);
     const createdMs = Date.parse(summary.createdAt);
     const withinWindow =
-      job.sources.includeClipsLastDays > 0 &&
-      (!Number.isFinite(createdMs) || createdMs >= cutoffMs);
+      job.sources.includeClipsLastDays > 0 && (!Number.isFinite(createdMs) || createdMs >= cutoffMs);
 
     if (isRss && job.sources.includeRssFeeds && rssCount < job.sources.maxItemsPerSource) {
-      citations.push({
-        docId: summary.id,
-        title: summary.title,
-        kind: summary.kind,
-        spaceId: summary.spaceId,
-        excerpt: summary.excerpt || summary.title,
-        url: summary.sourceUrl,
-      });
+      pushClipSummaryCitation(citations, summary);
       rssCount += 1;
-      continue;
-    }
-
-    if (!isRss && withinWindow && clipCount < job.sources.maxItemsPerSource) {
-      citations.push({
-        docId: summary.id,
-        title: summary.title,
-        kind: summary.kind,
-        spaceId: summary.spaceId,
-        excerpt: summary.excerpt || summary.title,
-        url: summary.sourceUrl,
-      });
+    } else if (!isRss && withinWindow && clipCount < job.sources.maxItemsPerSource) {
+      pushClipSummaryCitation(citations, summary);
       clipCount += 1;
     }
   }
@@ -133,6 +149,9 @@ async function collectContextPackEvidence(
   job: AgentBriefingJobRecord,
   citations: CitationAccumulator,
 ): Promise<string[]> {
+  if (!isEntityTypeAllowedInScope(principal, "document")) {
+    return [];
+  }
   const contextPackSlugs: string[] = [];
   for (const packId of job.sources.contextPackIds) {
     const pack = await deps.contextPackRepo.getContextPackById(principal.workspaceId, packId);
@@ -142,9 +161,13 @@ async function collectContextPackEvidence(
       contextPackSlugs.push(pack.slug);
       for (const item of rendered.items.slice(0, job.sources.maxItemsPerSource)) {
         citations.push({
-          docId: item.docId,
+          entityType: item.target.entityType,
+          entityId: item.target.entityId,
+          ...(item.target.entityType === "document"
+            ? { docId: asDocumentId(item.target.entityId) }
+            : {}),
           title: item.title,
-          kind: item.kind,
+          ...(item.kind ? { kind: item.kind } : {}),
           spaceId: item.spaceId,
           excerpt: item.content,
         });
@@ -163,47 +186,52 @@ async function collectOpenTaskEvidence(
   deps: BriefingServiceDeps,
   principal: Principal,
   job: AgentBriefingJobRecord,
+  allSpaces: readonly Space[],
   effectiveSourceSpaces: SpaceId[] | undefined,
   citations: CitationAccumulator,
 ): Promise<OpenTaskSummary[]> {
-  if (!job.sources.includeTasks) {
+  if (!job.sources.includeTasks || !deps.taskRepo) {
+    return [];
+  }
+  const pushdown = buildEntityScopePushdown(principal, allSpaces, "task", {
+    ...(effectiveSourceSpaces !== undefined ? { spaceIds: effectiveSourceSpaces } : {}),
+    includeTrashed: false,
+  });
+  if (pushdown.isEmpty) {
     return [];
   }
 
-  const taskRows = await deps.outlineRepo.listDocumentTasks(principal.workspaceId, {
-    status: "open",
-    spaceIds: effectiveSourceSpaces,
-    allowedKinds: principal.scope.allowedKinds,
-    tagAllowlist: principal.scope.tagAllowlist,
+  const listed = await deps.taskRepo.listTasks(principal.workspaceId, {
+    scope: pushdown.filter,
+    includeCompleted: false,
+    includeTrashed: false,
     limit: job.sources.maxItemsPerSource,
   });
 
   const openTasks: OpenTaskSummary[] = [];
-  const taskDocCache = new Map<DocumentId, SpaceId>();
-
-  for (const row of taskRows) {
+  for (const task of listed.tasks) {
+    const label = task.taskKey ? `${task.taskKey} ${task.title}` : task.title;
     openTasks.push({
-      title: row.task.title,
-      docId: row.task.docId,
-      docTitle: row.documentTitle,
-      dueDate: row.task.dueDate,
-      scheduledDate: row.task.scheduledDate,
+      entityType: "task",
+      taskId: task.id,
+      title: task.title,
+      spaceId: task.spaceId,
+      projectId: task.projectId,
+      taskKey: task.taskKey,
+      docTitle: label,
+      dueDate: task.dueDate,
+      scheduledDate: task.scheduledDate,
     });
-    let docSpaceId = taskDocCache.get(row.task.docId);
-    if (!docSpaceId) {
-      const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, row.task.docId);
-      docSpaceId = doc?.spaceId ?? row.task.spaceId;
-      taskDocCache.set(row.task.docId, docSpaceId);
-    }
-    const isZhTask = containsCjk(job.name + row.task.title);
+    const isZhTask = containsCjk(job.name + task.title);
     citations.push({
-      docId: row.task.docId,
-      title: row.documentTitle,
-      kind: row.documentKind,
-      spaceId: docSpaceId,
+      entityType: "task",
+      entityId: task.id,
+      projectId: task.projectId,
+      title: label,
+      spaceId: task.spaceId,
       excerpt: isZhTask
-        ? `未完待办：${row.task.title}${row.task.dueDate ? `（截止 ${row.task.dueDate}）` : ""}`
-        : `Open task: ${row.task.title}${row.task.dueDate ? ` (due ${row.task.dueDate})` : ""}`,
+        ? `未完待办：${label}${task.dueDate ? `（截止 ${task.dueDate}）` : ""}`
+        : `Open task: ${label}${task.dueDate ? ` (due ${task.dueDate})` : ""}`,
     });
   }
 
@@ -232,10 +260,15 @@ async function collectHybridSearchEvidence(
     if (allowedSourceSpaceSet && !allowedSourceSpaceSet.has(hit.spaceId)) {
       continue;
     }
+    const entityType = hit.entityType;
+    const docId = hit.documentId ?? (entityType === "document" ? asDocumentId(hit.entityId) : undefined);
     citations.push({
-      docId: asDocumentId(hit.docId),
+      entityType,
+      entityId: hit.entityId,
+      ...(docId !== undefined ? { docId } : {}),
+      ...(hit.projectId ? { projectId: hit.projectId } : {}),
       title: hit.title,
-      kind: hit.kind,
+      ...(hit.kind ? { kind: hit.kind } : {}),
       spaceId: hit.spaceId,
       excerpt: hit.snippet || hit.contentText,
     });
@@ -248,14 +281,17 @@ function formatEvidencePrompt(
 ): string {
   const evidenceBlocks = citations.map((cite) => {
     const urlPart = cite.url ? `\nURL: ${cite.url}` : "";
-    return `[${cite.index}] Title: ${cite.title} (docId: ${cite.docId}, kind: ${cite.kind})${urlPart}\nExcerpt: ${cite.excerpt}`;
+    const entityType = cite.entityType ?? "document";
+    const entityId = cite.entityId ?? cite.docId ?? "unknown";
+    const kindPart = cite.kind ? `, kind: ${cite.kind}` : "";
+    return `[${cite.index}] Title: ${cite.title} (${entityType}: ${entityId}${kindPart})${urlPart}\nExcerpt: ${cite.excerpt}`;
   });
   const taskBlock =
     openTasks.length > 0
       ? `\n\nOpen Tasks:\n${openTasks
           .map(
             (t) =>
-              `- ${t.title} (from ${t.docTitle}${t.dueDate ? `, due ${t.dueDate}` : t.scheduledDate ? `, scheduled ${t.scheduledDate}` : ""})`,
+              `- ${t.title} (${t.taskKey ?? t.taskId}${t.dueDate ? `, due ${t.dueDate}` : t.scheduledDate ? `, scheduled ${t.scheduledDate}` : ""})`,
           )
           .join("\n")}`
       : "";
@@ -263,33 +299,25 @@ function formatEvidencePrompt(
 }
 
 /**
- * Defence-in-depth scope verdict resolver used after every evidence collection step.
- *
- * The SQL scope pushdown already narrows the candidate rows, but briefing evidence is the last
- * hop before document titles/excerpts leave the server inside an external LLM prompt. Re-running
- * the canonical `evaluateScopeAccess` decision per document guarantees that a single upstream
- * scope gap (empty allow-slice, missed tag predicate, stale cache) can never leak out-of-scope
- * bodies to the configured provider.
+ * Defence-in-depth scope verdict resolver executed before any entity metadata/snippets leave
+ * the server for LLM synthesis or external wake dispatch.
  */
 function createScopeVerdictResolver(
   deps: BriefingServiceDeps,
   principal: Principal,
   allSpaces: readonly Space[],
-): (docId: DocumentId) => Promise<boolean> {
-  const cache = new Map<DocumentId, DocumentRecord | null>();
-  return async (docId: DocumentId): Promise<boolean> => {
-    let doc = cache.get(docId);
-    if (doc === undefined) {
-      doc = await deps.documentRepo.getDocumentById(principal.workspaceId, docId);
-      cache.set(docId, doc);
+): (entityType: EntityType, entityId: string) => Promise<boolean> {
+  const cache = new Map<string, LoadedEntityTarget | null>();
+  const targetRepos = toTargetRepos(deps);
+  return async (entityType: EntityType, entityId: string): Promise<boolean> => {
+    const key = `${entityType}:${entityId}`;
+    let loaded = cache.get(key);
+    if (loaded === undefined) {
+      loaded = await loadEntityTargetRecord(targetRepos, principal.workspaceId, { entityType, entityId });
+      cache.set(key, loaded);
     }
-    if (!doc || doc.trashedAt !== null) return false;
-    return evaluateScopeAccess(
-      principal.scope,
-      "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    ).allowed;
+    if (!loaded || loaded.trashed) return false;
+    return evaluateScopeAccess(principal.scope, "read", toLoadedScopeTarget(loaded), allSpaces).allowed;
   };
 }
 
@@ -301,48 +329,40 @@ export async function gatherBriefingEvidence(
 ): Promise<GatheredBriefingEvidence> {
   const effectiveSourceSpaces = resolveEffectiveSourceSpaces(principal, job, allSpaces);
   if (effectiveSourceSpaces && effectiveSourceSpaces.length === 0) {
-    return {
-      citations: [],
-      evidencePrompt: "",
-      openTasks: [],
-      contextPackSlugs: [],
-      allowedDocumentIds: [],
-    };
+    return { citations: [], evidencePrompt: "", openTasks: [], contextPackSlugs: [], allowedDocumentIds: [] };
   }
 
   const citations = createCitationAccumulator();
   await collectClipAndRssEvidence(deps, principal, job, effectiveSourceSpaces, citations);
   const contextPackSlugs = await collectContextPackEvidence(deps, principal, job, citations);
-  const collectedOpenTasks = await collectOpenTaskEvidence(
-    deps,
-    principal,
-    job,
-    effectiveSourceSpaces,
-    citations,
-  );
+  const collectedOpenTasks = await collectOpenTaskEvidence(deps, principal, job, allSpaces, effectiveSourceSpaces, citations);
   await collectHybridSearchEvidence(deps, principal, job, effectiveSourceSpaces, citations);
 
   const isInScope = createScopeVerdictResolver(deps, principal, allSpaces);
-
   const inScopeCitations: BriefingCitation[] = [];
   for (const citation of citations.list) {
-    if (!(await isInScope(citation.docId))) continue;
+    const entityType = citation.entityType ?? "document";
+    const entityId = citation.entityId ?? citation.docId;
+    if (!entityId || !(await isInScope(entityType, entityId))) continue;
     inScopeCitations.push({ ...citation, index: inScopeCitations.length + 1 });
   }
-  const inScopeCitationIds = new Set(inScopeCitations.map((citation) => citation.docId));
-  const openTasks = collectedOpenTasks.filter((task) => inScopeCitationIds.has(task.docId));
+  const visibleTaskIds = new Set(
+    inScopeCitations.filter((c) => c.entityType === "task" && c.entityId).map((c) => asTaskId(c.entityId!)),
+  );
+  const openTasks = collectedOpenTasks.filter((task) => visibleTaskIds.has(task.taskId));
+  const allowedDocumentIds = new Set<DocumentId>(
+    inScopeCitations.map((c) => c.docId).filter((id): id is DocumentId => id !== undefined),
+  );
 
-  const scopedDocs = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
-    spaceIds: effectiveSourceSpaces,
-    allowedKinds: principal.scope.allowedKinds,
-    tagAllowlist: principal.scope.tagAllowlist,
-    limit: 100,
-  });
-
-  const allowedDocumentIds = new Set<DocumentId>(inScopeCitationIds);
-  for (const summary of scopedDocs) {
-    if (await isInScope(summary.id)) {
-      allowedDocumentIds.add(summary.id);
+  if (isEntityTypeAllowedInScope(principal, "document")) {
+    const scopedDocs = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+      spaceIds: effectiveSourceSpaces,
+      allowedEntityTypes: principal.scope.allowedEntityTypes,
+      tagAllowlist: principal.scope.tagAllowlist,
+      limit: 100,
+    });
+    for (const summary of scopedDocs) {
+      if (await isInScope("document", summary.id)) allowedDocumentIds.add(summary.id);
     }
   }
 

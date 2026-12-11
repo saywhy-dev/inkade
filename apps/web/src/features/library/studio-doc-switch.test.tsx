@@ -76,7 +76,7 @@ describe("Studio doc-switch draft loss prevention", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData([...inkadeQueryKeys.documents(), "infinite"], {
       pages: [[doc1, doc2]],
       pageParams: [0],

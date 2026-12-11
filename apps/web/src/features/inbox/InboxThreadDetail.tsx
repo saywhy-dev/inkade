@@ -13,6 +13,7 @@ import { InboxBindingOutcomeView } from "./InboxBindingOutcomeView.tsx";
 import { InboxBlockingQuestionView } from "./InboxBlockingQuestionView.tsx";
 import { InboxBriefingFailedView } from "./InboxBriefingFailedView.tsx";
 import { InboxConflictView } from "./InboxConflictView.tsx";
+import { resolveBindingTargetDoc, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import type { ExceptionInboxEntry } from "./inbox-kind-registry.ts";
 
 export interface InboxThreadDetailProps {
@@ -65,12 +66,13 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
         onOpenDocument={props.onOpenDocument}
         onOpenThreads={props.onOpenThreads}
         onUndoApproval={props.onUndoApproval}
-        targetDoc={docsById.get(item.binding.documentId)}
+        targetDoc={resolveBindingTargetDoc(item.binding, docsById)}
       />
     );
   }
 
   if (item.kind === "conflict") {
+    const conflictDocId = getConflictDocumentId(item.conflict);
     return (
       <InboxConflictView
         docTitlesRecord={props.docTitlesRecord}
@@ -85,7 +87,7 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
         steerPending={props.steerPending}
         steeringDraftById={props.steeringDraftById}
         steeringModeById={props.steeringModeById}
-        targetDoc={docsById.get(item.conflict.documentId)}
+        targetDoc={conflictDocId ? docsById.get(conflictDocId) : undefined}
       />
     );
   }
@@ -118,7 +120,7 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
       onOpenThreads={props.onOpenThreads}
       onRetryBinding={props.onRetryBinding}
       retryPending={props.retryPending}
-      targetDoc={docsById.get(item.binding.documentId)}
+      targetDoc={resolveBindingTargetDoc(item.binding, docsById)}
     />
   );
 }

@@ -32,8 +32,8 @@ function normalizeArticleEditorProps(props: ExtendedArticleEditorProps) {
     bindings: props.bindings ?? [],
     workspaceDocs: props.workspaceDocs ?? [],
     spaces: props.spaces ?? [],
-    highlights: props.highlights ?? [],
-    activeHighlightId: props.activeHighlightId ?? null,
+    comments: props.comments ?? [],
+    activeCommentId: props.activeCommentId ?? null,
     hasVersionConflict: props.hasVersionConflict ?? false,
     isDirty: props.isDirty ?? false,
     stripDuplicateTitle: props.stripDuplicateTitle ?? false,
@@ -93,6 +93,10 @@ export function useArticleEditorController(
     spaces: props.spaces,
     bindings: props.bindings,
     embeddedViewSnapshots: props.embeddedViewSnapshots,
+    resolveTask: props.resolveTask,
+    embeddedTaskSnapshots: props.embeddedTaskSnapshots,
+    onToggleTaskComplete: props.onToggleTaskComplete,
+    onOpenTask: props.onOpenTask,
     onOpenBindingRef: onOpenBindingSurfaceRef,
     onOpenWikilink: props.onOpenWikilink,
     onOpenDocument: props.onOpenDocument,
@@ -101,7 +105,7 @@ export function useArticleEditorController(
     onIssueArtifactTicket: props.onIssueArtifactTicket,
     onSubmitArtifactComment: props.onSubmitArtifactComment,
     onOpenSecuritySettings: props.onOpenSecuritySettings,
-    onSelectHighlight: props.onSelectHighlight,
+    onSelectComment: props.onSelectComment,
   });
 
   const { editor, latestPropsRef, onChangeMarkdownRef, openAiMenuAtSelection } =
@@ -110,9 +114,12 @@ export function useArticleEditorController(
       incomingMarkdown,
       docVersion: doc.version,
       bindings: props.bindings,
-      highlights: props.highlights,
-      activeHighlightId: props.activeHighlightId,
-      hoveredHighlightId: surfaceEvents.hoveredHighlightId,
+      comments: props.comments,
+      activeCommentId: props.activeCommentId,
+      hoveredCommentId: surfaceEvents.hoveredCommentId,
+      resolveTask: props.resolveTask,
+      onToggleTaskComplete: props.onToggleTaskComplete,
+      onOpenTask: props.onOpenTask,
       readOnly: props.readOnly,
       mode: ui.mode,
       sourceDraft: ui.sourceDraft,
@@ -209,6 +216,7 @@ export function useArticleEditorController(
     onBindAdeThread: props.onBindAdeThread,
     onDispatchAde: props.onDispatchAde,
     onCreateLinkedDocument: props.onCreateLinkedDocument,
+    onQuickCreateTask: props.onQuickCreateTask,
   });
 
   return {

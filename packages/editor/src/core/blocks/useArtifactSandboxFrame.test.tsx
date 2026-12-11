@@ -5,7 +5,9 @@ import {
   ARTIFACT_MIN_HEIGHT_PX,
   asDocumentArtifactId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
+  asWorkspaceId,
   INKADE_ARTIFACT_CHANNEL,
   type ArtifactSandboxTicket,
   type SubmitArtifactCommentInput,
@@ -169,10 +171,35 @@ describe("useArtifactSandboxFrame protocol security & lifecycle", () => {
       onSubmitComment: (_id, input) => {
         submittedComments.push(input);
         return Promise.resolve({
-          highlightId: asHighlightId("hlt_art_1"),
-          commentId: "cmt_art_1",
-          wakeDispatched: false,
-        } as never);
+          comment: {
+            id: asEntityCommentId("cmt_art_1"),
+            workspaceId: asWorkspaceId("ws_default"),
+            spaceId: asSpaceId("spc_default"),
+            targetType: "document",
+            targetId: "doc_art_1",
+            parentId: null,
+            anchorKind: "text_quote",
+            color: "sky",
+            anchor: { quote: "Revenue Chart" },
+            bodyMarkdown: input.handoffNote,
+            status: "open",
+            trustTier: "collaborator_input",
+            authorType: "collaborator",
+            authorId: null,
+            authorName: input.authorName ?? "Collaborator",
+            bindingId: null,
+            wakeEventId: null,
+            sentToAgentAt: null,
+            resolvedAt: null,
+            resolvedByType: null,
+            version: 1,
+            createdAt: "2026-12-02T00:00:00.000Z",
+            updatedAt: "2026-12-02T00:00:00.000Z",
+            deletedAt: null,
+          },
+          binding: null,
+          wakeEvent: null,
+        });
       },
     });
 

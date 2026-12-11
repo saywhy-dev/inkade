@@ -1,15 +1,21 @@
 import {
   asSpaceId,
+  ENTITY_REGISTRY,
   InkadeError,
+  isPlainRecord,
+  matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   sha256Hex,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  type EntityTypePattern,
+  type SpaceId,
   type SyncEntityType,
   type SyncPullEntityRecord,
   type SyncPullOversizeMeta,
+  type TokenScope,
 } from "@inkade/core";
 import type { SpaceRepo, SyncChangelogRow, SyncHydratedEntityItem, SyncScopeFilter } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -23,7 +29,53 @@ import {
   type SyncPullCursor,
 } from "./types.ts";
 
-export { isZeroSpaceScope } from "./types.ts";
+const GLOBAL_UNSPACED_ENTITY_TYPES: ReadonlySet<SyncEntityType> = new Set([
+  "workspace",
+  "document_template",
+  "workspace_tag",
+  "user_preferences",
+  "calendar_event",
+  "context_pack",
+  "saved_view",
+]);
+
+function isGlobalUnspacedChangelogRow(row: SyncChangelogRow): boolean {
+  if (row.spaceId !== null) return false;
+  if (GLOBAL_UNSPACED_ENTITY_TYPES.has(row.entityType)) return true;
+  if (row.entityType === "workflow_state" || row.entityType === "entity_property_schema") {
+    return row.scopeRootType !== "space" && row.scopeRootType !== "project";
+  }
+  return false;
+}
+
+const NON_ROOT_CLASS_A_ENTITY_TYPES: readonly SyncEntityType[] = [
+  ...Object.values(ENTITY_REGISTRY)
+    .filter((entry) => entry.syncClass === "A" && !entry.cvrRoot)
+    .map((entry) => entry.entityType as SyncEntityType),
+  "attachment_meta",
+];
+
+/**
+ * Forces Mode C CVR to trigger a clean rebootstrap when `allowedEntityTypes` or `tagAllowlist`
+ * can hide non-root synced entities that 4-root CVR vectors cannot individually revoke.
+ */
+export function shouldForceCvrRebootstrapForScope(scope: TokenScope): boolean {
+  if (scope.tagAllowlist !== undefined) {
+    return true;
+  }
+  const allowedPatterns = scope.allowedEntityTypes;
+  if (allowedPatterns === undefined) {
+    return false;
+  }
+  return NON_ROOT_CLASS_A_ENTITY_TYPES.some(
+    (entityType) =>
+      !allowedPatterns.some((pattern) => matchesEntityTypePattern(entityType, pattern)),
+  );
+}
+
+export function isEmptySyncScope(scope: SyncScopeFilter): boolean {
+  return isZeroSpaceScope(scope) || (scope.allowedEntityTypes !== undefined && scope.allowedEntityTypes.length === 0);
+}
 
 export async function resolveSyncScopeFilter(
   spaceRepo: SpaceRepo,
@@ -35,8 +87,8 @@ export async function resolveSyncScopeFilter(
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   return {
     allowedSpaceIds: allowedSpaces === "*" ? "*" : [...allowedSpaces],
-    ...(principal.scope.allowedKinds !== undefined
-      ? { allowedKinds: principal.scope.allowedKinds }
+    ...(principal.scope.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: principal.scope.allowedEntityTypes }
       : {}),
     ...(principal.scope.tagAllowlist !== undefined
       ? { tagAllowlist: principal.scope.tagAllowlist }
@@ -89,22 +141,13 @@ export function decodeCursor(raw: string): SyncPullCursor {
   return result.data;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function extractOversizeMeta(data: unknown): SyncPullOversizeMeta | undefined {
   if (!isPlainRecord(data)) return undefined;
   const title = typeof data.title === "string" ? data.title : undefined;
   const version = typeof data.version === "number" ? data.version : undefined;
   const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : undefined;
   const kind = typeof data.kind === "string" ? data.kind : undefined;
-  if (
-    title === undefined &&
-    version === undefined &&
-    updatedAt === undefined &&
-    kind === undefined
-  ) {
+  if (title === undefined && version === undefined && updatedAt === undefined && kind === undefined) {
     return undefined;
   }
   return {
@@ -119,18 +162,65 @@ export function entityLookupKey(entityType: SyncEntityType, entityId: string): s
   return `${entityType}\0${entityId}`;
 }
 
-export function toHydratedPullRecord(item: SyncHydratedEntityItem): SyncPullEntityRecord {
-  const serialized = JSON.stringify(item.data) ?? "null";
+function isDestinationEntityAllowed(
+  dstType: unknown,
+  dstSpaceId: unknown,
+  scope: SyncScopeFilter,
+): boolean {
+  if (scope.allowedSpaceIds !== "*" && typeof dstSpaceId === "string") {
+    if (!scope.allowedSpaceIds.includes(asSpaceId(dstSpaceId))) {
+      return false;
+    }
+  }
+  if (scope.allowedEntityTypes !== undefined && typeof dstType === "string") {
+    const matches = scope.allowedEntityTypes.some((pattern) =>
+      matchesEntityTypePattern(dstType, pattern),
+    );
+    if (!matches) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function redactPullEntityData(
+  entityType: SyncEntityType,
+  data: unknown,
+  scope?: SyncScopeFilter,
+): unknown {
+  if (entityType !== "entity_link" || !scope || !isPlainRecord(data)) {
+    return data;
+  }
+  if (isDestinationEntityAllowed(data.dstType, data.dstSpaceId, scope)) {
+    return data;
+  }
+  // Hide cross-space / disallowed target existence and anchor quotes when only the source is in scope.
+  return {
+    ...data,
+    dstId: null,
+    dstSpaceId: null,
+    dstUnresolvedKey: null,
+    anchor: null,
+  };
+}
+
+export function toHydratedPullRecord(
+  item: SyncHydratedEntityItem,
+  scope?: SyncScopeFilter,
+): SyncPullEntityRecord {
+  const safeData = redactPullEntityData(item.entityType, item.data, scope);
+  const serialized = JSON.stringify(safeData) ?? "null";
   const byteSize = Buffer.byteLength(serialized, "utf8");
   if (byteSize > SYNC_OVERSIZE_ENTITY_BYTES) {
-    const meta = extractOversizeMeta(item.data);
+    const meta = extractOversizeMeta(safeData);
     return {
       entityType: item.entityType,
       entityId: item.entityId,
       op: "put",
       syncSeq: item.syncSeq,
+      scopeRootType: item.scopeRootType,
+      scopeRootId: item.scopeRootId,
       spaceId: item.spaceId,
-      documentId: item.documentId,
       oversize: true,
       contentUrl: `/api/v1/sync/entities/${item.entityType}/${encodeURIComponent(item.entityId)}`,
       contentSha256: sha256Hex(serialized),
@@ -143,9 +233,10 @@ export function toHydratedPullRecord(item: SyncHydratedEntityItem): SyncPullEnti
     entityId: item.entityId,
     op: "put",
     syncSeq: item.syncSeq,
+    scopeRootType: item.scopeRootType,
+    scopeRootId: item.scopeRootId,
     spaceId: item.spaceId,
-    documentId: item.documentId,
-    data: item.data,
+    data: safeData,
   };
 }
 
@@ -153,172 +244,148 @@ export function measureRecordBytes(record: SyncPullEntityRecord): number {
   return Buffer.byteLength(JSON.stringify(record), "utf8");
 }
 
-/**
- * Spaces this entity has ever occupied. Falls back to the single legacy `prevSpaceId` column so
- * rows written before the cumulative migration keep their original tombstones.
- */
-function historicalSpaceIds(row: SyncChangelogRow): readonly string[] {
-  if (row.prevSpaceIds !== undefined && row.prevSpaceIds.length > 0) {
-    return row.prevSpaceIds;
+function historicalSpaceIds(row: SyncChangelogRow): readonly SpaceId[] {
+  const prevSpaceIds = row.prevSpaceIds as readonly SpaceId[] | null | undefined;
+  if (prevSpaceIds && prevSpaceIds.length > 0) {
+    return prevSpaceIds;
   }
   return row.prevSpaceId !== null ? [row.prevSpaceId] : [];
 }
 
-/**
- * A restricted token (`allowedKinds` / `tagAllowlist`) must still receive a content-free `del`
- * tombstone for a document it could previously observe: a trash, a kind change or a tag removal
- * leaves `scopeHash` untouched, so CVR never runs and the stale document would survive forever.
- *
- * Safety: only the document root tombstone is emitted (children cascade locally), and it carries
- * no body/metadata. `prev_kind` / `prev_tags_json` are cumulative snapshots of what the token could
- * have seen, so a document that was never inside the token's filter never produces an oracle.
- */
-function isScopedDocumentTombstoneVisible(
+function rowMatchesEntityTypePatterns(
   row: SyncChangelogRow,
-  scope: SyncScopeFilter,
+  patterns: readonly EntityTypePattern[] | undefined,
 ): boolean {
-  const allowedKinds = scope.allowedKinds;
-  const allowedTags = scope.tagAllowlist;
-  if (allowedKinds === undefined && allowedTags === undefined) return true;
+  if (patterns === undefined) return true;
+  if (patterns.length === 0) return false;
+  const prevSubtypes = (row.prevSubtypes as readonly string[] | null | undefined) ?? [];
+  const customSubtypes = (row.entitySubtype ? [row.entitySubtype, ...prevSubtypes] : prevSubtypes).filter(
+    (subtype) => subtype.startsWith("custom:"),
+  );
+  return patterns.some(
+    (pattern) =>
+      matchesEntityTypePattern(row.entityType, pattern) ||
+      customSubtypes.some((subtype) => matchesEntityTypePattern(subtype, pattern)),
+  );
+}
 
-  const kindMatches =
-    allowedKinds === undefined ||
-    (row.prevKind !== null &&
-      row.prevKind !== undefined &&
-      allowedKinds.some((kind) => kind === row.prevKind));
-  const tagsMatch =
-    allowedTags === undefined ||
-    (row.prevTags !== null &&
-      row.prevTags !== undefined &&
-      row.prevTags.some((tag) => allowedTags.includes(tag)));
-  return kindMatches && tagsMatch;
+function isTagGatedChangelogRow(row: SyncChangelogRow): boolean {
+  const rootType = (row.scopeRootType as SyncEntityType | undefined) ?? row.entityType;
+  return (
+    ENTITY_REGISTRY[row.entityType].supportsTagScope ||
+    ENTITY_REGISTRY[rootType].supportsTagScope ||
+    row.entityType === "workspace_tag"
+  );
+}
+
+function rowMatchesTagAllowlist(
+  row: SyncChangelogRow,
+  tagAllowlist: readonly string[] | undefined,
+): boolean {
+  if (tagAllowlist === undefined || !isTagGatedChangelogRow(row)) return true;
+  if (tagAllowlist.length === 0) return false;
+  if (row.entityType === "workspace_tag") {
+    return tagAllowlist.some((tag) => row.entityId === tag || row.entityId.startsWith(`${tag}/`));
+  }
+  const prevTags: unknown = row.prevTags;
+  if (!Array.isArray(prevTags)) return false;
+  return prevTags.some((tag: unknown) => typeof tag === "string" && tagAllowlist.includes(tag));
+}
+
+function isSpaceAllowedForChangelogRow(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
+  if (scope.allowedSpaceIds === "*") return true;
+  if (row.spaceId === null) return isGlobalUnspacedChangelogRow(row);
+  return scope.allowedSpaceIds.includes(row.spaceId);
+}
+
+function isScopedEntityTombstoneVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
+  if (row.entityType === "user_preferences" && row.entityId !== scope.principalKey) return false;
+  if (ENTITY_REGISTRY[row.entityType].syncClass !== "A") return false;
+  if (!rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) return false;
+  return rowMatchesTagAllowlist(row, scope.tagAllowlist);
 }
 
 /**
- * True when a `del` row cannot be classified because its historical metadata snapshot is missing
- * (rows written before the hardening migration). The caller must fail closed and force a
- * rebootstrap so the client converges via CVR instead of retaining an unprovable entity.
+ * True when a `del` row cannot be classified because its historical metadata snapshot is missing.
+ * Fails closed and forces rebootstrap so clients converge via CVR instead of retaining stale rows.
  */
 export function needsScopedDeleteRebootstrap(
   row: SyncChangelogRow,
   scope: SyncScopeFilter,
 ): boolean {
-  if (row.op !== "del" || row.entityType !== "document") {
+  if (row.op !== "del" || ENTITY_REGISTRY[row.entityType].syncClass !== "A") {
     return false;
   }
-  if (scope.allowedKinds === undefined && scope.tagAllowlist === undefined) {
+  if (scope.tagAllowlist === undefined || !isTagGatedChangelogRow(row)) {
     return false;
   }
-  if (scope.allowedKinds !== undefined && (row.prevKind === null || row.prevKind === undefined)) {
-    return true;
-  }
-  if (scope.tagAllowlist !== undefined && (row.prevTags === null || row.prevTags === undefined)) {
-    return true;
-  }
-  return false;
+  const maybeTags = row.prevTags as readonly string[] | null | undefined;
+  return maybeTags === null || maybeTags === undefined;
 }
 
 export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
-  if (isZeroSpaceScope(scope)) {
-    return false;
-  }
-  if (row.entityType === "user_preferences") {
-    return row.entityId === scope.principalKey;
-  }
-  if (scope.allowedSpaceIds !== "*") {
-    if (row.spaceId === null) {
-      return false;
-    }
-    if (!scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
-      return false;
-    }
-  }
-  if (
-    row.entityType !== "space" &&
-    (scope.allowedKinds !== undefined || scope.tagAllowlist !== undefined)
-  ) {
-    // Child rows are cascaded locally by the document tombstone; only document roots are judged.
-    if (row.entityType !== "document") {
-      return false;
-    }
-    return isScopedDocumentTombstoneVisible(row, scope);
-  }
-  return true;
+  if (isEmptySyncScope(scope)) return false;
+  if (row.entityType === "user_preferences") return row.entityId === scope.principalKey;
+  if (!isSpaceAllowedForChangelogRow(row, scope)) return false;
+  if (!rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) return false;
+  return rowMatchesTagAllowlist(row, scope.tagAllowlist);
 }
 
 /**
- * Decides whether an un-hydratable `put` changelog row must be turned into a content-free
- * `del` tombstone for a scoped principal.
- *
- * A scoped token that already replicated a document keeps it forever when the document leaves the
- * token's space scope: the `put` row no longer hydrates, the row is silently skipped, `scopeHash`
- * is unchanged so CVR never runs, and the full document body survives on the device until some
- * unrelated checksum repair happens to touch it.
- *
- * Safety: the emitted tombstone carries only `entityType + entityId + syncSeq` (no title, body,
- * space, kind or tag metadata), is restricted to `document` roots (children are cascaded locally by
- * `LocalReplicaStore` tombstone semantics), and is only produced for rows inside the same workspace.
- * `prev_space_ids_json` records the cumulative set of spaces the entity ever occupied, so a
- * document that moves A->B->C->D is still revoked from an A-scoped replica on the next pull. A
- * document that was created and edited exclusively outside the token's spaces never produces a
- * tombstone (no existence oracle).
+ * Decides whether an un-hydratable `put` changelog row must become a content-free `del` tombstone
+ * because `allowedEntityTypes` / `tagAllowlist` / visibility no longer permits it in the same space.
  */
-/**
- * Decides whether an un-hydratable `put` document row must become a content-free `del` tombstone
- * because the token's `allowedKinds` / `tagAllowlist` no longer matches it.
- *
- * `isScopeRevokedDocumentPut` only inspects spaces and returns immediately for a token without a
- * space restriction, so a tag- or kind-restricted token never received a revocation tombstone: the
- * owner removed the `work` tag, the `put` row stopped hydrating, `scopeHash` stayed unchanged (CVR
- * never runs), and the full document body survived on the device forever. `prev_kind` /
- * `prev_tags_json` are cumulative snapshots of what the token could observe, so a document that
- * never matched the filter still produces no existence oracle.
- */
-export function isScopeRestrictedDocumentPutTombstoneVisible(
+export function isScopeRestrictedEntityPutTombstoneVisible(
   row: SyncChangelogRow,
   scope: SyncScopeFilter,
 ): boolean {
-  if (row.op !== "put" || row.entityType !== "document") {
+  if (row.op !== "put" || isEmptySyncScope(scope)) {
     return false;
   }
-  if (isZeroSpaceScope(scope)) {
+  if (row.entityType === "user_preferences" && row.entityId !== scope.principalKey) {
     return false;
   }
-  if (scope.allowedKinds === undefined && scope.tagAllowlist === undefined) {
+  const hasFilterRestriction =
+    scope.allowedEntityTypes !== undefined ||
+    scope.tagAllowlist !== undefined ||
+    row.visibility === "system_hidden";
+  if (!hasFilterRestriction || !isSpaceAllowedForChangelogRow(row, scope)) {
     return false;
   }
-  if (scope.allowedSpaceIds !== "*") {
-    if (row.spaceId === null) {
-      return false;
-    }
-    if (!scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
-      return false;
-    }
+  if (scope.allowedEntityTypes !== undefined && !rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) {
+    return false;
   }
-  return isScopedDocumentTombstoneVisible(row, scope);
+  return isScopedEntityTombstoneVisible(row, scope);
 }
 
-export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
-  if (row.op !== "put" || row.entityType !== "document") {
+/**
+ * Decides whether an un-hydratable `put` changelog row must become a content-free `del` tombstone
+ * because a Class A entity left the principal's allowed space set (`prevSpaceIds`).
+ */
+export function isScopeRevokedEntityPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
+  if (row.op !== "put" || isEmptySyncScope(scope) || scope.allowedSpaceIds === "*") {
     return false;
   }
-  if (isZeroSpaceScope(scope) || scope.allowedSpaceIds === "*") {
+  if (ENTITY_REGISTRY[row.entityType].syncClass !== "A") {
     return false;
   }
-  // Still visible in its current space: never revoke.
-  if (row.spaceId !== null && scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
+  if (row.spaceId !== null && scope.allowedSpaceIds.includes(row.spaceId)) {
     return false;
   }
-  return historicalSpaceIds(row).some((spaceId) =>
-    scope.allowedSpaceIds.includes(asSpaceId(spaceId)),
+  const wasInAllowedSpace = historicalSpaceIds(row).some((spaceId) =>
+    scope.allowedSpaceIds.includes(spaceId),
   );
+  if (!wasInAllowedSpace) {
+    return false;
+  }
+  if (scope.allowedEntityTypes !== undefined && !rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) {
+    return false;
+  }
+  return isScopedEntityTombstoneVisible(row, scope);
 }
 
 export function cvrPutTierRank(entityType: SyncEntityType): number {
-  if (entityType === "space") return 0;
-  if (entityType === "space_property_schema") return 1;
-  if (entityType === "document") return 2;
-  return 3;
+  return ENTITY_REGISTRY[entityType].dependencyTier;
 }
 
 export function setBoundedCacheEntry<T extends { readonly createdAt: number }>(
@@ -338,9 +405,3 @@ export function setBoundedCacheEntry<T extends { readonly createdAt: number }>(
   }
   cache.set(key, value);
 }
-
-/**
- * Server-authoritative Pull engine implementing SyncProtocolV1:
- * Mode A two-stage bootstrap with locked `bootstrapStartSeq`, Mode B delta & bucket repair,
- * Mode C lightweight root-container CVR reconciliation, and >400KB oversize streaming pointers.
- */

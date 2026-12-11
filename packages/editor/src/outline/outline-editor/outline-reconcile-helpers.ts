@@ -45,7 +45,7 @@ export function areNodesFieldEquivalent(a: OutlineNode, b: OutlineNode): boolean
   );
 }
 
-export function areNodesStructurallyEquivalent(a: OutlineNode, b: OutlineNode): boolean {
+function areNodesStructurallyEquivalent(a: OutlineNode, b: OutlineNode): boolean {
   return (
     areNodesFieldEquivalent(a, b) &&
     a.parentNodeId === b.parentNodeId &&
@@ -108,7 +108,7 @@ export function buildSinglePMItemFromNode(node: OutlineNode, schema: Schema): PM
   );
 }
 
-export function resolveCaretPosInDoc(
+function resolveCaretPosInDoc(
   doc: PMNode,
   nodeId: string,
   preferNote: boolean,

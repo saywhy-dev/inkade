@@ -83,12 +83,15 @@ async function ensureHeroBindings(
   bindings: ShowcaseManifest["heroBindings"],
 ): Promise<void> {
   if (!bindings || bindings.length === 0) return;
-  const existing = await client.threadBindings.list({ documentId });
+  const existing = await client.threadBindings.list({
+    targetType: "document",
+    targetId: documentId,
+  });
   const existingExternalIds = new Set(existing.map((b) => b.externalThreadId));
   for (const spec of bindings) {
     if (existingExternalIds.has(spec.externalThreadId)) continue;
     await client.threadBindings.upsert({
-      documentId,
+      target: { entityType: "document", entityId: documentId },
       adeKind: spec.adeKind,
       externalThreadId: spec.externalThreadId,
       title: spec.title,
@@ -141,8 +144,17 @@ async function seedHeroDoc(
     changeSummary: "Seed showcase architecture article and sandbox simulator",
   });
   for (const hlSpec of manifest.heroHighlights) {
-    const hl = await client.highlights.create(updated.id, { quote: hlSpec.quote, color: hlSpec.color, noteMarkdown: hlSpec.noteMarkdown });
-    if (hlSpec.commentMarkdown) await client.highlights.addComment(hl.id, { bodyMarkdown: hlSpec.commentMarkdown });
+    const comment = await client.comments.create({
+      targetType: "document",
+      targetId: updated.id,
+      anchorKind: "text_quote",
+      anchor: { quote: hlSpec.quote },
+      color: hlSpec.color,
+      bodyMarkdown: hlSpec.noteMarkdown || hlSpec.quote,
+    });
+    if (hlSpec.commentMarkdown) {
+      await client.comments.reply(comment.id, { bodyMarkdown: hlSpec.commentMarkdown });
+    }
   }
   await ensureHeroBindings(client, updated.id, manifest.heroBindings);
   return updated;
@@ -170,13 +182,13 @@ async function seedDailyAndRoadmap(
         parentNodeId: headingNode.id,
         contentMarkdown: item.contentMarkdown,
         ...(item.checked !== undefined ? { checked: item.checked } : {}),
-        ...(item.priority !== undefined ? { priority: item.priority } : {}),
-        ...(item.scheduledForToday ? { scheduledDate: todayIso } : {}),
-        ...(item.scheduledSlot !== undefined ? { scheduledSlot: item.scheduledSlot } : {}),
-        ...(item.durationMin !== undefined ? { durationMin: item.durationMin } : {}),
       });
       if (item.binding) {
-        const binding = await client.threadBindings.upsert({ documentId: dailyDocId, nodeId: node.id, ...item.binding, unreadResult: false });
+        const binding = await client.threadBindings.upsert({
+          target: { entityType: "outline_node", entityId: node.id },
+          ...item.binding,
+          unreadResult: false,
+        });
         if (item.agentFollowUpMarkdown) {
           await client.outlineNodes.create({ documentId: dailyDocId, parentNodeId: node.id, contentMarkdown: item.agentFollowUpMarkdown, authorType: "agent", authorId: item.binding.adeKind, sourceBindingId: binding.id });
         }
@@ -238,7 +250,7 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
   const todayIso = formatLocalIsoDate(now);
   const dailyDocId = await seedDailyAndRoadmap(client, existingDocs, spaces.projects!.id, todayIso, manifest.dailySections);
 
-  const existingTaskTitles = new Set((await client.tasks.list()).map((t) => t.node.contentText));
+  const existingTaskTitles = new Set((await client.tasks.list()).map((t) => t.title));
   for (const item of manifest.kanbanTasks) {
     if (existingTaskTitles.has(item.title.replace(/\s+#\S+/g, "").trim()) || existingTaskTitles.has(item.title)) continue;
     await client.tasks.create({

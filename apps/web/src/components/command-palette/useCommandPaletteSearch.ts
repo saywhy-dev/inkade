@@ -1,4 +1,5 @@
 import {
+  asDocumentId,
   asSpaceId,
   normalizeTagKey,
   type DocumentKind,
@@ -39,6 +40,75 @@ function renderSnippetFromSegments(
   return segments.map((seg) => (seg.highlighted ? `<mark>${seg.text}</mark>` : seg.text)).join("");
 }
 
+type WebSyncRuntime = NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"];
+type UnifiedKeywordResult = ReturnType<typeof useInkadeUnifiedSearch>;
+
+async function executeLocalPaletteSearch(
+  q: string,
+  ctx: Parameters<LocalUnifiedSearchFn>[1],
+  localSearchIndex: WebSyncRuntime["searchIndex"] | null,
+  replicaStore: WebSyncRuntime["replicaStore"] | null,
+): Promise<UnifiedSearchHitInput[]> {
+  if (!localSearchIndex) return [];
+  const localHits = await localSearchIndex.search(q, {
+    ...(ctx.spaceId !== undefined ? { spaceIds: [ctx.spaceId] } : {}),
+    limit: ctx.limit ?? 20,
+  });
+  const normalizedTag = ctx.tag ? normalizeTagKey(ctx.tag) : null;
+  const mapped: UnifiedSearchHitInput[] = [];
+  for (const hit of localHits) {
+    const entity = replicaStore
+      ? await replicaStore.getEntity<DocumentSummary>("document", hit.id)
+      : null;
+    const doc = entity?.data && typeof entity.data.kind === "string" ? entity.data : null;
+    if (doc?.trashedAt) continue;
+    const docKind = doc?.kind ?? "article";
+    const docTags = doc?.tags ?? [];
+    if (ctx.kind !== undefined && docKind !== ctx.kind) continue;
+    if (normalizedTag !== null && !docTags.some((item) => normalizeTagKey(item) === normalizedTag)) continue;
+    mapped.push({
+      documentId: asDocumentId(hit.id),
+      title: doc?.title ?? "",
+      kind: docKind,
+      excerpt: doc?.excerpt ?? "",
+      spaceId: hit.spaceId,
+      tags: docTags,
+      updatedAt: doc?.updatedAt ?? hit.updatedAt,
+      score: hit.score,
+    });
+  }
+  return mapped;
+}
+
+function mapKeywordItemsToPaletteHits(
+  items: UnifiedKeywordResult["items"],
+  remoteHits: UnifiedKeywordResult["remoteHits"],
+): readonly CommandPaletteSearchHit[] {
+  const remoteById = new Map(
+    remoteHits
+      .filter((hit) => hit.documentId !== null)
+      .map((hit) => [hit.documentId!, hit]),
+  );
+  return items.map((item): CommandPaletteSearchHit => {
+    const docId = asDocumentId(item.id);
+    const remote = remoteById.get(docId);
+    return {
+      entityType: item.nodeId ? "outline_node" : (remote?.entityType ?? "document"),
+      entityId: remote?.entityId ?? item.nodeId ?? item.id,
+      documentId: docId,
+      nodeId: item.nodeId,
+      spaceId: item.spaceId ?? remote?.spaceId ?? asSpaceId("spc_inbox"),
+      kind: item.kind,
+      title: item.title,
+      snippet: remote?.snippet ?? renderSnippetFromSegments(item.snippetSegments, item.excerpt),
+      tags: item.tags,
+      score: item.score,
+      updatedAt: item.updatedAt ?? remote?.updatedAt ?? "",
+      matchSource: "keyword",
+    };
+  });
+}
+
 export function useCommandPaletteSearch({
   open,
   isCommandMode,
@@ -66,37 +136,7 @@ export function useCommandPaletteSearch({
   const replicaStore = webSync?.runtime.replicaStore ?? null;
 
   const searchLocal = useCallback<LocalUnifiedSearchFn>(
-    async (q, ctx) => {
-      if (!localSearchIndex) return [];
-      const localHits = await localSearchIndex.search(q, {
-        ...(ctx.spaceId !== undefined ? { spaceIds: [ctx.spaceId] } : {}),
-        limit: ctx.limit ?? 20,
-      });
-      const normalizedTag = ctx.tag ? normalizeTagKey(ctx.tag) : null;
-      const mapped: UnifiedSearchHitInput[] = [];
-      for (const hit of localHits) {
-        const entity = replicaStore
-          ? await replicaStore.getEntity<DocumentSummary>("document", hit.id)
-          : null;
-        const doc = entity?.data && typeof entity.data.kind === "string" ? entity.data : null;
-        if (doc?.trashedAt) continue;
-        const docKind = doc?.kind ?? "article";
-        const docTags = doc?.tags ?? [];
-        if (ctx.kind !== undefined && docKind !== ctx.kind) continue;
-        if (normalizedTag !== null && !docTags.some((item) => normalizeTagKey(item) === normalizedTag)) continue;
-        mapped.push({
-          documentId: hit.id,
-          title: doc?.title ?? "",
-          kind: docKind,
-          excerpt: doc?.excerpt ?? "",
-          spaceId: hit.spaceId,
-          tags: docTags,
-          updatedAt: doc?.updatedAt ?? hit.updatedAt,
-          score: hit.score,
-        });
-      }
-      return mapped;
-    },
+    (q, ctx) => executeLocalPaletteSearch(q, ctx, localSearchIndex, replicaStore),
     [localSearchIndex, replicaStore],
   );
 
@@ -132,26 +172,13 @@ export function useCommandPaletteSearch({
     enabled: active && searchMode === "hybrid",
   });
 
-  const hits = useMemo<readonly CommandPaletteSearchHit[]>(() => {
-    if (searchMode === "hybrid") return hybridQuery.data ?? [];
-    const remoteById = new Map(unifiedKeyword.remoteHits.map((hit) => [hit.documentId, hit]));
-    return unifiedKeyword.items.map((item): CommandPaletteSearchHit => {
-      const remote = remoteById.get(item.id);
-      return {
-        entityType: item.nodeId ? "outline_node" : (remote?.entityType ?? "document"),
-        documentId: item.id,
-        nodeId: item.nodeId,
-        spaceId: item.spaceId ?? remote?.spaceId ?? asSpaceId("spc_inbox"),
-        kind: item.kind,
-        title: item.title,
-        snippet: remote?.snippet ?? renderSnippetFromSegments(item.snippetSegments, item.excerpt),
-        tags: item.tags,
-        score: item.score,
-        updatedAt: item.updatedAt ?? remote?.updatedAt ?? "",
-        matchSource: "keyword",
-      };
-    });
-  }, [hybridQuery.data, searchMode, unifiedKeyword.items, unifiedKeyword.remoteHits]);
+  const hits = useMemo<readonly CommandPaletteSearchHit[]>(
+    () =>
+      searchMode === "hybrid"
+        ? (hybridQuery.data ?? [])
+        : mapKeywordItemsToPaletteHits(unifiedKeyword.items, unifiedKeyword.remoteHits),
+    [hybridQuery.data, searchMode, unifiedKeyword.items, unifiedKeyword.remoteHits],
+  );
 
   const isFetching = searchMode === "hybrid" ? hybridQuery.isFetching : unifiedKeyword.isFetching;
   return {

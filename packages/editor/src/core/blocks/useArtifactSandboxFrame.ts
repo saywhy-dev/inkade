@@ -5,9 +5,9 @@ import {
   type ArtifactSandboxTicket,
   type DocumentArtifactId,
   type ReaderPaperModePref,
-  type SendHighlightToAgentResult,
   type SubmitArtifactCommentInput,
 } from "@inkade/core";
+import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { toastManager, useResolvedTheme } from "@inkade/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +30,7 @@ export interface UseArtifactSandboxFrameOptions {
   readonly onSubmitComment?: ((
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
-  ) => Promise<SendHighlightToAgentResult>) | undefined;
+  ) => Promise<DispatchEntityCommentResult>) | undefined;
 }
 
 type SandboxStatusState =

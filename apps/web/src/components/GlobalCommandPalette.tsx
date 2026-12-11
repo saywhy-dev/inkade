@@ -68,7 +68,7 @@ export function GlobalCommandPalette({
     onRequestDailySerendipity: handleRequestDailySerendipity,
     todoQuickAddText: state.todoQuickAddText, detectedClipUrl: state.detectedClipUrl,
     parsedLive: state.parsedLive, defaultArticleSpace: state.defaultArticleSpace,
-    activeSpaces: state.activeSpaces, waitingBindings: state.waitingBindings, docById: state.docById,
+    activeSpaces: state.activeSpaces, activeProjects: state.activeProjects, waitingBindings: state.waitingBindings, docById: state.docById,
     searchIsFetching: state.searchQuery.isFetching,
     filteredSearchHitsCount: state.filteredSearchHits.length,
     filteredRecentDocsCount: state.filteredRecentDocs.length,

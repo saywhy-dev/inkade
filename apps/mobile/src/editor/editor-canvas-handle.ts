@@ -1,7 +1,7 @@
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
   DocumentRecord,
+  EntityCommentRecord,
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileEditorCommand,
@@ -38,7 +38,7 @@ export interface EditorCanvasWebViewHandle {
 export interface CanvasDocSnapshot {
   readonly document: DocumentRecord;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
 }
 
@@ -49,11 +49,11 @@ export interface CanvasDocSnapshot {
 export function buildUpdateSignature(input: CanvasDocSnapshot): string {
   const outlineCount = input.outlineNodes?.length ?? 0;
   const outlineLatest = input.outlineNodes?.[outlineCount - 1]?.updatedAt ?? "";
-  const hlKey = (input.highlights ?? []).map((h) => `${h.id}:${h.updatedAt}`).join(",");
+  const commentKey = (input.comments ?? []).map((c) => `${c.id}:${c.updatedAt}`).join(",");
   const bindingKey = (input.bindings ?? [])
     .map((b) => `${b.id}:${b.status}:${b.lastSyncedAt}`)
     .join(",");
-  return `${input.document.id}|${input.document.version}|${input.document.title}|${input.document.contentMarkdown.length}|${outlineCount}:${outlineLatest}|${hlKey}|${bindingKey}`;
+  return `${input.document.id}|${input.document.version}|${input.document.title}|${input.document.contentMarkdown.length}|${outlineCount}:${outlineLatest}|${commentKey}|${bindingKey}`;
 }
 
 /** Builds the imperative canvas handle by narrowing the two transport primitives. */

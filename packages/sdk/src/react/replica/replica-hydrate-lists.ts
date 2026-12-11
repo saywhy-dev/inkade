@@ -8,6 +8,7 @@ import {
   mergeMonotonicOnlineDocumentList,
 } from "./replica-hydrate-pages.ts";
 import { readReplicaDocuments } from "./replica-readers.ts";
+import { syncInboxFeedCachesFromReplica } from "./replica-inbox-feed-sync.ts";
 
 function isDocumentListFilterQueryKey(
   queryKey: readonly unknown[],
@@ -54,6 +55,7 @@ export async function hydrateDocumentListsFromReplica(
       queryClient.setQueryData(queryKey, value, setDataOpts);
       return;
     }
+    if (queryClient.getQueryState(queryKey)?.status === "error") return;
     const existing = queryClient.getQueryData<readonly DocumentSummary[]>(queryKey);
     if (existing === undefined) {
       queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
@@ -102,5 +104,6 @@ export async function hydrateDocumentListsFromReplica(
       );
     }
   }
+  await syncInboxFeedCachesFromReplica(queryClient, replicaStore, options);
 }
 

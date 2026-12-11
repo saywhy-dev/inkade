@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asTaskId,
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
@@ -53,21 +54,30 @@ function probeOutlineRepo(inner: OutlineRepo): OutlineRepoProbe {
 async function setupSyncPushHarness() {
   const harness = await createTestApp({ prefix: "inkade-sync-remediation-", inMemory: true });
   const outlineProbe = probeOutlineRepo(harness.instance.repos.outline);
+  const { repos, services, sseHub } = harness.instance;
   const service = new SyncPushService({
-    tx: harness.instance.repos.tx,
-    syncRepo: harness.instance.repos.sync,
-    spaceRepo: harness.instance.repos.space,
-    documentRepo: harness.instance.repos.document,
+    tx: repos.tx,
+    syncRepo: repos.sync,
+    spaceRepo: repos.space,
+    documentRepo: repos.document,
     outlineRepo: outlineProbe.repo,
-    revisionLinkRepo: harness.instance.repos.revisionLink,
-    propertySchemaRepo: harness.instance.repos.propertySchema,
-    workspaceRepo: harness.instance.repos.workspace,
-    preferencesRepo: harness.instance.repos.preferences,
-    attachmentRepo: harness.instance.repos.attachment,
-    tagRepo: harness.instance.repos.tag,
-    sseHub: harness.instance.sseHub,
-    documentService: harness.instance.services.document,
-    outlineService: harness.instance.services.outline,
+    revisionRepo: repos.revision,
+    taskRepo: repos.task,
+    projectRepo: repos.project,
+    workflowStateRepo: repos.workflowState,
+    entityCommentRepo: repos.entityComment,
+    entityLinkRepo: repos.entityLink,
+    entityTagRepo: repos.entityTag,
+    entityAttachmentRepo: repos.entityAttachment,
+    entityPropertyRepo: repos.entityProperty,
+    savedViewRepo: repos.savedView,
+    workspaceRepo: repos.workspace,
+    preferencesRepo: repos.preferences,
+    attachmentRepo: repos.attachment,
+    tagRepo: repos.tag,
+    sseHub,
+    documentService: services.document,
+    outlineService: services.outline,
     blobReader: new MemoryBlobReader(),
   });
   return { harness, instance: harness.instance, service, outlineProbe };
@@ -94,15 +104,16 @@ function makePushRequest(
   clientId: string,
   mutations: readonly SyncMutationEnvelope[],
 ): SyncPushRequest {
-  return { clientId, protocolVersion: 1, mutations };
+  return { clientId, protocolVersion: 2, mutations };
 }
 
 describe("sync push remediation", () => {
-  test("rejects update_content / patch_meta / markdown_task.patch on trashed documents (S07-P1-4)", async () => {
+  test("rejects update_content / patch_meta on trashed documents and task.update on trashed tasks (S07-P1-4)", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
     const clientId = "cli_trash_guard";
     const docId = createClientDeterministicId(ID_PREFIXES.document);
+    const taskId = createClientDeterministicId(ID_PREFIXES.task);
 
     const createRes = await service.push(
       owner,
@@ -114,22 +125,26 @@ describe("sync push remediation", () => {
             spaceId: DEFAULT_SPACE_IDS.research,
             kind: "article",
             title: "Trash guard",
-            contentMarkdown: ["Original body", "", "- [ ] Replay me"].join("\n"),
+            contentMarkdown: "Original body",
             tags: ["keep"],
+          },
+        }),
+        makeEnvelope(clientId, `task:${taskId}`, {
+          kind: "task.create",
+          entityId: taskId,
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            title: "Trashed task guard",
           },
         }),
       ]),
     );
     expect(createRes.results[0]?.status).toBe("applied");
-    const task = (
-      await instance.repos.outline.listDocumentTasks(owner.workspaceId, {
-        sourceEngine: "markdown",
-        documentId: docId,
-      })
-    )[0];
-    expect(task).toBeDefined();
+    expect(createRes.results[1]?.status).toBe("applied");
+
     const trashed = await instance.repos.document.trashDocument(owner.workspaceId, docId);
     expect(trashed.trashedAt).not.toBeNull();
+    await instance.repos.task.updateTask(owner.workspaceId, taskId, { trashed: true });
 
     const content = "overwritten while trashed";
     const results = await service.push(
@@ -147,27 +162,24 @@ describe("sync push remediation", () => {
           entityId: docId,
           patch: { title: "Renamed while trashed", addTags: ["offline"], pinned: true },
         }),
-        makeEnvelope(clientId, `doc:${docId}`, {
-          kind: "markdown_task.patch",
-          entityId: docId,
-          selector: {
-            blockKey: task!.task.blockKey,
-            title: task!.task.title,
-            ...(task!.task.lineIndex !== null ? { lineIndex: task!.task.lineIndex } : {}),
-          },
-          patch: { checked: true },
+        makeEnvelope(clientId, `task:${taskId}`, {
+          kind: "task.update",
+          entityId: taskId,
+          patch: { title: "Updated while trashed", completed: true },
         }),
       ]),
     );
 
-    for (const result of results.results) {
-      expect(result.status).toBe("rejected");
-      expect(result.errorCode).toBe("CONFLICT");
-      expect(result.errorMessage).toContain("is in trash and must be restored before updating");
-    }
+    expect(results.results[0]?.status).toBe("rejected");
+    expect(results.results[0]?.errorCode).toBe("CONFLICT");
+    expect(results.results[0]?.errorMessage).toContain("is in trash and must be restored before updating");
+    expect(results.results[1]?.status).toBe("rejected");
+    expect(results.results[1]?.errorCode).toBe("CONFLICT");
+    expect(results.results[2]?.status).toBe("rejected");
+    expect(results.results[2]?.errorCode).toBe("NOT_FOUND");
 
     const after = await instance.repos.document.getDocumentById(owner.workspaceId, docId);
-    expect(after?.contentMarkdown).toBe("Original body\n\n- [ ] Replay me");
+    expect(after?.contentMarkdown).toBe("Original body");
     expect(after?.title).toBe("Trash guard");
     expect(after?.pinned).toBe(false);
     expect(after?.tags).toEqual(["keep"]);
@@ -243,59 +255,43 @@ describe("sync push remediation", () => {
     expect(nodes.filter((node) => node.contentMarkdown.startsWith("updated"))).toHaveLength(20);
   });
 
-  test("markdown_task.patch finds tasks beyond the old 500-row space window (S07-P2-2)", async () => {
+  test("task.update updates tasks beyond the old 500-row space window (S07-P2-2)", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
     const clientId = "cli_task_window";
-    const docId = createClientDeterministicId(ID_PREFIXES.document);
     const total = 520;
-    const lines: string[] = [];
-    for (let i = 0; i < total - 1; i += 1) {
-      lines.push(`- [ ] open task ${i}`);
+    const taskIds: string[] = [];
+
+    for (let i = 0; i < total; i += 1) {
+      const taskId = createClientDeterministicId(ID_PREFIXES.task);
+      await instance.repos.task.createTask(
+        owner.workspaceId,
+        {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: `window task ${i}`,
+        },
+        { id: taskId },
+      );
+      taskIds.push(taskId);
     }
-    lines.push(`- [x] late completed task ${total - 1}`);
 
-    const createRes = await service.push(
-      owner,
-      makePushRequest(clientId, [
-        makeEnvelope(clientId, `doc:${docId}`, {
-          kind: "document.create",
-          entityId: docId,
-          input: {
-            spaceId: DEFAULT_SPACE_IDS.research,
-            kind: "article",
-            title: "Many tasks",
-            contentMarkdown: lines.join("\n"),
-          },
-        }),
-      ]),
-    );
-    expect(createRes.results[0]?.status).toBe("applied");
-
-    const tasks = await instance.repos.outline.listDocumentTasks(owner.workspaceId, {
-      sourceEngine: "markdown",
-      // Deliberately unbounded: proves the task exists beyond the old 500-row space window.
-    });
-    const target = tasks.find((row) => row.task.title === `late completed task ${total - 1}`);
-    expect(target).toBeDefined();
+    const lateTaskId = asTaskId(taskIds[total - 1]!);
+    const lateBefore = await instance.repos.task.getTaskById(owner.workspaceId, lateTaskId);
+    expect(lateBefore).not.toBeNull();
 
     const patchRes = await service.push(
       owner,
       makePushRequest(clientId, [
-        makeEnvelope(clientId, `doc:${docId}`, {
-          kind: "markdown_task.patch",
-          entityId: docId,
-          selector: {
-            blockKey: target!.task.blockKey,
-            title: target!.task.title,
-            ...(target!.task.lineIndex !== null ? { lineIndex: target!.task.lineIndex } : {}),
-          },
-          patch: { checked: false },
+        makeEnvelope(clientId, `task:${lateTaskId}`, {
+          kind: "task.update",
+          entityId: lateTaskId,
+          patch: { completed: true, priority: "p1" },
         }),
       ]),
     );
     expect(patchRes.results[0]?.status).toBe("applied");
-    const updated = await instance.repos.document.getDocumentById(owner.workspaceId, docId);
-    expect(updated?.contentMarkdown).toContain(`- [ ] late completed task ${total - 1}`);
+    const updated = await instance.repos.task.getTaskById(owner.workspaceId, lateTaskId);
+    expect(updated?.completedAt).not.toBeNull();
+    expect(updated?.priority).toBe("p1");
   });
 });

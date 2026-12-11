@@ -1,7 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
-import { asDocumentId, asHighlightId, sha256Hex } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type {
   AutoMergeReviewRecord,
@@ -90,6 +90,7 @@ function makeSyncState(overrides: Partial<SyncEngineState> = {}): SyncEngineStat
     lastSyncAt: WEB_TEST_ISO,
     lastError: null,
     quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
     ...overrides,
   };
 }
@@ -283,7 +284,7 @@ describe("Wave 3C Sync UI Components", () => {
         mergedVersion: 5,
         baseContentMarkdown: "# Title\n\nOriginal line\nKeep line\n",
         mergedContentMarkdown: "# Title\n\nAgent merged line\nKeep line\n",
-        orphanedHighlightIds: [asHighlightId("hl_orphan_1"), asHighlightId("hl_orphan_2")],
+        orphanedCommentIds: [asEntityCommentId("cmt_orphan_1"), asEntityCommentId("cmt_orphan_2")],
         mergedAt: WEB_TEST_ISO,
         dismissed: false,
       },
@@ -960,7 +961,7 @@ describe("Wave 3C Sync UI Components", () => {
               userId: "usr_sync_1",
               scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
               visibleSpaces: [],
-              effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+              effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
             }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
@@ -989,7 +990,7 @@ describe("Wave 3C Sync UI Components", () => {
       userId: "usr_sync_1",
       scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
       visibleSpaces: [],
-      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
     });
     const whoamiQuery = queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() });
     expect(whoamiQuery).toBeDefined();
@@ -1058,7 +1059,7 @@ describe("Wave 3C Sync UI Components", () => {
       userId: "usr_triple_1",
       scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
       visibleSpaces: [],
-      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
     };
 
     const client = createTestInkadeClient((input) => {
@@ -1131,11 +1132,16 @@ describe("Wave 3C Sync UI Components", () => {
           return Promise.resolve(
             new Response(
               JSON.stringify({
-                mode: "delta",
+                protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                serverInstanceId: "srv_triple_1",
                 syncEpoch: "ep_1",
-                nextSeq: 1,
+                serverCurrentSeq: 1,
+                scopeHash: "scope_1",
+                entries: [],
                 hasMore: false,
-                entities: [],
+                nextCursor: null,
+                appliedSeq: 1,
               }),
               { status: 200, headers: { "content-type": "application/json" } },
             ),

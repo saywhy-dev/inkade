@@ -1,30 +1,35 @@
 import type {
+  AdeKind,
   AdeThreadBinding,
-  BatchSendHighlightsMode,
   BridgeSessionId,
   BridgeSessionRecord,
-  DocumentHighlight,
-  HighlightColor,
-  HighlightComment,
-  HighlightId,
+  CommentColor,
+  EntityCommentId,
+  EntityCommentRecord,
   ThreadBindingId,
 } from "@inkade/core";
 import type React from "react";
 import type {
-  MarginaliaAnchorPosition,
+  BatchSendCommentsMode,
   MarginaliaDeliveryReceipt,
   MarginaliaStatusFilter,
 } from "./marginalia-helpers.ts";
+import type { MarginaliaAnchorPosition } from "./marginalia-layout.ts";
 import type {
   MarginaliaComposerSlotProps,
   MarginaliaRichTextSlotProps,
 } from "./marginalia-slots.tsx";
 
-/** Linked task summary surfaced directly on a highlight card. */
-export interface LinkedHighlightTaskSummary {
+/** Linked task summary surfaced directly on a marginalia comment card. */
+export interface LinkedCommentTaskSummary {
   readonly id: string;
   readonly title: string;
   readonly completed: boolean;
+}
+
+export interface CommentReplyMentionContext {
+  readonly mentionBindingId?: ThreadBindingId | undefined;
+  readonly mentionAdeKind?: AdeKind | undefined;
 }
 
 /**
@@ -32,40 +37,55 @@ export interface LinkedHighlightTaskSummary {
  * overlay, the card renderer and the batch-selection hook can share it without a cycle.
  */
 export interface MarginaliaOverlayProps {
-  readonly highlights: readonly DocumentHighlight[];
-  readonly commentsByHighlightId?: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly repliesByCommentId?: Readonly<Record<string, readonly EntityCommentRecord[]>> | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly anchorPositions: readonly MarginaliaAnchorPosition[];
-  readonly activeHighlightId?: HighlightId | null | undefined;
-  readonly hoveredHighlightId?: HighlightId | null | undefined;
+  readonly activeCommentId?: EntityCommentId | null | undefined;
+  readonly hoveredCommentId?: EntityCommentId | null | undefined;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
-  readonly sendingHighlightId?: HighlightId | null | undefined;
-  readonly replyingHighlightId?: HighlightId | null | undefined;
+  readonly sendingCommentId?: EntityCommentId | null | undefined;
+  readonly replyingCommentId?: EntityCommentId | null | undefined;
   readonly deliveryReceipts?: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
   readonly readOnly?: boolean | undefined;
-  readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onHoverHighlight?: ((highlightId: HighlightId | null) => void) | undefined;
-  readonly onUpdateHighlight?: ((highlightId: HighlightId, patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string }) => void) | undefined;
-  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onAddComment?: ((highlightId: HighlightId, bodyMarkdown: string) => void | Promise<unknown>) | undefined;
+  readonly onSelectComment?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onHoverComment?: ((commentId: EntityCommentId | null) => void) | undefined;
+  readonly onUpdateComment?: ((
+    commentId: EntityCommentId,
+    patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string },
+  ) => void) | undefined;
+  readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onAddComment?: ((
+    commentId: EntityCommentId,
+    bodyMarkdown: string,
+    mention?: CommentReplyMentionContext,
+  ) => void | Promise<unknown>) | undefined;
   /** Host-owned send-key policy for the reply composer (`Enter` vs `⌘+Enter`). */
   readonly shouldSubmitOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
-  readonly onSendToAgent?: ((highlightId: HighlightId, options?: { readonly bridgeSessionId?: BridgeSessionId | null | undefined; readonly bindingId?: ThreadBindingId | null | undefined; readonly bodyMarkdown?: string | undefined }) => void | Promise<unknown>) | undefined;
-  readonly onResolveHighlight?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onReopenHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onSendToAgent?: ((
+    commentId: EntityCommentId,
+    options?: {
+      readonly bridgeSessionId?: BridgeSessionId | null | undefined;
+      readonly bindingId?: ThreadBindingId | null | undefined;
+      readonly bodyMarkdown?: string | undefined;
+      readonly mentionBindingId?: ThreadBindingId | null | undefined;
+    },
+  ) => void | Promise<unknown>) | undefined;
+  readonly onResolveComment?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onReopenComment?: ((commentId: EntityCommentId) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onAskFromHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
-  readonly onConvertToTask?: ((highlight: DocumentHighlight) => void | Promise<unknown>) | undefined;
-  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly onAskFromComment?: ((comment: EntityCommentRecord) => void) | undefined;
+  readonly onConvertToTask?: ((comment: EntityCommentRecord) => void | Promise<unknown>) | undefined;
+  readonly linkedTasksByCommentId?: Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> | undefined;
   readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly docTitle?: string | undefined;
   readonly docMarkdown?: string | undefined;
   readonly batchSending?: boolean | undefined;
-  readonly onBatchSendHighlights?: ((input: {
-    readonly highlightIds: readonly HighlightId[];
-    readonly mode: BatchSendHighlightsMode;
+  readonly onBatchSendComments?: ((input: {
+    readonly commentIds: readonly EntityCommentId[];
+    readonly mode: BatchSendCommentsMode;
   }) => void | Promise<unknown>) | undefined;
   readonly RichTextSlot?: React.ComponentType<MarginaliaRichTextSlotProps> | undefined;
   readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;

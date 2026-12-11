@@ -3,12 +3,13 @@ import {
   matchHighlightAnchorContextualWithIndex,
   safeDecodeUriComponent,
   type AdeThreadBinding,
-  type DocumentHighlight,
+  type CommentColor,
   type DocumentKind,
-  type HighlightColor,
+  type EntityCommentRecord,
   type SelectionAnchor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { readBindingQuote } from "../../core/ade-status.ts";
 import type { MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import { computeSelectionAnchorRect } from "../../core/SelectionActionBar.tsx";
 import {
@@ -26,7 +27,7 @@ export type SelectionOverlayState =
   | (FloatingSelectionState & {
       readonly mode: "composer";
       readonly noteInput: string;
-      readonly noteColor: HighlightColor;
+      readonly noteColor: CommentColor;
     });
 
 export function parseInternalDocHref(href: string | undefined): string | null {
@@ -164,12 +165,20 @@ export function extractSelectionOverlayAnchor(
 
 export function syncReaderDomHighlights(
   container: HTMLElement,
-  highlights: readonly DocumentHighlight[],
+  comments: readonly EntityCommentRecord[],
   bindings: readonly AdeThreadBinding[],
 ): MarginaliaAnchorPosition[] {
   unwrapInkadeMarks(container);
-  const hasQuotedBinding = bindings.some((b) => Boolean(b.selectionAnchor?.quote));
-  if (highlights.length === 0 && !hasQuotedBinding) return [];
+  const anchorCandidates = comments.filter(
+    (c) =>
+      c.deletedAt === null &&
+      c.parentId === null &&
+      c.targetType === "document" &&
+      c.anchorKind === "text_quote" &&
+      Boolean(c.anchor?.quote?.trim()),
+  );
+  const hasQuotedBinding = bindings.some((b) => Boolean(readBindingQuote(b)));
+  if (anchorCandidates.length === 0 && !hasQuotedBinding) return [];
 
   const { fullText, segments } = collectTextSegments(container);
   const textIndex = createNormalizedTextIndex(fullText);
@@ -181,26 +190,31 @@ export function syncReaderDomHighlights(
     readonly attrs: Readonly<Record<string, string>>;
   }> = [];
 
-  for (const hl of highlights) {
+  for (const comment of anchorCandidates) {
+    const quote = comment.anchor?.quote?.trim();
+    if (!quote) continue;
     const match = matchHighlightAnchorContextualWithIndex(textIndex, {
-      quote: hl.quote,
-      prefixContext: hl.prefixContext,
-      suffixContext: hl.suffixContext,
+      quote,
+      prefixContext: comment.anchor?.prefixContext,
+      suffixContext: comment.anchor?.suffixContext,
     });
     if (match) {
       wraps.push({
         start: match.start,
         end: match.end,
-        attrs: { "data-highlight-id": hl.id, "data-color": hl.color },
+        attrs: {
+          "data-comment-id": comment.id,
+          "data-highlight-id": comment.id,
+          "data-color": comment.color,
+        },
       });
     }
   }
 
   for (const binding of bindings) {
-    if (!binding.selectionAnchor?.quote) continue;
-    const match = matchHighlightAnchorContextualWithIndex(textIndex, {
-      quote: binding.selectionAnchor.quote,
-    });
+    const quote = readBindingQuote(binding);
+    if (!quote) continue;
+    const match = matchHighlightAnchorContextualWithIndex(textIndex, { quote });
     if (match) {
       wraps.push({
         start: match.start,
@@ -218,11 +232,14 @@ export function syncReaderDomHighlights(
 
   const nextPositions: MarginaliaAnchorPosition[] = [];
   const seenKeys = new Set<string>();
-  for (const mark of container.querySelectorAll<HTMLElement>("mark[data-highlight-id], mark[data-binding-id]")) {
-    const hlId = mark.getAttribute("data-highlight-id");
+  for (const mark of container.querySelectorAll<HTMLElement>(
+    "mark[data-comment-id], mark[data-highlight-id], mark[data-binding-id]",
+  )) {
+    const commentId =
+      mark.getAttribute("data-comment-id") ?? mark.getAttribute("data-highlight-id");
     const bindId = mark.getAttribute("data-binding-id");
-    const kind: "highlight" | "binding" | null = hlId ? "highlight" : bindId ? "binding" : null;
-    const id = hlId ?? bindId;
+    const kind: "comment" | "binding" | null = commentId ? "comment" : bindId ? "binding" : null;
+    const id = commentId ?? bindId;
     if (!kind || !id) continue;
     const key = `${kind}:${id}`;
     if (seenKeys.has(key)) continue;

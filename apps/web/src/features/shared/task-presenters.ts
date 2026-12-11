@@ -1,9 +1,10 @@
 import {
   extractInlineTags,
   type TaskPriority,
+  type TaskRecurrencePreset,
   type TaskRecurrenceRule,
   type TaskScheduleSlot,
-  type TaskSourceEngine,
+  type WorkflowStateCategory,
 } from "@inkade/core";
 
 export type KanbanGroupMode = "status" | "priority" | "branch";
@@ -93,14 +94,12 @@ export function getTaskPriorityLabelKey(
 export type TaskSlotLabelKey =
   | "tasks.slotMorning"
   | "tasks.slotAfternoon"
-  | "tasks.slotEvening"
-  | "tasks.slotToday";
+  | "tasks.slotEvening";
 
 const TASK_SLOT_LABEL_KEYS: Readonly<Record<TaskScheduleSlot, TaskSlotLabelKey>> = {
   morning: "tasks.slotMorning",
   afternoon: "tasks.slotAfternoon",
   evening: "tasks.slotEvening",
-  today: "tasks.slotToday",
 };
 
 export function getTaskSlotLabelKey(slot: TaskScheduleSlot): TaskSlotLabelKey {
@@ -114,44 +113,68 @@ export type TaskRecurrenceLabelKey =
   | "tasks.recurrenceMonthly"
   | "tasks.recurrenceCustom";
 
-const RECURRENCE_LABEL_KEYS: Readonly<Record<TaskRecurrenceRule, TaskRecurrenceLabelKey>> = {
+const RECURRENCE_LABEL_KEYS: Readonly<Record<TaskRecurrencePreset, TaskRecurrenceLabelKey>> = {
   daily: "tasks.recurrenceDaily",
   weekdays: "tasks.recurrenceWeekdays",
   weekly: "tasks.recurrenceWeekly",
   monthly: "tasks.recurrenceMonthly",
-  custom: "tasks.recurrenceCustom",
 };
 
 export function getTaskRecurrenceLabelKey(rule: TaskRecurrenceRule): TaskRecurrenceLabelKey {
-  return RECURRENCE_LABEL_KEYS[rule] ?? "tasks.recurrenceCustom";
-}
-
-export type TaskSourceEngineBadgeKey =
-  | "tasks.sourceBadgeOutline"
-  | "tasks.sourceBadgeArticle"
-  | "tasks.sourceBadgeClip";
-
-export function getTaskSourceEngineBadgeKey(
-  sourceEngine?: TaskSourceEngine,
-  docKind?: string,
-): TaskSourceEngineBadgeKey {
-  const effectiveKind = docKind ?? (sourceEngine === "markdown" ? "article" : "outline");
-  if (effectiveKind === "clip") return "tasks.sourceBadgeClip";
-  if (effectiveKind === "article" || sourceEngine === "markdown") {
-    return "tasks.sourceBadgeArticle";
+  if (Object.prototype.hasOwnProperty.call(RECURRENCE_LABEL_KEYS, rule)) {
+    return RECURRENCE_LABEL_KEYS[rule as TaskRecurrencePreset];
   }
-  return "tasks.sourceBadgeOutline";
+  return "tasks.recurrenceCustom";
 }
 
-export function isMarkdownTaskItem(item: {
-  readonly sourceEngine?: TaskSourceEngine | undefined;
-  readonly document?: { readonly kind?: string | undefined } | undefined;
-}): boolean {
-  return (
-    item.sourceEngine === "markdown" ||
-    item.document?.kind === "article" ||
-    item.document?.kind === "clip"
-  );
+export interface WorkflowStateCategoryStyleSpec {
+  readonly dotClass: string;
+  readonly pillClass: string;
+  readonly textClass: string;
+}
+
+const WORKFLOW_STATE_CATEGORY_STYLES: Readonly<
+  Record<WorkflowStateCategory, WorkflowStateCategoryStyleSpec>
+> = {
+  triage: {
+    dotClass: "bg-amber-500",
+    pillClass: "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
+    textClass: "text-amber-600 dark:text-amber-400",
+  },
+  backlog: {
+    dotClass: "bg-slate-400 dark:bg-slate-500",
+    pillClass: "bg-muted/70 text-muted-foreground",
+    textClass: "text-muted-foreground",
+  },
+  unstarted: {
+    dotClass: "bg-sky-500",
+    pillClass: "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400",
+    textClass: "text-sky-600 dark:text-sky-400",
+  },
+  started: {
+    dotClass: "bg-indigo-500",
+    pillClass: "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-400",
+    textClass: "text-indigo-600 dark:text-indigo-400",
+  },
+  completed: {
+    dotClass: "bg-emerald-500",
+    pillClass: "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
+    textClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  canceled: {
+    dotClass: "bg-rose-400",
+    pillClass: "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400",
+    textClass: "text-rose-600 dark:text-rose-400",
+  },
+};
+
+export function getWorkflowStateCategoryStyle(
+  category: WorkflowStateCategory | null | undefined,
+): WorkflowStateCategoryStyleSpec {
+  const key = category ?? "unstarted";
+  return Object.prototype.hasOwnProperty.call(WORKFLOW_STATE_CATEGORY_STYLES, key)
+    ? WORKFLOW_STATE_CATEGORY_STYLES[key]
+    : WORKFLOW_STATE_CATEGORY_STYLES.unstarted;
 }
 
 function stripTrailingInlineTags(text: string, tags: readonly string[]): string {
@@ -178,7 +201,8 @@ export interface ResolveTaskDisplayTitleOptions {
  * stripping trailing inline `#tags` that are already displayed as separate TagPills.
  */
 export function resolveTaskDisplayTitle(
-  node: {
+  item: {
+    readonly title?: string | null | undefined;
     readonly contentText?: string | null | undefined;
     readonly contentMarkdown?: string | null | undefined;
   },
@@ -186,10 +210,11 @@ export function resolveTaskDisplayTitle(
   options?: ResolveTaskDisplayTitleOptions,
 ): string {
   const raw = options?.preferMarkdown
-    ? (node.contentMarkdown || node.contentText || "").trim()
-    : (node.contentText || node.contentMarkdown || "").trim();
+    ? (item.contentMarkdown || item.title || item.contentText || "").trim()
+    : (item.title || item.contentText || item.contentMarkdown || "").trim();
   if (!raw) return fallback;
-  const inlineTags = node.contentMarkdown ? extractInlineTags(node.contentMarkdown) : [];
+  const tagSource = item.contentMarkdown || item.title || "";
+  const inlineTags = tagSource ? extractInlineTags(tagSource) : [];
   const tags = options?.extraTags?.length
     ? [...new Set([...inlineTags, ...options.extraTags])]
     : inlineTags;

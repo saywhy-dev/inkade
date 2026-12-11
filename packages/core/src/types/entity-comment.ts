@@ -1,0 +1,179 @@
+import { z } from "zod";
+import {
+  bridgeSessionIdSchema,
+  entityCommentIdSchema,
+  outlineNodeIdSchema,
+  spaceIdSchema,
+  threadBindingIdSchema,
+  type EntityCommentId,
+  type SpaceId,
+  type ThreadBindingId,
+  type WakeEventId,
+  type WorkspaceId,
+} from "../ids.ts";
+import {
+  entityTypeSchema,
+  type ActorType,
+  type EntityType,
+} from "./common.ts";
+import type { ContentTrustTier } from "./trust.ts";
+
+export const COMMENT_ANCHOR_KINDS = ["entity", "text_quote", "pdf_region"] as const;
+export type CommentAnchorKind = (typeof COMMENT_ANCHOR_KINDS)[number];
+export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS);
+
+export const COMMENT_STATUSES = ["open", "resolved"] as const;
+export type CommentStatus = (typeof COMMENT_STATUSES)[number];
+export const commentStatusSchema = z.enum(COMMENT_STATUSES);
+
+export const COMMENT_COLORS = ["amber", "rose", "emerald", "sky", "violet", "slate"] as const;
+export type CommentColor = (typeof COMMENT_COLORS)[number];
+export const commentColorSchema = z.enum(COMMENT_COLORS);
+
+export const COMMENT_ANCHOR_STATUSES = ["anchored", "reanchored", "orphaned"] as const;
+export type CommentAnchorStatus = (typeof COMMENT_ANCHOR_STATUSES)[number];
+export const commentAnchorStatusSchema = z.enum(COMMENT_ANCHOR_STATUSES);
+
+export const COMMENT_AUTHOR_TYPES = ["human", "agent", "collaborator"] as const;
+export type CommentAuthorType = (typeof COMMENT_AUTHOR_TYPES)[number];
+export const commentAuthorTypeSchema = z.enum(COMMENT_AUTHOR_TYPES);
+
+export const commentPdfRectSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().min(0).max(1),
+  height: z.number().min(0).max(1),
+});
+
+export const commentAnchorSchema = z.object({
+  quote: z.string().max(4000).optional(),
+  prefixContext: z.string().max(1000).optional(),
+  suffixContext: z.string().max(1000).optional(),
+  anchorStatus: commentAnchorStatusSchema.optional(),
+  headingSlug: z.string().max(300).nullable().optional(),
+  nodeId: outlineNodeIdSchema.nullable().optional(),
+  page: z.number().int().min(1).max(10_000).optional(),
+  rects: z.array(commentPdfRectSchema).max(50).optional(),
+});
+export type CommentAnchor = z.infer<typeof commentAnchorSchema>;
+
+export interface EntityCommentRecord {
+  readonly id: EntityCommentId;
+  readonly workspaceId: WorkspaceId;
+  readonly spaceId: SpaceId;
+  readonly targetType: EntityType;
+  readonly targetId: string;
+  readonly parentId: EntityCommentId | null;
+  readonly anchorKind: CommentAnchorKind;
+  readonly color: CommentColor;
+  readonly anchor: CommentAnchor | null;
+  readonly bodyMarkdown: string;
+  readonly status: CommentStatus;
+  readonly trustTier: ContentTrustTier;
+  readonly authorType: CommentAuthorType;
+  readonly authorId: string | null;
+  readonly authorName: string;
+  readonly bindingId: ThreadBindingId | null;
+  readonly wakeEventId: WakeEventId | null;
+  readonly sentToAgentAt: string | null;
+  readonly resolvedAt: string | null;
+  readonly resolvedByType: ActorType | null;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly deletedAt: string | null;
+}
+
+export interface EntityCommentThread {
+  readonly root: EntityCommentRecord;
+  readonly replies: readonly EntityCommentRecord[];
+}
+
+export interface EntityCommentListItem extends EntityCommentRecord {
+  readonly targetTitle?: string | undefined;
+  readonly targetTags?: readonly string[] | undefined;
+}
+
+export interface PaginatedEntityCommentsResponse {
+  readonly comments: readonly EntityCommentListItem[];
+  readonly total: number;
+  readonly hasMore: boolean;
+}
+
+export const createEntityCommentInputSchema = z
+  .object({
+    targetType: entityTypeSchema,
+    targetId: z.string().trim().min(1).max(160),
+    parentId: entityCommentIdSchema.nullable().optional(),
+    anchorKind: commentAnchorKindSchema.default("entity"),
+    color: commentColorSchema.default("amber"),
+    anchor: commentAnchorSchema.nullable().optional(),
+    bodyMarkdown: z.string().max(20_000).default(""),
+    authorType: commentAuthorTypeSchema.optional(),
+    authorName: z.string().trim().min(1).max(120).optional(),
+    bindingId: threadBindingIdSchema.nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.anchorKind === "text_quote" && !data.anchor?.quote?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["anchor", "quote"],
+        message: "anchor.quote is required when anchorKind is 'text_quote'",
+      });
+    }
+    if (
+      data.anchorKind === "pdf_region" &&
+      (data.anchor?.page === undefined || !data.anchor.rects?.length)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["anchor"],
+        message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
+      });
+    }
+    if (data.anchorKind === "entity" && data.bodyMarkdown.trim().length < 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["bodyMarkdown"],
+        message: "bodyMarkdown is required when anchorKind is 'entity'",
+      });
+    }
+  });
+export type CreateEntityCommentInput = z.input<typeof createEntityCommentInputSchema>;
+export type ParsedCreateEntityCommentInput = z.infer<typeof createEntityCommentInputSchema>;
+
+export const updateEntityCommentInputSchema = z.object({
+  color: commentColorSchema.optional(),
+  anchor: commentAnchorSchema.nullable().optional(),
+  bodyMarkdown: z.string().max(20_000).optional(),
+  status: commentStatusSchema.optional(),
+  bindingId: threadBindingIdSchema.nullable().optional(),
+  expectedVersion: z.number().int().positive().optional(),
+});
+export type UpdateEntityCommentInput = z.infer<typeof updateEntityCommentInputSchema>;
+
+export const listEntityCommentsQuerySchema = z.object({
+  targetType: entityTypeSchema.optional(),
+  targetId: z.string().trim().min(1).max(160).optional(),
+  spaceId: spaceIdSchema.optional(),
+  anchorKind: commentAnchorKindSchema.optional(),
+  color: commentColorSchema.optional(),
+  status: z.enum(["all", "open", "resolved"]).optional(),
+  tag: z.string().trim().min(1).max(120).optional(),
+  query: z.string().trim().max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).max(50_000).optional(),
+});
+export type ListEntityCommentsQuery = z.input<typeof listEntityCommentsQuerySchema>;
+export type ParsedListEntityCommentsQuery = z.infer<typeof listEntityCommentsQuerySchema>;
+
+export const dispatchEntityCommentInputSchema = z.object({
+  bindingId: threadBindingIdSchema.nullable().optional(),
+  bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
+  promptOverride: z.string().trim().min(1).max(10_000).optional(),
+  bodyMarkdown: z.string().trim().min(1).max(10_000).optional(),
+  senderType: z.enum(["owner", "collaborator"]).optional(),
+  senderName: z.string().trim().min(1).max(120).optional(),
+});
+export type DispatchEntityCommentInput = z.input<typeof dispatchEntityCommentInputSchema>;
+export type ParsedDispatchEntityCommentInput = z.infer<typeof dispatchEntityCommentInputSchema>;

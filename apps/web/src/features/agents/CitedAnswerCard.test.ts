@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { asDocumentId, asOutlineNodeId } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asTaskId } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -127,5 +127,46 @@ describe("CitedAnswerCard", () => {
     expect(html).toContain("<ul>");
     expect(html).toContain("<code>snake_case_var</code>");
     expect(html).toContain("Jump to citation [1]: Architecture Spec");
+  });
+
+  it("renders dual text and record citations with field keys and 1-hop badges", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(CitedAnswerCard, {
+          answer: "Spec details [1] match open work item [2].",
+          citations: [
+            {
+              id: "c1",
+              index: 1,
+              citationKind: "text",
+              target: { entityType: "document", entityId: asDocumentId("doc_arch") },
+              documentId: asDocumentId("doc_arch"),
+              documentTitle: "Architecture Spec",
+              headingPath: "Core",
+              excerpt: "Full details",
+            },
+            {
+              id: "c2",
+              index: 2,
+              citationKind: "record",
+              target: { entityType: "task", entityId: asTaskId("tsk_ship_v2") },
+              documentTitle: "Ship Kernel V2",
+              fieldKeys: ["statusId", "priority", "dueDate"],
+              hop: 1,
+              excerpt: "Priority p1 · due tomorrow",
+            },
+          ],
+          defaultExpandedIndex: 1,
+          onOpenSource: () => {},
+        }),
+      }),
+    );
+
+    expect(html).toContain('data-citation-kind="record"');
+    expect(html).toContain("Record");
+    expect(html).toContain("1-hop");
+    expect(html).toContain("statusId, priority, dueDate");
+    expect(html).toContain("Ship Kernel V2");
   });
 });

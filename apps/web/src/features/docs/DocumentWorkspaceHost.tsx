@@ -85,8 +85,8 @@ export function DocumentWorkspaceHost(): React.ReactElement {
           documentId={activeRouteInfo.docId}
           editorSessionKey={editorSessionKey}
           focusAnnotationId={activeRouteInfo.docSearch?.annotation}
+          focusCommentId={activeRouteInfo.docSearch?.comment}
           focusHeading={activeRouteInfo.docSearch?.heading}
-          focusHighlightId={activeRouteInfo.docSearch?.highlight}
           focusNodeId={activeRouteInfo.docSearch?.nodeId}
           focusPage={activeRouteInfo.docSearch?.page}
         />

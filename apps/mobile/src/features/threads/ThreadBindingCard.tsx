@@ -5,6 +5,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
+import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
@@ -21,6 +22,7 @@ import {
   hasPendingActionableApproval,
   resolveThreadStatusBadgeKind,
   resolveThreadStatusLabelKey,
+  resolveThreadTargetLabel,
   resolveThreadTitleHierarchy,
   stripDiffCodeFences,
   type ThreadDiffViewModel,
@@ -42,6 +44,8 @@ function renderStatusGlyph(
     return <CheckCircleIcon size={16} color={theme.colors.statusIconForeground} />;
   }
   if (badgeKind === "failed") return <CloseCircleIcon size={16} color={theme.colors.destructive} />;
+  if (badgeKind === "canceled") return <CloseCircleIcon size={16} color={theme.colors.recessedForeground} />;
+  if (badgeKind === "expired") return <ClockCircleIcon size={15} color={theme.colors.warning} />;
   return null;
 }
 
@@ -209,7 +213,7 @@ export function ThreadBindingCard({
     hostDisplayName: formatHostDisplayName(item.adeKind),
     statusLabel: t(resolveThreadStatusLabelKey(item.status)),
     badgeKind,
-    documentLabel: item.documentTitle || item.documentId,
+    targetLabel: resolveThreadTargetLabel(item),
     spaceTitle,
   });
   const previewSummary = resolveThreadPreviewSummary(item.lastSummary, diffModel !== null);

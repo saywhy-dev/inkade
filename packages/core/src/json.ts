@@ -6,11 +6,6 @@ import {
   asThreadBindingId,
 } from "./ids.ts";
 import {
-  TASK_PRIORITIES,
-  taskRecurrenceRuleSchema,
-} from "./task-schemas.ts";
-import { TASK_SCHEDULE_SLOTS } from "./schedule.ts";
-import {
   agentPendingApprovalSchema,
   agentSteeringNoteSchema,
   agentStepItemSchema,
@@ -20,7 +15,8 @@ import {
   type AgentStepItem,
   type SelectionAnchor,
 } from "./types/thread.ts";
-import { scheduledStartMinSchema, type OutlineNode } from "./types/outline.ts";
+import { entityRefSchema } from "./types/common.ts";
+import type { OutlineNode } from "./types/outline.ts";
 
 export const jsonRecordSchema: z.ZodType<Record<string, unknown>> = z.record(
   z.string(),
@@ -54,15 +50,7 @@ const rawOutlineSnapshotNodeSchema = z.object({
   sourceBindingId: z.string().nullable(),
   mirrorOfNodeId: z.string().nullable().optional(),
   rolledOverToDocId: z.string().nullable().optional(),
-  priority: z.enum(TASK_PRIORITIES).nullable().optional(),
-  scheduledDate: z.string().nullable().optional(),
-  scheduledSlot: z.enum(TASK_SCHEDULE_SLOTS).nullable().optional(),
-  scheduledStartMin: scheduledStartMinSchema.nullable().optional(),
-  dueDate: z.string().nullable().optional(),
-  durationMin: z.number().nullable().optional(),
-  recurrenceRule: taskRecurrenceRuleSchema.nullable().optional(),
-  completedAt: z.string().nullable().optional(),
-  spawnedNextNodeId: z.string().nullable().optional(),
+  embeddedEntity: entityRefSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().nullable(),
@@ -91,23 +79,7 @@ export const outlineSnapshotSchema: z.ZodType<readonly OutlineNode[]> = z
       ...(row.rolledOverToDocId !== undefined
         ? { rolledOverToDocId: row.rolledOverToDocId ? asDocumentId(row.rolledOverToDocId) : null }
         : {}),
-      ...(row.priority !== undefined ? { priority: row.priority } : {}),
-      ...(row.scheduledDate !== undefined ? { scheduledDate: row.scheduledDate } : {}),
-      ...(row.scheduledSlot !== undefined ? { scheduledSlot: row.scheduledSlot } : {}),
-      ...(row.scheduledStartMin !== undefined
-        ? { scheduledStartMin: row.scheduledStartMin }
-        : {}),
-      ...(row.dueDate !== undefined ? { dueDate: row.dueDate } : {}),
-      ...(row.durationMin !== undefined ? { durationMin: row.durationMin } : {}),
-      ...(row.recurrenceRule !== undefined ? { recurrenceRule: row.recurrenceRule } : {}),
-      ...(row.completedAt !== undefined ? { completedAt: row.completedAt } : {}),
-      ...(row.spawnedNextNodeId !== undefined
-        ? {
-            spawnedNextNodeId: row.spawnedNextNodeId
-              ? asOutlineNodeId(row.spawnedNextNodeId)
-              : null,
-          }
-        : {}),
+      ...(row.embeddedEntity !== undefined ? { embeddedEntity: row.embeddedEntity } : {}),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       deletedAt: row.deletedAt,

@@ -3,8 +3,8 @@ import { normalizeLineEndings, truncateText } from "./text.ts";
 import type { DocumentDisplayTitleInput, DocumentVisibility } from "./types/document.ts";
 
 /**
- * Identifies internal system backing documents (such as `visibility: "tasks_inbox"` or
- * `visibility: "system_hidden"` / `_system`-prefixed stores) that must remain hidden from normal
+ * Identifies internal system backing documents (`visibility: "system_hidden"` or
+ * `_system`-prefixed stores) that must remain hidden from normal
  * Library, Inbox, Search, and RAG user views unless explicitly requested for diagnostics.
  */
 export function isSystemInternalDocument(doc: {

@@ -1,11 +1,11 @@
-import type { OutlineNodeId } from "@inkade/core";
+import type { TaskId } from "@inkade/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function useRecentlyCompletedTasks(holdMs = 1200) {
-  const [recentlyCompletedIds, setRecentlyCompletedIds] = useState<ReadonlySet<OutlineNodeId>>(
+  const [recentlyCompletedIds, setRecentlyCompletedIds] = useState<ReadonlySet<TaskId>>(
     () => new Set(),
   );
-  const timersRef = useRef<Map<OutlineNodeId, ReturnType<typeof setTimeout>>>(new Map());
+  const timersRef = useRef<Map<TaskId, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -16,32 +16,32 @@ export function useRecentlyCompletedTasks(holdMs = 1200) {
   }, []);
 
   const markRecentlyCompleted = useCallback(
-    (nodeId: OutlineNodeId, active: boolean) => {
-      const prevTimer = timersRef.current.get(nodeId);
+    (taskId: TaskId, active: boolean) => {
+      const prevTimer = timersRef.current.get(taskId);
       if (prevTimer) {
         clearTimeout(prevTimer);
-        timersRef.current.delete(nodeId);
+        timersRef.current.delete(taskId);
       }
       if (!active) {
         setRecentlyCompletedIds((prev) => {
-          if (!prev.has(nodeId)) return prev;
+          if (!prev.has(taskId)) return prev;
           const next = new Set(prev);
-          next.delete(nodeId);
+          next.delete(taskId);
           return next;
         });
         return;
       }
-      setRecentlyCompletedIds((prev) => new Set(prev).add(nodeId));
+      setRecentlyCompletedIds((prev) => new Set(prev).add(taskId));
       const timer = setTimeout(() => {
         setRecentlyCompletedIds((prev) => {
-          if (!prev.has(nodeId)) return prev;
+          if (!prev.has(taskId)) return prev;
           const next = new Set(prev);
-          next.delete(nodeId);
+          next.delete(taskId);
           return next;
         });
-        timersRef.current.delete(nodeId);
+        timersRef.current.delete(taskId);
       }, holdMs);
-      timersRef.current.set(nodeId, timer);
+      timersRef.current.set(taskId, timer);
     },
     [holdMs],
   );

@@ -1,7 +1,7 @@
 import {
   asApiTokenId,
   asBridgeSessionId,
-  asDocumentId,
+  asEntityCommentId,
   asThreadBindingId,
   asWakeEventId,
   asWorkspaceId,
@@ -17,14 +17,21 @@ import type { bridgeSessions, threadWakeEvents } from "../../../schema/sqlite.ts
 
 function buildFallbackSourcePayload(row: typeof threadWakeEvents.$inferSelect): WakeSourcePayload {
   return {
-    kind: "inkade.wake.v1",
+    kind: "inkade.wake.v2",
     wakeId: asWakeEventId(row.id),
     reason: row.reason,
     senderKind: row.senderKind,
     senderName: row.senderName,
-    documentId: asDocumentId(row.documentId),
-    documentTitle: row.documentId,
+    senderPrincipalId: row.senderPrincipalId ?? null,
+    target: {
+      entityType: row.targetType,
+      entityId: row.targetId,
+    },
+    targetTitle: row.targetTitle || row.targetId,
+    commentId: row.commentId ? asEntityCommentId(row.commentId) : null,
     bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
+    rootWakeId: row.rootWakeId ? asWakeEventId(row.rootWakeId) : null,
+    hop: row.hop,
     summary: row.summary,
     createdAt: row.createdAt,
   };
@@ -35,7 +42,16 @@ export function mapWakeEventRow(row: typeof threadWakeEvents.$inferSelect): Wake
     id: asWakeEventId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
     bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
-    documentId: asDocumentId(row.documentId),
+    target: {
+      entityType: row.targetType,
+      entityId: row.targetId,
+    },
+    targetTitle: row.targetTitle || row.targetId,
+    commentId: row.commentId ? asEntityCommentId(row.commentId) : null,
+    rootWakeId: row.rootWakeId ? asWakeEventId(row.rootWakeId) : null,
+    hop: row.hop,
+    senderPrincipalId: row.senderPrincipalId ?? null,
+    targetTrashedAt: row.targetTrashedAt ?? null,
     targetAdeKind: row.targetAdeKind ? normalizeHostKind(row.targetAdeKind) : null,
     targetExternalThreadId: row.targetExternalThreadId,
     targetWorkspacePath: row.targetWorkspacePath,

@@ -1,6 +1,10 @@
 "use client";
 
-import type { BridgeSessionRecord, DocumentHighlight, HighlightId } from "@inkade/core";
+import type {
+  BridgeSessionRecord,
+  EntityCommentId,
+  EntityCommentRecord,
+} from "@inkade/core";
 import type React from "react";
 import { useState } from "react";
 import { MarginaliaHighlightCard } from "./MarginaliaHighlightCard.tsx";
@@ -11,17 +15,17 @@ interface MarginaliaCardRendererParams {
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly getCardRefCallback: (cardKey: string) => (node: HTMLDivElement | null) => void;
   readonly selectable: boolean;
-  readonly selectedIds: ReadonlySet<HighlightId>;
-  readonly onToggleSelected: (highlightId: HighlightId) => void;
-  readonly editingHighlightId: HighlightId | null;
-  readonly onEditingHighlightChange: (next: HighlightId | null) => void;
+  readonly selectedIds: ReadonlySet<EntityCommentId>;
+  readonly onToggleSelected: (commentId: EntityCommentId) => void;
+  readonly editingCommentId: EntityCommentId | null;
+  readonly onEditingCommentChange: (next: EntityCommentId | null) => void;
   readonly expandedIds: ReadonlySet<string>;
-  readonly onToggleExpandedId: (highlightId: HighlightId, defaultExpanded: boolean) => void;
+  readonly onToggleExpandedId: (commentId: EntityCommentId, defaultExpanded: boolean) => void;
 }
 
 /**
  * Builds the `renderCard` closure shared by the rail and inline marginalia surfaces,
- * keeping draft replies, note editing, and hover state isolated from layout geometry.
+ * keeping draft replies, body editing, and hover state isolated from layout geometry.
  */
 export function useMarginaliaCardRenderer({
   props,
@@ -30,81 +34,88 @@ export function useMarginaliaCardRenderer({
   selectable,
   selectedIds,
   onToggleSelected,
-  editingHighlightId,
-  onEditingHighlightChange,
+  editingCommentId,
+  onEditingCommentChange,
   expandedIds,
   onToggleExpandedId,
 }: MarginaliaCardRendererParams) {
-  const [noteDraft, setNoteDraft] = useState("");
+  const [bodyDraft, setBodyDraft] = useState("");
   const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
-  const [sessionPickerHighlightId, setSessionPickerHighlightId] = useState<HighlightId | null>(null);
-  const [internalHoveredId, setInternalHoveredId] = useState<HighlightId | null>(null);
+  const [sessionPickerCommentId, setSessionPickerCommentId] = useState<EntityCommentId | null>(null);
+  const [internalHoveredId, setInternalHoveredId] = useState<EntityCommentId | null>(null);
   const effectiveHoveredId =
-    props.hoveredHighlightId !== undefined ? props.hoveredHighlightId : internalHoveredId;
-  const focusedId = effectiveHoveredId ?? props.activeHighlightId ?? null;
+    props.hoveredCommentId !== undefined ? props.hoveredCommentId : internalHoveredId;
+  const focusedId = effectiveHoveredId ?? props.activeCommentId ?? null;
 
-  return (hl: DocumentHighlight, style?: React.CSSProperties, isDrifted = false) => {
-    const isEditing = editingHighlightId === hl.id;
-    const isActive = props.activeHighlightId === hl.id;
-    const isExpanded = expandedIds.has(hl.id) || (isActive && hl.status !== "resolved");
-    const isHovered = effectiveHoveredId === hl.id;
-    const isDimmed = Boolean(focusedId && focusedId !== hl.id);
+  return (comment: EntityCommentRecord, style?: React.CSSProperties, isDrifted = false) => {
+    const isEditing = editingCommentId === comment.id;
+    const isActive = props.activeCommentId === comment.id;
+    const isExpanded = expandedIds.has(comment.id) || (isActive && comment.status !== "resolved");
+    const isHovered = effectiveHoveredId === comment.id;
+    const isDimmed = Boolean(focusedId && focusedId !== comment.id);
 
     return (
       <MarginaliaHighlightCard
         actions={{
           onToggleSelected,
-          onSelectHighlight: props.onSelectHighlight,
-          onToggleExpand: () => onToggleExpandedId(hl.id, isExpanded),
+          onSelectComment: props.onSelectComment,
+          onToggleExpand: () => onToggleExpandedId(comment.id, isExpanded),
           onHoverChange: (hovered) => {
-            const next = hovered ? hl.id : null;
-            if (props.onHoverHighlight) props.onHoverHighlight(next);
+            const next = hovered ? comment.id : null;
+            if (props.onHoverComment) props.onHoverComment(next);
             else setInternalHoveredId(next);
           },
           onToggleEdit: () => {
-            onEditingHighlightChange(isEditing ? null : hl.id);
-            setNoteDraft(hl.noteMarkdown);
+            onEditingCommentChange(isEditing ? null : comment.id);
+            setBodyDraft(comment.bodyMarkdown);
           },
-          onNoteDraftChange: setNoteDraft,
-          onCancelEdit: () => onEditingHighlightChange(null),
+          onBodyDraftChange: setBodyDraft,
+          onCancelEdit: () => onEditingCommentChange(null),
           onSaveEdit: () => {
-            props.onUpdateHighlight?.(hl.id, { noteMarkdown: noteDraft });
-            onEditingHighlightChange(null);
+            props.onUpdateComment?.(comment.id, { bodyMarkdown: bodyDraft });
+            onEditingCommentChange(null);
           },
-          onUpdateHighlight: props.onUpdateHighlight,
-          onDeleteHighlight: props.onDeleteHighlight,
-          onResolveHighlight: props.onResolveHighlight,
-          onReopenHighlight: props.onReopenHighlight,
-          onAskFromHighlight: props.onAskFromHighlight,
+          onUpdateComment: props.onUpdateComment,
+          onDeleteComment: props.onDeleteComment,
+          onResolveComment: props.onResolveComment,
+          onReopenComment: props.onReopenComment,
+          onAskFromComment: props.onAskFromComment,
           onConvertToTask: props.onConvertToTask,
           onToggleLinkedTask: props.onToggleLinkedTask,
-          onReplyDraftChange: (next) => setReplyDrafts((prev) => ({ ...prev, [hl.id]: next })),
+          onReplyDraftChange: (next) => setReplyDrafts((prev) => ({ ...prev, [comment.id]: next })),
           shouldSubmitOnKeyDown: props.shouldSubmitOnKeyDown,
-          onSubmitReply: async () => {
-            const draft = (replyDrafts[hl.id] ?? "").trim();
+          onSubmitReply: async (structured) => {
+            const draft = structured.bodyMarkdown.trim();
             if (!draft || !props.onAddComment) return;
-            await props.onAddComment(hl.id, draft);
-            setReplyDrafts((prev) => ({ ...prev, [hl.id]: "" }));
+            await props.onAddComment(comment.id, draft, {
+              ...(structured.mentionBindingId
+                ? { mentionBindingId: structured.mentionBindingId }
+                : {}),
+              ...(structured.mentionAdeKind
+                ? { mentionAdeKind: structured.mentionAdeKind }
+                : {}),
+            });
+            setReplyDrafts((prev) => ({ ...prev, [comment.id]: "" }));
           },
-          onSessionPickerOpenChange: (open) => setSessionPickerHighlightId(open ? hl.id : null),
+          onSessionPickerOpenChange: (open) => setSessionPickerCommentId(open ? comment.id : null),
           onDispatchToAgent: async (options) => {
             if (!props.onSendToAgent) return;
-            const draft = (replyDrafts[hl.id] ?? "").trim();
-            await props.onSendToAgent(hl.id, { ...options, ...(draft ? { bodyMarkdown: draft } : {}) });
-            if (draft) setReplyDrafts((prev) => ({ ...prev, [hl.id]: "" }));
-            setSessionPickerHighlightId(null);
+            const draft = (replyDrafts[comment.id] ?? "").trim();
+            await props.onSendToAgent(comment.id, { ...options, ...(draft ? { bodyMarkdown: draft } : {}) });
+            if (draft) setReplyDrafts((prev) => ({ ...prev, [comment.id]: "" }));
+            setSessionPickerCommentId(null);
           },
         }}
-        cardRef={style ? getCardRefCallback(`highlight:${hl.id}`) : undefined}
+        cardRef={style ? getCardRefCallback(`comment:${comment.id}`) : undefined}
         item={{
-          highlight: hl,
-          comments: (props.commentsByHighlightId ?? {})[hl.id] ?? [],
+          comment,
+          replies: (props.repliesByCommentId ?? {})[comment.id] ?? [],
           bindings: props.bindings ?? [],
           onlineBridgeSessions,
-          deliveryReceipt: (props.deliveryReceipts ?? {})[hl.id],
-          linkedTasks: (props.linkedTasksByHighlightId ?? {})[hl.id],
+          deliveryReceipt: (props.deliveryReceipts ?? {})[comment.id],
+          linkedTasks: (props.linkedTasksByCommentId ?? {})[comment.id],
         }}
-        key={hl.id}
+        key={comment.id}
         slots={{ RichTextSlot: props.RichTextSlot, ComposerSlot: props.ComposerSlot }}
         state={{
           isActive,
@@ -112,14 +123,14 @@ export function useMarginaliaCardRenderer({
           isDimmed,
           isDrifted,
           selectable,
-          isSelected: selectedIds.has(hl.id),
+          isSelected: selectedIds.has(comment.id),
           isEditing,
           isExpanded,
-          isSending: props.sendingHighlightId === hl.id,
-          isReplying: props.replyingHighlightId === hl.id,
-          noteDraft,
-          replyDraft: replyDrafts[hl.id] ?? "",
-          sessionPickerOpen: sessionPickerHighlightId === hl.id,
+          isSending: props.sendingCommentId === comment.id,
+          isReplying: props.replyingCommentId === comment.id,
+          bodyDraft,
+          replyDraft: replyDrafts[comment.id] ?? "",
+          sessionPickerOpen: sessionPickerCommentId === comment.id,
           readOnly: props.readOnly ?? false,
           canAddComment: Boolean(props.onAddComment),
           canSendToAgent: Boolean(props.onSendToAgent),

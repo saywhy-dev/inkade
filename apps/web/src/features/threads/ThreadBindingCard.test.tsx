@@ -31,7 +31,7 @@ function makeBinding(
   return makeTestBinding({
     id: asThreadBindingId(id),
     workspaceId: asWorkspaceId("ws_1"),
-    documentId: asDocumentId("doc_1"),
+    target: { entityType: "document", entityId: asDocumentId("doc_1") },
     externalThreadId,
     deepLink,
     title: `Thread ${externalThreadId}`,
@@ -69,7 +69,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document"],
         denyHardDelete: false,
       },
     });
@@ -155,7 +155,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
     const waitingBinding = makeTestBinding({
       id: asThreadBindingId("bnd_wait"),
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
       externalThreadId: "thr_wait",
       title: "Waiting Approval Thread",
       status: "waiting_input",
@@ -166,7 +166,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
     const completedBinding = makeTestBinding({
       id: asThreadBindingId("bnd_done"),
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
       externalThreadId: "thr_done",
       title: "Completed Quiet Thread",
       status: "completed",
@@ -185,7 +185,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
         permission: "read",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document"],
         denyHardDelete: true,
       },
     });
@@ -232,7 +232,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
     const pendingBinding = makeTestBinding({
       id: asThreadBindingId("bnd_approval_gated"),
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
       externalThreadId: "thr_gated",
       title: "Pending Patch Approval",
       status: "waiting_input",
@@ -250,7 +250,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
     const runningBinding = makeTestBinding({
       id: asThreadBindingId("bnd_writable_run"),
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
       externalThreadId: "thr_run",
       title: "Active Writable Thread",
       status: "running",
@@ -278,7 +278,7 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
         permission: "write",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article"],
+        allowedEntityTypes: ["document"],
         denyHardDelete: false,
       },
     });

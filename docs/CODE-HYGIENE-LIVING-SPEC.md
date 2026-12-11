@@ -1,36 +1,27 @@
 # Inkade Code Hygiene & Architecture Living Spec
 
-> Canonical Living Spec for `/z2o-slice-delivery` zero-shim full-repo architecture convergence on branch `refactor/full-repo-hygiene` (branched from `main@366cab1`). Updated in place as each vertical slice merges and clears all anti-rot gates.
+> Canonical Living Spec for Inkade architecture convergence and **Enterprise Kernel V2 (`arch/enterprise-kernel-v2`)**. Originally established during the zero-shim full-repo hygiene convergence and updated in place through M0–M8 Enterprise Kernel V2 delivery.
 
 ## Purpose & Primitives
 
-Converge Inkade's full non-test codebase (1,013 files / 263,345 lines) onto highest-discipline architecture, zero compatibility shims, clear module boundaries, and machine-enforced anti-rot guardrails without regressing any existing product capability, open-host contract (`/mcp`, `?embed=1`, `@inkade/sdk`), or bundle/license constraint.
+Converge Inkade's full non-test codebase (2,450 source files / 479,717 lines across 15 workspaces) onto highest-discipline architecture, zero compatibility shims, Enterprise Kernel V2 entity boundaries, and machine-enforced anti-rot guardrails without regressing any existing product capability, open-host contract (`/mcp` V2.5, `?embed=1`, `@inkade/sdk`), or bundle/license constraint.
 
 Core architectural primitives established and enforced by this Living Spec:
 
-1. **Core Pure Primitives (`@inkade/core`)**:
-   - `format.ts`: `formatBytes`, `formatDurationMs`, `formatClockSeconds` (zero heavy deps, zero i18n deps).
-   - `text.ts`: `truncateText`, `normalizeLineEndings`, `computeReadingStats`, `stripMarkdownToExcerpt`, `containsCjk`.
-   - `normalizers.ts`: `stripTagPrefix`, `normalizeTagKey`, `parseTagListInput`, `normalizedTagSchema`, `normalizedTagsArraySchema`, `coercedBooleanSchema`.
-   - `deep-link.ts`: `InkadeDeepLinkRoute`, `parseInkadeDeepLink`, `formatInkadeDeepLink`, `parseInternalDocumentHref`, `sanitizeRelativeWebPath`, `DistributiveOmit`.
-   - `document-kind-registry.ts`: `DOCUMENT_KIND_CAPABILITIES` (`Record<DocumentKind, DocumentKindCapabilities>`) + `getDocumentKindCapabilities`.
-   - `markdown/fence.ts`: `INKADE_FENCE_LANGS`, `classifyInkadeFenceLang`, `parseFenceYamlOrKv`, `extractTypedFenceBlocks`.
-   - Pure `packages/core/src/types/` contract layer (zero runtime algorithm engines inside `types/`).
-2. **Offline & Sync Decoupling (`@inkade/sdk/offline`)**:
-   - Zero-DOM / zero-`yjs` / zero-`idb` offline queue engine with Discriminated Union `OfflineQueuedMutation` (`pending | retry_wait | dead_letter | evicted`), `OfflineMutationGateway` narrow port, strategy handler map, single-flight serialization, and configurable `401` pause/retry policy.
-3. **Declarative Registries & Two-Layer Config Architecture**:
-   - `DocumentKind Capability Registry` (Core capabilities + Server strategies + Web UI registry, retiring 67-file / 178-branch scattered `kind` checks and 21 duplicate label maps).
-   - `CanonicalFilterRule` & `useViewFilterController` SSOT (`packages/core/src/filter-rules.ts` + `apps/web/src/features/shell/use-view-filter-controller.ts`, consolidating URL-controlled & uncontrolled Library/Tasks filtering onto one canonical rule array & Base64URL codec).
-   - `Settings` Two-Layer Hybrid Architecture (`SETTINGS_SECTION_REGISTRY` + `PreferenceSettingDescriptor` + `SettingsSearchRegistryContext` / `useSettingsDisclosureAutoExpand` callback registration replacing imperative `MutationObserver` DOM scanning).
-   - `QuickCapture` Deep-Module 3-Slice Context (`apps/web/src/components/quick-capture/quick-capture-context.tsx` exporting `useQuickCaptureDraft`, `useQuickCaptureAttachments`, and `useQuickCaptureActions` from `QuickCaptureContextValue`).
-   - `CommandPalette` Explicit `inputRef` Forwarding (`CommandPalette.tsx` -> `CommandSearchHeader.tsx` -> `use-command-palette-subpanel.ts` focusing via `searchInputRef` instead of CSS/DOM queries).
-   - `WorkspaceNav & Command Registry` (single source for Sidebar, Breadcrumb, Mobile switcher, Shortcuts bridge, Shortcuts dialog, Command Palette) + store-backed `ShellDialogsRegistry`.
-   - `UnifiedInbox` 8-kind Registry + shared `<InboxDetailShell>`.
-   - Runtime-active `*_MCP_FIELD_POLICY` projection engine (`apps/server/src/mcp/projections.ts`) + unified `application/audit-runner.ts` + Zod-validated route params.
-   - Strict unidirectional `packages/editor` internal DAG (`markdown -> core -> render -> composer -> article`) + unified block/callout/highlight/slash/preview/find-engine registries.
-4. **Zero-Shim & Anti-Rot Discipline**:
-   - Every deprecated API, dead tombstone, passthrough wrapper, duplicate toast facade (`lib/undo.ts`), sentinel string (`"__none__"`/`"__all__"` in business code), and raw `data-pressed` escape is migrated and deleted atomically — zero legacy shims left behind.
-   - Every recurring defect family is encoded into permanent ESLint, `dependency-cruiser`, TypeScript, Knip, or CI static checks and documented in `docs/DEVELOPMENT-STANDARDS.md` & `AGENTS.md`.
+1. **Core & Kernel Pure Primitives (`@inkade/core`)**:
+   - `entity-registry.ts` & `protocol-lite.ts`: `ENTITY_REGISTRY` (`26` `EntityType` entries: `17` Class A + `8` Class B + `1` Derived, `ENTITY_TYPE_MANIFEST_HASH`, `assertRegistryComplete()`), `47` `ID_PREFIXES` (`ids-pure.ts`), and zero-Zod `@inkade/core/protocol-lite` for lean Clipper content scripts.
+   - `format.ts`, `text.ts`, `normalizers.ts`, `deep-link.ts`, `markdown/fence.ts`, and pure `packages/core/src/types/` contract layer (zero runtime algorithm engines inside `types/`).
+   - `wake.ts`, `guidance.ts`, `context-packs.ts`, `agent-control.ts`, `events.ts`: `inkade.wake.v2` loop-guarded (`MAX_WAKE_HOP=2`, `MAX_WAKE_RECENT_ROOT_HOPS=3`) deterministic routing, owner-attested hierarchical guidance (`<= 3` space depth), 5-tier `ContentTrustTier`, `12`-variant `InkadeEventPayloadMap`, and Linear-style `assigneeId` + `delegatedBindingId` with `CANCEL_ACK_TIMEOUTS_BY_LEVEL` & `delegate_race` conflict detection.
+2. **Offline & Sync V2 Decoupling (`@inkade/sync-engine` & `@inkade/sdk/offline`)**:
+   - Sync V2 protocol (`SYNC_MIN_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION = SYNC_SCHEMA_VERSION = 2`), `entityTypeManifestHash`, Mode C generalized `cvrRoots.roots[]` (`space`, `project`, `document`, `task`), `groupId` atomic push batches, and `assignedFields` write-back.
+   - Client replicas carry `scopeRootType`/`scopeRootId` across Dexie `ReplicaDexieDb` `version(2)` (`[entityType+scopeRootId]`) and Mobile SQLite (`SYNC_SCHEMA_VERSION:ENTITY_TYPE_MANIFEST_HASH` contract).
+   - Zero-DOM / zero-`yjs` / zero-`idb` offline queue engine in `@inkade/sdk/offline` with Discriminated Union `OfflineQueuedMutation`.
+3. **Declarative Registries & Modular Enterprise Kernel Config**:
+   - `ENTITY_REGISTRY`, `CLASS_A_MIGRATION_MANIFEST` (17 Class A types, Dependency Tiers 0–6), `OFFLINE_ACTION_REGISTRY`, `CanonicalFilterRule` & `useViewFilterController` SSOT, `Settings` Two-Layer Registry, `QuickCapture` 3-Slice Context, `CommandPalette` Explicit `inputRef`, `WorkspaceNav` & `ShellDialogsRegistry`, and Unified 4-Bucket Inbox (`exceptions | digest | clips | snoozed`).
+   - Strict unidirectional `packages/editor` internal DAG (exposing `./core`, `./render`, `./composer`, `./template`, `./task-embed`, `./article`, `./outline`, `./reader`), with fenced ```` ```inkade-task ```` live embeds decoupled cleanly for Mobile via `VIRTUAL_NOOP_TASK_EMBED`.
+4. **Zero-Shim & Permanent M0 Anti-Rot Gates**:
+   - Zero compatibility shims or Kill-List legacy entities/tables/helpers (`0` matches guaranteed by CI scans and ESLint `inkade-arch/no-memory-pagination`, `check:serializers`, `check:persisted-shape`, `check:orphans`, `check:fts-schema`, `check:tag-sites`).
+   - All 19 static gates run concurrently in `bun run check:static` (adding 8 M0 permanent gates: `check:production-wiring`, `check:ownership`, `check:serializers`, `check:persisted-shape`, `check:gate-integrity`, `check:orphans`, `check:fts-schema`, `check:tag-sites`), backed by empty `SIZE_EXEMPT_FILES` and `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35`.
 
 ## Behavior & Edge Cases
 
@@ -49,26 +40,27 @@ Core architectural primitives established and enforced by this Living Spec:
   - Clipper reader toggle never performs async fetches inside a React `setState` updater; popup draft clear cancels pending debounced writes; Clipper offline queue serializes RMW operations via a mutex.
   - All `<SegmentedControlItem>` usages pass `pressed={boolean}`, never raw `data-checked` or `data-pressed`.
   - Mobile `inkade://` deep links share `@inkade/core/deep-link.ts` (zero double-encoding `%2520`, full route parity).
-  - Clipper bundle remains lean (`<= 480 KB` CSS, no `yjs`/`idb`/`tiptap` in content scripts).
+  - Clipper bundle remains lean (`content-loader.js <= 15 KB` via `@inkade/core/protocol-lite`, `content-page-ui.js <= 650 KB` without Zod/`defuddle`/multi-icon-packs, `background.js <= 1250 KB`) with per-chunk & per-entry transitive closure reporting via `apps/clipper/scripts/bundle-attribution.ts`.
+  - Mobile bundle contract enforces `MOBILE_EDITOR_ADVISORY_BYTES = 7.00 MiB` (`[WARN]`) / `MOBILE_EDITOR_MAX_BYTES = 8.50 MiB` (ceiling), `VIRTUAL_NOOP_TASK_EMBED`, zero `vendor-datepicker`, and 73-file SHA-256 parity.
 - **Anti-Over-Abstraction Guardrails (Explicitly Rejected)**:
-  - Keep `packages/db/src/schema/sqlite.ts` as a single declarative table file (add Drizzle `text({ enum })`, do not splinter across 10 files).
-  - Keep semantic color unions (`HIGHLIGHT_COLORS`, `HOST_BADGE_TONES`, `PROPERTY_OPTION_COLORS`) distinct in `@inkade/core`; share only the UI visual palette map.
-  - Keep MCP tool outer JSON Schema as flat `object` for broad host compatibility while validating strict `discriminatedUnion` rules at handler boundary.
+  - Keep `packages/db/src/schema/sqlite/*.ts` cleanly modularized across 8 cohesive domain files (`workspace-auth`, `documents`, `entities-kernel`, `agent-collab`, `document-intel`, `sync-ops`, `extensions`, `work-items`) re-exported by `sqlite.ts`, backed by single baseline `0000_enterprise_kernel.sql` (61 tables + 5 triggers) + `0001_fts5.sql` — never fragment into dozens of single-table files.
+  - Keep semantic color unions (`COMMENT_COLORS`, `HOST_BADGE_TONES`, `PROPERTY_OPTION_COLORS`) distinct in `@inkade/core`; share only the UI visual palette map.
+  - Keep MCP tool outer JSON Object Schema broadly host-compatible (`<= 12` optional params & `<= 4000` JSON bytes with `LEGACY_MCP_BLOAT_BASELINE` on 4 legacy tools) while registering `inputSchema: tool.inputSchema` to preserve strict `.superRefine()` / discriminated checks at the boundary.
   - Keep heterogeneous CRUD forms (`ScopeRules`, `Tokens`, `Templates`, `TemplateEditorForm`, `AuthGate`) as explicit typed React components, never a JSON form engine.
   - Keep `DocumentKindIcon` / `AdePlatformBadge` accessible to `packages/editor` & `apps/clipper` without introducing `@inkade/ui -> @inkade/core` circularity.
 
 ## Verification Contract
 
-Before any slice merges into `refactor/full-repo-hygiene` (and after every merge commit):
+Before any slice merges into the integration branch (and after every merge commit):
 
-1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero dead tombstones, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
+1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero Kill-List tokens, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
 2. **Stage 2 Anti-Rot Gates** (all must exit `0`):
-   - `bun run check:static`（11 项并发：`licenses`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`）
-   - `bun run check:coverage`（21 核心目录 LCOV 棘轮）与 `bun run test:mutation`（含 4 项 Wave 0–3.5 新增受保护目标：`packages/core/src/filter-rules.ts` [>=80%]、`apps/server/src/services/tag-service.ts` [>=75%]、`apps/server/src/services/inbox-feed-service.ts` [>=70%]、`apps/server/src/services/sync/sync-push-tag-attachment.ts` [>=75%]）
+   - `bun run check:static` (**19 项并发**：`licenses`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`, `production-wiring`, `ownership`, `serializers`, `persisted-shape`, `gate-integrity`, `orphans`, `fts-schema`, `tag-sites`)
+   - `bun run check:coverage`（**21 核心目录 LCOV 棘轮** + `requireInstrumentedFiles` on `scope-guard.ts`, `ask-service.ts`, `context-pack-service.ts`）与 `bun run test:mutation`（**36 个现役变异目标** + 1 退役，10 个 `PROTECTED_MUTATION_PREFIXES` `--mutate` fail-closed，timeout `<= 10%` 且不计击杀）
    - `bun run lint` (uncached full workspace)
-   - `bun run typecheck` (all packages + scripts + e2e)
+   - `bun run typecheck` (all 15 workspaces + scripts + e2e + `apps/server/tsconfig.verify.json`)
    - `bun run test` (unit/integration + isolated perf)
-   - Surface builds at milestone boundaries: `bun run build:web`, `bun run scripts/check-web-bundle-budget.ts`, `apps/clipper` build + `verify-bundles.ts`, `bun run test:e2e`.
+   - Surface builds & desktop/mobile parity at milestone boundaries: `bun run build:web`, `bun run scripts/check-web-bundle-budget.ts`, `bun run verify:mobile-editor`, `apps/clipper` build + `verify-bundles.ts`, `apps/desktop` migration tier & `reconcileMigrationCounts` tests, TLA+ TLC SyncProtocol check, `bun run test:e2e`.
 
 ## Decision Log & Slice Delivery Tracker
 
@@ -92,3 +84,4 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 | Post-3B Cleanup | `refactor/full-repo-hygiene` | Full-repo zero-shim atomic deletion + E2E sync | `done` | Deleted `lib/undo.ts`, `kanban/{task-styles,pragmatic-dnd}.ts`, `acknowledgeSilent` (server+SDK), outline 4-callback fallback, `usePaperMode` aliases, dead i18n key; `1341/1341` tests, `check:coverage` 7/7, E2E 5/5 PASS |
 | Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `done` | 统一 `scripts/lib/fs-walk.ts`、`eslint-plugins/architecture/*` (19 rules) + `i18n.ts`、`build-ade-plugins.ts`（零 `.mjs` 垫片）、`seed-showcase.ts` 991L→223L、`check-web-bundle-budget.ts` 498L→358L；`.dependency-cruiser.cjs` 19 条边界；第 8 项并发门禁 `check:mcp-ssot`（36 tools/39 prefixes）；11 目标 `test:mutation` 378/417 (`90.65%` ≥ 85%)；发布 `docs/DEVELOPMENT-STANDARDS.md` 并同步 `AGENTS.md`/`ARCHITECTURE.md` |
 | Convergence · `Wave 0–4A` | `feat/first-principles-convergence` | `packages/**`, `apps/**`, `scripts/run-mutation-tests.ts`, `docs/**` | `done` | `useViewFilterController` SSOT、`QuickCapture` 3-slice context、无 `MutationObserver` `SettingsSearchRegistry`、`CommandPalette` 显式 `inputRef`、4 项新受保护变异目标及全端原语对齐 |
+| Enterprise Kernel V2 · `M0–M8` | `arch/enterprise-kernel-v2` | 全仓 `packages/**`, `apps/**`, `scripts/**`, `docs/**`, `AGENTS.md` | `done` | 8 项 M0 静态门禁（`check:static` 19/19）+ `no-memory-pagination`；26 实体内核 & 61 表 `0000_enterprise_kernel.sql` + 37 Ports；6 口 SQL Pushdown；Sync V2（17A/8B/1D、Mode C `roots[]`、`groupId`、`assignedFields`、TLA+ 0 违例）；MCP V2.5（38 工具、`discover_schema`、`comments` 吸收划线）；Wake V2 & 双轨委派；Mobile `VIRTUAL_NOOP_TASK_EMBED` & 8.50 MiB 上限；Clipper `bundle-attribution`；Desktop 17 Class A 双向对账 |

@@ -11,6 +11,7 @@
     "./render": "./src/render/index.ts",
     "./composer": "./src/composer/index.ts",
     "./template": "./src/template/index.ts",
+    "./task-embed": "./src/task-embed/index.ts",
     "./article": "./src/article/index.ts",
     "./outline": "./src/outline/index.ts",
     "./reader": "./src/reader/index.ts",

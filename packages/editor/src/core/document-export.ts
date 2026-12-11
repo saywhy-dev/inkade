@@ -3,12 +3,12 @@ import {
   escapeHtml,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
+  INKADE_TASK_FENCE_LANG,
   normalizeCalloutKind,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
+  parseInkadeTaskPayload,
   stripMarkdownSpeakerNotes,
-  type InkadeArtifactFencePayload,
-  type InkadePendingPayload,
   type ReaderFontFamilyPref,
   type ReaderFontSizePref,
   type ReaderMeasurePref,
@@ -17,6 +17,11 @@ import {
 import { getInkadeLocale, t as translate } from "@inkade/i18n";
 import { saveBlob } from "@inkade/ui";
 import type { Element, ElementContent, Root as HastRoot } from "hast";
+import {
+  buildArtifactExportElement,
+  buildPendingExportElement,
+  buildTaskExportElement,
+} from "./document-export-elements.ts";
 import {
   buildStandaloneExportStylesheet,
   resolveSurfacePalette,
@@ -53,100 +58,6 @@ function extractHastText(node: ElementContent): string {
   if (node.type === "text") return node.value;
   if (node.type === "element") return node.children.map(extractHastText).join("");
   return "";
-}
-
-function buildPendingExportElement(parsed: InkadePendingPayload): Element {
-  const badgeText =
-    parsed.status === "error"
-      ? translate("inkadePending.badgeError")
-      : parsed.status === "queued"
-        ? translate("inkadePending.badgeQueued")
-        : translate("inkadePending.exportBadge");
-  const labelText = parsed.label || translate("inkadePending.defaultLabel");
-  return {
-    type: "element",
-    tagName: "div",
-    properties: {
-      className: ["inkade-pending-card"],
-      ...(parsed.id ? { "data-pending-id": parsed.id } : {}),
-      "data-pending-status": parsed.status,
-    },
-    children: [
-      {
-        type: "element",
-        tagName: "div",
-        properties: { className: ["inkade-pending-header"] },
-        children: [
-          {
-            type: "element",
-            tagName: "span",
-            properties: { className: ["inkade-pending-badge"] },
-            children: [{ type: "text", value: badgeText }],
-          },
-          ...(parsed.id
-            ? [
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { className: ["inkade-pending-id"] },
-                  children: [{ type: "text", value: parsed.id }],
-                } satisfies Element,
-              ]
-            : []),
-        ],
-      },
-      {
-        type: "element",
-        tagName: "div",
-        properties: { className: ["inkade-pending-label"] },
-        children: [{ type: "text", value: labelText }],
-      },
-    ],
-  };
-}
-
-function buildArtifactExportElement(parsed: InkadeArtifactFencePayload): Element {
-  const badgeText = translate("inkadeArtifact.fallbackBadge");
-  const labelText = parsed.title || translate("inkadeArtifact.titleFallback");
-  return {
-    type: "element",
-    tagName: "div",
-    properties: {
-      className: ["inkade-pending-card"],
-      ...(parsed.id ? { "data-artifact-id": parsed.id } : {}),
-    },
-    children: [
-      {
-        type: "element",
-        tagName: "div",
-        properties: { className: ["inkade-pending-header"] },
-        children: [
-          {
-            type: "element",
-            tagName: "span",
-            properties: { className: ["inkade-pending-badge"] },
-            children: [{ type: "text", value: badgeText }],
-          },
-          ...(parsed.id
-            ? [
-                {
-                  type: "element",
-                  tagName: "span",
-                  properties: { className: ["inkade-pending-id"] },
-                  children: [{ type: "text", value: parsed.id }],
-                } satisfies Element,
-              ]
-            : []),
-        ],
-      },
-      {
-        type: "element",
-        tagName: "div",
-        properties: { className: ["inkade-pending-label"] },
-        children: [{ type: "text", value: labelText }],
-      },
-    ],
-  };
 }
 
 function transformExportHastChildren(children: ElementContent[]): void {
@@ -219,6 +130,10 @@ function transformExportHastChildren(children: ElementContent[]): void {
           }
           if (lang.toLowerCase() === INKADE_ARTIFACT_FENCE_LANG) {
             children[i] = buildArtifactExportElement(parseInkadeArtifactPayload(extractHastText(codeNode)));
+            continue;
+          }
+          if (lang.toLowerCase() === INKADE_TASK_FENCE_LANG) {
+            children[i] = buildTaskExportElement(parseInkadeTaskPayload(extractHastText(codeNode)));
             continue;
           }
         }

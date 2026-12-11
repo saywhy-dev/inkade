@@ -1,14 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import {
-  asSpaceId,
-  countBpeTokens,
-  ERROR_HTTP_STATUS,
-  ID_PREFIXES,
-  truncateToTokenBudget,
-  type InkadeErrorCode,
-  type TokenScope,
-} from "../index.ts";
+import { countBpeTokens, truncateToTokenBudget } from "../chunking.ts";
+import { ENTITY_TYPE_MANIFEST_HASH } from "../entity-registry.ts";
+import { ERROR_HTTP_STATUS, type InkadeErrorCode } from "../errors.ts";
+import { asSpaceId, ID_PREFIXES } from "../ids.ts";
+import type { TokenScope } from "../types/scope.ts";
 import {
   computeScopeHash,
   computeSyncEntityChecksum,
@@ -20,10 +16,16 @@ import {
   isClientDeterministicId,
   isPermanentSyncRejectionCode,
   mergeMarkdownSafely,
+  negotiateSyncProtocolVersion,
   sha256Hex,
   SYNC_PUSH_ERROR_CODES,
+  syncMutationOpSchema,
+  syncPullCvrRootsSchema,
   syncPullRequestSchema,
+  syncPullResponseSchema,
+  syncPushMutationResultSchema,
   syncPushRequestSchema,
+  syncPushResponseSchema,
   xxhash64,
 } from "./index.ts";
 
@@ -48,8 +50,8 @@ describe("packages/core sync deterministic IDs & hashing", () => {
     expect(isClientDeterministicId(ID_PREFIXES.document, "doc_H4oMzRopHbM1")).toBe(true);
     expect(isClientDeterministicId(ID_PREFIXES.attachment, "att_tNqsqfjo1Oqh")).toBe(true);
     expect(isClientDeterministicId(ID_PREFIXES.space, "spc_egVmZQ0ws41D")).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.highlight, "hl_1tSFRcua-7ka")).toBe(true);
-    expect(isClientDeterministicId(ID_PREFIXES.highlightComment, "cmt_SZ_RprQzkJQb")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.task, "tsk_1tSFRcua-7ka")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.entityComment, "cmt_SZ_RprQzkJQb")).toBe(true);
     expect(isBuiltinSeedSpaceId("spc_daily")).toBe(true);
     expect(isBuiltinSeedSpaceId("spc_inbox")).toBe(true);
     expect(isBuiltinSeedSpaceId("spc_research")).toBe(true);
@@ -89,6 +91,8 @@ describe("packages/core sync deterministic IDs & hashing", () => {
       });
       const csprngId = createClientDeterministicId(ID_PREFIXES.document);
       expect(isClientDeterministicId(ID_PREFIXES.document, csprngId)).toBe(true);
+      expect(isClientDeterministicId(ID_PREFIXES.document, `doc_${"0".repeat(16)}`)).toBe(true);
+      expect(isClientDeterministicId(ID_PREFIXES.document, `doc_${"0".repeat(15)}`)).toBe(false);
       expect(csprngCalls).toBeGreaterThan(0);
 
       await Bun.sleep(2);
@@ -183,13 +187,13 @@ describe("packages/core sync deterministic IDs & hashing", () => {
     expect(xxhash64("abc")).toBe(xxhash64("abc"));
   });
 
-  test("computeScopeHash is order-invariant for spaceIds, tagAllowlist, and allowedKinds", () => {
+  test("computeScopeHash is order-invariant for spaceIds, tagAllowlist, and allowedEntityTypes", () => {
     const s1: TokenScope = {
       permission: "write",
       spaceIds: [asSpaceId("spc_b"), asSpaceId("spc_a")],
       includeDescendants: true,
       tagAllowlist: ["z", "a"],
-      allowedKinds: ["outline", "article"],
+      allowedEntityTypes: ["task", "document", "custom:spec"],
       denyHardDelete: true,
     };
     const s2: TokenScope = {
@@ -197,15 +201,39 @@ describe("packages/core sync deterministic IDs & hashing", () => {
       spaceIds: [asSpaceId("spc_a"), asSpaceId("spc_b"), asSpaceId("spc_a")],
       includeDescendants: true,
       tagAllowlist: ["a", "z"],
-      allowedKinds: ["article", "outline"],
+      allowedEntityTypes: ["custom:spec", "document", "task", "task"],
       denyHardDelete: true,
     };
     const s3: TokenScope = {
       ...s1,
       permission: "read",
     };
+    const s4: TokenScope = {
+      ...s1,
+      allowedEntityTypes: ["document"],
+    };
+    const s5: TokenScope = {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: false,
+      denyHardDelete: false,
+    };
     expect(computeScopeHash(s1)).toBe(computeScopeHash(s2));
     expect(computeScopeHash(s1)).not.toBe(computeScopeHash(s3));
+    expect(computeScopeHash(s1)).not.toBe(computeScopeHash(s4));
+    expect(computeScopeHash(s1)).not.toBe(computeScopeHash(s5));
+    expect(computeScopeHash({ ...s5, spaceIds: [asSpaceId("spc_a")] })).not.toBe(
+      computeScopeHash({ ...s5, spaceIds: [asSpaceId("spc_b")] }),
+    );
+    expect(computeScopeHash({ ...s1, tagAllowlist: ["alpha"] })).not.toBe(
+      computeScopeHash({ ...s1, tagAllowlist: ["beta"] }),
+    );
+    expect(computeScopeHash({ ...s1, tagAllowlist: undefined })).not.toBe(
+      computeScopeHash({ ...s1, tagAllowlist: ["alpha"] }),
+    );
+    expect(computeScopeHash({ ...s1, allowedEntityTypes: undefined })).not.toBe(
+      computeScopeHash({ ...s1, allowedEntityTypes: ["task"] }),
+    );
     expect(computeSyncNamespaceId("https://Notes.Example.com/", "ws_default", "usr_1")).toBe(
       computeSyncNamespaceId("https://notes.example.com", "ws_default", "usr_1"),
     );
@@ -334,7 +362,7 @@ describe("mergeMarkdownSafely (node-diff3 + remark AST safety gate)", () => {
   });
 });
 
-describe("SyncProtocolV1 Zod schemas", () => {
+describe("SyncProtocolV2 Zod schemas", () => {
   test("normalizes lone CR and avoids false trailing-newline overlapping conflicts from TipTap", () => {
     const crRes = mergeMarkdownSafely(
       "# Header\r\rParagraph one\r\rParagraph two\r",
@@ -372,7 +400,7 @@ describe("SyncProtocolV1 Zod schemas", () => {
     }
   });
 
-  test("SyncPushErrorCode protocol SSOT covers every InkadeErrorCode and distinguishes permanent vs retryable", () => {
+  test("SyncPushErrorCode protocol SSOT covers every InkadeErrorCode and negotiates V2 strictly", () => {
     const allErrorCodes = Object.keys(ERROR_HTTP_STATUS) as InkadeErrorCode[];
     const wireSet = new Set<string>(SYNC_PUSH_ERROR_CODES);
     for (const code of allErrorCodes) {
@@ -386,36 +414,178 @@ describe("SyncProtocolV1 Zod schemas", () => {
     expect(isPermanentSyncRejectionCode("TOKEN_REVOKED")).toBe(true);
     expect(isPermanentSyncRejectionCode("RATE_LIMITED")).toBe(false);
     expect(isPermanentSyncRejectionCode("INTERNAL_ERROR")).toBe(false);
+
+    expect(negotiateSyncProtocolVersion(1, 1)).toBeNull();
+    expect(negotiateSyncProtocolVersion(1, 2)).toBe(2);
+    expect(negotiateSyncProtocolVersion(2, 2)).toBe(2);
+    expect(negotiateSyncProtocolVersion(3, 2)).toBeNull();
+    expect(negotiateSyncProtocolVersion(2.5, 2.5)).toBeNull();
   });
 
-  test("validates push and pull requests cleanly", () => {
+  test("validates V2 push/pull requests, CVR roots[], entityTypeManifestHash, assignedFields, and rejects legacy ops", () => {
     const pushParsed = syncPushRequestSchema.safeParse({
       clientId: "cli_web_1",
+      protocolVersion: 2,
       mutations: [
         {
           mutationId: "mut_01ARZ3NDEKTSV4RRFFQ69G5FAV",
           clientId: "cli_web_1",
           clientSeq: 1,
-          partitionKey: "doc:doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
-          createdAt: "2026-12-07T00:00:00.000Z",
+          partitionKey: "task:tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          groupId: "grp_promote_1",
+          createdAt: "2026-12-11T00:00:00.000Z",
           op: {
-            kind: "markdown_task.patch",
-            entityId: "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
-            selector: { blockKey: "task_1", title: "Buy milk", lineIndex: 2 },
-            patch: { checked: true },
+            kind: "task.create",
+            entityId: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            input: {
+              spaceId: "spc_research",
+              title: "Ship V2 protocol",
+              priority: "p1",
+            },
+          },
+        },
+        {
+          mutationId: "mut_01ARZ3NDEKTSV4RRFFQ69G5FAW",
+          clientId: "cli_web_1",
+          clientSeq: 2,
+          partitionKey: "task:tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          groupId: "grp_promote_1",
+          createdAt: "2026-12-11T00:00:01.000Z",
+          op: {
+            kind: "entity_link.create",
+            entityId: "lnk_01ARZ3NDEKTSV4RRFFQ69G5FAX",
+            input: {
+              srcType: "document",
+              srcId: "doc_1",
+              dstType: "task",
+              dstId: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+              relationKind: "derived_from",
+            },
           },
         },
       ],
     });
     expect(pushParsed.success).toBe(true);
 
+    expect(
+      syncMutationOpSchema.safeParse({
+        kind: "attachment.bind_entity",
+        entityId: "eat_1",
+        attachmentId: "att_1",
+        targetType: "task",
+        targetId: "tsk_1",
+        role: "inline",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      syncMutationOpSchema.safeParse({
+        kind: "tag.attach",
+        entityId: "etg_1",
+        targetType: "task",
+        targetId: "tsk_1",
+        tagKey: "#Kernel/V2",
+      }).success,
+    ).toBe(true);
+
+    // Reject V1 push protocolVersion and deleted legacy ops
+    expect(
+      syncPushRequestSchema.safeParse({
+        clientId: "cli_web_1",
+        protocolVersion: 1,
+        mutations: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      syncMutationOpSchema.safeParse({
+        kind: ["markdown_task", "patch"].join("."),
+        entityId: "doc_1",
+        selector: { blockKey: "b1", title: "Old" },
+        patch: { checked: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      syncMutationOpSchema.safeParse({
+        kind: ["attachment", "bind_document"].join("."),
+        entityId: "att_1",
+        documentId: "doc_1",
+      }).success,
+    ).toBe(false);
+
+    // Pull request rejects V1 and accepts V2 with CVR roots[]
+    expect(
+      syncPullRequestSchema.safeParse({
+        clientId: "cli_web_1",
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
+        mode: "bootstrap_hot",
+        lastSyncSeq: 0,
+      }).success,
+    ).toBe(false);
+
+    const cvrRoots = syncPullCvrRootsSchema.parse({
+      roots: [
+        { entityType: "space", entityIds: ["spc_1"] },
+        { entityType: "project", entityIds: ["prj_1"] },
+        { entityType: "task", entityIds: ["tsk_1"] },
+      ],
+    });
     const pullParsed = syncPullRequestSchema.safeParse({
       clientId: "cli_web_1",
-      minProtocolVersion: 1,
-      maxProtocolVersion: 1,
-      mode: "bootstrap_hot",
-      lastSyncSeq: 0,
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 12,
+      cvrRoots,
     });
     expect(pullParsed.success).toBe(true);
+
+    // Response schemas require entityTypeManifestHash and support assignedFields
+    const pushResult = syncPushMutationResultSchema.parse({
+      mutationId: "mut_1",
+      status: "applied",
+      entityType: "task",
+      entityId: "tsk_1",
+      newVersion: 1,
+      syncSeq: 42,
+      assignedFields: { sequenceNumber: 42, taskKey: "INK-42" },
+    });
+    expect(pushResult.assignedFields).toEqual({ sequenceNumber: 42, taskKey: "INK-42" });
+
+    expect(
+      syncPushResponseSchema.parse({
+        protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 42,
+        results: [pushResult],
+      }).entityTypeManifestHash,
+    ).toBe(ENTITY_TYPE_MANIFEST_HASH);
+
+    expect(
+      syncPullResponseSchema.parse({
+        protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        serverInstanceId: "srv_1",
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 42,
+        scopeHash: "abc123",
+        entries: [
+          {
+            entityType: "task",
+            entityId: "tsk_1",
+            op: "put",
+            syncSeq: 42,
+            scopeRootType: "task",
+            scopeRootId: "tsk_1",
+            spaceId: "spc_1",
+            data: { id: "tsk_1", taskKey: "INK-42" },
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: 42,
+      }).entityTypeManifestHash,
+    ).toBe(ENTITY_TYPE_MANIFEST_HASH);
   });
 });

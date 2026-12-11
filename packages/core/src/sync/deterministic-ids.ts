@@ -6,6 +6,7 @@ import {
   type IdPrefix,
   type OutlineNodeId,
 } from "../ids.ts";
+import { SYNC_SCHEMA_VERSION } from "../types/sync.ts";
 import { sha256Hex } from "./hash.ts";
 
 export const REST_CANONICAL_ID_SUFFIX_LENGTH = 12 as const;
@@ -118,5 +119,7 @@ export function computeSyncNamespaceId(
     throw new Error("computeSyncNamespaceId requires non-empty serverIdentity, workspaceId and principalId");
   }
   const normalizedIdentity = serverIdentity.trim().toLowerCase().replace(/\/+$/, "");
-  return sha256Hex(`${normalizedIdentity}|${workspaceId}|${principalId}`).slice(0, 32);
+  return sha256Hex(
+    `${normalizedIdentity}|${workspaceId}|${principalId}|v${SYNC_SCHEMA_VERSION}`,
+  ).slice(0, 32);
 }

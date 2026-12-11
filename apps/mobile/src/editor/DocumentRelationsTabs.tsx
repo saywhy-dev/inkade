@@ -1,9 +1,10 @@
 import {
+  asDocumentId,
   stripLeadingDuplicateExcerptTitle,
-  type DocumentHighlight,
   type DocumentId,
-  type DocumentLink,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
+  type EntityLinkRecord,
   type RelatedDocumentHit,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -20,28 +21,29 @@ import {
   NativeInlineMarkdown,
   NativeRichText,
 } from "../components/native/index.ts";
-import { isDocumentDiscussionHighlight } from "../features/library/library-helpers.ts";
+import { isEntityDiscussionComment } from "../features/library/library-helpers.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 
-function HighlightAnnotationCard({
-  hl,
+function CommentAnnotationCard({
+  comment,
   isFocused,
-  onToggleResolveHighlight,
-  onDeleteHighlight,
+  onToggleResolveComment,
+  onDeleteComment,
 }: {
-  readonly hl: DocumentHighlight;
+  readonly comment: EntityCommentRecord;
   readonly isFocused: boolean;
-  readonly onToggleResolveHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
-  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onToggleResolveComment?: ((comment: EntityCommentRecord) => void) | undefined;
+  readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const swatch = theme.colors.highlights[hl.color] ?? theme.colors.highlights.amber;
-  const isResolved = hl.status === "resolved";
-  const isDiscussion = isDocumentDiscussionHighlight(hl);
+  const swatch = theme.colors.commentColors[comment.color] ?? theme.colors.commentColors.amber;
+  const isResolved = comment.status === "resolved";
+  const isDiscussion = isEntityDiscussionComment(comment);
+  const quoteText = comment.anchor?.quote ?? "";
 
   return (
     <View
@@ -59,7 +61,7 @@ function HighlightAnnotationCard({
     >
       {isDiscussion ? (
         <View
-          testID={`annotation-discussion-badge-${hl.id}`}
+          testID={`annotation-discussion-badge-${comment.id}`}
           style={[
             styles.discussionHeader,
             { backgroundColor: swatch.bg, borderRadius: theme.radii.control },
@@ -83,14 +85,14 @@ function HighlightAnnotationCard({
         >
           <View style={[styles.quoteSwatchDot, { backgroundColor: swatch.border }]} />
           <View style={styles.quoteContent}>
-            <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+            <NativeInlineMarkdown text={quoteText} variant="prose" selectable />
           </View>
         </View>
       )}
 
-      {hl.noteMarkdown.trim().length > 0 ? (
+      {comment.bodyMarkdown.trim().length > 0 ? (
         <View style={styles.noteWrap}>
-          <NativeRichText markdown={hl.noteMarkdown} usePaperPalette={false} />
+          <NativeRichText markdown={comment.bodyMarkdown} usePaperPalette={false} />
         </View>
       ) : null}
 
@@ -107,7 +109,7 @@ function HighlightAnnotationCard({
         )}
 
         <View style={styles.highlightActions}>
-          {onToggleResolveHighlight ? (
+          {onToggleResolveComment ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -115,7 +117,7 @@ function HighlightAnnotationCard({
               }
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
-                onToggleResolveHighlight(hl);
+                onToggleResolveComment(comment);
               }}
               style={styles.iconBtn}
             >
@@ -126,13 +128,13 @@ function HighlightAnnotationCard({
             </Pressable>
           ) : null}
 
-          {onDeleteHighlight ? (
+          {onDeleteComment ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("reader.deleteHighlight")}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
-                onDeleteHighlight(hl.id);
+                onDeleteComment(comment.id);
               }}
               style={styles.iconBtn}
             >
@@ -146,29 +148,29 @@ function HighlightAnnotationCard({
 }
 
 export function AnnotationsTabView({
-  highlights,
-  focusedHighlightId,
-  onToggleResolveHighlight,
-  onDeleteHighlight,
+  comments,
+  focusedCommentId,
+  onToggleResolveComment,
+  onDeleteComment,
 }: {
-  readonly highlights: readonly DocumentHighlight[];
-  readonly focusedHighlightId?: string | null | undefined;
-  readonly onToggleResolveHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
-  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly focusedCommentId?: string | null | undefined;
+  readonly onToggleResolveComment?: ((comment: EntityCommentRecord) => void) | undefined;
+  readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (highlights.length === 0) {
+  if (comments.length === 0) {
     return <MobileEmptyState compact title={t("mobile.library.highlightsEmpty")} />;
   }
   return (
     <View style={styles.cardsGap}>
-      {highlights.map((hl) => (
-        <HighlightAnnotationCard
-          key={hl.id}
-          hl={hl}
-          isFocused={focusedHighlightId === hl.id}
-          onToggleResolveHighlight={onToggleResolveHighlight}
-          onDeleteHighlight={onDeleteHighlight}
+      {comments.map((comment) => (
+        <CommentAnnotationCard
+          key={comment.id}
+          comment={comment}
+          isFocused={focusedCommentId === comment.id}
+          onToggleResolveComment={onToggleResolveComment}
+          onDeleteComment={onDeleteComment}
         />
       ))}
     </View>
@@ -181,7 +183,7 @@ export function BacklinksTabView({
   onClose,
   onNavigateDocument,
 }: {
-  readonly backlinks: readonly DocumentLink[];
+  readonly backlinks: readonly EntityLinkRecord[];
   readonly docTitleById: ReadonlyMap<string, string>;
   readonly onClose: () => void;
   readonly onNavigateDocument: (documentId: DocumentId) => void;
@@ -204,7 +206,11 @@ export function BacklinksTabView({
     <View style={styles.edgeToEdge}>
       {backlinks.map((link, idx) => {
         const sourceTitle =
-          docTitleById.get(link.sourceDocumentId) ?? link.targetSlugOrTitle ?? t("common.untitled");
+          docTitleById.get(link.srcId) ??
+          link.anchor?.anchorText ??
+          link.dstUnresolvedKey ??
+          t("common.untitled");
+        const snippet = link.anchor?.contextSnippet ?? link.anchor?.quote ?? "";
         return (
           <MobileRow
             key={link.id}
@@ -212,9 +218,9 @@ export function BacklinksTabView({
             style={styles.topAlignedRow}
             title={sourceTitle}
             subtitle={
-              link.contextSnippet.trim() ? (
+              snippet.trim() ? (
                 <NativeInlineMarkdown
-                  text={link.contextSnippet}
+                  text={snippet}
                   variant="secondary"
                   color={theme.colors.mutedForeground}
                   numberOfLines={2}
@@ -230,7 +236,7 @@ export function BacklinksTabView({
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onClose();
-              onNavigateDocument(link.sourceDocumentId);
+              onNavigateDocument(asDocumentId(link.srcId));
             }}
           />
         );

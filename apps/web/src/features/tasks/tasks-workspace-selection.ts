@@ -1,4 +1,4 @@
-import type { OutlineNodeId } from "@inkade/core";
+import type { TaskId } from "@inkade/core";
 import { useRef, useState } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 
@@ -6,26 +6,26 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 export function useTasksWorkspaceSelectionState() {
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [quickAddExpanded, setQuickAddExpanded] = useState(false);
-  const [selectedNodeId, setSelectedNodeId] = useState<OutlineNodeId | null>(null);
-  const [detailNodeId, setDetailNodeId] = useState<OutlineNodeId | null>(null);
-  const [priorityPickerNodeId, setPriorityPickerNodeId] = useState<OutlineNodeId | null>(null);
-  const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(
+  const [selectedTaskId, setSelectedTaskId] = useState<TaskId | null>(null);
+  const [detailTaskId, setDetailTaskId] = useState<TaskId | null>(null);
+  const [priorityPickerTaskId, setPriorityPickerTaskId] = useState<TaskId | null>(null);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<TaskId>>(
     () => new Set(),
   );
   const quickAddInputRef = useRef<HTMLInputElement>(null);
-  const rowRefs = useRef<Map<OutlineNodeId, HTMLDivElement>>(new Map());
+  const rowRefs = useRef<Map<TaskId, HTMLDivElement>>(new Map());
 
   return {
     dispatchTarget,
     setDispatchTarget,
     quickAddExpanded,
     setQuickAddExpanded,
-    selectedNodeId,
-    setSelectedNodeId,
-    detailNodeId,
-    setDetailNodeId,
-    priorityPickerNodeId,
-    setPriorityPickerNodeId,
+    selectedTaskId,
+    setSelectedTaskId,
+    detailTaskId,
+    setDetailTaskId,
+    priorityPickerTaskId,
+    setPriorityPickerTaskId,
     selectedBatchIds,
     setSelectedBatchIds,
     quickAddInputRef,

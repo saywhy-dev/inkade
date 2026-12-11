@@ -1,5 +1,5 @@
 import { RichMarkdownComposer } from "@inkade/editor/composer";
-import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
+import type { CommentColor, DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TagChipsInput, type TagChipsInputHandle } from "@inkade/ui/composites";
 import {
@@ -37,11 +37,11 @@ export interface SidePanelCaptureTabProps {
   readonly onSaveClipMeta: (flushedTags?: readonly string[]) => void;
   readonly onQuickCreateHighlight: () => void;
   readonly onUndoDeleteHighlight: () => void;
-  readonly onUpdateHighlightColor: (highlightId: HighlightId, color: HighlightColor) => void;
-  readonly onLocateHighlight: (highlightId: HighlightId) => void;
-  readonly onDeleteHighlight: (hl: DocumentHighlight) => void;
-  readonly onNoteChange: (highlightId: HighlightId, value: string) => void;
-  readonly onFlushNoteNow: (highlightId: HighlightId) => void;
+  readonly onUpdateHighlightColor: (highlightId: EntityCommentId, color: CommentColor) => void;
+  readonly onLocateHighlight: (highlightId: EntityCommentId) => void;
+  readonly onDeleteHighlight: (hl: EntityCommentRecord) => void;
+  readonly onNoteChange: (highlightId: EntityCommentId, value: string) => void;
+  readonly onFlushNoteNow: (highlightId: EntityCommentId) => void;
 }
 
 export function SidePanelCaptureTab({
@@ -132,7 +132,7 @@ export function SidePanelCaptureTab({
             />
             <span>
               {lookup?.found
-                ? t("clipper.sidePanelStatusClipped", { count: lookup.highlights.length })
+                ? t("clipper.sidePanelStatusClipped", { count: lookup.comments.length })
                 : t("clipper.sidePanelStatusUnclipped")}
             </span>
           </Badge>
@@ -311,7 +311,7 @@ export function SidePanelCaptureTab({
       <SidePanelHighlightsCard
         busyHlId={busyHlId}
         driftedHighlightIds={driftedHighlightIds}
-        highlights={lookup?.highlights ?? []}
+        highlights={lookup?.comments ?? []}
         noteDrafts={noteDrafts}
         noteSaveStates={noteSaveStates}
         onDelete={onDeleteHighlight}

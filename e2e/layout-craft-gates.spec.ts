@@ -11,6 +11,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
   test("single <=48px topbar, 228px sidebar, mutual-exclusive right rail, quiet tasks, zero overflow & embed fallback", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v8craft");
     const docTitle = `V8 Craft 验证文档-${suffix}`;
@@ -42,6 +43,22 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     );
     expect(docRes.status).toBe(201);
     const docId = docRes.body.document.id;
+    seeder.trackDocument(docId);
+
+    const taskRes = await apiJson<{ task: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+          priority: "p1",
+        },
+      },
+    );
+    expect(taskRes.status).toBe(201);
+    seeder.trackTask(taskRes.body.task.id);
 
     const mainRoutes = [
       "/daily",
@@ -574,7 +591,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
     const b1 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
       data: {
-        documentId: hostDocId,
+        target: { entityType: "document", entityId: hostDocId },
         adeKind: "bb",
         externalThreadId: `w4d-t1-${suffix}`,
         title: `W4D Alpha-${suffix}`,
@@ -583,7 +600,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     });
     const b2 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
       data: {
-        documentId: hostDocId,
+        target: { entityType: "document", entityId: hostDocId },
         adeKind: "paseo",
         externalThreadId: `w4d-t2-${suffix}`,
         title: `W4D Beta-${suffix}`,
@@ -757,8 +774,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       "/api/v1/thread-bindings",
       {
         data: {
-          documentId: docId,
-          hostType: "codex",
+          target: { entityType: "document", entityId: docId },
+          adeKind: "codex",
           externalThreadId: `v9-geom-${suffix}`,
           title: `V9-Geom-Thread-${suffix}`,
           status: "running",
@@ -1095,50 +1112,42 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     expect(articleRes.status).toBe(201);
     const articleDocId = articleRes.body.document.id;
 
-    const hlRes = await apiJson<{ highlight: { id: string } }>(
+    const hlRes = await apiJson<{ comment: { id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${articleDocId}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          quote: `引用对象：${targetTitle}`,
-          noteMarkdown: "验证无左彩条与二次表面几何门禁",
+          targetType: "document",
+          targetId: articleDocId,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: `引用对象：${targetTitle}`,
+            prefixContext: "",
+            suffixContext: "",
+          },
+          bodyMarkdown: "验证无左彩条与二次表面几何门禁",
           color: "amber",
         },
       },
     );
     expect(hlRes.status).toBe(201);
-    const hlId = hlRes.body.highlight.id;
+    const hlId = hlRes.body.comment.id;
 
-    const outlineRes = await apiJson<{ document: { id: string } }>(
+    const taskRes = await apiJson<{ task: { id: string } }>(
       request,
       "POST",
-      "/api/v1/documents",
+      "/api/v1/tasks",
       {
         data: {
           spaceId: "spc_research",
-          kind: "outline",
-          title: `Craft Task Host ${suffix}`,
+          title: taskTitle,
+          priority: "p2",
         },
       },
     );
-    expect(outlineRes.status).toBe(201);
-    const outlineDocId = outlineRes.body.document.id;
-
-    const taskNodeRes = await apiJson<{ node: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/outline-nodes",
-      {
-        data: {
-          documentId: outlineDocId,
-          parentNodeId: null,
-          contentMarkdown: `${taskTitle} !p2`,
-          checked: false,
-        },
-      },
-    );
-    expect(taskNodeRes.status).toBe(201);
+    expect(taskRes.status).toBe(201);
+    const craftTaskId = taskRes.body.task.id;
 
     const assertZeroNativeFormControls = async (surfaceLabel: string): Promise<void> => {
       const nativeControls = await page.evaluate(() => {
@@ -1434,8 +1443,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       });
       expect(thickLeftBorders).toEqual([]);
     } finally {
-      await apiJson(request, "DELETE", `/api/v1/highlights/${hlId}`).catch(() => undefined);
-      await apiJson(request, "DELETE", `/api/v1/documents/${outlineDocId}?hard=true`).catch(
+      await apiJson(request, "DELETE", `/api/v1/comments/${hlId}`).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/tasks/${craftTaskId}?hard=true`).catch(
         () => undefined,
       );
       await apiJson(request, "DELETE", `/api/v1/documents/${articleDocId}?hard=true`).catch(

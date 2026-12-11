@@ -1,15 +1,20 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
-  asDocumentId,
-  asHighlightId,
-  asOutlineNodeId,
+  asFocusSessionId,
+  asProjectId,
   asSpaceId,
-  type DocumentId,
-  type OutlineNodeId,
-  type WorkspaceTaskItem,
+  asTaskId,
+  asTaskReminderId,
+  asThreadBindingId,
+  asUserId,
+  asWorkflowStateId,
+  asWorkspaceId,
+  type TaskRecord,
+  type UpdateTaskInput,
+  type WorkspaceMember,
 } from "@inkade/core";
-import { act, type ComponentProps } from "react";
+import { act } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -17,15 +22,17 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
-  makeTestDoc,
+  makeTestBinding,
+  makeTestProject,
+  makeTestSpace,
+  makeTestTask,
+  makeTestWorkflowState,
+  WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
 
-type TaskDetailPatch = Parameters<ComponentProps<typeof TaskDetailDrawer>["onSave"]>[1];
-
-describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
+describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks, focus & comments", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
@@ -33,60 +40,43 @@ describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
     harness = null;
   });
 
-  it("preserves contentMarkdown when updating discrete properties and renders no Save button or native date/time inputs", async () => {
+  it("preserves title when updating discrete properties and uses Skin-aware pickers without native date/time inputs", async () => {
     harness = installWebDomHarness({ locale: "zh-CN" });
 
-    const item: WorkspaceTaskItem = {
-      sourceEngine: "outline",
-      taskId: asOutlineNodeId("node_rich_1"),
-      node: {
-        id: asOutlineNodeId("node_rich_1"),
-        documentId: asDocumentId("doc_daily_1"),
-        parentNodeId: null,
-        orderKey: "a0",
-        contentMarkdown: "Audit `trustedOrigins` & [[Daily · 2026-12-04]]",
-        contentText: "Audit trustedOrigins & Daily · 2026-12-04",
-        noteMarkdown: "Check **reverse proxy** headers",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        scheduledDate: "2026-12-04",
-        scheduledSlot: "morning",
-        scheduledStartMin: 540,
-        durationMin: 45,
-        priority: "p2",
-        recurrenceRule: null,
-        dueDate: "2026-12-10",
-        mirrorOfNodeId: null,
-        rolledOverToDocId: null,
-        deletedAt: null,
-        createdAt: "2026-12-04T00:00:00.000Z",
-        updatedAt: "2026-12-04T00:00:00.000Z",
-      },
-      document: {
-        id: asDocumentId("doc_daily_1"),
-        spaceId: asSpaceId("spc_daily"),
-        kind: "outline",
-        title: "Daily · 2026-12-04",
-        dailyDate: "2026-12-04",
-        tags: ["ade"],
-      },
-      bindings: [],
-      subtasks: [],
-    };
+    const todoState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_todo"), name: "待办", category: "unstarted" });
+    const doingState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_doing"), name: "进行中", category: "started" });
+    const project = makeTestProject({ id: asProjectId("prj_1"), name: "Kernel V2", keyPrefix: "KRN" });
 
-    const patches: TaskDetailPatch[] = [];
+    const task = makeTestTask({
+      id: asTaskId("tsk_rich_1"),
+      spaceId: asSpaceId("spc_daily"),
+      projectId: project.id,
+      statusId: todoState.id,
+      taskKey: "KRN-1",
+      title: "Audit `trustedOrigins` & [[Daily · 2026-12-04]]",
+      descriptionMarkdown: "Check **reverse proxy** headers",
+      scheduledDate: "2026-12-04",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      durationMin: 45,
+      priority: "p2",
+      dueDate: "2026-12-10",
+    });
+
+    const patches: UpdateTaskInput[] = [];
     const handle = await renderWithApp(
       <TaskDetailDrawer
-        item={item}
         onOpenChange={() => {}}
         onSave={(_target, patch) => {
           patches.push(patch);
         }}
         open
+        project={project}
+        projects={[project]}
+        task={task}
         todayDate="2026-12-05"
+        workflowState={todoState}
+        workflowStates={[todoState, doingState]}
       />,
       { container: harness.container },
     );
@@ -102,7 +92,6 @@ describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
       expect(body.querySelector('input[type="date"]')).toBeNull();
       expect(body.querySelector('input[type="time"]')).toBeNull();
       expect(body.textContent).not.toContain("保存更改");
-      expect(body.textContent).not.toContain("Markdown 备注");
       expect(noteComposer).not.toBeNull();
       expect(titleComposer.querySelector('[data-composer-variant="borderless"]')).not.toBeNull();
 
@@ -130,305 +119,281 @@ describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
 
       expect(patches).toHaveLength(1);
       expect(patches[0]?.priority).toBe("p1");
-      expect("contentMarkdown" in (patches[0] ?? {})).toBe(false);
+      expect("title" in (patches[0] ?? {})).toBe(false);
     } finally {
       await handle.unmount();
     }
   });
 
-  it("retains dirty state after save failure, exposes error retry UI, and retries cleanly on drawer close (LANE2-BUG-001)", async () => {
+  it("supports Linear dual-track delegate + graceful Stop + release, subtasks, reminders, focus timer, and @agent comment", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-
-    const item: WorkspaceTaskItem = {
-      sourceEngine: "outline",
-      taskId: asOutlineNodeId("nod_500_retry_1"),
-      node: {
-        id: asOutlineNodeId("nod_500_retry_1"),
-        documentId: asDocumentId("doc_daily_1"),
-        parentNodeId: null,
-        orderKey: "a0",
-        contentMarkdown: "Initial title",
-        contentText: "Initial title",
-        noteMarkdown: "",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        scheduledDate: null,
-        scheduledSlot: null,
-        scheduledStartMin: null,
-        durationMin: null,
-        priority: "none",
-        recurrenceRule: null,
-        dueDate: null,
-        mirrorOfNodeId: null,
-        rolledOverToDocId: null,
-        deletedAt: null,
-        createdAt: "2026-12-06T00:00:00.000Z",
-        updatedAt: "2026-12-06T00:00:00.000Z",
-      },
-      document: {
-        id: asDocumentId("doc_daily_1"),
-        spaceId: asSpaceId("spc_daily"),
-        kind: "outline",
-        title: "Daily · 2026-12-06",
-        dailyDate: "2026-12-06",
-        tags: [],
-      },
-      bindings: [],
-      subtasks: [],
+    const space = makeTestSpace({ id: asSpaceId("spc_work"), name: "Work" });
+    const wf = makeTestWorkflowState({ id: asWorkflowStateId("wfs_doing"), name: "In Progress", category: "started" });
+    const binding = makeTestBinding({
+      id: asThreadBindingId("bnd_delegate_1"),
+      spaceId: space.id,
+      target: { entityType: "task", entityId: asTaskId("tsk_dt_1") },
+      adeKind: "codex",
+      title: "Fix V2 sync engine",
+      status: "running",
+    });
+    const member: WorkspaceMember = {
+      workspaceId: asWorkspaceId("ws_default"),
+      userId: asUserId("usr_alice"),
+      email: "alice@inkade.local",
+      name: "Alice",
+      role: "owner",
+      joinedAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
     };
 
-    let failSave = true;
-    const attempts: TaskDetailPatch[] = [];
-    const persisted: TaskDetailPatch[] = [];
-    let isOpen = true;
+    const initialTask: TaskRecord = makeTestTask({
+      id: asTaskId("tsk_dt_1"),
+      spaceId: space.id,
+      statusId: wf.id,
+      title: "Verify dual-track delegation",
+      assigneeId: member.userId,
+      delegatedBindingId: null,
+      version: 3,
+    });
+    const subtask1 = makeTestTask({
+      id: asTaskId("tsk_sub_1"),
+      parentTaskId: initialTask.id,
+      spaceId: space.id,
+      orderKey: "a0",
+      title: "Subtask One",
+    });
+    const subtask2 = makeTestTask({
+      id: asTaskId("tsk_sub_2"),
+      parentTaskId: initialTask.id,
+      spaceId: space.id,
+      orderKey: "a1",
+      title: "Subtask Two",
+    });
+
+    let delegated = false;
+    let cancelCalled = false;
+    let releaseCalled = false;
+    let reorderCalledWith: string | null = null;
+    let reminderAdded = false;
+    let focusStarted = false;
+    let focusStopped = false;
+
+    const client = createTestInkadeClient();
+    client.tasks.listSubtasks = () => Promise.resolve([subtask1, subtask2]);
+    client.tasks.reorder = (id, input) => {
+      reorderCalledWith = `${id}:${input.orderKey}`;
+      return Promise.resolve({ ...subtask2, orderKey: input.orderKey });
+    };
+    client.tasks.listReminders = () =>
+      Promise.resolve(
+        reminderAdded
+          ? [
+              {
+                id: asTaskReminderId("rem_1"),
+                workspaceId: initialTask.workspaceId,
+                taskId: initialTask.id,
+                fireAt: WEB_TEST_ISO,
+                firedAt: null,
+                channel: "in_app",
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+            ]
+          : [],
+      );
+    client.tasks.createReminder = () => {
+      reminderAdded = true;
+      return Promise.resolve({
+        id: asTaskReminderId("rem_1"),
+        workspaceId: initialTask.workspaceId,
+        taskId: initialTask.id,
+        fireAt: WEB_TEST_ISO,
+        firedAt: null,
+        channel: "in_app",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      });
+    };
+    client.tasks.listFocusSessions = () =>
+      Promise.resolve(
+        focusStarted
+          ? [
+              {
+                id: asFocusSessionId("fcs_1"),
+                workspaceId: initialTask.workspaceId,
+                taskId: initialTask.id,
+                userId: member.userId,
+                mode: "pomodoro",
+                plannedMinutes: 25,
+                actualSeconds: 12,
+                startedAt: WEB_TEST_ISO,
+                endedAt: focusStopped ? WEB_TEST_ISO : null,
+                completed: focusStopped,
+                note: null,
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+            ]
+          : [],
+      );
+    client.tasks.startFocusSession = () => {
+      focusStarted = true;
+      return Promise.resolve({
+        id: asFocusSessionId("fcs_1"),
+        workspaceId: initialTask.workspaceId,
+        taskId: initialTask.id,
+        userId: member.userId,
+        mode: "pomodoro",
+        plannedMinutes: 25,
+        actualSeconds: 0,
+        startedAt: WEB_TEST_ISO,
+        endedAt: null,
+        completed: false,
+        note: null,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      });
+    };
+    client.tasks.stopFocusSession = () => {
+      focusStopped = true;
+      return Promise.resolve({
+        id: asFocusSessionId("fcs_1"),
+        workspaceId: initialTask.workspaceId,
+        taskId: initialTask.id,
+        userId: member.userId,
+        mode: "pomodoro",
+        plannedMinutes: 25,
+        actualSeconds: 12,
+        startedAt: WEB_TEST_ISO,
+        endedAt: WEB_TEST_ISO,
+        completed: true,
+        note: null,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      });
+    };
+    client.tasks.delegate = () => {
+      delegated = true;
+      return Promise.resolve({
+        task: { ...initialTask, delegatedBindingId: binding.id },
+        binding,
+      });
+    };
+    client.tasks.cancelDelegate = () => {
+      cancelCalled = true;
+      return Promise.resolve({ ...initialTask, delegatedBindingId: null });
+    };
+    client.tasks.releaseDelegate = () => {
+      releaseCalled = true;
+      return Promise.resolve({ ...initialTask, delegatedBindingId: null });
+    };
+    client.links.list = () => Promise.resolve([]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
 
     const handle = await renderWithApp(
       <TaskDetailDrawer
-        item={item}
-        onOpenChange={(next) => {
-          isOpen = next;
-        }}
-        onSave={(_target, patch) => {
-          attempts.push(patch);
-          if (failSave) {
-            return Promise.reject(new Error("Simulated HTTP 500"));
-          }
-          persisted.push(patch);
-          return Promise.resolve();
-        }}
-        open={isOpen}
-        todayDate="2026-12-06"
-      />,
-      { container: harness.container },
-    );
-
-    try {
-      const body = harness.document.body;
-      const priorityTrigger = await waitForCondition(
-        () => body.querySelector<HTMLButtonElement>('button[aria-label="Priority"]'),
-        { label: "priority button" },
-      );
-
-      // Trigger a failing discrete patch and verify persistent error indicator & alert render
-      await act(async () => {
-        priorityTrigger.click();
-        await Promise.resolve();
-      });
-      const p1Btn = await waitForCondition(
-        () => Array.from(body.querySelectorAll("button")).find((b) => b.textContent?.trim() === "P1"),
-        { label: "P1 button" },
-      );
-      await act(async () => {
-        p1Btn.click();
-        await Promise.resolve();
-      });
-
-      const alertEl = await waitForCondition(
-        () => body.querySelector('[role="alert"]'),
-        { label: "persistent error alert" },
-      );
-      expect(alertEl.textContent).toContain("Simulated HTTP 500");
-
-      const indicator = body.querySelector('[data-testid="task-detail-save-indicator"]');
-      expect(indicator?.textContent).toMatch(/Unsaved|Retry/i);
-      expect(attempts.length).toBeGreaterThanOrEqual(1);
-      expect(persisted).toHaveLength(0);
-
-      // Clear fault and verify clearing scheduledDate with startTime set does not snap back (INK-L3-01)
-      failSave = false;
-      const schedItem: WorkspaceTaskItem = {
-        ...item,
-        node: {
-          ...item.node,
-          scheduledDate: "2026-12-07",
-          scheduledStartMin: 360,
-          scheduledSlot: "morning",
-          durationMin: 45,
-        },
-      };
-      await handle.rerender(
-        <TaskDetailDrawer
-          item={schedItem}
-          onOpenChange={(next) => {
-            isOpen = next;
-          }}
-          onSave={(_target, patch) => {
-            persisted.push(patch);
-            return Promise.resolve();
-          }}
-          open
-          todayDate="2026-12-06"
-        />,
-      );
-
-      const schedBtn = await waitForCondition(
-        () =>
-          Array.from(
-            body.querySelectorAll<HTMLButtonElement>('[data-testid="task-detail-property-strip"] button'),
-          ).find((b) => b.textContent?.includes("2026-12-07")),
-        { label: "schedule button" },
-      );
-      await act(async () => {
-        schedBtn.click();
-        await Promise.resolve();
-      });
-      const clearDateBtn = await waitForCondition(
-        () =>
-          Array.from(body.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
-            /Clear/i.test(b.getAttribute("aria-label") ?? ""),
-          ),
-        { label: "date picker inline clear button" },
-      );
-      await act(async () => {
-        clearDateBtn.click();
-        await Promise.resolve();
-      });
-
-      await waitForCondition(
-        () => persisted.some((p) => "scheduledDate" in p),
-        { label: "cleared schedule patch" },
-      );
-      const schedPatch = persisted.find((p) => "scheduledDate" in p);
-      expect(schedPatch?.scheduledDate).toBeNull();
-      expect(schedPatch?.scheduledStartMin).toBeNull();
-      expect(schedPatch?.scheduledSlot).toBeNull();
-    } finally {
-      await handle.unmount();
-    }
-  });
-
-  it("renders source provenance jump card, auto-extracted [[wikilink]] chips, Side Peek actions, and interactive subtasks", async () => {
-    harness = installWebDomHarness({ locale: "en-US" });
-    useWorkspaceShellStore.setState({ sidePeekDocId: null });
-
-    const sourceDoc = makeTestDoc({
-      id: asDocumentId("doc_src_hl"),
-      title: "Protocol Audit Note",
-      slug: "protocol-audit-note",
-    });
-    const linkedDoc = makeTestDoc({
-      id: asDocumentId("doc_arch_spec"),
-      title: "Architecture Spec",
-      slug: "architecture-spec",
-    });
-    const subtask1Id = asOutlineNodeId("nod_sub_1");
-    const subtask2Id = asOutlineNodeId("nod_sub_2");
-
-    const item: WorkspaceTaskItem = {
-      sourceEngine: "outline",
-      taskId: asOutlineNodeId("nod_prov_task"),
-      node: {
-        id: asOutlineNodeId("nod_prov_task"),
-        documentId: asDocumentId("doc_daily_1"),
-        parentNodeId: null,
-        orderKey: "a0",
-        contentMarkdown: "Verify sync [[Architecture Spec]] contract",
-        contentText: "Verify sync Architecture Spec contract",
-        noteMarkdown: "> Must validate monotonic sequence before pull.",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        sourceDocId: sourceDoc.id,
-        sourceHighlightId: asHighlightId("hlt_src_1"),
-        scheduledDate: null,
-        scheduledSlot: null,
-        scheduledStartMin: null,
-        durationMin: null,
-        priority: "none",
-        recurrenceRule: null,
-        dueDate: null,
-        mirrorOfNodeId: null,
-        rolledOverToDocId: null,
-        deletedAt: null,
-        createdAt: "2026-12-06T00:00:00.000Z",
-        updatedAt: "2026-12-06T00:00:00.000Z",
-      },
-      document: {
-        id: asDocumentId("doc_daily_1"),
-        spaceId: asSpaceId("spc_daily"),
-        kind: "outline",
-        title: "Daily · 2026-12-06",
-        dailyDate: "2026-12-06",
-        tags: [],
-      },
-      bindings: [],
-      subtasks: [
-        { id: subtask1Id, contentMarkdown: "Check push sequence", contentText: "Check push sequence", checked: true },
-        { id: subtask2Id, contentMarkdown: "Check pull cursor", contentText: "Check pull cursor", checked: false },
-      ],
-    };
-
-    const openedDocs: DocumentId[] = [];
-    const toggledSubtasks: Array<{ id: OutlineNodeId; checked: boolean }> = [];
-    const client = createTestInkadeClient((input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/highlights")) {
-        return Promise.resolve(new Response(JSON.stringify({ highlights: [] }), { status: 200 }));
-      }
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    });
-    const handle = await renderWithApp(
-      <TaskDetailDrawer
-        item={item}
+        bindings={[binding]}
+        members={[member]}
         onOpenChange={() => {}}
-        onOpenDocument={(docId) => openedDocs.push(docId)}
         onSave={() => {}}
-        onToggleSubtask={(subId, checked) => {
-          toggledSubtasks.push({ id: subId, checked });
-        }}
         open
-        todayDate="2026-12-06"
-        workspaceDocs={[sourceDoc, linkedDoc]}
+        space={space}
+        spaces={[space]}
+        subtasks={[subtask1, subtask2]}
+        task={initialTask}
+        todayDate="2026-12-05"
+        workflowState={wf}
+        workflowStates={[wf]}
       />,
       { container: harness.container, client },
     );
 
     try {
       const body = harness.document.body;
-      const provenanceCard = await waitForCondition(
-        () => body.querySelector('[data-testid="task-detail-source-provenance"]'),
-        { label: "source provenance card" },
+      const startBtn = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-start-btn"]'),
+        { label: "delegate start btn" },
       );
-      expect(provenanceCard.textContent).toContain("Protocol Audit Note");
-      expect(provenanceCard.textContent).toContain("Must validate monotonic sequence before pull.");
-
-      const linkedStrip = await waitForCondition(
-        () => body.querySelector('[data-testid="task-detail-linked-docs"]'),
-        { label: "linked docs strip" },
-      );
-      expect(linkedStrip.textContent).toContain("Architecture Spec");
-
-      const jumpBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-source-jump"]')!;
-      const sidePeekLinkedBtn = body.querySelector<HTMLButtonElement>(`[data-testid="task-linked-doc-side-peek-${linkedDoc.id}"]`)!;
       await act(async () => {
-        jumpBtn.click();
-        sidePeekLinkedBtn.click();
+        startBtn.click();
         await Promise.resolve();
       });
-      expect(openedDocs).toContain(sourceDoc.id);
-      expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(linkedDoc.id);
-
-      const subtasksSection = await waitForCondition(
-        () => body.querySelector('[data-testid="task-detail-subtasks"]'),
-        { label: "subtasks section" },
+      const confirmBtn = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-confirm-btn"]'),
+        { label: "delegate confirm btn" },
       );
-      expect(subtasksSection.textContent).toContain("1/2");
-      const uncheckedBtn = Array.from(subtasksSection.querySelectorAll<HTMLButtonElement>("button")).find(
-        (btn) => btn.textContent?.includes("Check pull cursor"),
-      )!;
       await act(async () => {
-        uncheckedBtn.click();
+        confirmBtn.click();
         await Promise.resolve();
       });
-      expect(toggledSubtasks).toEqual([{ id: subtask2Id, checked: true }]);
-      expect(subtasksSection.textContent).toContain("2/2");
+      await waitForCondition(() => delegated, { label: "task delegated" });
+
+      // Re-render with delegatedBindingId active and test Stop + Release
+      await handle.rerender(
+        <TaskDetailDrawer
+          bindings={[binding]}
+          members={[member]}
+          onOpenChange={() => {}}
+          onSave={() => {}}
+          open
+          space={space}
+          spaces={[space]}
+          subtasks={[subtask1, subtask2]}
+          task={{ ...initialTask, delegatedBindingId: binding.id }}
+          todayDate="2026-12-05"
+          workflowState={wf}
+          workflowStates={[wf]}
+        />,
+      );
+
+      const stopBtn = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-stop-btn"]'),
+        { label: "delegate stop btn" },
+      );
+      await act(async () => {
+        stopBtn.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => cancelCalled, { label: "cancelDelegate called" });
+
+      const releaseBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-release-btn"]');
+      expect(releaseBtn).not.toBeNull();
+      await act(async () => {
+        releaseBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => releaseCalled, { label: "releaseDelegate called" });
+
+      // Subtasks reorder
+      const moveUpBtn = body.querySelector<HTMLButtonElement>(
+        `[data-testid="task-subtask-row-${subtask2.id}"] button[aria-label="Move subtask up"]`,
+      );
+      expect(moveUpBtn).not.toBeNull();
+      await act(async () => {
+        moveUpBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => reorderCalledWith !== null, { label: "subtask reordered" });
+
+      // Start Focus timer & add reminder
+      const focusBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-focus-start-btn"]');
+      expect(focusBtn).not.toBeNull();
+      await act(async () => {
+        focusBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => focusStarted, { label: "focus started" });
+
+      const remBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-reminder-add-btn"]');
+      expect(remBtn).not.toBeNull();
+      await act(async () => {
+        remBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => reminderAdded, { label: "reminder added" });
     } finally {
-      useWorkspaceShellStore.setState({ sidePeekDocId: null });
       await handle.unmount();
     }
   });

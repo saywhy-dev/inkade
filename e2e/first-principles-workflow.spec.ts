@@ -146,25 +146,43 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
       title: docTwoTitle,
       contentMarkdown: `# ${docTwoTitle}\n\n- [ ] ${taskTitle}`,
     });
-
-    const hlRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+    const spaceTaskRes = await apiJson<{ readonly task: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${docOne.id}/highlights`,
+      "/api/v1/tasks",
       {
         data: {
-          anchorKind: "quote",
-          quote: quoteText,
-          prefixContext: "",
-          suffixContext: "",
+          spaceId,
+          title: taskTitle,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(spaceTaskRes.status).toBe(201);
+    seeder.trackTask(spaceTaskRes.body.task.id);
+
+    const hlRes = await apiJson<{ readonly comment: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/comments",
+      {
+        data: {
+          targetType: "document",
+          targetId: docOne.id,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: quoteText,
+            prefixContext: "",
+            suffixContext: "",
+          },
           color: "amber",
-          noteMarkdown: `Space collab annotation ${suffix}`,
+          bodyMarkdown: `Space collab annotation ${suffix}`,
         },
       },
     );
     expect(hlRes.status).toBe(201);
     await seeder.createBinding({
-      documentId: docOne.id,
+      target: { entityType: "document", entityId: docOne.id },
       adeKind: "cursor",
       externalThreadId: `thr_${suffix}`,
       title: `Space Collab Thread ${suffix}`,
@@ -258,28 +276,32 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
       ].join("\n"),
     });
 
-    const hlRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+    const hlRes = await apiJson<{ readonly comment: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${doc.id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          anchorKind: "quote",
-          quote: hlQuote,
-          prefixContext: "",
-          suffixContext: "",
+          targetType: "document",
+          targetId: doc.id,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: hlQuote,
+            prefixContext: "",
+            suffixContext: "",
+          },
           color: "amber",
-          noteMarkdown: hlNote,
+          bodyMarkdown: hlNote,
         },
       },
     );
     expect(hlRes.status).toBe(201);
-    const hlId = hlRes.body.highlight.id;
+    const hlId = hlRes.body.comment.id;
 
     const replyRes = await apiJson<{ readonly comment: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/highlights/${hlId}/comments`,
+      `/api/v1/comments/${hlId}/replies`,
       { data: { bodyMarkdown: replyText } },
     );
     expect(replyRes.status).toBe(201);
@@ -328,7 +350,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect(page.getByTestId("document-canvas-margin-rail")).toHaveCount(0);
     await expect(canvas.getByTestId(`marginalia-convert-task-${hlId}`)).toHaveCount(0);
 
-    const mark = page.locator(`mark[data-highlight-id="${hlId}"]`).first();
+    const mark = page.locator(`mark[data-comment-id="${hlId}"]`).first();
     await expect(mark).toBeVisible();
     await mark.click();
 
@@ -340,7 +362,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await inlinePopover.getByTestId("marginalia-inline-popover-close").click();
     await expect(inlinePopover).toHaveCount(0);
 
-    // Open Inspector Tab 2 (annotations) and post whole-document discussion (anchorKind: "document")
+    // Open Inspector Tab 2 (annotations) and post whole-document discussion (anchorKind: "entity")
     await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     const inspectorAside = page
       .locator("aside")
@@ -362,10 +384,10 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect
       .poll(async () => {
         const res = await apiJson<{
-          readonly highlights: readonly { readonly anchorKind?: string; readonly noteMarkdown: string }[];
-        }>(request, "GET", `/api/v1/documents/${doc.id}/highlights`);
-        return res.body.highlights.some(
-          (item) => item.anchorKind === "document" && item.noteMarkdown.includes(docDiscussionText),
+          readonly comments: readonly { readonly anchorKind?: string; readonly bodyMarkdown: string }[];
+        }>(request, "GET", `/api/v1/comments?targetType=document&targetId=${encodeURIComponent(doc.id)}`);
+        return res.body.comments.some(
+          (item) => item.anchorKind === "entity" && item.bodyMarkdown.includes(docDiscussionText),
         );
       })
       .toBe(true);
@@ -384,28 +406,32 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
       title: `HighlightToTask-${suffix}`,
       contentMarkdown: `# HighlightToTask-${suffix}\n\n${hlQuote}`,
     });
-    const hlRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+    const hlRes = await apiJson<{ readonly comment: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${sourceDoc.id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          anchorKind: "quote",
-          quote: hlQuote,
-          prefixContext: "",
-          suffixContext: "",
+          targetType: "document",
+          targetId: sourceDoc.id,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: hlQuote,
+            prefixContext: "",
+            suffixContext: "",
+          },
           color: "emerald",
-          noteMarkdown: `Convert highlight task ${suffix}`,
+          bodyMarkdown: `Convert highlight task ${suffix}`,
         },
       },
     );
     expect(hlRes.status).toBe(201);
-    const hlId = hlRes.body.highlight.id;
+    const hlId = hlRes.body.comment.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${sourceDoc.id}`);
 
-    const hlCard = page.locator(`[data-marginalia-highlight-id="${hlId}"]`).first();
+    const hlCard = page.locator(`[data-marginalia-comment-id="${hlId}"]`).first();
     await expect(hlCard).toBeVisible();
     await hlCard.hover();
     const convertBtn = page.getByTestId(`marginalia-convert-task-${hlId}`);

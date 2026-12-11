@@ -148,7 +148,10 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
             );
             if (seq !== requestSeqRef.current || controller.signal.aborted) return;
             const filtered: RelatedHitItem[] = sem.hits
-              .filter((h) => !excludeDocId || h.documentId !== excludeDocId)
+              .filter(
+                (h): h is typeof h & { readonly documentId: DocumentId } =>
+                  Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),
+              )
               .slice(0, 8)
               .map((h) => ({
                 documentId: asDocumentId(h.documentId),
@@ -178,7 +181,10 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         patch({
           relatedHits: fts
-            .filter((h) => !excludeDocId || h.documentId !== excludeDocId)
+            .filter(
+              (h): h is typeof h & { readonly documentId: DocumentId } =>
+                Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),
+            )
             .slice(0, 8)
             .map((h) => ({
               documentId: asDocumentId(h.documentId),

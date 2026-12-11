@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
+import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { CLIPPER_READER_FONT_SIZE, clampReaderFontSize } from "../shared/clipper-catalog.ts";
 import type {
   ClipperReaderFontFamily,
@@ -21,7 +21,7 @@ export interface ReaderOverlayProps {
   readonly article: ExtractedArticle | null;
   readonly loading?: boolean | undefined;
   readonly documentId?: DocumentId | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly highlights?: readonly EntityCommentRecord[] | undefined;
   readonly theme?: ClipperReaderTheme | undefined;
   readonly fontSize?: number | undefined;
   readonly fontFamily?: ClipperReaderFontFamily | undefined;
@@ -30,7 +30,7 @@ export interface ReaderOverlayProps {
   readonly onPrefsChange?: ((prefs: ReaderPrefsUpdate) => void) | undefined;
   readonly onArticleElementChange?: ((el: HTMLElement | null) => void) | undefined;
   readonly onScrollContainerChange?: ((el: HTMLElement | null) => void) | undefined;
-  readonly onScrollToHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onScrollToHighlight?: ((highlightId: EntityCommentId) => void) | undefined;
   readonly onTopClipChange?: ((px: number) => void) | undefined;
   readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
   readonly onCopiedMarkdown?: (() => void) | undefined;

@@ -3,6 +3,7 @@ import type {
   CanonicalAccentPalette,
   CanonicalSkinToken,
   CanonicalSurfacePalette,
+  CommentColor,
   HighlightColor,
   MobileAccentPreset,
   MobileMotionProfile,
@@ -113,6 +114,9 @@ export interface MobileThemeColors extends SurfacePalette, AccentPalette, Mobile
   >;
   readonly highlights: Readonly<
     Record<HighlightColor, { readonly bg: string; readonly border: string }>
+  >;
+  readonly commentColors: Readonly<
+    Record<CommentColor, { readonly bg: string; readonly border: string }>
   >;
 }
 

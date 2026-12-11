@@ -38,7 +38,14 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
       layout: { showFormatBar: true },
     });
     queryClient.setQueryData(inkadeQueryKeys.templates("article"), []);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchema(asSpaceId("spc_research")), null);
+    queryClient.setQueryData(
+      inkadeQueryKeys.propertySchemas({
+        entityType: "document",
+        scopeType: "space",
+        scopeId: asSpaceId("spc_research"),
+      }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
   }
 

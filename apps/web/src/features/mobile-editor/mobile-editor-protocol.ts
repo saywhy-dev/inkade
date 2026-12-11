@@ -17,7 +17,7 @@ import {
   stripLeadingDuplicateTitle,
   stripMarkdownSpeakerNotes,
   type DocumentKind,
-  type MobileCanvasHighlightSummary,
+  type MobileCanvasCommentSummary,
   type MobileCanvasMode,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThemePayload,
@@ -53,7 +53,7 @@ export interface MobileCanvasDocumentState {
   readonly sourceUrl: string | null;
   readonly mode: MobileCanvasMode;
   readonly bindings: readonly MobileCanvasThreadBindingSummary[];
-  readonly highlights: readonly MobileCanvasHighlightSummary[];
+  readonly comments: readonly MobileCanvasCommentSummary[];
   readonly outlineNodes: readonly MobileCanvasOutlineNodeSummary[] | undefined;
   readonly hasReceivedDocument: boolean;
 }
@@ -110,7 +110,7 @@ export function createInitialCanvasDocumentState(
     sourceUrl: null,
     mode: "read",
     bindings: [],
-    highlights: [],
+    comments: [],
     outlineNodes: undefined,
     hasReceivedDocument: false,
   };

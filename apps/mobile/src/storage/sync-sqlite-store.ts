@@ -1,5 +1,7 @@
+import { ENTITY_TYPE_MANIFEST_HASH, SYNC_SCHEMA_VERSION } from "@inkade/core";
 import {
   createSqliteSyncAdapters,
+  DROP_REPLICA_ZONE_SQL,
   ensureSqliteSyncSchema,
   SqliteFtsSearchIndex,
   SqliteOutboxStore,
@@ -233,6 +235,34 @@ async function clearPersistedKnownMobileSyncDbs(): Promise<void> {
   }
 }
 
+const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
+const MOBILE_SYNC_CONTRACT_VALUE = `${SYNC_SCHEMA_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
+
+async function ensureV2ReplicaSchemaCompatibility(executor: SqliteExecutor): Promise<void> {
+  const columns = await executor.all<{ readonly name: string }>(
+    "PRAGMA table_info(local_replica_entities)",
+  );
+  if (columns.length > 0) {
+    const names = new Set(columns.map((col) => col.name));
+    if (!names.has("scope_root_id") || !names.has("scope_root_type")) {
+      await executor.exec(DROP_REPLICA_ZONE_SQL);
+    }
+  }
+  await ensureSqliteSyncSchema(executor);
+  const existingContract = await executor.get<{ readonly value_text?: string }>(
+    "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+    [MOBILE_SYNC_SCHEMA_CONTRACT_KEY],
+  );
+  if (existingContract?.value_text && existingContract.value_text !== MOBILE_SYNC_CONTRACT_VALUE) {
+    await executor.exec(DROP_REPLICA_ZONE_SQL);
+    await ensureSqliteSyncSchema(executor);
+  }
+  await executor.run(
+    "INSERT INTO local_outbox_meta (key, value_text) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_text = excluded.value_text",
+    [MOBILE_SYNC_SCHEMA_CONTRACT_KEY, MOBILE_SYNC_CONTRACT_VALUE],
+  );
+}
+
 /**
  * Opens (and caches per database filename) the shared `expo-sqlite` Dual-Zone database
  * with WAL & busy-timeout pragmas and initializes the Outbox + Replica + FTS5 schemas.
@@ -258,7 +288,7 @@ async function openDefaultMobileSqliteExecutor(
     } catch {
       // Best-effort WAL tuning; non-WAL web/test backends still operate normally.
     }
-    await ensureSqliteSyncSchema(executor);
+    await ensureV2ReplicaSchemaCompatibility(executor);
     await recordKnownMobileSyncDb(dbName);
     return executor;
   })().catch((err) => {
@@ -302,7 +332,7 @@ export async function getSharedMobileSyncStores(
 ): Promise<MobileSharedSyncStores> {
   const resolvedDbName = dbName ?? resolveMobileSyncDbName(namespace);
   const executor = await openDefaultMobileSqliteExecutor(resolvedDbName);
-  await ensureSqliteSyncSchema(executor);
+  await ensureV2ReplicaSchemaCompatibility(executor);
   return createMobileSharedSyncStores(executor, namespace);
 }
 

@@ -5,25 +5,20 @@ import type {
   AiSettingsRecord,
   ApiTokenId,
   ApiTokenRecord,
-  AttachmentId,
-  AttachmentRecord,
   BriefingJobId,
   CreateApiTokenInput,
   CreateBriefingJobInput,
   CreateSpaceInput,
-  DocumentId,
   ReindexSearchResult,
   RunBriefingJobInput,
   SavedViewId,
   Space,
   SpaceId,
-  SpacePropertySchema,
   TestEmbeddingInput,
   TestEmbeddingResult,
   UpdateAiSettingsInput,
   UpdateBriefingJobInput,
   UpdateSpaceInput,
-  UpsertSpacePropertySchemaInput,
   UpsertWorkspaceTagInput,
 } from "@inkade/core";
 import type {
@@ -40,11 +35,6 @@ export interface UpdateSpaceVariables {
   readonly input: UpdateSpaceInput;
 }
 
-export interface UpsertSpaceSchemaVariables {
-  readonly spaceId: SpaceId;
-  readonly input: UpsertSpacePropertySchemaInput;
-}
-
 export interface UpdateBriefingJobVariables {
   readonly jobId: BriefingJobId;
   readonly input: UpdateBriefingJobInput;
@@ -58,11 +48,6 @@ export interface RunBriefingJobVariables {
 export interface UpdateTagVariables {
   readonly tag: string;
   readonly input: UpsertWorkspaceTagInput;
-}
-
-export interface BindAttachmentVariables {
-  readonly attachmentId: AttachmentId;
-  readonly documentId: DocumentId;
 }
 
 export function useCreateSpaceMutation(
@@ -139,18 +124,6 @@ export function useDeleteSavedViewMutation(
     {
       mutationFn: (client, viewId) => client.savedViews.delete(viewId),
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.savedViewChanged(queryClient),
-    },
-    options,
-  );
-}
-
-export function useUpsertSpaceSchemaMutation(
-  options?: InkadeMutationOptions<SpacePropertySchema, UpsertSpaceSchemaVariables>,
-): UseMutationResult<SpacePropertySchema, Error, UpsertSpaceSchemaVariables> {
-  return useInkadeMutation(
-    {
-      mutationFn: (client, { spaceId, input }) => client.spaces.upsertSchema(spaceId, input),
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.spaceSchemaChanged(queryClient),
     },
     options,
   );
@@ -274,20 +247,6 @@ export function useDeleteTagMutation(
     {
       mutationFn: (client, tag) => client.tags.delete(tag),
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.tagsChanged(queryClient),
-    },
-    options,
-  );
-}
-
-export function useBindAttachmentMutation(
-  options?: InkadeMutationOptions<AttachmentRecord, BindAttachmentVariables>,
-): UseMutationResult<AttachmentRecord, Error, BindAttachmentVariables> {
-  return useInkadeMutation(
-    {
-      mutationFn: (client, { attachmentId, documentId }) =>
-        client.attachments.bindDocument(attachmentId, documentId),
-      onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.attachmentBound(queryClient, variables.documentId),
     },
     options,
   );

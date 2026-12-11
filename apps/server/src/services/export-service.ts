@@ -1,23 +1,12 @@
 import { posix } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import {
-  asAttachmentId,
-  buildDocumentExportFrontmatter,
-  formatUtcIsoDate,
-  parseMarkdownWithFrontmatter,
-  resolveAllowedSpaceIds,
-  resolveDocumentDisplayTitle,
-  serializeMarkdownWithFrontmatter,
-  stripMarkdownSpeakerNotes,
-  type DocxExportMediaAsset,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-  type PropertyFieldDefinition,
-  type Space,
-  type SpaceId,
+  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate, parseMarkdownWithFrontmatter,
+  resolveAllowedSpaceIds, resolveDocumentDisplayTitle, serializeMarkdownWithFrontmatter,
+  stripMarkdownSpeakerNotes, type DocxExportMediaAsset, type DocumentId, type DocumentRecord,
+  type OutlineNode, type PropertyFieldDefinition, type Space, type SpaceId,
 } from "@inkade/core";
-import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
+import type { DocumentRepo, EntityPropertyRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { extractAttachmentDownloadRefsFromMarkdown } from "../lib/internal-asset-urls.ts";
 import type { ExtractedAttachmentUrlRef } from "../lib/internal-asset-urls.ts";
@@ -116,7 +105,7 @@ function buildAuthorizedSpaceManifest(
   const isUnrestrictedScope =
     principal.scope.spaceIds === "*" &&
     principal.scope.tagAllowlist === undefined &&
-    principal.scope.allowedKinds === undefined;
+    principal.scope.allowedEntityTypes === undefined;
   const allowedSpaceIds = isUnrestrictedScope ? "*" : resolveAllowedSpaceIds(principal.scope, allSpaces);
   return allSpaces
     .filter((s) => isUnrestrictedScope || (exportedSpaceIds.has(s.id) && (allowedSpaceIds === "*" || allowedSpaceIds.has(s.id))))
@@ -135,7 +124,7 @@ export class ExportService {
     private readonly documentRepo: DocumentRepo,
     private readonly outlineRepo: OutlineRepo,
     private readonly spaceRepo: SpaceRepo,
-    private readonly propertySchemaRepo: PropertySchemaRepo,
+    private readonly entityPropertyRepo: EntityPropertyRepo,
     private readonly documentService: DocumentService,
     private readonly auditService?: AuditService,
     private readonly attachmentService?: AttachmentService,
@@ -241,7 +230,7 @@ export class ExportService {
     const doc = await this.documentService.getDocument(principal, documentId);
     const [allSpaces, spaceSchema] = await Promise.all([
       getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-      this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, { spaceId: doc.spaceId }),
+      this.entityPropertyRepo.getPropertySchema(principal.workspaceId, { entityType: "document", scopeType: "space", scopeId: doc.spaceId }),
     ]);
     const spacePaths = buildSpacePathIndex(allSpaces);
     const outlineNodes =
@@ -283,12 +272,11 @@ export class ExportService {
     );
 
     const spacePaths = buildSpacePathIndex(allSpaces);
-    const spaceSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
+    const docSchemas = await this.entityPropertyRepo.listPropertySchemas(principal.workspaceId, "document");
     const schemaBySpaceId = new Map<string, readonly PropertyFieldDefinition[]>();
-    for (const schema of spaceSchemas) {
-      if (schema.spaceId) {
-        schemaBySpaceId.set(schema.spaceId, schema.fields);
-      }
+    for (const schema of docSchemas) {
+      const sid = schema.scopeType === "space" ? (schema.scopeId ?? schema.spaceId) : null;
+      if (sid) schemaBySpaceId.set(sid, schema.fields);
     }
 
     const encoder = new TextEncoder();

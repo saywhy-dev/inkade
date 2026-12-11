@@ -1,4 +1,4 @@
-import { type WorkspaceTaskItem } from "@inkade/core";
+import { isTaskCompleted, type TaskId, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn, Input } from "@inkade/ui";
 import { InboxIcon, PlusIcon } from "@inkade/ui/icons";
@@ -9,21 +9,13 @@ import {
   AGENDA_CONFIG,
   getTaskPriorityLabelKey,
   getTaskPriorityStyle,
-  getTaskSourceEngineBadgeKey,
   resolveTaskDisplayTitle,
 } from "../shared/task-presenters.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import { TaskSchedulePopover } from "./TaskSchedulePopover.tsx";
 
-function sourceBadgeVariant(
-  engine: WorkspaceTaskItem["sourceEngine"],
-  docKind: WorkspaceTaskItem["document"]["kind"],
-): "outline" | "secondary" {
-  return engine === "markdown" || docKind === "clip" ? "secondary" : "outline";
-}
-
 function AnytimeTaskRow({
-  item,
+  task,
   todayDate,
   readonly,
   schedulePending,
@@ -31,20 +23,18 @@ function AnytimeTaskRow({
   onUpdateSchedule,
   onOpenDetail,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly todayDate: string;
   readonly readonly: boolean;
   readonly schedulePending: boolean;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const priority = item.node.priority ?? null;
-  const priorityStyle = priority ? getTaskPriorityStyle(priority) : null;
-  const displayTitle = resolveTaskDisplayTitle(item.node, t("common.untitled"));
-  const taskTargetId = item.taskId ?? item.node.id;
-  const engineKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
+  const priority = task.priority;
+  const priorityStyle = priority !== "none" ? getTaskPriorityStyle(priority) : null;
+  const displayTitle = resolveTaskDisplayTitle({ title: task.title }, t("common.untitled"));
 
   return (
     <div
@@ -52,40 +42,38 @@ function AnytimeTaskRow({
         "group flex items-start gap-2 rounded-lg border border-border/75 bg-card px-2.5 py-2 text-xs transition-colors duration-[var(--duration-micro)] hover:border-border",
         !readonly && "cursor-grab active:cursor-grabbing",
       )}
-      data-fc-duration-min={String(item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin)}
-      data-fc-task-id={taskTargetId}
+      data-fc-duration-min={String(task.durationMin ?? AGENDA_CONFIG.defaultDurationMin)}
+      data-fc-task-id={task.id}
       data-fc-title={displayTitle}
     >
       <Checkbox
         aria-label={t("tasks.toggleTaskAria", { title: displayTitle })}
-        checked={item.node.checked === true}
+        checked={isTaskCompleted(task)}
         className="mt-0.5 shrink-0"
         disabled={readonly}
-        onCheckedChange={(val) => onToggleComplete(item, val === true)}
+        onCheckedChange={(val) => onToggleComplete(task, val === true)}
       />
       <div className="min-w-0 flex-1">
         <button
           className="line-clamp-2 w-full cursor-pointer text-left text-xs font-medium text-foreground hover:text-primary"
-          onClick={() => onOpenDetail?.(item)}
+          onClick={() => onOpenDetail?.(task)}
           type="button"
         >
+          {task.taskKey ? (
+            <span className="mr-1 font-mono text-[10px] text-muted-foreground">{task.taskKey}</span>
+          ) : null}
           {displayTitle}
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-1">
-          {priorityStyle && priority && (
+          {priorityStyle && priority !== "none" && (
             <Badge className={cn("h-4 px-1 text-[10px]", priorityStyle.pillClass)} size="sm" variant="secondary">
               <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
               {t(getTaskPriorityLabelKey(priority))}
             </Badge>
           )}
-          {item.sourceEngine === "markdown" && (
-            <Badge className="h-4 px-1 text-[10px]" size="sm" variant={sourceBadgeVariant(item.sourceEngine, item.document.kind)}>
-              {t(engineKey)}
-            </Badge>
-          )}
-          {item.node.durationMin && (
+          {task.durationMin && (
             <Badge className="h-4 px-1 font-mono text-[10px]" size="sm" variant="secondary">
-              {formatTaskDurationLabel(item.node.durationMin, t)}
+              {formatTaskDurationLabel(task.durationMin, t)}
             </Badge>
           )}
         </div>
@@ -94,17 +82,17 @@ function AnytimeTaskRow({
         <div className="shrink-0 opacity-75 group-hover:opacity-100">
           <TaskSchedulePopover
             compact
-            onUpdate={(patch) => onUpdateSchedule(item, patch)}
+            onUpdate={(patch) => onUpdateSchedule(task, patch)}
             pending={schedulePending}
             todayDate={todayDate}
             value={{
-              scheduledDate: item.node.scheduledDate ?? null,
-              scheduledSlot: item.node.scheduledSlot ?? null,
-              scheduledStartMin: item.node.scheduledStartMin ?? null,
-              durationMin: item.node.durationMin ?? null,
+              scheduledDate: task.scheduledDate,
+              scheduledSlot: task.scheduledSlot,
+              scheduledStartMin: task.scheduledStartMin,
+              durationMin: task.durationMin,
               priority,
-              recurrenceRule: item.node.recurrenceRule ?? null,
-              dueDate: item.node.dueDate ?? null,
+              recurrenceRule: task.recurrenceRule,
+              dueDate: task.dueDate,
             }}
           />
         </div>
@@ -115,14 +103,14 @@ function AnytimeTaskRow({
 
 export interface AgendaAnytimeRailProps {
   readonly anytimeRef: React.RefObject<HTMLDivElement | null>;
-  readonly anytimeTasks: readonly WorkspaceTaskItem[];
+  readonly anytimeTasks: readonly TaskRecord[];
   readonly todayDate: string;
   readonly isMdUp: boolean;
   readonly readonly: boolean;
-  readonly schedulePendingNodeId: WorkspaceTaskItem["node"]["id"] | null;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly schedulePendingTaskId: TaskId | null;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
   readonly onQuickAdd?: ((rawText: string) => void) | undefined;
 }
 
@@ -132,7 +120,7 @@ export function AgendaAnytimeRail({
   todayDate,
   isMdUp,
   readonly,
-  schedulePendingNodeId,
+  schedulePendingTaskId,
   onToggleComplete,
   onUpdateSchedule,
   onOpenDetail,
@@ -171,7 +159,7 @@ export function AgendaAnytimeRail({
             {isMdUp ? t("tasks.agendaDropHint") : t("tasks.agendaTapHint")}
           </p>
           <div
-            className="flex max-h-[320px] min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5 lg:max-h-none"
+            className="flex max-h-[320px] min-w-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5 lg:max-h-none"
             ref={anytimeRef}
           >
             {anytimeTasks.length === 0 ? (
@@ -179,15 +167,15 @@ export function AgendaAnytimeRail({
                 {t("tasks.agendaAnytimeEmpty")}
               </p>
             ) : (
-              anytimeTasks.map((item) => (
+              anytimeTasks.map((task) => (
                 <AnytimeTaskRow
-                  item={item}
-                  key={item.node.id}
+                  key={task.id}
                   onOpenDetail={onOpenDetail}
                   onToggleComplete={onToggleComplete}
                   onUpdateSchedule={onUpdateSchedule}
                   readonly={readonly}
-                  schedulePending={schedulePendingNodeId === item.node.id}
+                  schedulePending={schedulePendingTaskId === task.id}
+                  task={task}
                   todayDate={todayDate}
                 />
               ))

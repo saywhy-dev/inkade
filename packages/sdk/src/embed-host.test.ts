@@ -5,7 +5,7 @@ import {
   type EmbedHostWindowLike,
   type EmbedIframeLike,
   type EmbedMessageEventLike,
-} from "./embed-host.ts";
+} from "./embed.ts";
 import { jsonResponse, makeTestEventBase, waitForCondition } from "./test-helpers.ts";
 
 function createMockHostHarness(origin = "https://inkade.example") {
@@ -132,10 +132,12 @@ describe("createInkadeEmbedHost", () => {
     const harness = createMockHostHarness();
     const saveStates: Array<{ state: string; leaveLosesWork: boolean }> = [];
     const places: Array<{
-      documentId: string;
+      documentId?: string | undefined;
+      entityType?: string | undefined;
+      entityId?: string | undefined;
       headingSlug?: string | undefined;
       nodeId?: string | undefined;
-      highlightId?: string | undefined;
+      commentId?: string | undefined;
     }> = [];
 
     const controller = createInkadeEmbedHost(harness.iframe, {
@@ -148,7 +150,7 @@ describe("createInkadeEmbedHost", () => {
     controller.gotoAnchor({
       documentId: "doc_1",
       headingSlug: "overview",
-      highlightId: "hlt_1",
+      commentId: "cmt_1",
     });
 
     expect(harness.sentMessages.at(-1)?.message).toEqual({
@@ -157,7 +159,7 @@ describe("createInkadeEmbedHost", () => {
       payload: {
         documentId: "doc_1",
         headingSlug: "overview",
-        highlightId: "hlt_1",
+        commentId: "cmt_1",
       },
     });
 
@@ -169,11 +171,11 @@ describe("createInkadeEmbedHost", () => {
     harness.emitFromIframe({
       protocol: INKADE_EMBED_PROTOCOL,
       type: "inkade.place_changed",
-      payload: { documentId: "doc_1", headingSlug: "overview", highlightId: "hlt_1" },
+      payload: { documentId: "doc_1", headingSlug: "overview", commentId: "cmt_1" },
     });
 
     expect(saveStates).toEqual([{ state: "unsaved", leaveLosesWork: true }]);
-    expect(places).toEqual([{ documentId: "doc_1", headingSlug: "overview", highlightId: "hlt_1" }]);
+    expect(places).toEqual([{ documentId: "doc_1", headingSlug: "overview", commentId: "cmt_1" }]);
 
     controller.destroy();
   });
@@ -653,7 +655,7 @@ describe("createInkadeEmbedHost SSE relay session scoping", () => {
       embedSessionId: "esid_mine",
       fetch: mockFetch,
       onSpawnThread: (payload) => {
-        dispatched.push(payload.documentId);
+        if (payload.documentId) dispatched.push(payload.documentId);
       },
       onRelayError: (error) => relayErrors.push(error),
     });
@@ -678,7 +680,7 @@ describe("createInkadeEmbedHost SSE relay session scoping", () => {
       authToken: "tok_embed_relay",
       fetch: mockFetch,
       onSpawnThread: (payload) => {
-        dispatched.push(payload.documentId);
+        if (payload.documentId) dispatched.push(payload.documentId);
       },
       onRelayError: (error) => relayErrors.push(error),
     });

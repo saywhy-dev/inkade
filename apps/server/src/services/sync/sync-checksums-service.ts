@@ -6,7 +6,7 @@ import {
 import type { SpaceRepo, SyncRepo } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { resolvePrincipalActorKey } from "../scope-guard.ts";
-import { isZeroSpaceScope, resolveSyncScopeFilter } from "./sync-pull-service.ts";
+import { isEmptySyncScope, resolveSyncScopeFilter } from "./sync-pull-service.ts";
 
 export interface SyncChecksumsServiceDeps {
   readonly syncRepo: SyncRepo;
@@ -141,7 +141,7 @@ export class SyncChecksumsService {
 
     try {
       const scopeFilter = await resolveSyncScopeFilter(this.deps.spaceRepo, principal);
-      if (isZeroSpaceScope(scopeFilter)) {
+      if (isEmptySyncScope(scopeFilter)) {
         return {
           syncEpoch: state.syncEpoch,
           serverCurrentSeq: state.currentSeq,

@@ -2,8 +2,10 @@ import {
   ID_PREFIXES,
   isPrefixedId,
   type DocumentId,
+  type EntityCommentId,
   type OutlineNodeId,
 } from "./ids.ts";
+import { entityTypeSchema, type EntityRef } from "./types/common.ts";
 import type { ParsedPdfCitationUri, PdfRect } from "./types/pdf.ts";
 import { safeDecodeUriComponent } from "./url.ts";
 
@@ -84,5 +86,35 @@ export function parseOutlineBlockDeepLink(
   return {
     docId: rawDocId,
     nodeId: rawNodeId,
+  };
+}
+
+/**
+ * Formats a generalized entity-comment deep link (`inkade://entity/{entityType}/{entityId}#comment={commentId}`).
+ */
+export function buildEntityCommentDeepLink(
+  target: EntityRef,
+  commentId: EntityCommentId | string,
+): string {
+  return `inkade://entity/${encodeURIComponent(target.entityType)}/${encodeURIComponent(target.entityId)}#comment=${encodeURIComponent(commentId)}`;
+}
+
+/**
+ * Parses a generalized entity-comment deep link (`inkade://entity/{entityType}/{entityId}#comment={commentId}`).
+ */
+export function parseEntityCommentDeepLink(
+  uri: string,
+): { readonly target: EntityRef; readonly commentId: EntityCommentId } | null {
+  const match = /^inkade:\/\/entity\/([^#/?\s]+)\/([^#/?\s]+)#comment=([^\s&]+)/i.exec(uri.trim());
+  if (!match?.[1] || !match[2] || !match[3]) return null;
+  const rawEntityType = safeDecodeUriComponent(match[1]).trim();
+  const parsedType = entityTypeSchema.safeParse(rawEntityType);
+  if (!parsedType.success) return null;
+  const entityId = safeDecodeUriComponent(match[2]).trim();
+  const commentId = safeDecodeUriComponent(match[3]).trim();
+  if (!entityId || !isPrefixedId(ID_PREFIXES.entityComment, commentId)) return null;
+  return {
+    target: { entityType: parsedType.data, entityId },
+    commentId,
   };
 }

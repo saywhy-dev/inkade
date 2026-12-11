@@ -47,16 +47,35 @@ function renderProgressStepIcon(status: AgentStepStatus, theme: MobileTheme): Re
   return <ClockCircleIcon size={16} color={theme.colors.statusIconForeground} />;
 }
 
+function resolveOpenTargetLabelKey(
+  entityType: AdeThreadBinding["target"]["entityType"],
+):
+  | "mobile.threads.openLinkedDoc"
+  | "mobile.threads.openLinkedTask"
+  | "mobile.threads.openLinkedProject"
+  | "mobile.threads.openLinkedEntity" {
+  switch (entityType) {
+    case "document":
+      return "mobile.threads.openLinkedDoc";
+    case "task":
+      return "mobile.threads.openLinkedTask";
+    case "project":
+      return "mobile.threads.openLinkedProject";
+    default:
+      return "mobile.threads.openLinkedEntity";
+  }
+}
+
 export function ThreadDetailHeaderMeta({
   binding,
   scopeSummary,
   locale,
-  onOpenLinkedDoc,
+  onOpenTarget,
 }: {
   readonly binding: AdeThreadBinding;
   readonly scopeSummary: ThreadScopeSummary | null;
   readonly locale: string;
-  readonly onOpenLinkedDoc: () => void;
+  readonly onOpenTarget?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -72,6 +91,8 @@ export function ThreadDetailHeaderMeta({
   const scopeShieldText = scopeSummary
     ? `${resolveScopePostureLabel(scopeSummary.posture, t)} · ${scopeSummary.spaceTitle ?? t("mobile.threads.scopeAllSpaces")}`
     : null;
+
+  const openTargetLabel = t(resolveOpenTargetLabelKey(binding.target.entityType));
 
   return (
     <View style={styles.metaBlock}>
@@ -104,23 +125,25 @@ export function ThreadDetailHeaderMeta({
           </View>
         ) : null}
 
-        <Pressable
-          testID="thread-open-linked-doc-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.threads.openLinkedDoc")}
-          hitSlop={8}
-          onPress={onOpenLinkedDoc}
-          style={({ pressed }) => [styles.openDocInlineLink, { opacity: pressed ? 0.6 : 1 }]}
-        >
-          <DocumentTextIcon size={14} color={theme.colors.actionTint} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[styles.openDocInlineLabel, { color: theme.colors.actionTint }]}
+        {onOpenTarget ? (
+          <Pressable
+            testID="thread-open-linked-doc-btn"
+            accessibilityRole="button"
+            accessibilityLabel={openTargetLabel}
+            hitSlop={8}
+            onPress={onOpenTarget}
+            style={({ pressed }) => [styles.openDocInlineLink, { opacity: pressed ? 0.6 : 1 }]}
           >
-            {t("mobile.threads.openLinkedDoc")}
-          </Text>
-        </Pressable>
+            <DocumentTextIcon size={14} color={theme.colors.actionTint} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.openDocInlineLabel, { color: theme.colors.actionTint }]}
+            >
+              {openTargetLabel}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

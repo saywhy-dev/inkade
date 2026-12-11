@@ -1,4 +1,5 @@
 export * from "./ids.ts";
+export * from "./entity-registry.ts";
 export * from "./contracts.ts";
 export * from "./json.ts";
 export * from "./dates.ts";
@@ -6,10 +7,12 @@ export * from "./format.ts";
 export * from "./text.ts";
 export * from "./normalizers.ts";
 export * from "./deep-link.ts";
+export * from "./deep-link-format.ts";
 export * from "./deep-link-citations.ts";
 export * from "./document-kind-registry.ts";
 export * from "./document-text.ts";
 export * from "./property-validation.ts";
+export * from "./property-index.ts";
 export * from "./view-query.ts";
 export * from "./errors.ts";
 export * from "./embed-bridge.ts";
@@ -22,11 +25,23 @@ export {
   classifyInkadeFenceLang,
   extractTypedFenceBlocks,
   INKADE_FENCE_LANGS,
+  INKADE_TASK_FENCE_LANG,
   INKADE_VIEW_FENCE_LANG,
   parseFenceYamlOrKv,
   type ExtractedFenceContext,
   type InkadeFenceKind,
 } from "./markdown/fence.ts";
+export {
+  extractTaskEmbedBlocks,
+  formatInkadeTaskFence,
+  parseInkadeTaskPayload,
+  replaceInkadeTaskFencesWithFallback,
+  serializeInkadeTaskPayload,
+  TASK_EMBED_DISPLAY_MODES,
+  type InkadeTaskBlock,
+  type InkadeTaskFencePayload,
+  type TaskEmbedDisplayMode,
+} from "./markdown/task-fence.ts";
 export {
   extractArtifactBlocks,
   formatInkadeArtifactFence,
@@ -142,7 +157,6 @@ export * from "./triggers/trigger-detection.ts";
 export * from "./outline/outline-helpers.ts";
 export * from "./track-changes/diff-model.ts";
 export * from "./theme/appearance-tokens.ts";
-export * from "./markdown-tasks.ts";
 export * from "./frontmatter.ts";
 export * from "./cjk.ts";
 export * from "./diff.ts";
@@ -151,11 +165,13 @@ export * from "./url.ts";
 export * from "./events.ts";
 export * from "./chunking.ts";
 export * from "./context-packs.ts";
+export * from "./host-connect.ts";
 export * from "./mobile-bridge.ts";
+export * from "./mobile-bridge-runtime.ts";
 export * from "./clipper/index.ts";
 export * from "./agent-control.ts";
+export * from "./guidance.ts";
 export * from "./ai.ts";
-export * from "./highlights.ts";
 export * from "./schedule.ts";
 export * from "./task-schemas.ts";
 export * from "./tasks.ts";

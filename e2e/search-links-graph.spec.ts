@@ -102,12 +102,12 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await page.getByPlaceholder("写下边注思考（支持 Markdown）…").fill(marginaliaNote);
     await page.getByRole("button", { name: "保存批注" }).click();
 
-    await expect(page.locator("mark[data-highlight-id]").first()).toBeVisible();
+    await expect(page.locator("mark[data-comment-id]").first()).toBeVisible();
     await expect(page.getByText(marginaliaNote).first()).toBeVisible();
 
     // Reload to prove highlight + Marginalia persist in SQLite
     await page.reload();
-    await expect(page.locator("mark[data-highlight-id]").first()).toBeVisible();
+    await expect(page.locator("mark[data-comment-id]").first()).toBeVisible();
     await expect(page.getByText(marginaliaNote).first()).toBeVisible();
 
     // 4. Open Inspector -> Relations -> Local Graph SVG

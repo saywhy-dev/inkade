@@ -1,53 +1,85 @@
 import type {
   ChunkEmbeddingRecord,
-  DocumentChunkDraft,
-  DocumentChunkId,
-  DocumentChunkRecord,
-  DocumentId,
+  ContentTrustTier,
+  EntityChunkDraft,
+  EntityChunkId,
+  EntityChunkRecord,
+  EntityRef,
+  EntityType,
+  EntityTypePattern,
+  ProjectId,
+  SpaceId,
   WorkspaceId,
 } from "@inkade/core";
 
-export interface DocumentChunkVectorRow {
-  readonly chunkId: DocumentChunkId;
-  readonly docId: DocumentId;
+export interface EntityChunkVectorRow {
+  readonly chunkId: EntityChunkId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly scopeRootType: EntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId;
+  readonly trustTier: ContentTrustTier;
   readonly modelKey: string;
   readonly dimensions: number;
   readonly vector: readonly number[];
 }
 
+export interface ListEntityChunksOptions {
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly entityIds?: readonly string[] | undefined;
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly includeSystem?: boolean | undefined;
+}
+
+export interface ListEntityChunkVectorsFilter {
+  readonly modelKey?: string | undefined;
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly entityTypes?: readonly EntityTypePattern[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly tag?: string | undefined;
+  readonly entityIds?: readonly string[] | undefined;
+  readonly includeSystem?: boolean | undefined;
+}
+
 export interface RagIndexRepo {
-  replaceDocumentChunks(
+  replaceEntityChunks(
     workspaceId: WorkspaceId,
-    docId: DocumentId | string,
-    chunks: readonly DocumentChunkDraft[],
-  ): Promise<readonly DocumentChunkRecord[]>;
-  listDocumentChunks(
+    spaceId: SpaceId,
+    target: EntityRef,
+    chunks: readonly EntityChunkDraft[],
+    options?: { readonly trashedAt?: string | null | undefined },
+  ): Promise<readonly EntityChunkRecord[]>;
+  listEntityChunks(
     workspaceId: WorkspaceId,
-    options?: {
-      readonly docId?: DocumentId | string | undefined;
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
-    },
-  ): Promise<readonly DocumentChunkRecord[]>;
-  deleteDocumentChunks(workspaceId: WorkspaceId, docId: DocumentId | string): Promise<void>;
+    options?: ListEntityChunksOptions,
+  ): Promise<readonly EntityChunkRecord[]>;
+  deleteEntityChunks(workspaceId: WorkspaceId, target: EntityRef): Promise<void>;
 
   listChunkEmbeddings(
     workspaceId: WorkspaceId,
     modelKey: string,
     options?: {
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
+      readonly entityType?: EntityType | undefined;
+      readonly entityIds?: readonly string[] | undefined;
+      readonly includeSystem?: boolean | undefined;
     },
   ): Promise<readonly ChunkEmbeddingRecord[]>;
-  listDocumentChunkVectors(
+  listEntityChunkVectors(
     workspaceId: WorkspaceId,
-    options?: {
-      readonly modelKey?: string | undefined;
-      readonly docIds?: readonly (DocumentId | string)[] | undefined;
-    },
-  ): Promise<readonly DocumentChunkVectorRow[]>;
+    filter: ListEntityChunkVectorsFilter,
+  ): Promise<readonly EntityChunkVectorRow[]>;
   upsertChunkEmbeddings(
     workspaceId: WorkspaceId,
     items: readonly {
-      readonly chunkId: DocumentChunkId | string;
+      readonly chunkId: EntityChunkId;
       readonly modelKey: string;
       readonly dimensions: number;
       readonly vector: readonly number[];
@@ -59,7 +91,7 @@ export interface RagIndexRepo {
   ): Promise<{
     readonly totalChunks: number;
     readonly indexedChunks: number;
-    readonly indexedDocuments: number;
+    readonly indexedEntities: number;
     readonly dimensions: number | null;
     readonly lastIndexedAt: string | null;
   }>;

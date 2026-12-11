@@ -1,0 +1,332 @@
+import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import type {
+  CommentStatus,
+  EntityAttachmentRecord,
+  EntityCommentId,
+  EntityCommentListItem,
+  EntityCommentRecord,
+  EntityCommentThread,
+  EntityLinkRecord,
+  EntityPropertySchema,
+  EntityTagRecord,
+  EntityType,
+  ResolvedHierarchicalGuidance,
+} from "@inkade/core";
+import type {
+  DiscoverSchemaInput,
+  DiscoverSchemaResponse,
+  InkadeClient,
+  QueryEntitiesInput,
+  QueryEntitiesResponse,
+  ResolveGuidanceInput,
+} from "../../client.ts";
+import {
+  inkadeQueryKeys,
+  type EntityAttachmentsListFilter,
+  type EntityCommentsListFilter,
+  type EntityLinksListFilter,
+  type PropertySchemasListFilter,
+} from "../../query-keys.ts";
+import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
+import {
+  executeQueryWithReplicaFallback,
+  requireInkadeClient,
+  usePrimeQueryFromReplica,
+} from "../replica/replica-fallback.ts";
+import {
+  readReplicaEntityComments,
+  readReplicaEntityLinks,
+  readReplicaPropertySchemas,
+} from "../replica/replica-readers.ts";
+import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
+
+export const entityQueryOptions = {
+  entityComments: (client: InkadeClient, filter: EntityCommentsListFilter = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityComments(filter),
+      queryFn: () => client.comments.list(filter),
+    }),
+
+  entityComment: (client: InkadeClient, commentId: EntityCommentId) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityComment(commentId),
+      queryFn: () => client.comments.get(commentId),
+    }),
+
+  entityCommentThreads: (
+    client: InkadeClient,
+    targetType: EntityType,
+    targetId: string,
+    status: CommentStatus | "all" = "all",
+  ) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityCommentThreads(targetType, targetId, status),
+      queryFn: () => client.comments.listThreads(targetType, targetId, status),
+    }),
+
+  entityLinks: (client: InkadeClient, filter: EntityLinksListFilter = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityLinks(filter),
+      queryFn: () => client.links.list(filter),
+    }),
+
+  entityTags: (client: InkadeClient, targetType: EntityType, targetId: string) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityTags(targetType, targetId),
+      queryFn: () => client.entityTags.list({ entityType: targetType, entityId: targetId }),
+    }),
+
+  entityAttachments: (client: InkadeClient, filter: EntityAttachmentsListFilter = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entityAttachments(filter),
+      queryFn: () => client.entityAttachments.list(filter),
+    }),
+
+  propertySchemas: (client: InkadeClient, filter: PropertySchemasListFilter = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.propertySchemas(filter),
+      queryFn: () => client.propertySchemas.list(filter),
+    }),
+
+  entitiesQuery: (client: InkadeClient, input: QueryEntitiesInput) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.entitiesQuery(input),
+      queryFn: () => client.entities.query(input),
+    }),
+
+  schemaDiscovery: (client: InkadeClient, input: DiscoverSchemaInput = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.schemaDiscovery(input),
+      queryFn: () => client.entities.discoverSchema(input),
+    }),
+
+  guidance: (client: InkadeClient, input: ResolveGuidanceInput = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.guidance(input),
+      queryFn: () => client.guidance.resolve(input),
+    }),
+};
+
+export function useInkadeEntityComments(
+  filter: EntityCommentsListFilter = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityCommentListItem[]> {
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.entityComments(filter);
+  const enabled = options?.enabled ?? true;
+  const replicaFilter = {
+    ...(filter.targetType !== undefined ? { targetType: filter.targetType } : {}),
+    ...(filter.targetId !== undefined ? { targetId: filter.targetId } : {}),
+    ...(filter.spaceId !== undefined ? { spaceId: filter.spaceId } : {}),
+    ...(filter.anchorKind !== undefined ? { anchorKind: filter.anchorKind } : {}),
+    ...(filter.status !== undefined ? { status: filter.status } : {}),
+    ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
+    ...(filter.offset !== undefined ? { offset: filter.offset } : {}),
+  };
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaEntityComments(replicaStore, replicaFilter),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly EntityCommentListItem[]>({
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly EntityCommentListItem[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).comments.list(filter),
+        readReplica: (replicaStore) => readReplicaEntityComments(replicaStore, replicaFilter),
+      }),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeEntityComment(
+  commentId: EntityCommentId | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<EntityCommentRecord> {
+  const client = useInkadeClient();
+  return useQuery<EntityCommentRecord>(
+    nullableIdQuery<EntityCommentRecord, EntityCommentId>(
+      commentId,
+      inkadeQueryKeys.entityCommentPrefix(),
+      "commentId is required",
+      (id) => entityQueryOptions.entityComment(client, id),
+      options,
+    ),
+  );
+}
+
+export function useInkadeEntityCommentThreads(
+  targetType: EntityType | undefined,
+  targetId: string | undefined,
+  status: CommentStatus | "all" = "all",
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityCommentThread[]> {
+  const client = useInkadeClient();
+  const valid = Boolean(targetType && targetId);
+  return useQuery<readonly EntityCommentThread[]>({
+    queryKey:
+      targetType && targetId
+        ? inkadeQueryKeys.entityCommentThreads(targetType, targetId, status)
+        : [...inkadeQueryKeys.entityCommentThreadsPrefix(), null],
+    queryFn: () => {
+      if (!targetType || !targetId) {
+        return Promise.reject(new Error("targetType and targetId are required"));
+      }
+      return client.comments.listThreads(targetType, targetId, status);
+    },
+    ...applyBaseOptions(options, valid),
+  });
+}
+
+export function useInkadeEntityLinks(
+  filter: EntityLinksListFilter = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityLinkRecord[]> {
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.entityLinks(filter);
+  const enabled = options?.enabled ?? true;
+  const replicaFilter = {
+    ...(filter.srcType !== undefined ? { srcType: filter.srcType } : {}),
+    ...(filter.srcId !== undefined ? { srcId: filter.srcId } : {}),
+    ...(filter.dstType !== undefined ? { dstType: filter.dstType } : {}),
+    ...(filter.dstId !== undefined ? { dstId: filter.dstId } : {}),
+    ...(filter.relationKind !== undefined ? { relationKind: filter.relationKind } : {}),
+  };
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaEntityLinks(replicaStore, replicaFilter),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly EntityLinkRecord[]>({
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly EntityLinkRecord[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).links.list(filter),
+        readReplica: (replicaStore) => readReplicaEntityLinks(replicaStore, replicaFilter),
+      }),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeEntityTags(
+  targetType: EntityType | undefined,
+  targetId: string | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityTagRecord[]> {
+  const client = useInkadeClient();
+  const valid = Boolean(targetType && targetId);
+  return useQuery<readonly EntityTagRecord[]>({
+    queryKey:
+      targetType && targetId
+        ? inkadeQueryKeys.entityTags(targetType, targetId)
+        : [...inkadeQueryKeys.entityTagsPrefix(), null],
+    queryFn: () => {
+      if (!targetType || !targetId) {
+        return Promise.reject(new Error("targetType and targetId are required"));
+      }
+      return client.entityTags.list({ entityType: targetType, entityId: targetId });
+    },
+    ...applyBaseOptions(options, valid),
+  });
+}
+
+export function useInkadeEntityAttachments(
+  filter: EntityAttachmentsListFilter = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityAttachmentRecord[]> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...entityQueryOptions.entityAttachments(client, filter),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadePropertySchemas(
+  filter: PropertySchemasListFilter = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly EntityPropertySchema[]> {
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.propertySchemas(filter);
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaPropertySchemas(replicaStore, filter),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly EntityPropertySchema[]>({
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly EntityPropertySchema[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).propertySchemas.list(filter),
+        readReplica: (replicaStore) => readReplicaPropertySchemas(replicaStore, filter),
+      }),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeEntitiesQuery(
+  input: QueryEntitiesInput,
+  options?: BaseQueryOptions,
+): UseQueryResult<QueryEntitiesResponse> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...entityQueryOptions.entitiesQuery(client, input),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeSchemaDiscovery(
+  input: DiscoverSchemaInput = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<DiscoverSchemaResponse> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...entityQueryOptions.schemaDiscovery(client, input),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeGuidance(
+  input: ResolveGuidanceInput = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<ResolvedHierarchicalGuidance> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...entityQueryOptions.guidance(client, input),
+    ...applyBaseOptions(options),
+  });
+}

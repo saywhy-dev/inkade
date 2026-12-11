@@ -25,7 +25,7 @@ interface PopupActionDeps {
     tpl: ClipperTemplate,
     article: ExtractedArticle,
     baseTags: readonly string[],
-    hlList?: ClipLookupResult["highlights"],
+    commentList?: ClipLookupResult["comments"],
   ) => void;
   readonly extractFromTab: (
     tab: WebExtTab,
@@ -112,7 +112,7 @@ function useSelectTemplateAction(deps: PopupActionDeps): (templateId: string) =>
           tpl,
           state.extraction.article,
           defaultTags,
-          state.existingLookup?.highlights,
+          state.existingLookup?.comments,
         );
         deps.markUserEdited();
       }

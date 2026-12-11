@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { adeKindSchema } from "@inkade/core";
+import { CORE_ENTITY_TYPES, adeKindSchema } from "@inkade/core";
 import {
   formatInkadeDeepLink,
   parseInkadeDeepLink,
@@ -104,13 +104,48 @@ describe("@inkade/desktop bridge deep-link round-trip (property-based)", () => {
         ...(section ? { section } : {}),
       }));
 
+    const taskRouteArb: fc.Arbitrary<FormattableRoute> = fc
+      .tuple(idSegmentArb, fc.option(idSegmentArb, { nil: undefined }))
+      .map(([tail, cmt]) => ({
+        kind: "task" as const,
+        taskId: `tsk_${tail}`,
+        ...(cmt ? { commentId: `cmt_${cmt}` } : {}),
+      }));
+
+    const projectRouteArb: fc.Arbitrary<FormattableRoute> = fc
+      .tuple(idSegmentArb, fc.option(idSegmentArb, { nil: undefined }))
+      .map(([tail, cmt]) => ({
+        kind: "project" as const,
+        projectId: `prj_${tail}`,
+        ...(cmt ? { commentId: `cmt_${cmt}` } : {}),
+      }));
+
+    const entityRouteArb: fc.Arbitrary<FormattableRoute> = fc
+      .tuple(fc.constantFrom(...CORE_ENTITY_TYPES), idSegmentArb)
+      .map(([entityType, entityId]) => ({
+        kind: "entity" as const,
+        entityType,
+        entityId,
+      }));
+
+    const utilityRouteArb: fc.Arbitrary<FormattableRoute> = fc.constantFrom(
+      { kind: "graph" as const },
+      { kind: "ask" as const },
+      { kind: "connect" as const },
+      { kind: "trash" as const },
+    );
+
     const allRoutesArb = fc.oneof(
       dailyRouteArb,
       docRouteArb,
+      taskRouteArb,
+      projectRouteArb,
+      entityRouteArb,
       threadRouteArb,
       captureRouteArb,
       inboxRouteArb,
       tasksRouteArb,
+      utilityRouteArb,
       settingsRouteArb,
     );
 

@@ -9,15 +9,18 @@ import type {
   BriefingRunStatus,
   BriefingTriggerKind,
   DocumentId,
+  EntityType,
   ParsedCreateBriefingJobInput,
   TokenScope,
   UpdateBriefingJobInput,
+  UserId,
   WorkspaceId,
 } from "@inkade/core";
 
 /** Audit metadata recorded with a briefing job and never editable through the job payload. */
 export interface BriefingJobCreationAudit {
   readonly createdByTokenId?: ApiTokenId | null | undefined;
+  readonly creatorPrincipalId?: UserId | ApiTokenId | null | undefined;
   readonly creatorScope?: TokenScope | null | undefined;
 }
 
@@ -57,7 +60,7 @@ export interface UpdateBriefingRunInput {
 }
 
 export interface BriefingRepo {
-  listBriefingJobs(workspaceId: string): Promise<readonly AgentBriefingJobRecord[]>;
+  listBriefingJobs(workspaceId: WorkspaceId): Promise<readonly AgentBriefingJobRecord[]>;
   listAllEnabledBriefingJobs(): Promise<readonly AgentBriefingJobRecord[]>;
   getBriefingJobById(
     workspaceId: WorkspaceId,
@@ -66,7 +69,11 @@ export interface BriefingRepo {
   createBriefingJob(
     workspaceId: WorkspaceId,
     input: ParsedCreateBriefingJobInput,
-    options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
+    options?: {
+      readonly id?: string | undefined;
+      readonly targetEntityType?: EntityType | null | undefined;
+      readonly targetEntityId?: string | null | undefined;
+    } & BriefingJobCreationAudit,
   ): Promise<AgentBriefingJobRecord>;
   updateBriefingJob(
     workspaceId: WorkspaceId,

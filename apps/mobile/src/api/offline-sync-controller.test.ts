@@ -4,6 +4,8 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  sha256Hex,
   type SyncPushResponse,
   type SyncPullResponse,
 } from "@inkade/core";
@@ -80,7 +82,8 @@ function createInMemorySharedStores(): Promise<MobileSharedSyncStores> {
 
 function buildPullResponse(seq = 1): SyncPullResponse {
   return {
-    protocolVersion: 1,
+    protocolVersion: 2,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: "srv_1",
     syncEpoch: "ep_1",
     serverCurrentSeq: seq,
@@ -151,7 +154,8 @@ describe("@inkade/mobile offline-sync-controller", () => {
         pushCalls += 1;
         await pushGate;
         const body: SyncPushResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 2,
           results: [
@@ -248,7 +252,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         entityId: asDocumentId("doc_409"),
         baseVersion: 1,
         contentMarkdown: "local edit",
-        contentSha256: "sha_local_edit",
+        contentSha256: sha256Hex("local edit"),
       },
       status: "pending",
       retryCount: 0,
@@ -301,7 +305,8 @@ describe("@inkade/mobile offline-sync-controller", () => {
       }
       if (url.endsWith("/api/v1/sync/push")) {
         const body: SyncPushResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 1,
           results: [
@@ -435,7 +440,8 @@ describe("@inkade/mobile offline-sync-controller", () => {
       }
       if (url.endsWith("/api/v1/sync/push")) {
         const body: SyncPushResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 2,
           results: [

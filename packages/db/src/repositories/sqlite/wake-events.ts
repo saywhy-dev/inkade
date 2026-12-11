@@ -16,23 +16,29 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  type EntityType,
   type WakeEnvelope,
+  type WakeEventId,
   type WakeSourcePayload,
+  type WorkspaceId,
 } from "@inkade/core";
-import { documents, threadWakeEvents } from "../../schema/sqlite.ts";
+import { entityRoots, threadWakeEvents } from "../../schema/sqlite.ts";
 import type {
   EnqueueWakeEventRepoInput,
   ListPendingWakeEventsOptions,
 } from "../ports/wake.port.ts";
-import { nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapWakeEventRow } from "./mappers/index.ts";
+import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapWakeEventRow } from "./mappers/wake.ts";
 
 export function countRecentWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   filter: {
     readonly bindingId?: string | null | undefined;
-    readonly documentId?: string | undefined;
+    readonly targetType?: EntityType | undefined;
+    readonly targetId?: string | undefined;
+    readonly rootWakeId?: WakeEventId | undefined;
+    readonly senderPrincipalId?: string | undefined;
     readonly sinceIso: string;
   },
 ): number {
@@ -42,9 +48,16 @@ export function countRecentWakeEventsSync(
   ];
   if (filter.bindingId) {
     conditions.push(eq(threadWakeEvents.bindingId, filter.bindingId));
-  } else if (filter.documentId) {
-    conditions.push(eq(threadWakeEvents.documentId, filter.documentId));
+  } else if (filter.targetType && filter.targetId) {
+    conditions.push(eq(threadWakeEvents.targetType, filter.targetType));
+    conditions.push(eq(threadWakeEvents.targetId, filter.targetId));
     conditions.push(isNull(threadWakeEvents.bindingId));
+  }
+  if (filter.rootWakeId) {
+    conditions.push(eq(threadWakeEvents.rootWakeId, filter.rootWakeId));
+  }
+  if (filter.senderPrincipalId) {
+    conditions.push(eq(threadWakeEvents.senderPrincipalId, filter.senderPrincipalId));
   }
 
   const row = ctx.db
@@ -57,7 +70,7 @@ export function countRecentWakeEventsSync(
 
 export function enqueueOrCoalesceWakeEventSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   input: EnqueueWakeEventRepoInput,
 ): { readonly wake: WakeEnvelope; readonly coalesced: boolean } {
   return ctx.tx.runSyncAtomic(() => {
@@ -131,7 +144,14 @@ export function enqueueOrCoalesceWakeEventSync(
       id,
       workspaceId,
       bindingId: input.bindingId,
-      documentId: input.documentId,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      targetTitle: input.targetTitle,
+      targetTrashedAt: input.targetTrashedAt ?? null,
+      commentId: input.commentId ?? null,
+      rootWakeId: input.rootWakeId ?? null,
+      hop: input.hop ?? 0,
+      senderPrincipalId: input.senderPrincipalId ?? null,
       targetAdeKind: input.targetAdeKind,
       targetExternalThreadId: input.targetExternalThreadId,
       targetWorkspacePath: input.targetWorkspacePath,
@@ -157,7 +177,7 @@ export function enqueueOrCoalesceWakeEventSync(
 
 export function listPendingWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   options?: ListPendingWakeEventsOptions,
 ): readonly WakeEnvelope[] {
   const conditions = [
@@ -165,7 +185,8 @@ export function listPendingWakeEventsSync(
     eq(threadWakeEvents.deliveryStatus, "pending"),
   ];
   if (options?.bindingId) conditions.push(eq(threadWakeEvents.bindingId, options.bindingId));
-  if (options?.documentId) conditions.push(eq(threadWakeEvents.documentId, options.documentId));
+  if (options?.targetType) conditions.push(eq(threadWakeEvents.targetType, options.targetType));
+  if (options?.targetId) conditions.push(eq(threadWakeEvents.targetId, options.targetId));
   if (options?.targetTokenId !== undefined) {
     conditions.push(
       options.targetTokenId === null
@@ -173,12 +194,15 @@ export function listPendingWakeEventsSync(
         : eq(threadWakeEvents.targetTokenId, options.targetTokenId),
     );
   }
-  // Joined rather than fetched-then-filtered so trashed documents cannot fill the page
-  // and block every live wake behind them.
-  if (options?.allowedSpaceIds !== undefined && options.allowedSpaceIds.length === 0) return [];
-  if (options?.excludeTrashedDocuments) conditions.push(isNull(documents.trashedAt));
+  if (options?.allowedSpaceIds !== undefined && options.allowedSpaceIds.length === 0) {
+    return [];
+  }
+  if (options?.excludeTrashedEntities) {
+    conditions.push(isNull(entityRoots.trashedAt));
+    conditions.push(isNull(threadWakeEvents.targetTrashedAt));
+  }
   if (options?.allowedSpaceIds) {
-    conditions.push(inArray(documents.spaceId, [...options.allowedSpaceIds]));
+    conditions.push(inArray(entityRoots.spaceId, [...options.allowedSpaceIds]));
   }
   if (options?.externalThreadId) {
     conditions.push(eq(threadWakeEvents.targetExternalThreadId, options.externalThreadId));
@@ -203,7 +227,13 @@ export function listPendingWakeEventsSync(
   const rows = ctx.db
     .select({ ...getTableColumns(threadWakeEvents) })
     .from(threadWakeEvents)
-    .innerJoin(documents, eq(documents.id, threadWakeEvents.documentId))
+    .innerJoin(
+      entityRoots,
+      and(
+        eq(entityRoots.entityType, threadWakeEvents.targetType),
+        eq(entityRoots.entityId, threadWakeEvents.targetId),
+      ),
+    )
     .where(and(...conditions))
     .orderBy(asc(threadWakeEvents.createdAt))
     .limit(limit)
@@ -214,8 +244,8 @@ export function listPendingWakeEventsSync(
 
 export function getWakeEventByIdSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
-  wakeId: string,
+  workspaceId: WorkspaceId,
+  wakeId: WakeEventId,
 ): WakeEnvelope | null {
   const row = ctx.db
     .select()

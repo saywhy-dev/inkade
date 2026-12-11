@@ -79,18 +79,18 @@ export async function handlePageReady(tabId: number | undefined, pageUrl: string
     const lookup = await lookupClipState(client, lookupUrl);
     await updateTabClipBadge(tabId, lookup);
 
-    if (lookup.highlights.length > 0) {
+    if (lookup.comments.length > 0) {
       await sendMessageEnsuringScript(tabId, "content-page-ui.js", {
         type: CLIPPER_MESSAGES.renderHighlights,
         documentId: lookup.document?.id,
-        highlights: lookup.highlights,
+        comments: lookup.comments,
       });
     } else {
       await ext?.tabs
         ?.sendMessage(tabId, {
           type: CLIPPER_MESSAGES.renderHighlights,
           documentId: lookup.document?.id,
-          highlights: [],
+          comments: [],
         })
         .catch(() => { /* tab may have navigated or closed before message landed */ });
       if (settings.showFloatingToolbar) {

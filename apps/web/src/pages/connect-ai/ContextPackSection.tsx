@@ -1,7 +1,11 @@
 import {
+  formatContextPackEntityKey,
   type ContextPack,
   type DocumentSummary,
+  type EntityRef,
+  type ProjectRecord,
   type Space,
+  type TaskRecord,
   slugifyContextPackName,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -38,6 +42,8 @@ import { ContextPackPreviewPanel } from "./ContextPackPreviewPanel.tsx";
 
 export interface ContextPackSectionProps {
   readonly spaces: readonly Space[];
+  readonly projects?: readonly ProjectRecord[] | undefined;
+  readonly tasks?: readonly TaskRecord[] | undefined;
   readonly docs: readonly DocumentSummary[];
   readonly isAdmin: boolean;
 }
@@ -75,10 +81,23 @@ function toggleListId<T>(list: readonly T[], value: T): readonly T[] {
   return list.includes(value) ? list.filter((id) => id !== value) : [...list, value];
 }
 
+function toggleEntityRefList(
+  list: readonly EntityRef[],
+  target: EntityRef,
+): readonly EntityRef[] {
+  const key = formatContextPackEntityKey(target);
+  const exists = list.some((item) => formatContextPackEntityKey(item) === key);
+  return exists
+    ? list.filter((item) => formatContextPackEntityKey(item) !== key)
+    : [...list, target];
+}
+
 function ContextPackDialog({
   editorState,
   docs,
   spaces,
+  projects,
+  tasks,
   saving,
   onOpenChange,
   onPatchDraft,
@@ -87,6 +106,8 @@ function ContextPackDialog({
   readonly editorState: ContextPackEditorState;
   readonly docs: readonly DocumentSummary[];
   readonly spaces: readonly Space[];
+  readonly projects: readonly ProjectRecord[];
+  readonly tasks: readonly TaskRecord[];
   readonly saving: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPatchDraft: (patch: Partial<ContextPackDraft>) => void;
@@ -119,22 +140,44 @@ function ContextPackDialog({
           onChangeSlug={(slug) => onPatchDraft({ slug })}
           onChangeTagsText={(tagsText) => onPatchDraft({ tagsText })}
           onSubmit={onSubmit}
-          onTogglePinnedDoc={(docId) =>
-            onPatchDraft({ pinnedDocIds: toggleListId(draft.pinnedDocIds, docId) })
+          onToggleEntityType={(entityType) =>
+            onPatchDraft({ entityTypes: toggleListId(draft.entityTypes, entityType) })
+          }
+          onToggleLinkHops={(includeLinkHops) => onPatchDraft({ includeLinkHops })}
+          onToggleOpenTasks={(includeOpenTasks) => onPatchDraft({ includeOpenTasks })}
+          onTogglePinnedEntity={(target) =>
+            onPatchDraft({ pinnedEntities: toggleEntityRefList(draft.pinnedEntities, target) })
+          }
+          onToggleProject={(projectId) =>
+            onPatchDraft({ projectIds: toggleListId(draft.projectIds, projectId) })
+          }
+          onToggleRecentComments={(includeRecentComments) =>
+            onPatchDraft({ includeRecentComments })
           }
           onToggleSpace={(spaceId) =>
             onPatchDraft({ spaceIds: toggleListId(draft.spaceIds, spaceId) })
           }
+          onToggleTrustTier={(tier) =>
+            onPatchDraft({ allowedTrustTiers: toggleListId(draft.allowedTrustTiers, tier) })
+          }
+          packAllowedTrustTiers={draft.allowedTrustTiers}
           packDesc={draft.desc}
+          packEntityTypes={draft.entityTypes}
+          packIncludeLinkHops={draft.includeLinkHops}
+          packIncludeOpenTasks={draft.includeOpenTasks}
+          packIncludeRecentComments={draft.includeRecentComments}
           packMaxTokens={draft.maxTokens}
           packName={draft.name}
-          packPinnedDocIds={draft.pinnedDocIds}
+          packPinnedEntities={draft.pinnedEntities}
+          packProjectIds={draft.projectIds}
           packRecentDays={draft.recentDays}
           packSlug={draft.slug}
           packSpaceIds={draft.spaceIds}
           packTagsText={draft.tagsText}
+          projects={projects}
           saving={saving}
           spaces={spaces}
+          tasks={tasks}
         />
       </DialogPopup>
     </Dialog>
@@ -143,6 +186,8 @@ function ContextPackDialog({
 
 export function ContextPackSection({
   spaces,
+  projects = [],
+  tasks = [],
   docs,
   isAdmin,
 }: ContextPackSectionProps): React.ReactElement {
@@ -226,10 +271,10 @@ export function ContextPackSection({
                 data={renderedPackQuery.data}
                 isAdmin={isAdmin}
                 isFetching={renderedPackQuery.isFetching}
-                onToggleDocMode={(pack, docId, action) =>
+                onToggleEntityMode={(pack, target, action) =>
                   updatePackMutation.mutate({
                     packId: pack.id,
-                    input: { rules: buildUpdatedPackRules(pack, docId, action) },
+                    input: { rules: buildUpdatedPackRules(pack, target, action) },
                   })
                 }
               />
@@ -244,8 +289,10 @@ export function ContextPackSection({
         onOpenChange={(open) => setEditorState((prev) => ({ ...prev, open }))}
         onPatchDraft={patchDraft}
         onSubmit={handleSavePack}
+        projects={projects}
         saving={createPackMutation.isPending || updatePackMutation.isPending}
         spaces={spaces}
+        tasks={tasks}
       />
     </>
   );

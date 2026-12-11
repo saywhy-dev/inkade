@@ -59,7 +59,7 @@ export function broadcastClipperStateChanged(payload: {
 
 export async function updateTabClipBadge(
   tabId: number | undefined,
-  lookup: Pick<ClipLookupResult, "found" | "highlights"> | null,
+  lookup: Pick<ClipLookupResult, "found" | "comments"> | null,
 ): Promise<void> {
   const ext = getWebExt();
   if (!ext?.action || tabId === undefined) return;
@@ -74,7 +74,7 @@ export async function updateTabClipBadge(
       await ext.action.setBadgeText({ text: "", tabId });
       return;
     }
-    const text = lookup.highlights.length > 0 ? String(lookup.highlights.length) : "✓";
+    const text = lookup.comments.length > 0 ? String(lookup.comments.length) : "✓";
     await ext.action.setBadgeBackgroundColor({ color: SEMANTIC_BADGE_SUCCESS, tabId });
     await ext.action.setBadgeText({ text, tabId });
   } catch {
@@ -111,7 +111,7 @@ export async function setTransientBadge(
   tabId: number | undefined,
   text: string,
   color: string,
-  restoreLookup?: Pick<ClipLookupResult, "found" | "highlights"> | null,
+  restoreLookup?: Pick<ClipLookupResult, "found" | "comments"> | null,
 ): Promise<void> {
   const ext = getWebExt();
   if (!ext?.action) return;
@@ -247,6 +247,7 @@ export async function runBackgroundSyncAction(options: {
             return notifyTabToast(delivery.tabId, "info", message);
           }
           delivery.sendResponse({ ok: true, queued: true, message });
+          return;
         },
         t("clipper.clipQueuedOffline", { title: offlineAction.label }),
       );

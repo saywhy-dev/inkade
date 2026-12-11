@@ -13,6 +13,7 @@ import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  isWorkspaceOwnerPrincipal,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import { getDocumentOp, resolveUpdatedTrustTier } from "./trust-and-props.ts";
@@ -35,7 +36,7 @@ export async function listRevisionsOp(
   documentId: DocumentId,
 ): Promise<readonly DocumentRevision[]> {
   await getDocumentOp(deps, principal, documentId);
-  return deps.repos.revisionLinkRepo.listRevisions(documentId);
+  return deps.repos.revisionRepo.listRevisions(documentId);
 }
 
 export async function getRevisionDiffOp(
@@ -52,8 +53,8 @@ export async function getRevisionDiffOp(
 }> {
   const doc = await getDocumentOp(deps, principal, documentId);
   const [fromRev, toRev] = await Promise.all([
-    deps.repos.revisionLinkRepo.getRevision(documentId, fromVersion),
-    deps.repos.revisionLinkRepo.getRevision(documentId, toVersion),
+    deps.repos.revisionRepo.getRevision(documentId, fromVersion),
+    deps.repos.revisionRepo.getRevision(documentId, toVersion),
   ]);
   const fromMarkdown = fromRev?.contentMarkdown;
   if (fromMarkdown === undefined) {
@@ -103,14 +104,14 @@ export async function restoreRevisionOp(
     assertScope(
       principal.scope,
       "write",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
+      { entityType: "document", spaceId: current.spaceId, tags: current.tags },
       allSpaces,
     );
   } catch (err) {
     rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
   }
 
-  const rev = await deps.repos.revisionLinkRepo.getRevision(documentId, targetVersion);
+  const rev = await deps.repos.revisionRepo.getRevision(documentId, targetVersion);
   if (!rev) {
     throw new InkadeError(
       "NOT_FOUND",
@@ -118,7 +119,7 @@ export async function restoreRevisionOp(
     );
   }
 
-  const beforeRev = await deps.repos.revisionLinkRepo.getLatestRevision(documentId);
+  const beforeRev = await deps.repos.revisionRepo.getLatestRevision(documentId);
   let updated: DocumentRecord;
   if (current.kind === "outline") {
     if (!deps.restoreOutlineRevisionSnapshot) {
@@ -144,13 +145,15 @@ export async function restoreRevisionOp(
       {
         actorType: principal.actorType,
         actorId: principal.actorId,
-        trustTier: resolveUpdatedTrustTier(current, principal.actorType),
+        trustTier: resolveUpdatedTrustTier(current, principal.actorType, {
+          isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
+        }),
       },
     );
   }
 
   if (updated.version !== current.version && !ctx?.suppressAudit) {
-    const afterRev = await deps.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
+    const afterRev = await deps.repos.revisionRepo.getRevision(updated.id, updated.version);
     await deps.auditService?.captureOrRecord(
       principal,
       {

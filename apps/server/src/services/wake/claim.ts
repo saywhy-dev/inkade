@@ -1,10 +1,9 @@
 import {
-  asDocumentId,
   DEFAULT_HOST_KIND,
   type AdeKind,
   type AdeThreadBinding,
   type DocumentId,
-  type DocumentRecord,
+  type EntityRef,
   type ThreadBindingId,
   type WakeEnvelope,
   type WorkspaceId,
@@ -14,10 +13,11 @@ import { applyUnownedWakeTransferNotice } from "../../lib/wake-prompt.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import { publishWakeEnqueuedEvent } from "./enqueue.ts";
+import { loadEntityTargetRecord, type LoadedEntityTarget } from "./target-auth.ts";
 import type { WakeServiceRepos } from "./types.ts";
 
 interface ClaimUnownedTarget {
-  readonly documentId: DocumentId;
+  readonly target: EntityRef;
   readonly bindingId: ThreadBindingId | null;
   readonly adeKind: AdeKind;
   readonly externalThreadId: string;
@@ -29,46 +29,53 @@ async function claimUnownedWakeEventsCore(params: {
   readonly sseHub: SseHub;
   readonly notifyWaiters: (workspaceId: WorkspaceId) => void;
   readonly principal: Principal;
-  readonly target: ClaimUnownedTarget;
+  readonly claim: ClaimUnownedTarget;
   readonly deferPublish?: boolean | undefined;
 }): Promise<readonly WakeEnvelope[]> {
-  const { repos, sseHub, notifyWaiters, principal, target, deferPublish } = params;
+  const { repos, sseHub, notifyWaiters, principal, claim, deferPublish } = params;
 
-  const { doc, transferred } = await repos.tx.runInTx(async () => {
+  const { loaded, transferred } = await repos.tx.runInTx(async () => {
     const hasUnowned = await repos.wakeRepo.hasPendingUnownedWakeEvents(
       principal.workspaceId,
-      target.documentId,
+      claim.target,
     );
     if (!hasUnowned) {
-      return { doc: null as DocumentRecord | null, transferred: [] as readonly WakeEnvelope[] };
+      return {
+        loaded: null as LoadedEntityTarget | null,
+        transferred: [] as readonly WakeEnvelope[],
+      };
     }
 
-    const doc = await repos.documentRepo.getDocumentById(
+    const targetRecord = await loadEntityTargetRecord(
+      repos,
       principal.workspaceId,
-      target.documentId,
+      claim.target,
     );
-    if (!doc || doc.trashedAt !== null) {
-      return { doc: null as DocumentRecord | null, transferred: [] as readonly WakeEnvelope[] };
+    if (!targetRecord || targetRecord.trashed) {
+      return {
+        loaded: null as LoadedEntityTarget | null,
+        transferred: [] as readonly WakeEnvelope[],
+      };
     }
 
     const now = new Date();
     const claimed = await repos.wakeRepo.claimUnownedWakeEvents(principal.workspaceId, {
-      documentId: asDocumentId(doc.id),
-      bindingId: target.bindingId,
-      adeKind: target.adeKind,
-      externalThreadId: target.externalThreadId,
-      workspacePath: target.workspacePath,
-      fallbackBindingTitle: doc.title,
+      target: claim.target,
+      bindingId: claim.bindingId,
+      adeKind: claim.adeKind,
+      externalThreadId: claim.externalThreadId,
+      workspacePath: claim.workspacePath,
+      fallbackBindingTitle: targetRecord.title,
       buildTransferPrompt: (wake) =>
         applyUnownedWakeTransferNotice(wake.formattedPromptText, wake.reason, wake.createdAt, now),
     });
 
-    return { doc, transferred: claimed };
+    return { loaded: targetRecord, transferred: claimed };
   });
 
-  if (!deferPublish && doc && transferred.length > 0) {
+  if (!deferPublish && loaded && transferred.length > 0) {
     for (const wake of transferred) {
-      publishWakeEnqueuedEvent(sseHub, notifyWaiters, doc, principal, wake);
+      publishWakeEnqueuedEvent(sseHub, notifyWaiters, loaded, principal, wake);
     }
   }
   return transferred;
@@ -87,8 +94,8 @@ export async function claimUnownedForBindingOp(params: {
     sseHub: params.sseHub,
     notifyWaiters: params.notifyWaiters,
     principal: params.principal,
-    target: {
-      documentId: params.binding.documentId,
+    claim: {
+      target: params.binding.target,
       bindingId: params.binding.id,
       adeKind: params.binding.adeKind,
       externalThreadId: params.binding.externalThreadId,
@@ -98,12 +105,12 @@ export async function claimUnownedForBindingOp(params: {
   });
 }
 
-export async function claimUnownedForDocumentWriteOp(params: {
+export async function claimUnownedForTargetOp(params: {
   readonly repos: WakeServiceRepos;
   readonly sseHub: SseHub;
   readonly notifyWaiters: (workspaceId: WorkspaceId) => void;
   readonly principal: Principal;
-  readonly documentId: DocumentId;
+  readonly target: EntityRef;
   readonly bridgeContext?: BridgeRequestContext | undefined;
 }): Promise<readonly WakeEnvelope[]> {
   const { principal, bridgeContext } = params;
@@ -116,8 +123,8 @@ export async function claimUnownedForDocumentWriteOp(params: {
     sseHub: params.sseHub,
     notifyWaiters: params.notifyWaiters,
     principal,
-    target: {
-      documentId: params.documentId,
+    claim: {
+      target: params.target,
       bindingId: null,
       adeKind: bridgeContext?.host ?? DEFAULT_HOST_KIND,
       externalThreadId:
@@ -125,5 +132,23 @@ export async function claimUnownedForDocumentWriteOp(params: {
         (principal.kind === "token" ? `token:${principal.tokenId}` : `user:${principal.userId}`),
       workspacePath: bridgeContext?.workspacePath ?? null,
     },
+  });
+}
+
+export function claimUnownedForDocumentWriteOp(params: {
+  readonly repos: WakeServiceRepos;
+  readonly sseHub: SseHub;
+  readonly notifyWaiters: (workspaceId: WorkspaceId) => void;
+  readonly principal: Principal;
+  readonly documentId: DocumentId;
+  readonly bridgeContext?: BridgeRequestContext | undefined;
+}): Promise<readonly WakeEnvelope[]> {
+  return claimUnownedForTargetOp({
+    repos: params.repos,
+    sseHub: params.sseHub,
+    notifyWaiters: params.notifyWaiters,
+    principal: params.principal,
+    target: { entityType: "document", entityId: params.documentId },
+    bridgeContext: params.bridgeContext,
   });
 }

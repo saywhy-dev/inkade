@@ -21,40 +21,13 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
-import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import type { EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
-import {
-  buildTaskContextMenuEntries,
-  type TaskSchedulePresetId,
-} from "../shell/EntityContextMenus.tsx";
+import { buildTaskContextMenuEntries } from "../shell/EntityContextMenus.tsx";
 import {
   buildDailyOutlineNodeContextMenuEntries,
   type DailyMenuTranslateFn,
 } from "./daily-node-context-menu-entries.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
-
-function applyTaskSchedulePreset(
-  state: DailyWorkspaceState,
-  targetNode: OutlineNode,
-  preset: TaskSchedulePresetId,
-): void {
-  if (preset === "anytime") {
-    state.updateTaskScheduleMutation.mutate({
-      nodeId: targetNode.id,
-      patch: { scheduledDate: null, scheduledSlot: null },
-    });
-    return;
-  }
-  const targetDate =
-    preset === "tomorrow" ? computeDeferTargetDate(state.activeDate, "tomorrow") : state.activeDate;
-  state.updateTaskScheduleMutation.mutate({
-    nodeId: targetNode.id,
-    patch: {
-      scheduledDate: targetDate,
-      ...(preset === "tonight" ? { scheduledSlot: "evening" } : {}),
-    },
-  });
-}
 
 function buildDailyContextEntries(
   node: OutlineNode,
@@ -65,6 +38,8 @@ function buildDailyContextEntries(
   t: DailyMenuTranslateFn,
 ): EntityContextMenuEntry[] {
   const documentTitle = state.dailyDoc?.title ?? state.activeDate;
+  const spaceId = state.dailyDoc?.spaceId;
+
   if (state.viewMode !== "outline") {
     return buildTaskContextMenuEntries(
       {
@@ -76,13 +51,11 @@ function buildDailyContextEntries(
           state.setFocusRootId(node.id);
           state.setViewMode("outline");
         },
-        onSchedulePreset: (preset) => applyTaskSchedulePreset(state, node, preset),
-        onSetPriority: (priority) =>
-          state.updateTaskScheduleMutation.mutate({ nodeId: node.id, patch: { priority } }),
         onDispatchAde: () =>
           state.openDispatch({
-            documentId,
-            documentTitle,
+            target: { entityType: "document", entityId: documentId },
+            ...(spaceId ? { spaceId } : {}),
+            title: documentTitle,
             nodeId: node.id,
             excerpt: node.contentText || node.contentMarkdown,
           }),
@@ -117,9 +90,6 @@ function buildDailyContextEntries(
       onOutdent: () => {
         editorRef.current?.outdentNodeById(node.id);
       },
-      onSchedulePreset: (preset) => applyTaskSchedulePreset(state, node, preset),
-      onSetPriority: (priority) =>
-        state.updateTaskScheduleMutation.mutate({ nodeId: node.id, patch: { priority } }),
       onCopyBlockLink: () => onCopyBlockLink(node.id, buildOutlineBlockDeepLink(documentId, node.id)),
       onConvertToDoc: () => {
         const subtreeIds = new Set(collectSubtreeIds(state.activeNodes, node.id, { activeOnly: true }));
@@ -131,8 +101,9 @@ function buildDailyContextEntries(
       },
       onDispatchAde: () =>
         state.openDispatch({
-          documentId,
-          documentTitle,
+          target: { entityType: "document", entityId: documentId },
+          ...(spaceId ? { spaceId } : {}),
+          title: documentTitle,
           nodeId: node.id,
           excerpt: node.contentText || node.contentMarkdown,
         }),

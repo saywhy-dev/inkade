@@ -38,7 +38,7 @@ function createHarnessParams(flushedMarkdown: string) {
         sourceUrl: null,
         mode: "edit",
         bindings: [],
-        highlights: [],
+        comments: [],
         outlineNodes: undefined,
         hasReceivedDocument: true,
       },

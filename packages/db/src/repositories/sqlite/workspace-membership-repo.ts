@@ -14,7 +14,7 @@ import {
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import { workspaceMembers, workspaces } from "../../schema/sqlite.ts";
 import type { CreateWorkspaceRecordInput, UpdateWorkspaceInput } from "../ports/workspace.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/common.ts";
 import { mapWorkspaceRow } from "./mappers/index.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
@@ -105,7 +105,7 @@ export function ensureWorkspaceOp(
     ctx.db.insert(workspaces).values(row).run();
     ensureOwnerMembershipSync(ctx, row.id, row.ownerUserId, ts);
     recordSyncChangeSync(ctx.sqlite, row.id, [
-      { entityType: "workspace", entityId: row.id, op: "put", occurredAt: ts },
+      { entityType: "workspace", entityId: row.id, op: "put", scopeRootType: "workspace", scopeRootId: row.id, occurredAt: ts },
     ]);
     return mapWorkspaceRow(row);
   });
@@ -137,7 +137,7 @@ export function createWorkspaceOp(
     ctx.db.insert(workspaces).values(row).run();
     ensureOwnerMembershipSync(ctx, row.id, row.ownerUserId, ts);
     recordSyncChangeSync(ctx.sqlite, row.id, [
-      { entityType: "workspace", entityId: row.id, op: "put", occurredAt: ts },
+      { entityType: "workspace", entityId: row.id, op: "put", scopeRootType: "workspace", scopeRootId: row.id, occurredAt: ts },
     ]);
     return mapWorkspaceRow(row);
   });
@@ -161,7 +161,7 @@ export function updateWorkspaceOp(
       .where(eq(workspaces.id, workspaceId))
       .run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "workspace", entityId: workspaceId, op: "put", occurredAt: ts },
+      { entityType: "workspace", entityId: workspaceId, op: "put", scopeRootType: "workspace", scopeRootId: workspaceId, occurredAt: ts },
     ]);
     return mapWorkspaceRow({ ...current, name: nextName, updatedAt: ts });
   });
@@ -217,7 +217,7 @@ export function claimWorkspaceOwnerIfUnsetOp(
         )
         .run(workspaceId, ownerUserId, ts, ts);
       recordSyncChangeSync(ctx.sqlite, workspaceId, [
-        { entityType: "workspace", entityId: workspaceId, op: "put", occurredAt: ts },
+        { entityType: "workspace", entityId: workspaceId, op: "put", scopeRootType: "workspace", scopeRootId: workspaceId, occurredAt: ts },
       ]);
       return mapWorkspaceRow({ ...current, ownerUserId, updatedAt: ts });
     }

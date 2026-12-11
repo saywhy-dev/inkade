@@ -135,10 +135,10 @@ export class ReplicaDexieDb extends Dexie {
 
   constructor(dbName: string, options: DexieStoreOptions | undefined) {
     super(dbName, buildDexieOptions(options));
-    this.version(1).stores({
+    this.version(2).stores({
       sync_meta: "key",
       entities:
-        "key, entityType, entityId, spaceId, documentId, syncSeq, [entityType+spaceId], [entityType+documentId], [entityType+syncSeq]",
+        "key, entityType, entityId, spaceId, scopeRootType, scopeRootId, syncSeq, [entityType+spaceId], [entityType+scopeRootId], [entityType+syncSeq]",
       search_index_chunks: "chunkId, generation, index",
     });
 

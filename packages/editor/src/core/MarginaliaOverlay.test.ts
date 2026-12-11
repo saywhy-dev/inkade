@@ -1,24 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import {
-  asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
   type AdeThreadBinding,
-  type DocumentHighlight,
-  type HighlightComment,
+  type EntityCommentRecord,
 } from "@inkade/core";
 import {
   computeMarginaliaLayout,
   DocumentCanvasFrame,
   estimateMarginaliaCardHeight,
-  filterMarginaliaHighlights,
+  filterMarginaliaComments,
   formatThreadReceiptInfo,
   MarginaliaOverlay,
   matchHighlightAnchor,
-  partitionMarginaliaHighlights,
-  resolveHighlightBinding,
+  partitionMarginaliaComments,
+  resolveCommentBinding,
   resolveMarginaliaCollisions,
 } from "./index.ts";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
@@ -76,32 +74,45 @@ describe("MarginaliaOverlay anchor & layout helpers", () => {
 
     expect(laidOut.map((c) => c.id)).toEqual(["c1", "c2", "c3"]);
     expect(laidOut[0]?.top).toBe(100);
-    expect(laidOut[1]?.top).toBe(212); // 100 + 100 + 12
+    expect(laidOut[1]?.top).toBe(212);
     expect(laidOut[2]?.top).toBe(400);
   });
 });
 
-function makeHighlight(
+function makeComment(
   id: string,
-  overrides: Partial<DocumentHighlight> = {},
-): DocumentHighlight {
+  overrides: Partial<EntityCommentRecord> = {},
+): EntityCommentRecord {
   const now = "2026-11-26T00:00:00.000Z";
   return {
-    id: asHighlightId(id),
+    id: asEntityCommentId(id),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_1"),
-    anchorKind: "quote",
-    quote: "Quote",
-    prefixContext: "",
-    suffixContext: "",
+    spaceId: asSpaceId("spc_default"),
+    targetType: "document",
+    targetId: "doc_1",
+    parentId: null,
+    anchorKind: "text_quote",
     color: "amber",
-    noteMarkdown: "Initial note",
-    bindingId: null,
+    anchor: {
+      quote: "Quote",
+      prefixContext: "",
+      suffixContext: "",
+    },
+    bodyMarkdown: "Initial note",
     status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: "usr_1",
+    authorName: "Euan",
+    bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: now,
     updatedAt: now,
+    deletedAt: null,
     ...overrides,
   };
 }
@@ -115,9 +126,9 @@ function makeBinding(
   return {
     id: asThreadBindingId(id),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_1"),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_default"),
+    target: { entityType: "document", entityId: "doc_1" },
+    anchor: null,
     adeKind: "codex",
     externalWorkspaceId: null,
     externalThreadId: `ext_${id}`,
@@ -128,101 +139,100 @@ function makeBinding(
     unreadResult: false,
     lastSyncedAt: now,
     createdAt: now,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
   };
 }
 
-function makeComment(id: string, sentToAgentAt: string | null = null): HighlightComment {
-  return {
-    id: asHighlightCommentId(id),
-    workspaceId: asWorkspaceId("ws_default"),
-    highlightId: asHighlightId("hlt_1"),
-    documentId: asDocumentId("doc_1"),
-    authorType: "human",
-    authorId: "usr_1",
-    authorName: "Euan",
+function makeReply(id: string, parentId: string, sentToAgentAt: string | null = null): EntityCommentRecord {
+  return makeComment(id, {
+    parentId: asEntityCommentId(parentId),
+    anchorKind: "entity",
+    anchor: null,
     bodyMarkdown: "Follow up on this section",
     sentToAgentAt,
-    wakeEventId: null,
-    createdAt: "2026-11-26T00:00:00.000Z",
-  };
+  });
 }
 
-describe("Phase 49 marginalia helpers", () => {
-  it("filters highlights by status (open, resolved, all)", () => {
-    const openHl = makeHighlight("hlt_open", { status: "open" });
-    const resolvedHl = makeHighlight("hlt_done", {
+describe("EntityComment marginalia helpers", () => {
+  it("filters comments by status (open, resolved, all)", () => {
+    const openCmt = makeComment("cmt_open", { status: "open" });
+    const resolvedCmt = makeComment("cmt_done", {
       status: "resolved",
       resolvedAt: "2026-11-26T01:00:00.000Z",
       resolvedByType: "agent",
     });
 
-    expect(filterMarginaliaHighlights([openHl, resolvedHl], "open")).toEqual([openHl]);
-    expect(filterMarginaliaHighlights([openHl, resolvedHl], "resolved")).toEqual([resolvedHl]);
-    expect(filterMarginaliaHighlights([openHl, resolvedHl], "all")).toHaveLength(2);
+    expect(filterMarginaliaComments([openCmt, resolvedCmt], "open")).toEqual([openCmt]);
+    expect(filterMarginaliaComments([openCmt, resolvedCmt], "resolved")).toEqual([resolvedCmt]);
+    expect(filterMarginaliaComments([openCmt, resolvedCmt], "all")).toHaveLength(2);
   });
 
-  it("resolves highlight bindings preferring non-archived direct link then active fallback", () => {
+  it("resolves comment bindings preferring active direct link then active fallback", () => {
     const archived = makeBinding("thr_arch", "archived", "Archived");
     const running = makeBinding("thr_run", "running", "Active Runner");
     const queued = makeBinding("thr_q", "queued", "Queued Worker");
 
-    const directHl = makeHighlight("hlt_1", { bindingId: queued.id });
-    expect(resolveHighlightBinding(directHl, [archived, running, queued])?.id).toBe(queued.id);
+    const directCmt = makeComment("cmt_1", { bindingId: queued.id });
+    expect(resolveCommentBinding(directCmt, [archived, running, queued])?.id).toBe(queued.id);
 
-    const staleHl = makeHighlight("hlt_2", { bindingId: archived.id });
-    expect(resolveHighlightBinding(staleHl, [archived, running])?.id).toBe(running.id);
-    expect(resolveHighlightBinding(staleHl, [archived])).toBeNull();
+    const staleCmt = makeComment("cmt_2", { bindingId: archived.id });
+    expect(resolveCommentBinding(staleCmt, [archived, running])?.id).toBe(running.id);
+    expect(resolveCommentBinding(staleCmt, [archived])).toBeNull();
   });
 
   it("estimates compact height for resolved cards and expanded height for threaded open cards", () => {
-    const resolvedHl = makeHighlight("hlt_res", { status: "resolved" });
-    const openHl = makeHighlight("hlt_open", { noteMarkdown: "Review equation" });
-    const comments = [makeComment("cmt_1"), makeComment("cmt_2")];
+    const resolvedCmt = makeComment("cmt_res", { status: "resolved" });
+    const openCmt = makeComment("cmt_open", { bodyMarkdown: "Review equation" });
+    const replies = [makeReply("cmt_r1", openCmt.id), makeReply("cmt_r2", openCmt.id)];
 
-    expect(estimateMarginaliaCardHeight(resolvedHl, comments)).toBe(76);
-    expect(estimateMarginaliaCardHeight(openHl, comments)).toBe(124 + 44 + 2 * 46);
+    expect(estimateMarginaliaCardHeight(resolvedCmt, replies)).toBe(76);
+    expect(estimateMarginaliaCardHeight(openCmt, replies)).toBe(124 + 44 + 2 * 46);
   });
 
   it("formats wake delivery receipt summaries for live receipts and persisted history", () => {
-    const hl = makeHighlight("hlt_1");
+    const cmt = makeComment("cmt_1");
     const binding = makeBinding("thr_1", "running", "Codex Reviewer");
 
     expect(
       formatThreadReceiptInfo({
-        highlight: hl,
-        comments: [],
+        comment: cmt,
+        replies: [],
         receipt: { deliveryTarget: "unowned" },
       }),
     ).toEqual({ kind: "unowned" });
 
     expect(
       formatThreadReceiptInfo({
-        highlight: hl,
-        comments: [],
+        comment: cmt,
+        replies: [],
         receipt: { deliveryTarget: "bound_session", wakeStatus: "pending" },
       }),
     ).toEqual({ kind: "queued" });
 
     expect(
       formatThreadReceiptInfo({
-        highlight: hl,
-        comments: [],
+        comment: cmt,
+        replies: [],
         receipt: { deliveryTarget: "bridge_session", wakeStatus: "claimed", agentLabel: "Claude Code" },
       }),
     ).toEqual({ kind: "woke", targetLabel: "Claude Code" });
 
     expect(
       formatThreadReceiptInfo({
-        highlight: hl,
-        comments: [makeComment("cmt_1", "2026-11-26T00:05:00.000Z")],
+        comment: cmt,
+        replies: [makeReply("cmt_r1", cmt.id, "2026-11-26T00:05:00.000Z")],
         bindings: [binding],
       }),
     ).toEqual({ kind: "woke", targetLabel: "Codex Reviewer" });
 
     expect(
       formatThreadReceiptInfo({
-        highlight: hl,
-        comments: [makeComment("cmt_1", "2026-11-26T00:05:00.000Z")],
+        comment: cmt,
+        replies: [makeReply("cmt_r1", cmt.id, "2026-11-26T00:05:00.000Z")],
         bindings: [],
       }),
     ).toEqual({ kind: "sent" });
@@ -230,17 +240,17 @@ describe("Phase 49 marginalia helpers", () => {
 
   it("renders inline mobile marginalia with single-column containment and long-token wrapping", () => {
     initInkadeI18n("en-US");
-    const longTokenHl = makeHighlight("hlt_wrap", {
-      quote: "super_long_identifier_without_spaces_1234567890_abcdefg",
-      noteMarkdown: "Check `super_long_code_span_without_spaces_999999999` wrapping",
+    const longTokenCmt = makeComment("cmt_wrap", {
+      anchor: { quote: "super_long_identifier_without_spaces_1234567890_abcdefg" },
+      bodyMarkdown: "Check `super_long_code_span_without_spaces_999999999` wrapping",
     });
     const overlayNode = React.createElement(MarginaliaOverlay, {
-      highlights: [longTokenHl],
+      comments: [longTokenCmt],
       anchorPositions: [],
-      commentsByHighlightId: {
-        [longTokenHl.id]: [
+      repliesByCommentId: {
+        [longTokenCmt.id]: [
           {
-            ...makeComment("cmt_wrap", "2026-11-26T00:10:00.000Z"),
+            ...makeReply("cmt_wrap_r1", longTokenCmt.id, "2026-11-26T00:10:00.000Z"),
             bodyMarkdown: "Long URL https://example.com/very/long/unbroken/path/segment/test",
           },
         ],
@@ -261,32 +271,32 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).not.toContain("ring-2 ring-primary/40");
   });
 
-  it("partitions anchorKind=document discussions out of anchored rail and orphanHighlights", () => {
-    const docDiscussion = makeHighlight("hlt_doc", {
-      anchorKind: "document",
-      quote: "",
-      noteMarkdown: "Whole document feedback",
+  it("partitions anchorKind=entity discussions out of anchored rail and orphanComments", () => {
+    const docDiscussion = makeComment("cmt_doc", {
+      anchorKind: "entity",
+      anchor: null,
+      bodyMarkdown: "Whole document feedback",
     });
-    const orphanQuote = makeHighlight("hlt_orphan", {
-      anchorKind: "quote",
-      quote: "Vanished paragraph",
+    const orphanQuote = makeComment("cmt_orphan", {
+      anchorKind: "text_quote",
+      anchor: { quote: "Vanished paragraph" },
     });
 
-    const partitioned = partitionMarginaliaHighlights([docDiscussion, orphanQuote]);
-    expect(partitioned.documentDiscussions).toEqual([docDiscussion]);
-    expect(partitioned.anchoredHighlights).toEqual([orphanQuote]);
+    const partitioned = partitionMarginaliaComments([docDiscussion, orphanQuote]);
+    expect(partitioned.entityDiscussions).toEqual([docDiscussion]);
+    expect(partitioned.anchoredComments).toEqual([orphanQuote]);
 
     const layout = computeMarginaliaLayout({
-      filteredHighlights: [docDiscussion, orphanQuote],
+      filteredComments: [docDiscussion, orphanQuote],
       anchoredBindings: [],
       anchorPositions: [],
-      commentsByHighlightId: {},
+      repliesByCommentId: {},
       measuredHeights: {},
       hasReplyForm: true,
       deliveryReceipts: {},
       bindings: [],
     });
-    expect(layout.orphanHighlights.map((h) => h.id)).toEqual([orphanQuote.id]);
+    expect(layout.orphanComments.map((c) => c.id)).toEqual([orphanQuote.id]);
     expect(layout.anchoredCards).toHaveLength(0);
   });
 
@@ -302,19 +312,19 @@ describe("Phase 49 marginalia helpers", () => {
 
     expect(laidOut.map((item) => item.id)).toEqual(["c1", "c2", "c3"]);
     expect(laidOut[1]?.top).toBe(220);
-    expect(laidOut[0]?.top).toBe(126); // 220 - 10 - 84
-    expect(laidOut[2]?.top).toBe(420); // 220 + 190 + 10
+    expect(laidOut[0]?.top).toBe(126);
+    expect(laidOut[2]?.top).toBe(420);
   });
 
   it("keeps folded resting card height compact without reserving 104px reply box", () => {
-    const openHl = makeHighlight("hlt_open", { noteMarkdown: "Concise note" });
-    const comments = [makeComment("cmt_1"), makeComment("cmt_2")];
-    const foldedHeight = estimateMarginaliaCardHeight(openHl, comments, {
+    const openCmt = makeComment("cmt_open", { bodyMarkdown: "Concise note" });
+    const replies = [makeReply("cmt_r1", openCmt.id), makeReply("cmt_r2", openCmt.id)];
+    const foldedHeight = estimateMarginaliaCardHeight(openCmt, replies, {
       isExpanded: false,
       hasReplyForm: false,
       ignoreBoilerplateNote: true,
     });
-    const expandedHeight = estimateMarginaliaCardHeight(openHl, comments, {
+    const expandedHeight = estimateMarginaliaCardHeight(openCmt, replies, {
       isExpanded: true,
       hasReplyForm: true,
       ignoreBoilerplateNote: true,
@@ -341,27 +351,27 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).toContain("inkade-doc-canvas-rail");
   });
 
-  it("renders convert-to-task actions and live linked task checkboxes on highlight cards", () => {
+  it("renders convert-to-task actions and live linked task checkboxes on comment cards", () => {
     initInkadeI18n("en-US");
-    const highlight = makeHighlight("hlt_task_link", {
-      quote: "Actionable highlight quote",
-      noteMarkdown: "Follow up on sync protocol",
+    const comment = makeComment("cmt_task_link", {
+      anchor: { quote: "Actionable comment quote" },
+      bodyMarkdown: "Follow up on sync protocol",
     });
     const overlayNode = React.createElement(MarginaliaOverlay, {
-      highlights: [highlight],
+      comments: [comment],
       anchorPositions: [
         {
-          kind: "highlight",
-          id: highlight.id,
+          kind: "comment",
+          id: comment.id,
           top: 40,
         },
       ],
       onConvertToTask: () => undefined,
       onToggleLinkedTask: () => undefined,
-      linkedTasksByHighlightId: {
-        [highlight.id]: [
-          { id: "nod_task_1", title: "Audit sync push path", completed: false },
-          { id: "nod_task_2", title: "Ship Wave 3B badge", completed: true },
+      linkedTasksByCommentId: {
+        [comment.id]: [
+          { id: "tsk_1", title: "Audit sync push path", completed: false },
+          { id: "tsk_2", title: "Ship Wave 3B badge", completed: true },
         ],
       },
       mode: "inline",
@@ -372,40 +382,40 @@ describe("Phase 49 marginalia helpers", () => {
         children: overlayNode,
       }),
     );
-    expect(html).toContain(`data-testid="marginalia-convert-task-${highlight.id}"`);
-    expect(html).toContain(`data-testid="marginalia-footer-convert-task-${highlight.id}"`);
-    expect(html).toContain(`data-testid="marginalia-linked-tasks-${highlight.id}"`);
+    expect(html).toContain(`data-testid="marginalia-convert-task-${comment.id}"`);
+    expect(html).toContain(`data-testid="marginalia-footer-convert-task-${comment.id}"`);
+    expect(html).toContain(`data-testid="marginalia-linked-tasks-${comment.id}"`);
     expect(html).toContain("absolute top-1.5 right-1.5");
     expect(html).toContain("Audit sync push path");
     expect(html).toContain("Ship Wave 3B badge");
   });
 
   it("uses measuredHeights even for collapsed cards so adjacent cards never physically overlap", () => {
-    const first = makeHighlight("hlt_folded", {
-      quote: "First highlight with bound thread",
-      noteMarkdown: "Collapsed note preview",
+    const first = makeComment("cmt_folded", {
+      anchor: { quote: "First comment with bound thread" },
+      bodyMarkdown: "Collapsed note preview",
       bindingId: asThreadBindingId("thr_bound_1"),
     });
-    const second = makeHighlight("hlt_expanded", {
-      quote: "Second highlight active and expanded",
-      noteMarkdown: "Expanded note body",
+    const second = makeComment("cmt_expanded", {
+      anchor: { quote: "Second comment active and expanded" },
+      bodyMarkdown: "Expanded note body",
     });
 
     const layout = computeMarginaliaLayout({
-      filteredHighlights: [first, second],
+      filteredComments: [first, second],
       anchoredBindings: [],
       anchorPositions: [
-        { kind: "highlight", id: first.id, top: 100 },
-        { kind: "highlight", id: second.id, top: 140 },
+        { kind: "comment", id: first.id, top: 100 },
+        { kind: "comment", id: second.id, top: 140 },
       ],
-      commentsByHighlightId: {},
+      repliesByCommentId: {},
       measuredHeights: {
-        [`highlight:${first.id}`]: 116,
+        [`comment:${first.id}`]: 116,
       },
       hasReplyForm: true,
       deliveryReceipts: {},
       bindings: [makeBinding("thr_bound_1", "running", "Codex Agent")],
-      activeHighlightId: second.id,
+      activeCommentId: second.id,
     });
 
     expect(layout.anchoredCards).toHaveLength(2);
@@ -421,7 +431,7 @@ describe("Phase 49 marginalia helpers", () => {
       ignoreBoilerplateNote: true,
     });
     const foldedPlain = estimateMarginaliaCardHeight(
-      makeHighlight("hlt_plain", { noteMarkdown: "Collapsed note preview" }),
+      makeComment("cmt_plain", { bodyMarkdown: "Collapsed note preview" }),
       [],
       {
         isExpanded: false,

@@ -1,32 +1,42 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { resolveDocumentDisplayTitle } from "./document-text.ts";
+import { InkadeError } from "./errors.ts";
+import { isValidDailyDate } from "./ids.ts";
+import { slugifyTitle } from "./markdown/ast.ts";
+import { classifyInkadeFenceLang, INKADE_FENCE_LANGS } from "./markdown/fence.ts";
 import {
-  buildOutlineBatchOpsFromMarkdown,
-  buildScaffoldMarkdown,
-  createDocumentInputSchema,
-  extractExcerpt,
   extractInlineTags,
-  extractPendingBlocks,
-  extractToc,
   extractWikilinks,
   formatDocumentWikilinkTarget,
-  getSavedViewTarget,
-  InkadeError,
-  isDocumentSavedView,
-  isTaskSavedView,
-  isValidDailyDate,
+  rewriteWikilinksTitle,
+} from "./markdown/links.ts";
+import { buildOutlineBatchOpsFromMarkdown } from "./markdown/outline-parse.ts";
+import {
+  extractExcerpt,
   markdownToPlainText,
   parseDocumentOnce,
   parseDocumentOnceCached,
+} from "./markdown/parse-once.ts";
+import {
+  buildScaffoldMarkdown,
+  extractPendingBlocks,
   parseInkadePendingPayload,
-  patchMarkdownSection,
   replacePendingBlock,
-  resolveDocumentDisplayTitle,
-  rewriteWikilinksTitle,
-  savedViewFilterSchema,
-  slugifyTitle,
-  splitMarkdownIntoSlides,
-  stripMarkdownSpeakerNotes,
-} from "./index.ts";
+} from "./markdown/pending.ts";
+import { extractToc, patchMarkdownSection } from "./markdown/sections.ts";
+import { splitMarkdownIntoSlides, stripMarkdownSpeakerNotes } from "./markdown/slides.ts";
+import {
+  INKADE_TASK_FENCE_LANG,
+  TASK_EMBED_DISPLAY_MODES,
+  extractTaskEmbedBlocks,
+  formatInkadeTaskFence,
+  parseInkadeTaskPayload,
+  replaceInkadeTaskFencesWithFallback,
+  serializeInkadeTaskPayload,
+} from "./markdown/task-fence.ts";
+import { createDocumentInputSchema, savedViewFilterSchema } from "./types/index.ts";
+import { getSavedViewTarget, isDocumentSavedView, isTaskSavedView } from "./view-query.ts";
 
 const SAMPLE_DOC = `# Inkade Research Report
 
@@ -600,5 +610,101 @@ describe("markdown AST utilities", () => {
     const reparsedFirst = parseDocumentOnceCached(docs[0]!);
     expect(reparsedFirst).not.toBe(firstParsed);
     expect(reparsedFirst.sections[0]?.text).toBe("Doc 1");
+  });
+
+  test("inkade-task fence classification, parsing, fallback replacement, and fast-check AST roundtrips", () => {
+    expect(INKADE_TASK_FENCE_LANG).toBe("inkade-task");
+    expect(INKADE_FENCE_LANGS.task).toBe("inkade-task");
+    expect(classifyInkadeFenceLang("inkade-task")).toBe("task");
+    expect(classifyInkadeFenceLang("INKADE_TASK")).toBe("task");
+
+    const parsed = parseInkadeTaskPayload("id: tsk_ship_1\ntitle: \"Ship V2 Kernel\"\ndisplay: compact");
+    expect(parsed).toEqual({
+      id: "tsk_ship_1",
+      title: "Ship V2 Kernel",
+      display: "compact",
+    });
+
+    // Supports YAML and key/value fallback + invalid display omission
+    const kvParsed = parseInkadeTaskPayload("taskId: tsk_kv_2\ndisplay: bogus");
+    expect(kvParsed).toEqual({ id: "tsk_kv_2" });
+
+    const serialized = serializeInkadeTaskPayload({
+      id: "  tsk_serial  ",
+      title: "  Review PR  ",
+      display: "card",
+    });
+    expect(parseInkadeTaskPayload(serialized)).toEqual({
+      id: "tsk_serial",
+      title: "Review PR",
+      display: "card",
+    });
+
+    const mdWithFakeAndReal = [
+      "# Project Spec",
+      "",
+      "````markdown",
+      "```inkade-task",
+      "id: tsk_fake_nested",
+      "title: Ignored Example",
+      "```",
+      "````",
+      "",
+      formatInkadeTaskFence({
+        id: "tsk_real_1",
+        title: "Implement ```task-fence``` support",
+        display: "inline",
+      }),
+      "",
+      formatInkadeTaskFence({ id: "tsk_real_2" }),
+    ].join("\n");
+
+    const blocks = extractTaskEmbedBlocks(mdWithFakeAndReal);
+    expect(blocks).toHaveLength(2);
+    expect(blocks.map((b) => b.id)).toEqual(["tsk_real_1", "tsk_real_2"]);
+    expect(blocks[0]?.title).toBe("Implement ```task-fence``` support");
+    expect(blocks[0]?.display).toBe("inline");
+
+    const replaced = replaceInkadeTaskFencesWithFallback(
+      mdWithFakeAndReal,
+      new Map([
+        ["tsk_real_1", { title: "Completed Embed Task", completed: true }],
+      ]),
+    );
+    expect(replaced).toContain("- [x] Completed Embed Task");
+    expect(replaced).toContain("- [ ] tsk_real_2");
+    expect(replaced).toContain("id: tsk_fake_nested");
+
+    const arbTaskId = fc.stringMatching(/^tsk_[a-z0-9_]{3,20}$/);
+    const arbTitle = fc.option(
+      fc.oneof(
+        fc
+          .stringMatching(/^[A-Za-z0-9 _.:@#$%^&*()[\]{}'"<>`~/\\-]{1,40}$/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0),
+        fc.constantFrom(
+          "Fix ```triple``` & ````quad```` fences",
+          "中文任务: 架构评审 #p1",
+          'Quote "double" & \'single\'',
+          "null",
+          "---",
+        ),
+      ),
+      { nil: undefined },
+    );
+    const arbDisplay = fc.option(fc.constantFrom(...TASK_EMBED_DISPLAY_MODES), { nil: undefined });
+
+    fc.assert(
+      fc.property(arbTaskId, arbTitle, arbDisplay, (id, title, display) => {
+        const fence = formatInkadeTaskFence({ id, title, display });
+        const doc = `Intro paragraph.\n\n${fence}\n\nOutro paragraph.`;
+        const extracted = extractTaskEmbedBlocks(doc);
+        expect(extracted).toHaveLength(1);
+        expect(extracted[0]?.id).toBe(id);
+        expect(extracted[0]?.title).toBe(title);
+        expect(extracted[0]?.display).toBe(display);
+      }),
+      { seed: 77, numRuns: 100 },
+    );
   });
 });

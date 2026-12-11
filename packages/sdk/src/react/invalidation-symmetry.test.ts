@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   asDocumentId,
+  asEntityCommentId,
   asEventId,
-  asHighlightId,
   type DocumentId,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
@@ -30,7 +30,7 @@ function recordingClient(): {
 }
 
 function changedEvent(
-  entity: "document" | "space" | "outline" | "thread_binding",
+  entity: "document" | "space" | "outline_node" | "thread_binding",
   overrides: Partial<InkadeEventEnvelopeBase> = {},
 ): InkadeEvent<"entity.changed"> {
   return {
@@ -179,7 +179,7 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     const event = recordingClient();
     applyInkadeEventToQueryCache(
       event.client,
-      changedEvent("outline", { documentId: docId, documentKind: "outline" }),
+      changedEvent("outline_node", { documentId: docId, documentKind: "outline" }),
     );
 
     const mutation = recordingClient();
@@ -190,11 +190,16 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
   });
 
   test("space change emits the same contract from both paths", () => {
+    const spaceId = "spc_symmetry" as never;
     const event = recordingClient();
-    applyInkadeEventToQueryCache(event.client, changedEvent("space"));
+    applyInkadeEventToQueryCache(event.client, {
+      ...makeTestEventBase({ eventId: asEventId("evt_symmetry"), spaceId }),
+      type: "entity.changed",
+      payload: { entity: "space", action: "updated", entityId: spaceId },
+    });
 
     const mutation = recordingClient();
-    inkadeInvalidations.spaceChanged(mutation.client);
+    inkadeInvalidations.spaceChanged(mutation.client, spaceId);
 
     expect(sorted(event.keys)).toEqual(sorted(mutation.keys));
   });
@@ -224,23 +229,29 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     expect(sorted(keys)).toContain(JSON.stringify(["inkade", "search"]));
   });
 
-  test("highlight change keeps document-scoped and workspace-wide shapes apart", () => {
+  test("entity comment change keeps target-scoped and prefix invalidation shapes aligned", () => {
     const docId = asDocumentId("doc_hl");
-    const highlightId = asHighlightId("hlt_1");
+    const commentId = asEntityCommentId("cmt_1");
     const scoped = recordingClient();
-    inkadeInvalidations.highlightChanged(scoped.client, { documentId: docId, highlightId });
-    expect(sorted(scoped.keys)).toContain(JSON.stringify(inkadeQueryKeys.highlights(docId)));
+    inkadeInvalidations.entityCommentChanged(scoped.client, {
+      targetType: "document",
+      targetId: docId,
+      commentId,
+    });
     expect(sorted(scoped.keys)).toContain(
-      JSON.stringify(inkadeQueryKeys.highlightComments(highlightId)),
+      JSON.stringify(inkadeQueryKeys.entityCommentThreadsPrefix("document", docId)),
+    );
+    expect(sorted(scoped.keys)).toContain(
+      JSON.stringify(inkadeQueryKeys.entityComment(commentId)),
     );
 
     const wide = recordingClient();
-    inkadeInvalidations.highlightChanged(wide.client);
-    expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "highlights"]));
-    expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "comment-threads"]));
-    expect(sorted(wide.keys)).toContain(JSON.stringify(inkadeQueryKeys.workspaceHighlightsPrefix()));
+    inkadeInvalidations.entityCommentChanged(wide.client);
+    expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "entity-comments"]));
+    expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "entity-comment-threads"]));
+    expect(sorted(wide.keys)).toContain(JSON.stringify(inkadeQueryKeys.entityCommentsPrefix()));
     expect(sorted(scoped.keys)).toContain(
-      JSON.stringify(inkadeQueryKeys.workspaceHighlightsPrefix()),
+      JSON.stringify(inkadeQueryKeys.entityCommentsPrefix()),
     );
   });
 

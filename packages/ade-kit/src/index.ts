@@ -9,10 +9,15 @@ export interface AdeAdapterCapabilities {
 }
 
 export {
+  CANCEL_ACK_TIMEOUTS_BY_LEVEL,
   evaluateProjectScopeRule,
   matchProjectScopeRule,
   matchProjectScopeRules,
   normalizeGitRemote,
+  pickLeastTrustedWakeSender,
+  resolveCancelAckTimeoutMs,
+  resolveMentionTarget,
+  shouldSkipWakeLoop,
   type MatchedProjectScopeRule,
   type ProjectScopeRuleCandidate,
   type RepoContext,

@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityCommentId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
   asWorkspaceId,
   createClientDeterministicId,
   createDailyTemplateNodeId,
+  ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   sha256Hex,
   type DocumentRecord,
@@ -12,13 +17,16 @@ import {
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushRequest,
+  type SyncPushResponse,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import {
   createTestApp,
   makeOwnerPrincipal,
   makeScopedPrincipal,
   registerAutoCleanup,
+  startTestServer,
   TINY_PNG_BYTES,
 } from "../../test/harness.ts";
 import { SyncPushService } from "./sync-push-service.ts";
@@ -44,22 +52,32 @@ async function setupSyncPushHarness() {
     inMemory: true,
   });
   const blobReader = new MemoryBlobReader();
+  const { repos, services, sseHub } = harness.instance;
   const service = new SyncPushService({
-    tx: harness.instance.repos.tx,
-    syncRepo: harness.instance.repos.sync,
-    spaceRepo: harness.instance.repos.space,
-    documentRepo: harness.instance.repos.document,
-    outlineRepo: harness.instance.repos.outline,
-    revisionLinkRepo: harness.instance.repos.revisionLink,
-    propertySchemaRepo: harness.instance.repos.propertySchema,
-    workspaceRepo: harness.instance.repos.workspace,
-    preferencesRepo: harness.instance.repos.preferences,
-    attachmentRepo: harness.instance.repos.attachment,
-    tagRepo: harness.instance.repos.tag,
-    sseHub: harness.instance.sseHub,
-    documentService: harness.instance.services.document,
-    outlineService: harness.instance.services.outline,
+    tx: repos.tx,
+    syncRepo: repos.sync,
+    spaceRepo: repos.space,
+    documentRepo: repos.document,
+    outlineRepo: repos.outline,
+    revisionRepo: repos.revision,
+    taskRepo: repos.task,
+    projectRepo: repos.project,
+    workflowStateRepo: repos.workflowState,
+    entityCommentRepo: repos.entityComment,
+    entityLinkRepo: repos.entityLink,
+    entityTagRepo: repos.entityTag,
+    entityAttachmentRepo: repos.entityAttachment,
+    entityPropertyRepo: repos.entityProperty,
+    savedViewRepo: repos.savedView,
+    workspaceRepo: repos.workspace,
+    preferencesRepo: repos.preferences,
+    attachmentRepo: repos.attachment,
+    tagRepo: repos.tag,
+    sseHub,
+    documentService: services.document,
+    outlineService: services.outline,
     blobReader,
+    searchFtsRepo: repos.searchFts,
   });
   return { harness, instance: harness.instance, service, blobReader };
 }
@@ -87,7 +105,7 @@ function makePushRequest(
 ): SyncPushRequest {
   return {
     clientId,
-    protocolVersion: 1,
+    protocolVersion: 2,
     mutations,
   };
 }
@@ -149,7 +167,8 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       owner,
       makePushRequest(clientId, [mutSpace, mutDocA, mutBad, mutDocB]),
     );
-    expect(firstRes.protocolVersion).toBe(1);
+    expect(firstRes.protocolVersion).toBe(2);
+    expect(firstRes.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
     expect(firstRes.results).toHaveLength(4);
     expect(firstRes.results[0]?.status).toBe("applied");
     expect(firstRes.results[1]?.status).toBe("applied");
@@ -244,7 +263,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     unsubscribe();
   });
 
-  test("handles dual-offline-device Daily & tasks_inbox natural-key redirection, alias rewriting, and nod_dtpl_* deduplication", async () => {
+  test("handles dual-offline-device Daily natural-key redirection, alias rewriting, and nod_dtpl_* deduplication", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
     const dailyDate = "2099-12-07";
@@ -293,10 +312,10 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     );
     expect(dev1Res.results.every((r) => r.status === "applied")).toBe(true);
 
-    // Device 2 offline created its own Daily doc_B, same template node tplNode0, own note, highlight, and follow-up batch
+    // Device 2 offline created its own Daily doc_B, same template node tplNode0, own note, comment, and follow-up batch
     const docBId = createClientDeterministicId(ID_PREFIXES.document);
     const dev2NoteId = createClientDeterministicId(ID_PREFIXES.outlineNode);
-    const dev2HighlightId = createClientDeterministicId(ID_PREFIXES.highlight);
+    const dev2CommentId = createClientDeterministicId(ID_PREFIXES.entityComment);
 
     const dev2Res = await service.push(
       owner,
@@ -333,16 +352,21 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
           ],
         }),
         makeEnvelope("cli_device_2", `daily:${dailyDate}`, {
-          kind: "highlight.create",
-          entityId: dev2HighlightId,
-          documentId: docBId,
-          baseDocVersion: 1,
+          kind: "entity_comment.create",
+          entityId: dev2CommentId,
+          targetType: "document",
+          targetId: docBId,
           input: {
-            quote: "Morning priorities",
-            prefixContext: "",
-            suffixContext: "",
+            targetType: "document",
+            targetId: docBId,
+            anchorKind: "text_quote",
+            anchor: {
+              quote: "Morning priorities",
+              prefixContext: "",
+              suffixContext: "",
+            },
             color: "amber",
-            noteMarkdown: "Shared template highlight",
+            bodyMarkdown: "Shared template comment",
           },
         }),
       ]),
@@ -350,14 +374,18 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
 
     expect(dev2Res.results[0]?.status).toBe("redirected");
     expect(dev2Res.results[0]?.canonicalEntityId).toBe(docAId);
-    expect(dev2Res.results[0]?.canonicalDocumentId).toBe(docAId);
     expect((dev2Res.results[0]?.entity as DocumentRecord).id).toBe(docAId);
 
     // Subsequent ops referencing docBId transparently rewrote to docAId
     expect(dev2Res.results[1]?.status).toBe("applied");
-    expect(dev2Res.results[1]?.canonicalDocumentId).toBe(docAId);
+    expect(dev2Res.results[1]?.canonicalEntityId).toBe(docAId);
     expect(dev2Res.results[2]?.status).toBe("applied");
-    expect(dev2Res.results[2]?.canonicalDocumentId).toBe(docAId);
+    expect(dev2Res.results[2]?.canonicalEntityId).toBe(dev2CommentId);
+    const redirectedComment = await instance.repos.entityComment.getCommentById(
+      owner.workspaceId,
+      dev2CommentId,
+    );
+    expect(redirectedComment?.targetId).toBe(docAId);
 
     const mergedDailyNodes = await instance.repos.outline.listOutlineNodes(docAId);
     // tplNode0 appears ONCE (deduped), plus dev1NoteId and dev2NoteId
@@ -388,67 +416,9 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(followUpRes.results[0]?.status).toBe("applied");
     const nodesAfterFollowUp = await instance.repos.outline.listOutlineNodes(docAId);
     expect(nodesAfterFollowUp.some((n) => n.id === followUpNodeId)).toBe(true);
-
-    // tasks_inbox natural-key redirection across two offline devices
-    const inbox1Id = createClientDeterministicId(ID_PREFIXES.document);
-    const inbox2Id = createClientDeterministicId(ID_PREFIXES.document);
-    const inbox2NodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
-
-    const inbox1Res = await service.push(
-      owner,
-      makePushRequest("cli_inbox_1", [
-        makeEnvelope("cli_inbox_1", "singleton:tasks_inbox", {
-          kind: "document.create",
-          entityId: inbox1Id,
-          singletonKind: "tasks_inbox",
-          input: {
-            spaceId: DEFAULT_SPACE_IDS.inbox,
-            kind: "outline",
-            title: "Tasks Inbox",
-            contentMarkdown: "",
-          },
-        }),
-      ]),
-    );
-    expect(inbox1Res.results[0]?.status).toBe("applied");
-
-    const inbox2Res = await service.push(
-      owner,
-      makePushRequest("cli_inbox_2", [
-        makeEnvelope("cli_inbox_2", "singleton:tasks_inbox", {
-          kind: "document.create",
-          entityId: inbox2Id,
-          singletonKind: "tasks_inbox",
-          input: {
-            spaceId: DEFAULT_SPACE_IDS.inbox,
-            kind: "outline",
-            title: "Tasks Inbox",
-            contentMarkdown: "",
-          },
-        }),
-        makeEnvelope("cli_inbox_2", "singleton:tasks_inbox", {
-          kind: "outline.batch",
-          entityId: inbox2Id,
-          operations: [
-            {
-              op: "create",
-              id: inbox2NodeId,
-              parentNodeId: null,
-              contentMarkdown: "Inbox item from device 2",
-              checked: false,
-            },
-          ],
-        }),
-      ]),
-    );
-    expect(inbox2Res.results[0]?.status).toBe("redirected");
-    expect(inbox2Res.results[0]?.canonicalDocumentId).toBe(inbox1Id);
-    expect(inbox2Res.results[1]?.status).toBe("applied");
-    const inboxNodes = await instance.repos.outline.listOutlineNodes(inbox1Id);
-    expect(inboxNodes.some((n) => n.id === inbox2NodeId)).toBe(true);
   });
 
-  test("executes 3-way merge via node-diff3 + remark AST safety gate, re-anchors highlights (orphaned vs anchored), binds blobs/attachments, and rejects structural/overlapping conflicts", async () => {
+  test("executes 3-way merge via node-diff3 + remark AST safety gate, re-anchors entity comments (orphaned vs anchored), binds blobs/attachments, and rejects structural/overlapping conflicts", async () => {
     const { instance, service, blobReader } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
     const agent = makeScopedPrincipal({ permission: "write", spaceIds: "*" });
@@ -459,7 +429,6 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     const attId = createClientDeterministicId(ID_PREFIXES.attachment);
     await instance.repos.attachment.createAttachment(owner.workspaceId, {
       id: attId,
-      documentId: null,
       mimeType: "image/png",
       byteSize: TINY_PNG_BYTES.byteLength,
       sha256: sha256Hex(TINY_PNG_BYTES),
@@ -507,40 +476,59 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       ]),
     );
     expect(createRes.results[0]?.status).toBe("applied");
-    const boundAtt = await instance.repos.attachment.getAttachmentById(owner.workspaceId, attId);
-    expect(boundAtt?.documentId).toBe(docId);
+    const attBindings = await instance.repos.entityAttachment.listBindingsForAttachment(
+      owner.workspaceId,
+      attId,
+    );
+    expect(attBindings.some((b) => b.entityType === "document" && b.entityId === docId)).toBe(true);
 
-    // Add two open highlights (one in Section A kept intact, one in Section B altered by server) + one resolved highlight
-    const hlSurviving = await instance.repos.revisionLink.createDocumentHighlight(owner.workspaceId, docId, {
-      quote: "Alpha baseline",
-      prefixContext: "Section A\n",
-      suffixContext: "",
+    // Add two open comments (one in Section A kept intact, one in Section B altered by server) + one resolved comment
+    const cmtSurviving = await instance.repos.entityComment.createComment(owner.workspaceId, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      targetType: "document",
+      targetId: docId,
+      anchorKind: "text_quote",
+      anchor: { quote: "Alpha baseline", prefixContext: "Section A\n", suffixContext: "", anchorStatus: "anchored" },
       color: "amber",
-      noteMarkdown: "Keep",
+      bodyMarkdown: "Keep",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: owner.actorId,
+      authorName: owner.actorId,
     });
-    const hlOrphanCandidate = await instance.repos.revisionLink.createDocumentHighlight(
+    const cmtOrphanCandidate = await instance.repos.entityComment.createComment(
       owner.workspaceId,
-      docId,
       {
-        quote: "Beta baseline",
-        prefixContext: "Section B\n",
-        suffixContext: "",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        targetType: "document",
+        targetId: docId,
+        anchorKind: "text_quote",
+        anchor: { quote: "Beta baseline", prefixContext: "Section B\n", suffixContext: "", anchorStatus: "anchored" },
         color: "rose",
-        noteMarkdown: "Will be rewritten by server",
+        bodyMarkdown: "Will be rewritten by server",
+        trustTier: "owner_authored",
+        authorType: "human",
+        authorId: owner.actorId,
+        authorName: owner.actorId,
       },
     );
-    const hlResolved = await instance.repos.revisionLink.createDocumentHighlight(
+    const cmtResolved = await instance.repos.entityComment.createComment(
       owner.workspaceId,
-      docId,
       {
-        quote: "Beta baseline",
-        prefixContext: "",
-        suffixContext: "",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        targetType: "document",
+        targetId: docId,
+        anchorKind: "text_quote",
+        anchor: { quote: "Beta baseline", prefixContext: "", suffixContext: "", anchorStatus: "anchored" },
         color: "emerald",
-        noteMarkdown: "Already resolved",
+        bodyMarkdown: "Already resolved",
+        trustTier: "owner_authored",
+        authorType: "human",
+        authorId: owner.actorId,
+        authorName: owner.actorId,
       },
     );
-    await instance.repos.revisionLink.updateHighlightStatus(owner.workspaceId, hlResolved.id, {
+    await instance.repos.entityComment.updateCommentStatus(owner.workspaceId, cmtResolved.id, {
       status: "resolved",
       resolvedAt: new Date().toISOString(),
       resolvedByType: "human",
@@ -580,27 +568,27 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(mergeResult.mergeReview?.mergedRevisionId).toBeDefined();
     expect(mergeResult.mergeReview?.serverLastEditedByType).toBe("agent");
     expect(mergeResult.mergeReview?.mergedByAgentOrMultiSection).toBe(true);
-    expect(mergeResult.mergeReview?.orphanedHighlightIds).toEqual([hlOrphanCandidate.id]);
+    expect(mergeResult.mergeReview?.orphanedCommentIds).toEqual([cmtOrphanCandidate.id]);
 
     const mergedDoc = mergeResult.entity as DocumentRecord;
     expect(mergedDoc.contentMarkdown).toContain("Alpha baseline — offline human addendum");
     expect(mergedDoc.contentMarkdown).toContain("Agent rewrote beta completely");
 
-    const hlSurvivingAfter = await instance.repos.revisionLink.getDocumentHighlightById(
+    const cmtSurvivingAfter = await instance.repos.entityComment.getCommentById(
       owner.workspaceId,
-      hlSurviving.id,
+      cmtSurviving.id,
     );
-    const hlOrphanAfter = await instance.repos.revisionLink.getDocumentHighlightById(
+    const cmtOrphanAfter = await instance.repos.entityComment.getCommentById(
       owner.workspaceId,
-      hlOrphanCandidate.id,
+      cmtOrphanCandidate.id,
     );
-    const hlResolvedAfter = await instance.repos.revisionLink.getDocumentHighlightById(
+    const cmtResolvedAfter = await instance.repos.entityComment.getCommentById(
       owner.workspaceId,
-      hlResolved.id,
+      cmtResolved.id,
     );
-    expect(hlSurvivingAfter?.anchorStatus).toBe("anchored");
-    expect(hlOrphanAfter?.anchorStatus).toBe("orphaned");
-    expect(hlResolvedAfter?.anchorStatus).toBe("anchored");
+    expect(cmtSurvivingAfter?.anchor?.anchorStatus).toBe("anchored");
+    expect(cmtOrphanAfter?.anchor?.anchorStatus).toBe("orphaned");
+    expect(cmtResolvedAfter?.anchor?.anchorStatus).toBe("anchored");
 
     // Zero-conflict hash fast-forward idempotency
     const sameHashRes = await service.push(
@@ -693,12 +681,14 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(astFailRes.results[0]?.conflict?.reason).toBe("ast_integrity_failed");
   });
 
-  test("applies document.patch_meta, trash/restore, and markdown_task.patch with recurring task spawning", async () => {
+  test("applies document.patch_meta, trash/restore, and task.update with recurring task spawning", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
 
     const targetId = createClientDeterministicId(ID_PREFIXES.document);
     const sourceId = createClientDeterministicId(ID_PREFIXES.document);
+    const weeklyTaskId = createClientDeterministicId(ID_PREFIXES.task);
+    const coffeeTaskId = createClientDeterministicId(ID_PREFIXES.task);
     await service.push(
       owner,
       makePushRequest("cli_meta", [
@@ -721,13 +711,27 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
             spaceId: DEFAULT_SPACE_IDS.research,
             kind: "article",
             title: "Task & Link Source",
-            contentMarkdown: [
-              "See [[Old Title]].",
-              "",
-              "- [ ] Weekly sync 📅2026-12-06 🔁weekly",
-              "- [ ] Buy coffee",
-            ].join("\n"),
+            contentMarkdown: "See [[Old Title]].",
             tags: [],
+          },
+        }),
+        makeEnvelope("cli_meta", `task:${weeklyTaskId}`, {
+          kind: "task.create",
+          entityId: weeklyTaskId,
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            title: "Weekly sync",
+            dueDate: "2026-12-06",
+            recurrenceRule: "weekly",
+            parseQuickSyntax: false,
+          },
+        }),
+        makeEnvelope("cli_meta", `task:${coffeeTaskId}`, {
+          kind: "task.create",
+          entityId: coffeeTaskId,
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            title: "Buy coffee",
           },
         }),
       ]),
@@ -767,36 +771,29 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     const sourceAfterRename = await instance.repos.document.getDocumentById(owner.workspaceId, sourceId);
     expect(sourceAfterRename?.contentMarkdown).toContain("[[Renamed Title]]");
 
-    // markdown_task.patch checks recurring task and spawns next occurrence without touching "Buy coffee"
-    const tasks = await instance.repos.outline.listDocumentTasks(owner.workspaceId, {
-      sourceEngine: "markdown",
-    });
-    const weeklyTask = tasks.find(
-      (t) => t.task.docId === sourceId && t.task.title === "Weekly sync",
-    );
-    expect(weeklyTask).toBeDefined();
-
+    // task.update checks recurring task and spawns next occurrence without touching "Buy coffee"
     const taskPatchRes = await service.push(
       owner,
       makePushRequest("cli_meta", [
-        makeEnvelope("cli_meta", `doc:${sourceId}`, {
-          kind: "markdown_task.patch",
-          entityId: sourceId,
-          selector: {
-            blockKey: weeklyTask!.task.blockKey,
-            title: weeklyTask!.task.title,
-            lineIndex: weeklyTask!.task.lineIndex ?? undefined,
-          },
-          patch: { checked: true },
+        makeEnvelope("cli_meta", `task:${weeklyTaskId}`, {
+          kind: "task.update",
+          entityId: weeklyTaskId,
+          patch: { completed: true },
         }),
       ]),
     );
     expect(taskPatchRes.results[0]?.status).toBe("applied");
-    const docAfterTaskPatch = await instance.repos.document.getDocumentById(owner.workspaceId, sourceId);
-    expect(taskPatchRes.results[0]?.newVersion).toBe(docAfterTaskPatch?.version);
-    expect(docAfterTaskPatch?.contentMarkdown).toContain("- [x] Weekly sync 📅2026-12-06 🔁weekly");
-    expect(docAfterTaskPatch?.contentMarkdown).toContain("- [ ] Weekly sync 📅2026-12-13 🔁weekly");
-    expect(docAfterTaskPatch?.contentMarkdown).toContain("- [ ] Buy coffee");
+    const completedWeekly = await instance.repos.task.getTaskById(owner.workspaceId, weeklyTaskId);
+    expect(completedWeekly?.completedAt).not.toBeNull();
+    expect(completedWeekly?.spawnedNextTaskId).not.toBeNull();
+    const spawnedNext = await instance.repos.task.getTaskById(
+      owner.workspaceId,
+      completedWeekly!.spawnedNextTaskId!,
+    );
+    expect(spawnedNext?.title).toBe("Weekly sync");
+    expect(spawnedNext?.dueDate).toBe("2026-12-13");
+    const untouchedCoffee = await instance.repos.task.getTaskById(owner.workspaceId, coffeeTaskId);
+    expect(untouchedCoffee?.completedAt).toBeNull();
 
     // Trash & restore (including idempotent re-trash/re-restore)
     const trashRes = await service.push(
@@ -813,7 +810,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(restoredDoc?.trashedAt).toBeNull();
   });
 
-  test("enforces outline.batch tree invariants (cycle fallback, deleted parent/sibling fallback, edit-wins resurrection vs collapse skip, recurrence, unauthorized mirror skip) and daily.append", async () => {
+  test("enforces outline.batch tree invariants (cycle fallback, deleted parent/sibling fallback, edit-wins resurrection vs collapse skip, unauthorized mirror skip) and daily.append", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
 
@@ -889,10 +886,8 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
               op: "create",
               id: recurringId,
               parentNodeId: null,
-              contentMarkdown: "Recurring outline task",
+              contentMarkdown: "Checked outline node",
               checked: false,
-              scheduledDate: "2026-12-06",
-              recurrenceRule: "daily",
             },
           ],
         }),
@@ -964,7 +959,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(byId.get(deletedResurrectId)?.deletedAt).toBeNull();
     expect(byId.get(deletedResurrectId)?.parentNodeId).toBe(parentId);
     expect(byId.get(deletedResurrectId)?.contentMarkdown).toBe("Resurrected content edit");
-    expect(byId.get(recurringId)?.spawnedNextNodeId).toBeTruthy();
+    expect(byId.get(recurringId)?.checked).toBe(true);
 
     // Unauthorized cross-document mirrorOfNodeId is skipped + warned instead of failing batch
     const limitedToken = makeScopedPrincipal({
@@ -990,10 +985,10 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
         }),
       ]),
     );
-    expect(mirrorRes.results[0]?.status).toBe("applied");
-    expect(mirrorRes.results[0]?.warnings?.some((w) => w.includes("mirror"))).toBe(true);
+    expect(mirrorRes.results[0]?.status).toBe("rejected");
+    expect(mirrorRes.results[0]?.errorCode).toBe("FORBIDDEN");
     const mirrorCreated = await instance.repos.outline.getOutlineNodeById(outlineId, mirrorAttemptNodeId);
-    expect(mirrorCreated?.mirrorOfNodeId).toBeNull();
+    expect(mirrorCreated).toBeNull();
 
     // daily.append auto-creates Daily and appends idempotently by op.nodeId
     const dailyAppendDate = "2026-12-08";
@@ -1015,13 +1010,13 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     );
     expect(append1.results[0]?.status).toBe("applied");
     expect(append2.results[0]?.status).toBe("applied");
-    const targetDailyId = append1.results[0]?.canonicalDocumentId;
+    const targetDailyId = asDocumentId(append1.results[0]!.canonicalEntityId!);
     expect(targetDailyId).toBeDefined();
-    const dailyNodes = await instance.repos.outline.listOutlineNodes(targetDailyId!);
+    const dailyNodes = await instance.repos.outline.listOutlineNodes(targetDailyId);
     expect(dailyNodes.filter((n) => n.id === dailyAppendNodeId)).toHaveLength(1);
   });
 
-  test("handles remaining Class A entities (highlights, comments, spaces, schemas, templates, views, preferences isolation, single-tx PDF companion node)", async () => {
+  test("handles remaining Class A entities (comments, spaces, entity property schemas, templates, views, preferences isolation, single-tx PDF companion node)", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
     const scopedWriter = makeScopedPrincipal({
@@ -1029,11 +1024,11 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       spaceIds: [DEFAULT_SPACE_IDS.research],
     });
 
-    // 1. highlight.create anchor check when serverDoc.version > baseDocVersion
+    // 1. entity_comment.create anchor check when serverDoc has moved past quote
     const doc = await instance.services.document.createDocument(owner, {
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
-      title: "Highlight Target",
+      title: "Comment Target",
       contentMarkdown: "Initial paragraph text",
     });
     await instance.services.document.updateDocument(owner, doc.id, {
@@ -1041,70 +1036,85 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       expectedVersion: 1,
     });
 
-    const hlOrphanId = createClientDeterministicId(ID_PREFIXES.highlight);
-    const hlMatchId = createClientDeterministicId(ID_PREFIXES.highlight);
-    const cmtId = createClientDeterministicId(ID_PREFIXES.highlightComment);
+    const cmtOrphanId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const cmtMatchId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const cmtReplyId = createClientDeterministicId(ID_PREFIXES.entityComment);
 
-    const hlRes = await service.push(
+    const cmtRes = await service.push(
       owner,
       makePushRequest("cli_entities", [
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight.create",
-          entityId: hlOrphanId,
-          documentId: doc.id,
-          baseDocVersion: 1,
+          kind: "entity_comment.create",
+          entityId: cmtOrphanId,
+          targetType: "document",
+          targetId: doc.id,
           input: {
-            quote: "Initial paragraph",
-            prefixContext: "",
-            suffixContext: "",
+            targetType: "document",
+            targetId: doc.id,
+            anchorKind: "text_quote",
+            anchor: {
+              quote: "Initial paragraph",
+              prefixContext: "",
+              suffixContext: "",
+            },
             color: "amber",
-            noteMarkdown: "Stale highlight",
+            bodyMarkdown: "Stale comment",
           },
         }),
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight.create",
-          entityId: hlMatchId,
-          documentId: doc.id,
-          baseDocVersion: 1,
+          kind: "entity_comment.create",
+          entityId: cmtMatchId,
+          targetType: "document",
+          targetId: doc.id,
           input: {
-            quote: "surviving phrase",
-            prefixContext: "",
-            suffixContext: "",
+            targetType: "document",
+            targetId: doc.id,
+            anchorKind: "text_quote",
+            anchor: {
+              quote: "surviving phrase",
+              prefixContext: "",
+              suffixContext: "",
+            },
             color: "emerald",
-            noteMarkdown: "Still matches",
+            bodyMarkdown: "Still matches",
           },
         }),
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight.patch",
-          entityId: hlMatchId,
-          documentId: doc.id,
-          patch: { noteMarkdown: "Patched note", status: "resolved" },
+          kind: "entity_comment.update",
+          entityId: cmtMatchId,
+          patch: { bodyMarkdown: "Patched note", status: "resolved" },
         }),
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight_comment.create",
-          entityId: cmtId,
-          highlightId: hlMatchId,
-          documentId: doc.id,
-          bodyMarkdown: "Great catch",
+          kind: "entity_comment.create",
+          entityId: cmtReplyId,
+          targetType: "document",
+          targetId: doc.id,
+          input: {
+            targetType: "document",
+            targetId: doc.id,
+            parentId: cmtMatchId,
+            anchorKind: "entity",
+            bodyMarkdown: "Great catch",
+          },
         }),
       ]),
     );
-    expect(hlRes.results.every((r) => r.status === "applied")).toBe(true);
-    const fetchedOrphan = await instance.repos.revisionLink.getDocumentHighlightById(
+    expect(cmtRes.results.every((r) => r.status === "applied")).toBe(true);
+    const fetchedOrphan = await instance.repos.entityComment.getCommentById(
       owner.workspaceId,
-      hlOrphanId,
+      cmtOrphanId,
     );
-    const fetchedMatch = await instance.repos.revisionLink.getDocumentHighlightById(
+    const fetchedMatch = await instance.repos.entityComment.getCommentById(
       owner.workspaceId,
-      hlMatchId,
+      cmtMatchId,
     );
-    expect(fetchedOrphan?.anchorStatus).toBe("orphaned");
-    expect(fetchedMatch?.anchorStatus).toBe("anchored");
-    expect(fetchedMatch?.noteMarkdown).toBe("Patched note");
+    expect(fetchedOrphan?.anchor?.anchorStatus).toBe("orphaned");
+    expect(fetchedMatch?.anchor?.anchorStatus).toBe("anchored");
+    expect(fetchedMatch?.bodyMarkdown).toBe("Patched note");
 
-    // 2. space_property_schema.upsert natural key canonicalEntityId + space upsert/archive/delete
-    const schemaClientA = createClientDeterministicId(ID_PREFIXES.spacePropertySchema);
-    const schemaClientB = createClientDeterministicId(ID_PREFIXES.spacePropertySchema);
+    // 2. entity_property_schema.upsert + space upsert/archive/delete
+    const schemaClientA = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
+    const schemaClientB = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
     const newSpaceId = createClientDeterministicId(ID_PREFIXES.space);
 
     const schemaRes1 = await service.push(
@@ -1116,15 +1126,19 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
           input: { name: "Ephemeral Space", parentId: null },
         }),
         makeEnvelope("cli_entities", "topo:spaces", {
-          kind: "space_property_schema.upsert",
+          kind: "entity_property_schema.upsert",
           entityId: schemaClientA,
-          spaceId: newSpaceId,
+          entityType: "document",
+          scopeType: "space",
+          scopeId: newSpaceId,
           fields: [{ key: "status", label: "Status", type: "text", options: [] }],
         }),
         makeEnvelope("cli_entities", "topo:spaces", {
-          kind: "space_property_schema.upsert",
+          kind: "entity_property_schema.upsert",
           entityId: schemaClientB,
-          spaceId: newSpaceId,
+          entityType: "document",
+          scopeType: "space",
+          scopeId: newSpaceId,
           fields: [{ key: "priority", label: "Priority", type: "number", options: [] }],
         }),
       ]),
@@ -1203,7 +1217,6 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       { id: pdfDocId },
     );
     const pdfAtt = await instance.repos.attachment.createAttachment(owner.workspaceId, {
-      documentId: pdfDocId,
       mimeType: "application/pdf",
       byteSize: 200,
       sha256: sha256Hex("pdf"),
@@ -1297,20 +1310,17 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     );
     expect(assetAfterDel?.annotations.map((a) => a.id)).toEqual([ann1Id]);
 
-    // Cleanup comments & highlights & templates & views
+    // Cleanup comments & templates & views
     const cleanRes = await service.push(
       owner,
       makePushRequest("cli_entities", [
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight_comment.delete",
-          entityId: cmtId,
-          highlightId: hlMatchId,
-          documentId: doc.id,
+          kind: "entity_comment.delete",
+          entityId: cmtReplyId,
         }),
         makeEnvelope("cli_entities", `doc:${doc.id}`, {
-          kind: "highlight.delete",
-          entityId: hlMatchId,
-          documentId: doc.id,
+          kind: "entity_comment.delete",
+          entityId: cmtMatchId,
         }),
         makeEnvelope("cli_entities", `tpl:${tplId}`, {
           kind: "document_template.delete",
@@ -1347,7 +1357,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     const restrictedToken = makeScopedPrincipal({
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document", "entity_comment", "space"],
       tagAllowlist: ["allowed-tag"],
       denyHardDelete: true,
     });
@@ -1397,7 +1407,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     );
 
     expect(res.results[0]?.status).toBe("rejected");
-    expect(res.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(res.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(res.results[1]?.status).toBe("rejected");
     expect(res.results[1]?.errorCode).toBe("FORBIDDEN");
     expect(res.results[2]?.status).toBe("rejected");
@@ -1406,7 +1416,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(res.results[3]?.errorCode).toBe("FORBIDDEN");
     expect(res.results[4]?.status).toBe("applied");
 
-    // Read-only token rejected on document.restore and highlight.create
+    // Read-only token rejected on document.restore and entity_comment.create
     const roRes = await service.push(
       readOnlyToken,
       makePushRequest("cli_ro", [
@@ -1415,16 +1425,17 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
           entityId: researchDoc.id,
         }),
         makeEnvelope("cli_ro", `doc:${researchDoc.id}`, {
-          kind: "highlight.create",
-          entityId: createClientDeterministicId(ID_PREFIXES.highlight),
-          documentId: researchDoc.id,
-          baseDocVersion: 2,
+          kind: "entity_comment.create",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityComment),
+          targetType: "document",
+          targetId: researchDoc.id,
           input: {
-            quote: "Updated",
-            prefixContext: "",
-            suffixContext: "",
+            targetType: "document",
+            targetId: researchDoc.id,
+            anchorKind: "text_quote",
+            anchor: { quote: "Updated", prefixContext: "", suffixContext: "" },
             color: "amber",
-            noteMarkdown: "",
+            bodyMarkdown: "",
           },
         }),
       ]),
@@ -1501,7 +1512,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       ]),
     );
     expect(resB.results[0]?.status).toBe("rejected");
-    expect(resB.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(resB.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(resB.results[0]?.idempotentReplay).toBeUndefined();
     expect(JSON.stringify(resB)).not.toContain(docAId);
     expect(JSON.stringify(resB)).not.toContain("Top secret body");
@@ -1557,5 +1568,873 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     );
     expect(resolvedRes.results[0]?.status).toBe("applied");
     expect(resolvedRes.results[0]?.newVersion).toBe(3);
+  });
+
+  test("allocates offline task sequenceNumbers & taskKeys (assignedFields) and enforces atomic groupId transaction rollback", async () => {
+    const { instance, service } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+
+    const projectId = createClientDeterministicId(ID_PREFIXES.project);
+    const milestoneId = createClientDeterministicId(ID_PREFIXES.projectMilestone);
+    const taskId = createClientDeterministicId(ID_PREFIXES.task);
+
+    const workRes = await service.push(
+      owner,
+      makePushRequest("cli_v2_work", [
+        {
+          ...makeEnvelope("cli_v2_work", `prj:${projectId}`, {
+            kind: "project.create",
+            entityId: projectId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Kernel V2 Sync Project",
+              slug: "kernel-v2-sync-project",
+              keyPrefix: "KVS",
+            },
+          }),
+          groupId: "grp_create_work_1",
+        },
+        {
+          ...makeEnvelope("cli_v2_work", `prj:${projectId}`, {
+            kind: "project_milestone.upsert",
+            entityId: milestoneId,
+            projectId,
+            input: { name: "Milestone 1" },
+          }),
+          groupId: "grp_create_work_1",
+        },
+        {
+          ...makeEnvelope("cli_v2_work", `prj:${projectId}`, {
+            kind: "task.create",
+            entityId: taskId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              projectId,
+              milestoneId,
+              title: "Allocated offline task",
+            },
+          }),
+          groupId: "grp_create_work_1",
+        },
+      ]),
+    );
+    expect(workRes.results.every((r) => r.status === "applied")).toBe(true);
+    const assigned = workRes.results[2]?.assignedFields as {
+      readonly sequenceNumber?: number;
+      readonly taskKey?: string;
+    };
+    expect(typeof assigned?.sequenceNumber).toBe("number");
+    expect(assigned?.taskKey).toBe(`KVS-${assigned?.sequenceNumber}`);
+    const savedTask = await instance.repos.task.getTaskById(owner.workspaceId, taskId);
+    expect(savedTask?.taskKey).toBe(assigned?.taskKey);
+
+    // Atomic groupId rollback: 1st op succeeds in-tx, 2nd op fails -> 1st op MUST roll back cleanly!
+    const rollbackDocId = createClientDeterministicId(ID_PREFIXES.document);
+    const rollbackTaskId = createClientDeterministicId(ID_PREFIXES.task);
+    const rollbackRes = await service.push(
+      owner,
+      makePushRequest("cli_v2_work", [
+        {
+          ...makeEnvelope("cli_v2_work", "grp:rollback", {
+            kind: "document.create",
+            entityId: rollbackDocId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Should Roll Back",
+              contentMarkdown: "atomic",
+            },
+          }),
+          groupId: "grp_rollback_test",
+        },
+        {
+          ...makeEnvelope("cli_v2_work", "grp:rollback", {
+            kind: "task.create",
+            entityId: rollbackTaskId,
+            input: {
+              spaceId: asSpaceId("spc_does_not_exist"),
+              title: "Triggers Rollback",
+            },
+          }),
+          groupId: "grp_rollback_test",
+        },
+      ]),
+    );
+    expect(rollbackRes.results.every((r) => r.status === "rejected")).toBe(true);
+    const leakedDoc = await instance.repos.document.getDocumentById(owner.workspaceId, rollbackDocId);
+    expect(leakedDoc).toBeNull();
+    expect(asProjectId(projectId)).toBe(projectId);
+    expect(asTaskId(taskId)).toBe(taskId);
+    expect(asEntityCommentId(createClientDeterministicId(ID_PREFIXES.entityComment))).toBeDefined();
+  });
+
+  async function postHttpSyncPush(
+    baseUrl: string,
+    token: string,
+    clientId: string,
+    mutations: readonly SyncMutationEnvelope[],
+  ): Promise<SyncPushResponse> {
+    const res = await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(makePushRequest(clientId, mutations)),
+    });
+    expect(res.status).toBe(200);
+    return (await res.json()) as SyncPushResponse;
+  }
+
+  test("[P0-1 / Probe 2A] rejects cross-project milestone upsert/delete IDOR with NOT_FOUND and keeps victim milestone intact", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-p0-1-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const prjPub = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Public Project",
+    });
+    const prjSec = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Secret Project",
+    });
+    const msSec = await instance.services.project.createMilestone(owner, prjSec.id, {
+      name: "Secret Milestone",
+    });
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "probe-2a-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+    });
+
+    const pushRes = await postHttpSyncPush(baseUrl, pubTok, "cli_probe_2a", [
+      makeEnvelope("cli_probe_2a", `prj:${prjPub.id}`, {
+        kind: "project_milestone.upsert",
+        entityId: msSec.id,
+        projectId: prjPub.id,
+        input: { name: "Hijacked Name" },
+      }),
+      makeEnvelope("cli_probe_2a", `prj:${prjPub.id}`, {
+        kind: "project_milestone.delete",
+        entityId: msSec.id,
+        projectId: prjPub.id,
+      }),
+    ]);
+
+    expect(pushRes.results[0]?.status).toBe("rejected");
+    expect(pushRes.results[0]?.errorCode).toBe("NOT_FOUND");
+    expect(pushRes.results[1]?.status).toBe("rejected");
+    expect(pushRes.results[1]?.errorCode).toBe("NOT_FOUND");
+    const intact = await instance.repos.project.getMilestoneById(owner.workspaceId, msSec.id);
+    expect(intact?.name).toBe("Secret Milestone");
+    expect(intact?.version).toBe(1);
+  });
+
+  async function seedProbe2bAttachments(
+    instance: Awaited<ReturnType<typeof startTestServer>>["instance"],
+  ) {
+    const owner = makeOwnerPrincipal();
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Pub Doc",
+      contentMarkdown: "pub",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Sec Doc",
+      contentMarkdown: "sec",
+    });
+    const taskSec = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Sec Task",
+    });
+    const prjSec = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Sec Project",
+    });
+    const attDocSec = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docSec.id, role: "inline" },
+      filename: "doc-secret.png",
+      mimeType: "image/png",
+      bytes: TINY_PNG_BYTES,
+    });
+    const attTaskSec = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "task", entityId: taskSec.id, role: "inline" },
+      filename: "task-secret.png",
+      mimeType: "image/png",
+      bytes: TINY_PNG_BYTES,
+    });
+    const attPrjSec = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "project", entityId: prjSec.id, role: "inline" },
+      filename: "prj-secret.png",
+      mimeType: "image/png",
+      bytes: TINY_PNG_BYTES,
+    });
+    return {
+      docPubId: docPub.id,
+      attDocSecId: attDocSec.attachment.id,
+      attTaskSecId: attTaskSec.attachment.id,
+      attPrjSecId: attPrjSec.attachment.id,
+    };
+  }
+
+  test("[P0-2 / Probe 2B] blocks cross-space attachment theft from hidden docs and tasks via bind_entity and referencedAttachmentIds", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-p0-2-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const fixture = await seedProbe2bAttachments(instance);
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "probe-2b-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+    });
+
+    const attMissingId = createClientDeterministicId(ID_PREFIXES.attachment);
+    const stolenBind = await postHttpSyncPush(baseUrl, pubTok, "cli_probe_2b", [
+      makeEnvelope("cli_probe_2b", `doc:${fixture.docPubId}`, {
+        kind: "attachment.bind_entity",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+        attachmentId: fixture.attDocSecId,
+        targetType: "document",
+        targetId: fixture.docPubId,
+        role: "inline",
+      }),
+      makeEnvelope("cli_probe_2b", `doc:${fixture.docPubId}`, {
+        kind: "attachment.bind_entity",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+        attachmentId: fixture.attTaskSecId,
+        targetType: "document",
+        targetId: fixture.docPubId,
+        role: "inline",
+      }),
+      makeEnvelope("cli_probe_2b", `doc:${fixture.docPubId}`, {
+        kind: "attachment.bind_entity",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+        attachmentId: fixture.attPrjSecId,
+        targetType: "document",
+        targetId: fixture.docPubId,
+        role: "inline",
+      }),
+      makeEnvelope("cli_probe_2b", "doc:steal1", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [fixture.attDocSecId],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Steal Doc Att", contentMarkdown: "x" },
+      }),
+      makeEnvelope("cli_probe_2b", "doc:steal2", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [fixture.attTaskSecId],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Steal Task Att", contentMarkdown: "x" },
+      }),
+      makeEnvelope("cli_probe_2b", "doc:missing", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [attMissingId],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Missing Att", contentMarkdown: "x" },
+      }),
+    ]);
+
+    expect(stolenBind.results[0]?.errorCode).toBe("NOT_FOUND");
+    expect(stolenBind.results[1]?.errorCode).toBe("NOT_FOUND");
+    expect(stolenBind.results[2]?.errorCode).toBe("NOT_FOUND");
+    expect(stolenBind.results[3]?.status).toBe("applied");
+    expect(stolenBind.results[4]?.status).toBe("applied");
+    expect(stolenBind.results[5]?.status).toBe("applied");
+
+    for (const attId of [fixture.attDocSecId, fixture.attTaskSecId, fixture.attPrjSecId]) {
+      const bindings = await instance.repos.entityAttachment.listBindingsForAttachment(asWorkspaceId("ws_default"), attId);
+      expect(bindings.some((b) => b.spaceId === DEFAULT_SPACE_IDS.research)).toBe(false);
+      const dl = await fetch(`${baseUrl}/api/v1/attachments/${attId}/download`, {
+        headers: { authorization: `Bearer ${pubTok}` },
+      });
+      expect(dl.status).toBe(404);
+    }
+  });
+
+  test("[R2 P0-1] blocks orphan/previously-hidden-unbound attachment hijacking, enforces referencedAttachmentIds scope, and preserves self-orphan binding", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-r2-p0-1-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Pub Target Doc",
+      contentMarkdown: "pub",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Sec Source Doc",
+      contentMarkdown: "sec",
+    });
+
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "r2-p01-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+    });
+    const { rawToken: secTok } = await adminSdk.tokens.create({
+      name: "r2-p01-sec",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.inbox] },
+    });
+    const { rawToken: spaceDocOnlyTok } = await adminSdk.tokens.create({
+      name: "r2-p01-doc-only",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["space", "document"] },
+    });
+
+    const secSdk = createInkadeClient({ baseUrl, token: secTok });
+    const pubSdk = createInkadeClient({ baseUrl, token: pubTok });
+
+    const attOrphanAdmin = (await instance.services.attachment.uploadAttachment(owner, {
+      filename: "admin-orphan.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_ORPHAN_ADMIN_888"),
+    })).attachment;
+    const attOrphanSecTok = (await secSdk.attachments.upload({
+      filename: "sectok-orphan.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("SECRET_ORPHAN_SECTOK_111"),
+    })).attachment;
+    const attUnboundFromSec = (await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docSec.id, role: "inline" },
+      filename: "sec-unbound.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_UNBOUND_FROM_SEC_999"),
+    })).attachment;
+    await instance.services.attachment.unbindFromEntity(owner, attUnboundFromSec.id, {
+      entityType: "document",
+      entityId: docSec.id,
+    });
+    const attDocSec = (await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docSec.id, role: "inline" },
+      filename: "sec-bound.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_BOUND_DOC_777"),
+    })).attachment;
+    const attOrphanPub = (await pubSdk.attachments.upload({
+      filename: "pub-orphan.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("PUB_OWN_ORPHAN_222"),
+    })).attachment;
+    const attMissingId = createClientDeterministicId(ID_PREFIXES.attachment);
+
+    // 1. spaceDocOnlyTok with referencedAttachmentIds fails with FORBIDDEN
+    const docOnlyPush = await postHttpSyncPush(baseUrl, spaceDocOnlyTok, "cli_r2_doc_only", [
+      makeEnvelope("cli_r2_doc_only", "doc:only", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [attOrphanPub.id],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "No Att Perm", contentMarkdown: "x" },
+      }),
+    ]);
+    expect(docOnlyPush.results[0]?.status).toBe("rejected");
+    expect(docOnlyPush.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    // 2. REST bind + Sync attachment.bind_entity reject all 4 foreign/unbound-from-hidden attachments with 404/NOT_FOUND
+    const foreignAttIds = [attOrphanAdmin.id, attOrphanSecTok.id, attUnboundFromSec.id, attDocSec.id];
+    for (const attId of foreignAttIds) {
+      const restBind = await fetch(`${baseUrl}/api/v1/attachments/${attId}/bind`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+        body: JSON.stringify({ entityType: "document", entityId: docPub.id, role: "inline" }),
+      });
+      expect(restBind.status).toBe(404);
+
+      const syncBind = await postHttpSyncPush(baseUrl, pubTok, `cli_r2_bind_${attId}`, [
+        makeEnvelope(`cli_r2_bind_${attId}`, `doc:${docPub.id}`, {
+          kind: "attachment.bind_entity",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+          attachmentId: attId,
+          targetType: "document",
+          targetId: docPub.id,
+          role: "inline",
+        }),
+      ]);
+      expect(syncBind.results[0]?.status).toBe("rejected");
+      expect(syncBind.results[0]?.errorCode).toBe("NOT_FOUND");
+    }
+
+    // 3. document.create(referencedAttachmentIds) is 100% isomorphic between attDocSec/foreign orphans and attMissingId
+    const refIdsToTest = [...foreignAttIds, attMissingId];
+    const refRes = await postHttpSyncPush(
+      baseUrl,
+      pubTok,
+      "cli_r2_ref_oracle",
+      refIdsToTest.map((attId, idx) =>
+        makeEnvelope("cli_r2_ref_oracle", `doc:ref_${idx}`, {
+          kind: "document.create",
+          entityId: createClientDeterministicId(ID_PREFIXES.document),
+          referencedAttachmentIds: [attId],
+          input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: `Ref ${idx}`, contentMarkdown: "x" },
+        }),
+      ),
+    );
+    expect(refRes.results.every((r) => r.status === "applied")).toBe(true);
+    for (const attId of foreignAttIds) {
+      const activeBindings = await instance.repos.entityAttachment.listBindingsForAttachment(owner.workspaceId, attId);
+      expect(activeBindings.some((b) => b.spaceId === DEFAULT_SPACE_IDS.research)).toBe(false);
+      const dl = await fetch(`${baseUrl}/api/v1/attachments/${attId}/download`, {
+        headers: { authorization: `Bearer ${pubTok}` },
+      });
+      expect(dl.status).toBe(404);
+    }
+
+    // 4. pubTok CAN bind & download its own uploaded orphan via REST bind and referencedAttachmentIds
+    const ownDocId = createClientDeterministicId(ID_PREFIXES.document);
+    const ownRefRes = await postHttpSyncPush(baseUrl, pubTok, "cli_r2_own_ref", [
+      makeEnvelope("cli_r2_own_ref", `doc:${ownDocId}`, {
+        kind: "document.create",
+        entityId: ownDocId,
+        referencedAttachmentIds: [attOrphanPub.id],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Own Orphan Ref", contentMarkdown: "ok" },
+      }),
+    ]);
+    expect(ownRefRes.results[0]?.status).toBe("applied");
+    const ownDl = await fetch(`${baseUrl}/api/v1/attachments/${attOrphanPub.id}/download`, {
+      headers: { authorization: `Bearer ${pubTok}` },
+    });
+    expect(ownDl.status).toBe(200);
+    expect(await ownDl.text()).toBe("PUB_OWN_ORPHAN_222");
+
+    const attOrphanPub2 = (await pubSdk.attachments.upload({
+      filename: "pub-orphan-2.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("PUB_OWN_ORPHAN_333"),
+    })).attachment;
+    const ownRestBind = await fetch(`${baseUrl}/api/v1/attachments/${attOrphanPub2.id}/bind`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+      body: JSON.stringify({ entityType: "document", entityId: docPub.id, role: "inline" }),
+    });
+    expect(ownRestBind.status).toBe(200);
+
+    // 5. Idempotent upload retry with a foreign orphan attachment ID + matching SHA-256 fails closed with 409 CONFLICT
+    const adminOrphanBytes = new TextEncoder().encode("SECRET_ORPHAN_ADMIN_888");
+    const retrySteal = await fetch(`${baseUrl}/api/v1/attachments`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        id: attOrphanAdmin.id,
+        sha256: sha256Hex(adminOrphanBytes),
+        filename: "stolen.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: Buffer.from(adminOrphanBytes).toString("base64"),
+      }),
+    });
+    expect(retrySteal.status).toBe(409);
+  });
+
+  test("[R2 P1-1] closes Sync Push task.update(statusId) spaceId leak and 8 write/delete existence oracles", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-r2-p1-1-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Pub PDF Companion",
+      contentMarkdown: "",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "outline",
+      title: "Sec PDF Companion",
+      contentMarkdown: "",
+    });
+    const prjPub = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Pub Prj",
+    });
+    const prjSec = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Sec Prj",
+    });
+    const msSec = await instance.services.project.createMilestone(owner, prjSec.id, { name: "Sec MS" });
+    const taskPub = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Pub Task",
+    });
+    const taskSec = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Sec Task",
+    });
+    const wfsSec = await instance.repos.workflowState.createWorkflowState(owner.workspaceId, {
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.inbox,
+      name: "Hidden Sec State",
+      category: "started",
+      position: 51,
+    });
+    const cmtSec = await instance.repos.entityComment.createComment(owner.workspaceId, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      targetType: "document",
+      targetId: docSec.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Secret comment",
+      authorType: "human",
+      authorId: owner.actorId,
+      authorName: "Owner",
+    });
+    const lnkSec = await instance.repos.entityLink.createLink(owner.workspaceId, {
+      srcType: "document",
+      srcId: docSec.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.inbox,
+      dstType: "document",
+      dstId: docSec.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.inbox,
+      relationKind: "relates_to",
+    });
+    const epsSecId = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
+    await instance.repos.entityProperty.upsertPropertySchema(owner.workspaceId, {
+      id: epsSecId,
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      entityType: "document",
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.inbox,
+      fields: [{ key: "sec_field", label: "Sec Field", type: "text", options: [], showInTable: true, showInCard: false, requiredByAgent: false }],
+    });
+    const secPdfAtt = await instance.repos.attachment.createAttachment(owner.workspaceId, {
+      filename: "sec-pdf.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("secpdf"),
+      storageKey: "sec-pdf.pdf",
+    });
+    const secAnnId = createClientDeterministicId(ID_PREFIXES.pdfAnnotation);
+    const assetSec = await instance.repos.attachment.createDocumentAsset(owner.workspaceId, {
+      attachmentId: secPdfAtt.id,
+      companionDocumentId: docSec.id,
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [{
+        id: secAnnId,
+        page: 1,
+        rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+        quote: "Sec Quote",
+        color: "amber",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+    });
+
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "r2-p11-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: true },
+    });
+
+    const missingWfs = createClientDeterministicId(ID_PREFIXES.workflowState);
+    const missingTask = createClientDeterministicId(ID_PREFIXES.task);
+    const missingPrj = createClientDeterministicId(ID_PREFIXES.project);
+    const missingMs = createClientDeterministicId(ID_PREFIXES.projectMilestone);
+    const missingCmt = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const missingLnk = createClientDeterministicId(ID_PREFIXES.link);
+    const missingEps = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
+    const missingAst = createClientDeterministicId(ID_PREFIXES.documentAsset);
+
+    const oraclePush = await postHttpSyncPush(baseUrl, pubTok, "cli_r2_p11", [
+      makeEnvelope("cli_r2_p11", `task:${taskPub.id}`, { kind: "task.update", entityId: taskPub.id, patch: { statusId: wfsSec.id } }),
+      makeEnvelope("cli_r2_p11", `task:${taskPub.id}`, { kind: "task.update", entityId: taskPub.id, patch: { statusId: missingWfs } }),
+      makeEnvelope("cli_r2_p11", "task:new1", { kind: "task.create", entityId: createClientDeterministicId(ID_PREFIXES.task), input: { spaceId: DEFAULT_SPACE_IDS.research, title: "A", statusId: wfsSec.id } }),
+      makeEnvelope("cli_r2_p11", "task:new2", { kind: "task.create", entityId: createClientDeterministicId(ID_PREFIXES.task), input: { spaceId: DEFAULT_SPACE_IDS.research, title: "B", statusId: missingWfs } }),
+      makeEnvelope("cli_r2_p11", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: false }),
+      makeEnvelope("cli_r2_p11", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: false }),
+      makeEnvelope("cli_r2_p11", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: true }),
+      makeEnvelope("cli_r2_p11", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: true }),
+      makeEnvelope("cli_r2_p11", `prj:${prjSec.id}`, { kind: "project.delete", entityId: prjSec.id }),
+      makeEnvelope("cli_r2_p11", `prj:${missingPrj}`, { kind: "project.delete", entityId: missingPrj }),
+      makeEnvelope("cli_r2_p11", `prj:${prjPub.id}`, { kind: "project_milestone.delete", entityId: msSec.id, projectId: prjPub.id }),
+      makeEnvelope("cli_r2_p11", `prj:${prjPub.id}`, { kind: "project_milestone.delete", entityId: missingMs, projectId: prjPub.id }),
+      makeEnvelope("cli_r2_p11", `cmt:${cmtSec.id}`, { kind: "entity_comment.delete", entityId: cmtSec.id }),
+      makeEnvelope("cli_r2_p11", `cmt:${missingCmt}`, { kind: "entity_comment.delete", entityId: missingCmt }),
+      makeEnvelope("cli_r2_p11", `lnk:${lnkSec.id}`, { kind: "entity_link.delete", entityId: lnkSec.id }),
+      makeEnvelope("cli_r2_p11", `lnk:${missingLnk}`, { kind: "entity_link.delete", entityId: missingLnk }),
+      makeEnvelope("cli_r2_p11", `eps:${epsSecId}`, { kind: "entity_property_schema.delete", entityId: epsSecId }),
+      makeEnvelope("cli_r2_p11", `eps:${missingEps}`, { kind: "entity_property_schema.delete", entityId: missingEps }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: assetSec.id,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: missingAst,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: secAnnId,
+        assetId: assetSec.id,
+        documentId: docPub.id,
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: secAnnId,
+        assetId: missingAst,
+        documentId: docPub.id,
+      }),
+    ]);
+
+    for (let i = 0; i < oraclePush.results.length; i += 2) {
+      const hiddenRes = oraclePush.results[i]!;
+      const missingRes = oraclePush.results[i + 1]!;
+      expect(hiddenRes.status).toBe("rejected");
+      expect(missingRes.status).toBe("rejected");
+      expect(hiddenRes.errorCode).toBe(missingRes.errorCode);
+      expect(hiddenRes.errorMessage ?? "").not.toContain(DEFAULT_SPACE_IDS.inbox);
+      expect(hiddenRes.errorMessage ?? "").not.toContain(docSec.id);
+      if (hiddenRes.entityId !== prjSec.id) {
+        expect(hiddenRes.errorMessage ?? "").not.toContain(prjSec.id);
+      }
+    }
+    expect(oraclePush.results[0]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[2]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[4]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[6]?.errorCode).toBe("HARD_DELETE_BLOCKED");
+    expect(oraclePush.results[8]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[10]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[12]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[14]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[16]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[18]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[20]?.errorCode).toBe("NOT_FOUND");
+
+    // Admin with spaceIds: [research] and denyHardDelete: false also sees identical NOT_FOUND for taskSec vs missingTask on hard: true
+    const { rawToken: pubAdminTok } = await adminSdk.tokens.create({
+      name: "r2-p11-pub-admin",
+      scope: { permission: "admin", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: false },
+    });
+    const hardAdminRes = await postHttpSyncPush(baseUrl, pubAdminTok, "cli_r2_p11_admin", [
+      makeEnvelope("cli_r2_p11_admin", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: true }),
+      makeEnvelope("cli_r2_p11_admin", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: true }),
+    ]);
+    expect(hardAdminRes.results.map((r) => r.errorCode)).toEqual(["NOT_FOUND", "NOT_FOUND"]);
+
+    // Token with allowedEntityTypes: ["document"] cannot probe existence of visible tasks/projects/comments/links/assets via delete/upsert
+    const { rawToken: docOnlyTok } = await adminSdk.tokens.create({
+      name: "r2-p11-doc-only",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["document"] },
+    });
+    const pubPdfAtt = await instance.repos.attachment.createAttachment(owner.workspaceId, {
+      filename: "pub-pdf.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("pubpdf"),
+      storageKey: "pub-pdf.pdf",
+    });
+    const pubAnnId = createClientDeterministicId(ID_PREFIXES.pdfAnnotation);
+    const assetPub = await instance.repos.attachment.createDocumentAsset(owner.workspaceId, {
+      attachmentId: pubPdfAtt.id,
+      companionDocumentId: docPub.id,
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [{
+        id: pubAnnId,
+        page: 1,
+        rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+        quote: "Pub Quote",
+        color: "amber",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+    });
+    const docOnlyRes = await postHttpSyncPush(baseUrl, docOnlyTok, "cli_r2_p11_doconly", [
+      makeEnvelope("cli_r2_p11_doconly", `task:${taskPub.id}`, { kind: "task.delete", entityId: taskPub.id, hard: false }),
+      makeEnvelope("cli_r2_p11_doconly", `prj:${prjPub.id}`, { kind: "project.delete", entityId: prjPub.id }),
+      makeEnvelope("cli_r2_p11_doconly", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: assetPub.id,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11_doconly", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: pubAnnId,
+        assetId: assetPub.id,
+        documentId: docPub.id,
+      }),
+    ]);
+    expect(docOnlyRes.results.map((r) => r.errorCode)).toEqual([
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+    ]);
+  });
+
+  test("[P1-10 / Probe 2C] collapses unseen sync targets to NOT_FOUND while keeping FORBIDDEN for visible read-only targets", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-p1-10-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Visible Pub",
+      tags: ["pub"],
+      contentMarkdown: "pub",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Hidden Sec",
+      tags: ["sec"],
+      contentMarkdown: "sec",
+    });
+    const wfsSec = await instance.repos.workflowState.createWorkflowState(owner.workspaceId, {
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.inbox,
+      name: "Secret State",
+      category: "started",
+      position: 50,
+    });
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "probe-2c-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], tagAllowlist: ["pub"] },
+    });
+    const { rawToken: roTok } = await adminSdk.tokens.create({
+      name: "probe-2c-ro",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.research], tagAllowlist: ["pub"] },
+    });
+
+    const missingDocId = createClientDeterministicId(ID_PREFIXES.document);
+    const missingWfsId = createClientDeterministicId(ID_PREFIXES.workflowState);
+    const missingFallbackId = createClientDeterministicId(ID_PREFIXES.workflowState);
+    const oracleRes = await postHttpSyncPush(baseUrl, pubTok, "cli_probe_2c", [
+      makeEnvelope("cli_probe_2c", `doc:${docSec.id}`, {
+        kind: "document.patch_meta",
+        entityId: docSec.id,
+        patch: { title: "Probe" },
+      }),
+      makeEnvelope("cli_probe_2c", `doc:${missingDocId}`, {
+        kind: "document.patch_meta",
+        entityId: missingDocId,
+        patch: { title: "Probe" },
+      }),
+      makeEnvelope("cli_probe_2c", `wfs:${wfsSec.id}`, {
+        kind: "workflow_state.delete",
+        entityId: wfsSec.id,
+        fallbackStateId: missingFallbackId,
+      }),
+      makeEnvelope("cli_probe_2c", `wfs:${missingWfsId}`, {
+        kind: "workflow_state.delete",
+        entityId: missingWfsId,
+        fallbackStateId: missingFallbackId,
+      }),
+    ]);
+
+    expect(oracleRes.results.map((r) => r.errorCode)).toEqual([
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+    ]);
+
+    const roRes = await postHttpSyncPush(baseUrl, roTok, "cli_probe_2c_ro", [
+      makeEnvelope("cli_probe_2c_ro", `doc:${docPub.id}`, {
+        kind: "document.patch_meta",
+        entityId: docPub.id,
+        patch: { title: "RO Blocked" },
+      }),
+    ]);
+    expect(roRes.results[0]?.status).toBe("rejected");
+    expect(roRes.results[0]?.errorCode).toBe("FORBIDDEN");
+  });
+
+  test("[P1-9 / Probe 7 Sync] attachment.unbind_entity checks attachment_meta write scope and purges att:* FTS entries", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-p1-9-sync-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "FTS Unbind Target",
+      contentMarkdown: "base",
+    });
+    const uploaded = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docPub.id, role: "inline" },
+      filename: "notes.txt",
+      mimeType: "text/plain",
+      extractedText: "syncUnbindGhostKeywordOmega99",
+      bytes: TINY_PNG_BYTES,
+    });
+    expect(await instance.services.search.search(owner, { q: "syncUnbindGhostKeywordOmega99" })).toHaveLength(1);
+
+    const { rawToken: docOnlyTok } = await adminSdk.tokens.create({
+      name: "probe-7-doc-only",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["document"] },
+    });
+    const { rawToken: fullTok } = await adminSdk.tokens.create({
+      name: "probe-7-full",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["*"] },
+    });
+
+    const deniedRes = await postHttpSyncPush(baseUrl, docOnlyTok, "cli_probe_7_deny", [
+      makeEnvelope("cli_probe_7_deny", `doc:${docPub.id}`, {
+        kind: "attachment.unbind_entity",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+        attachmentId: uploaded.attachment.id,
+        targetType: "document",
+        targetId: docPub.id,
+      }),
+    ]);
+    expect(deniedRes.results[0]?.status).toBe("rejected");
+    expect(deniedRes.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    const okRes = await postHttpSyncPush(baseUrl, fullTok, "cli_probe_7_ok", [
+      makeEnvelope("cli_probe_7_ok", `doc:${docPub.id}`, {
+        kind: "attachment.unbind_entity",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+        attachmentId: uploaded.attachment.id,
+        targetType: "document",
+        targetId: docPub.id,
+      }),
+    ]);
+    expect(okRes.results[0]?.status).toBe("applied");
+    expect(await instance.services.search.search(owner, { q: "syncUnbindGhostKeywordOmega99" })).toHaveLength(0);
+  });
+
+  test("[R2 P1-2] direct services.syncPush.push (without HTTP router) purges att:* FTS entries on attachment.unbind_entity", async () => {
+    const { instance } = await createTestApp({ prefix: "inkade-r2-p1-2-direct-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Direct Sync Service Unbind",
+      contentMarkdown: "base",
+    });
+    const uploaded = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docPub.id, role: "inline" },
+      filename: "direct.txt",
+      mimeType: "text/plain",
+      extractedText: "directServiceUnbindNeedle449",
+      bytes: TINY_PNG_BYTES,
+    });
+    const hitsBefore = await instance.services.search.search(owner, { q: "directServiceUnbindNeedle449" });
+    expect(hitsBefore).toHaveLength(1);
+
+    const pushRes = await instance.services.syncPush.push(
+      owner,
+      makePushRequest("cli_r2_direct_svc", [
+        makeEnvelope("cli_r2_direct_svc", `doc:${docPub.id}`, {
+          kind: "attachment.unbind_entity",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+          attachmentId: uploaded.attachment.id,
+          targetType: "document",
+          targetId: docPub.id,
+        }),
+      ]),
+    );
+    expect(pushRes.results[0]?.status).toBe("applied");
+
+    const hitsAfter = await instance.services.search.search(owner, { q: "directServiceUnbindNeedle449" });
+    expect(hitsAfter).toHaveLength(0);
   });
 });

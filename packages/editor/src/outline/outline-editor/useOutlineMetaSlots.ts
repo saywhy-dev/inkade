@@ -20,7 +20,10 @@ export interface UseOutlineMetaSlotsOptions {
 function buildBindingsSignature(bindings: readonly AdeThreadBinding[]): string {
   if (bindings.length === 0) return "";
   return bindings
-    .map((b) => `${b.id}:${b.nodeId ?? ""}:${b.status}:${b.lastSyncedAt}:${b.unreadResult}`)
+    .map(
+      (b) =>
+        `${b.id}:${b.target.entityType}:${b.target.entityId}:${b.status}:${b.lastSyncedAt}:${b.unreadResult}`,
+    )
     .sort()
     .join("|");
 }

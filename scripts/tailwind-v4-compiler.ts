@@ -3,9 +3,9 @@ import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
-export const TAILWIND_FEATURE_AT_APPLY = 1;
-export const TAILWIND_FEATURE_UTILITIES = 16;
-export const TAILWIND_FEATURE_AT_THEME = 64;
+const TAILWIND_FEATURE_AT_APPLY = 1;
+const TAILWIND_FEATURE_UTILITIES = 16;
+const TAILWIND_FEATURE_AT_THEME = 64;
 
 export interface TailwindScanSource {
   base: string;
@@ -105,7 +105,7 @@ async function readLoadedStylesheet(filePath: string): Promise<TailwindLoadedSty
  * Resolves `@import` specifiers inside Tailwind v4 CSS entrypoints without
  * depending on `@tailwindcss/vite` or `lightningcss`.
  */
-export async function resolveTailwindCssImport(
+async function resolveTailwindCssImport(
   id: string,
   base: string,
   options?: ResolveCssImportOptions,
@@ -177,7 +177,7 @@ export async function resolveTailwindCssImport(
   return readLoadedStylesheet(req.resolve(id));
 }
 
-export async function normalizeTailwindScannerSources(
+async function normalizeTailwindScannerSources(
   sources: ReadonlyArray<TailwindScanSource>,
 ): Promise<TailwindScanSource[]> {
   const normalized: TailwindScanSource[] = [];

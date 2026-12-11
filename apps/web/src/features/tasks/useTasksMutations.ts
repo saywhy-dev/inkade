@@ -1,22 +1,17 @@
-import type {
-  DocumentId,
-  OutlineNode,
-  OutlineNodeId,
-  Space,
-  SpaceId,
-  UpdateTaskInput,
-  WorkspaceTaskItem,
+import {
+  computeNextRecurrenceDate,
+  type ProjectId,
+  type Space,
+  type SpaceId,
+  type TaskId,
+  type TaskRecord,
+  type UpdateTaskInput,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeMutation,
-  useLocalFirstMarkdownTaskPatch,
-  useLocalFirstOutlineBatch,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useLocalFirstTaskMutations } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
-import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
+import { useState } from "react";
 import type { AppNavigationAdapter } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useRecentlyCompletedTasks } from "./hooks/useRecentlyCompletedTasks.ts";
@@ -24,22 +19,10 @@ import {
   useTaskBatchAndBindingMutations,
   useTaskConvertNoteMutation,
   useTaskQuickAddAndDeleteMutations,
-  type LocalFirstTaskPatcher,
 } from "./hooks/useTaskLifecycleMutations.ts";
 import { useTasksQuickAddState } from "./hooks/useTasksQuickAddState.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
-import {
-  applyTaskPatchToNode,
-  buildMarkdownTaskSelector,
-  buildOutlineNodeUpdateOp,
-  findSubtaskOwnerInQueryCache,
-  findTaskItemInQueryCache,
-  invalidateAllTaskDomainCaches,
-  isMarkdownTaskNodeOrItem,
-  patchTasksQueryCaches,
-  resolveTaskTargetId,
-  runTaskMutationOnlineWithLocalFirstFallback,
-} from "./tasks-local-first-helpers.ts";
+import { invalidateAllTaskDomainCaches } from "./tasks-local-first-helpers.ts";
 import {
   buildScheduleUpdateInput,
   resolveScheduleUpdateToastMessage,
@@ -53,264 +36,134 @@ export interface UseTasksMutationsOptions {
   readonly tomorrowStr: string;
   readonly quickAddPreset: QuickAddPreset;
   readonly spaceFilter: SpaceId | null;
+  readonly projectFilter: ProjectId | null;
   readonly spaces: readonly Space[];
   readonly navigation: AppNavigationAdapter;
-  readonly onCreatedNode: (node: OutlineNode) => void;
+  readonly onCreatedTask: (task: TaskRecord) => void;
   readonly onClearBatchSelection: () => void;
 }
 
-interface ToggleTodoVariables {
-  readonly node: OutlineNode;
-  readonly nextChecked: boolean;
-  readonly skipUndo?: boolean;
-  readonly item?: WorkspaceTaskItem | undefined;
-}
-
-function useLocalFirstTaskPatcher(): LocalFirstTaskPatcher {
-  const localOutlineBatch = useLocalFirstOutlineBatch();
-  const localMarkdownTaskPatch = useLocalFirstMarkdownTaskPatch();
-  const queryClient = useQueryClient();
-
-  return useCallback<LocalFirstTaskPatcher>(
-    async (node, patch, explicitItem) => {
-      const resolvedItem = explicitItem ?? findTaskItemInQueryCache(queryClient, node.id);
-      const nextNode = applyTaskPatchToNode(node, patch);
-      const targetId = resolveTaskTargetId(node, resolvedItem);
-
-      if (isMarkdownTaskNodeOrItem(node, resolvedItem)) {
-        await localMarkdownTaskPatch.mutateAsync({
-          documentId: resolvedItem?.document.id ?? node.documentId,
-          selector: buildMarkdownTaskSelector(node, resolvedItem),
-          patch,
-          taskId: targetId,
-        });
-      } else {
-        await localOutlineBatch.mutateAsync({
-          documentId: resolvedItem?.document.id ?? node.documentId,
-          ...(resolvedItem?.document.dailyDate ? { dailyDate: resolvedItem.document.dailyDate } : {}),
-          operations: [buildOutlineNodeUpdateOp(node.id, patch)],
-        });
-      }
-
-      patchTasksQueryCaches(queryClient, (entry) =>
-        entry.node.id === node.id || entry.taskId === targetId
-          ? { ...entry, node: applyTaskPatchToNode(entry.node, patch) }
-          : entry,
-      );
-      return { node: nextNode, spawnedNextNode: null };
-    },
-    [localMarkdownTaskPatch, localOutlineBatch, queryClient],
-  );
-}
-
-function useTaskToggleMutations(params: {
-  readonly t: UseTasksMutationsOptions["t"];
+function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly isReadOnly: boolean;
   readonly todayStr: string;
-  readonly markRecentlyCompleted: (nodeId: OutlineNodeId, checked: boolean) => void;
-  readonly runLocalFirstPatch: LocalFirstTaskPatcher;
 }) {
-  const { t, isReadOnly, todayStr, markRecentlyCompleted, runLocalFirstPatch } = params;
-  const syncCtx = useOptionalSyncEngine();
-  const localOutlineBatch = useLocalFirstOutlineBatch();
+  const { recentlyCompletedIds, markRecentlyCompleted } = useRecentlyCompletedTasks();
+  const [whenOpenTaskId, setWhenOpenTaskId] = useState<TaskId | null>(null);
+  const localTaskMutations = useLocalFirstTaskMutations();
   const queryClient = useQueryClient();
 
-  const toggleTodoMutation = useInkadeMutation<
-    { readonly node: OutlineNode; readonly spawnedNextNode?: OutlineNode | null | undefined },
-    ToggleTodoVariables
-  >(
-    {
-      mutationFn: (client, vars) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        const resolvedItem = vars.item ?? findTaskItemInQueryCache(queryClient, vars.node.id);
-        const patch: UpdateTaskInput = { checked: vars.nextChecked, completed: vars.nextChecked };
-        return runTaskMutationOnlineWithLocalFirstFallback({
-          engine: syncCtx?.engine,
-          runOnline: () => client.tasks.update(resolveTaskTargetId(vars.node, resolvedItem), { checked: vars.nextChecked }),
-          runLocalFirst: () => runLocalFirstPatch(vars.node, patch, resolvedItem),
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
-    },
-    {
-      networkMode: "always",
-      onSuccess: (res, vars) => {
-        markRecentlyCompleted(vars.node.id, vars.nextChecked);
-        if (vars.nextChecked && !vars.skipUndo) {
-          const title = resolveTaskDisplayTitle(vars.node, t("common.untitled"));
-          const toastTitle = res.spawnedNextNode
-            ? t("tasks.recurringSpawnedToast", { title, date: res.spawnedNextNode.scheduledDate ?? todayStr })
-            : t("tasks.completedUndoToast", { title });
-          inkadeNotifier.withUndo({
-            title: toastTitle,
-            onUndo: () => toggleTodoMutation.mutate({ node: vars.node, item: vars.item, nextChecked: false, skipUndo: true }),
-          });
-        }
-      },
-      onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err),
-    },
-  );
-
-  const toggleSubtaskMutation = useInkadeMutation<
-    unknown,
-    { readonly subtaskId: OutlineNodeId; readonly nextChecked: boolean; readonly documentId?: DocumentId | undefined }
-  >(
-    {
-      mutationFn: (client, vars) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        const owner = findSubtaskOwnerInQueryCache(queryClient, vars.subtaskId);
-        const targetDocId = vars.documentId ?? owner?.document.id;
-        return runTaskMutationOnlineWithLocalFirstFallback<unknown>({
-          engine: targetDocId ? syncCtx?.engine : null,
-          runOnline: () => client.tasks.update(vars.subtaskId, { checked: vars.nextChecked }),
-          runLocalFirst: async () => {
-            await localOutlineBatch.mutateAsync({
-              documentId: targetDocId!,
-              operations: [{ op: "update", nodeId: vars.subtaskId, checked: vars.nextChecked }],
+  const toggleTodoMutation = {
+    isPending: localTaskMutations.complete.isPending,
+    mutate: (vars: { readonly task: TaskRecord; readonly nextCompleted: boolean; readonly skipUndo?: boolean }): void => {
+      if (isReadOnly) return;
+      void localTaskMutations.complete
+        .mutateAsync({ taskId: vars.task.id, completed: vars.nextCompleted, baseVersion: vars.task.version })
+        .then((res) => {
+          markRecentlyCompleted(vars.task.id, vars.nextCompleted);
+          if (vars.nextCompleted && !vars.skipUndo) {
+            const title = vars.task.title || t("common.untitled");
+            const resolved = res.task ?? vars.task;
+            const spawnedRecurring =
+              Boolean(resolved.spawnedNextTaskId) ||
+              Boolean(vars.task.completedAt === null && vars.task.recurrenceRule && !vars.task.spawnedNextTaskId);
+            const anchorDate =
+              resolved.recurrenceMode === "completion"
+                ? todayStr
+                : (resolved.scheduledDate ?? resolved.dueDate ?? todayStr);
+            const nextDate = resolved.recurrenceRule
+              ? computeNextRecurrenceDate(anchorDate, resolved.recurrenceRule)
+              : (resolved.scheduledDate ?? todayStr);
+            const toastTitle = spawnedRecurring
+              ? t("tasks.recurringSpawnedToast", { title, date: nextDate })
+              : t("tasks.completedUndoToast", { title });
+            inkadeNotifier.withUndo({
+              title: toastTitle,
+              onUndo: () => {
+                const latest =
+                  queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.task.id)) ??
+                  resolved;
+                toggleTodoMutation.mutate({
+                  task: latest,
+                  nextCompleted: false,
+                  skipUndo: true,
+                });
+              },
             });
-            patchTasksQueryCaches(queryClient, (entry) =>
-              entry.subtasks?.some((sub) => sub.id === vars.subtaskId)
-                ? {
-                    ...entry,
-                    subtasks: entry.subtasks.map((sub) =>
-                      sub.id === vars.subtaskId ? { ...sub, checked: vars.nextChecked } : sub,
-                    ),
-                  }
-                : entry,
-            );
-          },
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
+          }
+          if (!res.mutationId) {
+            void Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+          }
+        })
+        .catch((err: unknown) => inkadeNotifier.error(t("tasks.toggleFailed"), err));
     },
-    { networkMode: "always", onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err) },
-  );
+  };
 
-  return { toggleTodoMutation, toggleSubtaskMutation };
-}
-
-function useTaskScheduleAndDetailMutations(params: {
-  readonly t: UseTasksMutationsOptions["t"];
-  readonly isReadOnly: boolean;
-  readonly todayStr: string;
-  readonly setWhenOpenNodeId: (id: OutlineNodeId | null) => void;
-  readonly runLocalFirstPatch: LocalFirstTaskPatcher;
-}) {
-  const { t, isReadOnly, todayStr, setWhenOpenNodeId, runLocalFirstPatch } = params;
-  const syncCtx = useOptionalSyncEngine();
-
-  const updateScheduleMutation = useInkadeMutation<
-    unknown,
-    { readonly item: WorkspaceTaskItem; readonly patch: TaskSchedulePatch }
-  >(
-    {
-      mutationFn: (client, vars) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        const input = buildScheduleUpdateInput(vars.patch);
-        return runTaskMutationOnlineWithLocalFirstFallback({
-          engine: syncCtx?.engine,
-          runOnline: () => client.tasks.update(resolveTaskTargetId(vars.item.node, vars.item), input),
-          runLocalFirst: () => runLocalFirstPatch(vars.item.node, input, vars.item),
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
+  const updateScheduleMutation = {
+    isPending: localTaskMutations.update.isPending,
+    variables: localTaskMutations.update.variables ? { taskId: localTaskMutations.update.variables.taskId } : undefined,
+    mutate: (vars: { readonly task: TaskRecord; readonly patch: TaskSchedulePatch }): void => {
+      void updateScheduleMutation.mutateAsync(vars).catch(() => undefined);
     },
-    {
-      networkMode: "always",
-      onSuccess: (_res, vars) => {
-        setWhenOpenNodeId(null);
+    mutateAsync: async (vars: { readonly task: TaskRecord; readonly patch: TaskSchedulePatch }): Promise<void> => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      try {
+        const res = await localTaskMutations.update.mutateAsync({ taskId: vars.task.id, patch: buildScheduleUpdateInput(vars.patch), baseVersion: vars.task.version });
+        setWhenOpenTaskId(null);
         inkadeNotifier.success(resolveScheduleUpdateToastMessage(vars.patch, todayStr, t));
-      },
-      onError: (err) => inkadeNotifier.error(t("tasks.rescheduleFailed"), err),
+        if (!res.mutationId) {
+          void Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+        }
+      } catch (err) {
+        inkadeNotifier.error(t("tasks.rescheduleFailed"), err);
+        throw err;
+      }
     },
-  );
+  };
 
-  const updateDetailMutation = useInkadeMutation<
-    unknown,
-    { readonly item: WorkspaceTaskItem; readonly patch: UpdateTaskInput }
-  >(
-    {
-      mutationFn: (client, vars) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        return runTaskMutationOnlineWithLocalFirstFallback({
-          engine: syncCtx?.engine,
-          runOnline: () => client.tasks.update(resolveTaskTargetId(vars.item.node, vars.item), vars.patch),
-          runLocalFirst: () => runLocalFirstPatch(vars.item.node, vars.patch, vars.item),
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
-    },
-    {
-      networkMode: "always",
-      onError: (err, vars) => {
-        const isScheduleOnly =
-          vars.patch.scheduledDate !== undefined ||
-          vars.patch.scheduledStartMin !== undefined ||
-          vars.patch.scheduledSlot !== undefined ||
-          vars.patch.durationMin !== undefined;
+  const updateDetailMutation = {
+    isPending: localTaskMutations.update.isPending,
+    mutateAsync: async (vars: { readonly task: TaskRecord; readonly patch: UpdateTaskInput }): Promise<void> => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      try {
+        const res = await localTaskMutations.update.mutateAsync({ taskId: vars.task.id, patch: vars.patch, baseVersion: vars.task.version });
+        if (!res.mutationId) {
+          void Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+        }
+      } catch (err) {
+        const isScheduleOnly = vars.patch.scheduledDate !== undefined || vars.patch.scheduledStartMin !== undefined || vars.patch.scheduledSlot !== undefined || vars.patch.durationMin !== undefined;
         inkadeNotifier.error(isScheduleOnly ? t("tasks.rescheduleFailed") : t("tasks.detailSaveFailed"), err);
-      },
+        throw err;
+      }
     },
-  );
+  };
 
-  return { updateScheduleMutation, updateDetailMutation };
+  return { whenOpenTaskId, setWhenOpenTaskId, recentlyCompletedIds, toggleTodoMutation, updateScheduleMutation, updateDetailMutation };
 }
 
 export function useTasksMutations(options: UseTasksMutationsOptions) {
-  const quickAddState = useTasksQuickAddState({ t: options.t, todayStr: options.todayStr });
-  const { recentlyCompletedIds, markRecentlyCompleted } = useRecentlyCompletedTasks();
-  const [whenOpenNodeId, setWhenOpenNodeId] = useState<OutlineNodeId | null>(null);
-  const runLocalFirstPatch = useLocalFirstTaskPatcher();
-
-  const toggleMutations = useTaskToggleMutations({
-    t: options.t,
-    isReadOnly: options.isReadOnly,
-    todayStr: options.todayStr,
-    markRecentlyCompleted,
-    runLocalFirstPatch,
-  });
-  const patchMutations = useTaskScheduleAndDetailMutations({
-    t: options.t,
-    isReadOnly: options.isReadOnly,
-    todayStr: options.todayStr,
-    setWhenOpenNodeId,
-    runLocalFirstPatch,
-  });
-  const batchAndBinding = useTaskBatchAndBindingMutations({
-    t: options.t,
-    isReadOnly: options.isReadOnly,
-    onClearBatchSelection: options.onClearBatchSelection,
-    runLocalFirstPatch,
-  });
-  const quickAddAndDelete = useTaskQuickAddAndDeleteMutations({
-    ...options,
-    resetQuickAdd: quickAddState.resetQuickAdd,
-  });
-  const convertNoteToDocMutation = useTaskConvertNoteMutation({
-    t: options.t,
-    isReadOnly: options.isReadOnly,
-    spaces: options.spaces,
-    navigation: options.navigation,
-    runLocalFirstPatch,
-  });
+  const { t, isReadOnly, todayStr } = options;
+  const quickAddState = useTasksQuickAddState({ t, todayStr });
+  const coreMutations = useTaskCoreMutations({ t, isReadOnly, todayStr });
+  const batchAndBinding = useTaskBatchAndBindingMutations({ t, isReadOnly, onClearBatchSelection: options.onClearBatchSelection });
+  const quickAddAndDelete = useTaskQuickAddAndDeleteMutations({ ...options, resetQuickAdd: quickAddState.resetQuickAdd });
+  const convertNoteToDocMutation = useTaskConvertNoteMutation({ t, isReadOnly, spaces: options.spaces, navigation: options.navigation });
 
   const handleQuickAddSubmit = quickAddState.quickAddForm.handleSubmit((values) => {
     const trimmed = values.text.trim();
     if (!trimmed || quickAddAndDelete.quickAddMutation.isPending) return;
     quickAddAndDelete.quickAddMutation.mutate({
       rawText: trimmed,
-      noteMarkdown: quickAddState.quickAddNote,
-      documentId: quickAddState.quickAddLinkDoc?.id,
+      descriptionMarkdown: quickAddState.quickAddNote,
+      spaceId: quickAddState.quickAddSpaceId ?? options.spaceFilter ?? undefined,
+      projectId: quickAddState.quickAddProjectId ?? options.projectFilter ?? undefined,
+      statusId: quickAddState.quickAddStatusId ?? undefined,
     });
   });
 
   return {
     ...quickAddState,
-    whenOpenNodeId,
-    setWhenOpenNodeId,
-    recentlyCompletedIds,
-    ...toggleMutations,
-    ...patchMutations,
+    ...coreMutations,
     ...batchAndBinding,
     ...quickAddAndDelete,
     convertNoteToDocMutation,

@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { asOutlineNodeId } from "./ids.ts";
 import {
+  parseMobileCanvasMessage,
+  parseMobileHostMessage,
+} from "./mobile-bridge-runtime.ts";
+import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_EDITOR_COMMANDS,
   MOBILE_SELECTION_INTENTS,
-  parseMobileCanvasMessage,
-  parseMobileHostMessage,
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
 } from "./mobile-bridge.ts";
@@ -101,12 +103,14 @@ describe("packages/core mobile-bridge", () => {
           lastSummary: "Inspecting specs",
         },
       ],
-      highlights: [
+      comments: [
         {
-          id: "hl_1",
+          id: "cmt_1",
+          anchorKind: "text_quote",
           quote: "Hello",
           color: "amber",
-          noteMarkdown: "Important",
+          bodyMarkdown: "Important",
+          status: "open",
         },
       ],
       outlineNodes: [
@@ -301,7 +305,7 @@ describe("packages/core mobile-bridge", () => {
       },
       { kind: "scroll_direction", direction: "down", scrollY: 142.5 },
       { kind: "dirty_state", documentId: "doc_1", dirty: true },
-      { kind: "open_marginalia_sheet", documentId: "doc_1", highlightId: "hl_1" },
+      { kind: "open_marginalia_sheet", documentId: "doc_1", commentId: "cmt_1" },
       { kind: "dispatch_selection", documentId: "doc_1", quote: "Key passage" },
       { kind: "dispatch_selection", documentId: "doc_1", quote: "Highlight me", intent: "highlight" },
       { kind: "dispatch_selection", documentId: "doc_1", quote: "Ask about this", intent: "ask_agent" },

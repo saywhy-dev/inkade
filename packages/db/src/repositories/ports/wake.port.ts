@@ -3,10 +3,13 @@ import type {
   AdeKind,
   ApiTokenId,
   BridgeSessionRecord,
-  DocumentId,
+  EntityCommentId,
+  EntityRef,
+  EntityType,
   HeartbeatBridgeSessionInput,
   ListBridgeSessionsInput,
   SpaceId,
+  ThreadBindingId,
   WakeEnvelope,
   WakeEventId,
   WakeReason,
@@ -25,8 +28,15 @@ export interface CoalescedWakeFields {
 
 export interface EnqueueWakeEventRepoInput {
   readonly id?: WakeEventId | undefined;
-  readonly bindingId: string | null;
-  readonly documentId: string;
+  readonly bindingId: ThreadBindingId | null;
+  readonly targetType: EntityType;
+  readonly targetId: string;
+  readonly targetTitle: string;
+  readonly targetTrashedAt?: string | null | undefined;
+  readonly commentId?: EntityCommentId | null | undefined;
+  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly hop?: number | undefined;
+  readonly senderPrincipalId?: string | null | undefined;
   readonly targetAdeKind: AdeKind | null;
   readonly targetExternalThreadId: string | null;
   readonly targetWorkspacePath: string | null;
@@ -47,21 +57,22 @@ export interface ListPendingWakeEventsOptions {
   readonly adeKind?: string | undefined;
   readonly externalThreadId?: string | undefined;
   readonly workspacePath?: string | undefined;
-  readonly bindingId?: string | undefined;
-  readonly documentId?: string | undefined;
+  readonly bindingId?: ThreadBindingId | undefined;
+  readonly targetType?: EntityType | undefined;
+  readonly targetId?: string | undefined;
   /** `null` matches unowned events, a token id matches that token's queue. */
   readonly targetTokenId?: ApiTokenId | null | undefined;
-  /** Drops events whose document is in the trash, joined in SQL, so they cannot head-of-line block. */
-  readonly excludeTrashedDocuments?: boolean | undefined;
-  /** Restricts events to documents in these spaces, joined in SQL. An empty list matches nothing. */
+  /** Drops events whose target entity is in the trash, joined in SQL, so they cannot head-of-line block. */
+  readonly excludeTrashedEntities?: boolean | undefined;
+  /** Restricts events to entities in these spaces, joined via `entity_roots` in SQL. Empty matches nothing. */
   readonly allowedSpaceIds?: readonly SpaceId[] | undefined;
   readonly limit?: number | undefined;
 }
 
 export interface ClaimUnownedWakeEventsInput {
-  readonly documentId: string;
-  readonly bindingId: string | null;
-  readonly adeKind: string;
+  readonly target: EntityRef;
+  readonly bindingId: ThreadBindingId | null;
+  readonly adeKind: AdeKind;
   readonly externalThreadId: string;
   readonly workspacePath?: string | null | undefined;
   readonly fallbackBindingTitle?: string | undefined;
@@ -72,8 +83,11 @@ export interface WakeRepo {
   countRecentWakeEvents(
     workspaceId: WorkspaceId,
     filter: {
-      readonly bindingId?: string | null | undefined;
-      readonly documentId?: string | undefined;
+      readonly bindingId?: ThreadBindingId | null | undefined;
+      readonly targetType?: EntityType | undefined;
+      readonly targetId?: string | undefined;
+      readonly rootWakeId?: WakeEventId | undefined;
+      readonly senderPrincipalId?: string | undefined;
       readonly sinceIso: string;
     },
   ): Promise<number>;
@@ -86,14 +100,14 @@ export interface WakeRepo {
     options?: ListPendingWakeEventsOptions,
   ): Promise<readonly WakeEnvelope[]>;
   /** Moves pending events to `skipped` without delivering them; returns how many left the queue. */
-  markWakeEventsSkipped(workspaceId: string, wakeIds: readonly WakeEventId[]): Promise<number>;
-  /** Skips up to `limit` pending events whose document is trashed; returns how many left the queue. */
-  skipPendingWakeEventsOnTrashedDocuments(workspaceId: WorkspaceId, limit: number): Promise<number>;
+  markWakeEventsSkipped(workspaceId: WorkspaceId, wakeIds: readonly WakeEventId[]): Promise<number>;
+  /** Skips up to `limit` pending events whose target entity is trashed; returns how many left the queue. */
+  skipPendingWakeEventsOnTrashedEntities(workspaceId: WorkspaceId, limit: number): Promise<number>;
   /** Expires pending events created before `olderThanIso`; returns how many left the queue. */
   expireStalePendingWakeEvents(workspaceId: WorkspaceId, olderThanIso: string): Promise<number>;
   claimPendingWakeEvents(
     workspaceId: WorkspaceId,
-    wakeIds: readonly string[],
+    wakeIds: readonly WakeEventId[],
     options?: { readonly markDelivered?: boolean | undefined },
   ): Promise<readonly WakeEnvelope[]>;
   getWakeEventById(workspaceId: WorkspaceId, wakeId: WakeEventId): Promise<WakeEnvelope | null>;
@@ -102,7 +116,7 @@ export interface WakeRepo {
     wakeId: WakeEventId,
     input: AckWakeEventInput,
   ): Promise<WakeEnvelope>;
-  hasPendingUnownedWakeEvents(workspaceId: WorkspaceId, documentId: DocumentId): Promise<boolean>;
+  hasPendingUnownedWakeEvents(workspaceId: WorkspaceId, target: EntityRef): Promise<boolean>;
   claimUnownedWakeEvents(
     workspaceId: WorkspaceId,
     input: ClaimUnownedWakeEventsInput,

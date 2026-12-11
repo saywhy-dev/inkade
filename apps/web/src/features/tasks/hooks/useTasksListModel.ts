@@ -1,11 +1,18 @@
 import {
+  asTaskId,
   getTaskProjectionRowKey,
-  type OutlineNodeId,
+  type AdeThreadBinding,
+  type ProjectId,
+  type ProjectRecord,
   type Space,
   type SpaceId,
+  type TaskId,
   type TaskPriority,
-  type TaskSourceEngine,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type UserId,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
+  type WorkspaceMember,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
@@ -14,6 +21,11 @@ import {
   readReplicaTasks,
   useInkadeClient,
   useInkadeDocuments,
+  useInkadeProjects,
+  useInkadeThreadBindings,
+  useInkadeWhoami,
+  useInkadeWorkflowStates,
+  useInkadeWorkspaceMembers,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
@@ -28,8 +40,8 @@ import {
   groupTasksIntoBuckets,
 } from "../tasks-list-selectors.ts";
 import type {
+  ExtendedTasksBoardGroupMode,
   TaskGroupFilter,
-  TasksBoardGroupMode,
   TaskStatusFilter,
   TasksWorkspaceMode,
 } from "../types.ts";
@@ -41,16 +53,17 @@ export interface UseTasksListModelOptions {
   readonly todayStr: string;
   readonly spaces: readonly Space[];
   readonly viewMode: TasksWorkspaceMode;
-  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
+  readonly boardGroupBy?: ExtendedTasksBoardGroupMode | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
   readonly showCompletedInAll: boolean;
+  readonly statusIdFilter: WorkflowStateId | null;
   readonly priorityFilter: TaskPriority | null;
-  readonly sourceEngineFilter: TaskSourceEngine | null;
+  readonly projectFilter: ProjectId | null;
   readonly spaceFilter: SpaceId | null;
   readonly tagFilter: string;
   readonly searchQuery: string;
-  readonly recentlyCompletedIds: ReadonlySet<OutlineNodeId>;
+  readonly recentlyCompletedIds: ReadonlySet<TaskId>;
 }
 
 function useInfiniteTasksPages(taskFilter: ListTasksParams) {
@@ -86,11 +99,11 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
 
   const allTasks = useMemo(() => {
     const pages = tasksQuery.data?.pages ?? [];
-    const deduped = new Map<string, WorkspaceTaskItem>();
+    const deduped = new Map<string, TaskRecord>();
     for (const page of pages) {
-      for (const item of page.tasks) {
-        const key = getTaskProjectionRowKey(item);
-        if (!deduped.has(key)) deduped.set(key, item);
+      for (const task of page.tasks) {
+        const key = getTaskProjectionRowKey(task);
+        if (!deduped.has(key)) deduped.set(key, task);
       }
     }
     return [...deduped.values()];
@@ -105,95 +118,96 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   return { tasksQuery, allTasks, totalTasksCount };
 }
 
-export function useTasksListModel({
-  t,
-  todayStr,
-  spaces,
-  viewMode,
-  boardGroupBy,
-  groupFilter,
-  statusFilter,
-  showCompletedInAll,
-  priorityFilter,
-  sourceEngineFilter,
-  spaceFilter,
-  tagFilter,
-  searchQuery,
-  recentlyCompletedIds,
-}: UseTasksListModelOptions) {
+function buildBindingsByTaskIdMap(
+  allTasks: readonly TaskRecord[],
+  bindings: readonly AdeThreadBinding[] | undefined,
+): Map<TaskId, AdeThreadBinding[]> {
+  const map = new Map<TaskId, AdeThreadBinding[]>();
+  const byBindingId = new Map<string, AdeThreadBinding>();
+  for (const b of bindings ?? []) {
+    byBindingId.set(b.id, b);
+    if (b.target.entityType === "task") {
+      const tid = asTaskId(b.target.entityId);
+      const list = map.get(tid) ?? [];
+      list.push(b);
+      map.set(tid, list);
+    }
+  }
+  for (const task of allTasks) {
+    if (!task.delegatedBindingId) continue;
+    const delegated = byBindingId.get(task.delegatedBindingId);
+    if (!delegated) continue;
+    const existing = map.get(task.id) ?? [];
+    if (!existing.some((b) => b.id === delegated.id)) {
+      map.set(task.id, [delegated, ...existing]);
+    }
+  }
+  return map;
+}
+
+function buildSubtasksByTaskIdMap(allTasks: readonly TaskRecord[]): Map<TaskId, TaskRecord[]> {
+  const map = new Map<TaskId, TaskRecord[]>();
+  for (const task of allTasks) {
+    if (!task.parentTaskId) continue;
+    const list = map.get(task.parentTaskId) ?? [];
+    list.push(task);
+    map.set(task.parentTaskId, list);
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => a.orderKey.localeCompare(b.orderKey));
+  }
+  return map;
+}
+
+function useTaskWorkspaceEntities(spaces: readonly Space[]) {
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
   const docsQuery = useInkadeDocuments({ limit: 150 });
-  const workspaceDocs = useMemo(
-    () => (docsQuery.data ?? []).filter((d) => d.trashedAt === null),
-    [docsQuery.data],
-  );
+  const workflowStatesQuery = useInkadeWorkflowStates();
+  const projectsQuery = useInkadeProjects();
+  const bindingsQuery = useInkadeThreadBindings({});
+  const whoamiQuery = useInkadeWhoami();
+  const membersQuery = useInkadeWorkspaceMembers(whoamiQuery.data?.workspaceId);
 
+  const workspaceDocs = useMemo(() => (docsQuery.data ?? []).filter((d) => d.trashedAt === null), [docsQuery.data]);
+  const workflowStates = useMemo<readonly WorkflowStateRecord[]>(() => [...(workflowStatesQuery.data ?? [])].sort((a, b) => a.position - b.position), [workflowStatesQuery.data]);
+  const workflowStateById = useMemo(() => new Map<WorkflowStateId, WorkflowStateRecord>(workflowStates.map((w) => [w.id, w])), [workflowStates]);
+  const projects = useMemo<readonly ProjectRecord[]>(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projectById = useMemo(() => new Map<ProjectId, ProjectRecord>(projects.map((p) => [p.id, p])), [projects]);
+  const members = useMemo<readonly WorkspaceMember[]>(() => membersQuery.data?.members ?? [], [membersQuery.data?.members]);
+  const memberById = useMemo(() => new Map<UserId, WorkspaceMember>(members.map((m) => [m.userId, m])), [members]);
+  return { spaceById, bindingsQuery, workspaceDocs, workflowStates, workflowStateById, projects, projectById, members, memberById };
+}
+
+export function useTasksListModel(opts: UseTasksListModelOptions) {
+  const { t, todayStr, spaces, viewMode, boardGroupBy, groupFilter, statusFilter, showCompletedInAll, statusIdFilter, priorityFilter, projectFilter, spaceFilter, tagFilter, searchQuery, recentlyCompletedIds } = opts;
+  const entities = useTaskWorkspaceEntities(spaces);
   const taskFilter = useMemo<ListTasksParams>(
-    () => ({
-      status: "all",
-      ...(spaceFilter !== null ? { spaceId: spaceFilter } : {}),
-      ...(tagFilter ? { tag: tagFilter } : {}),
-    }),
-    [spaceFilter, tagFilter],
+    () => ({ includeCompleted: true, ...(spaceFilter !== null ? { spaceId: spaceFilter } : {}), ...(projectFilter !== null ? { projectId: projectFilter } : {}), ...(tagFilter ? { tag: tagFilter } : {}) }),
+    [projectFilter, spaceFilter, tagFilter],
   );
-
   const { tasksQuery, allTasks, totalTasksCount } = useInfiniteTasksPages(taskFilter);
-
-  const stats = useMemo(() => computeTasksStats(allTasks, todayStr), [allTasks, todayStr]);
+  const bindingsByTaskId = useMemo(() => buildBindingsByTaskIdMap(allTasks, entities.bindingsQuery.data), [allTasks, entities.bindingsQuery.data]);
+  const subtasksByTaskId = useMemo(() => buildSubtasksByTaskIdMap(allTasks), [allTasks]);
+  const topLevelTasks = useMemo(() => allTasks.filter((tItem) => tItem.parentTaskId === null), [allTasks]);
+  const stats = useMemo(() => computeTasksStats(topLevelTasks, todayStr, entities.workflowStateById, bindingsByTaskId), [bindingsByTaskId, entities.workflowStateById, todayStr, topLevelTasks]);
   const kpiGroups = useMemo(() => buildTaskKpiGroups(stats, t), [stats, t]);
   const availableTags = useMemo(() => collectTaskAvailableTags(allTasks), [allTasks]);
-
   const filteredTasks = useMemo(
-    () =>
-      filterWorkspaceTasks({
-        allTasks,
-        todayStr,
-        groupFilter,
-        statusFilter,
-        priorityFilter,
-        sourceEngineFilter,
-        searchQuery,
-        recentlyCompletedIds,
-      }),
-    [allTasks, groupFilter, priorityFilter, recentlyCompletedIds, searchQuery, sourceEngineFilter, statusFilter, todayStr],
+    () => filterWorkspaceTasks({ allTasks: topLevelTasks, todayStr, groupFilter, statusFilter, statusIdFilter, priorityFilter, projectFilter, searchQuery, recentlyCompletedIds, workflowStateById: entities.workflowStateById, bindingsByTaskId, projectById: entities.projectById }),
+    [bindingsByTaskId, entities.projectById, entities.workflowStateById, groupFilter, priorityFilter, projectFilter, recentlyCompletedIds, searchQuery, statusFilter, statusIdFilter, todayStr, topLevelTasks],
   );
-
   const bucketedGroups = useMemo(
-    () => groupTasksIntoBuckets({ filteredTasks, recentlyCompletedIds, statusFilter, todayStr }),
-    [filteredTasks, recentlyCompletedIds, statusFilter, todayStr],
+    () => groupTasksIntoBuckets({ filteredTasks, recentlyCompletedIds, statusFilter, todayStr, workflowStateById: entities.workflowStateById }),
+    [entities.workflowStateById, filteredTasks, recentlyCompletedIds, statusFilter, todayStr],
   );
-
   const visibleOrderedTasks = useMemo(
-    () =>
-      buildVisibleOrderedTasks({
-        viewMode,
-        boardGroupBy,
-        todayDate: todayStr,
-        t,
-        groupFilter,
-        statusFilter,
-        showCompletedInAll,
-        filteredTasks,
-        bucketedGroups,
-      }),
-    [boardGroupBy, bucketedGroups, filteredTasks, groupFilter, showCompletedInAll, statusFilter, t, todayStr, viewMode],
+    () => buildVisibleOrderedTasks({ viewMode, boardGroupBy, todayDate: todayStr, t, workflowStates: entities.workflowStates, projects: entities.projects, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups }),
+    [boardGroupBy, bucketedGroups, entities.projects, entities.workflowStates, filteredTasks, groupFilter, showCompletedInAll, statusFilter, t, todayStr, viewMode],
   );
 
   return {
-    tasksQuery,
-    isTasksPending: tasksQuery.isPending,
-    allTasks,
-    allTasksCount: allTasks.length,
-    totalTasksCount,
-    hasMoreTasks: Boolean(tasksQuery.hasNextPage),
-    spaces,
-    spaceById,
-    workspaceDocs,
-    stats,
-    kpiGroups,
-    availableTags,
-    filteredTasks,
-    bucketedGroups,
-    visibleOrderedTasks,
+    tasksQuery, isTasksPending: tasksQuery.isPending, allTasks, topLevelTasks, allTasksCount: allTasks.length,
+    totalTasksCount, hasMoreTasks: Boolean(tasksQuery.hasNextPage), spaces, ...entities,
+    bindingsByTaskId, subtasksByTaskId, stats, kpiGroups, availableTags, filteredTasks, bucketedGroups, visibleOrderedTasks,
   };
 }

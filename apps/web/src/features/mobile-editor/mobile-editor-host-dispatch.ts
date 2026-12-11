@@ -125,7 +125,7 @@ function handleInitMessage(
     sourceUrl: msg.sourceUrl ?? null,
     mode: msg.mode,
     bindings: msg.bindings,
-    highlights: msg.highlights,
+    comments: msg.comments,
     outlineNodes: msg.outlineNodes,
     hasReceivedDocument: true,
   });
@@ -175,7 +175,7 @@ function handleDocumentUpdateMessage(
     markdown: msg.markdown,
     version: msg.version,
     bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
-    highlights: msg.highlights ?? (switchedDoc ? [] : current.highlights),
+    comments: msg.comments ?? (switchedDoc ? [] : current.comments),
     outlineNodes: msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes),
     hasReceivedDocument: true,
   }));

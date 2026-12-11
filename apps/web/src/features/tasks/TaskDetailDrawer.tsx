@@ -4,35 +4,35 @@ import {
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
-  type HighlightId,
-  type OutlineNodeId,
+  type ProjectRecord,
   type Space,
+  type TaskRecord,
   type UpdateTaskInput,
-  type WorkspaceTaskItem,
+  type WorkflowStateRecord,
+  type WorkspaceMember,
 } from "@inkade/core";
 import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
-import { AdeThreadChip, findWorkspaceDocByTarget } from "@inkade/editor/core";
+import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, DocumentKindIcon, Drawer, DrawerPanel, DrawerPopup } from "@inkade/ui";
 import { Link2Icon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useRef } from "react";
-import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { TaskDetailCommentsSection } from "./components/TaskDetailCommentsSection.tsx";
 import { TaskDetailHeader } from "./components/TaskDetailHeader.tsx";
-import {
-  extractFallbackHighlightQuote,
-  TaskDetailNotesPanel,
-  TaskDetailSubtasksSection,
-  TaskSourceProvenanceCard,
-} from "./components/TaskDetailNotesPanel.tsx";
+import { TaskDetailLinksAndProperties } from "./components/TaskDetailLinksAndProperties.tsx";
+import { TaskDetailNotesPanel } from "./components/TaskDetailNotesPanel.tsx";
 import { TaskDetailPropertyStrip } from "./components/TaskDetailPropertyStrip.tsx";
+import { TaskDetailSubtasksSection } from "./components/TaskDetailSubtasksSection.tsx";
+import { TaskDetailTrackingSection } from "./components/TaskDetailTrackingSection.tsx";
+import { TaskDualTrackSection } from "./components/TaskDualTrackSection.tsx";
 import { useTaskDraftAutosave } from "./hooks/useTaskDraftAutosave.ts";
 
 export interface TaskDetailDrawerProps {
-  readonly item: WorkspaceTaskItem | null;
+  readonly task: TaskRecord | null;
   readonly open: boolean;
   readonly todayDate: string;
   readonly readonly?: boolean | undefined;
@@ -41,19 +41,26 @@ export interface TaskDetailDrawerProps {
   readonly convertingNoteToDoc?: boolean | undefined;
   readonly space?: Space | undefined;
   readonly spaces?: readonly Space[] | undefined;
+  readonly project?: ProjectRecord | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
+  readonly workflowState?: WorkflowStateRecord | undefined;
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly members?: readonly WorkspaceMember[] | undefined;
+  readonly subtasks?: readonly TaskRecord[] | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onSave: (item: WorkspaceTaskItem, patch: UpdateTaskInput) => void | Promise<void>;
-  readonly onToggleComplete?: ((item: WorkspaceTaskItem, nextChecked: boolean) => void) | undefined;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onSave: (task: TaskRecord, patch: UpdateTaskInput) => void | Promise<void>;
+  readonly onToggleComplete?: ((task: TaskRecord, nextCompleted: boolean) => void) | undefined;
+  readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onDelete?: ((item: WorkspaceTaskItem) => void | Promise<void>) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDelete?: ((task: TaskRecord) => void | Promise<void>) | undefined;
+  readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onConvertNoteToDoc?:
-    | ((item: WorkspaceTaskItem, noteMarkdown: string) => Promise<string | null>)
+    | ((task: TaskRecord, noteMarkdown: string) => Promise<string | null>)
     | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
-  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void | Promise<unknown>) | undefined;
+  readonly onSelectSubtask?: ((subtask: TaskRecord) => void) | undefined;
 }
 
 function collectLinkedWorkspaceDocs(
@@ -108,7 +115,7 @@ function TaskLinkedDocumentsStrip({
 }
 
 function TaskDetailTitleField({
-  item,
+  task,
   titleDraft,
   readonly,
   spaces,
@@ -118,7 +125,7 @@ function TaskDetailTitleField({
   onOpenDocument,
   onFocusNote,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly titleDraft: string;
   readonly readonly: boolean;
   readonly spaces: readonly Space[];
@@ -138,9 +145,9 @@ function TaskDetailTitleField({
       ) : (
         <RichMarkdownComposer
           ariaLabel={t("tasks.detailTitleLabel")}
-          docId={item.document.id}
+          docId={task.id}
           editorClassName="text-base font-semibold leading-snug text-foreground [&_p]:my-0"
-          key={`task-title-${item.node.id}`}
+          key={`task-title-${task.id}`}
           minRows={1}
           onBlur={onBlur}
           onChange={(md) => onChange(md.replace(/\n+/g, " "))}
@@ -165,24 +172,21 @@ function TaskDetailTitleField({
 
 export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactElement {
   const {
-    item, open, todayDate, readonly = false, pending = false, deleting = false,
-    convertingNoteToDoc = false, space, spaces = [], workspaceDocs = [],
+    task, open, todayDate, readonly = false, pending = false, deleting = false,
+    convertingNoteToDoc = false, space, spaces = [], project, projects = [],
+    workflowState, workflowStates = [], members = [], subtasks = [], bindings = [], workspaceDocs = [],
     onOpenChange, onSave, onToggleComplete, onDispatchAde, onOpenBinding,
-    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onToggleSubtask,
+    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onSelectSubtask,
   } = props;
   const navigation = useAppNavigation();
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const autosave = useTaskDraftAutosave({
-    item, open, todayDate, readonly, onSave, onDelete, onConvertNoteToDoc,
+    task, open, todayDate, readonly, onSave, onDelete, onConvertNoteToDoc,
     onClose: () => onOpenChange(false),
   });
   const linkedDocs = useMemo(
     () => collectLinkedWorkspaceDocs([autosave.titleDraft, autosave.noteDraft], workspaceDocs),
     [autosave.noteDraft, autosave.titleDraft, workspaceDocs],
-  );
-  const fallbackQuote = useMemo(
-    () => extractFallbackHighlightQuote(autosave.noteDraft || item?.node.noteMarkdown),
-    [autosave.noteDraft, item?.node.noteMarkdown],
   );
 
   const handleDrawerOpenChange = (nextOpen: boolean): void => {
@@ -193,7 +197,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     onOpenChange(nextOpen);
   };
 
-  if (!item) {
+  if (!task) {
     return (
       <Drawer onOpenChange={handleDrawerOpenChange} open={false} side="right">
         <DrawerPopup side="right" />
@@ -201,11 +205,10 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     );
   }
 
-  const isMarkdownEngine = isMarkdownTaskItem(item);
-  const openLinkedDoc = (docId: DocumentId, highlightId?: HighlightId | null): void => {
+  const openLinkedDoc = (docId: DocumentId): void => {
     autosave.flushPendingTextEdits();
     onOpenDocument?.(docId);
-    navigation.openDocument(docId, highlightId ? { highlight: highlightId } : undefined);
+    navigation.openDocument(docId);
   };
   const openDocInSidePeek = (docId: DocumentId): void => {
     autosave.flushPendingTextEdits();
@@ -214,67 +217,38 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
 
   return (
     <Drawer onOpenChange={handleDrawerOpenChange} open={open} side="right">
-      <DrawerPopup className="sm:max-w-[500px]" showCloseButton side="right">
+      <DrawerPopup className="sm:max-w-[540px]" showCloseButton side="right">
         <TaskDetailHeader
           canConvertNote={Boolean(onConvertNoteToDoc && autosave.noteDraft.trim().length > 0)}
-          confirmingDelete={autosave.confirmingDelete} convertingNoteToDoc={convertingNoteToDoc}
-          deleting={deleting} isMarkdownEngine={isMarkdownEngine} item={item}
+          confirmingDelete={autosave.confirmingDelete} convertingNoteToDoc={convertingNoteToDoc} deleting={deleting}
           onBeforeNavigate={autosave.flushPendingTextEdits} onCancelDelete={autosave.cancelDelete}
-          onConfirmDelete={autosave.handleConfirmDelete}
-          onConvertNoteToDoc={onConvertNoteToDoc ? autosave.handleConvertNote : undefined}
-          onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext}
-          onRequestDelete={onDelete ? autosave.requestDelete : undefined}
-          onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete}
-          pending={pending} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space}
+          onConfirmDelete={autosave.handleConfirmDelete} onConvertNoteToDoc={onConvertNoteToDoc ? autosave.handleConvertNote : undefined}
+          onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext} onRequestDelete={onDelete ? autosave.requestDelete : undefined}
+          onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} pending={pending}
+          project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
         />
         <DrawerPanel className="flex flex-col gap-4 pt-4">
-          {autosave.actionError && (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-text" role="alert">
-              {autosave.actionError}
-            </p>
-          )}
-          <TaskDetailTitleField
-            item={item} onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft}
-            onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument}
-            readonly={readonly} spaces={spaces} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs}
-          />
+          {autosave.actionError && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-text" role="alert">{autosave.actionError}</p>}
+          <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
           <TaskDetailPropertyStrip
-            durationDraft={autosave.durationDraft} dueDateDraft={autosave.dueDateDraft} item={item}
+            durationDraft={autosave.durationDraft} dueDateDraft={autosave.dueDateDraft}
             onDeadlineChange={(nextDue) => autosave.applyDiscretePatch({ dueDate: nextDue || null })}
             onRecurrenceSelect={(rule) => autosave.applyDiscretePatch({ recurrenceRule: rule })}
             onScheduleChange={autosave.handleScheduleChange}
             onSelectPriority={(priority) => autosave.applyDiscretePatch({ priority })}
-            priorityDraft={autosave.priorityDraft} readonly={readonly}
-            recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft}
-            startTimeDraft={autosave.startTimeDraft} todayDate={todayDate}
+            onSelectProjectId={(projectId) => autosave.applyDiscretePatch({ projectId })}
+            onSelectStatusId={(statusId) => autosave.applyDiscretePatch({ statusId })}
+            priorityDraft={autosave.priorityDraft} projectIdDraft={autosave.projectIdDraft} projects={projects} readonly={readonly}
+            recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft} startTimeDraft={autosave.startTimeDraft}
+            statusIdDraft={autosave.statusIdDraft ?? task.statusId} task={task} todayDate={todayDate} workflowStates={workflowStates}
           />
+          <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
           <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
-          <TaskSourceProvenanceCard
-            fallbackQuote={fallbackQuote}
-            fallbackTitle={item.document.title}
-            onJump={() => { if (item.node.sourceDocId) openLinkedDoc(item.node.sourceDocId, item.node.sourceHighlightId); }}
-            onSidePeek={() => { if (item.node.sourceDocId) openDocInSidePeek(item.node.sourceDocId); }}
-            open={open}
-            sourceDocId={item.node.sourceDocId}
-            sourceHighlightId={item.node.sourceHighlightId}
-            workspaceDocs={workspaceDocs}
-          />
-          {item.bindings.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {item.bindings.map((binding) => (
-                <AdeThreadChip binding={binding} key={binding.id} onOpenInAde={onOpenBinding} />
-              ))}
-            </div>
-          )}
-          {item.subtasks && item.subtasks.length > 0 && (
-            <TaskDetailSubtasksSection key={item.node.id} onExternalToggle={onToggleSubtask} readonly={readonly} subtasks={item.subtasks} />
-          )}
-          <TaskDetailNotesPanel
-            docId={item.document.id} isMarkdownEngine={isMarkdownEngine} nodeId={item.node.id}
-            noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft}
-            onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)}
-            onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} workspaceDocs={workspaceDocs}
-          />
+          <TaskDetailNotesPanel noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft} onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} taskId={task.id} workspaceDocs={workspaceDocs} />
+          <TaskDetailSubtasksSection fallbackSubtasks={subtasks} onSelectSubtask={onSelectSubtask} readonly={readonly} task={task} />
+          <TaskDetailTrackingSection readonly={readonly} task={task} />
+          <TaskDetailLinksAndProperties onOpenDocument={openLinkedDoc} onUpdateProperties={(properties) => autosave.applyDiscretePatch({ properties })} readonly={readonly} task={task} workspaceDocs={workspaceDocs} />
+          <TaskDetailCommentsSection bindings={bindings} readonly={readonly} task={task} />
         </DrawerPanel>
       </DrawerPopup>
     </Drawer>

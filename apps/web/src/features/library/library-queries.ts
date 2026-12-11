@@ -4,13 +4,13 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
+  type EntityPropertySchema,
   type PaginatedDocumentListResponse,
   type PropertyFieldDefinition,
   type SavedView,
   type SortDirection,
   type Space,
   type SpaceId,
-  type SpacePropertySchema,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
@@ -18,8 +18,8 @@ import {
   executeQueryWithReplicaFallback,
   readReplicaDocuments,
   useInkadeClient,
+  useInkadePropertySchemas,
   useInkadeSpaces,
-  useInkadeSpaceSchemas,
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
@@ -84,7 +84,7 @@ export function useLibrarySpacesMeta(
   activeSavedView: SavedView | null,
 ) {
   const spacesQuery = useInkadeSpaces();
-  const spaceSchemasQuery = useInkadeSpaceSchemas();
+  const spaceSchemasQuery = useInkadePropertySchemas({ entityType: "document" });
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
   const activeSpace = useMemo(
@@ -96,12 +96,16 @@ export function useLibrarySpacesMeta(
     [spaceFilterId, spaces],
   );
   const spaceSchemas = useMemo(
-    () => spaceSchemasQuery.data ?? ([] as readonly SpacePropertySchema[]),
+    () => spaceSchemasQuery.data ?? ([] as readonly EntityPropertySchema[]),
     [spaceSchemasQuery.data],
   );
   const schemaBySpaceId = useMemo(() => {
-    const map = new Map<SpaceId, SpacePropertySchema>();
-    for (const s of spaceSchemas) if (s.spaceId) map.set(s.spaceId, s);
+    const map = new Map<SpaceId, EntityPropertySchema>();
+    for (const s of spaceSchemas) {
+      const targetSpaceId =
+        s.spaceId ?? (s.scopeType === "space" && s.scopeId ? (s.scopeId as SpaceId) : null);
+      if (targetSpaceId) map.set(targetSpaceId, s);
+    }
     return map;
   }, [spaceSchemas]);
   const activeSchemaFields = useMemo<readonly PropertyFieldDefinition[]>(() => {
@@ -112,7 +116,7 @@ export function useLibrarySpacesMeta(
     const seen = new Set<string>();
     const out: PropertyFieldDefinition[] = [];
     for (const schema of spaceSchemas) {
-      if (!schema.spaceId) continue;
+      if (!schema.spaceId && schema.scopeType !== "space" && schema.scopeType !== "workspace") continue;
       for (const field of schema.fields) {
         if (!seen.has(field.key)) {
           seen.add(field.key);

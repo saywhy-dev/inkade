@@ -1,9 +1,10 @@
 import {
   type DocumentId,
   type DocumentKind,
-  type HighlightId,
+  type EntityCommentId,
   inboxTabSchema,
   type OutlineNodeId,
+  type ProjectId,
   type SavedViewId,
   type SpaceId,
   type TemplateId,
@@ -54,7 +55,7 @@ export interface AppNavigationAdapter {
       readonly mode?: "read" | "edit" | undefined;
       readonly nodeId?: OutlineNodeId | undefined;
       readonly heading?: string | undefined;
-      readonly highlight?: HighlightId | undefined;
+      readonly comment?: EntityCommentId | undefined;
       readonly page?: number | undefined;
       readonly annotation?: string | undefined;
       readonly replace?: boolean | undefined;
@@ -63,6 +64,8 @@ export interface AppNavigationAdapter {
   openNewDocument?(options?: NewDocumentNavigationOptions): void;
   openDaily(date?: string, options?: { readonly nodeId?: OutlineNodeId | undefined }): void;
   openSpace(spaceId: SpaceId): void;
+  openProjects(): void;
+  openProject(projectId: ProjectId): void;
   openLibrary(filter?: LibraryNavigationFilter): void;
   openThreads(filter?: ThreadsNavigationFilter): void;
   openGraph(): void;
@@ -91,14 +94,14 @@ export function useAppNavigation(): AppNavigationAdapter {
           ...(options?.replace ? { replace: true } : {}),
           ...(options?.nodeId ||
           options?.heading ||
-          options?.highlight ||
+          options?.comment ||
           options?.page ||
           options?.annotation
             ? {
                 search: {
                   ...(options.nodeId ? { nodeId: options.nodeId } : {}),
                   ...(options.heading ? { heading: options.heading } : {}),
-                  ...(options.highlight ? { highlight: options.highlight } : {}),
+                  ...(options.comment ? { comment: options.comment } : {}),
                   ...(options.page ? { page: options.page } : {}),
                   ...(options.annotation ? { annotation: options.annotation } : {}),
                 },
@@ -132,6 +135,12 @@ export function useAppNavigation(): AppNavigationAdapter {
       },
       openSpace: (spaceId) => {
         navigate({ to: "/spaces/$spaceId", params: { spaceId } });
+      },
+      openProjects: () => {
+        navigate({ to: "/projects" });
+      },
+      openProject: (projectId) => {
+        navigate({ to: "/projects/$projectId", params: { projectId } });
       },
       openLibrary: (filter) => {
         navigate({

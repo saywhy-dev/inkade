@@ -1,5 +1,11 @@
 import type { SyncHydratedEntityItem, SyncScopeFilter, SyncWorkspaceStateRecord } from "@inkade/db";
-import type { SyncPullEntityRecord, SyncPullResponse } from "@inkade/core";
+import {
+  ENTITY_TYPE_MANIFEST_HASH,
+  type SyncPullEntityRecord,
+  type SyncPullResponse,
+  type SyncRebootstrapReason,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { SyncPullServiceDeps } from "./types.ts";
 import { HYDRATE_CHUNK_SIZE } from "./types.ts";
 import { entityLookupKey as lookupKey, measureRecordBytes, toHydratedPullRecord } from "./scope.ts";
@@ -12,10 +18,11 @@ export function buildRebootstrapResponse(
     readonly scopeHash: string;
   },
   state: SyncWorkspaceStateRecord,
-  reason: "epoch_mismatch" | "seq_ahead_of_server" | "seq_pruned",
+  reason: SyncRebootstrapReason,
 ): SyncPullResponse {
   return {
     protocolVersion: meta.protocolVersion,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: meta.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: state.currentSeq,
@@ -31,7 +38,7 @@ export function buildRebootstrapResponse(
 
 export async function indexHydratedPuts(
   deps: SyncPullServiceDeps,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   scopeFilter: SyncScopeFilter,
   items: readonly { readonly entityType: string; readonly entityId: string; readonly syncSeq: number }[],
 ): Promise<Map<string, SyncHydratedEntityItem>> {
@@ -46,7 +53,7 @@ export async function indexHydratedPuts(
 
 export async function packPlanItems(
   deps: SyncPullServiceDeps,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   scopeFilter: SyncScopeFilter,
   items: readonly PullPlanItem[],
   startOffset: number,
@@ -75,13 +82,14 @@ export async function packPlanItems(
           entityId: cand.entityId,
           op: "del",
           syncSeq: cand.syncSeq,
+          scopeRootType: cand.scopeRootType,
+          scopeRootId: cand.scopeRootId,
           spaceId: cand.spaceId,
-          documentId: cand.documentId,
         };
       } else {
         const item = hydratedMap.get(lookupKey(cand.entityType, cand.entityId));
         if (item) {
-          record = toHydratedPullRecord(item);
+          record = toHydratedPullRecord(item, scopeFilter);
         }
       }
 

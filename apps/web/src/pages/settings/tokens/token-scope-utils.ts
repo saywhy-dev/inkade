@@ -16,6 +16,8 @@ export function toMutableTokenScope(scope: TokenScope) {
     ...(scope.tagAllowlist && scope.tagAllowlist.length > 0
       ? { tagAllowlist: [...scope.tagAllowlist] }
       : {}),
-    ...(scope.allowedKinds ? { allowedKinds: [...scope.allowedKinds] } : {}),
+    ...(scope.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: [...scope.allowedEntityTypes] }
+      : {}),
   };
 }

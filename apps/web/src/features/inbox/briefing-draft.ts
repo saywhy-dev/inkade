@@ -7,6 +7,7 @@ import {
   type BriefingPresetTemplate,
   type BriefingTargetMode,
   type ContextPackId,
+  type ProjectId,
   type SpaceId,
   type ThreadBindingId,
 } from "@inkade/core";
@@ -148,6 +149,7 @@ export function buildBriefingJobPayload(
         draft.sourceAllSpaces || draft.sourceSpaceIds.length === 0
           ? ("*" as const)
           : [...draft.sourceSpaceIds],
+      projectIds: [] as ProjectId[],
       includeClipsLastDays,
       includeRssFeeds: draft.includeRssFeeds,
       includeTasks: draft.includeTasks,

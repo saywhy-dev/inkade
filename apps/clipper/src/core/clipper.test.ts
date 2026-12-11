@@ -150,7 +150,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
             found: true,
             normalizedUrl: "https://example.com/post",
             document: latestClipDoc,
-            highlights: [],
+            comments: [],
             threadBindings: [],
           }),
         );
@@ -173,7 +173,6 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               mutationId: m.mutationId,
               status: "applied" as const,
               canonicalEntityId: m.op.entityId,
-              canonicalDocumentId: m.op.entityId,
               newVersion: 1,
               syncSeq: 10,
               entity: latestClipDoc,
@@ -194,7 +193,6 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               mutationId: m.mutationId,
               status: "applied" as const,
               canonicalEntityId: m.op.entityId,
-              canonicalDocumentId: m.op.entityId,
               newVersion: latestClipDoc.version,
               syncSeq: 11,
               entity: latestClipDoc,
@@ -206,7 +204,6 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               mutationId: m.mutationId,
               status: "applied" as const,
               canonicalEntityId: "doc_daily",
-              canonicalDocumentId: "doc_daily",
               newVersion: 1,
               syncSeq: 12,
               entity: { ...baseClipDoc, id: "doc_daily", kind: "outline" },
@@ -264,24 +261,41 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
         patchPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(jsonResponse({ document: { ...latestClipDoc, version: latestClipDoc.version + 1 } }));
       }
-      if (url.includes("/highlights") && method === "POST") {
+      if (url.includes("/comments") && method === "POST") {
         const bodyStr = typeof init?.body === "string" ? init.body : "{}";
         highlightPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(
           jsonResponse(
             {
-              highlight: {
-                id: "hl_1",
+              comment: {
+                id: "cmt_1",
                 workspaceId: "ws_1",
-                documentId: latestClipDoc.id,
-                quote: "Important quote",
-                prefixContext: "",
-                suffixContext: "",
-                color: "blue",
-                noteMarkdown: "Investigate",
+                spaceId: "spc_inbox",
+                targetType: "document",
+                targetId: latestClipDoc.id,
+                parentId: null,
+                anchorKind: "text_quote",
+                anchor: {
+                  quote: "Important quote",
+                  prefixContext: "",
+                  suffixContext: "",
+                },
+                color: "sky",
+                bodyMarkdown: "Investigate",
+                status: "open",
+                trustTier: "owner_authored",
+                authorType: "human",
+                authorId: null,
+                authorName: "",
                 bindingId: null,
+                wakeEventId: null,
+                sentToAgentAt: null,
+                resolvedAt: null,
+                resolvedByType: null,
+                version: 1,
                 createdAt: "2026-11-24T00:00:00.000Z",
                 updatedAt: "2026-11-24T00:00:00.000Z",
+                deletedAt: null,
               },
             },
             201,
@@ -300,9 +314,9 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               binding: {
                 id: "bnd_1",
                 workspaceId: "ws_1",
-                documentId: latestClipDoc.id,
-                nodeId: "nod_1",
-                selectionAnchor: { quote: "Important quote" },
+                spaceId: "spc_inbox",
+                target: { entityType: "document", entityId: latestClipDoc.id },
+                anchor: { nodeId: "nod_1", quote: "Important quote" },
                 adeKind: "bb",
                 externalWorkspaceId: null,
                 externalThreadId: "thr_pending_123",
@@ -385,14 +399,16 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
     const hlRes = await syncHighlightToInkade(client, {
       url: "https://example.com/post",
       anchor: { quote: "Important quote" },
-      color: "blue",
-      noteMarkdown: "Investigate",
+      color: "sky",
+      bodyMarkdown: "Investigate",
     });
     expect(hlRes.createdClip).toBe(false);
     expect(highlightPayloads[0]).toMatchObject({
-      quote: "Important quote",
-      color: "blue",
-      noteMarkdown: "Investigate",
+      targetType: "document",
+      anchorKind: "text_quote",
+      anchor: { quote: "Important quote" },
+      color: "sky",
+      bodyMarkdown: "Investigate",
     });
 
     const imgRes = await saveImageClipToInkade(client, {

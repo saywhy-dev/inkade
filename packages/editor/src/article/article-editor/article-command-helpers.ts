@@ -49,7 +49,7 @@ export function startCommandChain(
   return chain;
 }
 
-export function restoreSelectionBeforeDirectTx(
+function restoreSelectionBeforeDirectTx(
   editor: Editor,
   preserveBlur: boolean,
   savedSelection?: ArticleSelectionRange | null,

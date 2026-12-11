@@ -2,7 +2,7 @@ import type {
   AttachmentId,
   AttachmentRecord,
   DocumentId,
-  HighlightId,
+  EntityCommentId,
   SpaceId,
   SyncBlobChunkUploadResult,
   SyncChecksumsRequest,
@@ -90,7 +90,7 @@ export interface ActiveEditorRebaseEvent {
   readonly expectedBaseSha256: string;
   readonly mergedContentMarkdown: string;
   readonly mergedVersion: number;
-  readonly orphanedHighlightIds: readonly HighlightId[];
+  readonly orphanedCommentIds: readonly EntityCommentId[];
 }
 
 export interface ActiveEditorRebaseBridge {
@@ -131,6 +131,7 @@ export interface SyncEngineState {
   readonly lastSyncAt: string | null;
   readonly lastError: string | null;
   readonly quotaDegradedLevel: 0 | 1 | 2 | 3;
+  readonly droppedLegacyMutationsCount: number;
 }
 
 export interface SyncSearchDocInput {

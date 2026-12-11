@@ -41,7 +41,7 @@ export interface ReaderClipMeta {
   readonly hasClipMeta: boolean;
 }
 
-export function extractCleanDomain(urlOrDomain: string | null | undefined): string | null {
+function extractCleanDomain(urlOrDomain: string | null | undefined): string | null {
   if (!urlOrDomain) return null;
   const trimmed = urlOrDomain.trim();
   if (!trimmed) return null;
@@ -69,7 +69,7 @@ function readNonEmptyMetaString(
   return null;
 }
 
-export function deriveReaderClipMeta(doc: DocumentRecord): ReaderClipMeta {
+function deriveReaderClipMeta(doc: DocumentRecord): ReaderClipMeta {
   const sourceMeta: Readonly<Record<string, unknown>> = doc.sourceMeta ?? {};
   const snapshotAttachmentId = readNonEmptyMetaString(sourceMeta, [
     "snapshotAttachmentId",

@@ -50,52 +50,52 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
 
     const fetchedUrls: string[] = [];
     const dnsLookups: string[] = [];
-    const calendar = new CalendarService(
-      { calendarRepo: repos.calendar, spaceRepo: repos.space },
+    const calendar = new CalendarService({
+      calendarRepo: repos.calendar,
+      spaceRepo: repos.space,
+      taskRepo: repos.task,
       sseHub,
-      {
-        resolveDns: (host) => {
-          dnsLookups.push(host);
-          if (host === "evil-internal.example") {
-            return Promise.resolve(["127.0.0.1"]);
-          }
-          return Promise.resolve(["93.184.216.34"]);
-        },
-        fetchFn: (url) => {
-          const target = String(url);
-          fetchedUrls.push(target);
-          if (target.includes("redirect-ssrf.ics")) {
-            return Promise.resolve(
-              new Response(null, {
-                status: 302,
-                headers: { location: "https://evil-internal.example/secret.ics" },
-              }),
-            );
-          }
-          if (target.includes("oversize.ics")) {
-            // 6 MB chunked stream exceeds 5 MB MAX_ICS_BYTES limit
-            const bigChunk = new Uint8Array(6 * 1024 * 1024);
-            return Promise.resolve(
-              new Response(
-                new ReadableStream({
-                  start(controller) {
-                    controller.enqueue(bigChunk);
-                    controller.close();
-                  },
-                }),
-                { status: 200, headers: { "content-type": "text/calendar" } },
-              ),
-            );
-          }
+      resolveDns: (host) => {
+        dnsLookups.push(host);
+        if (host === "evil-internal.example") {
+          return Promise.resolve(["127.0.0.1"]);
+        }
+        return Promise.resolve(["93.184.216.34"]);
+      },
+      fetchFn: (url) => {
+        const target = String(url);
+        fetchedUrls.push(target);
+        if (target.includes("redirect-ssrf.ics")) {
+          return Promise.resolve(
+            new Response(null, {
+              status: 302,
+              headers: { location: "https://evil-internal.example/secret.ics" },
+            }),
+          );
+        }
+        if (target.includes("oversize.ics")) {
+          // 6 MB chunked stream exceeds 5 MB MAX_ICS_BYTES limit
+          const bigChunk = new Uint8Array(6 * 1024 * 1024);
           return Promise.resolve(
             new Response(
-              "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nEND:VCALENDAR",
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(bigChunk);
+                  controller.close();
+                },
+              }),
               { status: 200, headers: { "content-type": "text/calendar" } },
             ),
           );
-        },
+        }
+        return Promise.resolve(
+          new Response(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nEND:VCALENDAR",
+            { status: 200, headers: { "content-type": "text/calendar" } },
+          ),
+        );
       },
-    );
+    });
 
     // 1) Redirect to private-IP host is blocked by safeFetchExternal before fetching target hop
     const redirectSub = await calendar.createSubscription(principal, {
@@ -230,7 +230,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
       hasScopeAccess(
         restrictedScope,
         "read",
-        { spaceId: DEFAULT_SPACE_IDS.inbox, resourceType: "space" },
+        { spaceId: DEFAULT_SPACE_IDS.inbox, entityType: "space" },
         [],
       ),
     ).toBe(true);
@@ -238,7 +238,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
       hasScopeAccess(
         restrictedScope,
         "read",
-        { spaceId: DEFAULT_SPACE_IDS.research, resourceType: "space" },
+        { spaceId: DEFAULT_SPACE_IDS.research, entityType: "space" },
         [],
       ),
     ).toBe(false);

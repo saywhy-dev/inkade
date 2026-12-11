@@ -13,11 +13,9 @@ import {
   type WorkspaceHealthFindingDoc,
   type WorkspaceHealthScanResult,
 } from "@inkade/core";
-import type { RevisionLinkRepo } from "@inkade/db";
+import type { EntityLinkRepo, RevisionRepo } from "@inkade/db";
 import {
-  createExecutionContext,
-  withSuppressedAudit,
-  type ExecutionContext,
+  createExecutionContext, withSuppressedAudit, type ExecutionContext,
 } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -59,7 +57,8 @@ function isTocLikeTitle(title: string, tag: string): boolean {
 
 export interface WorkspaceHealthServiceDeps {
   readonly documentService: DocumentService;
-  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly entityLinkRepo: EntityLinkRepo;
+  readonly revisionRepo?: RevisionRepo | undefined;
   readonly auditService: AuditService;
 }
 
@@ -158,17 +157,9 @@ export class WorkspaceHealthService {
 
     for (let i = 0; i < nonOutlineDocs.length; i += OUTGOING_LINKS_BATCH_SIZE) {
       const slice = nonOutlineDocs.slice(i, i + OUTGOING_LINKS_BATCH_SIZE);
-      const linksList = await Promise.all(
-        slice.map((doc) =>
-          this.deps.revisionLinkRepo.listOutgoingLinks(principal.workspaceId, doc.id),
-        ),
-      );
+      const linksList = await Promise.all(slice.map((doc) => this.deps.entityLinkRepo.listOutgoingLinks(principal.workspaceId, "document", doc.id)));
       slice.forEach((doc, idx) => {
-        const outgoing = linksList[idx] ?? [];
-        brokenCountsByDocId.set(
-          doc.id,
-          outgoing.filter((link) => link.targetDocumentId === null).length,
-        );
+        brokenCountsByDocId.set(doc.id, (linksList[idx] ?? []).filter((link) => link.dstId === null).length);
       });
     }
 
@@ -340,7 +331,7 @@ async function applyCreateTopicToc(
     withSuppressedAudit(batchDocCtx),
   );
 
-  const afterRev = await deps.revisionLinkRepo.getRevision(created.id, created.version);
+  const afterRev = await deps.revisionRepo?.getRevision(created.id, created.version);
   await deps.auditService.recordCapturedEvent(
     principal,
     {

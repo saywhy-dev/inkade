@@ -1,4 +1,4 @@
-import type { HighlightColor, SelectionAnchor } from "@inkade/core";
+import type { CommentColor, SelectionAnchor, ThreadBindingId } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -11,12 +11,13 @@ export interface UseReaderBlockCursorOptions {
   readonly renderedMarkdown: string;
   readonly enableKeyboardNav: boolean;
   readonly overlayState: SelectionOverlayState;
-  readonly onCreateHighlight?: ((input: {
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly openComposerForAnchor: (base: FloatingSelectionState) => void;
@@ -41,7 +42,7 @@ export function useReaderBlockCursor({
   renderedMarkdown,
   enableKeyboardNav,
   overlayState,
-  onCreateHighlight,
+  onCreateComment,
   onAskAgent,
   openComposerForAnchor,
   openComposerOnCurrent,
@@ -89,18 +90,18 @@ export function useReaderBlockCursor({
       } else if (event.key === "Escape" && cursorIndex >= 0) {
         setCursorIndex(-1);
         closeOverlay();
-      } else if (event.key === "h" && onCreateHighlight) {
+      } else if (event.key === "h" && onCreateComment) {
         const activeSel = resolveActiveSel();
         if (!activeSel) return;
         event.preventDefault();
-        onCreateHighlight({
+        onCreateComment({
           quote: activeSel.anchor.quote,
           prefixContext: activeSel.prefixContext,
           suffixContext: activeSel.suffixContext,
           color: "amber",
         });
         closeOverlay();
-      } else if (event.key === "n" && onCreateHighlight) {
+      } else if (event.key === "n" && onCreateComment) {
         if (overlayState) {
           event.preventDefault();
           openComposerOnCurrent();
@@ -124,7 +125,7 @@ export function useReaderBlockCursor({
       cursorIndex,
       enableKeyboardNav,
       onAskAgent,
-      onCreateHighlight,
+      onCreateComment,
       openComposerForAnchor,
       openComposerOnCurrent,
       overlayState,

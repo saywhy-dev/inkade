@@ -17,7 +17,7 @@ import type { EngineRuntimeContext } from "./engine-types.ts";
 import { toSyncMutationEnvelope, utf8ByteLength } from "./partitioner.ts";
 import { utf8Encode } from "./utf8.ts";
 
-export async function uploadContentChunks(
+async function uploadContentChunks(
   ctx: EngineRuntimeContext,
   sha256: string,
   rawBytes: Uint8Array,
@@ -195,7 +195,8 @@ export async function runAttachmentUploadPhase(ctx: EngineRuntimeContext): Promi
               entityType: "attachment_meta",
               entityId: attachment.id,
               spaceId: null,
-              documentId: attachment.documentId,
+              scopeRootType: "attachment_meta",
+              scopeRootId: attachment.id,
               syncSeq: 0,
               version: null,
               updatedAt: attachment.createdAt,

@@ -3,11 +3,12 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
-  documentKindSchema,
+  entityTypePatternSchema,
   isPlainRecord,
+  TOKEN_SCOPE_FIELDS,
   tokenPermissionSchema,
   tokenScopeSchema,
-  type DocumentKind,
+  type EntityTypePattern,
   type ScopeEffectiveSummary,
   type Space,
   type SpaceId,
@@ -16,6 +17,19 @@ import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
+
+export const WHOAMI_CACHE_VERSION = 2 as const;
+
+const V2_TOKEN_SCOPE_KEY_SET = new Set<string>(TOKEN_SCOPE_FIELDS);
+const V2_EFFECTIVE_SUMMARY_KEY_SET = new Set<string>([
+  "permission",
+  "allowedSpaceIds",
+  "includeDescendants",
+  "tagAllowlist",
+  "allowedEntityTypes",
+  "denyHardDelete",
+  "allowGovernanceMutation",
+]);
 
 function parseCachedSpace(raw: unknown): Space | null {
   if (!isPlainRecord(raw)) return null;
@@ -38,13 +52,6 @@ function parseCachedSpace(raw: unknown): Space | null {
   if (raw.icon !== undefined && typeof raw.icon !== "string") return null;
   if (raw.color !== undefined && typeof raw.color !== "string") return null;
 
-  let defaultKind: DocumentKind | undefined;
-  if (raw.defaultKind !== undefined) {
-    const parsedKind = documentKindSchema.safeParse(raw.defaultKind);
-    if (!parsedKind.success) return null;
-    defaultKind = parsedKind.data;
-  }
-
   return {
     id: asSpaceId(raw.id),
     workspaceId: asWorkspaceId(raw.workspaceId),
@@ -53,7 +60,6 @@ function parseCachedSpace(raw: unknown): Space | null {
     name: raw.name,
     ...(raw.icon !== undefined ? { icon: raw.icon } : {}),
     ...(raw.color !== undefined ? { color: raw.color } : {}),
-    ...(defaultKind !== undefined ? { defaultKind } : {}),
     sortOrder: raw.sortOrder,
     archivedAt: raw.archivedAt,
     createdAt: raw.createdAt,
@@ -63,6 +69,11 @@ function parseCachedSpace(raw: unknown): Space | null {
 
 function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
   if (!isPlainRecord(raw)) return null;
+  for (const key of Object.keys(raw)) {
+    if (!V2_EFFECTIVE_SUMMARY_KEY_SET.has(key)) {
+      return null;
+    }
+  }
   const parsedPermission = tokenPermissionSchema.safeParse(raw.permission);
   if (!parsedPermission.success) return null;
   if (typeof raw.includeDescendants !== "boolean" || typeof raw.denyHardDelete !== "boolean") {
@@ -103,17 +114,17 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     return null;
   }
 
-  let allowedKinds: readonly DocumentKind[] | null;
-  if (raw.allowedKinds === null) {
-    allowedKinds = null;
-  } else if (Array.isArray(raw.allowedKinds)) {
-    const parsedKinds: DocumentKind[] = [];
-    for (const kind of raw.allowedKinds) {
-      const res = documentKindSchema.safeParse(kind);
+  let allowedEntityTypes: readonly EntityTypePattern[] | null;
+  if (raw.allowedEntityTypes === null) {
+    allowedEntityTypes = null;
+  } else if (Array.isArray(raw.allowedEntityTypes)) {
+    const parsedTypes: EntityTypePattern[] = [];
+    for (const pattern of raw.allowedEntityTypes as readonly unknown[]) {
+      const res = entityTypePatternSchema.safeParse(pattern);
       if (!res.success) return null;
-      parsedKinds.push(res.data);
+      parsedTypes.push(res.data);
     }
-    allowedKinds = parsedKinds;
+    allowedEntityTypes = parsedTypes;
   } else {
     return null;
   }
@@ -123,7 +134,7 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     allowedSpaceIds,
     includeDescendants: raw.includeDescendants,
     tagAllowlist,
-    allowedKinds,
+    allowedEntityTypes,
     denyHardDelete: raw.denyHardDelete,
     ...(raw.allowGovernanceMutation !== undefined
       ? { allowGovernanceMutation: raw.allowGovernanceMutation }
@@ -141,6 +152,12 @@ export function validateWhoAmIScopeResponse(raw: unknown): WhoAmIScopeResponse |
   }
   if (raw.userId !== null && (typeof raw.userId !== "string" || !raw.userId.trim())) {
     return null;
+  }
+  if (!isPlainRecord(raw.scope)) return null;
+  for (const key of Object.keys(raw.scope)) {
+    if (!V2_TOKEN_SCOPE_KEY_SET.has(key)) {
+      return null;
+    }
   }
   const parsedScope = tokenScopeSchema.safeParse(raw.scope);
   if (!parsedScope.success) return null;
@@ -193,7 +210,7 @@ export function createOfflineFallbackWhoami(authMode: MobileAuthMode): WhoAmISco
       allowedSpaceIds: "*",
       includeDescendants: true,
       tagAllowlist: null,
-      allowedKinds: null,
+      allowedEntityTypes: null,
       denyHardDelete: true,
     },
   };
@@ -215,26 +232,34 @@ export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmISc
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isPlainRecord(parsed) && "whoami" in parsed) {
-      if (expectedBinding) {
-        const storedBaseUrl =
-          typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim().replace(/\/+$/, "") : null;
-        const expectedBaseUrl = expectedBinding.baseUrl.trim().replace(/\/+$/, "");
-        if (storedBaseUrl !== null && storedBaseUrl !== expectedBaseUrl) {
-          return null;
-        }
-        if (
-          typeof parsed.authMode === "string" &&
-          parsed.authMode !== expectedBinding.authMode
-        ) {
-          return null;
-        }
-      }
-      return validateWhoAmIScopeResponse(parsed.whoami);
+    if (
+      !isPlainRecord(parsed) ||
+      parsed.version !== WHOAMI_CACHE_VERSION ||
+      !("whoami" in parsed)
+    ) {
+      clearCachedWhoami();
+      return null;
     }
-    return validateWhoAmIScopeResponse(parsed);
+    if (expectedBinding) {
+      const storedBaseUrl =
+        typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim().replace(/\/+$/, "") : null;
+      const expectedBaseUrl = expectedBinding.baseUrl.trim().replace(/\/+$/, "");
+      if (storedBaseUrl !== null && storedBaseUrl !== expectedBaseUrl) {
+        return null;
+      }
+      if (typeof parsed.authMode === "string" && parsed.authMode !== expectedBinding.authMode) {
+        return null;
+      }
+    }
+    const validated = validateWhoAmIScopeResponse(parsed.whoami);
+    if (!validated) {
+      clearCachedWhoami();
+      return null;
+    }
+    return validated;
   } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+    // intentional-fallback: fail closed and evict malformed cached whoami payload
+    clearCachedWhoami();
     return null;
   }
 }
@@ -244,13 +269,16 @@ export function saveCachedWhoami(
   binding?: WhoamiCacheBinding,
 ): void {
   try {
-    const payload = binding
-      ? {
-          baseUrl: binding.baseUrl.trim().replace(/\/+$/, ""),
-          authMode: binding.authMode,
-          whoami,
-        }
-      : whoami;
+    const payload = {
+      version: WHOAMI_CACHE_VERSION,
+      ...(binding
+        ? {
+            baseUrl: binding.baseUrl.trim().replace(/\/+$/, ""),
+            authMode: binding.authMode,
+          }
+        : {}),
+      whoami,
+    };
     writeKvString(MOBILE_KV_KEYS.whoamiCache, JSON.stringify(payload));
   } catch {
     // Ignore KV persistence failures; in-memory state still works for the session.

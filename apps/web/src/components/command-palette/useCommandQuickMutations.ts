@@ -1,11 +1,10 @@
-import { asSpaceId, parseQuickTaskSyntax, type Space } from "@inkade/core";
+import { asSpaceId, parseQuickTaskSyntax, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys, isLikelyNetworkError, type InkadeClient } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useLocalFirstCreateDocument,
-  useLocalFirstDailyAppend,
-  useOptionalSyncEngine,
+  useLocalFirstTaskMutations,
 } from "@inkade/sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
@@ -19,44 +18,8 @@ export interface UseCommandQuickMutationsOptions {
   readonly resolvedSpace: Space | null;
   readonly effectiveScopeSpace: Space | null;
   readonly defaultArticleSpace: Space | null;
+  readonly defaultTodoSpaceId?: SpaceId | undefined;
   readonly tags: readonly string[];
-}
-
-async function createQuickTodoWithOfflineFallback(params: {
-  readonly rawText: string;
-  readonly todayStr: string;
-  readonly effectiveScopeSpace: Space | null;
-  readonly client: InkadeClient;
-  readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
-  readonly localFirstDailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
-}) {
-  const { rawText, todayStr, effectiveScopeSpace, client, syncCtx, localFirstDailyAppend } = params;
-  const parsed = parseQuickTaskSyntax(rawText, new Date(`${todayStr}T12:00:00`));
-  const targetScheduledDate = parsed.scheduledDate !== undefined ? parsed.scheduledDate : todayStr;
-  const isOffline =
-    syncCtx?.engine?.getState().online === false ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
-  const appendOfflineTodo = async () => {
-    const fallbackDate = targetScheduledDate ?? todayStr;
-    const appended = await localFirstDailyAppend.mutateAsync({
-      date: fallbackDate,
-      input: { contentMarkdown: parsed.title || rawText, checked: false },
-    });
-    return { node: { ...appended.node, scheduledDate: fallbackDate } };
-  };
-  if (isOffline && syncCtx?.engine) return appendOfflineTodo();
-  try {
-    return await client.tasks.create({
-      title: rawText,
-      parseQuickSyntax: true,
-      referenceDate: todayStr,
-      scheduledDate: targetScheduledDate,
-      ...(effectiveScopeSpace ? { spaceId: effectiveScopeSpace.id } : {}),
-    });
-  } catch (err) {
-    if (syncCtx?.engine && isLikelyNetworkError(err)) return appendOfflineTodo();
-    throw err;
-  }
 }
 
 export function useCommandQuickMutations({
@@ -66,12 +29,12 @@ export function useCommandQuickMutations({
   resolvedSpace,
   effectiveScopeSpace,
   defaultArticleSpace,
+  defaultTodoSpaceId,
   tags,
 }: UseCommandQuickMutationsOptions) {
   const { t } = useInkadeTranslation();
-  const syncCtx = useOptionalSyncEngine();
   const localFirstCreateDoc = useLocalFirstCreateDocument();
-  const localFirstDailyAppend = useLocalFirstDailyAppend();
+  const localFirstTasks = useLocalFirstTaskMutations();
   const navigate = useNavigate();
 
   const ingestUrlMutation = useInkadeMutation(
@@ -133,17 +96,27 @@ export function useCommandQuickMutations({
 
   const createTodoMutation = useInkadeMutation(
     {
-      mutationFn: (client, rawText: string) =>
-        createQuickTodoWithOfflineFallback({
-          rawText, todayStr, effectiveScopeSpace, client, syncCtx, localFirstDailyAppend,
-        }),
+      mutationFn: async (_client, rawText: string) => {
+        const parsed = parseQuickTaskSyntax(rawText, new Date(`${todayStr}T12:00:00`));
+        const targetScheduledDate = parsed.scheduledDate !== undefined ? parsed.scheduledDate : todayStr;
+        const spaceId = effectiveScopeSpace?.id ?? defaultTodoSpaceId ?? asSpaceId("spc_inbox");
+        return localFirstTasks.create.mutateAsync({
+          input: {
+            spaceId,
+            title: rawText,
+            parseQuickSyntax: true,
+            referenceDate: todayStr,
+            scheduledDate: targetScheduledDate,
+          },
+        });
+      },
       onSuccessInvalidate: ({ data, queryClient }) => {
-        const targetDate = data.node.scheduledDate ?? todayStr;
+        if (data.mutationId) return [];
+        const targetDate = data.task?.scheduledDate ?? todayStr;
         return [
           queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) }),
           queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(todayStr) }),
-          ...inkadeInvalidations.taskChanged(queryClient),
-          ...inkadeInvalidations.documentChanged(queryClient),
+          ...inkadeInvalidations.taskChanged(queryClient, data.task?.id),
         ];
       },
     },

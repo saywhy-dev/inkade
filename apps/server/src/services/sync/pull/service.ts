@@ -8,8 +8,9 @@ import {
 } from "@inkade/core";
 import type { Principal } from "../../../types.ts";
 import {
-  isZeroSpaceScope,
+  isEmptySyncScope,
   negotiateProtocolVersion,
+  redactPullEntityData,
   resolveMaxBatchBytes,
   resolveSyncScopeFilter,
 } from "./scope.ts";
@@ -27,9 +28,10 @@ import { pullDeltaCore } from "./delta.ts";
 import { pullCvrReconcileCore } from "./cvr.ts";
 
 /**
- * Server-authoritative Pull engine implementing SyncProtocolV1:
+ * Server-authoritative Pull engine implementing SyncProtocolV2:
  * Mode A two-stage bootstrap with locked `bootstrapStartSeq`, Mode B delta & bucket repair,
- * Mode C lightweight root-container CVR reconciliation, and >400KB oversize streaming pointers.
+ * Mode C lightweight root-container CVR reconciliation across `CVR_ROOT_ENTITY_TYPES`,
+ * and >400KB oversize streaming pointers.
  */
 export class SyncPullService {
   private readonly caches: BootstrapCaches = {
@@ -73,7 +75,7 @@ export class SyncPullService {
       throw new InkadeError("VALIDATION_ERROR", "Invalid sync entity locator");
     }
     const scopeFilter = await resolveSyncScopeFilter(this.deps.spaceRepo, principal);
-    if (isZeroSpaceScope(scopeFilter)) {
+    if (isEmptySyncScope(scopeFilter)) {
       throw new InkadeError("NOT_FOUND", `Sync entity "${entityType}:${entityId}" not found`);
     }
     const hydrated = await this.deps.syncRepo.hydrateEntitiesForSync(
@@ -85,12 +87,13 @@ export class SyncPullService {
     if (!item) {
       throw new InkadeError("NOT_FOUND", `Sync entity "${entityType}:${entityId}" not found`);
     }
-    const serialized = JSON.stringify(item.data) ?? "null";
+    const safeData = redactPullEntityData(item.entityType, item.data, scopeFilter);
+    const serialized = JSON.stringify(safeData) ?? "null";
     return {
       entityType: item.entityType,
       entityId: item.entityId,
       contentSha256: sha256Hex(serialized),
-      data: item.data,
+      data: safeData,
     };
   }
 }

@@ -214,8 +214,8 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        minProtocolVersion: 1,
-        maxProtocolVersion: 1,
+        minProtocolVersion: 2,
+        maxProtocolVersion: 2,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
       }),
@@ -230,7 +230,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json", "x-inkade-workspace": "ws_default" },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        protocolVersion: 1,
+        protocolVersion: 2,
         mutations: [
           {
             mutationId: "mut_cross_1",
@@ -255,7 +255,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        protocolVersion: 1,
+        protocolVersion: 2,
         mutations: [
           {
             mutationId: "mut_cross_2",

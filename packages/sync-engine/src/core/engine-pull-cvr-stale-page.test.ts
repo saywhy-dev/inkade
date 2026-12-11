@@ -3,6 +3,7 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type DocumentRecord,
   type SyncPullRequest,
   type SyncPullResponse,
@@ -57,6 +58,7 @@ function makeRevokedDocRecord(): DocumentRecord {
 function makePullResponse(overrides: Partial<SyncPullResponse>): SyncPullResponse {
   return {
     protocolVersion: 2,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: "srv_cvr",
     syncEpoch: EPOCH_OLD,
     serverCurrentSeq: 10,
@@ -75,7 +77,8 @@ const stalePutEntry = {
   op: "put",
   syncSeq: 5,
   spaceId: SPC_A,
-  documentId: REVOKED_DOC,
+  scopeRootType: "document",
+  scopeRootId: REVOKED_DOC,
   data: makeRevokedDocRecord(),
 } as const;
 
@@ -85,7 +88,8 @@ const revocationTombstone = {
   op: "del",
   syncSeq: 6,
   spaceId: SPC_A,
-  documentId: null,
+  scopeRootType: "document",
+  scopeRootId: REVOKED_DOC,
 } as const;
 
 function createTransport(handlers: {
@@ -98,6 +102,7 @@ function createTransport(handlers: {
     push: (req) =>
       Promise.resolve({
         protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: EPOCH_OLD,
         serverCurrentSeq: 10,
         results: req.mutations.map((m) => ({
@@ -137,7 +142,6 @@ function createTransport(handlers: {
         attachment: {
           id: input.id,
           workspaceId: WS_ID,
-          documentId: input.documentId ?? null,
           mimeType: input.mimeType,
           byteSize: input.bytes.byteLength,
           sha256: input.sha256,
@@ -149,10 +153,13 @@ function createTransport(handlers: {
   };
 }
 
-async function seedReadyReplica(replica: MemoryReplicaStore): Promise<void> {
+async function seedReadyReplica(
+  replica: MemoryReplicaStore,
+  syncEpoch = EPOCH_NEW,
+): Promise<void> {
   await replica.putMeta({
     key: "primary",
-    syncEpoch: EPOCH_OLD,
+    syncEpoch,
     lastSeq: 5,
     scopeHash: SCOPE_OLD,
     bootstrapComplete: true,
@@ -287,7 +294,7 @@ describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
 
   test("rejects entries at or below the durable watermark so a stale put cannot resurrect a revoked entity", async () => {
     const replica = new MemoryReplicaStore("ns_cvr_watermark_floor");
-    await seedReadyReplica(replica);
+    await seedReadyReplica(replica, EPOCH_OLD);
     // Same scope and epoch: no CVR is involved, only the monotonic watermark guard protects us.
     const newerDoc = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC1");
     const transport = createTransport({
@@ -302,7 +309,8 @@ describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
                 op: "put",
                 syncSeq: 7,
                 spaceId: SPC_A,
-                documentId: newerDoc,
+                scopeRootType: "document",
+                scopeRootId: newerDoc,
                 data: { ...makeRevokedDocRecord(), id: newerDoc, title: "Allowed" },
               } as never,
             ],
@@ -321,5 +329,246 @@ describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
     expect(await replica.getEntity("document", REVOKED_DOC)).toBeNull();
     expect(await replica.getEntity("document", newerDoc)).not.toBeNull();
     await engine.stop();
+  });
+
+  test("P0-2: multi-page CVR does not commit scopeHash/lastSeq on intermediate page; re-runs full CVR after disconnect on page 2", async () => {
+    const replica = new MemoryReplicaStore("ns_cvr_multipage_drop");
+    await seedReadyReplica(replica, EPOCH_OLD);
+
+    const page1Revoked = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FP1");
+    const page2Revoked = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FP2");
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${page1Revoked}`,
+        entityType: "document",
+        entityId: page1Revoked,
+        spaceId: SPC_A,
+        scopeRootType: "document",
+        scopeRootId: page1Revoked,
+        syncSeq: 4,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { ...makeRevokedDocRecord(), id: page1Revoked, title: "P1 Revoked" },
+      },
+      {
+        key: `document:${page2Revoked}`,
+        entityType: "document",
+        entityId: page2Revoked,
+        spaceId: SPC_A,
+        scopeRootType: "document",
+        scopeRootId: page2Revoked,
+        syncSeq: 5,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { ...makeRevokedDocRecord(), id: page2Revoked, title: "P2 Revoked" },
+      },
+    ]);
+
+    let failPage2Once = true;
+    const calls: string[] = [];
+
+    const transport = createTransport({
+      onPull: (req) => {
+        calls.push(`${req.mode}:${req.cursor ?? "null"}:seq=${req.lastSyncSeq}:scope=${req.lastScopeHash ?? "null"}`);
+      },
+      delta: () =>
+        Promise.resolve(
+          makePullResponse({
+            entries: [],
+            scopeHash: SCOPE_NEW,
+            syncEpoch: EPOCH_OLD,
+            appliedSeq: 12,
+          }),
+        ),
+      cvr: (req) => {
+        if (!req.cursor) {
+          return Promise.resolve(
+            makePullResponse({
+              entries: [
+                {
+                  entityType: "document",
+                  entityId: page1Revoked,
+                  op: "del",
+                  syncSeq: 6,
+                  spaceId: SPC_A,
+                  scopeRootType: "document",
+                  scopeRootId: page1Revoked,
+                },
+              ],
+              scopeHash: SCOPE_NEW,
+              syncEpoch: EPOCH_OLD,
+              hasMore: true,
+              nextCursor: "cvr_p2",
+              appliedSeq: 12,
+            }),
+          );
+        }
+        if (failPage2Once) {
+          failPage2Once = false;
+          return Promise.reject(new Error("CVR page 2 network timeout"));
+        }
+        return Promise.resolve(
+          makePullResponse({
+            entries: [
+              {
+                entityType: "document",
+                entityId: page2Revoked,
+                op: "del",
+                syncSeq: 7,
+                spaceId: SPC_A,
+                scopeRootType: "document",
+                scopeRootId: page2Revoked,
+              },
+            ],
+            scopeHash: SCOPE_NEW,
+            syncEpoch: EPOCH_OLD,
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 12,
+          }),
+        );
+      },
+    });
+
+    const engine = createEngine(replica, transport);
+    await engine.start();
+
+    // Cycle 1: page 2 drops mid-CVR -> meta MUST keep SCOPE_OLD and lastSeq 5!
+    await engine.syncNow();
+    const midMeta = await replica.getMeta();
+    expect(midMeta?.scopeHash).toBe(SCOPE_OLD);
+    expect(midMeta?.lastSeq).toBe(5);
+    expect(await replica.getEntity("document", page1Revoked)).toBeNull();
+    expect(await replica.getEntity("document", page2Revoked)).not.toBeNull();
+
+    // Cycle 2: reconnect triggers full CVR again and deletes page-2 revoked document!
+    await engine.syncNow();
+    const endMeta = await replica.getMeta();
+    expect(endMeta?.scopeHash).toBe(SCOPE_NEW);
+    expect(endMeta?.lastSeq).toBe(12);
+    expect(await replica.getEntity("document", page2Revoked)).toBeNull();
+    expect(calls.filter((c) => c.startsWith("cvr_reconcile:null:"))).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test("P0-2: CVR fails closed into selfHealReset + rebootstrap on epoch mismatch or mid-CVR scope drift", async () => {
+    for (const driftMode of ["epoch_on_page1", "scope_between_pages"] as const) {
+      const replica = new MemoryReplicaStore(`ns_cvr_drift_${driftMode}`);
+      await seedReadyReplica(replica, EPOCH_OLD);
+      await replica.applyEntriesMonotonic([stalePutEntry as never]);
+
+      let bootstrapped = false;
+      const transport = {
+        ...createTransport({
+          delta: () =>
+            Promise.resolve(
+              makePullResponse({
+                entries: [],
+                scopeHash: SCOPE_NEW,
+                syncEpoch: driftMode === "epoch_on_page1" ? EPOCH_OLD : EPOCH_OLD,
+                appliedSeq: 5,
+              }),
+            ),
+          cvr: (req) => {
+            if (driftMode === "epoch_on_page1") {
+              return Promise.resolve(
+                makePullResponse({
+                  entries: [],
+                  scopeHash: SCOPE_NEW,
+                  syncEpoch: EPOCH_NEW,
+                  appliedSeq: 5,
+                }),
+              );
+            }
+            if (!req.cursor) {
+              return Promise.resolve(
+                makePullResponse({
+                  entries: [],
+                  scopeHash: SCOPE_NEW,
+                  syncEpoch: EPOCH_OLD,
+                  hasMore: true,
+                  nextCursor: "cvr_p2",
+                  appliedSeq: 5,
+                }),
+              );
+            }
+            return Promise.resolve(
+              makePullResponse({
+                entries: [],
+                scopeHash: "scope_drifted_page2",
+                syncEpoch: EPOCH_OLD,
+                hasMore: false,
+                nextCursor: null,
+                appliedSeq: 5,
+              }),
+            );
+          },
+        }),
+        pull: (req: SyncPullRequest) => {
+          if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
+            bootstrapped = true;
+            return Promise.resolve(
+              makePullResponse({
+                syncEpoch: driftMode === "epoch_on_page1" ? EPOCH_NEW : EPOCH_OLD,
+                scopeHash: SCOPE_NEW,
+                bootstrapStartSeq: 8,
+                serverCurrentSeq: 8,
+                appliedSeq: 8,
+              }),
+            );
+          }
+          if (req.mode === "cvr_reconcile") {
+            if (driftMode === "epoch_on_page1") {
+              return Promise.resolve(
+                makePullResponse({
+                  entries: [],
+                  scopeHash: SCOPE_NEW,
+                  syncEpoch: EPOCH_NEW,
+                  appliedSeq: 5,
+                }),
+              );
+            }
+            if (!req.cursor) {
+              return Promise.resolve(
+                makePullResponse({
+                  entries: [],
+                  scopeHash: SCOPE_NEW,
+                  syncEpoch: EPOCH_OLD,
+                  hasMore: true,
+                  nextCursor: "cvr_p2",
+                  appliedSeq: 5,
+                }),
+              );
+            }
+            return Promise.resolve(
+              makePullResponse({
+                entries: [],
+                scopeHash: "scope_drifted_page2",
+                syncEpoch: EPOCH_OLD,
+                hasMore: false,
+                nextCursor: null,
+                appliedSeq: 5,
+              }),
+            );
+          }
+          return Promise.resolve(
+            makePullResponse({
+              entries: [],
+              scopeHash: SCOPE_NEW,
+              syncEpoch: EPOCH_OLD,
+              appliedSeq: 5,
+            }),
+          );
+        },
+      };
+
+      const engine = createEngine(replica, transport);
+      await engine.start();
+      await engine.syncNow();
+      expect(bootstrapped).toBe(true);
+      expect(await replica.getEntity("document", REVOKED_DOC)).toBeNull();
+      expect((await replica.getMeta())?.bootstrapComplete).toBe(true);
+      await engine.stop();
+    }
   });
 });

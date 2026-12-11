@@ -1,4 +1,4 @@
-import { getTaskProjectionRowKey, type WorkspaceTaskItem } from "@inkade/core";
+import { getTaskProjectionRowKey, type TaskRecord } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
@@ -18,8 +18,8 @@ export interface UseInfiniteMobileTasksOptions {
 }
 
 /**
- * Paginated infinite tasks hook backed by `client.tasks.listPage` with seamless
- * `LocalReplicaStore` offline fallback, replacing `limit: 300` hard truncations.
+ * Paginated infinite first-class tasks hook backed by `client.tasks.listPage` with seamless
+ * `LocalReplicaStore` offline fallback.
  */
 export function useInfiniteMobileTasks(
   params: Omit<ListTasksParams, "limit" | "offset"> = {},
@@ -56,8 +56,8 @@ export function useInfiniteMobileTasks(
       lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.tasks.length, 0) : undefined,
   });
 
-  const tasks = useMemo<readonly WorkspaceTaskItem[]>(() => {
-    const deduped = new Map<string, WorkspaceTaskItem>();
+  const tasks = useMemo<readonly TaskRecord[]>(() => {
+    const deduped = new Map<string, TaskRecord>();
     for (const page of query.data?.pages ?? []) {
       for (const item of page.tasks) {
         const key = getTaskProjectionRowKey(item);

@@ -6,6 +6,7 @@ import {
 } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import type { QuickCreateTaskEmbedHandler } from "../../core/task-embed-types.ts";
 import type { SlashCommandItem } from "../types.ts";
 import {
   buildBlockSlashCommands,
@@ -26,24 +27,26 @@ export interface BuildArticleSlashCommandsOptions {
   readonly onOpenChipPicker: () => void;
   readonly onInsertBindingChip: (binding: AdeThreadBinding) => void;
   readonly onDispatchAde?: ((payload: { readonly anchor: SelectionAnchor }) => void) | undefined;
+  readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
 }
 
 /**
- * Linear-parity Slash catalog: 18 default commands in 4 groups
- * (5 text / 3 lists / 6 blocks & media / 4 knowledge & extensions).
+ * Linear-parity Slash catalog: 19 default commands in 4 groups
+ * (5 text / 3 lists / 6 blocks & media / 5 knowledge & extensions).
  * Search stays fuzzy across ids, labels, descriptions and keywords, so `/inline`, `/formula`,
- * `/col`, `/artifact` and friends still recall the closest block without extra menu rows.
+ * `/col`, `/artifact`, `/task` and friends still recall the closest block without extra menu rows.
  */
 export function buildArticleSlashCommands({
   editor,
   t,
   onOpenImageDialog,
+  onQuickCreateTask,
 }: BuildArticleSlashCommandsOptions): readonly SlashCommandItem[] {
   return [
     ...buildTextSlashCommands({ editor, t }),
     ...buildListSlashCommands({ editor, t }),
     ...buildBlockSlashCommands({ editor, t, onOpenImageDialog }),
-    ...buildKnowledgeSlashCommands({ editor, t }),
+    ...buildKnowledgeSlashCommands({ editor, t, onQuickCreateTask }),
   ];
 }
 

@@ -5,10 +5,11 @@ import {
   asDocumentArtifactId,
   asDocumentAssetId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asRevisionId,
   asSpaceId,
   asWakeEventId,
+  asWorkflowStateId,
   asWorkspaceId,
   type InkadeEvent,
 } from "@inkade/core";
@@ -100,62 +101,73 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "thread-bindings"]);
 
-    // Verify highlight, template, share, saved_view, and audit.rolled_back invalidations
+    // Verify entity_comment, template, saved_view, and audit.rolled_back invalidations
     invalidated.length = 0;
     const docHl1 = asDocumentId("doc_hl_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
-      payload: { entity: "highlight", action: "created", entityId: "hlt_1" },
+      payload: {
+        entity: "entity_comment",
+        action: "created",
+        entityId: "cmt_1",
+        target: { entityType: "document", entityId: docHl1 },
+      },
     });
-    expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
+    expect(invalidated).toContainEqual(
+      inkadeQueryKeys.entityCommentThreadsPrefix("document", docHl1),
+    );
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase(),
       type: "entity.changed",
       payload: {
-        entity: "highlight",
+        entity: "entity_comment",
         action: "deleted",
-        entityId: "hlt_1",
-        relatedDocumentId: docHl1,
-      },
-    });
-    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "highlights"]);
-
-    invalidated.length = 0;
-    const hlt1 = asHighlightId("hlt_1");
-    applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeTestEventBase({ documentId: docHl1 }),
-      type: "entity.changed",
-      payload: {
-        entity: "highlight",
-        action: "commented",
         entityId: "cmt_1",
-        highlightId: hlt1,
         relatedDocumentId: docHl1,
       },
     });
-    expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
-    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "comment-threads", docHl1]);
-    expect(invalidated).toContainEqual(inkadeQueryKeys.highlightComments(hlt1));
+    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
+
+    invalidated.length = 0;
+    const cmt1 = asEntityCommentId("cmt_1");
+    applyInkadeEventToQueryCache(fakeQueryClient, {
+      ...makeTestEventBase({ documentId: docHl1 }),
+      type: "entity.changed",
+      payload: {
+        entity: "entity_comment",
+        action: "commented",
+        entityId: cmt1,
+        commentId: cmt1,
+        target: { entityType: "document", entityId: docHl1 },
+      },
+    });
+    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
+    expect(invalidated).toContainEqual(
+      inkadeQueryKeys.entityCommentThreadsPrefix("document", docHl1),
+    );
+    expect(invalidated).toContainEqual(inkadeQueryKeys.entityComment(cmt1));
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
       payload: {
-        entity: "highlight",
+        entity: "entity_comment",
         action: "resolved",
-        entityId: hlt1,
-        highlightId: hlt1,
-        relatedDocumentId: docHl1,
+        entityId: cmt1,
+        commentId: cmt1,
+        target: { entityType: "document", entityId: docHl1 },
         meta: { resolved: true },
       },
     });
-    expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
-    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "comment-threads", docHl1]);
-    expect(invalidated).toContainEqual(inkadeQueryKeys.highlightComments(hlt1));
+    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
+    expect(invalidated).toContainEqual(
+      inkadeQueryKeys.entityCommentThreadsPrefix("document", docHl1),
+    );
+    expect(invalidated).toContainEqual(inkadeQueryKeys.entityComment(cmt1));
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
@@ -164,14 +176,6 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       payload: { entity: "template", action: "updated", entityId: "tpl_1" },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "templates"]);
-
-    invalidated.length = 0;
-    applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeTestEventBase(),
-      type: "entity.changed",
-      payload: { entity: "share_link", action: "revoked", entityId: "shr_1" },
-    });
-    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "share-links"]);
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
@@ -187,6 +191,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       ...makeTestEventBase({ documentId: docOut1, documentKind: "outline" }),
       type: "audit.rolled_back",
       payload: {
+        target: { entityType: "document", entityId: docOut1 },
         restoredRevisionId: asRevisionId("rev_1"),
         rollbackAuditLog: {
           id: asAuditLogId("aud_1"),
@@ -196,6 +201,8 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
           tokenName: null,
           transport: "rest",
           action: "rollback",
+          entityType: "document",
+          entityId: docOut1,
           resource: `document:${docOut1}`,
           spaceId: asSpaceId("spc_1"),
           documentId: docOut1,
@@ -217,7 +224,6 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect(invalidated).toContainEqual(inkadeQueryKeys.backlinks(docOut1));
     expect(invalidated).toContainEqual(inkadeQueryKeys.outlineNodes(docOut1));
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "daily"]);
-    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "tasks"]);
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
@@ -255,8 +261,9 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     const docPage2 = inkadeQueryKeys.documents({ spaceId: asSpaceId("spc_1"), limit: 20, offset: 20 });
     expect(docPage1).not.toEqual(docPage2);
 
-    const taskPage1 = inkadeQueryKeys.tasks({ status: "open", limit: 50, offset: 0 });
-    const taskPage2 = inkadeQueryKeys.tasks({ status: "open", limit: 50, offset: 50 });
+    const openStateId = asWorkflowStateId("wst_open");
+    const taskPage1 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50, offset: 0 });
+    const taskPage2 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50, offset: 50 });
     expect(taskPage1).not.toEqual(taskPage2);
   });
 
@@ -319,8 +326,8 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect([...inkadeQueries.outlineNodes(client, docId).queryKey]).toEqual([
       ...inkadeQueryKeys.outlineNodes(docId),
     ]);
-    expect([...inkadeQueries.tasks(client, { status: "open" }).queryKey]).toEqual([
-      ...inkadeQueryKeys.tasks({ status: "open" }),
+    expect([...inkadeQueries.tasks(client, { statusCategory: "unstarted" }).queryKey]).toEqual([
+      ...inkadeQueryKeys.tasks({ statusCategory: "unstarted" }),
     ]);
     expect([...inkadeQueries.aiSettings(client).queryKey]).toEqual([
       ...inkadeQueryKeys.aiSettings(),
@@ -366,51 +373,43 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         expectedKeys: [[...inkadeQueryKeys.all, "spaces"], inkadeQueryKeys.workspaceSummary()],
       },
       {
-        label: "space_schema",
+        label: "entity_property_schema",
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "space_schema", action: "updated", entityId: "spc_1" },
+          payload: { entity: "entity_property_schema", action: "updated", entityId: "eps_1" },
         },
         expectedKeys: [
-          inkadeQueryKeys.spaceSchemas(),
-          [...inkadeQueryKeys.all, "space-schema"],
+          inkadeQueryKeys.propertySchemasPrefix(),
+          inkadeQueryKeys.schemaDiscoveryPrefix(),
           [...inkadeQueryKeys.all, "view-query"],
         ],
       },
       {
-        label: "calendar_subscription",
-        event: {
-          ...makeTestEventBase(),
-          type: "entity.changed",
-          payload: { entity: "calendar_subscription", action: "synced", entityId: "cal_1" },
-        },
-        expectedKeys: [
-          inkadeQueryKeys.calendarSubscriptions(),
-          [...inkadeQueryKeys.all, "calendar-events"],
-        ],
-      },
-      {
-        label: "outline",
+        label: "outline_node",
         event: {
           ...makeTestEventBase({ documentId: docId }),
           type: "entity.changed",
-          payload: { entity: "outline", action: "updated", entityId: docId },
+          payload: {
+            entity: "outline_node",
+            action: "updated",
+            entityId: "nod_1",
+            relatedDocumentId: docId,
+          },
         },
         expectedKeys: [
           inkadeQueryKeys.outlineNodes(docId),
           [...inkadeQueryKeys.all, "daily"],
-          [...inkadeQueryKeys.all, "tasks"],
         ],
       },
       {
-        label: "token",
+        label: "task",
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "token", action: "revoked", entityId: "tok_1" },
+          payload: { entity: "task", action: "updated", entityId: "tsk_1" },
         },
-        expectedKeys: [inkadeQueryKeys.tokens(), inkadeQueryKeys.whoami()],
+        expectedKeys: [inkadeQueryKeys.tasksPrefix(), inkadeQueryKeys.entitiesQueryPrefix()],
       },
       {
         label: "preferences",
@@ -519,7 +518,9 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
               id: asWakeEventId("wke_1"),
               workspaceId: asWorkspaceId("ws_default"),
               bindingId: null,
-              documentId: docId,
+              target: { entityType: "document", entityId: docId },
+              targetTitle: "Doc",
+              hop: 0,
               targetAdeKind: "codex",
               targetExternalThreadId: "thr_1",
               targetWorkspacePath: null,
@@ -529,13 +530,14 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
               summary: "Ping",
               formattedPromptText: "Ping",
               sourcePayload: {
-                kind: "inkade.wake.v1",
+                kind: "inkade.wake.v2",
                 wakeId: asWakeEventId("wke_1"),
                 reason: "steering",
                 senderKind: "owner",
                 senderName: "Euan",
-                documentId: docId,
-                documentTitle: "Doc",
+                target: { entityType: "document", entityId: docId },
+                targetTitle: "Doc",
+                hop: 0,
                 summary: "Ping",
                 createdAt: FIXED_TEST_ISO,
               },
@@ -623,11 +625,11 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     const pending = nullableIdQuery(
       undefined,
-      inkadeQueryKeys.spaceSchemaPrefix(),
-      "spaceId is required",
-      (id) => inkadeQueries.spaceSchema(client, id as never),
+      inkadeQueryKeys.workflowStatePrefix(),
+      "stateId is required",
+      (id) => inkadeQueries.workflowState(client, id as never),
     );
-    expect(pending.queryKey).toEqual([...inkadeQueryKeys.spaceSchemaPrefix(), null]);
+    expect(pending.queryKey).toEqual([...inkadeQueryKeys.workflowStatePrefix(), null]);
     expect(pending.enabled).toBe(false);
   });
 

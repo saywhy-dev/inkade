@@ -133,10 +133,10 @@ export function useSidePanelContextSync(
             const prevDrafts = useSidePanelStore.getState().noteDrafts;
             const currentSpaceId = useSidePanelStore.getState().spaceId;
             const nextDrafts: Record<string, string> = {};
-            for (const hl of res.highlights) {
+            for (const hl of res.comments) {
               nextDrafts[hl.id] = dirtyNoteIdsRef.current.has(hl.id)
-                ? (prevDrafts[hl.id] ?? hl.noteMarkdown)
-                : hl.noteMarkdown;
+                ? (prevDrafts[hl.id] ?? hl.bodyMarkdown)
+                : hl.bodyMarkdown;
             }
             const nextSpaces = conn
               ? conn.visibleSpaces.filter((s) => s.archivedAt === null)

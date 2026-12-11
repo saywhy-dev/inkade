@@ -1,59 +1,62 @@
 import { describe, expect, it } from "bun:test";
+import { buildDocumentExportFrontmatter, importMarkdownWithFrontmatter, serializeMarkdownWithFrontmatter } from "./frontmatter.ts";
+import { asDocumentId, asEntityCommentId, asSpaceId, asWorkspaceId } from "./ids.ts";
+import { syncMutationOpSchema } from "./sync/schemas.ts";
 import {
-  HIGHLIGHT_ANCHOR_KINDS,
-  INKADE_TOOL_DEFINITIONS_BY_NAME,
+  COMMENT_ANCHOR_KINDS,
   InboxFeedQuerySchema,
   SYNC_CLASS_A_ENTITY_TYPES,
-  asDocumentId,
-  asHighlightId,
-  asSpaceId,
-  asWorkspaceId,
-  bindAttachmentDocumentInputSchema,
-  buildDocumentExportFrontmatter,
-  createDocumentHighlightInputSchema,
+  bindEntityAttachmentInputSchema,
   createDocumentInputSchema,
+  createEntityCommentInputSchema,
   createTaskInputSchema,
-  importMarkdownWithFrontmatter,
   listTasksQuerySchema,
-  serializeMarkdownWithFrontmatter,
-  syncMutationOpSchema,
   tagParamSchema,
   updateDocumentInputSchema,
   upsertWorkspaceTagInputSchema,
   type ArticleDocument,
-} from "./index.ts";
+} from "./types/index.ts";
 
-describe("Wave 0A core domain contracts", () => {
-  it("enforces highlight anchorKind rules consistently in domain schema and MCP tool", () => {
-    expect(HIGHLIGHT_ANCHOR_KINDS).toEqual(["quote", "document"]);
+describe("V2 Core Domain Contracts", () => {
+  it("enforces EntityComment anchorKind rules cleanly in domain schemas", () => {
+    expect(COMMENT_ANCHOR_KINDS).toEqual(["entity", "text_quote", "pdf_region"]);
     expect(() =>
-      createDocumentHighlightInputSchema.parse({ anchorKind: "quote", quote: "   " }),
-    ).toThrow();
-    expect(() =>
-      createDocumentHighlightInputSchema.parse({ anchorKind: "document", noteMarkdown: "  " }),
-    ).toThrow();
-
-    const parsedDocDiscussion = createDocumentHighlightInputSchema.parse({
-      anchorKind: "document",
-      noteMarkdown: "Please summarize the key claims in section 2.",
-    });
-    expect(parsedDocDiscussion.anchorKind).toBe("document");
-    expect(parsedDocDiscussion.quote).toBe("");
-
-    const mcpTool = INKADE_TOOL_DEFINITIONS_BY_NAME.create_highlight;
-    expect(() =>
-      mcpTool.inputSchema.parse({
-        documentId: "doc_abc12345",
-        anchorKind: "document",
-        noteMarkdown: "",
+      createEntityCommentInputSchema.parse({
+        targetType: "document",
+        targetId: "doc_12345678",
+        anchorKind: "text_quote",
+        anchor: { quote: "   " },
+        bodyMarkdown: "Comment",
       }),
     ).toThrow();
-    const mcpParsed = mcpTool.inputSchema.parse({
-      documentId: "doc_abc12345",
-      anchorKind: "document",
-      noteMarkdown: "Document-level feedback",
+    expect(() =>
+      createEntityCommentInputSchema.parse({
+        targetType: "task",
+        targetId: "tsk_12345678",
+        anchorKind: "entity",
+        bodyMarkdown: "  ",
+      }),
+    ).toThrow();
+
+    const parsedDiscussion = createEntityCommentInputSchema.parse({
+      targetType: "task",
+      targetId: "tsk_12345678",
+      anchorKind: "entity",
+      bodyMarkdown: "Please confirm the SLA threshold on step 2.",
     });
-    expect(mcpParsed.anchorKind).toBe("document");
+    expect(parsedDiscussion.anchorKind).toBe("entity");
+    expect(parsedDiscussion.anchor).toBeUndefined();
+    expect(parsedDiscussion.targetType).toBe("task");
+
+    const parsedQuote = createEntityCommentInputSchema.parse({
+      targetType: "document",
+      targetId: "doc_12345678",
+      anchorKind: "text_quote",
+      anchor: { quote: "key claims in section 2" },
+      bodyMarkdown: "Verify this citation.",
+    });
+    expect(parsedQuote.anchorKind).toBe("text_quote");
+    expect(parsedQuote.anchor?.quote).toBe("key claims in section 2");
   });
 
   it("validates workspace tag schemas and normalizes tag parameters", () => {
@@ -122,34 +125,45 @@ describe("Wave 0A core domain contracts", () => {
     expect(imported.properties.docStatus).toBeUndefined();
   });
 
-  it("validates task provenance, attachment bind, inbox feed query, and new sync ops", () => {
-    const query = listTasksQuerySchema.parse({ docId: "doc_12345678", status: "open" });
-    expect(query.docId).toBe(asDocumentId("doc_12345678"));
+  it("validates first-class task contracts, generalized entity attachment bind, inbox feed query, and V2 sync ops", () => {
+    const query = listTasksQuerySchema.parse({ spaceId: "spc_12345678", statusCategory: "started" });
+    expect(query.spaceId).toBe(asSpaceId("spc_12345678"));
+    expect(query.statusCategory).toBe("started");
 
     const taskInput = createTaskInputSchema.parse({
+      spaceId: "spc_12345678",
       title: "Verify claim",
-      sourceDocId: "doc_12345678",
-      sourceHighlightId: "hl_12345678",
+      sourceKind: "native",
+      dueTimeMin: 1020,
     });
-    expect(taskInput.sourceDocId).toBe(asDocumentId("doc_12345678"));
-    expect(taskInput.sourceHighlightId).toBe(asHighlightId("hl_12345678"));
+    expect(taskInput.sourceKind).toBe("native");
+    expect(taskInput.dueTimeMin).toBe(1020);
+    expect(asEntityCommentId("cmt_12345678")).toBe("cmt_12345678" as ReturnType<typeof asEntityCommentId>);
 
     expect(
-      bindAttachmentDocumentInputSchema.parse({ documentId: "doc_12345678" }).documentId,
-    ).toBe(asDocumentId("doc_12345678"));
+      bindEntityAttachmentInputSchema.parse({
+        entityType: "task",
+        entityId: "tsk_12345678",
+      }),
+    ).toEqual({
+      entityType: "task",
+      entityId: "tsk_12345678",
+      role: "inline",
+    });
 
     const inboxQuery = InboxFeedQuerySchema.parse({
       limit: "25",
       includeRead: "true",
-      kind: "highlight_reply",
+      kind: "comment_reply",
     });
     expect(inboxQuery).toEqual({
       limit: 25,
       includeRead: true,
-      kind: "highlight_reply",
+      kind: "comment_reply",
     });
 
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("workspace_tag");
+    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("entity_tag");
+    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("task");
     expect(
       syncMutationOpSchema.parse({
         kind: "tag.upsert_meta",
@@ -163,10 +177,13 @@ describe("Wave 0A core domain contracts", () => {
     });
     expect(
       syncMutationOpSchema.parse({
-        kind: "attachment.bind_document",
-        entityId: "att_12345678",
-        documentId: "doc_12345678",
+        kind: "attachment.bind_entity",
+        entityId: "eat_12345678",
+        attachmentId: "att_12345678",
+        targetType: "task",
+        targetId: "tsk_12345678",
+        role: "inline",
       }).kind,
-    ).toBe("attachment.bind_document");
+    ).toBe("attachment.bind_entity");
   });
 });

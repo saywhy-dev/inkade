@@ -179,18 +179,24 @@ export function AgentLedgerRow({
   className,
 }: AgentLedgerRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const canRollback = Boolean(entry.reversible && entry.beforeRevisionId);
+  const canRollback = Boolean(
+    entry.reversible && (entry.beforeRevisionId || entry.undoPayload || entry.batchId),
+  );
   const actorLabel =
     entry.tokenName ??
     (entry.principalKind === "user"
       ? t("settings.ledgerPrincipalUser")
       : entry.transport.toUpperCase());
-  const contextLabel = documentLabel ?? entry.summary ?? entry.resource;
-  const restoreLabel = rollingBack
-    ? t("settings.ledgerRestoring")
-    : entry.beforeRevisionId
-      ? t("settings.ledgerRestoreToRev", { rev: formatShortId(entry.beforeRevisionId) })
-      : t("settings.ledgerRestoreAction");
+  const entityLabel = entry.entityType ? t(`entities.${entry.entityType}`) : null;
+  const contextLabel = documentLabel ?? entry.summary ?? (entityLabel ? `${entityLabel} · ${entry.entityId ?? entry.resource}` : entry.resource);
+  let restoreLabel = t("settings.ledgerRestoreAction");
+  if (rollingBack) {
+    restoreLabel = t("settings.ledgerRestoring");
+  } else if (entry.beforeRevisionId) {
+    restoreLabel = t("settings.ledgerRestoreToRev", { rev: formatShortId(entry.beforeRevisionId) });
+  } else if (entry.entityVersionBefore != null) {
+    restoreLabel = t("settings.ledgerRestoreToRev", { rev: `v${entry.entityVersionBefore}` });
+  }
   const reasonKey = resolveIrreversibleReasonKey(entry.irreversibleReason);
   const irreversibleLabel = reasonKey
     ? t(reasonKey)

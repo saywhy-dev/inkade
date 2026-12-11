@@ -6,11 +6,13 @@ import { parseAst, parseKeyValueLinesFallback } from "./ast.ts";
 export const INKADE_VIEW_FENCE_LANG = "inkade-view";
 export const INKADE_PENDING_FENCE_LANG = "inkade-pending";
 export const INKADE_ARTIFACT_FENCE_LANG = "inkade-artifact";
+export const INKADE_TASK_FENCE_LANG = "inkade-task";
 
 export const INKADE_FENCE_LANGS = {
   view: INKADE_VIEW_FENCE_LANG,
   pending: INKADE_PENDING_FENCE_LANG,
   artifact: INKADE_ARTIFACT_FENCE_LANG,
+  task: INKADE_TASK_FENCE_LANG,
 } as const;
 
 export type InkadeFenceKind = keyof typeof INKADE_FENCE_LANGS;
@@ -22,6 +24,8 @@ const FENCE_LANG_ALIAS_MAP: Readonly<Record<string, InkadeFenceKind>> = {
   inkade_pending: "pending",
   "inkade-artifact": "artifact",
   inkade_artifact: "artifact",
+  "inkade-task": "task",
+  inkade_task: "task",
 };
 
 /**
@@ -45,10 +49,11 @@ export function parseFenceYamlOrKv(rawBody: string): Record<string, unknown> {
     if (isPlainRecord(yamlValue)) {
       return yamlValue;
     }
+    return parseKeyValueLinesFallback(safeBody);
   } catch {
-    // Fall back to line-oriented key/value parsing for partial or human-edited fences.
+    // intentional-fallback: fall back to line-oriented key/value parsing for partial or human-edited fences.
+    return parseKeyValueLinesFallback(safeBody);
   }
-  return parseKeyValueLinesFallback(safeBody);
 }
 
 export interface ExtractedFenceContext {

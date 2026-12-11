@@ -50,7 +50,7 @@ export interface MobileCanvasHostEventHandlers {
   readonly onOpenMarginaliaSheet?:
     | ((payload: {
         readonly documentId: string;
-        readonly highlightId?: string | undefined;
+        readonly commentId?: string | undefined;
       }) => void)
     | undefined;
   readonly onDispatchSelection?:
@@ -270,7 +270,7 @@ export function dispatchMobileCanvasToHostMessage(
     case "open_marginalia_sheet":
       handlers.onOpenMarginaliaSheet?.({
         documentId: message.documentId,
-        highlightId: message.highlightId,
+        commentId: message.commentId,
       });
       break;
     case "dispatch_selection":

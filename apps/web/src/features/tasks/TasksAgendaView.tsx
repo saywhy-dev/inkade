@@ -12,9 +12,11 @@ import timeGridPlugin from "@fullcalendar/react/timegrid";
 import {
   formatLocalIsoDate,
   formatScheduledStartMin,
+  isTaskCompleted,
   type Space,
+  type TaskId,
+  type TaskRecord,
   type TaskScheduleSlot,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
@@ -37,21 +39,29 @@ import { useAgendaDragDrop } from "./useAgendaDragDrop.ts";
 import { useAgendaEventProjection } from "./useAgendaEventProjection.ts";
 
 export interface TasksAgendaViewProps {
-  readonly tasks: readonly WorkspaceTaskItem[];
+  readonly tasks: readonly TaskRecord[];
   readonly todayDate: string;
   readonly spacesById: ReadonlyMap<Space["id"], Space>;
   readonly readonly?: boolean | undefined;
-  readonly schedulePendingNodeId?: WorkspaceTaskItem["node"]["id"] | null | undefined;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onQuickAddToSlot?: ((options: { readonly rawText: string; readonly scheduledDate?: string | null; readonly scheduledSlot?: TaskScheduleSlot | null; readonly scheduledStartMin?: number | null }) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly schedulePendingTaskId?: TaskId | null | undefined;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onQuickAddToSlot?:
+    | ((options: {
+        readonly rawText: string;
+        readonly scheduledDate?: string | null;
+        readonly scheduledSlot?: TaskScheduleSlot | null;
+        readonly scheduledStartMin?: number | null;
+      }) => void)
+    | undefined;
+  readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
 const AGENDA_PLUGINS = [timeGridPlugin, dayGridPlugin, interactionPlugin, classicTheme];
 
-function ensureAgendaScrollersFocusable(container: HTMLDivElement): void {
+function ensureAgendaScrollersFocusable(container: HTMLDivElement | null): void {
+  if (!container || !container.isConnected) return;
   for (const el of container.querySelectorAll<HTMLElement>("div")) {
     const style = window.getComputedStyle(el);
     const scrollable =
@@ -154,15 +164,67 @@ function useAgendaCalendarReady(
   return calendarReady;
 }
 
-export function TasksAgendaView({
-  tasks,
+function AgendaCalendarBody({
+  calendarHeight,
+  calendarReady,
+  calendarContainerRef,
+  calendarRef,
   todayDate,
-  readonly = false,
-  schedulePendingNodeId = null,
-  onToggleComplete,
-  onUpdateSchedule,
-  onQuickAddToSlot,
-  onOpenDetail,
+  calendarView,
+  locale,
+  weekStartsOn,
+  readonly,
+  events,
+  dnd,
+  onDatesSet,
+  onEventClick,
+}: {
+  readonly calendarHeight: number | null;
+  readonly calendarReady: boolean;
+  readonly calendarContainerRef: React.RefObject<HTMLDivElement | null>;
+  readonly calendarRef: React.RefObject<CalendarRef | null>;
+  readonly todayDate: string;
+  readonly calendarView: AgendaCalendarViewType;
+  readonly locale: "zh-CN" | "en-US";
+  readonly weekStartsOn: 0 | 1;
+  readonly readonly: boolean;
+  readonly events: ReturnType<typeof useAgendaEventProjection>["calendarEvents"];
+  readonly dnd: ReturnType<typeof useAgendaDragDrop>;
+  readonly onDatesSet: (info: DatesSetInfo) => void;
+  readonly onEventClick: (info: EventClickInfo) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className={cn(
+        "inkade-fc-container h-[556px] min-w-0 overflow-hidden p-2 sm:h-[564px] sm:p-3 md:h-[644px] lg:h-auto lg:min-h-0 lg:flex-1",
+        calendarReady ? "visible" : "invisible",
+        "[&_[data-time$=':30:00']]:border-t-[color-mix(in_srgb,var(--border)_42%,transparent)]",
+        "[&_[data-time$=':15:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
+        "[&_[data-time$=':45:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
+      )}
+      ref={calendarContainerRef}
+    >
+      {calendarHeight !== null ? (
+        <Calendar
+          allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={onDatesSet} dayHeaderContent={renderAgendaDayHeader}
+          droppable={!readonly} editable={!readonly} eventClick={onEventClick} eventContent={renderAgendaEventContent}
+          eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
+          events={events} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight} initialDate={todayDate}
+          initialView={calendarView} locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
+          nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
+          slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
+          slotHeaderInterval="01:00:00" slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinHeight={22}
+          slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function TasksAgendaView({
+  tasks, todayDate, readonly = false, schedulePendingTaskId = null,
+  onToggleComplete, onUpdateSchedule, onQuickAddToSlot, onOpenDetail,
 }: TasksAgendaViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
@@ -170,6 +232,7 @@ export function TasksAgendaView({
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const calendarRef = useRef<CalendarRef | null>(null);
   const calendarContainerRef = useRef<HTMLDivElement | null>(null);
+  const datesSetRafRef = useRef<number | null>(null);
   const anytimeRef = useRef<HTMLDivElement | null>(null);
   const [activeDate, setActiveDate] = useState(todayDate);
   const [calendarView, setCalendarView] = useState<AgendaCalendarViewType>("timeGridDay");
@@ -178,32 +241,38 @@ export function TasksAgendaView({
     end: `${shiftDailyDate(todayDate, 7)}T23:59:59Z`,
   }));
   const [selectedExternal, setSelectedExternal] = useState<SelectedExternalEvent | null>(null);
-  // FullCalendar uses 0 = Sunday / 1 = Monday, matching `preferences.layout.weekStartDay`.
   const weekStartsOn = useUserPreferences().preferences.layout.weekStartDay === "sunday" ? 0 : 1;
 
   const projection = useAgendaEventProjection({ tasks, activeDate, calendarView, visibleRange, readonly });
-  const dnd = useAgendaDragDrop({ anytimeRef, readonly, tasksByTargetId: projection.tasksByTargetId, onUpdateSchedule });
+  const dnd = useAgendaDragDrop({ anytimeRef, readonly, tasksById: projection.tasksById, onUpdateSchedule });
   const calendarHeight = useAgendaCalendarHeight(calendarContainerRef, isLgUp, isMdUp);
   const calendarReady = useAgendaCalendarReady(calendarContainerRef, calendarHeight, calendarView, isLgUp, isMdUp, activeDate);
+
+  useEffect(() => () => {
+    if (datesSetRafRef.current !== null) {
+      window.cancelAnimationFrame(datesSetRafRef.current);
+      datesSetRafRef.current = null;
+    }
+  }, []);
 
   const handleDatesSet = (info: DatesSetInfo): void => {
     const nextCurrentDate = formatLocalIsoDate(info.view.currentStart);
     setActiveDate((prev) => (prev === nextCurrentDate ? prev : nextCurrentDate));
     setVisibleRange((prev) => (prev.start === info.startStr && prev.end === info.endStr ? prev : { start: info.startStr, end: info.endStr }));
-    const container = calendarContainerRef.current;
-    if (container) {
-      window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(container));
+    if (datesSetRafRef.current !== null) {
+      window.cancelAnimationFrame(datesSetRafRef.current);
     }
+    datesSetRafRef.current = window.requestAnimationFrame(() => {
+      datesSetRafRef.current = null;
+      ensureAgendaScrollersFocusable(calendarContainerRef.current);
+    });
   };
-
   const handleEventClick = (info: EventClickInfo): void => {
     const ext = info.event.extendedProps as Partial<AgendaEventExt>;
-    if (ext.kind === "task" && ext.item) return void onOpenDetail?.(ext.item);
+    if (ext.kind === "task" && ext.task) return void onOpenDetail?.(ext.task);
     if (ext.kind === "external" && ext.instance) {
       setSelectedExternal({
-        title: ext.instance.title,
-        calendarName: ext.subscriptionName ?? "",
-        location: ext.instance.location ?? null,
+        title: ext.instance.title, calendarName: ext.subscriptionName ?? "", location: ext.instance.location ?? null,
         timeText: info.event.start ? formatScheduledStartMin(info.event.start.getHours() * 60 + info.event.start.getMinutes()) : t("tasks.agendaUnscheduledForDay"),
       });
     }
@@ -211,53 +280,12 @@ export function TasksAgendaView({
 
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch" data-testid="tasks-agenda-view">
-      <AgendaAnytimeRail
-        anytimeRef={anytimeRef} anytimeTasks={projection.anytimeTasks} isMdUp={isMdUp} onOpenDetail={onOpenDetail}
-        onQuickAdd={onQuickAddToSlot ? (rawText) => onQuickAddToSlot({ rawText, scheduledDate: null, scheduledSlot: null }) : undefined}
-        onToggleComplete={onToggleComplete} onUpdateSchedule={onUpdateSchedule} readonly={readonly}
-        schedulePendingNodeId={schedulePendingNodeId} todayDate={todayDate}
-      />
+      <AgendaAnytimeRail anytimeRef={anytimeRef} anytimeTasks={projection.anytimeTasks} isMdUp={isMdUp} onOpenDetail={onOpenDetail} onQuickAdd={onQuickAddToSlot ? (rawText) => onQuickAddToSlot({ rawText, scheduledDate: null, scheduledSlot: null }) : undefined} onToggleComplete={onToggleComplete} onUpdateSchedule={onUpdateSchedule} readonly={readonly} schedulePendingTaskId={schedulePendingTaskId} todayDate={todayDate} />
       <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card lg:order-2 lg:min-h-0">
-        <AgendaCalendarToolbar
-          activeDate={activeDate} calendarView={calendarView} externalCount={projection.externalEvents.length}
-          onNext={() => calendarRef.current?.getApi().next() ?? setActiveDate((d) => shiftDailyDate(d, 1))}
-          onPrev={() => calendarRef.current?.getApi().prev() ?? setActiveDate((d) => shiftDailyDate(d, -1))}
-          onSwitchView={(nextView) => {
-            setCalendarView(nextView);
-            calendarRef.current?.getApi().changeView(nextView);
-          }}
-          onToday={() => calendarRef.current?.getApi().today() ?? setActiveDate(todayDate)}
-          plannedCount={projection.activeDayTasks.filter((item) => item.node.checked === false).length}
-          readonly={readonly} todayDate={todayDate} totalPlannedMin={projection.totalPlannedMin} visibleRange={visibleRange}
-        />
+        <AgendaCalendarToolbar activeDate={activeDate} calendarView={calendarView} externalCount={projection.externalEvents.length} onNext={() => calendarRef.current?.getApi().next() ?? setActiveDate((d) => shiftDailyDate(d, 1))} onPrev={() => calendarRef.current?.getApi().prev() ?? setActiveDate((d) => shiftDailyDate(d, -1))} onSwitchView={(nextView) => { setCalendarView(nextView); calendarRef.current?.getApi().changeView(nextView); }} onToday={() => calendarRef.current?.getApi().today() ?? setActiveDate(todayDate)} plannedCount={projection.activeDayTasks.filter((task) => !isTaskCompleted(task)).length} readonly={readonly} todayDate={todayDate} totalPlannedMin={projection.totalPlannedMin} visibleRange={visibleRange} />
         {!isMdUp && <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">{t("tasks.agendaTapHint")}</p>}
         <SelectedExternalEventBanner onClose={() => setSelectedExternal(null)} selectedExternal={selectedExternal} />
-        <div
-          className={cn(
-            "inkade-fc-container h-[556px] min-w-0 overflow-hidden p-2 sm:h-[564px] sm:p-3 md:h-[644px] lg:h-auto lg:min-h-0 lg:flex-1",
-            calendarReady ? "visible" : "invisible",
-            "[&_[data-time$=':30:00']]:border-t-[color-mix(in_srgb,var(--border)_42%,transparent)]",
-            "[&_[data-time$=':15:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
-            "[&_[data-time$=':45:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
-          )}
-          ref={calendarContainerRef}
-        >
-          {calendarHeight !== null ? (
-            <Calendar
-              allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
-              dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
-              eventClick={handleEventClick} eventContent={renderAgendaEventContent}
-              eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
-              events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
-              initialDate={todayDate} initialView={calendarView}
-              locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
-              nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
-              slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-              slotHeaderInterval="01:00:00" slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinHeight={22}
-              slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
-            />
-          ) : null}
-        </div>
+        <AgendaCalendarBody calendarContainerRef={calendarContainerRef} calendarHeight={calendarHeight} calendarReady={calendarReady} calendarRef={calendarRef} calendarView={calendarView} dnd={dnd} events={projection.calendarEvents} locale={locale} onDatesSet={handleDatesSet} onEventClick={handleEventClick} readonly={readonly} todayDate={todayDate} weekStartsOn={weekStartsOn} />
       </div>
     </div>
   );

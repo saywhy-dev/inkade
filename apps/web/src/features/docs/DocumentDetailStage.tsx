@@ -1,21 +1,15 @@
 import {
   asDocumentId,
-  type DocumentId,
   type DocumentRecord,
-  type HighlightId,
+  type EntityCommentId,
   type ViewQueryRequestInput,
 } from "@inkade/core";
 import type { MarginaliaAnchorPosition } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
 import type React from "react";
 import { useMemo } from "react";
-import {
-  notifyAttachmentMetaReady,
-  stageOfflineImageAttachment,
-  useResolveDomAttachmentImages,
-} from "../../lib/attachment-resolver.ts";
+import { useResolveDomAttachmentImages } from "../../lib/attachment-resolver.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -25,74 +19,32 @@ import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import {
   buildDocumentRailMarginaliaProps,
-  buildSharedHighlightContext,
-  type LinkedHighlightTaskSummary,
+  buildSharedCommentContext,
+  type LinkedCommentTaskSummary,
 } from "./document-marginalia-bridge.ts";
 import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
+import {
+  resolveWikilinkTargetId,
+  uploadDocumentAttachmentWithOfflineFallback,
+  useDocumentTaskEmbedHandlers,
+} from "./useDocumentTaskEmbedHandlers.ts";
 
-export { buildDocumentRailMarginaliaProps, buildSharedHighlightContext };
+export { buildDocumentRailMarginaliaProps, uploadDocumentAttachmentWithOfflineFallback };
 
 export interface DocumentDetailStageProps {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
-  readonly hoveredHighlightId?: HighlightId | null | undefined;
-  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly hoveredCommentId?: EntityCommentId | null | undefined;
+  readonly linkedTasksByCommentId?: Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> | undefined;
   readonly marginRailActive?: boolean | undefined;
   readonly shouldSubmitReplyOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
-  readonly onHoverHighlight?: ((hlId: HighlightId | null) => void) | undefined;
+  readonly onHoverComment?: ((commentId: EntityCommentId | null) => void) | undefined;
   readonly onReaderAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
   readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
   readonly onOpenSecuritySettings: () => void;
-}
-
-export async function uploadDocumentAttachmentWithOfflineFallback(options: {
-  readonly file: File;
-  readonly targetDocId: string | null;
-  readonly client: DocumentDetailState["client"];
-  readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
-}): Promise<{ url: string; filename: string } | null> {
-  const { file, targetDocId, client, offlineEngine } = options;
-  if (!targetDocId) return null;
-  const documentId = asDocumentId(targetDocId);
-  const stageOffline = async (): Promise<{ url: string; filename: string } | null> => {
-    if (!offlineEngine) return null;
-    const staged = await stageOfflineImageAttachment(offlineEngine, { documentId, file });
-    notifyAttachmentMetaReady(staged.attachmentId);
-    return { url: staged.url, filename: staged.filename };
-  };
-  const isOffline =
-    (offlineEngine !== null && offlineEngine.getState().online === false) ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
-  if (isOffline && offlineEngine) return stageOffline();
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const uploaded = await client.attachments.upload({
-      documentId,
-      filename: file.name,
-      mimeType: file.type || "application/octet-stream",
-      data: bytes,
-    });
-    notifyAttachmentMetaReady(uploaded.attachment.id);
-    return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
-  } catch (err) {
-    if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();
-    throw err;
-  }
-}
-
-function resolveWikilinkTargetId(state: DocumentDetailState, targetSlugOrTitle: string): DocumentId | null {
-  const cleanTitle = (targetSlugOrTitle.split("#")[0] ?? targetSlugOrTitle).trim().toLowerCase();
-  if (!cleanTitle) return null;
-  const match = state.workspaceDocs.find(
-    (item) =>
-      item.slug.toLowerCase() === cleanTitle ||
-      item.title.trim().toLowerCase() === cleanTitle ||
-      item.id.toLowerCase() === cleanTitle,
-  );
-  return match?.id ?? null;
 }
 
 function handleDocStageWikilinkClick(
@@ -122,15 +74,17 @@ function buildArticleEditBridgeActions({
   state,
   doc,
   offlineEngine,
+  taskEmbed,
   onQueryInkadeView,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
   onOpenSecuritySettings,
 }: DocumentDetailStageProps & {
   readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+  readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
 }): React.ComponentProps<typeof DocumentArticleEditStage>["actions"] {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
-  const ctx = buildSharedHighlightContext(state, doc);
+  const ctx = buildSharedCommentContext(state, doc);
 
   const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
     try {
@@ -154,21 +108,36 @@ function buildArticleEditBridgeActions({
   };
 
   return {
-    onAddHighlightComment: ctx.highlightActions.onAddComment,
+    onAddComment: ctx.commentActions.onAddComment,
     onAiRewriteStream: ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
       client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal }),
     onAskAgent: ctx.askForAnchor,
-    onAskFromHighlight: (hl) => ctx.askForAnchor({ quote: hl.quote }),
-    onBatchSendHighlights: review.handleBatchSendHighlights,
-    onBindAdeThread: (query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title }),
+    onAskFromComment: (comment) => ctx.askForAnchor({ quote: comment.anchor?.quote ?? "" }),
+    onBatchSendComments: review.handleBatchSendComments,
+    onBindAdeThread: (query) =>
+      state.openDispatch({
+        target: { entityType: "document", entityId: doc.id },
+        spaceId: doc.spaceId,
+        title: doc.title,
+        excerpt: query.trim() || doc.title,
+        defaultTitle: query.trim() || doc.title,
+      }),
     onChangeMarkdown: draft.handleDraftMarkdownChange,
-    onConvertToTask: (hl) => review.handleConvertHighlightToTask(hl, doc.spaceId),
-    onCreateHighlight: ctx.highlightActions.onCreate,
+    onConvertToTask: (comment) => review.handleConvertCommentToTask(comment, doc.spaceId),
+    onCreateComment: ctx.commentActions.onCreate,
     onCreateLinkedDocument: handleCreateLinkedDocument,
     onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
-    onDeleteHighlight: ctx.highlightActions.onDelete,
+    onDeleteComment: ctx.commentActions.onDelete,
     onDirtyChange: () => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } },
-    onDispatchAde: ({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) }),
+    onDispatchAde: ({ anchor, instruction }) =>
+      state.openDispatch({
+        target: { entityType: "document", entityId: doc.id },
+        spaceId: doc.spaceId,
+        title: doc.title,
+        selectionAnchor: anchor,
+        excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote,
+        defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
+      }),
     onExtractBlockToDocument: (payload) => {
       void (async () => {
         const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
@@ -180,59 +149,66 @@ function buildArticleEditBridgeActions({
     },
     onFindOpenChange: stage.setFindOpen,
     onFocusTitle: () => stage.titleRef.current?.focusEnd(),
-    onHighlightSelection: ({ quote, color }) => ctx.highlightActions.onCreate({ quote, prefixContext: "", suffixContext: "", color }),
+    onHighlightSelection: ({ quote, color }) =>
+      ctx.commentActions.onCreate({ quote, prefixContext: "", suffixContext: "", color: color === "blue" ? "sky" : color }),
     onIssueArtifactTicket,
     onModeChange: stage.setEditorMode,
     onOpenAiSettings: () => navigation.openSettings?.("rag"),
     onOpenBinding: (binding) => state.openBindingTarget(binding),
     onOpenDocument: (targetId) => navigation.openDocument(targetId),
     onOpenSecuritySettings,
+    onOpenTask: taskEmbed.onOpenTask,
     onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
+    onPromoteChecklistToTask: state.isReadOnly ? undefined : taskEmbed.onPromoteChecklistToTask,
     onQueryInkadeView,
-    onReopenHighlight: ctx.highlightActions.onReopen,
+    onQuickCreateTask: state.isReadOnly ? undefined : taskEmbed.onQuickCreateTask,
+    onReopenComment: ctx.commentActions.onReopen,
     onResolveConflict: () => state.openInspectorTarget("revisions"),
-    onResolveHighlight: ctx.highlightActions.onResolve,
+    onResolveComment: ctx.commentActions.onResolve,
     onSave: stage.handleImmediateSave,
-    onScrollToHighlight: stage.scrollToHighlight,
-    onSelectHighlight: ctx.highlightActions.onSelect,
-    onSendToAgent: review.handleSendHighlightToAgent,
+    onScrollToComment: stage.scrollToComment,
+    onSelectComment: ctx.commentActions.onSelect,
+    onSendToAgent: review.handleSendCommentToAgent,
     onShowToolbarChange: stage.setShowFormatBar,
-    onStatusFilterChange: ctx.highlightActions.onStatusFilterChange,
+    onStatusFilterChange: ctx.commentActions.onStatusFilterChange,
     onSubmitArtifactComment,
     onToggleLinkedTask: review.handleToggleLinkedTask,
-    onUpdateHighlight: ctx.highlightActions.onUpdate,
+    onToggleTaskComplete: state.isReadOnly ? undefined : taskEmbed.onToggleTaskComplete,
+    onUpdateComment: ctx.commentActions.onUpdate,
     onUploadError: (error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error),
     onUploadFile: handleUploadFile,
+    resolveTask: taskEmbed.resolveTask,
   };
 }
 
 function DocumentArticleEditBridge(
   props: DocumentDetailStageProps & {
     readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+    readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
   },
 ): React.ReactElement {
   const { state, doc } = props;
   const { draft, stage, review } = state;
-  const ctx = buildSharedHighlightContext(state, doc);
+  const ctx = buildSharedCommentContext(state, doc);
   const actions = buildArticleEditBridgeActions(props);
 
   return (
     <DocumentArticleEditStage
       actions={actions}
       marginalia={{
-        activeHighlightId: stage.activeHighlightId,
+        activeCommentId: stage.activeCommentId,
         anchorPositions: stage.editorAnchorPositions,
-        batchSending: review.batchSendHighlightsMutation.isPending,
+        batchSending: review.batchSendCommentsMutation.isPending,
         bindings: ctx.sharedBindings,
         bridgeSessions: stage.onlineBridgeSessions,
-        commentsByHighlightId: review.commentsByHighlightId,
+        comments: ctx.sharedComments,
         deliveryReceipts: review.deliveryReceipts,
-        highlights: ctx.sharedHighlights,
-        linkedTasksByHighlightId: props.linkedTasksByHighlightId,
+        linkedTasksByCommentId: props.linkedTasksByCommentId,
         marginRailActive: props.marginRailActive,
-        replyingHighlightId: ctx.replyingHighlightId,
-        sendingHighlightId: ctx.sendingHighlightId,
-        statusFilter: stage.highlightStatusFilter,
+        repliesByCommentId: ctx.repliesByCommentId,
+        replyingCommentId: ctx.replyingCommentId,
+        sendingCommentId: ctx.sendingCommentId,
+        statusFilter: stage.commentStatusFilter,
       }}
       session={{
         autosaveStatus: draft.autosaveStatus,
@@ -263,8 +239,8 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   const {
     state,
     doc,
-    hoveredHighlightId,
-    onHoverHighlight,
+    hoveredCommentId,
+    onHoverComment,
     onReaderAnchorPositionsChange,
     onQueryInkadeView,
     onIssueArtifactTicket,
@@ -283,6 +259,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
     return { ...doc, contentMarkdown: restored.contentMarkdown };
   }, [doc, state.documentId, workspaceScope]);
   useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, displayDoc.contentMarkdown);
+  const taskEmbed = useDocumentTaskEmbedHandlers(state, displayDoc);
 
   if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
     return (
@@ -296,7 +273,15 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onCopyBlockLink={(nodeId, deepLink) => stage.handleCopyBlockLink(nodeId, deepLink)}
         onCreateMirror={stage.handleCreateOutlineMirror} onCreatePdfAnnotation={stage.handleCreatePdfAnnotation}
         onDeletePdfAnnotation={stage.handleDeletePdfAnnotation}
-        onDispatchNode={(node) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, nodeId: node.id, excerpt: node.contentText || node.contentMarkdown })}
+        onDispatchNode={(node) =>
+          state.openDispatch({
+            target: { entityType: "document", entityId: doc.id },
+            spaceId: doc.spaceId,
+            title: doc.title,
+            nodeId: node.id,
+            excerpt: node.contentText || node.contentMarkdown,
+          })
+        }
         onDistillPdfPage={stage.handleDistillPdfPage} onFindOpenChange={stage.setFindOpen}
         onOpenBlockDeepLink={stage.handleOpenBlockDeepLink} onOpenDocument={(targetSlugOrId) => stage.handleOpenWikilink(targetSlugOrId)}
         onOpenMirroredSource={(mirrorId) => void stage.handleOpenMirroredSource(mirrorId)} onOpenPdfCitation={stage.handleOpenPdfCitation}
@@ -308,35 +293,35 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   }
 
   if (stage.editing) {
-    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} />;
+    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} taskEmbed={taskEmbed} />;
   }
 
-  const ctx = buildSharedHighlightContext(state, doc);
+  const ctx = buildSharedCommentContext(state, doc);
   return (
     <ArticleReader
-      activeHighlightId={stage.activeHighlightId}
+      activeCommentId={stage.activeCommentId}
       agentActions={{
-        batchSendingHighlights: review.batchSendHighlightsMutation.isPending,
+        batchSendingComments: review.batchSendCommentsMutation.isPending,
         onAskAgent: ctx.askForAnchor,
-        onBatchSendHighlights: review.handleBatchSendHighlights,
+        onBatchSendComments: review.handleBatchSendComments,
         onMarkAgentUpdateRead: () => review.markAgentReadMutation.mutate(),
         onOpenBinding: (binding) => state.openBindingTarget(binding),
-        onSendToAgent: review.handleSendHighlightToAgent,
+        onSendToAgent: review.handleSendCommentToAgent,
         onViewDiff: () => { review.setReviewMode("inline"); review.setShowAgentDiff((prev) => !prev); },
       }}
       artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
       bindings={ctx.sharedBindings} bridgeSessions={stage.onlineBridgeSessions}
-      commentsByHighlightId={review.commentsByHighlightId} deliveryReceipts={review.deliveryReceipts}
+      commentActions={{
+        ...ctx.commentActions,
+        onAnchorPositionsChange: onReaderAnchorPositionsChange,
+      }}
+      comments={ctx.sharedComments}
+      deliveryReceipts={review.deliveryReceipts}
       document={{ ...displayDoc, unreadAgentUpdate: false }} embeddedInCanvas
       enableKeyboardNav={!review.showAgentDiff}
       hideTitleHeader hideTypographyControl
-      highlightActions={{
-        ...ctx.highlightActions,
-        onAnchorPositionsChange: onReaderAnchorPositionsChange,
-      }}
-      highlights={ctx.sharedHighlights}
-      hoveredHighlightId={hoveredHighlightId}
-      linkedTasksByHighlightId={props.linkedTasksByHighlightId}
+      hoveredCommentId={hoveredCommentId}
+      linkedTasksByCommentId={props.linkedTasksByCommentId}
       marginRailActive={props.marginRailActive}
       navigationActions={{
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
@@ -346,15 +331,23 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
       }}
       onChangeTypographyPrefs={stage.handleTypographyChange}
-      onConvertToTask={(hl) => review.handleConvertHighlightToTask(hl, doc.spaceId)}
-      onHoverHighlight={onHoverHighlight}
+      onConvertToTask={(comment) => review.handleConvertCommentToTask(comment, doc.spaceId)}
+      onHoverComment={onHoverComment}
       onToggleLinkedTask={review.handleToggleLinkedTask}
       readerFont={stage.typographyPrefs.fontFamily}
       readerFontSize={stage.typographyPrefs.fontSize} readerMeasure={stage.typographyPrefs.measure}
-      readOnly={state.isReadOnly} replyingHighlightId={ctx.replyingHighlightId} sendingHighlightId={ctx.sendingHighlightId}
+      readOnly={state.isReadOnly}
+      repliesByCommentId={ctx.repliesByCommentId}
+      replyingCommentId={ctx.replyingCommentId}
+      sendingCommentId={ctx.sendingCommentId}
       shouldSubmitReplyOnKeyDown={props.shouldSubmitReplyOnKeyDown}
       showMarginaliaRail={false} showToc={false}
-      spaces={state.spaces} statusFilter={stage.highlightStatusFilter} suppressInnerSepiaBox
+      spaces={state.spaces} statusFilter={stage.commentStatusFilter} suppressInnerSepiaBox
+      taskActions={{
+        resolveTask: taskEmbed.resolveTask,
+        onToggleTaskComplete: state.isReadOnly ? undefined : taskEmbed.onToggleTaskComplete,
+        onOpenTask: taskEmbed.onOpenTask,
+      }}
       theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
     />
   );

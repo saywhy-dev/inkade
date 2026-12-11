@@ -29,6 +29,7 @@ const PRIMARY_NAV_SPECS: Readonly<Partial<Record<PrimaryNavItemId, WorkspaceNavI
     WORKSPACE_NAV_ITEMS.filter((item) => item.inPrimarySidebar).map((item) => [item.id, item]),
   );
 
+const PROJECTS_NAV_SPEC = WORKSPACE_NAV_ITEMS.find((item) => item.id === "projects");
 const GRAPH_NAV_SPEC = WORKSPACE_NAV_ITEMS.find((item) => item.id === "graph");
 
 function PrimaryNavEntryIcon({
@@ -213,6 +214,25 @@ export function SidebarPrimaryNavSection({
               />
             );
           })}
+          {PROJECTS_NAV_SPEC ? (
+            <SidebarNavLink
+              active={matchesNavRoute(PROJECTS_NAV_SPEC, pathname, false)}
+              icon={
+                <PrimaryNavEntryIcon
+                  active={matchesNavRoute(PROJECTS_NAV_SPEC, pathname, false)}
+                  hasAttentionThreads={false}
+                  runningThreadsCount={0}
+                  showThreadsIndicator={false}
+                  spec={PROJECTS_NAV_SPEC}
+                />
+              }
+              key="projects"
+              label={t(PROJECTS_NAV_SPEC.labelKey)}
+              onNavigate={onCloseDrawers}
+              shortcut={PROJECTS_NAV_SPEC.chord}
+              to={WORKSPACE_NAV_ROUTE_MAP.projects}
+            />
+          ) : null}
         </GlideHighlight>
         <SidebarOverflowNavMenu
           hasAttentionThreads={hasAttentionThreads}

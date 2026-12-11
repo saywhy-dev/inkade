@@ -2,9 +2,10 @@ export {
   ArticleReader,
   type ArticleReaderAgentActions,
   type ArticleReaderArtifactActions,
-  type ArticleReaderHighlightActions,
+  type ArticleReaderCommentActions,
   type ArticleReaderNavigationActions,
   type ArticleReaderProps,
+  type ArticleReaderTaskActions,
 } from "./ArticleReader.tsx";
 export {
   MemoizedMarkdownProse,

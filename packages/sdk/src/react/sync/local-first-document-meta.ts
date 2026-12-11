@@ -101,10 +101,7 @@ function applyOptimisticMetaPatch(
       ? { properties: mergeDocumentProperties(existingDoc.properties, vars.propertiesPatch) }
       : {}),
     ...(vars.triagePatch !== undefined
-      ? {
-          triage: mergeDocumentTriage(existingDoc.triage, vars.triagePatch),
-          unreadAgentUpdate: vars.triagePatch.markedUnread ?? existingDoc.unreadAgentUpdate,
-        }
+      ? { triage: mergeDocumentTriage(existingDoc.triage, vars.triagePatch) }
       : {}),
     updatedAt: nowIso,
   };
@@ -172,7 +169,8 @@ export function useLocalFirstPatchDocumentMeta(
             buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              documentId: updatedDoc.id,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
             }),
@@ -271,7 +269,8 @@ export function useLocalFirstTrashRestoreDocument(
             buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              documentId: updatedDoc.id,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
             }),

@@ -10,8 +10,8 @@ import {
 } from "@inkade/core";
 import { publicSites } from "../../schema/sqlite.ts";
 import type { CreatePublicSiteRecordInput, PublicSiteRepo } from "../ports/public-site.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapPublicSiteRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapPublicSiteRow } from "./mappers/workspace.ts";
 
 export class SqlitePublicSiteRepo implements PublicSiteRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -168,4 +168,8 @@ export class SqlitePublicSiteRepo implements PublicSiteRepo {
         .run();
     });
   }
+}
+
+export function createSqlitePublicSiteRepo(ctx: SqliteRepoContext): PublicSiteRepo {
+  return new SqlitePublicSiteRepo(ctx);
 }

@@ -1,7 +1,9 @@
 import type {
+  ProjectId,
   TaskPriority,
   TaskRecurrenceRule,
   TaskScheduleSlot,
+  WorkflowStateId,
 } from "@inkade/core";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { formatTimestamp } from "../shell/dates.ts";
@@ -24,6 +26,8 @@ export interface TaskSchedulePatch {
   readonly priority?: TaskPriority | null | undefined;
   readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
   readonly dueDate?: string | null | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
+  readonly projectId?: ProjectId | null | undefined;
 }
 
 export const START_TIME_PRESETS: readonly number[] = [9 * 60, 14 * 60, 19 * 60 + 30];
@@ -50,7 +54,7 @@ function formatMonthDayLabel(ymd: string): string {
 
 export function buildQuickSchedulePresets(
   todayStr: string,
-  currentSlot: TaskScheduleSlot | null,
+  _currentSlot: TaskScheduleSlot | null,
 ): readonly SchedulePresetDescriptor[] {
   const tomorrowDate = computeDeferTargetDate(todayStr, "tomorrow");
   const nextWeekDate = computeDeferTargetDate(todayStr, "next_monday");
@@ -64,7 +68,6 @@ export function buildQuickSchedulePresets(
       dateLabel: formatMonthDayLabel(todayStr),
       patch: {
         scheduledDate: todayStr,
-        ...(currentSlot === null ? { scheduledSlot: "today" } : {}),
       },
     },
     {

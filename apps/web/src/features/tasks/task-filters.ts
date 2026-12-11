@@ -1,10 +1,11 @@
 import {
   TASK_RECURRENCE_RULES,
+  type ProjectId,
   type SavedViewTaskFilter,
   type SpaceId,
   type TaskPriority,
   type TasksStatusFilter,
-  type TaskSourceEngine,
+  type WorkflowStateId,
 } from "@inkade/core";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import {
@@ -24,8 +25,9 @@ import type {
 
 export interface TaskFilterState {
   readonly status: TaskStatusFilter;
+  readonly statusId: WorkflowStateId | null;
   readonly priority: TaskPriority | null;
-  readonly sourceEngine: TaskSourceEngine | null;
+  readonly projectId: ProjectId | null;
   readonly spaceId: SpaceId | null;
   readonly tag: string | null;
   readonly query: string;
@@ -33,8 +35,9 @@ export interface TaskFilterState {
 
 export const DEFAULT_TASK_FILTER_STATE: TaskFilterState = {
   status: "open",
+  statusId: null,
   priority: null,
-  sourceEngine: null,
+  projectId: null,
   spaceId: null,
   tag: null,
   query: "",
@@ -42,8 +45,9 @@ export const DEFAULT_TASK_FILTER_STATE: TaskFilterState = {
 
 export function countActiveTaskFilters(filters: TaskFilterState): number {
   return (
+    (filters.statusId !== null ? 1 : 0) +
     (filters.priority !== null ? 1 : 0) +
-    (filters.sourceEngine !== null ? 1 : 0) +
+    (filters.projectId !== null ? 1 : 0) +
     (filters.spaceId !== null ? 1 : 0) +
     (filters.tag !== null ? 1 : 0)
   );
@@ -51,10 +55,11 @@ export function countActiveTaskFilters(filters: TaskFilterState): number {
 
 export function serializeTaskFilterToUrl(
   filters: TaskFilterState,
-): Pick<TasksViewUrlState, "priority" | "engine" | "space" | "tag" | "q"> {
+): Pick<TasksViewUrlState, "statusId" | "priority" | "project" | "space" | "tag" | "q"> {
   return {
+    statusId: filters.statusId ?? undefined,
     priority: filters.priority ?? undefined,
-    engine: filters.sourceEngine ?? undefined,
+    project: filters.projectId ?? undefined,
     space: filters.spaceId ?? undefined,
     tag: filters.tag ?? undefined,
     q: filters.query.length > 0 ? filters.query : undefined,
@@ -84,13 +89,18 @@ export function serializeTaskFilterToSavedView(
     boardGroup: options.boardGroupBy,
     group: options.groupFilter,
     status: resolvedStatus,
+    ...(scalars.statusIdFilter !== null ? { statusId: scalars.statusIdFilter } : {}),
     ...(scalars.priorityFilter !== null ? { priority: scalars.priorityFilter } : {}),
-    ...(scalars.sourceEngineFilter !== null ? { sourceEngine: scalars.sourceEngineFilter } : {}),
+    ...(scalars.projectFilter !== null ? { projectId: scalars.projectFilter } : {}),
     ...(scalars.spaceFilter !== null ? { spaceId: scalars.spaceFilter } : {}),
     ...(scalars.tagFilter ? { tag: scalars.tagFilter } : {}),
     ...(cleanQuery ? { query: cleanQuery } : {}),
     ...(savedRules.length > 0 ? { rules: savedRules } : {}),
   };
+}
+
+function toTasksBoardGroupMode(raw: SavedViewTaskFilter["boardGroup"]): TasksBoardGroupMode {
+  return raw === "priority" ? "priority" : "schedule";
 }
 
 export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
@@ -114,13 +124,14 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
 
     return {
       viewMode: tf.viewMode ?? "list",
-      boardGroup: tf.boardGroup ?? "schedule",
+      boardGroup: toTasksBoardGroupMode(tf.boardGroup),
       group: tf.group ?? "all",
       resolvedStatus,
       filterState: {
         status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+        statusId: scalars.statusIdFilter,
         priority: scalars.priorityFilter,
-        sourceEngine: scalars.sourceEngineFilter,
+        projectId: scalars.projectFilter,
         spaceId: scalars.spaceFilter,
         tag: scalars.tagFilter ? scalars.tagFilter : null,
         query: tf.query ?? "",
@@ -133,15 +144,16 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
     tf.status === "completed" ? "done" : (tf.status ?? "all");
   const filterState: TaskFilterState = {
     status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+    statusId: tf.statusId ?? null,
     priority: tf.priority ?? null,
-    sourceEngine: tf.sourceEngine && tf.sourceEngine !== "all" ? tf.sourceEngine : null,
+    projectId: tf.projectId ?? null,
     spaceId: tf.spaceId ?? null,
     tag: tf.tag ?? null,
     query: tf.query ?? "",
   };
   return {
     viewMode: tf.viewMode ?? "list",
-    boardGroup: tf.boardGroup ?? "schedule",
+    boardGroup: toTasksBoardGroupMode(tf.boardGroup),
     group: tf.group ?? "all",
     resolvedStatus,
     filterState,

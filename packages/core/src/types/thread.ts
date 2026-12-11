@@ -1,12 +1,10 @@
 import { z } from "zod";
 import {
   ID_PREFIXES,
-  documentIdSchema,
   idSchema,
-  outlineNodeIdSchema,
+  spaceIdSchema,
   threadBindingIdSchema,
-  type DocumentId,
-  type OutlineNodeId,
+  type SpaceId,
   type ThreadBindingId,
   type WorkspaceId,
 } from "../ids.ts";
@@ -14,9 +12,11 @@ import {
   DEFAULT_HOST_KIND,
   adeKindSchema,
   adeThreadStatusSchema,
+  entityRefSchema,
   isoTimestampSchema,
   type AdeKind,
   type AdeThreadStatus,
+  type EntityRef,
 } from "./common.ts";
 import { diffPreviewSchema } from "./document.ts";
 
@@ -46,6 +46,27 @@ export const agentStepItemSchema = z.object({
   sources: z.array(agentStepSourceSchema).optional(),
 });
 export type AgentStepItem = z.infer<typeof agentStepItemSchema>;
+
+export const AGENT_ACTIVITY_KINDS = [
+  "thought",
+  "action",
+  "plan",
+  "elicitation",
+  "response",
+  "error",
+] as const;
+export type AgentActivityKind = (typeof AGENT_ACTIVITY_KINDS)[number];
+export const agentActivityKindSchema = z.enum(AGENT_ACTIVITY_KINDS);
+
+export const agentActivityItemSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  kind: agentActivityKindSchema,
+  summary: z.string().trim().min(1).max(2000),
+  detail: z.string().max(16_000).nullable().optional(),
+  createdAt: isoTimestampSchema,
+  meta: z.record(z.string(), z.unknown()).optional(),
+});
+export type AgentActivityItem = z.infer<typeof agentActivityItemSchema>;
 
 export const AGENT_APPROVAL_RISKS = ["low", "medium", "high"] as const;
 export type AgentApprovalRisk = (typeof AGENT_APPROVAL_RISKS)[number];
@@ -96,10 +117,10 @@ export type AgentSteeringNote = z.infer<typeof agentSteeringNoteSchema>;
 export interface AdeThreadBinding {
   readonly id: ThreadBindingId;
   readonly workspaceId: WorkspaceId;
-  readonly documentId: DocumentId;
-  readonly documentTitle?: string | null | undefined;
-  readonly nodeId: OutlineNodeId | null;
-  readonly selectionAnchor: SelectionAnchor | null;
+  readonly spaceId: SpaceId;
+  readonly target: EntityRef;
+  readonly targetTitle?: string | null | undefined;
+  readonly anchor?: Record<string, unknown> | null | undefined;
   readonly adeKind: AdeKind;
   readonly externalWorkspaceId: string | null;
   readonly externalThreadId: string;
@@ -113,14 +134,19 @@ export interface AdeThreadBinding {
   readonly runningSince?: string | null | undefined;
   readonly parentBindingId?: ThreadBindingId | null | undefined;
   readonly progressSteps?: readonly AgentStepItem[] | undefined;
+  readonly activities: readonly AgentActivityItem[];
   readonly pendingApproval?: AgentPendingApproval | null | undefined;
   readonly steeringQueue?: readonly AgentSteeringNote[] | undefined;
+  readonly lastAckAt: string | null;
+  readonly cancelRequestedAt: string | null;
+  readonly leaseExpiresAt: string | null;
+  readonly releasedAt: string | null;
 }
 
 export const createThreadBindingInputSchema = z.object({
-  documentId: documentIdSchema,
-  nodeId: outlineNodeIdSchema.nullable().default(null),
-  selectionAnchor: selectionAnchorSchema.nullable().optional(),
+  target: entityRefSchema,
+  spaceId: spaceIdSchema.optional(),
+  anchor: z.record(z.string(), z.unknown()).nullable().optional(),
   adeKind: adeKindSchema.default(DEFAULT_HOST_KIND),
   externalWorkspaceId: z.string().min(1).nullable().optional(),
   externalThreadId: z.string().min(1),
@@ -132,8 +158,10 @@ export const createThreadBindingInputSchema = z.object({
   unreadResult: z.boolean().default(false),
   parentBindingId: threadBindingIdSchema.nullable().optional(),
   progressSteps: z.array(agentStepItemSchema).max(100).optional(),
+  activities: z.array(agentActivityItemSchema).max(200).optional(),
   pendingApproval: agentPendingApprovalSchema.nullable().optional(),
   steeringQueue: z.array(agentSteeringNoteSchema).max(100).optional(),
+  leaseExpiresAt: isoTimestampSchema.nullable().optional(),
 });
 export type CreateThreadBindingInput = z.input<typeof createThreadBindingInputSchema>;
 export type ParsedCreateThreadBindingInput = z.infer<typeof createThreadBindingInputSchema>;
@@ -148,8 +176,14 @@ export const updateThreadBindingInputSchema = z.object({
   lastSyncedAt: isoTimestampSchema.optional(),
   parentBindingId: threadBindingIdSchema.nullable().optional(),
   progressSteps: z.array(agentStepItemSchema).max(100).optional(),
+  activities: z.array(agentActivityItemSchema).max(200).optional(),
+  appendActivity: agentActivityItemSchema.optional(),
   pendingApproval: agentPendingApprovalSchema.nullable().optional(),
   steeringQueue: z.array(agentSteeringNoteSchema).max(100).optional(),
+  lastAckAt: isoTimestampSchema.nullable().optional(),
+  cancelRequestedAt: isoTimestampSchema.nullable().optional(),
+  leaseExpiresAt: isoTimestampSchema.nullable().optional(),
+  releasedAt: isoTimestampSchema.nullable().optional(),
 });
 export type UpdateThreadBindingInput = z.infer<typeof updateThreadBindingInputSchema>;
 

@@ -5,14 +5,19 @@ import {
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
   getTaskSlotLabelKey,
-  getTaskSourceEngineBadgeKey,
-  isMarkdownTaskItem,
+  getWorkflowStateCategoryStyle,
   resolveTaskDisplayTitle,
   TASK_PRIORITY_STYLES,
 } from "./task-presenters.ts";
 
 describe("shared task-presenters", () => {
-  it("resolves task display title with trailing inline tags stripped", () => {
+  it("resolves task display title for first-class tasks and outline items with trailing inline tags stripped", () => {
+    expect(
+      resolveTaskDisplayTitle({
+        title: "Ship telemetry #infra #p1",
+      }),
+    ).toBe("Ship telemetry");
+
     expect(
       resolveTaskDisplayTitle({
         contentText: "Ship telemetry #infra #p1",
@@ -23,8 +28,7 @@ describe("shared task-presenters", () => {
     // Leaves content untouched if all text is hashtags
     expect(
       resolveTaskDisplayTitle({
-        contentText: "#infra",
-        contentMarkdown: "#infra",
+        title: "#infra",
       }),
     ).toBe("#infra");
 
@@ -42,6 +46,7 @@ describe("shared task-presenters", () => {
     expect(
       resolveTaskDisplayTitle(
         {
+          title: "",
           contentText: "",
           contentMarkdown: "",
         },
@@ -50,15 +55,7 @@ describe("shared task-presenters", () => {
     ).toBe("Untitled");
   });
 
-  it("identifies markdown tasks from either sourceEngine or document kind", () => {
-    expect(isMarkdownTaskItem({ sourceEngine: "markdown", document: { kind: "outline" } })).toBe(true);
-    expect(isMarkdownTaskItem({ sourceEngine: "outline", document: { kind: "article" } })).toBe(true);
-    expect(isMarkdownTaskItem({ sourceEngine: "outline", document: { kind: "clip" } })).toBe(true);
-    expect(isMarkdownTaskItem({ sourceEngine: "outline", document: { kind: "outline" } })).toBe(false);
-    expect(isMarkdownTaskItem({ document: { kind: "outline" } })).toBe(false);
-  });
-
-  it("maps priority, slot, recurrence, and engine descriptor keys completely", () => {
+  it("maps priority, slot, recurrence, and workflow category descriptors completely", () => {
     expect(TASK_PRIORITY_STYLES.p1.iconClass).toContain("text-red");
     expect(getTaskPriorityLabelKey("p1")).toBe("tasks.priorityP1");
     expect(getTaskPriorityLabelKey("p2", true)).toBe("tasks.priorityShortP2");
@@ -68,14 +65,13 @@ describe("shared task-presenters", () => {
     expect(getTaskSlotLabelKey("morning")).toBe("tasks.slotMorning");
     expect(getTaskSlotLabelKey("afternoon")).toBe("tasks.slotAfternoon");
     expect(getTaskSlotLabelKey("evening")).toBe("tasks.slotEvening");
-    expect(getTaskSlotLabelKey("today")).toBe("tasks.slotToday");
 
     expect(getTaskRecurrenceLabelKey("daily")).toBe("tasks.recurrenceDaily");
-    expect(getTaskRecurrenceLabelKey("custom")).toBe("tasks.recurrenceCustom");
+    expect(getTaskRecurrenceLabelKey("FREQ=WEEKLY;BYDAY=MO,WE")).toBe("tasks.recurrenceCustom");
 
-    expect(getTaskSourceEngineBadgeKey("markdown", "article")).toBe("tasks.sourceBadgeArticle");
-    expect(getTaskSourceEngineBadgeKey("outline", "clip")).toBe("tasks.sourceBadgeClip");
-    expect(getTaskSourceEngineBadgeKey("outline", "outline")).toBe("tasks.sourceBadgeOutline");
+    expect(getWorkflowStateCategoryStyle("started").dotClass).toContain("bg-indigo");
+    expect(getWorkflowStateCategoryStyle("completed").dotClass).toContain("bg-emerald");
+    expect(getWorkflowStateCategoryStyle(null).dotClass).toContain("bg-sky");
   });
 
   it("exposes AGENDA_CONFIG and clamps agenda durations safely", () => {

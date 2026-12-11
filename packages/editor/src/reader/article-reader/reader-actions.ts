@@ -1,39 +1,49 @@
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
-  BatchSendHighlightsMode,
   BridgeSessionId,
+  CommentColor,
   DocumentArtifactId,
   DocumentRecord,
-  HighlightColor,
-  HighlightId,
+  EntityCommentId,
   SelectionAnchor,
-  SendHighlightToAgentResult,
   SubmitArtifactCommentInput,
   ThreadBindingId,
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
 import type React from "react";
-import type { MarginaliaAnchorPosition, MarginaliaStatusFilter } from "../../core/MarginaliaOverlay.tsx";
+import type {
+  BatchSendCommentsMode,
+  DispatchEntityCommentResult,
+  MarginaliaStatusFilter,
+} from "../../core/marginalia-helpers.ts";
+import type { MarginaliaAnchorPosition } from "../../core/marginalia-layout.ts";
+import type { CommentReplyMentionContext } from "../../core/marginalia-overlay-props.ts";
+import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 
-export interface ArticleReaderHighlightActions {
+export interface ArticleReaderCommentActions {
   readonly onCreate?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
   readonly onUpdate?: ((
-    highlightId: HighlightId,
-    patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
+    commentId: EntityCommentId,
+    patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string },
   ) => void) | undefined;
-  readonly onDelete?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onAddComment?: ((highlightId: HighlightId, bodyMarkdown: string) => void | Promise<unknown>) | undefined;
-  readonly onResolve?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onReopen?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onSelect?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onDelete?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onAddComment?: ((
+    commentId: EntityCommentId,
+    bodyMarkdown: string,
+    mention?: CommentReplyMentionContext,
+  ) => void | Promise<unknown>) | undefined;
+  readonly onResolve?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onReopen?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onSelect?: ((commentId: EntityCommentId) => void) | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
   readonly onSelectionQuoteChange?: ((quote: string | null) => void) | undefined;
   readonly onAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
@@ -42,18 +52,19 @@ export interface ArticleReaderHighlightActions {
 export interface ArticleReaderAgentActions {
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onSendToAgent?: ((
-    highlightId: HighlightId,
+    commentId: EntityCommentId,
     options?: {
       readonly bridgeSessionId?: BridgeSessionId | null | undefined;
       readonly bindingId?: ThreadBindingId | null | undefined;
       readonly bodyMarkdown?: string | undefined;
+      readonly mentionBindingId?: ThreadBindingId | null | undefined;
     },
   ) => void | Promise<unknown>) | undefined;
-  readonly onBatchSendHighlights?: ((input: {
-    readonly highlightIds: readonly HighlightId[];
-    readonly mode: BatchSendHighlightsMode;
+  readonly onBatchSendComments?: ((input: {
+    readonly commentIds: readonly EntityCommentId[];
+    readonly mode: BatchSendCommentsMode;
   }) => void | Promise<unknown>) | undefined;
-  readonly batchSendingHighlights?: boolean | undefined;
+  readonly batchSendingComments?: boolean | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkAgentUpdateRead?: (() => void) | undefined;
   readonly onViewDiff?: (() => void) | undefined;
@@ -75,5 +86,12 @@ export interface ArticleReaderArtifactActions {
   readonly onSubmitArtifactComment?: ((
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
-  ) => Promise<SendHighlightToAgentResult>) | undefined;
+  ) => Promise<DispatchEntityCommentResult>) | undefined;
+}
+
+export interface ArticleReaderTaskActions {
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
 }

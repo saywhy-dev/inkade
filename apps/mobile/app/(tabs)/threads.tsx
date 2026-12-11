@@ -1,4 +1,4 @@
-import type { AdeThreadBinding, DocumentId } from "@inkade/core";
+import type { AdeThreadBinding, EntityRef } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
@@ -80,16 +80,22 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
     [state.hapticsEnabled, t, theme.colors.statusIconForeground],
   );
 
-  const handleOpenDocument = useCallback((documentId: DocumentId) => router.push(`/doc/${documentId}`), []);
+  const handleOpenTarget = useCallback((target: EntityRef) => {
+    const encodedId = encodeURIComponent(target.entityId);
+    if (target.entityType === "document") router.push(`/doc/${encodedId}`);
+    else if (target.entityType === "task") router.push(`/tasks?taskId=${encodedId}`);
+    else if (target.entityType === "project") router.push(`/tasks?projectId=${encodedId}`);
+    else if (target.entityType === "space") router.push(`/(tabs)/library?spaceId=${encodedId}`);
+  }, []);
+
   const renderThreadCard = useCallback(
     ({ item }: { readonly item: AdeThreadBinding }) => {
-      const spaceId = state.docSpaceById.get(item.documentId);
-      const spaceTitle = spaceId ? state.spaceNameById.get(spaceId) : undefined;
+      const spaceTitle = state.spaceNameById.get(item.spaceId);
       return (
         <ThreadBindingCard item={item} spaceTitle={spaceTitle} onSelect={state.setSelectedBinding} />
       );
     },
-    [state.docSpaceById, state.setSelectedBinding, state.spaceNameById],
+    [state.setSelectedBinding, state.spaceNameById],
   );
 
   return (
@@ -132,12 +138,6 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
         recycleItems
         refreshing={state.refreshing}
         onRefresh={() => void state.handleRefresh()}
-        onEndReachedThreshold={0.4}
-        onEndReached={() => {
-          if (state.docsQuery.hasNextPage && !state.docsQuery.isFetchingNextPage) {
-            void state.docsQuery.fetchNextPage();
-          }
-        }}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <ThreadsListEmpty
@@ -151,9 +151,9 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
       <ThreadDetailSheet
         binding={state.activeSelectedBinding}
         spaces={state.activeSpaces}
-        documentSpaceId={state.activeSelectedDocSpaceId}
+        targetSpaceId={state.activeSelectedTargetSpaceId}
         onClose={() => state.setSelectedBinding(null)}
-        onOpenDocument={handleOpenDocument}
+        onOpenTarget={handleOpenTarget}
         onBindingUpdated={state.setSelectedBinding}
       />
     </View>

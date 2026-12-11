@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
+import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import type { ClipperReaderFontFamily, ClipperReaderLineHeight, ClipperReaderTheme, ClipperReaderWidth } from "../shared/storage/types.ts";
 import { ReaderOverlayHeader } from "./ReaderOverlayHeader.tsx";
 import {
@@ -23,7 +23,7 @@ export interface ReaderOverlayViewProps {
   readonly article: ExtractedArticle | null;
   readonly loading: boolean;
   readonly documentId: DocumentId | undefined;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly theme: ClipperReaderTheme;
   readonly fontFamily: ClipperReaderFontFamily;
   readonly lineHeight: ClipperReaderLineHeight;
@@ -32,7 +32,7 @@ export interface ReaderOverlayViewProps {
   readonly chrome: ReaderOverlayChrome;
   readonly doc: ReaderOverlayDocument;
   readonly actions: ReaderOverlayActions;
-  readonly onScrollToHighlight: ((highlightId: HighlightId) => void) | undefined;
+  readonly onScrollToHighlight: ((highlightId: EntityCommentId) => void) | undefined;
   readonly onOpenInInkade: ((documentId: DocumentId) => void) | undefined;
   readonly onClose: () => void;
 }

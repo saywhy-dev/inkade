@@ -44,7 +44,7 @@ export function usePopupHighlightActions(options: {
         suffixContext: state.selection.suffixContext,
       },
       color: state.highlightColor,
-      noteMarkdown: state.highlightNote.trim(),
+      bodyMarkdown: state.highlightNote.trim(),
     };
 
     try {
@@ -93,7 +93,7 @@ export function usePopupHighlightActions(options: {
             compressWebp: settings.compressImagesToWebp,
             anchor: payload.anchor,
             color: payload.color,
-            noteMarkdown: payload.noteMarkdown,
+            bodyMarkdown: payload.bodyMarkdown,
           }),
         onDirectSuccess: (result) => {
           patch({

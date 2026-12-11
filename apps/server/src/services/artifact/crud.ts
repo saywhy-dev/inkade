@@ -8,13 +8,13 @@ import {
   type DocumentRecord,
   type ParsedCreateDocumentArtifactInput,
   type ParsedUpdateDocumentArtifactInput,
-  type SendHighlightToAgentResult,
   type SubmitArtifactCommentInput,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { sha256Hex } from "../../auth/tokens.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
+import type { DispatchCommentResult } from "../entity-comment-service.ts";
 import { loadAuthorizedArtifactDocument, loadAuthorizedArtifactRecord } from "./auth.ts";
 import { validateArtifactWithRuntimeConfig } from "./sandbox-config.ts";
 import { assertArtifactSourcesAccessible } from "./source-handlers.ts";
@@ -260,9 +260,9 @@ export async function submitArtifactCommentOp(
   artifactId: DocumentArtifactId,
   input: SubmitArtifactCommentInput,
   ctx?: ExecutionContext,
-): Promise<SendHighlightToAgentResult> {
-  if (!deps.highlightService) {
-    throw new InkadeError("INTERNAL_ERROR", "HighlightService is unavailable");
+): Promise<DispatchCommentResult> {
+  if (!deps.entityCommentService) {
+    throw new InkadeError("INTERNAL_ERROR", "EntityCommentService is unavailable");
   }
 
   const { artifact, doc } = await loadAuthorizedArtifactRecord(
@@ -279,29 +279,68 @@ export async function submitArtifactCommentOp(
   }
 
   const anchorPrefix = `inkade-artifact:${artifact.id}`;
-  const existingHighlights = await deps.highlightService.listHighlights(principal, doc.id);
-  let targetHighlight = existingHighlights.find((hl) => hl.prefixContext === anchorPrefix);
-
-  if (!targetHighlight) {
-    targetHighlight = await deps.highlightService.createHighlight(principal, doc.id, {
-      quote: artifact.title.slice(0, 4000) || artifact.id,
-      prefixContext: anchorPrefix,
-      suffixContext: `version:${artifact.version}`,
-      color: "blue",
-      noteMarkdown: "",
-    });
-  }
+  const existingComments = await deps.entityCommentService.listComments(principal, {
+    targetType: "document",
+    targetId: doc.id,
+    limit: 200,
+  });
+  let targetComment = existingComments.comments.find(
+    (c) => c.parentId === null && c.anchor?.prefixContext === anchorPrefix,
+  );
 
   const authorName = input.authorName?.trim() || "Artifact Collaborator";
-  const result = await deps.highlightService.sendHighlightToAgent(
+  if (!targetComment) {
+    targetComment = await deps.entityCommentService.createComment(
+      principal,
+      {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "text_quote",
+        color: "sky",
+        anchor: {
+          quote: artifact.title.slice(0, 4000) || artifact.id,
+          prefixContext: anchorPrefix,
+          suffixContext: `version:${artifact.version}`,
+        },
+        bodyMarkdown: input.handoffNote,
+        authorType: "collaborator",
+        authorName,
+      },
+      ctx,
+    );
+  } else {
+    targetComment = await deps.entityCommentService.replyComment(
+      principal,
+      targetComment.id,
+      {
+        bodyMarkdown: input.handoffNote,
+        authorType: "collaborator",
+        authorName,
+      },
+      ctx,
+    );
+  }
+
+  const result = await deps.entityCommentService.dispatchCommentToAgent(
     principal,
-    targetHighlight.id,
-    {
-      bodyMarkdown: input.handoffNote,
-      senderType: "collaborator",
-      senderName: authorName,
-    },
+    targetComment.id,
+    { bodyMarkdown: input.handoffNote, senderType: "collaborator", senderName: authorName },
+    ctx,
   );
+  const wakeEvent =
+    result.wakeEvent?.senderKind === "collaborator"
+      ? result.wakeEvent
+      : deps.wakeService
+        ? await deps.wakeService.enqueueWake(principal, {
+            target: { entityType: "document", entityId: doc.id },
+            commentId: targetComment.id,
+            reason: "comment_sent",
+            senderKind: "collaborator",
+            senderName: authorName,
+            summary: `Collaborator comment on "${artifact.title}"`.slice(0, 120),
+            messageText: input.handoffNote,
+          })
+        : result.wakeEvent;
 
   await deps.auditService?.captureOrRecord(
     principal,
@@ -317,5 +356,5 @@ export async function submitArtifactCommentOp(
     ctx,
   );
 
-  return result;
+  return { ...result, wakeEvent };
 }

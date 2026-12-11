@@ -218,6 +218,7 @@ export const zhCNCommon = {
     keywordShare: "分享, share",
     keywordExport: "导出, export",
     keywordTrash: "回收站, 删除, trash",
+    goProjectsDesc: "浏览项目、里程碑与关联待办",
   },
   sidebarAux: {
     customize: "自定义侧栏…",
@@ -316,7 +317,9 @@ export const zhCNCommon = {
     breadcrumbAria: "当前位置面包屑",
     quickCreateInSpace: "在「{{name}}」中新建文档",
     tasks: "待办",
+    projects: "项目",
     shortcutGoTasks: "前往待办",
+    shortcutGoProjects: "前往项目",
     shortcutQuickCapture: "打开快记抽屉",
     savedViews: "精选视图",
     newSavedView: "新建视图",

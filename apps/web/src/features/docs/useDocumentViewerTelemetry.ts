@@ -1,7 +1,7 @@
 import type {
-  DocumentHighlight,
   DocumentRecord,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   OutlineNodeId,
   UpdateViewerContextInput,
 } from "@inkade/core";
@@ -39,8 +39,8 @@ export function useDocumentViewerTelemetry({
   autosaveStatus,
   activeHeadingSlug,
   highlightedNodeId,
-  activeHighlightId,
-  activeHighlights,
+  activeCommentId,
+  activeComments,
   shareViewerContext,
   selectedReaderQuote,
   showAgentDiff,
@@ -52,8 +52,8 @@ export function useDocumentViewerTelemetry({
   readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
   readonly activeHeadingSlug: string | null;
   readonly highlightedNodeId: OutlineNodeId | null;
-  readonly activeHighlightId: HighlightId | null;
-  readonly activeHighlights: readonly DocumentHighlight[];
+  readonly activeCommentId: EntityCommentId | null;
+  readonly activeComments: readonly EntityCommentRecord[];
   readonly shareViewerContext: boolean;
   readonly selectedReaderQuote: string | null;
   readonly showAgentDiff: boolean;
@@ -74,9 +74,9 @@ export function useDocumentViewerTelemetry({
       documentId: doc.id,
       ...(activeHeadingSlug ? { headingSlug: activeHeadingSlug } : {}),
       ...(highlightedNodeId ? { nodeId: highlightedNodeId } : {}),
-      ...(activeHighlightId ? { highlightId: activeHighlightId } : {}),
+      ...(activeCommentId ? { commentId: activeCommentId } : {}),
     });
-  }, [activeHeadingSlug, activeHighlightId, doc, highlightedNodeId]);
+  }, [activeCommentId, activeHeadingSlug, doc, highlightedNodeId]);
 
   const viewerContextWasSharedRef = useRef(false);
   const dispatchViewerContext = useCallback(
@@ -98,14 +98,14 @@ export function useDocumentViewerTelemetry({
     }
 
     viewerContextWasSharedRef.current = true;
-    const activeHl = activeHighlightId ? (activeHighlights.find((h) => h.id === activeHighlightId) ?? null) : null;
+    const activeComment = activeCommentId ? (activeComments.find((c) => c.id === activeCommentId) ?? null) : null;
     const payload: UpdateViewerContextInput = {
       documentId: doc.id,
       viewMode: resolveViewerMode(doc, showAgentDiff, editing),
       headingSlug: activeHeadingSlug ?? null,
       activeNodeId: highlightedNodeId ?? null,
-      selectedQuote: selectedReaderQuote ?? activeHl?.quote ?? null,
-      selectedHighlightId: activeHighlightId ?? null,
+      selectedQuote: selectedReaderQuote ?? activeComment?.anchor?.quote ?? null,
+      selectedCommentId: activeCommentId ?? null,
     };
     sendViewerContext(payload);
 
@@ -113,7 +113,7 @@ export function useDocumentViewerTelemetry({
       void client.documents.updateViewerContext(payload).catch(() => undefined);
     }, 15_000);
     return () => window.clearInterval(keepAliveTimer);
-  }, [activeHeadingSlug, activeHighlightId, activeHighlights, client.documents, doc, editing, highlightedNodeId, selectedReaderQuote, sendViewerContext, shareViewerContext, showAgentDiff]);
+  }, [activeComments, activeCommentId, activeHeadingSlug, client.documents, doc, editing, highlightedNodeId, selectedReaderQuote, sendViewerContext, shareViewerContext, showAgentDiff]);
 
   useEffect(() => {
     return () => {

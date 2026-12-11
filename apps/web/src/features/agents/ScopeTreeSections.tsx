@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  DOCUMENT_KINDS,
-  type DocumentKind,
+  type EntityType,
+  type EntityTypePattern,
   type ScopeEffectiveSummary,
   type SpaceId,
   type TokenScope,
@@ -29,8 +29,11 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { getPermissionLabels, listPermissionOptions } from "../shared/scope-labels.ts";
+import { ScopeSummaryBadges } from "./ScopeSummaryBadges.tsx";
 import type { SpaceSelectionNode } from "./ScopeTreePicker.tsx";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+
+export { ScopeSummaryBadges };
 
 export function ScopePermissionSection({
   value,
@@ -277,45 +280,79 @@ function ScopeTagAllowlistField({
   );
 }
 
-export function ScopeKindsTagsSection({
+export function ScopeEntityTypesTagsSection({
   value,
-  kindLabels,
+  entityTypeOptions,
   tagDraft,
   availableTags,
-  onToggleKind,
+  onClearEntityTypeRestrictions,
+  onDenyAllEntityTypes,
+  onToggleEntityTypePattern,
   onTagDraftChange,
   onAddTag,
   onRemoveTag,
   onToggleDenyHardDelete,
 }: {
   readonly value: TokenScope;
-  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly entityTypeOptions: readonly EntityType[];
   readonly tagDraft: string;
   readonly availableTags: readonly string[];
-  readonly onToggleKind: (kind: DocumentKind) => void;
+  readonly onClearEntityTypeRestrictions: () => void;
+  readonly onDenyAllEntityTypes: () => void;
+  readonly onToggleEntityTypePattern: (pattern: EntityTypePattern) => void;
   readonly onTagDraftChange: (next: string) => void;
   readonly onAddTag: (raw: string) => void;
   readonly onRemoveTag: (tag: string) => void;
   readonly onToggleDenyHardDelete: (checked: boolean) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const patterns = value.allowedEntityTypes;
+  const isAllUnrestricted = patterns === undefined || patterns.includes("*");
+  const isExplicitDenyAll = Array.isArray(patterns) && patterns.length === 0;
+  const isCustomWildcard = Array.isArray(patterns) && patterns.includes("custom:*");
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t("scope.allowedDocumentKinds")}
+          {t("scope.allowedEntityTypes")}
         </span>
         <div className="flex flex-wrap gap-1.5">
-          {DOCUMENT_KINDS.map((kind) => {
-            const active = value.allowedKinds === undefined || value.allowedKinds.includes(kind);
+          <Button
+            data-testid="scope-entity-all-btn"
+            onClick={onClearEntityTypeRestrictions}
+            size="xs"
+            variant={isAllUnrestricted ? "default" : "outline"}
+          >
+            {t("scope.allEntityTypes")}
+          </Button>
+          <Button
+            data-testid="scope-entity-deny-all-btn"
+            onClick={onDenyAllEntityTypes}
+            size="xs"
+            variant={isExplicitDenyAll ? "destructive" : "outline"}
+          >
+            {t("scope.denyAllEntityTypes")}
+          </Button>
+          <Button
+            data-testid="scope-entity-custom-wildcard-btn"
+            onClick={() => onToggleEntityTypePattern("custom:*")}
+            size="xs"
+            variant={isCustomWildcard ? "default" : "outline"}
+          >
+            {t("scope.customWildcardEntityType")}
+          </Button>
+          {entityTypeOptions.map((entityType) => {
+            const active = Array.isArray(patterns) && patterns.includes(entityType);
             return (
               <Button
-                key={kind}
-                onClick={() => onToggleKind(kind)}
+                data-testid={`scope-entity-${entityType}`}
+                key={entityType}
+                onClick={() => onToggleEntityTypePattern(entityType)}
                 size="xs"
                 variant={active ? "default" : "outline"}
               >
-                {kindLabels[kind]}
+                {t(`entities.${entityType}`)}
               </Button>
             );
           })}
@@ -338,53 +375,6 @@ export function ScopeKindsTagsSection({
         </div>
         <Switch checked={value.denyHardDelete} onCheckedChange={onToggleDenyHardDelete} />
       </label>
-    </div>
-  );
-}
-
-export function ScopeSummaryBadges({
-  value,
-  summary,
-  effectiveCountLabel,
-  kindLabels,
-}: {
-  readonly value: TokenScope;
-  readonly summary: ScopeEffectiveSummary;
-  readonly effectiveCountLabel: string;
-  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const permissionLabelMap = getPermissionLabels(t);
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-3 text-xs">
-      <Badge size="sm" variant="default">
-        {permissionLabelMap[summary.permission]}
-      </Badge>
-      <Badge size="sm" variant="outline">
-        {effectiveCountLabel}
-      </Badge>
-      {summary.includeDescendants && value.spaceIds !== "*" && (
-        <Badge size="sm" variant="info">
-          {t("scope.plusDescendants")}
-        </Badge>
-      )}
-      <Badge size="sm" variant="outline">
-        {summary.allowedKinds
-          ? summary.allowedKinds.map((k) => kindLabels[k]).join(", ")
-          : t("scope.allKinds")}
-      </Badge>
-      {summary.tagAllowlist && summary.tagAllowlist.length > 0 && (
-        <Badge size="sm" variant="secondary">
-          {t("scope.tagsSummary", {
-            tags: summary.tagAllowlist.map((tag) => `#${tag}`).join(" "),
-          })}
-        </Badge>
-      )}
-      {summary.denyHardDelete && (
-        <Badge size="sm" variant="warning">
-          {t("scope.noHardDeleteBadge")}
-        </Badge>
-      )}
     </div>
   );
 }

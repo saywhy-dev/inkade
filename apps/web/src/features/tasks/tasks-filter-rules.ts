@@ -1,11 +1,17 @@
 import {
+  asProjectId,
+  asSpaceId,
+  asWorkflowStateId,
   extractInlineTags,
+  isTaskCompleted,
   normalizeFilterRules,
   type CanonicalFilterRule,
+  type ProjectId,
   type SavedViewFilterRule,
+  type SpaceId,
   type TaskPriority,
-  type TaskSourceEngine,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type WorkflowStateId,
 } from "@inkade/core";
 import {
   type ActiveFilterRule,
@@ -23,28 +29,27 @@ import {
   toCanonicalFilterRule,
   toCanonicalFilterRules,
 } from "../shell/use-view-filter-controller.ts";
-import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
 import type { TaskFilterState } from "./task-filters.ts";
 import type { TaskStatusFilter } from "./types.ts";
 
 export const TASK_RULE_STATUS = "status";
+export const TASK_RULE_WORKFLOW_STATE = "statusId";
 export const TASK_RULE_PRIORITY = "priority";
+export const TASK_RULE_PROJECT = "project";
 export const TASK_RULE_SPACE = "space";
 export const TASK_RULE_TAG = "tag";
-export const TASK_RULE_ENGINE = "engine";
 
 export const TASK_PRIORITY_NONE_VALUE = "none";
-export const TASK_ENGINE_OUTLINE_VALUE: TaskSourceEngine = "outline";
-export const TASK_ENGINE_MARKDOWN_VALUE: TaskSourceEngine = "markdown";
 
 /** Seeds scalar filters as rules; `open` is the neutral default and adds no status chip. */
 export function buildTaskSeedRules(filterState: TaskFilterState): readonly ActiveFilterRule[] {
   const entries: ReadonlyArray<readonly [string, string | null]> = [
     [TASK_RULE_STATUS, filterState.status === "open" ? null : filterState.status],
+    [TASK_RULE_WORKFLOW_STATE, filterState.statusId],
     [TASK_RULE_PRIORITY, filterState.priority],
+    [TASK_RULE_PROJECT, filterState.projectId],
     [TASK_RULE_SPACE, filterState.spaceId],
     [TASK_RULE_TAG, filterState.tag],
-    [TASK_RULE_ENGINE, filterState.sourceEngine],
   ];
   return entries
     .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))
@@ -53,20 +58,19 @@ export function buildTaskSeedRules(filterState: TaskFilterState): readonly Activ
 
 export interface TaskRuleScalars {
   readonly statusFilter: TaskStatusFilter;
+  readonly statusIdFilter: WorkflowStateId | null;
   readonly priorityFilter: TaskPriority | null;
-  readonly sourceEngineFilter: TaskSourceEngine | null;
-  readonly spaceFilter: TaskFilterState["spaceId"];
+  readonly projectFilter: ProjectId | null;
+  readonly spaceFilter: SpaceId | null;
   readonly tagFilter: string;
   readonly extraRuleCount: number;
 }
 
-/**
- * Scalar status the server understands. A single inclusion maps 1:1; multi-select or exclusion
- * widens to `all` so the server returns both open and completed rows for the client-side rule pass.
- */
 function deriveStatusFilter(rules: readonly FilterRuleInput[]): TaskStatusFilter {
   const rule = rules.find(
-    (entry) => ("dimId" in entry ? entry.dimId : entry.dimensionId) === TASK_RULE_STATUS && entry.values.length > 0,
+    (entry) =>
+      ("dimId" in entry ? entry.dimId : entry.dimensionId) === TASK_RULE_STATUS &&
+      entry.values.length > 0,
   );
   if (!rule) return "open";
   const value = resolveSingleInclusionValue([rule], TASK_RULE_STATUS);
@@ -116,10 +120,6 @@ export function parseTaskFilterUrlParam(
   return toActiveFilterRules(normalizeCanonicalTaskRules(decodeViewFilterParam(raw)));
 }
 
-/**
- * Collapses the rule set back to the scalar contract the app still consumes (server task filter,
- * saved views, URL params). Multi-select / exclusion rules and `priority=none` stay in `rules` / `?filter=`.
- */
 export function deriveTaskRuleScalars(rules: readonly FilterRuleInput[]): TaskRuleScalars {
   const extraRuleCount = countNonScalarRules(
     rules,
@@ -130,11 +130,16 @@ export function deriveTaskRuleScalars(rules: readonly FilterRuleInput[]): TaskRu
     rawPriority === "p1" || rawPriority === "p2" || rawPriority === "p3" || rawPriority === "p4"
       ? rawPriority
       : null;
+  const rawStatusId = resolveSingleInclusionValue(rules, TASK_RULE_WORKFLOW_STATE);
+  const rawProjectId = resolveSingleInclusionValue(rules, TASK_RULE_PROJECT);
+  const rawSpaceId = resolveSingleInclusionValue(rules, TASK_RULE_SPACE);
+
   return {
     statusFilter: deriveStatusFilter(rules),
+    statusIdFilter: rawStatusId ? asWorkflowStateId(rawStatusId) : null,
     priorityFilter,
-    sourceEngineFilter: (resolveSingleInclusionValue(rules, TASK_RULE_ENGINE) as TaskSourceEngine | undefined) ?? null,
-    spaceFilter: (resolveSingleInclusionValue(rules, TASK_RULE_SPACE) as TaskFilterState["spaceId"] | undefined) ?? null,
+    projectFilter: rawProjectId ? asProjectId(rawProjectId) : null,
+    spaceFilter: rawSpaceId ? asSpaceId(rawSpaceId) : null,
     tagFilter: resolveSingleInclusionValue(rules, TASK_RULE_TAG) ?? "",
     extraRuleCount,
   };
@@ -142,65 +147,60 @@ export function deriveTaskRuleScalars(rules: readonly FilterRuleInput[]): TaskRu
 
 export interface TaskFilterOptionCounts {
   readonly status: Record<TaskStatusFilter, number>;
-  readonly priority: Record<TaskPriority | typeof TASK_PRIORITY_NONE_VALUE, number>;
+  readonly statusId: Readonly<Record<string, number>>;
+  readonly priority: Record<TaskPriority, number>;
+  readonly project: Readonly<Record<string, number>>;
   readonly space: Readonly<Record<string, number>>;
-  readonly engine: Record<TaskSourceEngine, number>;
 }
 
 export function computeTaskFilterOptionCounts(
-  allTasks: readonly WorkspaceTaskItem[],
+  allTasks: readonly TaskRecord[],
 ): TaskFilterOptionCounts {
   let open = 0;
   let completed = 0;
-  const priority: Record<TaskPriority | typeof TASK_PRIORITY_NONE_VALUE, number> = {
+  const statusId: Record<string, number> = {};
+  const priority: Record<TaskPriority, number> = {
     p1: 0,
     p2: 0,
     p3: 0,
     p4: 0,
-    [TASK_PRIORITY_NONE_VALUE]: 0,
+    none: 0,
   };
+  const project: Record<string, number> = {};
   const space: Record<string, number> = {};
-  const engine: Record<TaskSourceEngine, number> = { outline: 0, markdown: 0 };
 
-  for (const item of allTasks) {
-    if (item.node.checked === true) completed += 1;
+  for (const task of allTasks) {
+    if (isTaskCompleted(task)) completed += 1;
     else open += 1;
 
-    const prio = item.node.priority ?? TASK_PRIORITY_NONE_VALUE;
-    priority[prio] = (priority[prio] ?? 0) + 1;
-    space[item.document.spaceId] = (space[item.document.spaceId] ?? 0) + 1;
-    engine[isMarkdownTaskItem(item) ? TASK_ENGINE_MARKDOWN_VALUE : TASK_ENGINE_OUTLINE_VALUE] += 1;
+    statusId[task.statusId] = (statusId[task.statusId] ?? 0) + 1;
+    priority[task.priority] = (priority[task.priority] ?? 0) + 1;
+    if (task.projectId) project[task.projectId] = (project[task.projectId] ?? 0) + 1;
+    space[task.spaceId] = (space[task.spaceId] ?? 0) + 1;
   }
 
-  return { status: { open, completed, all: allTasks.length }, priority, space, engine };
+  return { status: { open, completed, all: allTasks.length }, statusId, priority, project, space };
 }
 
 /**
- * Single task-side implementation of `is` / `is_any_of` / `is_not` for every filterable dimension
- * (status, priority, space, tag, source engine). Keeps multi-select parity with the Library.
+ * Single task-side implementation of `is` / `is_any_of` / `is_not` for every V2 filterable
+ * dimension (status, workflow statusId, priority, project, space, tag).
  */
 export function matchesTaskFilterRules(
-  item: WorkspaceTaskItem,
+  task: TaskRecord,
   rules: readonly FilterRuleInput[],
 ): boolean {
   if (rules.length === 0) return true;
   const ruleById = indexFilterRules(rules);
   const statusRule = ruleById.get(TASK_RULE_STATUS);
-  const status = item.node.checked === true ? "completed" : "open";
+  const status = isTaskCompleted(task) ? "completed" : "open";
   if (!statusRule?.values.includes("all") && !matchesFilterValueRule(statusRule, status)) {
     return false;
   }
-  if (
-    !matchesFilterValueRule(
-      ruleById.get(TASK_RULE_PRIORITY),
-      item.node.priority ?? TASK_PRIORITY_NONE_VALUE,
-    )
-  ) {
-    return false;
-  }
-  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_SPACE), item.document.spaceId)) return false;
-  const engine = isMarkdownTaskItem(item) ? TASK_ENGINE_MARKDOWN_VALUE : TASK_ENGINE_OUTLINE_VALUE;
-  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_ENGINE), engine)) return false;
-  const tags = [...new Set([...item.document.tags, ...extractInlineTags(item.node.contentMarkdown)])];
+  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_WORKFLOW_STATE), task.statusId)) return false;
+  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_PRIORITY), task.priority)) return false;
+  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_PROJECT), task.projectId)) return false;
+  if (!matchesFilterValueRule(ruleById.get(TASK_RULE_SPACE), task.spaceId)) return false;
+  const tags = [...new Set([...task.tags, ...extractInlineTags(task.descriptionMarkdown)])];
   return matchesTagHierarchyRule(tags, ruleById.get(TASK_RULE_TAG));
 }

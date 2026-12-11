@@ -1,4 +1,4 @@
-import type { AdeThreadStatus } from "@inkade/core";
+import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import type { InkadeTranslate } from "./editor-formatters.ts";
 
 export interface AdeStatusMeta {
@@ -10,7 +10,9 @@ export interface AdeStatusMeta {
     | "common.statusWaitingInput"
     | "common.statusCompleted"
     | "common.statusFailed"
-    | "common.statusArchived";
+    | "common.statusArchived"
+    | "editor.adeStatusCanceled"
+    | "editor.adeStatusExpired";
   readonly chipClassName: string;
   readonly dotClassName: string;
   readonly badgeVariant:
@@ -76,8 +78,52 @@ export const ADE_STATUS_META: Readonly<Record<AdeThreadStatus, AdeStatusMeta>> =
     dotClassName: "bg-ade-archived",
     badgeVariant: "outline",
   },
+  canceled: {
+    priority: 7,
+    isActive: false,
+    labelKey: "editor.adeStatusCanceled",
+    chipClassName: "border-border/60 bg-muted/40 text-muted-foreground hover:bg-muted/60",
+    dotClassName: "bg-muted-foreground/60",
+    badgeVariant: "outline",
+  },
+  expired: {
+    priority: 8,
+    isActive: false,
+    labelKey: "editor.adeStatusExpired",
+    chipClassName: "border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/15",
+    dotClassName: "bg-warning",
+    badgeVariant: "warning",
+  },
 };
 
 export function getAdeStatusLabel(status: AdeThreadStatus, t: InkadeTranslate): string {
   return t(ADE_STATUS_META[status].labelKey);
+}
+
+export function readBindingAnchorString(
+  binding: Pick<AdeThreadBinding, "anchor">,
+  key: "quote" | "headingSlug",
+): string | null {
+  const anchor = binding.anchor;
+  if (!anchor || typeof anchor !== "object") return null;
+  const direct = anchor[key];
+  if (typeof direct === "string" && direct.trim().length > 0) {
+    return direct.trim();
+  }
+  const nested = anchor.selectionAnchor;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const val = (nested as Record<string, unknown>)[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+export function readBindingQuote(binding: Pick<AdeThreadBinding, "anchor">): string | null {
+  return readBindingAnchorString(binding, "quote");
+}
+
+export function readBindingHeadingSlug(binding: Pick<AdeThreadBinding, "anchor">): string | null {
+  return readBindingAnchorString(binding, "headingSlug");
 }

@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import {
   ADMIN_USER_SCOPE,
   asUserId,
+  DEFAULT_LOCAL_OWNER_ID,
   ID_PREFIXES,
   InkadeError,
   isPrefixedId,
@@ -13,7 +14,6 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
 } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import type { TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";

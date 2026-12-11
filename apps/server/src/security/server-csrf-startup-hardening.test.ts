@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";
 import { createServerLogger } from "../logger.ts";
 import { readRequestBytesWithLimit } from "../routes/http-body-limit.ts";
+import { AttachmentService } from "../services/attachment-service.ts";
 import type { Principal } from "../types.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
@@ -561,7 +562,7 @@ describe("W1 S07-P1-5 / S06-07: attachment downloads are bounded, streamed and s
   });
 
   test("downloads stream with Accept-Ranges, honour Range/206 and reject oversized uploads", async () => {
-    const { instance } = await createTestApp({
+    const { instance, dataDir } = await createTestApp({
       prefix: "inkade-w1-attach-range-",
       inMemory: true,
       localAutoAuth: true,
@@ -575,7 +576,7 @@ describe("W1 S07-P1-5 / S06-07: attachment downloads are bounded, streamed and s
     });
     const payload = new TextEncoder().encode("0123456789abcdefghijklmnopqrstuvwxyz");
     const uploaded = await instance.services.attachment.uploadAttachment(owner, {
-      documentId: doc.id,
+      bindTarget: { entityType: "document", entityId: doc.id },
       filename: "range.txt",
       mimeType: "text/plain",
       bytes: payload,
@@ -600,20 +601,33 @@ describe("W1 S07-P1-5 / S06-07: attachment downloads are bounded, streamed and s
       "abcdefghij",
     );
 
-    const previousCap = process.env.INKADE_ATTACHMENT_MAX_BYTES;
-    process.env.INKADE_ATTACHMENT_MAX_BYTES = "8";
+    const cappedAttachmentService = new AttachmentService({
+      tx: instance.repos.tx,
+      attachmentRepo: instance.repos.attachment,
+      entityAttachmentRepo: instance.repos.entityAttachment,
+      spaceRepo: instance.repos.space,
+      documentRepo: instance.repos.document,
+      taskRepo: instance.repos.task,
+      projectRepo: instance.repos.project,
+      outlineRepo: instance.repos.outline,
+      entityTagRepo: instance.repos.entityTag,
+      blobStorageDir: dataDir,
+      maxAttachmentBytes: 8,
+    });
+    let overflowError: unknown = null;
     try {
-      expect(
-        instance.services.attachment.uploadAttachment(owner, {
-          documentId: doc.id,
-          filename: "too-big.bin",
-          mimeType: "application/octet-stream",
-          bytes: new Uint8Array(16),
-        }),
-      ).rejects.toThrow(/maximum upload size/);
-    } finally {
-      if (previousCap === undefined) delete process.env.INKADE_ATTACHMENT_MAX_BYTES;
-      else process.env.INKADE_ATTACHMENT_MAX_BYTES = previousCap;
+      await cappedAttachmentService.uploadAttachment(owner, {
+        bindTarget: { entityType: "document", entityId: doc.id },
+        filename: "too-big.bin",
+        mimeType: "application/octet-stream",
+        bytes: new Uint8Array(16),
+      });
+    } catch (err) {
+      overflowError = err;
     }
+    expect(overflowError).toBeInstanceOf(Error);
+    expect(overflowError instanceof Error ? overflowError.message : "").toMatch(
+      /exceeds max limit of 8 bytes/,
+    );
   });
 });

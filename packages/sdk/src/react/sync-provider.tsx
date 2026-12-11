@@ -93,8 +93,12 @@ function useReplicaHydrationSubscription(
         try {
           do {
             rerunPending = false;
+            const currentState = engine ? engine.getState() : null;
+            const hasPendingOutbox =
+              currentState !== null && currentState.pendingCount + currentState.inFlightCount > 0;
             await hydrateQueryClientFromReplica(resolvedQueryClient, replicaStore, {
               online: pendingOnline,
+              hasPendingOutbox,
             });
           } while (rerunPending && !disposed);
         } catch {

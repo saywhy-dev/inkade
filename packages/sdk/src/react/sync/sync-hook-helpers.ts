@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   asOutlineNodeId,
+  asWorkflowStateId,
   asWorkspaceId,
   createOrderKeyBetween,
   deduplicateTags,
@@ -9,11 +10,12 @@ import {
   type DocumentRecord,
   type DocumentTriagePatch,
   type DocumentTriageState,
-  type MarkdownTaskPatch,
   type OutlineNode,
   type OutlineNodeId,
   type Space,
-  type UpdateTaskInput,
+  type WorkflowStateCategory,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
   type WorkspaceId,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
@@ -147,19 +149,46 @@ export function applyOptimisticDocToCaches(
   return Promise.resolve();
 }
 
-export function mapUpdateTaskInputToMarkdownPatch(patch: UpdateTaskInput): MarkdownTaskPatch {
-  const completed = patch.completed ?? patch.checked;
-  return {
-    ...(patch.title !== undefined ? { title: patch.title } : {}),
-    ...(patch.contentMarkdown !== undefined ? { contentMarkdown: patch.contentMarkdown } : {}),
-    ...(completed !== undefined ? { completed } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-  };
+const FALLBACK_TASK_STATUS_ID = asWorkflowStateId("wst_unstarted");
+
+export async function resolveTaskStatusIdForCategory(
+  replicaStore: LocalReplicaStore | null,
+  queryClient: QueryClient,
+  categories: readonly WorkflowStateCategory[],
+): Promise<WorkflowStateId | null> {
+  const candidates: WorkflowStateRecord[] = [];
+  if (replicaStore) {
+    for (const entry of await replicaStore.listEntities<WorkflowStateRecord>("workflow_state")) {
+      if (isPlainRecord(entry.data) && typeof entry.data.id === "string") {
+        candidates.push(entry.data);
+      }
+    }
+  } else {
+    const cached = queryClient.getQueryData<readonly WorkflowStateRecord[]>(
+      inkadeQueryKeys.workflowStates({}),
+    );
+    if (cached) candidates.push(...cached);
+  }
+  for (const cat of categories) {
+    const defaultMatch = candidates.find((s) => s.category === cat && s.isDefault);
+    if (defaultMatch) return defaultMatch.id;
+    const anyMatch = candidates.find((s) => s.category === cat);
+    if (anyMatch) return anyMatch.id;
+  }
+  return candidates[0]?.id ?? null;
+}
+
+export async function resolveDefaultTaskStatusId(
+  replicaStore: LocalReplicaStore | null,
+  queryClient: QueryClient,
+): Promise<WorkflowStateId> {
+  return (
+    (await resolveTaskStatusIdForCategory(replicaStore, queryClient, [
+      "unstarted",
+      "backlog",
+      "triage",
+    ])) ?? FALLBACK_TASK_STATUS_ID
+  );
 }
 
 export function mergeDocumentTags(

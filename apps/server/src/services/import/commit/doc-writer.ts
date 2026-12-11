@@ -56,17 +56,6 @@ async function materializeImportedOutline(
         ...(op.noteMarkdown ? { noteMarkdown: op.noteMarkdown } : {}),
         checked: op.checked ?? null,
         collapsed: op.collapsed ?? false,
-        ...(op.scheduledDate ? { scheduledDate: op.scheduledDate } : {}),
-        ...(op.dueDate ? { dueDate: op.dueDate } : {}),
-        ...(op.priority ? { priority: op.priority } : {}),
-        ...(op.recurrenceRule ? { recurrenceRule: op.recurrenceRule } : {}),
-        ...(op.scheduledSlot ? { scheduledSlot: op.scheduledSlot } : {}),
-        ...(op.scheduledStartMin !== undefined && op.scheduledStartMin !== null
-          ? { scheduledStartMin: op.scheduledStartMin }
-          : {}),
-        ...(op.durationMin !== undefined && op.durationMin !== null
-          ? { durationMin: op.durationMin }
-          : {}),
       },
       {
         actorType,
@@ -192,7 +181,7 @@ async function overwriteExistingDocument(
   resolvedBody: string,
 ): Promise<void> {
   const [preRev, fullExisting] = await Promise.all([
-    ctx.deps.revisionLinkRepo.getLatestRevision(existing.id),
+    ctx.deps.revisionRepo.getLatestRevision(existing.id),
     ctx.deps.documentRepo.getDocumentById(ctx.principal.workspaceId, existing.id),
   ]);
   const mergedContent =
@@ -215,7 +204,7 @@ async function overwriteExistingDocument(
     },
     { ...ctx.suppressedCtx, suppressSse: true },
   );
-  const postRev = await ctx.deps.revisionLinkRepo.getLatestRevision(updated.id);
+  const postRev = await ctx.deps.revisionRepo.getLatestRevision(updated.id);
   await ctx.deps.auditService.recordPrincipalEvent(
     ctx.principal,
     {
@@ -290,7 +279,7 @@ async function createImportedDocument(
   assertScope(
     ctx.principal.scope,
     "write",
-    { spaceId: targetSpace.id, kind: candidate.kind, tags: [...candidate.tags] },
+    { entityType: "document", spaceId: targetSpace.id, tags: [...candidate.tags] },
     ctx.allSpaces,
   );
 
@@ -327,7 +316,7 @@ async function createImportedDocument(
   if (candidate.kind === "outline") {
     await materializeImportedOutline(ctx, created.id, resolvedBody);
   }
-  const afterRev = await ctx.deps.revisionLinkRepo.getRevision(created.id, created.version);
+  const afterRev = await ctx.deps.revisionRepo.getRevision(created.id, created.version);
   await ctx.deps.auditService.recordPrincipalEvent(
     ctx.principal,
     {

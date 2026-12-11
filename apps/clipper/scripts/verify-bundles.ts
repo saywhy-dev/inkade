@@ -2,27 +2,36 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  buildBundleGraph,
+  normalizeBundleRel,
+  parseStaticImportSpecifiers,
+  reachableClosure,
+} from "./bundle-graph.ts";
+import {
+  buildTargetBundleAttribution,
+  formatTargetBundleAttribution,
+  type TargetBundleAttribution,
+} from "./bundle-attribution.ts";
+
+export {
+  buildBundleGraph,
+  buildTargetBundleAttribution,
+  formatTargetBundleAttribution,
+  parseStaticImportSpecifiers,
+  reachableClosure,
+  type TargetBundleAttribution,
+};
 
 const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
 /**
- * Injected page-UI budget.
- *
- * W3-B: `@inkade/core/clipper-lite` and the pure `*-pure` modules removed the last zod payload.
- * Measured with `bun run --cwd apps/clipper build` on this branch:
- *   970,855 B (W2-C baseline) → 568,001 B (−41.5%); 1,491 KB original → −61.9%.
- *   react-dom + scoped i18n + overlay UI/CSS + 24-glyph icon subset + react/i18next +
- *   DOMPurify + turndown + pure core helpers; zod is hard-banned below.
+ * Injected page-UI budget: zod & heavy extractors remain strictly banned via `FORBIDDEN_PAGE_UI_MARKERS`.
  */
 const MAX_CONTENT_PAGE_UI_BYTES = 650 * 1024;
 const MAX_BACKGROUND_BYTES = 1250 * 1024;
-// Runtime Split guardrail:
-// - Injected third-party webpage scripts (content-loader.js, content-page-ui.js) stay strictly
-//   lean and isolated from heavy extractors, tokenizers, editors, and lazy icon packs.
-// - Extension-owned local UI pages (popup/sidepanel/options) share @inkade/ui (all 10 skins +
-//   5 lazy icon packs) and tree-shaken @inkade/editor/{composer,render,template} via ESM splitting.
 const FORBIDDEN_INJECTED_MARKERS = [
   "useVirtualizer",
   "virtual-core",
@@ -57,7 +66,9 @@ const CLASSIC_CONTENT_SCRIPTS = [
   "content-extractor.js",
   "content-page-ui.js",
 ] as const;
+const EXTENSION_PAGE_SCRIPTS = ["background.js", "popup.js", "sidepanel.js", "options.js"] as const;
 const FULL_CONTROL_UI_STYLESHEET_REF = ["styles", "index.css"].join("/");
+const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 interface ManifestShape {
   manifest_version?: number;
@@ -78,79 +89,7 @@ interface ManifestShape {
 interface ModuleNode {
   readonly rel: string;
   readonly code: string;
-}
-
-/**
- * Extracts every statically reachable relative module specifier from a built bundle.
- *
- * Deliberately over-approximates (side-effect imports, `export … from`, and dynamic `import()`
- * are all treated as edges) so a heavy dependency can never escape verification by hiding behind
- * a bundler-generated `chunk-*.js` indirection.
- */
-export function parseStaticImportSpecifiers(code: string): string[] {
-  const found = new Set<string>();
-  const patterns = [
-    /from\s*["']([^"']+)["']/g,
-    /import\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /import\s*["']([^"']+)["']/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of code.matchAll(pattern)) {
-      const specifier = match[1];
-      if (!specifier) continue;
-      if (!specifier.startsWith("./") && !specifier.startsWith("../")) continue;
-      if (!specifier.endsWith(".js")) continue;
-      found.add(specifier);
-    }
-  }
-  return [...found].sort();
-}
-
-function normalizeRel(rel: string): string {
-  const parts: string[] = [];
-  for (const segment of rel.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") {
-      parts.pop();
-      continue;
-    }
-    parts.push(segment);
-  }
-  return parts.join("/");
-}
-
-/** Builds the module graph of a built target directory, keyed by target-relative path. */
-export function buildBundleGraph(modules: readonly ModuleNode[]): Map<string, readonly string[]> {
-  const known = new Set(modules.map((module) => module.rel));
-  const graph = new Map<string, readonly string[]>();
-  for (const module of modules) {
-    const edges: string[] = [];
-    for (const specifier of parseStaticImportSpecifiers(module.code)) {
-      const resolvedRel = normalizeRel(join(module.rel, "..", specifier));
-      // A specifier that does not resolve inside the bundle is a hard failure, not an ignored edge.
-      edges.push(known.has(resolvedRel) ? resolvedRel : `${resolvedRel}#missing`);
-    }
-    graph.set(module.rel, edges);
-  }
-  return graph;
-}
-
-/** Transitive closure of `root` over the module graph (root included). */
-export function reachableClosure(
-  graph: ReadonlyMap<string, readonly string[]>,
-  root: string,
-): Set<string> {
-  const seen = new Set<string>();
-  const queue = [root];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (seen.has(current)) continue;
-    seen.add(current);
-    for (const next of graph.get(current) ?? []) {
-      if (!seen.has(next)) queue.push(next);
-    }
-  }
-  return seen;
+  readonly bytes: number;
 }
 
 function assertCondition(condition: unknown, message: string): asserts condition {
@@ -175,13 +114,9 @@ function assertClassicScriptValid(filePath: string): number {
     parseStaticImportSpecifiers(code).length === 0,
     `Classic content script ${filePath} statically imports another module (injected scripts must be self-contained)`,
   );
-
-  // Validate classic non-module JS parseability without executing or invoking eval/Function
   new Bun.Transpiler({ loader: "js" }).transformSync(code);
   return statSync(filePath).size;
 }
-
-const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 function assertChromeSafeUtf8Script(targetName: string, filename: string, filePath: string): void {
   const bytes = readFileSync(filePath);
@@ -282,7 +217,15 @@ export function findMarkerViolations(
   return violations;
 }
 
-export function verifyTargetBundle(targetName: string, targetDir: string): void {
+function selectModuleMarkers(rel: string): readonly string[] {
+  if (rel === "content-page-ui.js") return FORBIDDEN_PAGE_UI_MARKERS;
+  if (rel === "content-loader.js" || rel === "content-extractor.js") {
+    return FORBIDDEN_INJECTED_MARKERS;
+  }
+  return FORBIDDEN_EXTENSION_PAGE_MARKERS;
+}
+
+function verifyManifestContract(targetName: string, targetDir: string): ManifestShape {
   const manifestPath = join(targetDir, "manifest.json");
   assertCondition(existsSync(manifestPath), `Missing manifest.json in ${targetDir}`);
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as ManifestShape;
@@ -299,53 +242,34 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
   );
 
   if (targetName === "chrome" || targetName === "root") {
-    assertCondition(
-      Boolean(manifest.background?.service_worker),
-      `${targetName}: missing background.service_worker`,
-    );
-    assertCondition(
-      !manifest.background?.scripts,
-      `${targetName}: Chrome manifest must not include Firefox background.scripts`,
-    );
-    assertCondition(
-      !manifest.browser_specific_settings,
-      `${targetName}: Chrome manifest must not include browser_specific_settings`,
-    );
-    assertCondition(
-      Boolean(manifest.side_panel?.default_path),
-      `${targetName}: missing side_panel.default_path`,
-    );
+    assertCondition(Boolean(manifest.background?.service_worker), `${targetName}: missing background.service_worker`);
+    assertCondition(!manifest.background?.scripts, `${targetName}: Chrome manifest must not include Firefox background.scripts`);
+    assertCondition(!manifest.browser_specific_settings, `${targetName}: Chrome manifest must not include browser_specific_settings`);
+    assertCondition(Boolean(manifest.side_panel?.default_path), `${targetName}: missing side_panel.default_path`);
   } else if (targetName === "firefox") {
     assertCondition(
       Array.isArray(manifest.background?.scripts) && manifest.background.scripts.length > 0,
       "firefox: missing background.scripts",
     );
-    assertCondition(
-      !manifest.background?.service_worker,
-      "firefox: Firefox manifest must not include Chrome background.service_worker",
-    );
-    assertCondition(
-      !(manifest.permissions ?? []).includes("sidePanel"),
-      "firefox: Firefox manifest must not request Chrome sidePanel permission",
-    );
-    assertCondition(
-      Boolean(manifest.sidebar_action?.default_panel),
-      "firefox: missing sidebar_action.default_panel",
-    );
+    assertCondition(!manifest.background?.service_worker, "firefox: Firefox manifest must not include Chrome background.service_worker");
+    assertCondition(!(manifest.permissions ?? []).includes("sidePanel"), "firefox: Firefox manifest must not request Chrome sidePanel permission");
+    assertCondition(Boolean(manifest.sidebar_action?.default_panel), "firefox: missing sidebar_action.default_panel");
   }
+  return manifest;
+}
 
-  // Check referenced files exist
+function collectManifestAssetsAndRoots(
+  targetName: string,
+  targetDir: string,
+  manifest: ManifestShape,
+): Set<string> {
   const filesToCheck = new Set<string>();
   for (const iconPath of Object.values(manifest.icons ?? {})) filesToCheck.add(iconPath);
-  for (const iconPath of Object.values(manifest.action?.default_icon ?? {})) {
-    filesToCheck.add(iconPath);
-  }
+  for (const iconPath of Object.values(manifest.action?.default_icon ?? {})) filesToCheck.add(iconPath);
   if (manifest.action?.default_popup) filesToCheck.add(manifest.action.default_popup);
   if (manifest.options_ui?.page) filesToCheck.add(manifest.options_ui.page);
   if (manifest.side_panel?.default_path) filesToCheck.add(manifest.side_panel.default_path);
-  if (manifest.sidebar_action?.default_panel) {
-    filesToCheck.add(manifest.sidebar_action.default_panel);
-  }
+  if (manifest.sidebar_action?.default_panel) filesToCheck.add(manifest.sidebar_action.default_panel);
   if (manifest.background?.service_worker) filesToCheck.add(manifest.background.service_worker);
   for (const bgScript of manifest.background?.scripts ?? []) filesToCheck.add(bgScript);
   for (const cs of manifest.content_scripts ?? []) {
@@ -356,21 +280,21 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
   for (const rel of filesToCheck) {
     const abs = join(targetDir, rel);
     assertCondition(existsSync(abs), `${targetName}: missing manifest asset "${rel}"`);
-    if (rel.endsWith(".html")) {
-      for (const htmlRef of extractHtmlScriptAndLinkRefs(abs)) {
-        assertCondition(
-          existsSync(join(targetDir, htmlRef)),
-          `${targetName}: missing asset "${htmlRef}" referenced by ${rel}`,
-        );
-        if (htmlRef.endsWith(".js")) extensionPageRoots.add(normalizeRel(htmlRef));
-      }
+    if (!rel.endsWith(".html")) continue;
+    for (const htmlRef of extractHtmlScriptAndLinkRefs(abs)) {
+      assertCondition(existsSync(join(targetDir, htmlRef)), `${targetName}: missing asset "${htmlRef}" referenced by ${rel}`);
+      if (htmlRef.endsWith(".js")) extensionPageRoots.add(normalizeBundleRel(htmlRef));
     }
   }
-  if (manifest.background?.service_worker) {
-    extensionPageRoots.add(manifest.background.service_worker);
-  }
+  if (manifest.background?.service_worker) extensionPageRoots.add(manifest.background.service_worker);
   for (const bgScript of manifest.background?.scripts ?? []) extensionPageRoots.add(bgScript);
+  return extensionPageRoots;
+}
 
+function verifyScriptBudgetsAndCss(
+  targetName: string,
+  targetDir: string,
+): { readonly sizes: Record<string, number>; readonly stylesBytes: number } {
   const sizes: Record<string, number> = {};
   for (const csName of CLASSIC_CONTENT_SCRIPTS) {
     sizes[csName] = assertClassicScriptValid(join(targetDir, csName));
@@ -388,7 +312,7 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
     ).toFixed(0)} KB budget — keep defuddle/tokenizers/editors/full i18n catalogs out of injected page UI`,
   );
 
-  for (const pageScript of ["background.js", "popup.js", "sidepanel.js", "options.js"] as const) {
+  for (const pageScript of EXTENSION_PAGE_SCRIPTS) {
     const abs = join(targetDir, pageScript);
     assertCondition(existsSync(abs), `${targetName}: missing ${pageScript}`);
     sizes[pageScript] = statSync(abs).size;
@@ -404,31 +328,37 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
   const stylesPath = join(targetDir, "styles.css");
   assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
   const stylesCode = readFileSync(stylesPath, "utf8");
-  sizes["styles.css"] = statSync(stylesPath).size;
+  const stylesBytes = statSync(stylesPath).size;
+  sizes["styles.css"] = stylesBytes;
   assertNoForbiddenMarker(targetName, "styles.css", stylesCode, FORBIDDEN_EXTENSION_PAGE_MARKERS);
+  return { sizes, stylesBytes };
+}
 
-  // ---- Reachable-closure verification -------------------------------------------------------
-  // Every `.js` in the target is a graph node, so a banned dependency can no longer escape the
-  // filename-based classification by hiding inside a bundler-generated `chunk-*.js`.
-  const jsFiles = listTopLevelJs(targetDir);
-  const modules: ModuleNode[] = jsFiles.map((abs) => ({
+function verifyModuleClosuresAndSafety(
+  targetName: string,
+  targetDir: string,
+  extensionPageRoots: ReadonlySet<string>,
+): {
+  readonly moduleBytes: ReadonlyMap<string, number>;
+  readonly graph: ReadonlyMap<string, readonly string[]>;
+  readonly extensionClosure: ReadonlySet<string>;
+} {
+  const modules: ModuleNode[] = listTopLevelJs(targetDir).map((abs) => ({
     rel: relative(targetDir, abs).split("\\").join("/"),
     code: readFileSync(abs, "utf8"),
+    bytes: statSync(abs).size,
   }));
-  const codeByRel = new Map(modules.map((module) => [module.rel, module.code]));
+  const codeByRel = new Map(modules.map((m) => [m.rel, m.code]));
+  const moduleBytes = new Map(modules.map((m) => [m.rel, m.bytes]));
   const graph = buildBundleGraph(modules);
 
   for (const [rel, edges] of graph) {
     const missing = edges.filter((edge) => edge.endsWith("#missing"));
     assertCondition(
       missing.length === 0,
-      `${targetName}/${rel} imports ${missing
-        .map((edge) => `"${edge.replace("#missing", "")}"`)
-        .join(", ")} which is missing from the bundle`,
+      `${targetName}/${rel} imports ${missing.map((e) => `"${e.replace("#missing", "")}"`).join(", ")} which is missing from the bundle`,
     );
   }
-
-  // Injected classic scripts must stay self-contained: an import would let weight leak in.
   for (const injectedRoot of CLASSIC_CONTENT_SCRIPTS) {
     const closure = reachableClosure(graph, injectedRoot);
     assertCondition(
@@ -439,7 +369,6 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
     );
   }
 
-  // Extension pages and the service worker share lazily split chunks: verify the whole closure.
   const extensionClosure = new Set<string>();
   for (const extensionRoot of extensionPageRoots) {
     if (!graph.has(extensionRoot)) continue;
@@ -449,18 +378,9 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
     extensionClosure.size > 0,
     `${targetName}: no extension page/service-worker entry points found for closure verification`,
   );
-  const extensionViolations = findMarkerViolations(
-    targetName,
-    extensionClosure,
-    codeByRel,
-    FORBIDDEN_EXTENSION_PAGE_MARKERS,
-  );
-  assertCondition(
-    extensionViolations.length === 0,
-    extensionViolations.join("; "),
-  );
+  const violations = findMarkerViolations(targetName, extensionClosure, codeByRel, FORBIDDEN_EXTENSION_PAGE_MARKERS);
+  assertCondition(violations.length === 0, violations.join("; "));
 
-  // Any chunk nobody reaches is either dead weight or a smuggling route; fail on both.
   const orphans = [...graph.keys()].filter(
     (rel) =>
       !extensionClosure.has(rel) &&
@@ -468,28 +388,37 @@ export function verifyTargetBundle(targetName: string, targetDir: string): void 
   );
   assertCondition(
     orphans.length === 0,
-    `${targetName}: unreachable chunk(s) not imported by any extension page or service worker: ${orphans.join(
-      ", ",
-    )}`,
+    `${targetName}: unreachable chunk(s) not imported by any extension page or service worker: ${orphans.join(", ")}`,
   );
 
-  // Per-file marker + UTF-8 sweep stays as defense in depth.
   for (const module of modules) {
-    const markers =
-      module.rel === "content-page-ui.js"
-        ? FORBIDDEN_PAGE_UI_MARKERS
-        : module.rel === "content-loader.js" || module.rel === "content-extractor.js"
-          ? FORBIDDEN_INJECTED_MARKERS
-          : FORBIDDEN_EXTENSION_PAGE_MARKERS;
-    assertNoForbiddenMarker(targetName, module.rel, module.code, markers);
+    assertNoForbiddenMarker(targetName, module.rel, module.code, selectModuleMarkers(module.rel));
     assertChromeSafeUtf8Script(targetName, module.rel, join(targetDir, module.rel));
   }
+  return { moduleBytes, graph, extensionClosure };
+}
 
-  console.log(
-    `[verify] ${targetName}: OK (${Object.entries(sizes)
-      .map(([k, v]) => `${k}=${(v / 1024).toFixed(1)}KB`)
-      .join(", ")}; closure=${modules.length} modules / ${extensionClosure.size} extension-page)`,
+export function verifyTargetBundle(targetName: string, targetDir: string): TargetBundleAttribution {
+  const manifest = verifyManifestContract(targetName, targetDir);
+  const extensionPageRoots = collectManifestAssetsAndRoots(targetName, targetDir, manifest);
+  const { sizes, stylesBytes } = verifyScriptBudgetsAndCss(targetName, targetDir);
+  const { moduleBytes, graph, extensionClosure } = verifyModuleClosuresAndSafety(
+    targetName,
+    targetDir,
+    extensionPageRoots,
   );
+
+  const attribution = buildTargetBundleAttribution({
+    targetName,
+    moduleBytes,
+    stylesBytes,
+    graph,
+    classicScripts: CLASSIC_CONTENT_SCRIPTS,
+    extensionPageRoots,
+    extensionClosureSize: extensionClosure.size,
+  });
+  console.log(formatTargetBundleAttribution(attribution, sizes));
+  return attribution;
 }
 
 function assertServiceWorkerBootsWithoutDom(targetName: string, bgPath: string): void {
@@ -508,9 +437,7 @@ function assertServiceWorkerBootsWithoutDom(targetName: string, bgPath: string):
     await import(${JSON.stringify(pathToFileURL(bgPath).href)});
     if (onMsgCount === 0) throw new Error("background.js registered zero runtime.onMessage listeners");
   `;
-  const proc = spawnSync(process.execPath, ["-e", probeScript], {
-    encoding: "utf8",
-  });
+  const proc = spawnSync(process.execPath, ["-e", probeScript], { encoding: "utf8" });
   assertCondition(
     proc.status === 0,
     `${targetName}: background.js failed Service Worker boot check (no window/document): ${

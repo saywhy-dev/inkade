@@ -4,6 +4,7 @@ import {
   asApiTokenId,
   asUserId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type SyncPullResponse,
 } from "@inkade/core";
 import {
@@ -332,7 +333,8 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
       }
       if (path === "/api/v1/sync/pull") {
         const pullRes: SyncPullResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_ent_1",
           syncEpoch: `ep_${resolveMobileSyncNamespace()}`,
           serverCurrentSeq: 2,

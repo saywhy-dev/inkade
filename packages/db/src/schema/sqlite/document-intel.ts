@@ -8,48 +8,20 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import {
-  ACTOR_TYPES,
   ASSET_KINDS,
-  HIGHLIGHT_ANCHOR_KINDS,
-  HIGHLIGHT_ANCHOR_STATUSES,
-  HIGHLIGHT_COLORS,
-  HIGHLIGHT_COMMENT_AUTHOR_TYPES,
-  HIGHLIGHT_STATUSES,
+  CORE_ENTITY_TYPES,
+  SAVED_VIEW_DISPLAY_MODES,
 } from "@inkade/core";
 import { workspaces } from "./workspace-auth.ts";
-import { documents, adeThreadBindings, attachments } from "./documents.ts";
-import { threadWakeEvents } from "./sync-ops.ts";
+import { attachments, documents } from "./documents.ts";
+import { entityChunks } from "./entities-kernel.ts";
 
-export const documentChunks = sqliteTable(
-  "document_chunks",
-  {
-    id: text("id").primaryKey(),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    docId: text("doc_id")
-      .notNull()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    chunkIndex: integer("chunk_index").notNull(),
-    headingPath: text("heading_path"),
-    nodeId: text("node_id"),
-    tokenCount: integer("token_count").notNull(),
-    snippet: text("snippet").notNull().default(""),
-    contentText: text("content_text").notNull(),
-    contentHash: text("content_hash").notNull(),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (table) => [
-    index("idx_document_chunks_workspace_doc").on(table.workspaceId, table.docId),
-    uniqueIndex("idx_document_chunks_doc_idx").on(table.docId, table.chunkIndex),
-  ],
-);
 export const chunkEmbeddings = sqliteTable(
   "chunk_embeddings",
   {
     chunkId: text("chunk_id")
       .notNull()
-      .references(() => documentChunks.id, { onDelete: "cascade" }),
+      .references(() => entityChunks.id, { onDelete: "cascade" }),
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -63,6 +35,7 @@ export const chunkEmbeddings = sqliteTable(
     index("idx_chunk_embeddings_workspace_model").on(table.workspaceId, table.modelKey),
   ],
 );
+
 export const contextPacks = sqliteTable(
   "context_packs",
   {
@@ -74,8 +47,6 @@ export const contextPacks = sqliteTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     rulesJson: text("rules_json").notNull().default("{}"),
-    summaryOnlyDocIdsJson: text("summary_only_doc_ids_json").notNull().default("[]"),
-    excludedDocIdsJson: text("excluded_doc_ids_json").notNull().default("[]"),
     maxTokens: integer("max_tokens").notNull().default(12000),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -85,6 +56,7 @@ export const contextPacks = sqliteTable(
     index("idx_context_packs_workspace_updated").on(table.workspaceId, table.updatedAt),
   ],
 );
+
 export const documentAssets = sqliteTable(
   "document_assets",
   {
@@ -110,6 +82,7 @@ export const documentAssets = sqliteTable(
     index("idx_document_assets_workspace_att").on(table.workspaceId, table.attachmentId),
   ],
 );
+
 export const documentArtifacts = sqliteTable(
   "document_artifacts",
   {
@@ -142,6 +115,7 @@ export const documentArtifacts = sqliteTable(
     index("idx_document_artifacts_ws_updated").on(table.workspaceId, table.updatedAt),
   ],
 );
+
 export const calendarSubscriptions = sqliteTable(
   "calendar_subscriptions",
   {
@@ -162,6 +136,7 @@ export const calendarSubscriptions = sqliteTable(
   },
   (table) => [index("idx_calendar_subscriptions_workspace").on(table.workspaceId, table.enabled)],
 );
+
 export const calendarEventsCache = sqliteTable(
   "calendar_events_cache",
   {
@@ -194,89 +169,32 @@ export const calendarEventsCache = sqliteTable(
     ),
   ],
 );
-export const documentHighlights = sqliteTable(
-  "document_highlights",
+
+export const savedViews = sqliteTable(
+  "saved_views",
   {
     id: text("id").primaryKey(),
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    documentId: text("document_id")
+    targetEntityType: text("target_entity_type", { enum: CORE_ENTITY_TYPES })
       .notNull()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    anchorKind: text("anchor_kind", { enum: HIGHLIGHT_ANCHOR_KINDS })
-      .notNull()
-      .default("quote"),
-    quote: text("quote").notNull(),
-    prefixContext: text("prefix_context").notNull().default(""),
-    suffixContext: text("suffix_context").notNull().default(""),
-    color: text("color", { enum: HIGHLIGHT_COLORS }).notNull().default("amber"),
-    noteMarkdown: text("note_markdown").notNull().default(""),
-    bindingId: text("binding_id").references(() => adeThreadBindings.id, {
-      onDelete: "set null",
-    }),
-    status: text("status", { enum: HIGHLIGHT_STATUSES }).notNull().default("open"),
-    anchorStatus: text("anchor_status", { enum: HIGHLIGHT_ANCHOR_STATUSES })
-      .notNull()
-      .default("anchored"),
-    resolvedAt: text("resolved_at"),
-    resolvedByType: text("resolved_by_type", { enum: ACTOR_TYPES }),
+      .default("document"),
+    name: text("name").notNull(),
+    icon: text("icon"),
+    color: text("color"),
+    filterJson: text("filter_json").notNull(),
+    displayMode: text("display_mode", { enum: SAVED_VIEW_DISPLAY_MODES }).notNull().default("grid"),
+    groupByField: text("group_by_field"),
+    visibleColumnsJson: text("visible_columns_json"),
+    columnWidthsJson: text("column_widths_json"),
+    sortRulesJson: text("sort_rules_json"),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
-    index("idx_document_highlights_doc").on(table.workspaceId, table.documentId),
-    index("idx_document_highlights_doc_kind").on(table.documentId, table.anchorKind),
-    index("idx_document_highlights_doc_status").on(
-      table.workspaceId,
-      table.documentId,
-      table.status,
-    ),
-    index("idx_document_highlights_workspace_status_updated").on(
-      table.workspaceId,
-      table.status,
-      table.updatedAt,
-    ),
-    index("idx_document_highlights_workspace_color_updated").on(
-      table.workspaceId,
-      table.color,
-      table.updatedAt,
-    ),
-  ],
-);
-export const highlightComments = sqliteTable(
-  "highlight_comments",
-  {
-    id: text("id").primaryKey(),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    highlightId: text("highlight_id")
-      .notNull()
-      .references(() => documentHighlights.id, { onDelete: "cascade" }),
-    documentId: text("document_id")
-      .notNull()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    authorType: text("author_type", { enum: HIGHLIGHT_COMMENT_AUTHOR_TYPES }).notNull(),
-    authorId: text("author_id"),
-    authorName: text("author_name").notNull(),
-    bodyMarkdown: text("body_markdown").notNull(),
-    sentToAgentAt: text("sent_to_agent_at"),
-    wakeEventId: text("wake_event_id").references(() => threadWakeEvents.id, {
-      onDelete: "set null",
-    }),
-    createdAt: text("created_at").notNull(),
-  },
-  (table) => [
-    index("idx_highlight_comments_highlight").on(
-      table.workspaceId,
-      table.highlightId,
-      table.createdAt,
-    ),
-    index("idx_highlight_comments_doc").on(
-      table.workspaceId,
-      table.documentId,
-      table.createdAt,
-    ),
+    index("idx_saved_views_workspace").on(table.workspaceId, table.sortOrder),
+    index("idx_saved_views_ws_target").on(table.workspaceId, table.targetEntityType, table.sortOrder),
   ],
 );

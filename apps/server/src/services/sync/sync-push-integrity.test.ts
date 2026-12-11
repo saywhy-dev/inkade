@@ -9,26 +9,41 @@ import {
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
 import { SyncPushService } from "./sync-push-service.ts";
+import type { SyncBlobReader } from "./types.ts";
 
 registerAutoCleanup();
 
+const noopBlobReader: SyncBlobReader = {
+  readAssembledUtf8: () => Promise.resolve(null),
+};
+
 async function setupHarness() {
   const harness = await createTestApp({ prefix: "inkade-sync-integrity-", inMemory: true });
+  const { repos, services, sseHub } = harness.instance;
   const service = new SyncPushService({
-    tx: harness.instance.repos.tx,
-    syncRepo: harness.instance.repos.sync,
-    spaceRepo: harness.instance.repos.space,
-    documentRepo: harness.instance.repos.document,
-    outlineRepo: harness.instance.repos.outline,
-    revisionLinkRepo: harness.instance.repos.revisionLink,
-    propertySchemaRepo: harness.instance.repos.propertySchema,
-    workspaceRepo: harness.instance.repos.workspace,
-    preferencesRepo: harness.instance.repos.preferences,
-    attachmentRepo: harness.instance.repos.attachment,
-    tagRepo: harness.instance.repos.tag,
-    sseHub: harness.instance.sseHub,
-    documentService: harness.instance.services.document,
-    outlineService: harness.instance.services.outline,
+    tx: repos.tx,
+    syncRepo: repos.sync,
+    spaceRepo: repos.space,
+    documentRepo: repos.document,
+    outlineRepo: repos.outline,
+    revisionRepo: repos.revision,
+    taskRepo: repos.task,
+    projectRepo: repos.project,
+    workflowStateRepo: repos.workflowState,
+    entityCommentRepo: repos.entityComment,
+    entityLinkRepo: repos.entityLink,
+    entityTagRepo: repos.entityTag,
+    entityAttachmentRepo: repos.entityAttachment,
+    entityPropertyRepo: repos.entityProperty,
+    savedViewRepo: repos.savedView,
+    workspaceRepo: repos.workspace,
+    preferencesRepo: repos.preferences,
+    attachmentRepo: repos.attachment,
+    tagRepo: repos.tag,
+    sseHub,
+    documentService: services.document,
+    outlineService: services.outline,
+    blobReader: noopBlobReader,
   });
   return { instance: harness.instance, service };
 }
@@ -43,7 +58,7 @@ async function pushOp(
 ): Promise<Awaited<ReturnType<SyncPushService["push"]>>["results"][number]> {
   const response = await service.push(makeOwnerPrincipal(), {
     clientId,
-    protocolVersion: 1,
+    protocolVersion: 2,
     mutations: [
       {
         mutationId: `mut_integrity_${mutationCounter++}`,
@@ -70,7 +85,7 @@ describe("Sync push dual-engine write integrity", () => {
       title: "outline guard",
       contentMarkdown: "",
     });
-    await instance.repos.revisionLink.ensureOutlineBaselineRevision(doc);
+    await instance.repos.revision.ensureOutlineBaselineRevision(doc);
     await instance.repos.outline.createOutlineNode(wsId, {
       documentId: doc.id,
       parentNodeId: null,
@@ -101,7 +116,7 @@ describe("Sync push dual-engine write integrity", () => {
     const nodes = await instance.repos.outline.listOutlineNodes(doc.id);
     expect(nodes.map((node) => node.contentMarkdown)).toEqual(["原始节点内容"]);
 
-    const latestRevision = await instance.repos.revisionLink.getLatestRevision(doc.id);
+    const latestRevision = await instance.repos.revision.getLatestRevision(doc.id);
     expect(latestRevision?.contentMarkdown).not.toBe(bogus);
     const rawRevision = instance.sqlite
       .query<
@@ -131,7 +146,7 @@ describe("Sync push dual-engine write integrity", () => {
       title: "entity seq drift",
       contentMarkdown: "",
     });
-    await instance.repos.revisionLink.ensureOutlineBaselineRevision(doc);
+    await instance.repos.revision.ensureOutlineBaselineRevision(doc);
 
     const nodeIds = Array.from({ length: 5 }, () =>
       createClientDeterministicId(ID_PREFIXES.outlineNode),
@@ -190,7 +205,7 @@ describe("Sync push dual-engine write integrity", () => {
     });
 
     expect(result.status).toBe("applied");
-    const dailyDocId = asDocumentId(result.canonicalDocumentId!);
+    const dailyDocId = asDocumentId(result.canonicalEntityId!);
     const serverDocSeq = await instance.repos.sync.getEntityChecksumSeq(
       wsId,
       "document",

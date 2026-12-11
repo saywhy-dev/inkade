@@ -1,25 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import {
+  CONTROL_PLANE_PROPERTY_KEYS,
+  parseMarkdownWithFrontmatter,
+  serializeMarkdownWithFrontmatter,
+  stripControlPlaneProperties,
+} from "./frontmatter.ts";
+import { isValidDailyDate } from "./ids.ts";
+import { extractArtifactBlocks, formatInkadeArtifactFence } from "./markdown/artifact.ts";
+import {
+  isSafeExportHref,
+  isSafeExportSrc,
+  sanitizeHastUrlAttributes,
+} from "./url.ts";
+import { buildFtsMatchQuery, tokenizeForSearch } from "./cjk.ts";
+import type { TaskRecurrenceRule } from "./task-schemas.ts";
+import { computeNextRecurrenceDate, isValidTaskRecurrenceRule } from "./tasks.ts";
+import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
-  buildFtsMatchQuery,
-  computeNextRecurrenceDate,
-  CONTROL_PLANE_PROPERTY_KEYS,
-  extractArtifactBlocks,
-  formatInkadeArtifactFence,
-  isSafeExportHref,
-  isSafeExportSrc,
-  isValidDailyDate,
-  isValidTaskRecurrenceRule,
-  parseMarkdownWithFrontmatter,
-  sanitizeHastUrlAttributes,
-  serializeMarkdownWithFrontmatter,
-  stripControlPlaneProperties,
-  tokenizeForSearch,
-  type TaskRecurrenceRule,
-} from "./index.ts";
+} from "./types/artifact.ts";
 
 const FC_OPTIONS = { seed: 42, numRuns: 100 } as const;
 

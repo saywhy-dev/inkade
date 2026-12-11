@@ -6,7 +6,7 @@
       "idx": 0,
       "version": "6",
       "when": 1796317623251,
-      "tag": "0000_init",
+      "tag": "0000_enterprise_kernel",
       "breakpoints": true
     },
     {
@@ -14,62 +14,6 @@
       "version": "6",
       "when": 1796317624251,
       "tag": "0001_fts5",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1796377347435,
-      "tag": "0002_audit_hardening",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1796377400000,
-      "tag": "0003_document_triage_note",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1796377500000,
-      "tag": "0004_universal_primitives",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1796377600000,
-      "tag": "0005_sync_engine",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1796377700000,
-      "tag": "0006_multi_workspace_saas",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "6",
-      "when": 1796377800000,
-      "tag": "0007_idempotency_keys",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "6",
-      "when": 1796377900000,
-      "tag": "0008_sync_and_idempotency_hardening",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "6",
-      "when": 1796378000000,
-      "tag": "0009_first_principles_foundations",
       "breakpoints": true
     }
   ]

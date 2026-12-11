@@ -1,6 +1,6 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asDocumentAssetId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asDocumentAssetId, asEntityAttachmentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
 import { toastManager } from "@inkade/ui";
 import {
   createMemoryHistory,
@@ -18,8 +18,8 @@ import {
 import {
   createTestInkadeClient,
   makeTestDoc,
-  makeTestNode,
   makeTestSpace,
+  makeTestTask,
 } from "../test-utils/factories.ts";
 import { renderWithApp } from "../test-utils/render-with-app.tsx";
 import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
@@ -194,10 +194,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     const client = createTestInkadeClient();
     client.tasks.create = (input) => {
       createdTasks.push(input.title ?? "");
-      return Promise.resolve({
-        node: makeTestNode({ contentMarkdown: input.title ?? "", checked: false }),
-        document: makeTestDoc(),
-      });
+      return Promise.resolve(makeTestTask({ title: input.title ?? "", spaceId: input.spaceId }));
     };
 
     const router = createCaptureRouter(
@@ -295,9 +292,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       const id = `att_qc_${seq}` as ReturnType<typeof makeTestDoc>["id"] & string;
       return Promise.resolve({
         attachment: {
-          id: id as unknown as Parameters<typeof client.attachments.bindDocument>[0],
+          id: id as unknown as Parameters<typeof client.entityAttachments.bind>[0],
           workspaceId: makeTestSpace().workspaceId,
-          documentId: null,
           mimeType: input.mimeType ?? "application/octet-stream",
           byteSize: input.data instanceof Uint8Array ? input.data.byteLength : 12,
           sha256: `sha_${seq}`,
@@ -308,18 +304,18 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         downloadUrl: `/api/v1/attachments/${id}/download`,
       });
     };
-    client.attachments.bindDocument = (attachmentId, documentId) => {
-      boundCalls.push({ attachmentId, documentId });
+    client.entityAttachments.bind = (attachmentId, input) => {
+      boundCalls.push({ attachmentId, documentId: input.entityId });
       return Promise.resolve({
-        id: attachmentId,
+        id: asEntityAttachmentId(`eat_${attachmentId}`),
         workspaceId: makeTestSpace().workspaceId,
-        documentId,
-        mimeType: "application/pdf",
-        byteSize: 12,
-        sha256: "sha_1",
-        storageKey: "attachments/file",
-        filename: "file",
+        spaceId: asSpaceId("spc_work"),
+        entityType: input.entityType,
+        entityId: input.entityId,
+        attachmentId,
+        role: input.role ?? "inline",
         createdAt: new Date().toISOString(),
+        deletedAt: null,
       });
     };
     client.documents.create = (input) => {
@@ -438,22 +434,21 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("preserves non-image attachment links in task mode, binds to task document, and clears attachments on create-more/remove", async () => {
+  it("preserves non-image attachment links in task mode, binds to task entity, and clears attachments on create-more/remove", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const createdTaskPayloads: Array<{ readonly title?: string | undefined; readonly noteMarkdown?: string | undefined }> = [];
-    const boundCalls: Array<{ readonly attachmentId: string; readonly documentId: string }> = [];
+    const createdTaskPayloads: Array<{ readonly title?: string | undefined; readonly descriptionMarkdown?: string | undefined }> = [];
+    const boundCalls: Array<{ readonly attachmentId: string; readonly entityType: string; readonly entityId: string }> = [];
     const client = createTestInkadeClient();
     client.templates.list = () => Promise.resolve([]);
     client.documents.list = () => Promise.resolve([]);
     let seq = 0;
     client.attachments.upload = (input) => {
       seq += 1;
-      const id = `att_task_${seq}` as unknown as Parameters<typeof client.attachments.bindDocument>[0];
+      const id = `att_task_${seq}` as unknown as Parameters<typeof client.entityAttachments.bind>[0];
       return Promise.resolve({
         attachment: {
           id,
           workspaceId: makeTestSpace().workspaceId,
-          documentId: null,
           mimeType: input.mimeType ?? "text/plain",
           byteSize: 64,
           sha256: `sha_${seq}`,
@@ -464,26 +459,30 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         downloadUrl: `/api/v1/attachments/${id}/download`,
       });
     };
-    client.attachments.bindDocument = (attachmentId, documentId) => {
-      boundCalls.push({ attachmentId, documentId });
+    client.entityAttachments.bind = (attachmentId, input) => {
+      boundCalls.push({ attachmentId, entityType: input.entityType, entityId: input.entityId });
       return Promise.resolve({
-        id: attachmentId,
+        id: asEntityAttachmentId(`eat_${attachmentId}`),
         workspaceId: makeTestSpace().workspaceId,
-        documentId,
-        mimeType: "text/plain",
-        byteSize: 64,
-        sha256: "sha_task",
-        storageKey: "attachments/notes.txt",
-        filename: "notes.txt",
+        spaceId: asSpaceId("spc_work"),
+        entityType: input.entityType,
+        entityId: input.entityId,
+        attachmentId,
+        role: input.role ?? "inline",
         createdAt: new Date().toISOString(),
+        deletedAt: null,
       });
     };
     client.tasks.create = (input) => {
-      createdTaskPayloads.push({ title: input.title, noteMarkdown: input.noteMarkdown });
-      return Promise.resolve({
-        node: makeTestNode({ contentMarkdown: input.title ?? "", checked: false }),
-        document: makeTestDoc({ id: asDocumentId("doc_task_bound_1") }),
-      });
+      createdTaskPayloads.push({ title: input.title, descriptionMarkdown: input.descriptionMarkdown });
+      return Promise.resolve(
+        makeTestTask({
+          id: asTaskId("tsk_bound_1"),
+          spaceId: input.spaceId,
+          title: input.title,
+          descriptionMarkdown: input.descriptionMarkdown ?? "",
+        }),
+      );
     };
 
     const router = createCaptureRouter(
@@ -537,8 +536,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       click(submitBtn);
 
       await waitForCondition(() => (createdTaskPayloads.length === 1 ? true : null), { label: "task created" });
-      expect(createdTaskPayloads[0]?.noteMarkdown).toContain("[notes.txt](/api/v1/attachments/att_task_1/download)");
-      expect(boundCalls).toEqual([{ attachmentId: "att_task_1", documentId: "doc_task_bound_1" }]);
+      expect(createdTaskPayloads[0]?.descriptionMarkdown).toContain("[notes.txt](/api/v1/attachments/att_task_1/download)");
+      expect(boundCalls).toEqual([{ attachmentId: "att_task_1", entityType: "task", entityId: "tsk_bound_1" }]);
       await waitForCondition(
         () => (dialog.querySelector('[data-testid="quick-capture-attachment-tray"]') === null ? true : null),
         { label: "attachment tray cleared after create-more" },
@@ -557,9 +556,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     client.attachments.upload = (input) =>
       Promise.resolve({
         attachment: {
-          id: "att_pdf_1" as unknown as Parameters<typeof client.attachments.bindDocument>[0],
+          id: "att_pdf_1" as unknown as Parameters<typeof client.entityAttachments.bind>[0],
           workspaceId: makeTestSpace().workspaceId,
-          documentId: null,
           mimeType: "application/pdf",
           byteSize: 2048,
           sha256: "sha_pdf",
@@ -575,7 +573,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         asset: {
           id: asDocumentAssetId("ast_pdf_1"),
           workspaceId: makeTestSpace().workspaceId,
-          attachmentId: "att_pdf_1" as unknown as Parameters<typeof client.attachments.bindDocument>[0],
+          attachmentId: "att_pdf_1" as unknown as Parameters<typeof client.entityAttachments.bind>[0],
           companionDocumentId: asDocumentId("doc_pdf_study_1"),
           assetKind: "pdf",
           pageCount: 12,
@@ -982,10 +980,15 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         priority: input.priority ?? null,
         scheduledDate: input.scheduledDate ?? null,
       });
-      return Promise.resolve({
-        node: makeTestNode({ contentMarkdown: taskTitle, checked: false }),
-        document: makeTestDoc({ id: asDocumentId("doc_task_cm_1") }),
-      });
+      return Promise.resolve(
+        makeTestTask({
+          id: asTaskId("tsk_cm_1"),
+          spaceId: input.spaceId,
+          title: taskTitle,
+          priority: input.priority ?? "none",
+          scheduledDate: input.scheduledDate ?? null,
+        }),
+      );
     };
 
     const router = createCaptureRouter(

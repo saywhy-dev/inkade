@@ -1,10 +1,10 @@
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
   DocumentId,
   DocumentRecord,
   DocumentSummary,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   OutlineNodeId,
   Space,
 } from "@inkade/core";
@@ -19,7 +19,7 @@ export interface DocumentDetailViewProps {
   readonly mode?: "read" | "edit" | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;
-  readonly focusHighlightId?: HighlightId | undefined;
+  readonly focusCommentId?: EntityCommentId | undefined;
   readonly focusPage?: number | undefined;
   readonly focusAnnotationId?: string | undefined;
   readonly readonly?: boolean | undefined;
@@ -36,6 +36,6 @@ export interface DocumentDetailViewProps {
 export type SplitMode = "closed" | "doc" | "daily";
 
 export const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
-export const EMPTY_HIGHLIGHTS: readonly DocumentHighlight[] = [];
+export const EMPTY_COMMENTS: readonly EntityCommentRecord[] = [];
 export const EMPTY_SPACES: readonly Space[] = [];
 export const EMPTY_DOCS: readonly DocumentSummary[] = [];

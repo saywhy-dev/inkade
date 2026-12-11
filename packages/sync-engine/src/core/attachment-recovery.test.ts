@@ -34,7 +34,6 @@ function makeAttachment(attachmentId: string): AttachmentRecord {
   return {
     id: asAttachmentId(attachmentId),
     workspaceId: WS_ID,
-    documentId: null,
     mimeType: "video/mp4",
     byteSize: 4,
     sha256: "a".repeat(64),

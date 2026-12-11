@@ -2,25 +2,29 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asOutlineNodeId,
   asSavedViewId,
   asSpaceId,
   asTemplateId,
+  asWorkflowStateId,
   asWorkspaceId,
   sha256Hex,
-  type DocumentHighlight,
   type DocumentId,
   type DocumentRecord,
   type DocumentTemplate,
+  type EntityCommentRecord,
   type InkadeEvent,
   type SavedView,
   type Space,
+  type SyncEntityType,
   type SyncPullRequest,
   type SyncPullResponse,
   type SyncPushRequest,
   type SyncPushResponse,
+  type WorkflowStateRecord,
 } from "@inkade/core";
+import { PROTOCOL_LITE_MANIFEST_HASH } from "@inkade/core/protocol-lite";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,
@@ -66,20 +70,21 @@ import {
   createActiveEditorRebaseRegistry,
   useLocalFirstCreateDocument,
   useLocalFirstDailyAppend,
-  useLocalFirstHighlightMutations,
-  useLocalFirstMarkdownTaskPatch,
+  useLocalFirstEntityCommentMutations,
   useLocalFirstOutlineBatch,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstSaveDocumentContent,
   useLocalFirstSpaceMutations,
+  useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
   useSyncMergeReviews,
   type ActiveEditorRebaseHandler,
-  type UseLocalFirstHighlightMutationsResult,
+  type UseLocalFirstEntityCommentMutationsResult,
   type UseLocalFirstSpaceMutationsResult,
+  type UseLocalFirstTaskMutationsResult,
 } from "./sync/index.ts";
 import {
   SyncEngineContext,
@@ -99,9 +104,11 @@ import {
   readReplicaDailyOutline,
   readReplicaDocument,
   readReplicaDocuments,
-  readReplicaHighlights,
+  readReplicaEntityComments,
+  readReplicaEntityLinks,
   readReplicaOutlineNodes,
 } from "./replica/replica-readers.ts";
+import { readReplicaTasks } from "./replica/replica-tasks.ts";
 
 interface MinimalRoot {
   render(element: React.ReactNode): void;
@@ -277,7 +284,8 @@ function createTestTransport(overrides?: {
       overrides?.push ??
       (() =>
         Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
           syncEpoch: "epoch_1",
           serverCurrentSeq: 1,
           results: [],
@@ -286,7 +294,8 @@ function createTestTransport(overrides?: {
       overrides?.pull ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
           serverInstanceId: "srv_m3_1",
           syncEpoch: "epoch_1",
           serverCurrentSeq: Math.max(1, req.lastSyncSeq),
@@ -339,6 +348,7 @@ function makeSavedView(overrides?: Partial<SavedView>): SavedView {
   return {
     id: overrides?.id ?? asSavedViewId("viw_m3_1"),
     workspaceId: TEST_WORKSPACE_ID,
+    targetEntityType: "document",
     name: "Pinned Notes",
     filter: { pinnedOnly: true },
     displayMode: "grid",
@@ -374,7 +384,8 @@ function makeStoredEntity<T>(
   data: T,
   meta?: {
     readonly spaceId?: ReturnType<typeof asSpaceId> | null | undefined;
-    readonly documentId?: DocumentId | null | undefined;
+    readonly scopeRootType?: SyncEntityType | null | undefined;
+    readonly scopeRootId?: string | null | undefined;
     readonly syncSeq?: number | undefined;
     readonly version?: number | null | undefined;
   },
@@ -384,7 +395,8 @@ function makeStoredEntity<T>(
     entityType,
     entityId,
     spaceId: meta?.spaceId ?? null,
-    documentId: meta?.documentId ?? null,
+    scopeRootType: meta?.scopeRootType ?? null,
+    scopeRootId: meta?.scopeRootId ?? null,
     syncSeq: meta?.syncSeq ?? 1,
     version: meta?.version ?? null,
     updatedAt: FIXED_TEST_ISO,
@@ -555,7 +567,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       [
         makeStoredEntity("document", doc1, baseDoc, {
           spaceId: baseDoc.spaceId,
-          documentId: doc1,
+          scopeRootType: "document",
+          scopeRootId: doc1,
           version: 1,
           syncSeq: 1,
         }),
@@ -577,7 +590,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           const mut = expectDefined(req.mutations[0], "pushed mutation");
           if (pushMode === "conflict") {
             return Promise.resolve({
-              protocolVersion: 1,
+              protocolVersion: 2,
+              entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
               syncEpoch: "epoch_1",
               serverCurrentSeq: 2,
               results: [
@@ -600,7 +614,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           }
           if (pushMode === "merged") {
             return Promise.resolve({
-              protocolVersion: 1,
+              protocolVersion: 2,
+              entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
               syncEpoch: "epoch_1",
               serverCurrentSeq: 3,
               results: [
@@ -622,7 +637,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                     mergedVersion: 2,
                     mergedByAgentOrMultiSection: true,
                     autoMergedSections: 1,
-                    orphanedHighlightIds: [asHighlightId("hgl_orphan_1")],
+                    orphanedCommentIds: [asEntityCommentId("cmt_orphan_1")],
                     mergedAt: FIXED_TEST_ISO,
                   },
                 },
@@ -630,7 +645,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             });
           }
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 4,
             results: [
@@ -761,7 +777,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       mergedVersion: 2,
       baseContentMarkdown: "old",
       mergedContentMarkdown: "old",
-      orphanedHighlightIds: [],
+      orphanedCommentIds: [],
       mergedAt: FIXED_TEST_ISO,
       dismissed: true,
     };
@@ -771,7 +787,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     await replicaStore.applyEntriesMonotonic([
       makeStoredEntity("document", doc2, makeTestDocument({ id: doc2, version: 1 }), {
         spaceId: asSpaceId("spc_1"),
-        documentId: doc2,
+        scopeRootType: "document",
+        scopeRootId: doc2,
         version: 1,
         syncSeq: 2,
       }),
@@ -820,7 +837,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       expectedBaseSha256: sha256Hex("initial"),
       mergedContentMarkdown: "merged body",
       mergedVersion: 2,
-      orphanedHighlightIds: [],
+      orphanedCommentIds: [],
     });
     expect(unmountedResult).toEqual({ applied: false });
 
@@ -844,7 +861,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           "document",
           docId,
           makeTestDocument({ id: docId, spaceId, version: 1, contentMarkdown: initialMarkdown }),
-          { spaceId, documentId: docId, version: 1, syncSeq: 1 },
+          { spaceId, scopeRootType: "document", scopeRootId: docId, version: 1, syncSeq: 1 },
         ),
       ],
       [],
@@ -864,7 +881,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
         push: (req) => {
           const mut = expectDefined(req.mutations[0], "merged push mutation");
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 2,
             results: [
@@ -887,7 +905,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                   mergedVersion: 2,
                   mergedByAgentOrMultiSection: true,
                   autoMergedSections: 1,
-                  orphanedHighlightIds: [asHighlightId("hgl_rebased_1")],
+                  orphanedCommentIds: [asEntityCommentId("cmt_rebased_1")],
                   mergedAt: FIXED_TEST_ISO,
                 },
               },
@@ -977,7 +995,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     expect(rebaseEvt.expectedBaseSha256).toBe(sha256Hex(localMarkdown));
     expect(rebaseEvt.mergedContentMarkdown).toBe(mergedMarkdown);
     expect(rebaseEvt.mergedVersion).toBe(2);
-    expect(rebaseEvt.orphanedHighlightIds).toEqual([asHighlightId("hgl_rebased_1")]);
+    expect(rebaseEvt.orphanedCommentIds).toEqual([asEntityCommentId("cmt_rebased_1")]);
 
     // Unmounting editor cleans up handler
     await mount.rerender(
@@ -997,30 +1015,56 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     expect(afterUnmount).toEqual({ applied: false });
   });
 
-  test("Local-first offline create space/doc, edit content, outline batch, daily append, task patch, highlights & offline queries", async () => {
+  test("Local-first offline create space/doc, edit content, outline batch, daily append, tasks/comments & offline queries", async () => {
     const queryClient = createTrackedQueryClient();
     const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
     const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
 
     const existingDocId = asDocumentId("doc_existing_synced");
     const existingSpaceId = asSpaceId("spc_existing_synced");
+    const openState: WorkflowStateRecord = {
+      id: asWorkflowStateId("wst_open"),
+      workspaceId: TEST_WORKSPACE_ID,
+      scopeType: "workspace",
+      scopeId: null,
+      name: "Todo",
+      category: "unstarted",
+      color: "slate",
+      position: 0,
+      isDefault: true,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
 
-    // Seed existing workspace, space, synced doc, saved view, and template so all offline readers & update_content compaction are exercised
+    // Seed existing workspace, space, workflow state, synced doc, saved view, and template
     await replicaStore.applyEntriesMonotonic(
       [
         makeStoredEntity("workspace", TEST_WORKSPACE_ID, {
           id: TEST_WORKSPACE_ID,
           name: "Offline Workspace",
         }),
+        makeStoredEntity("workflow_state", openState.id, openState, {
+          scopeRootType: "workspace",
+          scopeRootId: TEST_WORKSPACE_ID,
+          syncSeq: 1,
+        }),
         makeStoredEntity("space", existingSpaceId, makeTestSpace({ id: existingSpaceId }), {
           spaceId: existingSpaceId,
+          scopeRootType: "space",
+          scopeRootId: existingSpaceId,
           syncSeq: 1,
         }),
         makeStoredEntity(
           "document",
           existingDocId,
           makeTestDocument({ id: existingDocId, spaceId: existingSpaceId, version: 3 }),
-          { spaceId: existingSpaceId, documentId: existingDocId, version: 3, syncSeq: 2 },
+          {
+            spaceId: existingSpaceId,
+            scopeRootType: "document",
+            scopeRootId: existingDocId,
+            version: 3,
+            syncSeq: 2,
+          },
         ),
         makeStoredEntity("saved_view", "viw_m3_1", makeSavedView(), { syncSeq: 3 }),
         makeStoredEntity("document_template", "tpl_m3_1", makeTemplate(), { syncSeq: 4 }),
@@ -1056,8 +1100,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       readonly trashRestore: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
       readonly outlineBatch: ReturnType<typeof useLocalFirstOutlineBatch>;
       readonly dailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
-      readonly taskPatch: ReturnType<typeof useLocalFirstMarkdownTaskPatch>;
-      readonly highlights: UseLocalFirstHighlightMutationsResult;
+      readonly tasks: UseLocalFirstTaskMutationsResult;
+      readonly comments: UseLocalFirstEntityCommentMutationsResult;
       readonly spaces: UseLocalFirstSpaceMutationsResult;
     }
 
@@ -1093,8 +1137,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       const trashRestore = useLocalFirstTrashRestoreDocument();
       const outlineBatch = useLocalFirstOutlineBatch();
       const dailyAppend = useLocalFirstDailyAppend();
-      const taskPatch = useLocalFirstMarkdownTaskPatch();
-      const highlights = useLocalFirstHighlightMutations();
+      const tasks = useLocalFirstTaskMutations();
+      const comments = useLocalFirstEntityCommentMutations();
       const spaces = useLocalFirstSpaceMutations();
 
       const spacesQ = useInkadeSpaces();
@@ -1113,8 +1157,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           trashRestore,
           outlineBatch,
           dailyAppend,
-          taskPatch,
-          highlights,
+          tasks,
+          comments,
           spaces,
         };
         spacesQBox.current = spacesQ;
@@ -1219,7 +1263,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     });
     await flushAct();
 
-    // 4. Patch metadata + markdown task line patch
+    // 4. Patch metadata + atomic V2 task checklist promotion via enqueueMutationGroup
     await act(async () => {
       const patched = await api.patchMeta.mutateAsync({
         documentId: articleDocId,
@@ -1232,13 +1276,24 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       expect(patched.document?.title).toBe("Offline Spec Renamed");
       expect(patched.document?.pinned).toBe(true);
 
-      const taskRes = await api.taskPatch.mutateAsync({
-        documentId: articleDocId,
-        selector: { blockKey: "line:2", title: "Ship offline bridge" },
-        patch: { completed: true, scheduledDate: "2026-12-08" },
+      const promoted = await api.tasks.promoteChecklistWithLink.mutateAsync({
+        sourceDocumentId: articleDocId,
+        input: { spaceId: createdSpaceId, title: "Ship offline bridge", priority: "p1" },
+        groupId: "grp_checklist_1",
       });
-      expect(taskRes.document?.contentMarkdown).toContain("[x] Ship offline bridge");
+      expect(promoted.task.id.startsWith("tsk_")).toBe(true);
+      expect(promoted.link.srcId).toBe(promoted.task.id);
+      expect(promoted.link.dstId).toBe(articleDocId);
+      expect(promoted.mutationIds).toHaveLength(2);
     });
+    const offlineTasks = await readReplicaTasks(replicaStore, { spaceId: createdSpaceId });
+    expect(offlineTasks?.some((t) => t.title === "Ship offline bridge")).toBe(true);
+    const promotedLinks = await readReplicaEntityLinks(replicaStore, {
+      dstType: "document",
+      dstId: articleDocId,
+      relationKind: "derived_from",
+    });
+    expect(promotedLinks).toHaveLength(1);
 
     // 5. Outline batch with tempId parent/child + sorting + update + move + delete
     const preNodeId = asOutlineNodeId("nod_m3_precreated");
@@ -1295,47 +1350,52 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       expect(appended.documentId).toBe(dailyDocId);
     });
 
-    // 7. Highlight + comment + resolve + delete comment
-    let highlightId = asHighlightId("hgl_placeholder");
+    // 7. Entity comment + reply + resolve + delete reply
+    let commentId = asEntityCommentId("cmt_placeholder");
     await act(async () => {
-      const h = await api.highlights.create.mutateAsync({
-        documentId: articleDocId,
-        input: { quote: "Ship offline bridge", color: "amber" },
+      const rootComment = await api.comments.create.mutateAsync({
+        spaceId: createdSpaceId,
+        input: {
+          targetType: "document",
+          targetId: articleDocId,
+          anchorKind: "text_quote",
+          color: "amber",
+          anchor: { quote: "Ship offline bridge", anchorStatus: "anchored" },
+          bodyMarkdown: "Review section",
+        },
       });
-      highlightId = h.highlight.id;
-      expect(highlightId.startsWith("hl_")).toBe(true);
+      commentId = rootComment.comment!.id;
+      expect(commentId.startsWith("cmt_")).toBe(true);
 
-      const c = await api.highlights.createComment.mutateAsync({
-        highlightId,
-        documentId: articleDocId,
-        bodyMarkdown: "Verified offline!",
+      const replyComment = await api.comments.reply.mutateAsync({
+        commentId,
+        targetType: "document",
+        targetId: articleDocId,
+        spaceId: createdSpaceId,
+        input: { bodyMarkdown: "Verified offline!" },
       });
-      expect(c.comment.id.startsWith("cmt_")).toBe(true);
+      expect(replyComment.comment?.id.startsWith("cmt_")).toBe(true);
 
-      const patchedH = await api.highlights.patch.mutateAsync({
-        highlightId,
-        documentId: articleDocId,
-        patch: { status: "resolved" },
-      });
-      expect(patchedH.highlight?.status).toBe("resolved");
-      expect(patchedH.highlight?.commentCount).toBe(1);
+      const resolved = await api.comments.resolve.mutateAsync(commentId);
+      expect(resolved.comment?.status).toBe("resolved");
 
-      await api.highlights.deleteComment.mutateAsync({
-        commentId: c.comment.id,
-        highlightId,
-        documentId: articleDocId,
+      await api.comments.remove.mutateAsync({
+        commentId: replyComment.comment!.id,
+        targetType: "document",
+        targetId: articleDocId,
       });
     });
 
-    const replicaCommentsAfterDelete = (
-      await replicaStore.listEntities<{ readonly highlightId?: string }>("highlight_comment")
-    ).filter((e) => e.data?.highlightId === highlightId);
-    expect(replicaCommentsAfterDelete).toHaveLength(0);
+    const replicaCommentsAfterDelete = await readReplicaEntityComments(replicaStore, {
+      targetType: "document",
+      targetId: articleDocId,
+    });
+    expect(replicaCommentsAfterDelete.map((c) => c.id)).toEqual([commentId]);
     await hydrateQueryClientFromReplica(queryClient, replicaStore, { online: false });
-    const cachedHighlights = queryClient.getQueryData<readonly DocumentHighlight[]>(
-      inkadeQueryKeys.highlights(articleDocId),
+    const cachedComments = queryClient.getQueryData<readonly EntityCommentRecord[]>(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: articleDocId }),
     );
-    expect(cachedHighlights?.map((h) => h.id)).toEqual([highlightId]);
+    expect(cachedComments?.map((c) => c.id)).toEqual([commentId]);
 
     // 8. Re-render hooks targeting specific IDs and verify ALL offline query hooks resolve from replica!
     await mount.rerender(
@@ -1392,9 +1452,13 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     const restoredDoc = await readReplicaDocument(replicaStore, articleDocId);
     expect(restoredDoc?.trashedAt).toBeNull();
 
-    // 10. Remove highlight & archive/remove space
+    // 10. Remove comment & archive/remove space
     await act(async () => {
-      await api.highlights.remove.mutateAsync({ highlightId, documentId: articleDocId });
+      await api.comments.remove.mutateAsync({
+        commentId,
+        targetType: "document",
+        targetId: articleDocId,
+      });
       const archivedSpace = await api.spaces.archive.mutateAsync({
         spaceId: createdSpaceId,
         archived: true,
@@ -1402,7 +1466,12 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       expect(archivedSpace.space?.archivedAt).toBeTruthy();
       await api.spaces.remove.mutateAsync({ spaceId: createdSpaceId });
     });
-    expect(await readReplicaHighlights(replicaStore, articleDocId)).toHaveLength(0);
+    expect(
+      await readReplicaEntityComments(replicaStore, {
+        targetType: "document",
+        targetId: articleDocId,
+      }),
+    ).toHaveLength(0);
     expect(await readReplicaDocument(replicaStore, articleDocId)).toBeNull();
   });
 
@@ -1420,10 +1489,16 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       version: 4,
     });
     await replicaStore.applyEntriesMonotonic([
-      makeStoredEntity("space", spaceId, makeTestSpace({ id: spaceId }), { spaceId, syncSeq: 1 }),
+      makeStoredEntity("space", spaceId, makeTestSpace({ id: spaceId }), {
+        spaceId,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
+        syncSeq: 1,
+      }),
       makeStoredEntity("document", docId, replicaDoc, {
         spaceId,
-        documentId: docId,
+        scopeRootType: "document",
+        scopeRootId: docId,
         version: 4,
         syncSeq: 2,
       }),
@@ -1736,7 +1811,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             version: 1,
           });
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_m3_1",
             syncEpoch: "epoch_1",
             serverCurrentSeq: 5,
@@ -1749,6 +1825,8 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                       entityId: pokedSpaceId,
                       op: "put",
                       syncSeq: 4,
+                      scopeRootType: "space",
+                      scopeRootId: pokedSpaceId,
                       spaceId: pokedSpaceId,
                       data: makeTestSpace({ id: pokedSpaceId }),
                     },
@@ -1757,8 +1835,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                       entityId: pokedDocId,
                       op: "put",
                       syncSeq: 5,
+                      scopeRootType: "document",
+                      scopeRootId: pokedDocId,
                       spaceId: pokedSpaceId,
-                      documentId: pokedDocId,
                       data: pulledDoc,
                     },
                   ]

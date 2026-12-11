@@ -41,6 +41,14 @@
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
     "check:artifacts": "bun run scripts/check-artifacts.ts",
     "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",
+    "check:production-wiring": "bun run scripts/check-production-wiring.ts",
+    "check:ownership": "bun run scripts/check-ownership.ts",
+    "check:serializers": "bun run scripts/check-serializers.ts",
+    "check:persisted-shape": "bun run scripts/check-persisted-shape.ts",
+    "check:gate-integrity": "bun run scripts/check-gate-integrity.ts",
+    "check:orphans": "bun run scripts/check-orphans.ts",
+    "check:fts-schema": "bun run scripts/check-fts-schema.ts",
+    "check:tag-sites": "bun run scripts/check-tag-sites.ts",
     "check:coverage": "bun run scripts/check-coverage-ratchet.ts",
     "check:health": "bun run scripts/check-code-health.ts",
     "check:health:strict": "bun run scripts/check-code-health.ts --strict",
@@ -50,7 +58,8 @@
     "verify:e2e": "bun run --filter @inkade/server verify:e2e",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:a11y": "playwright test -c e2e/playwright.config.ts e2e/a11y-contrast-gates.spec.ts",
-    "db:reset": "bun run scripts/db-reset-or-migrate.ts --mode=reset"
+    "db:reset": "bun run scripts/db-reset-or-migrate.ts --mode=reset",
+    "db:reindex:properties": "bun run scripts/db-reindex-properties.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

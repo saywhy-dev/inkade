@@ -1,5 +1,6 @@
-import type { DocumentHighlight, HighlightId } from "@inkade/core/clipper-lite";
+import type { EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
 import { CloseIcon } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 
@@ -17,10 +18,10 @@ export interface ReaderSideRailProps {
   readonly onChangeTab: (tab: ReaderRailTab) => void;
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly isMobileDrawer: boolean;
   readonly onSelectHeading: (entry: ReaderTocEntry) => void;
-  readonly onSelectHighlight: (highlightId: HighlightId) => void;
+  readonly onSelectHighlight: (highlightId: EntityCommentId) => void;
   readonly onClose: () => void;
 }
 
@@ -77,7 +78,7 @@ export function ReaderSideRail({
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {highlights.map((hl) => {
-          const isDiscussion = hl.anchorKind === "document" || hl.quote.trim().length === 0;
+          const isDiscussion = !isTextQuoteComment(hl);
           return (
             <button
               className="ink-reader-hl-item"
@@ -88,10 +89,10 @@ export function ReaderSideRail({
               type="button"
             >
               <span className={`ink-reader-hl-quote ${hl.color}`}>
-                {isDiscussion ? t("document.discussionsTitle") : hl.quote}
+                {isDiscussion ? t("clipper.discussionsTitle") : getCommentQuote(hl)}
               </span>
-              {hl.noteMarkdown.trim() ? (
-                <span className="ink-reader-hl-note">{hl.noteMarkdown}</span>
+              {hl.bodyMarkdown.trim() ? (
+                <span className="ink-reader-hl-note">{hl.bodyMarkdown}</span>
               ) : null}
             </button>
           );

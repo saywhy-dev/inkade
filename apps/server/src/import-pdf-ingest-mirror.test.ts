@@ -94,7 +94,12 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     expect(notionCommit.createdDocumentIds.length).toBeGreaterThanOrEqual(3);
     expect(notionCommit.schemaUpdatedSpaceIds.length).toBeGreaterThanOrEqual(1);
 
-    const targetSchema = await sdk.spaces.getSchema(notionCommit.schemaUpdatedSpaceIds[0]!);
+    const schemas = await sdk.propertySchemas.list({
+      entityType: "document",
+      scopeType: "space",
+      scopeId: notionCommit.schemaUpdatedSpaceIds[0]!,
+    });
+    const targetSchema = schemas.find((s) => s.scopeId === notionCommit.schemaUpdatedSpaceIds[0]);
     expect(targetSchema?.fields.some((f) => f.key === "owner")).toBe(true);
 
     // Atomic batch rollback cleanly removes imported Obsidian docs and empty imported spaces
@@ -448,8 +453,8 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     });
 
     const bindingA = await sdk.threadBindings.upsert({
-      documentId: docA.id,
-      nodeId: nodeA.id,
+      target: { entityType: "outline_node", entityId: nodeA.id },
+      anchor: { documentId: docA.id, nodeId: nodeA.id },
       adeKind: "bb",
       externalThreadId: "thr_mirror_source",
       title: "Replication thread",
@@ -477,8 +482,15 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     );
     expect(updatedNodeA?.checked).toBe(true);
 
-    const bindingsAfterSync = await sdk.threadBindings.list({ documentId: docA.id });
-    expect(bindingsAfterSync.some((b) => b.id === bindingA.id && b.nodeId === nodeA.id)).toBe(true);
+    const bindingsAfterSync = await sdk.threadBindings.list({
+      targetType: "outline_node",
+      targetId: nodeA.id,
+    });
+    expect(
+      bindingsAfterSync.some(
+        (b) => b.id === bindingA.id && b.target.entityType === "outline_node" && b.target.entityId === nodeA.id,
+      ),
+    ).toBe(true);
 
     // Self-mirror cycle is rejected cleanly
     await expectInkadeError(

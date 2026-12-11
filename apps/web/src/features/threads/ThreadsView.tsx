@@ -32,7 +32,7 @@ import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ThreadBindingCard } from "./ThreadBindingCard.tsx";
 import { ThreadBindingProperties } from "./ThreadBindingProperties.tsx";
-import { resolveThreadsEmptyState } from "./thread-projections.ts";
+import { getBindingEntityKey, resolveThreadsEmptyState } from "./thread-projections.ts";
 import { ThreadsConflictList } from "./ThreadsConflictList.tsx";
 import { ThreadsEmptyState } from "./ThreadsEmptyState.tsx";
 import { ThreadsMasterPane } from "./ThreadsMasterPane.tsx";
@@ -48,7 +48,7 @@ function ThreadsViewHeader({
   readonly state: ThreadsWorkspaceState;
   readonly onOpenBriefings: () => void;
 }): React.ReactElement {
-  const { t, updatePreferences, canvasWidth, viewMode, setViewMode, setFocusedConflictDocId, conflicts, filteredBindings } = state;
+  const { t, updatePreferences, canvasWidth, viewMode, setViewMode, setFocusedConflictEntityKey, conflicts, filteredBindings } = state;
   return (
     <ViewHeaderBar
       actions={
@@ -56,7 +56,7 @@ function ThreadsViewHeader({
           <SegmentedControl size="sm">
             <SegmentedControlItem
               onClick={() => {
-                setFocusedConflictDocId(null);
+                setFocusedConflictEntityKey(null);
                 setViewMode("status");
               }}
               pressed={viewMode === "status"}
@@ -65,7 +65,7 @@ function ThreadsViewHeader({
             </SegmentedControlItem>
             <SegmentedControlItem
               onClick={() => {
-                setFocusedConflictDocId(null);
+                setFocusedConflictEntityKey(null);
                 setViewMode("conflicts");
               }}
               pressed={viewMode === "conflicts"}
@@ -152,7 +152,7 @@ function ThreadsDetailPane({
     kindFilter,
     askView,
     searchText,
-    docTitlesById,
+    entityTitlesByKey,
   } = state;
   const emptyKind = bindingsQuery.isPending
     ? "none"
@@ -185,8 +185,8 @@ function ThreadsDetailPane({
             <ThreadBindingProperties
               binding={selectedBinding}
               documentTitle={
-                docTitlesById.get(selectedBinding.documentId) ??
-                selectedBinding.documentTitle ??
+                entityTitlesByKey.get(getBindingEntityKey(selectedBinding)) ??
+                selectedBinding.targetTitle ??
                 undefined
               }
             />

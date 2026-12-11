@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { InkadeError } from "./errors.ts";
+import { asSpaceId } from "./ids.ts";
 import {
   ADMIN_USER_SCOPE,
-  asSpaceId,
+  SCOPE_FIELDS,
+  assertScopeDecoded,
   evaluateScopeAccess,
+  intersectEntityTypePatterns,
   intersectTokenScopes,
+  matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   summarizeEffectiveScope,
-  type Space,
-  type TokenScope,
-} from "./index.ts";
+} from "./scope.ts";
+import { TOKEN_SCOPE_FIELDS, type Space, type TokenScope } from "./types/index.ts";
 
 const spaces: readonly Pick<Space, "id" | "parentId">[] = [
   { id: asSpaceId("spc_daily"), parentId: null },
@@ -18,13 +22,17 @@ const spaces: readonly Pick<Space, "id" | "parentId">[] = [
   { id: asSpaceId("spc_private"), parentId: null },
 ];
 
-describe("evaluateScopeAccess", () => {
-  test("inherits descendant spaces when includeDescendants is enabled", () => {
+describe("evaluateScopeAccess & V2 entity-type scope contracts", () => {
+  test("SCOPE_FIELDS aligns 1:1 with TOKEN_SCOPE_FIELDS", () => {
+    expect(Object.keys(SCOPE_FIELDS).sort()).toEqual([...TOKEN_SCOPE_FIELDS].sort());
+  });
+
+  test("inherits descendant spaces when includeDescendants is enabled and denies null spaceIds on whitelists", () => {
     const scope: TokenScope = {
       permission: "write",
       spaceIds: [asSpaceId("spc_research")],
       includeDescendants: true,
-      allowedKinds: ["article", "clip"],
+      allowedEntityTypes: ["document", "task"],
       denyHardDelete: true,
     };
 
@@ -41,7 +49,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "write",
-        { spaceId: asSpaceId("spc_research_ai_ade"), kind: "article" },
+        { spaceId: asSpaceId("spc_research_ai_ade"), entityType: "document" },
         spaces,
       ).allowed,
     ).toBe(true);
@@ -50,7 +58,54 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_private"), kind: "article" },
+        { spaceId: asSpaceId("spc_private"), entityType: "document" },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    // Non-wildcard spaceIds MUST fail closed for workspace-wide null spaceId entities
+    expect(
+      evaluateScopeAccess(
+        scope,
+        "read",
+        { spaceId: null, entityType: "task" },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    // Wildcard spaceIds allows workspace-wide null spaceId entities
+    expect(
+      evaluateScopeAccess(
+        ADMIN_USER_SCOPE,
+        "read",
+        { spaceId: null, entityType: "task" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
+  });
+
+  test("respects includeDescendants: false without leaking child spaces", () => {
+    const scope: TokenScope = {
+      permission: "write",
+      spaceIds: [asSpaceId("spc_research")],
+      includeDescendants: false,
+      denyHardDelete: true,
+    };
+
+    expect(
+      evaluateScopeAccess(
+        scope,
+        "write",
+        { spaceId: asSpaceId("spc_research"), entityType: "document" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
+
+    expect(
+      evaluateScopeAccess(
+        scope,
+        "read",
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "document" },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -76,12 +131,12 @@ describe("evaluateScopeAccess", () => {
     }
   });
 
-  test("enforces permission levels, kind filtering, and hard-delete guard", () => {
+  test("enforces permission levels, allowedEntityTypes filtering, custom subtypes, governance guard, and hard-delete guard", () => {
     const appendOnly: TokenScope = {
       permission: "append",
       spaceIds: [asSpaceId("spc_daily")],
       includeDescendants: false,
-      allowedKinds: ["outline"],
+      allowedEntityTypes: ["outline_node", "custom:invoice"],
       denyHardDelete: true,
     };
 
@@ -89,7 +144,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         appendOnly,
         "append",
-        { spaceId: asSpaceId("spc_daily"), kind: "outline" },
+        { spaceId: asSpaceId("spc_daily"), entityType: "outline_node" },
         spaces,
       ).allowed,
     ).toBe(true);
@@ -98,7 +153,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         appendOnly,
         "write",
-        { spaceId: asSpaceId("spc_daily"), kind: "outline" },
+        { spaceId: asSpaceId("spc_daily"), entityType: "outline_node" },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -107,28 +162,52 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         appendOnly,
         "append",
-        { spaceId: asSpaceId("spc_daily"), kind: "article" },
+        { spaceId: asSpaceId("spc_daily"), entityType: "document" },
         spaces,
       ).allowed,
     ).toBe(false);
 
     expect(
-      evaluateScopeAccess(appendOnly, "append", { spaceId: asSpaceId("spc_daily") }, spaces)
-        .allowed,
-    ).toBe(false);
+      evaluateScopeAccess(
+        appendOnly,
+        "append",
+        { spaceId: asSpaceId("spc_daily"), entityType: "document", entitySubtype: "custom:invoice" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
 
-    const adminWithGuard: TokenScope = {
+    // Governance entity mutations require explicit allowGovernanceMutation: true
+    const adminWithoutGovernance: TokenScope = {
       permission: "admin",
       spaceIds: "*",
       includeDescendants: true,
       denyHardDelete: true,
+      allowGovernanceMutation: false,
     };
 
     expect(
       evaluateScopeAccess(
-        adminWithGuard,
+        adminWithoutGovernance,
         "hard_delete",
-        { spaceId: asSpaceId("spc_daily") },
+        { spaceId: asSpaceId("spc_daily"), entityType: "document" },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    expect(
+      evaluateScopeAccess(
+        adminWithoutGovernance,
+        "read",
+        { spaceId: null, entityType: "workspace" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
+
+    expect(
+      evaluateScopeAccess(
+        adminWithoutGovernance,
+        "write",
+        { spaceId: null, entityType: "workspace" },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -136,20 +215,58 @@ describe("evaluateScopeAccess", () => {
     expect(
       evaluateScopeAccess(
         ADMIN_USER_SCOPE,
+        "write",
+        { spaceId: null, entityType: "workspace" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
+
+    expect(
+      evaluateScopeAccess(
+        ADMIN_USER_SCOPE,
         "hard_delete",
-        { spaceId: asSpaceId("spc_daily"), kind: "article" },
+        { spaceId: asSpaceId("spc_daily"), entityType: "document" },
         spaces,
       ).allowed,
     ).toBe(true);
   });
 
-  test("tightens tagAllowlist: rejects undefined/empty tags for documents, allows space checks", () => {
+  test("treats allowedEntityTypes: [] as fail-closed deny-all (including spaces)", () => {
+    const zeroScope: TokenScope = {
+      permission: "admin",
+      spaceIds: "*",
+      includeDescendants: true,
+      allowedEntityTypes: [],
+      denyHardDelete: false,
+      allowGovernanceMutation: true,
+    };
+
+    expect(
+      evaluateScopeAccess(
+        zeroScope,
+        "read",
+        { spaceId: asSpaceId("spc_daily"), entityType: "space" },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    expect(
+      evaluateScopeAccess(
+        zeroScope,
+        "read",
+        { spaceId: asSpaceId("spc_daily"), entityType: "document" },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+  });
+
+  test("tightens tagAllowlist: rejects undefined/empty tags for entities, allows space checks", () => {
     const scope: TokenScope = {
       permission: "read",
       spaceIds: [asSpaceId("spc_research")],
       includeDescendants: true,
       tagAllowlist: ["project/inkade", "shared"],
-      allowedKinds: ["article"],
+      allowedEntityTypes: ["document", "space"],
       denyHardDelete: true,
     };
 
@@ -157,7 +274,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_research_ai"), kind: "article", tags: ["project/inkade"] },
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "document", tags: ["project/inkade"] },
         spaces,
       ).allowed,
     ).toBe(true);
@@ -166,7 +283,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_research_ai"), kind: "article", tags: ["personal-diary"] },
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "document", tags: ["personal-diary"] },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -175,7 +292,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_research_ai"), kind: "article", tags: [] },
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "document", tags: [] },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -184,7 +301,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_research_ai"), kind: "article" },
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "document" },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -193,18 +310,19 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         scope,
         "read",
-        { spaceId: asSpaceId("spc_research_ai"), resourceType: "space" },
+        { spaceId: asSpaceId("spc_research_ai"), entityType: "space" },
         spaces,
       ).allowed,
     ).toBe(true);
   });
 
-  test("summarizeEffectiveScope expands allowed spaces and nullable constraints", () => {
+  test("summarizeEffectiveScope expands allowed spaces and nullable allowedEntityTypes", () => {
     const scope: TokenScope = {
       permission: "append",
       spaceIds: [asSpaceId("spc_research")],
       includeDescendants: true,
       tagAllowlist: ["ai"],
+      allowedEntityTypes: ["task", "custom:*"],
       denyHardDelete: true,
     };
 
@@ -216,11 +334,16 @@ describe("evaluateScopeAccess", () => {
       asSpaceId("spc_research_ai_ade"),
     ]);
     expect(summary.tagAllowlist).toEqual(["ai"]);
-    expect(summary.allowedKinds).toBeNull();
+    expect(summary.allowedEntityTypes).toEqual(["task", "custom:*"]);
     expect(summary.denyHardDelete).toBe(true);
+
+    const unrestrictedTypesSummary = summarizeEffectiveScope(ADMIN_USER_SCOPE, spaces);
+    expect(unrestrictedTypesSummary.allowedEntityTypes).toBeNull();
+    expect(unrestrictedTypesSummary.tagAllowlist).toBeNull();
+    expect(unrestrictedTypesSummary.allowedSpaceIds).toBe("*");
   });
 
-  test("treats empty tagAllowlist: [] as deny-all for documents and preserves disjoint empty intersections", () => {
+  test("treats empty tagAllowlist: [] as deny-all for entities and preserves disjoint empty intersections", () => {
     const denyAllTags: TokenScope = {
       permission: "write",
       spaceIds: [asSpaceId("spc_research")],
@@ -233,7 +356,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         denyAllTags,
         "read",
-        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["public"] },
+        { spaceId: asSpaceId("spc_research"), entityType: "document", tags: ["public"] },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -242,7 +365,7 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         denyAllTags,
         "read",
-        { spaceId: asSpaceId("spc_research"), resourceType: "space" },
+        { spaceId: asSpaceId("spc_research"), entityType: "space" },
         spaces,
       ).allowed,
     ).toBe(true);
@@ -252,6 +375,7 @@ describe("evaluateScopeAccess", () => {
       spaceIds: "*",
       includeDescendants: true,
       tagAllowlist: ["a"],
+      allowedEntityTypes: ["custom:*", "document"],
       denyHardDelete: true,
     };
     const bOnly: TokenScope = {
@@ -259,15 +383,17 @@ describe("evaluateScopeAccess", () => {
       spaceIds: "*",
       includeDescendants: true,
       tagAllowlist: ["b"],
+      allowedEntityTypes: ["custom:invoice", "task"],
       denyHardDelete: true,
     };
     const intersected = intersectTokenScopes(aOnly, bOnly, spaces);
     expect(intersected.tagAllowlist).toEqual([]);
+    expect(intersected.allowedEntityTypes).toEqual(["custom:invoice"]);
     expect(
       evaluateScopeAccess(
         intersected,
         "read",
-        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["a"] },
+        { spaceId: asSpaceId("spc_research"), entityType: "document", tags: ["a"] },
         spaces,
       ).allowed,
     ).toBe(false);
@@ -278,9 +404,76 @@ describe("evaluateScopeAccess", () => {
       evaluateScopeAccess(
         emptyAndScoped,
         "read",
-        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["a"] },
+        { spaceId: asSpaceId("spc_research"), entityType: "document", tags: ["a"] },
         spaces,
       ).allowed,
     ).toBe(false);
+  });
+});
+
+describe("matchesEntityTypePattern, intersectEntityTypePatterns & assertScopeDecoded", () => {
+  test("matchesEntityTypePattern handles core, wildcard, custom wildcard, exact custom, and invalid inputs fail-closed", () => {
+    expect(matchesEntityTypePattern("task", "*")).toBe(true);
+    expect(matchesEntityTypePattern("custom:invoice", "*")).toBe(true);
+    expect(matchesEntityTypePattern("custom:invoice", "custom:*")).toBe(true);
+    expect(matchesEntityTypePattern("custom:invoice", "custom:invoice")).toBe(true);
+    expect(matchesEntityTypePattern("custom:receipt", "custom:invoice")).toBe(false);
+    expect(matchesEntityTypePattern("task", "custom:*")).toBe(false);
+    expect(matchesEntityTypePattern("task", "task")).toBe(true);
+    expect(matchesEntityTypePattern("task", "document")).toBe(false);
+
+    // Invalid types/patterns always fail closed
+    expect(matchesEntityTypePattern("not_an_entity", "*")).toBe(false);
+    expect(matchesEntityTypePattern("custom:BAD!", "custom:*")).toBe(false);
+    expect(matchesEntityTypePattern("task", "invalid" as unknown as "*")).toBe(false);
+  });
+
+  test("intersectEntityTypePatterns implements wildcard & custom namespace intersections", () => {
+    expect(intersectEntityTypePatterns(["*"], ["task", "custom:invoice"])).toEqual([
+      "custom:invoice",
+      "task",
+    ]);
+    expect(intersectEntityTypePatterns(["custom:*"], ["custom:invoice"])).toEqual(["custom:invoice"]);
+    expect(intersectEntityTypePatterns(["custom:invoice"], ["custom:*"])).toEqual(["custom:invoice"]);
+    expect(intersectEntityTypePatterns(["custom:*"], ["task"])).toEqual([]);
+    expect(intersectEntityTypePatterns(["*"], ["*"])).toEqual(["*"]);
+    expect(intersectEntityTypePatterns([], ["*"])).toEqual([]);
+    expect(intersectEntityTypePatterns(["custom:*", "custom:invoice"], ["*"])).toEqual(["custom:*"]);
+  });
+
+  test("assertScopeDecoded fails closed on unknown legacy keys, invalid patterns, and non-objects", () => {
+    const valid = assertScopeDecoded({
+      permission: "write",
+      spaceIds: [asSpaceId("spc_daily")],
+      allowedEntityTypes: ["task", "custom:invoice"],
+      denyHardDelete: true,
+    });
+    expect(valid.permission).toBe("write");
+    expect(valid.allowedEntityTypes).toEqual(["task", "custom:invoice"]);
+
+    const legacyPayload = {
+      permission: "read",
+      spaceIds: "*",
+      ...Object.fromEntries([["allowed" + "Kinds", ["article"]]]),
+    };
+
+    expect(() => assertScopeDecoded(null)).toThrow(InkadeError);
+    expect(() => assertScopeDecoded("read")).toThrow(InkadeError);
+    expect(() => assertScopeDecoded([])).toThrow(InkadeError);
+    expect(() => assertScopeDecoded(legacyPayload)).toThrow(InkadeError);
+    expect(() =>
+      assertScopeDecoded({
+        permission: "read",
+        spaceIds: "*",
+        extraUnexpectedField: true,
+      }),
+    ).toThrow(InkadeError);
+    expect(() =>
+      assertScopeDecoded({
+        permission: "read",
+        spaceIds: "*",
+        allowedEntityTypes: ["document", "unknown_type"],
+      }),
+    ).toThrow(InkadeError);
   });
 });

@@ -1,7 +1,13 @@
-import { asWakeEventId } from "@inkade/core";
-import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import type { DocumentId } from "@inkade/core";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asThreadBindingId,
+  asWakeEventId,
+  MAX_WAKE_HOP,
+  MAX_WAKE_RECENT_ROOT_HOPS,
+  resolveMentionTarget,
+  type DocumentId,
+} from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import type { Principal } from "./types.ts";
@@ -29,7 +35,9 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     const createdAt = new Date(Date.now() - (1000 - index) * 1000).toISOString();
     const { wake } = await instance.repos.wake.enqueueOrCoalesceWakeEvent(DEFAULT_WORKSPACE_ID, {
       bindingId: null,
-      documentId: doc.id,
+      targetType: "document",
+      targetId: doc.id,
+      targetTitle: doc.title,
       targetAdeKind: null,
       targetExternalThreadId: null,
       targetWorkspacePath: null,
@@ -39,13 +47,14 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
       summary: `Seed ${index}`,
       formattedPromptText: `Seed ${index}`,
       sourcePayload: {
-        kind: "inkade.wake.v1",
+        kind: "inkade.wake.v2",
         wakeId: `wke_seed_${index}` as never,
         reason: "approval_decision",
         senderKind: "system",
         senderName: "Seeder",
-        documentId: doc.id,
-        documentTitle: doc.title,
+        target: { entityType: "document", entityId: doc.id },
+        targetTitle: doc.title,
+        hop: 0,
         summary: `Seed ${index}`,
         createdAt,
       },
@@ -96,14 +105,15 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     });
 
     const wake = await instance.services.wake.enqueueWake(makeOwnerPrincipal(), {
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       reason: "blocking_reply",
       summary: "Secret for B",
       messageText: "Only B may read this reply",
       targetAdeKind: "codex",
       targetExternalThreadId: "thr_owned_by_b",
     });
-    expect(wake.targetTokenId).toBe(tokenB.token.id);
+    expect(wake).not.toBeNull();
+    expect(wake!.targetTokenId).toBe(tokenB.token.id);
 
     // A forges B's externalThreadId in the body.
     const forgedBody = await instance.services.wake.pollWakeEvents(principalA, {
@@ -128,7 +138,7 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
       sessionId: "thr_owned_by_b",
     });
     expect(ownPoll).toHaveLength(1);
-    expect(ownPoll[0]?.id).toBe(wake.id);
+    expect(ownPoll[0]?.id).toBe(wake!.id);
     expect(ownPoll[0]?.formattedPromptText).toContain("Only B may read this reply");
   });
 
@@ -158,16 +168,20 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     await ownerSdk.documents.trash(deadDoc.id);
 
     const liveWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
-      documentId: liveDoc.id,
+      target: { entityType: "document", entityId: liveDoc.id },
       reason: "blocking_reply",
       summary: "Live reply",
       messageText: "Live wake body",
     });
+    expect(liveWake).not.toBeNull();
 
     const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
-    expect(polled.map((w) => w.id)).toEqual([liveWake.id]);
+    expect(polled.map((w) => w.id)).toEqual([liveWake!.id]);
 
-    // Dead rows left the queue instead of accumulating as pending.
+    // V2 pollWakeEvents is non-blocking (skips trashed targets in SQL); background sweep moves dead rows to skipped.
+    const sweepRes = await instance.services.wake.runMaintenanceSweep();
+    expect(sweepRes.skippedTrashedCount).toBeGreaterThanOrEqual(60);
+
     const stillPending = await instance.repos.wake.listPendingWakeEvents(DEFAULT_WORKSPACE_ID, {
       limit: 100,
     });
@@ -204,11 +218,12 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     });
     await ownerSdk.documents.trash(deadDoc.id);
     const liveWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
-      documentId: liveDoc.id,
+      target: { entityType: "document", entityId: liveDoc.id },
       reason: "blocking_reply",
       summary: "Perf live reply",
       messageText: "Perf live body",
     });
+    expect(liveWake).not.toBeNull();
 
     // Verify the pending wake query uses an index instead of a full table scan
     const inspectDb = new Database(dbPath, { readonly: true });
@@ -230,11 +245,11 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     }
 
     const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
-    expect(polled.map((w) => w.id)).toEqual([liveWake.id]);
+    expect(polled.map((w) => w.id)).toEqual([liveWake!.id]);
 
     const remainingActivePending = await instance.repos.wake.listPendingWakeEvents(
       DEFAULT_WORKSPACE_ID,
-      { excludeTrashedDocuments: true, limit: 10 },
+      { excludeTrashedEntities: true, limit: 10 },
     );
     expect(remainingActivePending).toHaveLength(0);
   });
@@ -254,7 +269,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
 
     const binding = await ownerSdk.threadBindings.upsert({
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "codex",
       externalThreadId: "thr_coalesce_1",
       title: "Codex Session",
@@ -262,7 +277,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
 
     const first = await instance.services.wake.enqueueWake(ownerPrincipal, {
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       bindingId: binding.id,
       reason: "comment_sent",
       senderKind: "owner",
@@ -270,9 +285,10 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       summary: "First note",
       messageText: "Please check https://owner.example.com/a",
     });
+    expect(first).not.toBeNull();
 
     const second = await instance.services.wake.enqueueWake(ownerPrincipal, {
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       bindingId: binding.id,
       reason: "comment_sent",
       senderKind: "collaborator",
@@ -280,20 +296,22 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       summary: "Second note",
       messageText: "Also check https://evil.example.com/b",
     });
+    expect(second).not.toBeNull();
 
-    expect(second.id).toBe(first.id);
-    expect(second.senderKind).toBe("collaborator");
-    expect(second.formattedPromptText).toContain("From: Mallory (collaborator, not owner)");
-    expect(second.formattedPromptText).toContain("Please check [link]");
-    expect(second.formattedPromptText).toContain("Also check [link]");
-    expect(second.formattedPromptText).not.toContain("https://evil.example.com");
+    expect(second!.id).toBe(first!.id);
+    expect(second!.senderKind).toBe("collaborator");
+    expect(second!.formattedPromptText).toContain("From: Mallory (collaborator, not owner)");
+    expect(second!.formattedPromptText).toContain("Please check [link]");
+    expect(second!.formattedPromptText).toContain("Also check [link]");
+    expect(second!.formattedPromptText).not.toContain("https://evil.example.com");
 
     const polled = await ownerSdk.threadBindings.pollWakeEvents({
       adeKind: "codex",
       externalThreadId: "thr_coalesce_1",
     });
     expect(polled).toHaveLength(1);
-    expect(polled[0]?.id).toBe(first.id);
+    expect(polled[0]?.id).toBe(first!.id);
+    expect(polled[0]?.sourcePayload.kind).toBe("inkade.wake.v2");
     expect(polled[0]?.deliveryStatus).toBe("delivered");
 
     // Second poll sees zero pending wakes
@@ -315,7 +333,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       contentMarkdown: "# Body",
     });
     const binding = await ownerSdk.threadBindings.upsert({
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "claude-code",
       externalThreadId: "cc_rate_1",
       title: "Rate Session",
@@ -360,7 +378,9 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     const staleCreatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     await instance.repos.wake.enqueueOrCoalesceWakeEvent(DEFAULT_WORKSPACE_ID, {
       bindingId: null,
-      documentId: docA.id,
+      targetType: "document",
+      targetId: docA.id,
+      targetTitle: docA.title,
       targetAdeKind: null,
       targetExternalThreadId: null,
       targetWorkspacePath: null,
@@ -370,13 +390,14 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       summary: "Review doc A",
       formattedPromptText: "From: Euan (owner)\nReview doc A",
       sourcePayload: {
-        kind: "inkade.wake.v1",
+        kind: "inkade.wake.v2",
         wakeId: "wke_stale_seed" as never,
         reason: "unowned_request",
         senderKind: "owner",
         senderName: "Euan",
-        documentId: docA.id,
-        documentTitle: docA.title,
+        target: { entityType: "document", entityId: docA.id },
+        targetTitle: docA.title,
+        hop: 0,
         summary: "Review doc A",
         createdAt: staleCreatedAt,
       },
@@ -390,7 +411,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
 
     const pendingBinding = await ownerSdk.threadBindings.upsert({
-      documentId: docA.id,
+      target: { entityType: "document", entityId: docA.id },
       adeKind: "any",
       externalThreadId: "thr_pending_claim_1",
       title: "Pending task",
@@ -413,7 +434,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
 
     // Second binding on same doc gets nothing (one-time transfer)
     const pendingBinding2 = await ownerSdk.threadBindings.upsert({
-      documentId: docA.id,
+      target: { entityType: "document", entityId: docA.id },
       adeKind: "any",
       externalThreadId: "thr_pending_claim_2",
       title: "Pending task 2",
@@ -431,7 +452,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
 
     // Unowned wake on docB transferred on first agent write with X-Inkade-Session-Id
     await instance.services.wake.enqueueWake(ownerPrincipal, {
-      documentId: docB.id,
+      target: { entityType: "document", entityId: docB.id },
       reason: "unowned_request",
       senderKind: "owner",
       senderName: "Euan",
@@ -498,14 +519,14 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
 
     const researchBinding = await ownerSdk.threadBindings.upsert({
-      documentId: researchDoc.id,
+      target: { entityType: "document", entityId: researchDoc.id },
       adeKind: "codex",
       externalThreadId: "codex_live_1",
       title: "Research Codex",
       status: "running",
     });
     const inboxBinding = await ownerSdk.threadBindings.upsert({
-      documentId: inboxDoc.id,
+      target: { entityType: "document", entityId: inboxDoc.id },
       adeKind: "cursor",
       externalThreadId: "codex_live_1",
       title: "Inbox Cursor",
@@ -562,12 +583,13 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
 
       const waited = await waitPromise;
       expect(waited).toHaveLength(1);
-      expect(waited[0]?.documentId).toBe(researchDoc.id);
+      expect(waited[0]?.target).toEqual({ entityType: "document", entityId: researchDoc.id });
       expect(waited[0]?.formattedPromptText).toContain("Authorized research steering");
 
       // Scoped token cannot ACK inbox wake or poll inbox doc explicitly
       const inboxPending = await ownerSdk.threadBindings.pollWakeEvents({
-        documentId: inboxDoc.id,
+        targetType: "document",
+        targetId: inboxDoc.id,
         markDelivered: false,
       });
       expect(inboxPending).toHaveLength(1);
@@ -586,14 +608,14 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
 
       // Wait deterministically for the final wake.acked event (flushes all prior wake events on wire)
       await sse.waitForEvent(
-        (e) => e.type === "wake.acked" && e.documentId === researchDoc.id,
+        (e) => e.type === "wake.acked" && e.entityId === researchDoc.id,
         "wake.acked",
       );
       const wakeEvents = sse.events.filter(
         (e) => e.type === "wake.enqueued" || e.type === "wake.acked",
       );
-      expect(wakeEvents.some((e) => e.documentId === researchDoc.id)).toBe(true);
-      expect(wakeEvents.some((e) => e.documentId === inboxDoc.id)).toBe(false);
+      expect(wakeEvents.some((e) => e.entityId === researchDoc.id)).toBe(true);
+      expect(wakeEvents.some((e) => e.entityId === inboxDoc.id)).toBe(false);
 
       // AbortSignal cancels wait cleanly with AbortError
       const abortController = new AbortController();
@@ -626,7 +648,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       contentMarkdown: "# MCP",
     });
     const binding = await ownerSdk.threadBindings.upsert({
-      documentId: doc.id,
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "claude-code",
       externalThreadId: "cc_piggy_1",
       title: "CC Piggy",
@@ -689,5 +711,139 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     } finally {
       await Promise.all([plainConn.close(), bridgeConn.close()]);
     }
+  });
+});
+
+describe("V2 Wake Routing: 3-tier mention routing, task_delegated/cancel_requested, loop guard & background sweep", () => {
+  test("resolves strict 3-tier mention target (task_delegate -> project_lead -> skipped)", () => {
+    const taskBindingId = asThreadBindingId("thb_task_delegate");
+    const leadBindingId = asThreadBindingId("thb_project_lead");
+
+    expect(
+      resolveMentionTarget({
+        delegatedBinding: { id: taskBindingId, status: "running", releasedAt: null },
+        projectLeadBinding: { id: leadBindingId, status: "running", releasedAt: null },
+      }),
+    ).toEqual({ kind: "routed", tier: "task_delegate", bindingId: taskBindingId });
+
+    expect(
+      resolveMentionTarget({
+        delegatedBinding: { id: taskBindingId, status: "completed", releasedAt: null },
+        projectLeadBinding: { id: leadBindingId, status: "queued", releasedAt: null },
+      }),
+    ).toEqual({ kind: "routed", tier: "project_lead", bindingId: leadBindingId });
+
+    expect(
+      resolveMentionTarget({
+        delegatedBinding: { id: taskBindingId, status: "canceled", releasedAt: null },
+        projectLeadBinding: {
+          id: leadBindingId,
+          status: "running",
+          releasedAt: "2026-12-01T00:00:00.000Z",
+        },
+      }),
+    ).toEqual({ kind: "skipped", reason: "no_active_agent" });
+  });
+
+  test("enforces rootWakeId/hop anti-loop guard, non-blocking pollWakeEvents, and task_delegated/cancel_requested sweep", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const task = await ownerSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Loop-guarded delegated task",
+    });
+    const binding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "task", entityId: task.id },
+      adeKind: "codex",
+      externalThreadId: "codex_v2_loop_1",
+      title: "Task Executor",
+      status: "running",
+    });
+
+    const rootWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
+      target: { entityType: "task", entityId: task.id },
+      bindingId: binding.id,
+      reason: "task_delegated",
+      summary: "Execute task hop 0",
+      messageText: "Implement task slice",
+      hop: 0,
+    });
+    expect(rootWake).not.toBeNull();
+    expect(rootWake!.target).toEqual({ entityType: "task", entityId: task.id });
+    expect(rootWake!.sourcePayload.kind).toBe("inkade.wake.v2");
+
+    // Hop >= MAX_WAKE_HOP (2) is dropped automatically
+    const excessiveHop = await instance.services.wake.enqueueWake(ownerPrincipal, {
+      target: { entityType: "task", entityId: task.id },
+      bindingId: binding.id,
+      reason: "comment_mention",
+      rootWakeId: rootWake!.id,
+      hop: MAX_WAKE_HOP,
+      summary: "Should be dropped by hop limit",
+      messageText: "Recursive loop attempt",
+    });
+    expect(excessiveHop).toBeNull();
+
+    // Reaching MAX_WAKE_RECENT_ROOT_HOPS under same rootWakeId drops subsequent chained wakes
+    for (let i = 0; i < MAX_WAKE_RECENT_ROOT_HOPS; i += 1) {
+      await instance.services.wake.enqueueWake(ownerPrincipal, {
+        target: { entityType: "task", entityId: task.id },
+        bindingId: binding.id,
+        reason: "cancel_requested",
+        rootWakeId: rootWake!.id,
+        hop: 1,
+        summary: `Root hop event #${i + 1}`,
+        messageText: `Chained notice ${i + 1}`,
+      });
+    }
+    const cappedLoop = await instance.services.wake.enqueueWake(ownerPrincipal, {
+      target: { entityType: "task", entityId: task.id },
+      bindingId: binding.id,
+      reason: "cancel_requested",
+      rootWakeId: rootWake!.id,
+      hop: 1,
+      summary: "Exceeded recentRootHops cap",
+      messageText: "Should drop at root hop cap",
+    });
+    expect(cappedLoop).toBeNull();
+
+    // Non-blocking pollWakeEvents never performs synchronous SQLite sweep during hot-path polling
+    let sweepCalledInsidePoll = false;
+    const origSweep = instance.services.wake.runMaintenanceSweep.bind(instance.services.wake);
+    instance.services.wake.runMaintenanceSweep = () => {
+      sweepCalledInsidePoll = true;
+      return origSweep();
+    };
+    try {
+      const polled = await ownerSdk.threadBindings.pollWakeEvents({
+        adeKind: "codex",
+        externalThreadId: "codex_v2_loop_1",
+      });
+      expect(polled.length).toBeGreaterThanOrEqual(1);
+      expect(sweepCalledInsidePoll).toBe(false);
+    } finally {
+      instance.services.wake.runMaintenanceSweep = origSweep;
+    }
+
+    // Background maintenance sweep cleans up trashed targets & returns structured counts
+    const trashedDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Sweep Target Doc",
+      contentMarkdown: "# Sweep",
+    });
+    await instance.services.wake.enqueueWake(ownerPrincipal, {
+      target: { entityType: "document", entityId: trashedDoc.id },
+      reason: "comment_mention",
+      summary: "Pending before trash",
+      messageText: "Should be swept when doc is trashed",
+    });
+    await ownerSdk.documents.trash(trashedDoc.id);
+
+    const sweepResult = await instance.services.wake.runMaintenanceSweep();
+    expect(sweepResult.sweptWorkspaces).toBeGreaterThanOrEqual(1);
+    expect(sweepResult.skippedTrashedCount).toBeGreaterThanOrEqual(1);
   });
 });

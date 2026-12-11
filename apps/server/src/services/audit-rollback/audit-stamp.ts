@@ -5,11 +5,10 @@ import type { AuditRollbackServiceDeps, CapturedAuditEvent } from "./contracts.t
 
 /**
  * Writes the rollback audit entry, then marks the batch originals and their produced revisions as
- * reversed by that entry. Shared by single-log rollback, batch document rollback, and the space /
- * schema rollback entries, which all need exactly this three-step sequence.
+ * reversed by that entry. Shared across document, multi-entity, and space rollback operations.
  */
 export async function recordRollbackAuditAndMarkReversed(
-  deps: Pick<AuditRollbackServiceDeps, "auditRepo" | "revisionLinkRepo" | "auditService">,
+  deps: Pick<AuditRollbackServiceDeps, "auditRepo" | "revisionRepo" | "auditService">,
   principal: Principal,
   execCtx: ExecutionContext | undefined,
   input: {
@@ -29,7 +28,7 @@ export async function recordRollbackAuditAndMarkReversed(
     rollbackAuditLog.id,
   );
   if (input.reversedRevisionIds.length > 0) {
-    await deps.revisionLinkRepo.markRevisionsReversed(
+    await deps.revisionRepo.markRevisionsReversed(
       input.reversedRevisionIds,
       rollbackAuditLog.id,
     );

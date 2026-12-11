@@ -1,85 +1,108 @@
 import {
   computeNextRecurrenceDate,
-  extractMarkdownTasks,
-  todayLocalDateString,
-  type ExtractedMarkdownTask,
-  type TaskRecurrenceRule,
+  formatUtcIsoDate,
+  type TaskRecord,
+  type UserId,
+  type WorkspaceId,
 } from "@inkade/core";
+import type { TaskRepo, WorkflowStateRepo } from "@inkade/db";
+import { pickApplicableWorkflowState } from "./types.ts";
 
-export type RecurrenceTransition = "none" | "spawn_next" | "undo_spawned";
+export interface ReconcileTaskRecurrenceResult {
+  readonly task: TaskRecord;
+  readonly spawnedTask: TaskRecord | null;
+}
 
 /**
- * Resolve recurrence transition direction when a task flips completion state.
- * Shared across outline nodes and markdown tasks to avoid divergent state checks.
+ * Synchronizes recurring task instance generation or un-edited child cleanup inside the same
+ * transaction when a recurring Task transitions across completed / open states.
  */
-export function resolveRecurrenceTransition(params: {
-  readonly wasCompleted: boolean;
-  readonly isNowCompleted: boolean | undefined;
-  readonly recurrenceRule: TaskRecurrenceRule | null | undefined;
-  readonly hasTrackedSpawnedId?: boolean | undefined;
-}): RecurrenceTransition {
-  const { wasCompleted, isNowCompleted, recurrenceRule, hasTrackedSpawnedId } = params;
-  if (!wasCompleted && isNowCompleted === true && recurrenceRule) {
-    return "spawn_next";
-  }
-  if (wasCompleted && isNowCompleted === false && (recurrenceRule || hasTrackedSpawnedId)) {
-    return "undo_spawned";
-  }
-  return "none";
-}
+export async function reconcileTaskRecurrenceOnUpdate(
+  repos: {
+    readonly taskRepo: TaskRepo;
+    readonly workflowStateRepo: WorkflowStateRepo;
+  },
+  workspaceId: WorkspaceId,
+  before: TaskRecord,
+  after: TaskRecord,
+  reporterId: UserId | null,
+): Promise<ReconcileTaskRecurrenceResult> {
+  const wasCompleted = before.completedAt !== null;
+  const isNowCompleted = after.completedAt !== null;
 
-export function resolveRecurrenceNextDate(
-  scheduledDate: string | null | undefined,
-  fallbackDate: string | null | undefined,
-  recurrenceRule: TaskRecurrenceRule,
-): string {
-  const baseDate = scheduledDate ?? fallbackDate ?? todayLocalDateString();
-  return computeNextRecurrenceDate(baseDate, recurrenceRule);
-}
+  if (!wasCompleted && isNowCompleted && after.recurrenceRule && !after.spawnedNextTaskId) {
+    const today = formatUtcIsoDate(new Date());
+    const anchorDate =
+      after.recurrenceMode === "completion"
+        ? today
+        : (after.scheduledDate ?? after.dueDate ?? today);
+    const nextDate = computeNextRecurrenceDate(anchorDate, after.recurrenceRule);
+    const openState = await pickApplicableWorkflowState(
+      repos.workflowStateRepo,
+      workspaceId,
+      after.spaceId,
+      after.projectId,
+      ["unstarted", "backlog", "started"],
+    );
+    const spawnedTask = await repos.taskRepo.createTask(
+      workspaceId,
+      {
+        spaceId: after.spaceId,
+        projectId: after.projectId,
+        milestoneId: after.milestoneId,
+        parentTaskId: after.parentTaskId,
+        title: after.title,
+        descriptionMarkdown: after.descriptionMarkdown,
+        ...(openState ? { statusId: openState.id } : {}),
+        priority: after.priority,
+        assigneeId: after.assigneeId,
+        estimate: after.estimate,
+        scheduledDate: after.scheduledDate ? nextDate : null,
+        scheduledSlot: after.scheduledSlot,
+        scheduledStartMin: after.scheduledStartMin,
+        durationMin: after.durationMin,
+        dueDate: after.dueDate ? nextDate : null,
+        dueTimeMin: after.dueTimeMin,
+        timezone: after.timezone,
+        recurrenceRule: after.recurrenceRule,
+        recurrenceMode: after.recurrenceMode,
+        sourceKind: "native",
+        properties: after.properties,
+        tags: [...after.tags],
+        parseQuickSyntax: false,
+      },
+      {
+        reporterId: after.reporterId ?? reporterId,
+        trustTier: after.trustTier,
+      },
+    );
+    const linked = await repos.taskRepo.updateTask(
+      workspaceId,
+      after.id,
+      {},
+      { spawnedNextTaskId: spawnedTask.id },
+    );
+    return { task: linked, spawnedTask };
+  }
 
-export function findExistingSpawnedMarkdownOccurrence(
-  markdown: string,
-  sourceTask: ExtractedMarkdownTask,
-  nextDate: string,
-): ExtractedMarkdownTask | null {
-  const normalizedTitle = sourceTask.title.trim().toLowerCase();
-  const normalizedBody = sourceTask.bodyMarkdown.trim().toLowerCase();
-  const tasks = extractMarkdownTasks(markdown);
-  for (let i = tasks.length - 1; i >= 0; i--) {
-    const candidate = tasks[i];
-    if (!candidate || candidate.lineIndex === sourceTask.lineIndex) continue;
-    if (candidate.scheduledDate !== nextDate) continue;
-    if (candidate.recurrenceRule !== sourceTask.recurrenceRule) continue;
-    const candidateTitle = candidate.title.trim().toLowerCase();
-    const candidateBody = candidate.bodyMarkdown.trim().toLowerCase();
+  if (wasCompleted && !isNowCompleted && after.spawnedNextTaskId) {
+    const child = await repos.taskRepo.getTaskById(workspaceId, after.spawnedNextTaskId);
     if (
-      (normalizedTitle.length > 0 && candidateTitle === normalizedTitle) ||
-      (normalizedBody.length > 0 && candidateBody === normalizedBody)
+      child &&
+      child.completedAt === null &&
+      child.trashedAt === null &&
+      child.version === 1
     ) {
-      return candidate;
+      await repos.taskRepo.trashTaskTree(workspaceId, child.id);
     }
+    const unlinked = await repos.taskRepo.updateTask(
+      workspaceId,
+      after.id,
+      {},
+      { spawnedNextTaskId: null },
+    );
+    return { task: unlinked, spawnedTask: null };
   }
-  return null;
-}
 
-export function findUneditedSpawnedMarkdownOccurrence(
-  markdown: string,
-  sourceTask: ExtractedMarkdownTask,
-  nextDate: string,
-): ExtractedMarkdownTask | null {
-  const tasks = extractMarkdownTasks(markdown);
-  for (let i = tasks.length - 1; i >= 0; i--) {
-    const candidate = tasks[i];
-    if (!candidate || candidate.lineIndex === sourceTask.lineIndex) continue;
-    if (candidate.completed !== false) continue;
-    if (candidate.bodyMarkdown !== sourceTask.bodyMarkdown) continue;
-    if (candidate.scheduledDate !== nextDate) continue;
-    if (candidate.priority !== sourceTask.priority) continue;
-    if (candidate.scheduledStartMin !== sourceTask.scheduledStartMin) continue;
-    if (candidate.durationMin !== sourceTask.durationMin) continue;
-    if (candidate.dueDate !== null) continue;
-    if (candidate.recurrenceRule !== sourceTask.recurrenceRule) continue;
-    return candidate;
-  }
-  return null;
+  return { task: after, spawnedTask: null };
 }

@@ -1,8 +1,11 @@
 import type {
-  DocumentChunkId,
+  ContentTrustTier,
   DocumentId,
   DocumentKind,
+  EntityChunkId,
+  EntityType,
   OutlineNodeId,
+  ProjectId,
   SemanticSearchInput,
   SpaceId,
 } from "@inkade/core";
@@ -10,10 +13,14 @@ import type {
   AiConfigRepo,
   AttachmentRepo,
   DocumentRepo,
+  EntityCommentRepo,
+  EntityTagRepo,
   OutlineRepo,
+  ProjectRepo,
   RagIndexRepo,
   SearchFtsRepo,
   SpaceRepo,
+  TaskRepo,
 } from "@inkade/db";
 import type { DnsResolver, FetchFn, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
@@ -38,6 +45,10 @@ export interface SemanticSearchRepos {
   readonly outlineRepo: OutlineRepo;
   readonly spaceRepo: SpaceRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
+  readonly taskRepo?: TaskRepo | undefined;
+  readonly projectRepo?: ProjectRepo | undefined;
+  readonly entityCommentRepo?: EntityCommentRepo | undefined;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
 }
 
 export interface SemanticSearchServiceOptions {
@@ -51,10 +62,16 @@ export interface SemanticSearchServiceOptions {
 }
 
 export interface ChunkSearchHit {
-  readonly chunkId: DocumentChunkId;
-  readonly docId: DocumentId;
+  readonly chunkId: EntityChunkId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly scopeRootType: EntityType;
+  readonly scopeRootId: string;
+  readonly documentId: DocumentId | null;
+  readonly projectId: ProjectId | null;
   readonly spaceId: SpaceId;
-  readonly kind: DocumentKind;
+  readonly kind: DocumentKind | null;
+  readonly trustTier: ContentTrustTier;
   readonly title: string;
   readonly headingPath: string | null;
   readonly nodeId: OutlineNodeId | null;
@@ -69,6 +86,7 @@ export interface ChunkSearchHit {
 }
 
 export interface SearchChunksInput extends SemanticSearchInput {
+  readonly entityIds?: readonly string[] | undefined;
   readonly documentIds?: readonly DocumentId[] | undefined;
 }
 
@@ -81,7 +99,7 @@ export type SemanticRuntimeTransport = SafeFetchTransport;
 
 export interface ReindexProgressState {
   active: boolean;
-  processedDocs: number;
-  totalDocs: number;
+  processedEntities: number;
+  totalEntities: number;
   processedChunks: number;
 }

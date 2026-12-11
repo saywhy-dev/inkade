@@ -1,4 +1,4 @@
-import type { HighlightColor, SelectionAnchor } from "@inkade/core";
+import type { CommentColor, SelectionAnchor } from "@inkade/core";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { useCopyToClipboard, useEventListener } from "usehooks-ts";
@@ -54,7 +54,7 @@ export function useReaderSelectionOverlay({
     setOverlayState((prev) => (prev?.mode === "composer" ? { ...prev, noteInput: value } : prev));
   }, []);
 
-  const setNoteColor = useCallback((color: HighlightColor): void => {
+  const setNoteColor = useCallback((color: CommentColor): void => {
     setOverlayState((prev) => (prev?.mode === "composer" ? { ...prev, noteColor: color } : prev));
   }, []);
 

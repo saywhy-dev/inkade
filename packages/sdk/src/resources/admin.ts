@@ -11,14 +11,17 @@ import type {
   AuditRollbackResult,
   BatchRollbackInput,
   BatchRollbackResult,
+  BindEntityAttachmentInput,
   CreateApiTokenInput,
-  DocumentId,
+  EntityAttachmentRecord,
+  EntityType,
   MatchProjectScopeRulesInput,
   MatchProjectScopeRulesResponse,
   ProjectRuleId,
   ProjectScopeRule,
   ProjectScopeRuleInput,
   StorageBucketsResponse,
+  UnbindEntityAttachmentInput,
   UpdateApiTokenInput,
   WorkspaceGraph,
   WorkspaceGraphQuery,
@@ -72,12 +75,17 @@ export interface ScopeRulesResource {
 
 export interface AttachmentsResource {
   list(options?: {
-    readonly documentId?: DocumentId | undefined;
+    readonly entityType?: EntityType | undefined;
+    readonly entityId?: string | undefined;
     readonly orphanOnly?: boolean | undefined;
   }): Promise<readonly AttachmentRecord[]>;
   cleanupOrphans(): Promise<CleanupOrphanAttachmentsResponse>;
   upload(input: UploadAttachmentInput): Promise<UploadAttachmentResponse>;
-  bindDocument(attachmentId: AttachmentId, documentId: DocumentId): Promise<AttachmentRecord>;
+  bindEntity(
+    attachmentId: AttachmentId,
+    input: BindEntityAttachmentInput,
+  ): Promise<EntityAttachmentRecord>;
+  unbindEntity(attachmentId: AttachmentId, input: UnbindEntityAttachmentInput): Promise<void>;
   setExtractedText(attachmentId: AttachmentId, extractedText: string): Promise<AttachmentRecord>;
   get(attachmentId: AttachmentId): Promise<AttachmentRecord>;
   download(attachmentId: AttachmentId): Promise<Uint8Array>;
@@ -190,7 +198,8 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
   return {
     async list(options) {
       const query = buildQuery({
-        documentId: options?.documentId,
+        entityType: options?.entityType,
+        entityId: options?.entityId,
         orphanOnly: options?.orphanOnly,
       });
       const res = await transport.requestJson<{ readonly attachments: readonly AttachmentRecord[] }>(
@@ -255,15 +264,25 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
       return res.attachment;
     },
 
-    async bindDocument(attachmentId, documentId) {
-      const res = await transport.requestJson<{ readonly attachment: AttachmentRecord }>(
-        `/api/v1/attachments/${encodeURIComponent(attachmentId)}`,
+    async bindEntity(attachmentId, input) {
+      const res = await transport.requestJson<{ readonly binding: EntityAttachmentRecord }>(
+        `/api/v1/attachments/${encodeURIComponent(attachmentId)}/bind`,
         {
-          method: "PATCH",
-          body: JSON.stringify({ documentId }),
+          method: "POST",
+          body: JSON.stringify(input),
         },
       );
-      return res.attachment;
+      return res.binding;
+    },
+
+    async unbindEntity(attachmentId, input) {
+      await transport.requestJson<{ readonly deleted: boolean }>(
+        `/api/v1/attachments/${encodeURIComponent(attachmentId)}/unbind`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      );
     },
 
     async get(attachmentId) {
@@ -292,6 +311,8 @@ export function createWorkspaceResource(transport: InkadeHttpTransport): Workspa
     graph(params = {}) {
       const query = buildQuery({
         spaceId: params.spaceId,
+        projectId: params.projectId,
+        entityTypes: params.entityTypes?.length ? params.entityTypes.join(",") : undefined,
         kind: params.kind,
         tag: params.tag,
         includeSemantic: params.includeSemantic,
@@ -313,6 +334,8 @@ export function createAuditLogsResource(transport: InkadeHttpTransport): AuditLo
     async list(params = {}) {
       const query = buildQuery({
         tokenId: params.tokenId,
+        entityType: params.entityType,
+        entityId: params.entityId,
         documentId: params.documentId,
         batchId: params.batchId,
         decision: params.decision,

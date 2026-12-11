@@ -531,4 +531,42 @@ describe("@inkade/desktop bridge", () => {
       "inkade://doc/doc_plural_1",
     );
   });
+
+  test("parses and formats V2 task, project, entity, and workspace utility deep links", () => {
+    expect(parseInkadeDeepLink("inkade://task/tsk_abc123#comment=cmt_xyz")).toEqual({
+      kind: "task",
+      taskId: "tsk_abc123",
+      commentId: "cmt_xyz",
+      webPath: "/tasks/tsk_abc123?commentId=cmt_xyz",
+    });
+    expect(parseInkadeDeepLink("inkade://project/prj_alpha")).toEqual({
+      kind: "project",
+      projectId: "prj_alpha",
+      webPath: "/projects/prj_alpha",
+    });
+    expect(parseInkadeDeepLink("inkade://entity/workflow_state/wst_1")).toEqual({
+      kind: "entity",
+      entityType: "workflow_state",
+      entityId: "wst_1",
+      webPath: "/entities/workflow_state/wst_1",
+    });
+    expect(parseInkadeDeepLink("inkade://graph")).toEqual({ kind: "graph", webPath: "/graph" });
+    expect(parseInkadeDeepLink("inkade://ask")).toEqual({ kind: "ask", webPath: "/ask" });
+    expect(parseInkadeDeepLink("inkade://connect")).toEqual({ kind: "connect", webPath: "/connect" });
+    expect(parseInkadeDeepLink("inkade://trash")).toEqual({ kind: "trash", webPath: "/trash" });
+
+    expect(
+      formatInkadeDeepLink({ kind: "task", taskId: "tsk_abc123", commentId: "cmt_xyz" }),
+    ).toBe("inkade://task/tsk_abc123#comment=cmt_xyz");
+    expect(formatInkadeDeepLink({ kind: "project", projectId: "prj_alpha" })).toBe(
+      "inkade://project/prj_alpha",
+    );
+    expect(
+      formatInkadeDeepLink({
+        kind: "entity",
+        entityType: "workflow_state",
+        entityId: "wst_1",
+      }),
+    ).toBe("inkade://entity/workflow_state/wst_1");
+  });
 });

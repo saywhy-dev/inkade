@@ -1,8 +1,11 @@
 import {
   type AdeThreadBinding,
-  type OutlineNodeId,
+  type ProjectRecord,
   type Space,
-  type WorkspaceTaskItem,
+  type TaskId,
+  type TaskRecord,
+  type WorkflowStateRecord,
+  type WorkspaceMember,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
@@ -21,9 +24,14 @@ import { TaskSubtasksList } from "./components/TaskSubtasksList.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 
 export interface TaskItemCardProps {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly todayDate: string;
   readonly space?: Space | undefined;
+  readonly project?: ProjectRecord | undefined;
+  readonly workflowState?: WorkflowStateRecord | undefined;
+  readonly assignee?: WorkspaceMember | undefined;
+  readonly subtasks?: readonly TaskRecord[] | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly readonly?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly checkedForBatch?: boolean | undefined;
@@ -42,15 +50,15 @@ export interface TaskItemCardProps {
   readonly isDragging?: boolean | undefined;
   readonly cardRef?: ((el: HTMLDivElement | null) => void) | undefined;
   readonly onSelectCard?: ((e: React.MouseEvent<HTMLDivElement>) => void) | undefined;
-  readonly onToggleBatchSelect?: ((nodeId: OutlineNodeId, shiftKey: boolean) => void) | undefined;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onToggleBatchSelect?: ((taskId: TaskId, shiftKey: boolean) => void) | undefined;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onToggleSubtask?: ((subtaskId: TaskId, nextCompleted: boolean) => void) | undefined;
+  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
+  readonly onConvertToDoc?: ((task: TaskRecord) => void) | undefined;
+  readonly onDeleteTask?: ((task: TaskRecord) => void) | undefined;
+  readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -68,15 +76,17 @@ function buildTaskCardSchedulePatch(
   };
 }
 
-/** Metadata + subtasks block; rendered inline in list mode and below the row in compact mode. */
 function TaskCardDetails({
-  item,
+  task,
   model,
   compact,
   readonly,
   showDetails,
   singleLine,
   space,
+  project,
+  workflowState,
+  assignee,
   activeTagFilter,
   subtasksExpanded,
   onToggleSubtasks,
@@ -86,13 +96,16 @@ function TaskCardDetails({
   onOpenBinding,
   onMarkBindingRead,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly model: ReturnType<typeof resolveTaskCardDerivations>;
   readonly compact: boolean;
   readonly readonly: boolean;
   readonly showDetails: boolean;
   readonly singleLine: boolean;
   readonly space: Space | undefined;
+  readonly project: ProjectRecord | undefined;
+  readonly workflowState: WorkflowStateRecord | undefined;
+  readonly assignee: WorkspaceMember | undefined;
   readonly activeTagFilter: string | undefined;
   readonly subtasksExpanded: boolean;
   readonly onToggleSubtasks: () => void;
@@ -106,24 +119,28 @@ function TaskCardDetails({
     <>
       <TaskMetaBadges
         activeTagFilter={activeTagFilter}
+        assignee={assignee}
+        bindings={model.bindings}
         compact={compact}
         isOverdue={model.isOverdue}
         isToday={model.isToday}
         isTomorrow={model.isTomorrow}
-        item={item}
         mergedTags={model.mergedTags}
         onClickTag={onClickTag}
         onJumpToContext={onJumpToContext}
         onMarkBindingRead={onMarkBindingRead}
         onOpenBinding={onOpenBinding}
         onToggleSubtasks={onToggleSubtasks}
+        project={project}
         showDetails={showDetails}
         singleLine={singleLine}
         space={space}
         subtasksCount={model.subtasks.length}
         subtasksDone={model.subtasksDone}
         subtasksExpanded={subtasksExpanded}
+        task={task}
         timing={model.timing}
+        workflowState={workflowState}
       />
       {subtasksExpanded ? (
         <TaskSubtasksList
@@ -137,114 +154,62 @@ function TaskCardDetails({
 }
 
 export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
-  const { item, todayDate, space, readonly = false, compact = false } = props;
+  const { task, todayDate, space, project, workflowState, assignee, subtasks, bindings, readonly = false, compact = false } = props;
   const checkedForBatch = props.checkedForBatch ?? false;
   const selected = props.selected ?? false;
   const selectionActive = props.selectionActive ?? false;
-  const recentlyCompleted = props.recentlyCompleted ?? false;
-  const schedulePending = props.schedulePending ?? false;
   const showDetails = props.showDetails ?? true;
-  const draggable = props.draggable ?? false;
-  const isDragging = props.isDragging ?? false;
   const { t } = useInkadeTranslation();
   const [subtasksExpanded, setSubtasksExpanded] = useState(false);
   const model = resolveTaskCardDerivations({
-    item,
-    todayDate,
-    untitledLabel: t("common.untitled"),
-    space,
-    readonly,
-    selected,
-    checkedForBatch,
-    selectionActive,
-    schedulePopoverOpen: props.schedulePopoverOpen,
-    compact,
-    hasToggleBatchSelect: Boolean(props.onToggleBatchSelect),
+    task, todayDate, untitledLabel: t("common.untitled"), space, project, workflowState, subtasks, bindings,
+    readonly, selected, checkedForBatch, selectionActive, schedulePopoverOpen: props.schedulePopoverOpen,
+    compact, hasToggleBatchSelect: Boolean(props.onToggleBatchSelect),
   });
-
   const contextMenuItems = buildTaskContextMenuEntries(
     {
-      completed: model.isCompleted,
-      isReadOnly: readonly,
-      onToggleComplete: () => props.onToggleComplete(item, !model.isCompleted),
-      onOpenDetails: () => props.onOpenDetail?.(item),
-      onSchedulePreset: (preset) =>
-        void props.onUpdateSchedule(item, buildTaskCardSchedulePatch(preset, todayDate)),
-      onSetPriority: (priority) => void props.onUpdateSchedule(item, { priority }),
-      onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,
-      onConvertToDoc: props.onConvertToDoc ? () => props.onConvertToDoc?.(item) : undefined,
-      onDelete: props.onDeleteTask ? () => props.onDeleteTask?.(item) : undefined,
+      completed: model.isCompleted, isReadOnly: readonly,
+      onToggleComplete: () => props.onToggleComplete(task, !model.isCompleted),
+      onOpenDetails: () => props.onOpenDetail?.(task),
+      onSchedulePreset: (preset) => void props.onUpdateSchedule(task, buildTaskCardSchedulePatch(preset, todayDate)),
+      onSetPriority: (priority) => void props.onUpdateSchedule(task, { priority }),
+      onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(task) : undefined,
+      onConvertToDoc: props.onConvertToDoc ? () => props.onConvertToDoc?.(task) : undefined,
+      onDelete: props.onDeleteTask ? () => props.onDeleteTask?.(task) : undefined,
     },
     t,
   );
-
-  const isSingleLineList = !compact && !showDetails;
   const details = (
     <TaskCardDetails
-      activeTagFilter={props.activeTagFilter}
-      compact={compact}
-      item={item}
-      model={model}
-      onClickTag={props.onClickTag}
-      onJumpToContext={props.onJumpToContext}
-      onMarkBindingRead={props.onMarkBindingRead}
-      onOpenBinding={props.onOpenBinding}
-      onToggleSubtask={props.onToggleSubtask}
-      onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)}
-      readonly={readonly}
-      showDetails={showDetails}
-      singleLine={isSingleLineList}
-      space={space}
-      subtasksExpanded={subtasksExpanded}
+      activeTagFilter={props.activeTagFilter} assignee={assignee} compact={compact} model={model}
+      onClickTag={props.onClickTag} onJumpToContext={props.onJumpToContext} onMarkBindingRead={props.onMarkBindingRead}
+      onOpenBinding={props.onOpenBinding} onToggleSubtask={props.onToggleSubtask}
+      onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)} project={project} readonly={readonly}
+      showDetails={showDetails} singleLine={!compact && !showDetails} space={space} subtasksExpanded={subtasksExpanded}
+      task={task} workflowState={workflowState}
     />
   );
 
   return (
     <EntityContextMenu items={contextMenuItems}>
       <div
-        className={resolveTaskCardShellClass({
-          compact,
-          showDetails,
-          recentlyCompleted,
-          checkedForBatch,
-          selected,
-          draggable,
-          readonly,
-          isDragging,
-        })}
-        data-batch-selected={checkedForBatch ? "true" : undefined}
-        data-selected={selected ? "true" : undefined}
-        data-slot="task-item-card"
-        onClick={props.onSelectCard}
-        onDoubleClick={props.onOpenDetail ? () => props.onOpenDetail?.(item) : undefined}
-        ref={props.cardRef}
-        tabIndex={props.onSelectCard ? -1 : undefined}
+        className={resolveTaskCardShellClass({ compact, showDetails, recentlyCompleted: props.recentlyCompleted ?? false, checkedForBatch, selected, draggable: props.draggable ?? false, readonly, isDragging: props.isDragging ?? false })}
+        data-batch-selected={checkedForBatch ? "true" : undefined} data-selected={selected ? "true" : undefined}
+        data-slot="task-item-card" onClick={props.onSelectCard}
+        onDoubleClick={props.onOpenDetail ? () => props.onOpenDetail?.(task) : undefined}
+        ref={props.cardRef} tabIndex={props.onSelectCard ? -1 : undefined}
       >
         {!readonly && props.priorityPickerOpen && props.onPriorityPickerOpenChange ? (
-          <TaskPriorityPickerPopover
-            currentPriority={item.node.priority ?? "none"}
-            onOpenChange={props.onPriorityPickerOpenChange}
-            onRestoreFocus={props.onRestoreCardFocus}
-            onSelectPriority={(priority) => void props.onUpdateSchedule(item, { priority })}
-            open={props.priorityPickerOpen}
-          />
+          <TaskPriorityPickerPopover currentPriority={task.priority} onOpenChange={props.onPriorityPickerOpenChange} onRestoreFocus={props.onRestoreCardFocus} onSelectPriority={(priority) => void props.onUpdateSchedule(task, { priority })} open={props.priorityPickerOpen} />
         ) : null}
         <TaskCardBody
-          checkedForBatch={checkedForBatch}
-          compact={compact}
-          details={details}
-          item={item}
-          model={model}
-          onOpenDetail={props.onOpenDetail}
-          onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange}
-          onToggleBatchSelect={props.onToggleBatchSelect}
-          onToggleComplete={props.onToggleComplete}
-          onUpdateSchedule={props.onUpdateSchedule}
-          readonly={readonly}
-          schedulePending={schedulePending}
-          schedulePopoverOpen={props.schedulePopoverOpen}
-          selectionActive={selectionActive}
+          checkedForBatch={checkedForBatch} compact={compact} details={details} model={model}
+          onOpenDetail={props.onOpenDetail} onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange}
+          onToggleBatchSelect={props.onToggleBatchSelect} onToggleComplete={props.onToggleComplete}
+          onUpdateSchedule={props.onUpdateSchedule} readonly={readonly} schedulePending={props.schedulePending ?? false}
+          schedulePopoverOpen={props.schedulePopoverOpen} selectionActive={selectionActive}
           showDetails={showDetails}
+          task={task}
           todayDate={todayDate}
         />
         {compact ? details : null}

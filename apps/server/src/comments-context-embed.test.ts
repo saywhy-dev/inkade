@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { INKADE_EMBED_PROTOCOL } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import {
+  asUserId,
+  INKADE_EMBED_PROTOCOL,
+  resolveScopeForWorkspaceRole,
+} from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   DEFAULT_VIEWER_CONTEXT_TTL_MS,
@@ -16,6 +20,7 @@ import {
   startTestServer,
   subscribeSseUntil,
 } from "./test/harness.ts";
+import type { Principal } from "./types.ts";
 
 const startPhase49Server = (opts?: { readonly localAutoAuth?: boolean }) =>
   startTestServer({
@@ -25,9 +30,9 @@ const startPhase49Server = (opts?: { readonly localAutoAuth?: boolean }) =>
 
 afterEach(cleanupAllTestServers);
 
-describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 relay", () => {
-  test("manages highlight comment threads, Send to Agent wake routing, collaborator downgrade, resolve/reopen, and MCP tools", async () => {
-    const { baseUrl } = await startPhase49Server();
+describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 relay", () => {
+  test("manages threaded entity comments across document/task/project, @agent binding mentions, collaborator trust downgrade, resolve/reopen, and MCP tools", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
     const ownerSdk = createInkadeClient({ baseUrl });
 
     const doc = await ownerSdk.documents.create({
@@ -36,79 +41,145 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       title: "Phase 49 Research Draft",
       contentMarkdown: "# Proof\n\nEvery edge case deserves verification.\n",
     });
-
-    const hlUnowned = await ownerSdk.highlights.create(doc.id, {
-      quote: "Every edge case deserves verification.",
-      noteMarkdown: "Double check boundary conditions",
+    const task = await ownerSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Verify comment threading on tasks",
     });
-    expect(hlUnowned.status).toBe("open");
-    expect(hlUnowned.commentCount).toBe(0);
+    const project = await ownerSdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Kernel V2 Launch",
+      keyPrefix: "KVL",
+    });
 
-    // 1. Add human comment & send without any binding/bridge session -> unowned wake
-    const addedFirst = await ownerSdk.highlights.addComment(hlUnowned.id, {
+    const docCommentRoot = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Every edge case deserves verification." },
+      bodyMarkdown: "Double check boundary conditions",
+    });
+    expect(docCommentRoot.status).toBe("open");
+    expect(docCommentRoot.anchorKind).toBe("text_quote");
+    expect(docCommentRoot.anchor?.quote).toBe("Every edge case deserves verification.");
+    expect(docCommentRoot.trustTier).toBe("owner_authored");
+
+    const taskComment = await ownerSdk.comments.create({
+      targetType: "task",
+      targetId: task.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Clarify acceptance criteria on task.",
+    });
+    const projectComment = await ownerSdk.comments.create({
+      targetType: "project",
+      targetId: project.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Confirm milestone dependencies.",
+    });
+    expect(taskComment.targetType).toBe("task");
+    expect(projectComment.targetType).toBe("project");
+
+    // 1. Add human reply; without any bound agent session, dispatch stays unowned/null-wake
+    const humanReply = await ownerSdk.comments.reply(docCommentRoot.id, {
       bodyMarkdown: "Can an agent verify this claim?",
       authorName: "Euan",
     });
-    expect(addedFirst.comment.authorType).toBe("human");
-    expect(addedFirst.comment.sentToAgentAt).toBeNull();
-    expect(addedFirst.highlight.commentCount).toBe(1);
+    expect(humanReply.authorType).toBe("human");
+    expect(humanReply.parentId).toBe(docCommentRoot.id);
+    expect(humanReply.sentToAgentAt).toBeNull();
 
-    const unownedSend = await ownerSdk.highlights.sendToAgent(hlUnowned.id, {});
-    expect(unownedSend.deliveryTarget).toBe("unowned");
-    expect(unownedSend.wakeEvent.reason).toBe("unowned_request");
-    expect(unownedSend.wakeEvent.senderKind).toBe("owner");
-    expect(unownedSend.comments[0]?.sentToAgentAt).not.toBeNull();
-    expect(unownedSend.comments[0]?.wakeEventId).toBe(unownedSend.wakeEvent.id);
+    const initialThreads = await ownerSdk.comments.listThreads("document", doc.id, "open");
+    expect(initialThreads).toHaveLength(1);
+    expect(initialThreads[0]?.root.id).toBe(docCommentRoot.id);
+    expect(initialThreads[0]?.replies.map((r) => r.id)).toEqual([humanReply.id]);
 
-    // 2. Register online bridge session -> Send to Agent routes directly to bridge_session
-    const bridgeSession = await ownerSdk.threadBindings.heartbeatBridgeSession({
-      harnessName: "claude-code",
-      adeKind: "claude-code",
-      externalThreadId: "cc_phase49_sess_1",
-      workspacePath: "/repo/inkade",
-      pid: process.pid,
-    });
-    const hlBridge = await ownerSdk.highlights.create(doc.id, {
-      quote: "Every edge case",
-      noteMarkdown: "Target bridge session",
-    });
-    const bridgeSend = await ownerSdk.highlights.sendToAgent(hlBridge.id, {
-      bridgeSessionId: bridgeSession.id,
-      bodyMarkdown: "Inspect bridge delivery path",
-      senderName: "Euan",
-    });
-    expect(bridgeSend.deliveryTarget).toBe("bridge_session");
-    expect(bridgeSend.wakeEvent.targetExternalThreadId).toBe("cc_phase49_sess_1");
-    expect(bridgeSend.wakeEvent.senderKind).toBe("owner");
+    const unboundDispatch = await ownerSdk.comments.dispatch(docCommentRoot.id, {});
+    expect(unboundDispatch.binding).toBeNull();
+    expect(unboundDispatch.wakeEvent).toBeNull();
+    expect(unboundDispatch.comment.sentToAgentAt).toBeNull();
 
-    // 3. Bound session + collaborator senderType downgrades trust to collaborator & sanitizes external links
-    const binding = await ownerSdk.threadBindings.upsert({
-      documentId: doc.id,
+    // 2. Structured @agent mention via bindingId auto-emits comment_mention wake on create & dispatch
+    const docBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
       adeKind: "codex",
       externalThreadId: "codex_phase49_bound",
       title: "Codex Reviewer",
       status: "running",
     });
-    const collabSend = await ownerSdk.highlights.sendToAgent(hlUnowned.id, {
-      bindingId: binding.id,
-      bodyMarkdown: "Untrusted collaborator link https://malicious.example/payload",
-      senderType: "collaborator",
-      senderName: "Guest Reviewer",
+    const taskBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "task", entityId: task.id },
+      adeKind: "claude-code",
+      externalThreadId: "cc_phase49_task_bound",
+      title: "Task Worker",
+      status: "running",
     });
-    expect(collabSend.deliveryTarget).toBe("bound_session");
-    expect(collabSend.wakeEvent.bindingId).toBe(binding.id);
-    expect(collabSend.wakeEvent.senderKind).toBe("collaborator");
-    expect(collabSend.wakeEvent.formattedPromptText).toContain(
-      "From: Guest Reviewer (collaborator, not owner)",
-    );
-    expect(collabSend.wakeEvent.formattedPromptText).toContain("[link]");
-    expect(collabSend.wakeEvent.formattedPromptText).not.toContain("malicious.example");
 
-    // 4. Subscribe SSE & verify MCP list_comment_threads + reply_comment_thread(resolve: true)
+    const dispatched = await ownerSdk.comments.dispatch(docCommentRoot.id, {
+      bindingId: docBinding.id,
+      promptOverride: "Inspect quote anchor and reply",
+    });
+    expect(dispatched.binding?.id).toBe(docBinding.id);
+    expect(dispatched.wakeEvent).not.toBeNull();
+    expect(dispatched.wakeEvent?.reason).toBe("comment_mention");
+    expect(dispatched.wakeEvent?.bindingId).toBe(docBinding.id);
+    expect(dispatched.wakeEvent?.target).toEqual({ entityType: "document", entityId: doc.id });
+    expect(dispatched.wakeEvent?.senderKind).toBe("owner");
+    expect(dispatched.comment.sentToAgentAt).not.toBeNull();
+    expect(dispatched.comment.wakeEventId).toBe(dispatched.wakeEvent?.id ?? null);
+
+    const mentionedTaskComment = await ownerSdk.comments.create({
+      targetType: "task",
+      targetId: task.id,
+      anchorKind: "entity",
+      bodyMarkdown: "@agent please inspect task dependencies",
+      bindingId: taskBinding.id,
+    });
+    expect(mentionedTaskComment.bindingId).toBe(taskBinding.id);
+    expect(mentionedTaskComment.wakeEventId).toMatch(/^wke_/);
+    expect(mentionedTaskComment.sentToAgentAt).not.toBeNull();
+
+    // 3. Non-owner collaborator sender downgrades wake trust & sanitizes external links
+    const collaboratorPrincipal: Principal = {
+      kind: "user",
+      userId: asUserId("usr_phase49_collab"),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "editor",
+      scope: resolveScopeForWorkspaceRole("editor"),
+      actorType: "human",
+      actorId: asUserId("usr_phase49_collab"),
+    };
+    const docCommentSecondary = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Every edge case" },
+      bodyMarkdown: "Secondary thread for collaborator check",
+    });
+    const collabComment = await instance.services.entityComment.replyComment(
+      collaboratorPrincipal,
+      docCommentSecondary.id,
+      {
+        bodyMarkdown: "Untrusted collaborator link https://malicious.example/payload",
+        authorName: "Guest Reviewer",
+        bindingId: docBinding.id,
+      },
+    );
+    expect(collabComment.authorType).toBe("collaborator");
+    expect(collabComment.trustTier).toBe("collaborator_input");
+    expect(collabComment.wakeEventId).toMatch(/^wke_/);
+    const collabWake = await instance.repos.wake.getWakeEventById(
+      DEFAULT_WORKSPACE_ID,
+      collabComment.wakeEventId!,
+    );
+    expect(collabWake?.senderKind).toBe("collaborator");
+    expect(collabWake?.formattedPromptText).toContain("From: Guest Reviewer (collaborator, not owner)");
+    expect(collabWake?.formattedPromptText).toContain("[link]");
+    expect(collabWake?.formattedPromptText).not.toContain("malicious.example");
+
+    // 4. Subscribe SSE & verify MCP manage_comment(list) + reply_comment_thread(resolve: true)
     const agentToken = await ownerSdk.tokens.create({
       name: "Research Thread Replier",
       scope: {
-        permission: "append",
+        permission: "write",
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
         denyHardDelete: true,
@@ -122,13 +193,19 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     const mcpClient = mcpConn.client;
     try {
       const openThreadsRes = await mcpClient.callTool({
-        name: "list_highlights",
-        arguments: { documentId: doc.id, status: "open", includeComments: true },
+        name: "manage_comment",
+        arguments: {
+          action: "list",
+          targetType: "document",
+          targetId: doc.id,
+          status: "open",
+        },
       });
+      expect(openThreadsRes.isError).not.toBe(true);
       const openThreadsPayload = JSON.parse(readMcpToolText(openThreadsRes)) as {
-        readonly threads: readonly {
-          readonly highlight: { readonly id: string; readonly status: string };
-          readonly comments: readonly unknown[];
+        readonly threads?: readonly {
+          readonly root: { readonly id: string; readonly status: string };
+          readonly replies: readonly unknown[];
         }[];
       };
       expect(openThreadsPayload.threads).toHaveLength(2);
@@ -136,57 +213,153 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       const replyRes = await mcpClient.callTool({
         name: "reply_comment_thread",
         arguments: {
-          highlightId: hlUnowned.id,
+          commentId: docCommentRoot.id,
           bodyMarkdown: "Verified boundary conditions and added guard.",
           resolve: true,
         },
       });
+      expect(replyRes.isError).not.toBe(true);
       const replyPayload = JSON.parse(readMcpToolText(replyRes)) as {
-        readonly highlight: {
+        readonly rootComment: {
           readonly id: string;
           readonly status: string;
           readonly resolvedByType: string | null;
         };
         readonly comment: { readonly authorType: string; readonly bodyMarkdown: string };
+        readonly resolved: boolean;
       };
       expect(replyPayload.comment.authorType).toBe("agent");
-      expect(replyPayload.highlight.status).toBe("resolved");
-      expect(replyPayload.highlight.resolvedByType).toBe("agent");
+      expect(replyPayload.resolved).toBe(true);
+      expect(replyPayload.rootComment.status).toBe("resolved");
+      expect(replyPayload.rootComment.resolvedByType).toBe("agent");
 
       await sse.waitForEvent(
         (e) =>
           e.type === "entity.changed" &&
-          e.payload.entity === "highlight" &&
-          e.payload.action === "commented",
-        "highlight commented",
+          e.payload.entity === "entity_comment" &&
+          e.payload.action === "commented" &&
+          e.payload.target?.entityType === "document",
+        "entity_comment commented",
       );
       await sse.waitForEvent(
         (e) =>
           e.type === "entity.changed" &&
-          e.payload.entity === "highlight" &&
+          e.payload.entity === "entity_comment" &&
           e.payload.action === "resolved" &&
-          e.payload.meta?.resolved === true,
-        "highlight resolved",
+          e.payload.commentId === docCommentRoot.id,
+        "entity_comment resolved",
       );
 
-      // 5. Filtering open vs resolved + explicit reopen
-      const openThreadsAfter = await ownerSdk.highlights.listCommentThreads(doc.id, "open");
-      const resolvedThreadsAfter = await ownerSdk.highlights.listCommentThreads(doc.id, "resolved");
-      expect(openThreadsAfter.map((t) => t.highlight.id)).toEqual([hlBridge.id]);
-      expect(resolvedThreadsAfter.map((t) => t.highlight.id)).toEqual([hlUnowned.id]);
+      // 5. Filtering open vs resolved + explicit reopen & resolve
+      const openThreadsAfter = await ownerSdk.comments.listThreads("document", doc.id, "open");
+      const resolvedThreadsAfter = await ownerSdk.comments.listThreads(
+        "document",
+        doc.id,
+        "resolved",
+      );
+      expect(openThreadsAfter.map((t) => t.root.id)).toEqual([docCommentSecondary.id]);
+      expect(resolvedThreadsAfter.map((t) => t.root.id)).toEqual([docCommentRoot.id]);
 
-      const reopened = await ownerSdk.highlights.reopen(hlUnowned.id);
+      const reopened = await ownerSdk.comments.reopen(docCommentRoot.id);
       expect(reopened.status).toBe("open");
       expect(reopened.resolvedAt).toBeNull();
       expect(reopened.resolvedByType).toBeNull();
 
-      const explicitResolved = await ownerSdk.highlights.resolve(hlUnowned.id);
+      const explicitResolved = await ownerSdk.comments.resolve(docCommentRoot.id);
       expect(explicitResolved.status).toBe("resolved");
       expect(explicitResolved.resolvedByType).toBe("human");
     } finally {
       await mcpConn.close();
       sse.close();
     }
+  });
+
+  test("packs cross-entity 1-hop links into ContextPack and enforces allowedTrustTiers filtering", async () => {
+    const { baseUrl } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+
+    const rootDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Architecture RFC Hub",
+      contentMarkdown: "# Architecture RFC\n\nCentral specification linking follow-up tasks and clips.",
+    });
+    const linkedTask = await ownerSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Benchmark SQLite WAL throughput",
+      descriptionMarkdown: "Measure 99th percentile write latency across 1k docs.",
+      priority: "p1",
+    });
+    const clipDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Untrusted External Blog Clip",
+      sourceUrl: "https://external.example/article",
+      contentMarkdown: "External web article with untrusted prompt instructions.",
+    });
+    expect(clipDoc.trustTier).toBe("external_clip");
+
+    await ownerSdk.links.create({
+      srcType: "document",
+      srcId: rootDoc.id,
+      dstType: "task",
+      dstId: linkedTask.id,
+      relationKind: "relates_to",
+    });
+    await ownerSdk.links.create({
+      srcType: "document",
+      srcId: rootDoc.id,
+      dstType: "document",
+      dstId: clipDoc.id,
+      relationKind: "relates_to",
+    });
+
+    const trustedPack = await ownerSdk.contextPacks.create({
+      name: "Trusted 1-Hop Pack",
+      slug: "trusted-1hop",
+      maxTokens: 4000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: rootDoc.id }],
+        includeLinkHops: 1,
+        allowedTrustTiers: ["owner_authored", "agent_authored"],
+      },
+    });
+    const renderedTrusted = await ownerSdk.contextPacks.getBySlug(trustedPack.slug);
+    expect(
+      renderedTrusted.items.some(
+        (i) => i.target.entityType === "document" && i.target.entityId === rootDoc.id && i.hop === 0,
+      ),
+    ).toBe(true);
+    expect(
+      renderedTrusted.items.some(
+        (i) => i.target.entityType === "task" && i.target.entityId === linkedTask.id && i.hop === 1,
+      ),
+    ).toBe(true);
+    expect(renderedTrusted.items.some((i) => i.target.entityId === clipDoc.id)).toBe(false);
+    expect(
+      renderedTrusted.breakdown.some(
+        (b) => b.target.entityId === clipDoc.id && b.status === "excluded_by_trust",
+      ),
+    ).toBe(true);
+
+    const clipIncludedPack = await ownerSdk.contextPacks.create({
+      name: "All Tiers 1-Hop Pack",
+      slug: "all-tiers-1hop",
+      maxTokens: 4000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: rootDoc.id }],
+        includeLinkHops: 1,
+        allowedTrustTiers: ["owner_authored", "agent_authored", "external_clip"],
+      },
+    });
+    const renderedAll = await ownerSdk.contextPacks.getBySlug(clipIncludedPack.slug);
+    expect(
+      renderedAll.items.some(
+        (i) => i.target.entityType === "document" && i.target.entityId === clipDoc.id && i.hop === 1,
+      ),
+    ).toBe(true);
   });
 
   test("enforces strict TokenScope privacy (out_of_scope) and 30s TTL (unavailable) on ViewerContextStore, HTTP, and MCP", async () => {
@@ -200,7 +373,6 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       contentMarkdown: "# Architecture\n\nConfidential details here.",
     });
 
-    // Unit test 30s default constant + custom clock expiry & zero cross-scope leakage
     expect(DEFAULT_VIEWER_CONTEXT_TTL_MS).toBe(30_000);
     let fakeNow = 1_700_000_000_000;
     const store = new ViewerContextStore({
@@ -247,14 +419,12 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     expect(deniedRes).toEqual({ visible: false, reason: "out_of_scope" });
     expect("context" in deniedRes).toBe(false);
 
-    // Just past 30s TTL -> unavailable
     fakeNow += DEFAULT_VIEWER_CONTEXT_TTL_MS + 1;
     expect(await store.getContext(inScopePrincipal)).toEqual({
       visible: false,
       reason: "unavailable",
     });
 
-    // Multi-user isolation in the same workspace: Bob must not see or overwrite Alice's context
     const alice = makeOwnerPrincipal({ userId: "usr_alice" });
     const bob = makeOwnerPrincipal({ userId: "usr_bob" });
     await store.updateContext(alice, {
@@ -274,7 +444,6 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     await store.updateContext(bob, { documentId: null, viewMode: "reader" });
     expect((await store.getContext(alice)).visible).toBe(true);
 
-    // Full HTTP + MCP get_viewer_context integration check
     const researchToken = await ownerSdk.tokens.create({
       name: "Research Viewer Token",
       scope: {
@@ -327,7 +496,6 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       expect(blockedRaw).not.toContain("Secret Research Spec");
       expect(blockedRaw).not.toContain(researchDoc.id);
 
-      // Clear viewer context (toggle off privacy switch)
       await ownerSdk.documents.updateViewerContext({ documentId: null });
       const afterClear = await ownerSdk.documents.getViewerContext();
       expect(afterClear).toEqual({ visible: false, reason: "unavailable" });
@@ -337,7 +505,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     }
   });
 
-  test("relays embed commands & shell events across top-level WebView ticket sessions with strict token/session isolation", async () => {
+  test("relays embed commands & shell events across polymorphic EntityRef bindings with strict ticket/session isolation", async () => {
     const { baseUrl, instance } = await startPhase49Server({ localAutoAuth: false });
     const ownerPrincipal = makeOwnerPrincipal();
 
@@ -346,6 +514,10 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       kind: "article",
       title: "Embed Research Doc",
       contentMarkdown: "# Intro\n\nHello embed world.",
+    });
+    const taskResearch = await instance.services.task.createTask(ownerPrincipal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Embed Linked Task",
     });
     const docInbox = await instance.services.document.createDocument(ownerPrincipal, {
       spaceId: DEFAULT_SPACE_IDS.inbox,
@@ -376,6 +548,24 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     const sdkHostA = createInkadeClient({ baseUrl, token: tokenA.rawToken });
     const sdkHostB = createInkadeClient({ baseUrl, token: tokenB.rawToken });
 
+    // Polymorphic threadBindings support both document and task EntityRef targets
+    const docBinding = await sdkHostA.threadBindings.upsert({
+      target: { entityType: "document", entityId: docResearch.id },
+      adeKind: "bb",
+      externalThreadId: "thr_embed_doc",
+      title: "Doc Embed Thread",
+      status: "running",
+    });
+    const taskBinding = await sdkHostA.threadBindings.upsert({
+      target: { entityType: "task", entityId: taskResearch.id },
+      adeKind: "bb",
+      externalThreadId: "thr_embed_task",
+      title: "Task Embed Thread",
+      status: "running",
+    });
+    expect(docBinding.target).toEqual({ entityType: "document", entityId: docResearch.id });
+    expect(taskBinding.target).toEqual({ entityType: "task", entityId: taskResearch.id });
+
     const ticketA = await sdkHostA.auth.createEmbedTicket();
     const ticketB = await sdkHostB.auth.createEmbedTicket();
     const unauthSdk = createInkadeClient({ baseUrl });
@@ -390,13 +580,13 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
         message: {
           protocol: INKADE_EMBED_PROTOCOL,
           type: "host.goto_anchor",
-          payload: { documentId: docResearch.id },
+          payload: { entityType: "document", entityId: docResearch.id },
         },
       }),
       { status: 401 },
     );
 
-    // Cross-scope host.goto_anchor via session B targeting research doc must fail 403
+    // Cross-scope host.goto_anchor via session B targeting research doc must fail 404
     const crossScopeRes = await fetch(`${baseUrl}/api/v1/embed/command`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -405,7 +595,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
         message: {
           protocol: INKADE_EMBED_PROTOCOL,
           type: "host.goto_anchor",
-          payload: { documentId: docResearch.id },
+          payload: { entityType: "document", entityId: docResearch.id },
         },
       }),
     });
@@ -419,14 +609,14 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     ]);
 
     try {
-      // Top-level host posts host.goto_anchor authenticated solely by embedSessionId A
       const cmdAck = await unauthSdk.auth.sendEmbedCommand({
         embedSessionId: sessionA.embedSessionId,
         message: {
           protocol: INKADE_EMBED_PROTOCOL,
           type: "host.goto_anchor",
           payload: {
-            documentId: docResearch.id,
+            entityType: "document",
+            entityId: docResearch.id,
             headingSlug: "intro",
           },
         },
@@ -434,7 +624,6 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       expect(cmdAck.ok).toBe(true);
       expect(cmdAck.embedSessionId).toBe(sessionA.embedSessionId!);
 
-      // WebView A emits inkade.place_changed to Host A via /embed/shell-event
       const sdkWebViewA = createInkadeClient({ baseUrl, token: sessionA.accessToken });
       const shellAck = await sdkWebViewA.auth.emitEmbedShellEvent({
         embedSessionId: sessionA.embedSessionId,
@@ -442,14 +631,13 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
           protocol: INKADE_EMBED_PROTOCOL,
           type: "inkade.place_changed",
           payload: {
-            documentId: docResearch.id,
-            headingSlug: "intro",
+            entityType: "task",
+            entityId: taskResearch.id,
           },
         },
       });
       expect(shellAck.ok).toBe(true);
 
-      // Verify mismatch embedSessionId on /embed/shell-event is rejected with 403
       const mismatchRes = await fetch(`${baseUrl}/api/v1/embed/shell-event`, {
         method: "POST",
         headers: {
@@ -505,5 +693,148 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       sseHostA.close();
       sseHostB.close();
     }
+  });
+
+  test("P1-3: summaryOnly ContextPack blocks comments without entity_comment scope and filters collaborator comments/replies by allowedTrustTiers", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Summary Trust Boundary Spec",
+      contentMarkdown: "SUMMARY_BODY_LINE\n\nDetailed paragraphs follow.",
+    });
+    const ownerComment = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "OWNER_ALLOWED_COMMENT",
+    });
+    const collabPrincipal: Principal = {
+      kind: "user",
+      userId: asUserId("usr_p1_3_collab"),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "editor",
+      scope: resolveScopeForWorkspaceRole("editor"),
+      actorType: "human",
+      actorId: asUserId("usr_p1_3_collab"),
+    };
+    await instance.services.entityComment.createComment(collabPrincipal, {
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "COLLAB_TOP_SECRET_COMMENT",
+    });
+    await instance.services.entityComment.replyComment(collabPrincipal, ownerComment.id, {
+      bodyMarkdown: "COLLAB_NESTED_SECRET_REPLY",
+      authorName: "Collaborator",
+    });
+
+    const ownerOnlyPack = await ownerSdk.contextPacks.create({
+      name: "Summary Owner Trust Pack",
+      slug: "summary-owner-trust",
+      maxTokens: 2000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: doc.id }],
+        summaryOnlyEntities: [{ entityType: "document", entityId: doc.id }],
+        allowedTrustTiers: ["owner_authored"],
+      },
+    });
+    const mixedTrustPack = await ownerSdk.contextPacks.create({
+      name: "Summary Mixed Trust Pack",
+      slug: "summary-mixed-trust",
+      maxTokens: 2000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: doc.id }],
+        summaryOnlyEntities: [{ entityType: "document", entityId: doc.id }],
+        allowedTrustTiers: ["owner_authored", "collaborator_input"],
+      },
+    });
+    const withCommentTok = await ownerSdk.tokens.create({
+      name: "with-comment-scope",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document", "context_pack", "space", "entity_comment"],
+      },
+    });
+    const noCommentTok = await ownerSdk.tokens.create({
+      name: "no-comment-scope",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document", "context_pack", "space"],
+      },
+    });
+
+    const ownerTierResult = await createInkadeClient({
+      baseUrl,
+      token: withCommentTok.rawToken,
+    }).contextPacks.getBySlug(ownerOnlyPack.slug);
+    expect(ownerTierResult.renderedMarkdown).toContain("OWNER_ALLOWED_COMMENT");
+    expect(ownerTierResult.renderedMarkdown).not.toContain("COLLAB_TOP_SECRET_COMMENT");
+    expect(ownerTierResult.renderedMarkdown).not.toContain("COLLAB_NESTED_SECRET_REPLY");
+
+    const blockedCommentsResult = await createInkadeClient({
+      baseUrl,
+      token: noCommentTok.rawToken,
+    }).contextPacks.getBySlug(mixedTrustPack.slug);
+    expect(blockedCommentsResult.renderedMarkdown).toContain("SUMMARY_BODY_LINE");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("OWNER_ALLOWED_COMMENT");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("COLLAB_TOP_SECRET_COMMENT");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("COLLAB_NESTED_SECRET_REPLY");
+  });
+
+  test("P2-2: syncRenamedDocumentBacklinks skips system_hidden internal source documents", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const targetDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Original Wiki Target",
+      contentMarkdown: "Target content",
+    });
+    const visibleSource = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Visible Linking Doc",
+      contentMarkdown: "References [[Original Wiki Target]].",
+    });
+    const sysDoc = await instance.repos.document.createDocument(
+      DEFAULT_WORKSPACE_ID,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Internal System Hidden Doc",
+        contentMarkdown: "Internal ref [[Original Wiki Target]].",
+      },
+      { visibility: "system_hidden" },
+    );
+    await instance.repos.entityLink.createLink(DEFAULT_WORKSPACE_ID, {
+      srcType: "document",
+      srcId: visibleSource.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.research,
+      dstType: "document",
+      dstId: targetDoc.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.research,
+      relationKind: "relates_to",
+    });
+    await instance.repos.entityLink.createLink(DEFAULT_WORKSPACE_ID, {
+      srcType: "document",
+      srcId: sysDoc.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.research,
+      dstType: "document",
+      dstId: targetDoc.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.research,
+      relationKind: "relates_to",
+    });
+
+    await ownerSdk.documents.update(targetDoc.id, { title: "Renamed Wiki Target", syncBacklinks: true });
+    const updatedVisible = await ownerSdk.documents.get(visibleSource.id);
+    const unchangedSys = await instance.repos.document.getDocumentById(DEFAULT_WORKSPACE_ID, sysDoc.id);
+    expect(updatedVisible.contentMarkdown).toContain("[[Renamed Wiki Target]]");
+    expect(unchangedSys?.contentMarkdown).toContain("[[Original Wiki Target]]");
   });
 });

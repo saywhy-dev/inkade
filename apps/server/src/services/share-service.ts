@@ -20,8 +20,8 @@ import {
 import type {
   AttachmentRepo,
   DocumentRepo,
+  EntityPropertyRepo,
   OutlineRepo,
-  PropertySchemaRepo,
   ShareRepo,
   SpaceRepo,
 } from "@inkade/db";
@@ -52,7 +52,7 @@ export class ShareService {
   constructor(
     private readonly spaceRepo: SpaceRepo,
     private readonly shareRepo: ShareRepo,
-    private readonly propertySchemaRepo: PropertySchemaRepo,
+    private readonly entityPropertyRepo: EntityPropertyRepo,
     private readonly documentRepo: DocumentRepo,
     private readonly outlineRepo: OutlineRepo,
     private readonly sseHub: SseHub,
@@ -95,7 +95,7 @@ export class ShareService {
       return evaluateScopeAccess(
         principal.scope,
         "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
         allSpaces,
       ).allowed;
     });
@@ -128,7 +128,8 @@ export class ShareService {
     });
 
     publishDocumentEntityChanged(this.sseHub, principal, doc, {
-      entity: "share_link",
+      entity: "document",
+      entitySubtype: "share_link",
       action: "created",
       entityId: shareLink.id,
       relatedDocumentId: doc.id,
@@ -153,7 +154,8 @@ export class ShareService {
 
     const revoked = await this.shareRepo.revokeShareLink(principal.workspaceId, shareLinkId);
     publishDocumentEntityChanged(this.sseHub, principal, doc, {
-      entity: "share_link",
+      entity: "document",
+      entitySubtype: "share_link",
       action: "revoked",
       entityId: revoked.id,
       relatedDocumentId: doc.id,
@@ -279,7 +281,7 @@ export class ShareService {
 
     const [activeLinks, schemas, allSpaces] = await Promise.all([
       this.shareRepo.listActiveShareLinksByWorkspace(workspaceId),
-      this.propertySchemaRepo.listSpacePropertySchemas(workspaceId),
+      this.entityPropertyRepo.listPropertySchemas(workspaceId, "document"),
       getAllWorkspaceSpaces(this.spaceRepo, workspaceId),
     ]);
 

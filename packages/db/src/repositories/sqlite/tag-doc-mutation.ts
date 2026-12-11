@@ -1,32 +1,92 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
-  asDocumentId,
-  asSavedViewId,
-  ID_PREFIXES,
-  isPrefixedId,
+  asSpaceId,
   markdownToPlainText,
   parseDocumentOnceCached,
-  type DocumentId,
+  type EntityRef,
   type SavedViewId,
+  type SyncEntityType,
 } from "@inkade/core";
-import { documentTags, documentTasks, documents, outlineNodes, savedViews } from "../../schema/sqlite.ts";
+import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
-import { chunkIdsForInArray, upsertFtsEntrySync, type SqliteRepoContext } from "./helpers.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
-import { rewriteInlineTagInMarkdown, rewriteSavedViewFilterJson } from "./tag-rewrite.ts";
+import { unbindGuidanceRefsForDocumentSync } from "./document-helpers.ts";
+import { upsertSearchIndexAndFtsSync, type SqliteRepoContext } from "./helpers/index.ts";
+import { rewriteInlineTagInMarkdown, rewriteWorkspaceTagConfigSitesSync } from "./tag-rewrite.ts";
 
-interface RecordedTagRewriteSyncContext {
-  readonly key: string;
-  readonly entityKeys: ReadonlySet<string>;
+function toSyncRoot(entityType: EntityRef["entityType"]): SyncEntityType | null {
+  return entityType === "entity_property_index" ? null : entityType;
 }
 
-const recentRewriteSyncKeys = new WeakMap<SqliteRepoContext, RecordedTagRewriteSyncContext>();
+function rewriteEntityTagRowsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  sourceTag: string,
+  targetTag: string | null,
+  ts: string,
+  syncEntries: SyncChangeRecordInput[],
+): EntityRef[] {
+  const sourceRows = ctx.db
+    .select()
+    .from(entityTags)
+    .where(and(eq(entityTags.workspaceId, workspaceId), eq(entityTags.tagKey, sourceTag), isNull(entityTags.deletedAt)))
+    .all();
 
-function makeRewriteSyncContextKey(workspaceId: string, ts: string): string {
-  return `${workspaceId}\0${ts}`;
+  const affected: EntityRef[] = [];
+  const seenKey = new Set<string>();
+
+  for (const row of sourceRows) {
+    const key = `${row.entityType}:${row.entityId}`;
+    if (!seenKey.has(key)) {
+      seenKey.add(key);
+      affected.push({ entityType: row.entityType, entityId: row.entityId });
+    }
+    const scopeRootType = toSyncRoot(row.entityType);
+    const pushSync = (op: "put" | "del"): void => {
+      if (scopeRootType) {
+        syncEntries.push({
+          entityType: "entity_tag",
+          entityId: row.id,
+          op,
+          scopeRootType,
+          scopeRootId: row.entityId,
+          spaceId: asSpaceId(row.spaceId),
+          occurredAt: ts,
+        });
+      }
+    };
+
+    if (targetTag === null) {
+      ctx.db.update(entityTags).set({ deletedAt: ts }).where(eq(entityTags.id, row.id)).run();
+      pushSync("del");
+      continue;
+    }
+
+    const dup = ctx.db
+      .select({ id: entityTags.id })
+      .from(entityTags)
+      .where(
+        and(
+          eq(entityTags.workspaceId, workspaceId),
+          eq(entityTags.entityType, row.entityType),
+          eq(entityTags.entityId, row.entityId),
+          eq(entityTags.tagKey, targetTag),
+          isNull(entityTags.deletedAt),
+        ),
+      )
+      .get();
+
+    if (dup) {
+      ctx.db.update(entityTags).set({ deletedAt: ts }).where(eq(entityTags.id, row.id)).run();
+      pushSync("del");
+    } else {
+      ctx.db.update(entityTags).set({ tagKey: targetTag }).where(eq(entityTags.id, row.id)).run();
+      pushSync("put");
+    }
+  }
+  return affected;
 }
 
-function rewriteTaggedOutlineNodesSync(
+function rewriteOutlineNodesForDocSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   doc: typeof documents.$inferSelect,
@@ -35,13 +95,8 @@ function rewriteTaggedOutlineNodesSync(
   ts: string,
   syncEntries: SyncChangeRecordInput[],
 ): void {
-  const activeNodes = ctx.db
-    .select()
-    .from(outlineNodes)
-    .where(and(eq(outlineNodes.documentId, doc.id), sql`${outlineNodes.deletedAt} IS NULL`))
-    .all();
-
-  for (const node of activeNodes) {
+  const nodes = ctx.db.select().from(outlineNodes).where(and(eq(outlineNodes.documentId, doc.id), isNull(outlineNodes.deletedAt))).all();
+  for (const node of nodes) {
     const nextContent = rewriteInlineTagInMarkdown(node.contentMarkdown, sourceTag, targetTag);
     const nextNote = rewriteInlineTagInMarkdown(node.noteMarkdown, sourceTag, targetTag);
     if (nextContent === node.contentMarkdown && nextNote === node.noteMarkdown) continue;
@@ -50,323 +105,213 @@ function rewriteTaggedOutlineNodesSync(
     const nextNoteText = markdownToPlainText(nextNote);
     ctx.db
       .update(outlineNodes)
-      .set({
-        contentMarkdown: nextContent,
-        contentText: nextContentText,
-        noteMarkdown: nextNote,
-        noteText: nextNoteText,
-        updatedAt: ts,
-      })
+      .set({ contentMarkdown: nextContent, contentText: nextContentText, noteMarkdown: nextNote, noteText: nextNoteText, updatedAt: ts })
       .where(eq(outlineNodes.id, node.id))
       .run();
 
     if (doc.trashedAt !== null) continue;
-    upsertFtsEntrySync(ctx.sqlite, {
-      entityKey: `nod:${node.id}`,
-      workspaceId,
-      entityType: "outline_node",
-      documentId: doc.id,
-      nodeId: node.id,
-      spaceId: doc.spaceId,
-      kind: doc.kind,
-      title: doc.title,
-      body: [nextContentText, nextNoteText].filter((s) => s.length > 0).join(" "),
-    });
+    if (doc.visibility !== "system_hidden") {
+      upsertSearchIndexAndFtsSync(ctx.sqlite, {
+        entityKey: `nod:${node.id}`,
+        workspaceId,
+        entityType: "outline_node",
+        entitySubtype: doc.kind,
+        entityId: node.id,
+        scopeRootId: doc.id,
+        spaceId: doc.spaceId,
+        trustTier: doc.trustTier,
+        trashedAt: null,
+        updatedAt: ts,
+        title: doc.title,
+        body: [nextContentText, nextNoteText].filter((s) => s.length > 0).join(" "),
+      });
+    }
     syncEntries.push({
       entityType: "outline_node",
       entityId: node.id,
       op: "put",
-      documentId: doc.id,
-      spaceId: doc.spaceId,
-      kind: doc.kind,
+      scopeRootType: "document",
+      scopeRootId: doc.id,
+      spaceId: asSpaceId(doc.spaceId),
+      entitySubtype: doc.kind,
       visibility: doc.visibility,
       occurredAt: ts,
     });
   }
 }
 
-export function rewriteTaggedDocumentsSync(
+function rewriteTaggedDocumentBodiesSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
+  affected: readonly EntityRef[],
   sourceTag: string,
   targetTag: string | null,
   ts: string,
   syncEntries: SyncChangeRecordInput[],
-): DocumentId[] {
-  const docs = ctx.db
-    .select({ doc: documents })
-    .from(documents)
-    .innerJoin(documentTags, eq(documentTags.documentId, documents.id))
-    .where(and(eq(documents.workspaceId, workspaceId), eq(documentTags.tag, sourceTag)))
-    .all();
-
-  const affectedDocumentIds: DocumentId[] = [];
-  for (const { doc } of docs) {
-    ctx.db
-      .delete(documentTags)
-      .where(and(eq(documentTags.documentId, doc.id), eq(documentTags.tag, sourceTag)))
-      .run();
-    if (targetTag !== null) {
-      ctx.db
-        .insert(documentTags)
-        .values({ documentId: doc.id, tag: targetTag })
-        .onConflictDoNothing()
-        .run();
-    }
-
-    if (doc.kind === "outline") {
-      rewriteTaggedOutlineNodesSync(ctx, workspaceId, doc, sourceTag, targetTag, ts, syncEntries);
-    }
+): void {
+  for (const docId of affected.filter((e) => e.entityType === "document").map((e) => e.entityId)) {
+    const doc = ctx.db.select().from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, docId))).get();
+    if (!doc) continue;
+    if (doc.kind === "outline") rewriteOutlineNodesForDocSync(ctx, workspaceId, doc, sourceTag, targetTag, ts, syncEntries);
 
     const nextMd = rewriteInlineTagInMarkdown(doc.contentMarkdown, sourceTag, targetTag);
-    const parsedNext = nextMd !== doc.contentMarkdown ? parseDocumentOnceCached(nextMd) : null;
-    const nextText = parsedNext ? parsedNext.plainText : doc.contentText;
-    const nextExcerpt = parsedNext ? parsedNext.excerpt : doc.excerpt;
+    const parsed = nextMd !== doc.contentMarkdown ? parseDocumentOnceCached(nextMd) : null;
+    const nextText = parsed ? parsed.plainText : doc.contentText;
+    const nextExcerpt = parsed ? parsed.excerpt : doc.excerpt;
 
-    ctx.db
-      .update(documents)
-      .set({
-        contentMarkdown: nextMd,
-        contentText: nextText,
-        excerpt: nextExcerpt,
-        version: doc.version + 1,
-        updatedAt: ts,
-      })
-      .where(eq(documents.id, doc.id))
-      .run();
-
-    if (doc.trashedAt === null) {
-      upsertFtsEntrySync(ctx.sqlite, {
+    if (nextMd !== doc.contentMarkdown) {
+      if (doc.ownerAttestedHash !== null) {
+        unbindGuidanceRefsForDocumentSync(ctx, workspaceId, doc.id, ts);
+      }
+      ctx.db
+        .update(documents)
+        .set({ contentMarkdown: nextMd, contentText: nextText, excerpt: nextExcerpt, version: doc.version + 1, updatedAt: ts })
+        .where(eq(documents.id, doc.id))
+        .run();
+    }
+    if (doc.trashedAt !== null) continue;
+    if (nextMd !== doc.contentMarkdown && doc.visibility !== "system_hidden") {
+      upsertSearchIndexAndFtsSync(ctx.sqlite, {
         entityKey: `doc:${doc.id}`,
         workspaceId,
         entityType: "document",
-        documentId: doc.id,
-        nodeId: null,
+        entitySubtype: doc.kind,
+        entityId: doc.id,
+        scopeRootId: doc.id,
         spaceId: doc.spaceId,
-        kind: doc.kind,
+        trustTier: doc.trustTier,
+        trashedAt: null,
+        updatedAt: ts,
         title: doc.title,
         body: nextText,
       });
-      syncEntries.push({
-        entityType: "document",
-        entityId: doc.id,
-        op: "put",
-        documentId: doc.id,
-        spaceId: doc.spaceId,
-        kind: doc.kind,
-        visibility: doc.visibility,
-        occurredAt: ts,
-      });
     }
-    affectedDocumentIds.push(asDocumentId(doc.id));
+    syncEntries.push({
+      entityType: "document",
+      entityId: doc.id,
+      op: "put",
+      scopeRootType: "document",
+      scopeRootId: doc.id,
+      spaceId: asSpaceId(doc.spaceId),
+      entitySubtype: doc.kind,
+      visibility: doc.visibility,
+      occurredAt: ts,
+    });
   }
-  const entityKeys = new Set<string>();
-  for (const entry of syncEntries) {
-    if (entry.entityType === "document" || entry.entityType === "outline_node") {
-      entityKeys.add(`${entry.entityType}:${entry.entityId}`);
-    }
-  }
-  recentRewriteSyncKeys.set(ctx, {
-    key: makeRewriteSyncContextKey(workspaceId, ts),
-    entityKeys,
-  });
-  return affectedDocumentIds;
 }
 
-interface ChangedTaskSyncCandidate {
-  readonly docId: string;
-  readonly sourceEngine: "outline" | "markdown";
-  readonly blockKey: string;
-  readonly docSpaceId: string;
-  readonly docKind: string;
-  readonly docVisibility: string;
-  readonly docTrashedAt: string | null;
-}
-
-function collectTaskSyncEntries(
+function rewriteTaggedTasksAndProjectsSync(
   ctx: SqliteRepoContext,
-  changedTasks: readonly ChangedTaskSyncCandidate[],
-  alreadyRecordedKeys: ReadonlySet<string> | undefined,
+  workspaceId: string,
+  affected: readonly EntityRef[],
+  sourceTag: string,
+  targetTag: string | null,
   ts: string,
-): SyncChangeRecordInput[] {
-  const outlineNodeIds = changedTasks
-    .filter((t) => t.sourceEngine === "outline" && isPrefixedId(ID_PREFIXES.outlineNode, t.blockKey))
-    .map((t) => t.blockKey);
-  const deletedNodeIds = new Set<string>();
-  for (const chunk of chunkIdsForInArray([...new Set(outlineNodeIds)])) {
-    const nodeRows = ctx.db
-      .select({ id: outlineNodes.id, deletedAt: outlineNodes.deletedAt })
-      .from(outlineNodes)
-      .where(inArray(outlineNodes.id, chunk))
-      .all();
-    for (const nodeRow of nodeRows) {
-      if (nodeRow.deletedAt !== null) deletedNodeIds.add(nodeRow.id);
+  syncEntries: SyncChangeRecordInput[],
+): void {
+  for (const taskId of affected.filter((e) => e.entityType === "task").map((e) => e.entityId)) {
+    const task = ctx.db.select().from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).get();
+    if (!task) continue;
+    const nextMd = rewriteInlineTagInMarkdown(task.descriptionMarkdown, sourceTag, targetTag);
+    const nextText = nextMd !== task.descriptionMarkdown ? markdownToPlainText(nextMd) : task.descriptionText;
+    if (nextMd !== task.descriptionMarkdown) {
+      ctx.db
+        .update(tasks)
+        .set({ descriptionMarkdown: nextMd, descriptionText: nextText, version: task.version + 1, updatedAt: ts })
+        .where(eq(tasks.id, task.id))
+        .run();
+      if (task.trashedAt === null) {
+        upsertSearchIndexAndFtsSync(ctx.sqlite, {
+          entityKey: `tsk:${task.id}`,
+          workspaceId,
+          entityType: "task",
+          entitySubtype: null,
+          entityId: task.id,
+          scopeRootId: task.id,
+          projectId: task.projectId,
+          spaceId: task.spaceId,
+          trustTier: task.trustTier,
+          trashedAt: null,
+          updatedAt: ts,
+          title: task.title,
+          body: nextText,
+        });
+      }
+    }
+    if (task.trashedAt === null) {
+      syncEntries.push({ entityType: "task", entityId: task.id, op: "put", scopeRootType: "task", scopeRootId: task.id, spaceId: asSpaceId(task.spaceId), occurredAt: ts });
     }
   }
 
-  const emittedKeys = new Set<string>();
-  const syncEntries: SyncChangeRecordInput[] = [];
-  for (const item of changedTasks) {
-    if (item.docTrashedAt !== null || item.docVisibility === "system_hidden") continue;
-    const isOutlineTask =
-      item.sourceEngine === "outline" && isPrefixedId(ID_PREFIXES.outlineNode, item.blockKey);
-    if (isOutlineTask) {
-      if (deletedNodeIds.has(item.blockKey)) continue;
-      const key = `outline_node:${item.blockKey}`;
-      if (alreadyRecordedKeys?.has(key) || emittedKeys.has(key)) continue;
-      emittedKeys.add(key);
-      syncEntries.push({
-        entityType: "outline_node",
-        entityId: item.blockKey,
-        op: "put",
-        documentId: item.docId,
-        spaceId: item.docSpaceId,
-        kind: item.docKind,
-        visibility: item.docVisibility,
-        occurredAt: ts,
-      });
-      continue;
-    }
-    if (item.sourceEngine === "markdown") {
-      const key = `document:${item.docId}`;
-      if (alreadyRecordedKeys?.has(key) || emittedKeys.has(key)) continue;
-      emittedKeys.add(key);
-      syncEntries.push({
-        entityType: "document",
-        entityId: item.docId,
-        op: "put",
-        documentId: item.docId,
-        spaceId: item.docSpaceId,
-        kind: item.docKind,
-        visibility: item.docVisibility,
-        occurredAt: ts,
-      });
+  for (const projId of affected.filter((e) => e.entityType === "project").map((e) => e.entityId)) {
+    const proj = ctx.db
+      .select({ id: projects.id, spaceId: projects.spaceId, archivedAt: projects.archivedAt })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, projId)))
+      .get();
+    if (proj && proj.archivedAt === null) {
+      syncEntries.push({ entityType: "project", entityId: proj.id, op: "put", scopeRootType: "project", scopeRootId: proj.id, spaceId: asSpaceId(proj.spaceId), occurredAt: ts });
     }
   }
-  return syncEntries;
 }
 
-export function rewriteDocumentTaskTagsSync(
+function rewriteEntityPropertyTagValuesSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   sourceTag: string,
   targetTag: string | null,
   ts: string,
-): boolean {
-  const recent = recentRewriteSyncKeys.get(ctx);
-  const alreadyRecordedKeys =
-    recent?.key === makeRewriteSyncContextKey(workspaceId, ts) ? recent.entityKeys : undefined;
-  if (recent) recentRewriteSyncKeys.delete(ctx);
-
-  const rows = ctx.db
-    .select({
-      id: documentTasks.id,
-      docId: documentTasks.docId,
-      sourceEngine: documentTasks.sourceEngine,
-      blockKey: documentTasks.blockKey,
-      tagsJson: documentTasks.tagsJson,
-      docSpaceId: documents.spaceId,
-      docKind: documents.kind,
-      docVisibility: documents.visibility,
-      docTrashedAt: documents.trashedAt,
-    })
-    .from(documentTasks)
-    .innerJoin(documents, eq(documentTasks.docId, documents.id))
-    .where(eq(documentTasks.workspaceId, workspaceId))
+): void {
+  const epiRows = ctx.db
+    .select()
+    .from(entityPropertyIndex)
+    .where(and(eq(entityPropertyIndex.workspaceId, workspaceId), eq(entityPropertyIndex.valueText, sourceTag)))
     .all();
-
-  const changedTasks: ChangedTaskSyncCandidate[] = [];
-  for (const row of rows) {
-    if (!row.tagsJson.includes(sourceTag)) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.tagsJson);
-    } catch {
-      /* ignore malformed tags_json */
-      continue;
-    }
-    if (!Array.isArray(parsed)) continue;
-    const res = rewriteTagArray(parsed, sourceTag, targetTag);
-    if (!res.changed) continue;
-    ctx.db
-      .update(documentTasks)
-      .set({ tagsJson: JSON.stringify(res.nextTags), updatedAt: ts })
-      .where(eq(documentTasks.id, row.id))
-      .run();
-    changedTasks.push({
-      docId: row.docId,
-      sourceEngine: row.sourceEngine,
-      blockKey: row.blockKey,
-      docSpaceId: row.docSpaceId,
-      docKind: row.docKind,
-      docVisibility: row.docVisibility,
-      docTrashedAt: row.docTrashedAt,
-    });
-  }
-
-  if (changedTasks.length > 0) {
-    const syncEntries = collectTaskSyncEntries(ctx, changedTasks, alreadyRecordedKeys, ts);
-    if (syncEntries.length > 0) {
-      recordSyncChangeSync(ctx.sqlite, workspaceId, syncEntries);
+  for (const row of epiRows) {
+    const rowPkCond = and(
+      eq(entityPropertyIndex.workspaceId, workspaceId),
+      eq(entityPropertyIndex.entityType, row.entityType),
+      eq(entityPropertyIndex.entityId, row.entityId),
+      eq(entityPropertyIndex.fieldKey, row.fieldKey),
+      eq(entityPropertyIndex.valueIndex, row.valueIndex),
+    );
+    const dup =
+      targetTag !== null &&
+      Boolean(
+        ctx.db
+          .select({ valueIndex: entityPropertyIndex.valueIndex })
+          .from(entityPropertyIndex)
+          .where(
+            and(
+              eq(entityPropertyIndex.workspaceId, workspaceId),
+              eq(entityPropertyIndex.entityType, row.entityType),
+              eq(entityPropertyIndex.entityId, row.entityId),
+              eq(entityPropertyIndex.fieldKey, row.fieldKey),
+              eq(entityPropertyIndex.valueText, targetTag),
+            ),
+          )
+          .get(),
+      );
+    if (targetTag === null || dup) {
+      ctx.db.delete(entityPropertyIndex).where(rowPkCond).run();
+    } else {
+      ctx.db.update(entityPropertyIndex).set({ valueText: targetTag, updatedAt: ts }).where(rowPkCond).run();
     }
   }
-  return changedTasks.length > 0;
 }
 
-function rewriteTagArray(
-  items: readonly unknown[],
-  sourceTag: string,
-  targetTag: string | null,
-): { readonly changed: boolean; readonly nextTags: string[] } {
-  let changed = false;
-  const seen = new Set<string>();
-  const nextTags: string[] = [];
-  for (const item of items) {
-    if (typeof item !== "string") continue;
-    if (item === sourceTag) {
-      changed = true;
-      if (targetTag !== null && !seen.has(targetTag)) {
-        seen.add(targetTag);
-        nextTags.push(targetTag);
-      }
-    } else if (!seen.has(item)) {
-      seen.add(item);
-      nextTags.push(item);
-    }
-  }
-  return { changed, nextTags };
-}
-
-export function rewriteSavedViewsSync(
+export function rewriteAllTagReferenceSitesSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   sourceTag: string,
   targetTag: string | null,
   ts: string,
   syncEntries: SyncChangeRecordInput[],
-): SavedViewId[] {
-  const rows = ctx.db
-    .select({ id: savedViews.id, filterJson: savedViews.filterJson })
-    .from(savedViews)
-    .where(eq(savedViews.workspaceId, workspaceId))
-    .all();
-
-  const updatedIds: SavedViewId[] = [];
-  for (const row of rows) {
-    const res = rewriteSavedViewFilterJson(row.filterJson, sourceTag, targetTag);
-    if (!res.changed) continue;
-    ctx.db
-      .update(savedViews)
-      .set({ filterJson: res.nextJson, updatedAt: ts })
-      .where(eq(savedViews.id, row.id))
-      .run();
-    syncEntries.push({
-      entityType: "saved_view",
-      entityId: row.id,
-      op: "put",
-      occurredAt: ts,
-    });
-    updatedIds.push(asSavedViewId(row.id));
-  }
-  return updatedIds;
+): { readonly affectedEntities: EntityRef[]; readonly updatedSavedViewIds: SavedViewId[] } {
+  const affectedEntities = rewriteEntityTagRowsSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
+  rewriteTaggedDocumentBodiesSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
+  rewriteTaggedTasksAndProjectsSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
+  rewriteEntityPropertyTagValuesSync(ctx, workspaceId, sourceTag, targetTag, ts);
+  const updatedSavedViewIds = rewriteWorkspaceTagConfigSitesSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
+  return { affectedEntities, updatedSavedViewIds };
 }

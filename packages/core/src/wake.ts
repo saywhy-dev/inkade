@@ -1,23 +1,34 @@
 import { z } from "zod";
+import { normalizeHostKind } from "./hosts.ts";
 import {
   apiTokenIdSchema,
   bridgeSessionIdSchema,
-  documentIdSchema,
-  highlightIdSchema,
+  entityCommentIdSchema,
   outlineNodeIdSchema,
   threadBindingIdSchema,
   wakeEventIdSchema,
   workspaceIdSchema,
   type ApiTokenId,
   type BridgeSessionId,
-  type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
   type OutlineNodeId,
   type ThreadBindingId,
   type WakeEventId,
   type WorkspaceId,
 } from "./ids.ts";
-import { adeKindSchema, isoTimestampSchema, type AdeKind } from "./types/common.ts";
+import {
+  adeKindSchema,
+  entityRefSchema,
+  entityTypeSchema,
+  isoTimestampSchema,
+  type AdeKind,
+  type AdeThreadStatus,
+  type EntityRef,
+} from "./types/common.ts";
+import type { AdeThreadBinding } from "./types/thread.ts";
+
+export const MAX_WAKE_HOP = 2 as const;
+export const MAX_WAKE_RECENT_ROOT_HOPS = 3 as const;
 
 export const WAKE_SENDER_KINDS = ["owner", "collaborator", "system"] as const;
 export type WakeSenderKind = (typeof WAKE_SENDER_KINDS)[number];
@@ -27,6 +38,9 @@ export const WAKE_REASONS = [
   "steering",
   "approval_decision",
   "comment_sent",
+  "comment_mention",
+  "task_delegated",
+  "cancel_requested",
   "blocking_reply",
   "unowned_request",
 ] as const;
@@ -56,32 +70,44 @@ export const HARNESS_PROFILE_LEVELS = ["L1", "L2", "L3"] as const;
 export type HarnessProfileLevel = (typeof HARNESS_PROFILE_LEVELS)[number];
 export const harnessProfileLevelSchema = z.enum(HARNESS_PROFILE_LEVELS);
 
+export const CANCEL_ACK_TIMEOUTS_BY_LEVEL: Readonly<Record<HarnessProfileLevel, number>> = {
+  L1: 30_000,
+  L2: 120_000,
+  L3: 600_000,
+} as const;
+
 export const wakeSourcePayloadSchema = z.object({
-  kind: z.literal("inkade.wake.v1"),
+  kind: z.literal("inkade.wake.v2"),
   wakeId: wakeEventIdSchema,
   reason: wakeReasonSchema,
   senderKind: wakeSenderKindSchema,
   senderName: z.string().trim().min(1).max(200),
-  documentId: documentIdSchema,
-  documentTitle: z.string().trim().min(1).max(300),
+  senderPrincipalId: z.string().trim().min(1).max(160).nullable().optional(),
+  target: entityRefSchema,
+  targetTitle: z.string().trim().min(1).max(300),
   nodeId: outlineNodeIdSchema.nullable().optional(),
-  highlightId: highlightIdSchema.nullable().optional(),
+  commentId: entityCommentIdSchema.nullable().optional(),
   bindingId: threadBindingIdSchema.nullable().optional(),
+  rootWakeId: wakeEventIdSchema.nullable().optional(),
+  hop: z.number().int().min(0).default(0),
   summary: z.string().trim().min(1).max(120),
   createdAt: isoTimestampSchema,
 });
 
 export interface WakeSourcePayload {
-  readonly kind: "inkade.wake.v1";
+  readonly kind: "inkade.wake.v2";
   readonly wakeId: WakeEventId;
   readonly reason: WakeReason;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
+  readonly senderPrincipalId?: string | null | undefined;
+  readonly target: EntityRef;
+  readonly targetTitle: string;
   readonly nodeId?: OutlineNodeId | null | undefined;
-  readonly highlightId?: HighlightId | null | undefined;
+  readonly commentId?: EntityCommentId | null | undefined;
   readonly bindingId?: ThreadBindingId | null | undefined;
+  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly hop: number;
   readonly summary: string;
   readonly createdAt: string;
 }
@@ -90,7 +116,13 @@ export const wakeEnvelopeSchema = z.object({
   id: wakeEventIdSchema,
   workspaceId: workspaceIdSchema,
   bindingId: threadBindingIdSchema.nullable(),
-  documentId: documentIdSchema,
+  target: entityRefSchema,
+  targetTitle: z.string().trim().min(1).max(300),
+  commentId: entityCommentIdSchema.nullable().optional(),
+  rootWakeId: wakeEventIdSchema.nullable().optional(),
+  hop: z.number().int().min(0).default(0),
+  senderPrincipalId: z.string().trim().min(1).max(160).nullable().optional(),
+  targetTrashedAt: isoTimestampSchema.nullable().optional(),
   targetAdeKind: adeKindSchema.nullable(),
   targetExternalThreadId: z.string().min(1).nullable(),
   targetWorkspacePath: z.string().min(1).nullable(),
@@ -113,7 +145,13 @@ export interface WakeEnvelope {
   readonly id: WakeEventId;
   readonly workspaceId: WorkspaceId;
   readonly bindingId: ThreadBindingId | null;
-  readonly documentId: DocumentId;
+  readonly target: EntityRef;
+  readonly targetTitle: string;
+  readonly commentId?: EntityCommentId | null | undefined;
+  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly hop: number;
+  readonly senderPrincipalId?: string | null | undefined;
+  readonly targetTrashedAt?: string | null | undefined;
   readonly targetAdeKind: AdeKind | null;
   readonly targetExternalThreadId: string | null;
   readonly targetWorkspacePath: string | null;
@@ -131,6 +169,9 @@ export interface WakeEnvelope {
   readonly deliveredAt: string | null;
   readonly ackedAt: string | null;
 }
+
+export type ThreadWakeEventRecord = WakeEnvelope;
+export const threadWakeEventRecordSchema = wakeEnvelopeSchema;
 
 export const nudgeEnvFileSchema = z.object({
   dir: z.string().min(1),
@@ -217,7 +258,8 @@ export const pollWakeEventsInputSchema = z.object({
   externalThreadId: z.string().trim().min(1).max(300).optional(),
   workspacePath: z.string().trim().min(1).max(1000).optional(),
   bindingId: threadBindingIdSchema.optional(),
-  documentId: documentIdSchema.optional(),
+  targetType: entityTypeSchema.optional(),
+  targetId: z.string().trim().min(1).max(160).optional(),
   limit: z.number().int().min(1).max(50).optional(),
   timeoutMs: z.number().int().min(0).max(30000).optional(),
   markDelivered: z.boolean().optional(),
@@ -343,6 +385,140 @@ export const SHIPPED_HARNESS_WAKE_PROFILES: readonly HarnessWakeProfile[] = [
 
 export const SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME: Readonly<Record<string, HarnessWakeProfile>> =
   Object.fromEntries(SHIPPED_HARNESS_WAKE_PROFILES.map((profile) => [profile.name, profile]));
+
+/**
+ * Resolves the graceful cancel acknowledgment timeout in milliseconds by ADE harness level
+ * (`L1=30s`, `L2=120s`, `L3=600s`). Unknown/custom harnesses default conservatively to `L3`.
+ */
+export function resolveCancelAckTimeoutMs(
+  adeKind: string | null | undefined,
+  profilesByName: Readonly<Record<string, Pick<HarnessWakeProfile, "level">>> = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
+): number {
+  const normalized = normalizeHostKind(adeKind);
+  const level = profilesByName[normalized]?.level ?? "L3";
+  return CANCEL_ACK_TIMEOUTS_BY_LEVEL[level];
+}
+
+const ACTIVE_MENTION_BINDING_STATUSES = new Set<AdeThreadStatus>([
+  "queued",
+  "running",
+  "waiting_input",
+]);
+
+export interface MentionTargetCandidate {
+  readonly bindingId: ThreadBindingId;
+  readonly status?: AdeThreadStatus | undefined;
+  readonly releasedAt?: string | null | undefined;
+}
+
+export interface ResolveMentionTargetInput {
+  readonly delegatedBindingId?: ThreadBindingId | null | undefined;
+  readonly delegatedBinding?:
+    | MentionTargetCandidate
+    | Pick<AdeThreadBinding, "id" | "status" | "releasedAt">
+    | null
+    | undefined;
+  readonly delegatedBindingActive?: boolean | undefined;
+  readonly projectLeadBindingId?: ThreadBindingId | null | undefined;
+  readonly projectLeadBinding?:
+    | MentionTargetCandidate
+    | Pick<AdeThreadBinding, "id" | "status" | "releasedAt">
+    | null
+    | undefined;
+  readonly projectLeadBindingActive?: boolean | undefined;
+}
+
+export type MentionRoutingResult =
+  | {
+      readonly kind: "routed";
+      readonly tier: "task_delegate" | "project_lead";
+      readonly bindingId: ThreadBindingId;
+    }
+  | {
+      readonly kind: "skipped";
+      readonly reason: "no_active_agent";
+    };
+
+function resolveActiveBindingCandidate(
+  id: ThreadBindingId | null | undefined,
+  record:
+    | MentionTargetCandidate
+    | Pick<AdeThreadBinding, "id" | "status" | "releasedAt">
+    | null
+    | undefined,
+  activeFlag: boolean | undefined,
+): ThreadBindingId | null {
+  if (activeFlag === false) {
+    return null;
+  }
+  const bindingId = record
+    ? "bindingId" in record
+      ? record.bindingId
+      : record.id
+    : id;
+  if (!bindingId) {
+    return null;
+  }
+  if (record) {
+    if (record.releasedAt != null) {
+      return null;
+    }
+    if (record.status !== undefined && !ACTIVE_MENTION_BINDING_STATUSES.has(record.status)) {
+      return null;
+    }
+  }
+  return bindingId;
+}
+
+/**
+ * Strict 3-tier `@agent` mention routing contract (never broadcasts):
+ * 1) Active `delegatedBinding` on the target task -> unique route;
+ * 2) Active `projectLeadBinding` on the parent project -> unique route;
+ * 3) Otherwise `{ kind: "skipped", reason: "no_active_agent" }`.
+ */
+export function resolveMentionTarget(input: ResolveMentionTargetInput): MentionRoutingResult {
+  const taskDelegateId = resolveActiveBindingCandidate(
+    input.delegatedBindingId,
+    input.delegatedBinding,
+    input.delegatedBindingActive,
+  );
+  if (taskDelegateId) {
+    return {
+      kind: "routed",
+      tier: "task_delegate",
+      bindingId: taskDelegateId,
+    };
+  }
+
+  const projectLeadId = resolveActiveBindingCandidate(
+    input.projectLeadBindingId,
+    input.projectLeadBinding,
+    input.projectLeadBindingActive,
+  );
+  if (projectLeadId) {
+    return {
+      kind: "routed",
+      tier: "project_lead",
+      bindingId: projectLeadId,
+    };
+  }
+
+  return {
+    kind: "skipped",
+    reason: "no_active_agent",
+  };
+}
+
+/**
+ * Prevents cross-agent wake loops by dropping wakes once hop depth reaches `MAX_WAKE_HOP` (2)
+ * or root-chain hops reach `MAX_WAKE_RECENT_ROOT_HOPS` (3).
+ */
+export function shouldSkipWakeLoop(input: {
+  readonly hop: number;
+  readonly recentRootHops: number;
+}): boolean {
+  return input.hop >= MAX_WAKE_HOP || input.recentRootHops >= MAX_WAKE_RECENT_ROOT_HOPS;
+}
 
 const WAKE_SENDER_TRUST_RANK: Readonly<Record<WakeSenderKind, number>> = {
   collaborator: 0,

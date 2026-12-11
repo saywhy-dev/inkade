@@ -193,6 +193,7 @@ function SyncPermissionRevocationWatcher({ queryClient }: { readonly queryClient
 interface ConnectivitySyncState {
   authAction: WebSyncRuntimeSnapshot["authAction"];
   quota: 0 | 1 | 2 | 3;
+  droppedLegacyCount: number;
   pwa: { available: boolean; hasPendingOrDirty: boolean; updating: boolean };
   safari: { risk: boolean; hasPendingOutbox: boolean; dismissed: boolean };
   migration: { previousOrigin: string; nextOrigin: string } | null;
@@ -218,6 +219,12 @@ function syncConnectivitySignals(
   if (prev.quota !== snapshot.quotaDegradedLevel) {
     prev.quota = snapshot.quotaDegradedLevel;
     sessionConnectivityStore.setQuotaDegradedLevel(snapshot.quotaDegradedLevel);
+  }
+
+  const droppedCount = snapshot.syncState.droppedLegacyMutationsCount;
+  if (prev.droppedLegacyCount !== droppedCount) {
+    prev.droppedLegacyCount = droppedCount;
+    sessionConnectivityStore.setDroppedLegacyMutations({ count: droppedCount });
   }
 
   const hasPending = snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
@@ -256,6 +263,7 @@ function useConnectivityStoreSync(
   const prevRef = useRef<ConnectivitySyncState>({
     authAction: null,
     quota: 0,
+    droppedLegacyCount: 0,
     pwa: { available: false, hasPendingOrDirty: false, updating: false },
     safari: { risk: false, hasPendingOutbox: false, dismissed: false },
     migration: null,

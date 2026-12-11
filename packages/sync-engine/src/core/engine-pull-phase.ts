@@ -1,6 +1,6 @@
 import {
-  asDocumentId,
-  asSpaceId,
+  CVR_ROOT_ENTITY_TYPES,
+  ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPullCvrRoots,
@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
-import { createInitialMeta } from "./engine-helpers.ts";
+import { createInitialMeta, UnknownSyncEntityTypeError } from "./engine-helpers.ts";
 import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
 
@@ -27,21 +27,46 @@ const MAX_PULL_CYCLE_RESTARTS = 3;
  * Returns the post-CVR authoritative meta (durable watermark, rotated `syncEpoch`, new
  * `scopeHash`) or `null` when the server demanded a full rebootstrap instead.
  */
-export async function runCvrReconcile(
+function checkPullResponseCompatibility(res: SyncPullResponse): string | null {
+  if (res.rebootstrapRequired) {
+    return res.rebootstrapReason ?? "rebootstrap_required";
+  }
+  if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+    return `protocol_version_mismatch:${res.protocolVersion}`;
+  }
+  if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+    return "manifest_mismatch";
+  }
+  return null;
+}
+
+async function resetAndRebootstrapFromPull(
+  ctx: EngineRuntimeContext,
+  reason: string,
+): Promise<null> {
+  await ctx.recordDiagnostic("warn", "pull", `Resetting replica for rebootstrap (${reason})`);
+  await ctx.replicaStore.selfHealReset();
+  await ctx.searchIndex?.clear();
+  await runTwoStageBootstrap(ctx, 0);
+  return null;
+}
+
+async function runCvrReconcile(
   ctx: EngineRuntimeContext,
   currentMeta: ReplicaSyncMeta,
 ): Promise<ReplicaSyncMeta | null> {
-  const [spaces, docs] = await Promise.all([
-    ctx.replicaStore.listEntities("space"),
-    ctx.replicaStore.listEntities("document"),
-  ]);
-  const cvrRoots: SyncPullCvrRoots = {
-    spaceIds: spaces.map((s) => asSpaceId(s.entityId)),
-    documentIds: docs.map((d) => asDocumentId(d.entityId)),
-  };
+  const roots = await Promise.all(
+    CVR_ROOT_ENTITY_TYPES.map(async (entityType) => ({
+      entityType,
+      entityIds: (await ctx.replicaStore.listEntities(entityType)).map((entity) => entity.entityId),
+    })),
+  );
+  const cvrRoots: SyncPullCvrRoots = { roots };
 
   let cursor: string | null = null;
   let watermark = currentMeta.lastSeq;
+  let expectedEpoch: string | null = currentMeta.syncEpoch;
+  let expectedScopeHash: string | null = null;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -60,29 +85,43 @@ export async function runCvrReconcile(
       ),
     );
 
-    if (res.rebootstrapRequired) {
-      await ctx.recordDiagnostic(
-        "warn",
-        "pull",
-        `CVR reconcile requested rebootstrap (${res.rebootstrapReason ?? "unknown"})`,
-      );
-      await ctx.replicaStore.selfHealReset();
-      await ctx.searchIndex?.clear();
-      await runTwoStageBootstrap(ctx, 0);
-      return null;
+    const compatReason = checkPullResponseCompatibility(res);
+    if (compatReason !== null) {
+      return resetAndRebootstrapFromPull(ctx, `cvr:${compatReason}`);
     }
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      return resetAndRebootstrapFromPull(ctx, "cvr:epoch_mismatch");
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      return resetAndRebootstrapFromPull(ctx, "cvr:scope_hash_mismatch");
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
 
-    const hydrated = await hydratePullEntries(ctx, res.entries);
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        return resetAndRebootstrapFromPull(ctx, `cvr:unknown_entity:${err.entityType}`);
+      }
+      throw err;
+    }
     watermark = Math.max(watermark, res.appliedSeq);
+    const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
-      syncEpoch: res.syncEpoch,
-      scopeHash: res.scopeHash,
       serverInstanceId: res.serverInstanceId,
       lastPullAt: ctx.now(),
-      lastSeq: watermark,
+      ...(isFinalPage
+        ? {
+            syncEpoch: res.syncEpoch,
+            scopeHash: res.scopeHash,
+            lastSeq: watermark,
+          }
+        : {}),
     });
 
-    if (!res.hasMore || res.nextCursor === null) {
+    if (isFinalPage) {
       break;
     }
     cursor = res.nextCursor;
@@ -147,15 +186,9 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       ),
     );
 
-    if (res.rebootstrapRequired) {
-      await ctx.recordDiagnostic(
-        "warn",
-        "pull",
-        `Delta pull requested rebootstrap (${res.rebootstrapReason ?? "unknown"})`,
-      );
-      await ctx.replicaStore.selfHealReset();
-      await ctx.searchIndex?.clear();
-      await runTwoStageBootstrap(ctx, 0);
+    const compatReason = checkPullResponseCompatibility(res);
+    if (compatReason !== null) {
+      await resetAndRebootstrapFromPull(ctx, `delta:${compatReason}`);
       return;
     }
 
@@ -183,9 +216,18 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       continue;
     }
 
-    const hydrated = await hydratePullEntries(ctx, res.entries, {
-      appliedSeqFloor: meta.lastSeq,
-    });
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries, {
+        appliedSeqFloor: meta.lastSeq,
+      });
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetAndRebootstrapFromPull(ctx, `delta:unknown_entity:${err.entityType}`);
+        return;
+      }
+      throw err;
+    }
     const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,

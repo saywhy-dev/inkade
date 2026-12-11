@@ -13,7 +13,7 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
 import {
   buildUnifiedInboxEntries,
-  filterHighlightReplyEntries,
+  filterCommentReplyEntries,
   type UnifiedInboxCounts,
 } from "./inbox-engine.ts";
 import {
@@ -174,8 +174,9 @@ function useInboxFilterControllerBinding(
   });
 }
 
-function useFilteredHighlightReplies(
-  entries: ReturnType<typeof useInboxSources>["highlightReplies"],
+function useFilteredCommentReplies(
+  entries: ReturnType<typeof useInboxSources>["commentReplies"],
+  docsById: ReturnType<typeof useInboxSources>["docsById"],
   filterText: string,
   unreadOnly: boolean,
   filterRules: readonly ActiveFilterRule[],
@@ -183,15 +184,16 @@ function useFilteredHighlightReplies(
   return useMemo(() => {
     const spaceRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_SPACE);
     const kindRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_KIND);
-    return filterHighlightReplyEntries(entries, {
+    return filterCommentReplyEntries(entries, {
       filterText,
       unreadOnly,
+      docsById,
       spaceIds: spaceRule && spaceRule.operator !== "is_not" ? spaceRule.values : undefined,
       excludeSpaceIds: spaceRule?.operator === "is_not" ? spaceRule.values : undefined,
       docKinds: kindRule && kindRule.operator !== "is_not" ? kindRule.values : undefined,
       excludeDocKinds: kindRule?.operator === "is_not" ? kindRule.values : undefined,
     });
-  }, [entries, filterRules, filterText, unreadOnly]);
+  }, [docsById, entries, filterRules, filterText, unreadOnly]);
 }
 
 function useInboxActionHandlers(params: {
@@ -349,8 +351,9 @@ export function useInboxTriage({
   });
   const handleDispatchItem = useInboxDispatchItem();
   const handleOpenWikilink = useInboxOpenWikilink({ navigation, allDocs: sources.allDocs });
-  const filteredHighlightReplies = useFilteredHighlightReplies(
-    sources.highlightReplies,
+  const filteredCommentReplies = useFilteredCommentReplies(
+    sources.commentReplies,
+    sources.docsById,
     url.filterText,
     unreadOnly,
     filterRules,
@@ -358,7 +361,7 @@ export function useInboxTriage({
 
   return {
     t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, handleOpenWikilink,
-    unreadOnly, setUnreadOnly, filterRules, setFilterRules, filteredHighlightReplies,
+    unreadOnly, setUnreadOnly, filterRules, setFilterRules, filteredCommentReplies,
     clearFilterRules: filterController.clearRules, handleDismissItem, handleDispatchItem,
     ...queue, ...queueStatus, ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
   };

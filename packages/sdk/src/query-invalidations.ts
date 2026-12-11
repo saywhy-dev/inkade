@@ -3,26 +3,25 @@ import type {
   DocumentAssetId,
   DocumentId,
   DocumentKind,
-  HighlightId,
+  EntityCommentId,
+  EntityRef,
+  EntityType,
+  ProjectId,
   SpaceId,
+  TaskId,
   WorkspaceId,
 } from "@inkade/core";
 import { inkadeQueryKeys, queryCollectionKey } from "./query-keys.ts";
 
 /**
  * Anything that can invalidate cache entries. Structurally satisfied by TanStack Query's
- * `QueryClient` and by `Pick<QueryClient, "invalidateQueries">`, so this module stays free of
- * a runtime react-query dependency.
+ * `QueryClient` and by `Pick<QueryClient, "invalidateQueries">`.
  */
 export interface InvalidationSink {
   invalidateQueries(filters: { readonly queryKey: readonly unknown[] }): unknown;
 }
 
-/** Fires every prefix invalidation and returns the pending work, so callers may await it. */
-function invalidate(
-  sink: InvalidationSink,
-  keys: readonly (readonly unknown[])[],
-): readonly unknown[] {
+function invalidate(sink: InvalidationSink, keys: readonly (readonly unknown[])[]): readonly unknown[] {
   return keys.map((queryKey) => sink.invalidateQueries({ queryKey }));
 }
 
@@ -31,35 +30,27 @@ export interface DocumentChangeScope {
   readonly kind?: DocumentKind | undefined;
 }
 
-export interface HighlightChangeScope {
-  readonly documentId?: DocumentId | undefined;
-  readonly highlightId?: HighlightId | undefined;
+export interface EntityCommentChangeScope {
+  readonly targetType?: EntityType | undefined;
+  readonly targetId?: string | undefined;
+  readonly commentId?: EntityCommentId | undefined;
 }
 
 /**
- * The single cache-invalidation contract shared by local mutations and live SSE events.
- *
- * Every local write and every server event that means "X changed" in the same way calls the same
- * closure, otherwise the two paths drift and a view shows stale data depending on whether it was
- * the writer or an observer.
+ * Single cache-invalidation contract shared by local mutations and live SSE events.
  */
 export const inkadeInvalidations = {
-  /** Workspace list & current principal summary after tenant create/rename/delete/accept. */
   workspacesChanged(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [inkadeQueryKeys.workspaces(), inkadeQueryKeys.whoami()]);
   },
 
-  /** Workspace membership list + workspace summary counters (member count). */
   workspaceMembersChanged(sink: InvalidationSink, workspaceId?: WorkspaceId): readonly unknown[] {
     return invalidate(sink, [
-      workspaceId
-        ? inkadeQueryKeys.workspaceMembers(workspaceId)
-        : inkadeQueryKeys.workspaceMembersPrefix(),
+      workspaceId ? inkadeQueryKeys.workspaceMembers(workspaceId) : inkadeQueryKeys.workspaceMembersPrefix(),
       inkadeQueryKeys.workspaces(),
     ]);
   },
 
-  /** Workspace invitation list and optional token preview cache. */
   workspaceInvitationsChanged(
     sink: InvalidationSink,
     workspaceId?: WorkspaceId,
@@ -73,12 +64,10 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  /** Active account sessions after session revoke or password rotation. */
   accountSessionsChanged(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [inkadeQueryKeys.accountSessions()]);
   },
 
-  /** Workspace totals shown in sidebars and storage panels. */
   workspaceCounters(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("workspace-summary"),
@@ -89,7 +78,6 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  /** Full-text, unified, and vector search results plus their index status. */
   searchIndex(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("search"),
@@ -99,7 +87,6 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  /** Home graph and per-document graphs. */
   graph(sink: InvalidationSink, documentId?: DocumentId): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("workspace-graph"),
@@ -107,53 +94,48 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  /** One document and every list that ranks, filters or counts documents. */
-  documentChanged(
-    sink: InvalidationSink,
-    scope: DocumentChangeScope = {},
-  ): readonly unknown[] {
+  documentChanged(sink: InvalidationSink, scope: DocumentChangeScope = {}): readonly unknown[] {
     const { documentId, kind } = scope;
     return invalidate(sink, [
       queryCollectionKey("documents"),
+      queryCollectionKey("entities-query"),
       queryCollectionKey("view-query"),
-      queryCollectionKey("tasks"),
       queryCollectionKey("search"),
       queryCollectionKey("unified-search"),
       queryCollectionKey("semantic-search"),
-      queryCollectionKey("workspace-highlights"),
       queryCollectionKey("workspace-graph"),
       queryCollectionKey("workspace-summary"),
       queryCollectionKey("storage-buckets"),
       inkadeQueryKeys.tags(),
       inkadeQueryKeys.spaceSummaryPrefix(),
       inkadeQueryKeys.inboxFeedPrefix(),
+      inkadeQueryKeys.guidancePrefix(),
       ...(documentId
         ? [
             inkadeQueryKeys.document(documentId),
             inkadeQueryKeys.revisions(documentId),
             inkadeQueryKeys.backlinks(documentId),
+            inkadeQueryKeys.entityTags("document", documentId),
           ]
         : []),
       ...(kind === "outline" ? [queryCollectionKey("daily")] : []),
     ]);
   },
 
-  /** Outline tree edits: the tree, the document header and the task index. */
   outlineChanged(sink: InvalidationSink, documentId?: DocumentId): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("daily"),
-      queryCollectionKey("tasks"),
       queryCollectionKey("view-query"),
       inkadeQueryKeys.spaceSummaryPrefix(),
-      ...(documentId
-        ? [inkadeQueryKeys.outlineNodes(documentId), inkadeQueryKeys.document(documentId)]
-        : []),
+      ...(documentId ? [inkadeQueryKeys.outlineNodes(documentId), inkadeQueryKeys.document(documentId)] : []),
     ]);
   },
 
   spaceChanged(sink: InvalidationSink, spaceId?: SpaceId): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("spaces"),
+      queryCollectionKey("schema-discover"),
+      queryCollectionKey("guidance"),
       queryCollectionKey("view-query"),
       queryCollectionKey("workspace-graph"),
       queryCollectionKey("workspace-summary"),
@@ -162,20 +144,75 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  spaceSchemaChanged(sink: InvalidationSink): readonly unknown[] {
+  propertySchemaChanged(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [
-      inkadeQueryKeys.spaceSchemas(),
-      queryCollectionKey("space-schema"),
+      inkadeQueryKeys.propertySchemasPrefix(),
+      inkadeQueryKeys.schemaDiscoveryPrefix(),
+      queryCollectionKey("view-query"),
+      queryCollectionKey("entities-query"),
+    ]);
+  },
+
+  taskChanged(sink: InvalidationSink, taskId?: TaskId): readonly unknown[] {
+    return invalidate(sink, [
+      queryCollectionKey("tasks"),
+      inkadeQueryKeys.taskSubtasksPrefix(),
+      queryCollectionKey("entities-query"),
+      queryCollectionKey("view-query"),
+      queryCollectionKey("search"),
+      queryCollectionKey("unified-search"),
+      queryCollectionKey("semantic-search"),
+      queryCollectionKey("workspace-summary"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      ...(taskId
+        ? [
+            inkadeQueryKeys.task(taskId),
+            inkadeQueryKeys.taskReminders(taskId),
+            inkadeQueryKeys.taskFocusSessions(taskId),
+            inkadeQueryKeys.taskAssignments(taskId),
+            inkadeQueryKeys.entityTags("task", taskId),
+          ]
+        : []),
+    ]);
+  },
+
+  projectChanged(sink: InvalidationSink, projectId?: ProjectId): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.projectsPrefix(),
+      queryCollectionKey("tasks"),
+      queryCollectionKey("entities-query"),
+      queryCollectionKey("schema-discover"),
+      queryCollectionKey("guidance"),
+      queryCollectionKey("view-query"),
+      queryCollectionKey("workspace-graph"),
+      queryCollectionKey("workspace-summary"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      ...(projectId
+        ? [
+            inkadeQueryKeys.project(projectId),
+            inkadeQueryKeys.projectMilestones(projectId),
+            inkadeQueryKeys.projectGuidance(projectId),
+            inkadeQueryKeys.entityTags("project", projectId),
+          ]
+        : []),
+    ]);
+  },
+
+  workflowStateChanged(sink: InvalidationSink): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.workflowStatesPrefix(),
+      inkadeQueryKeys.schemaDiscoveryPrefix(),
+      queryCollectionKey("tasks"),
+      queryCollectionKey("entities-query"),
       queryCollectionKey("view-query"),
     ]);
   },
 
-  taskChanged(sink: InvalidationSink): readonly unknown[] {
+  guidanceChanged(sink: InvalidationSink, projectId?: ProjectId): readonly unknown[] {
     return invalidate(sink, [
-      queryCollectionKey("tasks"),
-      queryCollectionKey("view-query"),
-      queryCollectionKey("workspace-summary"),
-      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.guidancePrefix(),
+      inkadeQueryKeys.schemaDiscoveryPrefix(),
+      ...(projectId ? [inkadeQueryKeys.projectGuidance(projectId)] : []),
     ]);
   },
 
@@ -184,32 +221,44 @@ export const inkadeInvalidations = {
       queryCollectionKey("thread-bindings"),
       queryCollectionKey("thread-conflicts"),
       queryCollectionKey("bridge-sessions"),
+      queryCollectionKey("tasks"),
       inkadeQueryKeys.spaceSummaryPrefix(),
       inkadeQueryKeys.inboxFeedPrefix(),
     ]);
   },
 
-  highlightChanged(
+  entityCommentChanged(
     sink: InvalidationSink,
-    scope: HighlightChangeScope = {},
+    scope: EntityCommentChangeScope = {},
   ): readonly unknown[] {
-    const { documentId, highlightId } = scope;
+    const { targetType, targetId, commentId } = scope;
     return invalidate(sink, [
-      queryCollectionKey("workspace-highlights"),
+      inkadeQueryKeys.entityCommentsPrefix(),
+      queryCollectionKey("entities-query"),
       inkadeQueryKeys.spaceSummaryPrefix(),
       inkadeQueryKeys.inboxFeedPrefix(),
-      ...(documentId
-        ? [inkadeQueryKeys.highlights(documentId), queryCollectionKey("comment-threads", documentId)]
-        : [queryCollectionKey("highlights"), queryCollectionKey("comment-threads")]),
-      ...(highlightId ? [inkadeQueryKeys.highlightComments(highlightId)] : []),
+      ...(targetType && targetId
+        ? [inkadeQueryKeys.entityCommentThreadsPrefix(targetType, targetId)]
+        : [queryCollectionKey("entity-comment-threads")]),
+      ...(commentId ? [inkadeQueryKeys.entityComment(commentId)] : []),
+    ]);
+  },
+
+  entityLinkChanged(
+    sink: InvalidationSink,
+    targetDocumentId?: DocumentId,
+  ): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.entityLinksPrefix(),
+      inkadeQueryKeys.entitiesQueryPrefix(),
+      inkadeQueryKeys.workspaceGraphPrefix(),
+      inkadeQueryKeys.documentGraphPrefix(),
+      ...(targetDocumentId ? [inkadeQueryKeys.backlinks(targetDocumentId)] : [inkadeQueryKeys.backlinksPrefix()]),
     ]);
   },
 
   briefingChanged(sink: InvalidationSink): readonly unknown[] {
-    return invalidate(sink, [
-      inkadeQueryKeys.briefingJobs(),
-      queryCollectionKey("briefing-runs"),
-    ]);
+    return invalidate(sink, [inkadeQueryKeys.briefingJobs(), queryCollectionKey("briefing-runs")]);
   },
 
   tokenChanged(sink: InvalidationSink): readonly unknown[] {
@@ -252,18 +301,12 @@ export const inkadeInvalidations = {
   },
 
   auditChanged(sink: InvalidationSink): readonly unknown[] {
-    return invalidate(sink, [
-      queryCollectionKey("audit-logs"),
-      queryCollectionKey("audit-batches"),
-    ]);
+    return invalidate(sink, [queryCollectionKey("audit-logs"), queryCollectionKey("audit-batches")]);
   },
 
   pdfAssetChanged(
     sink: InvalidationSink,
-    scope: {
-      readonly assetId?: DocumentAssetId | undefined;
-      readonly documentId?: DocumentId | undefined;
-    } = {},
+    scope: { readonly assetId?: DocumentAssetId | undefined; readonly documentId?: DocumentId | undefined } = {},
   ): readonly unknown[] {
     return invalidate(sink, [
       inkadeQueryKeys.pdfAssets(),
@@ -274,10 +317,7 @@ export const inkadeInvalidations = {
 
   artifactChanged(
     sink: InvalidationSink,
-    scope: {
-      readonly artifactId?: DocumentArtifactId | undefined;
-      readonly documentId?: DocumentId | undefined;
-    } = {},
+    scope: { readonly artifactId?: DocumentArtifactId | undefined; readonly documentId?: DocumentId | undefined } = {},
   ): readonly unknown[] {
     return invalidate(sink, [
       ...(scope.documentId ? [inkadeQueryKeys.artifacts(scope.documentId)] : []),
@@ -311,13 +351,16 @@ export const inkadeInvalidations = {
   tagsChanged(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [
       inkadeQueryKeys.tags(),
+      inkadeQueryKeys.entityTagsPrefix(),
       inkadeQueryKeys.documentsPrefix(),
-      inkadeQueryKeys.viewQueryPrefix(),
       inkadeQueryKeys.tasksPrefix(),
+      inkadeQueryKeys.projectsPrefix(),
+      inkadeQueryKeys.entityCommentsPrefix(),
+      inkadeQueryKeys.entitiesQueryPrefix(),
+      inkadeQueryKeys.viewQueryPrefix(),
       inkadeQueryKeys.searchPrefix(),
       inkadeQueryKeys.unifiedSearchPrefix(),
       inkadeQueryKeys.semanticSearchPrefix(),
-      inkadeQueryKeys.workspaceHighlightsPrefix(),
       inkadeQueryKeys.workspaceGraphPrefix(),
       inkadeQueryKeys.workspaceSummary(),
       inkadeQueryKeys.spaceSummaryPrefix(),
@@ -325,10 +368,17 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  attachmentBound(sink: InvalidationSink, documentId?: DocumentId): readonly unknown[] {
+  attachmentBound(sink: InvalidationSink, target?: EntityRef): readonly unknown[] {
     return invalidate(sink, [
       inkadeQueryKeys.attachmentsPrefix(),
-      ...(documentId ? [inkadeQueryKeys.document(documentId)] : []),
+      inkadeQueryKeys.entityAttachmentsPrefix(),
+      ...(target?.entityType === "document"
+        ? [inkadeQueryKeys.document(target.entityId as DocumentId)]
+        : target?.entityType === "task"
+          ? [inkadeQueryKeys.task(target.entityId as TaskId)]
+          : target?.entityType === "project"
+            ? [inkadeQueryKeys.project(target.entityId as ProjectId)]
+            : []),
     ]);
   },
 

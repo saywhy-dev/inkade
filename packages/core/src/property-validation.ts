@@ -9,7 +9,7 @@ import type {
 
 const ISO_DATE_PREFIX_REGEX = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/;
 
-function isValidHttpOrAttachmentUrl(value: string): boolean {
+export function isValidHttpOrAttachmentUrl(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed.startsWith("/api/v1/attachments/")) {
     return true;
@@ -23,14 +23,14 @@ function isValidHttpOrAttachmentUrl(value: string): boolean {
   }
 }
 
-function isEmptyPropertyValue(value: unknown): boolean {
+export function isEmptyPropertyValue(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === "string") return value.trim().length === 0;
   if (Array.isArray(value)) return value.length === 0;
   return false;
 }
 
-function isValidPropertyDateString(trimmed: string): boolean {
+export function isValidPropertyDateString(trimmed: string): boolean {
   const match = ISO_DATE_PREFIX_REGEX.exec(trimmed);
   if (!match?.[1] || !isValidDailyDate(match[1])) {
     return false;
@@ -51,7 +51,7 @@ interface FieldValidatorContext {
 
 type FieldValidator = (ctx: FieldValidatorContext) => void;
 
-function matchFieldOption(field: PropertyFieldDefinition, value: string) {
+export function matchFieldOption(field: PropertyFieldDefinition, value: string) {
   const needle = value.toLowerCase();
   return field.options.find(
     (opt) => opt.value.toLowerCase() === needle || opt.label.toLowerCase() === needle,
@@ -200,15 +200,28 @@ const PROPERTY_FIELD_VALIDATORS: Readonly<Record<PropertyFieldType, FieldValidat
     normalizedProperties[field.key] = normalizedItems;
   },
   relation_doc: ({ field, rawVal, normalizedProperties, errors }) => {
-    if (typeof rawVal !== "string") {
-      errors.push({
-        key: field.key,
-        code: "invalid_type",
-        message: `Field "${field.key}" expects a document reference string`,
-      });
+    if (typeof rawVal === "string") {
+      normalizedProperties[field.key] = rawVal.trim();
       return;
     }
-    normalizedProperties[field.key] = rawVal.trim();
+    if (Array.isArray(rawVal) && rawVal.every((v) => typeof v === "string")) {
+      const normalizedIds: string[] = [];
+      const seen = new Set<string>();
+      for (const item of rawVal) {
+        const trimmed = item.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          normalizedIds.push(trimmed);
+        }
+      }
+      normalizedProperties[field.key] = normalizedIds;
+      return;
+    }
+    errors.push({
+      key: field.key,
+      code: "invalid_type",
+      message: `Field "${field.key}" expects a document reference string or string[]`,
+    });
   },
 };
 

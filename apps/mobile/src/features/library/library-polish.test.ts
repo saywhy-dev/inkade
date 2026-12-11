@@ -1,21 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
+  type CommentColor,
   type DocumentSummary,
-  type HighlightColor,
+  type EntityCommentListItem,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
-  filterLibraryHighlights,
-  HIGHLIGHT_COLOR_LABEL_KEYS,
-  isDocumentDiscussionHighlight,
+  COMMENT_COLOR_LABEL_KEYS,
+  filterLibraryComments,
+  isEntityDiscussionComment,
   parseDocumentIcon,
   parseLibrarySpaceIdParam,
   parseLibraryViewParam,
+  resolveCommentColorLabelKey,
   resolveDocumentStatusBadgeSpec,
-  resolveHighlightColorLabelKey,
   resolveLibraryRowMicroIndicators,
 } from "./library-helpers.ts";
 
@@ -32,6 +34,8 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
   test("parses library view and spaceId query parameters safely", () => {
     expect(parseLibraryViewParam("trash")).toBe("trash");
     expect(parseLibraryViewParam("  HIGHLIGHTS  ")).toBe("highlights");
+    expect(parseLibraryViewParam("projects")).toBe("projects");
+    expect(parseLibraryViewParam("comments")).toBe("highlights");
     expect(parseLibraryViewParam(["tasks", "trash"])).toBe("tasks");
     expect(parseLibraryViewParam("documents")).toBe("documents");
     expect(parseLibraryViewParam("unknown")).toBeNull();
@@ -43,12 +47,12 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
     expect(parseLibrarySpaceIdParam(undefined)).toBeNull();
   });
 
-  test("maps all 4 highlight colors to symmetric zh-CN and en-US i18n keys", () => {
-    const colors: readonly HighlightColor[] = ["amber", "emerald", "blue", "rose"];
-    expect(Object.keys(HIGHLIGHT_COLOR_LABEL_KEYS).sort()).toEqual([...colors].sort());
+  test("maps all 6 comment colors to symmetric zh-CN and en-US i18n keys", () => {
+    const colors: readonly CommentColor[] = ["amber", "rose", "emerald", "sky", "violet", "slate"];
+    expect(Object.keys(COMMENT_COLOR_LABEL_KEYS).sort()).toEqual([...colors].sort());
 
     for (const color of colors) {
-      const key = resolveHighlightColorLabelKey(color);
+      const key = resolveCommentColorLabelKey(color);
       const zhVal = lookupKey(zhCN, key);
       const enVal = lookupKey(enUS, key);
       expect(typeof zhVal).toBe("string");
@@ -122,55 +126,71 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
     }
     expect(resolveDocumentStatusBadgeSpec(null)).toBeNull();
 
-    expect(isDocumentDiscussionHighlight({ anchorKind: "document", quote: "" })).toBe(true);
-    expect(isDocumentDiscussionHighlight({ anchorKind: "quote", quote: "   " })).toBe(true);
-    expect(isDocumentDiscussionHighlight({ anchorKind: "quote", quote: "Exact sentence" })).toBe(false);
+    expect(isEntityDiscussionComment({ anchorKind: "entity", quote: "" })).toBe(true);
+    expect(isEntityDiscussionComment({ anchorKind: "text_quote", quote: "   " })).toBe(true);
+    expect(isEntityDiscussionComment({ anchorKind: "text_quote", quote: "Exact sentence" })).toBe(false);
 
-    const highlights = [
+    const comments: readonly EntityCommentListItem[] = [
       {
-        id: "hl_doc" as never,
+        id: asEntityCommentId("cmt_doc"),
         workspaceId: asWorkspaceId("ws_1"),
-        documentId: asDocumentId("doc_1"),
-        anchorKind: "document" as const,
-        quote: "",
-        prefixContext: "",
-        suffixContext: "",
-        color: "blue" as const,
-        noteMarkdown: "Whole-document feedback",
+        spaceId: asSpaceId("spc_1"),
+        targetType: "document",
+        targetId: asDocumentId("doc_1"),
+        parentId: null,
+        anchorKind: "entity",
+        color: "sky",
+        anchor: null,
+        bodyMarkdown: "Whole-document feedback",
+        authorType: "human",
+        authorId: null,
+        authorName: "You",
+        trustTier: "owner_authored",
         bindingId: null,
-        status: "open" as const,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        status: "open",
         resolvedAt: null,
         resolvedByType: null,
+        version: 1,
         createdAt: "2026-12-08T01:00:00.000Z",
         updatedAt: "2026-12-08T01:00:00.000Z",
-        documentTitle: "Spec",
-        documentKind: "article" as const,
-        spaceId: asSpaceId("spc_1"),
-        documentTags: [],
+        deletedAt: null,
+        targetTitle: "Spec",
+        targetTags: [],
       },
       {
-        id: "hl_q" as never,
+        id: asEntityCommentId("cmt_q"),
         workspaceId: asWorkspaceId("ws_1"),
-        documentId: asDocumentId("doc_1"),
-        anchorKind: "quote" as const,
-        quote: "Exact quote",
-        prefixContext: "",
-        suffixContext: "",
-        color: "amber" as const,
-        noteMarkdown: "",
+        spaceId: asSpaceId("spc_1"),
+        targetType: "document",
+        targetId: asDocumentId("doc_1"),
+        parentId: null,
+        anchorKind: "text_quote",
+        color: "amber",
+        anchor: { quote: "Exact quote" },
+        bodyMarkdown: "",
+        authorType: "human",
+        authorId: null,
+        authorName: "You",
+        trustTier: "owner_authored",
         bindingId: null,
-        status: "open" as const,
+        wakeEventId: null,
+        sentToAgentAt: null,
+        status: "open",
         resolvedAt: null,
         resolvedByType: null,
+        version: 1,
         createdAt: "2026-12-08T00:00:00.000Z",
         updatedAt: "2026-12-08T00:00:00.000Z",
-        documentTitle: "Spec",
-        documentKind: "article" as const,
-        spaceId: asSpaceId("spc_1"),
-        documentTags: [],
+        deletedAt: null,
+        targetTitle: "Spec",
+        targetTags: [],
       },
     ];
-    expect(filterLibraryHighlights(highlights).map((h) => h.id as string)).toEqual(["hl_doc", "hl_q"]);
-    expect(filterLibraryHighlights(highlights, { anchorKind: "document" }).map((h) => h.id as string)).toEqual(["hl_doc"]);
+    expect(filterLibraryComments(comments).map((c) => c.id as string)).toEqual(["cmt_doc", "cmt_q"]);
+    expect(
+      filterLibraryComments(comments, { anchorKind: "entity" }).map((c) => c.id as string),
+    ).toEqual(["cmt_doc"]);
   });
 });

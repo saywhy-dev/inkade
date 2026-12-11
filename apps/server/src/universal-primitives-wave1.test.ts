@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { asAuditBatchId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, expectInkadeError, startTestServer } from "./test/harness.ts";
@@ -17,8 +18,8 @@ function buildMockOpenAiSse(text: string): Response {
   });
 }
 
-describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highlight review", () => {
-  test("G2A: strictGrounded multi-doc synthesis covers explicit docs + highlights and fails closed on out-of-scope highlights", async () => {
+describe("Wave 1 — G2A strict-grounded multi-entity synthesis & G1 comment agent dispatch + batch rollback", () => {
+  test("G2A: strictGrounded multi-entity synthesis covers explicit docs + entity comments and fails closed on out-of-scope comments", async () => {
     const capturedBodies: Array<{ readonly system?: string | undefined; readonly prompt?: string | undefined }> = [];
     const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-wave1-g2a-",
@@ -57,29 +58,39 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       contentMarkdown: "# Secret\n\nConfidential roadmap item.\n",
     });
 
-    const hlA = await sdk.highlights.create(docA.id, {
-      quote: "SQLite WAL handles 10k local reads per second.",
-      noteMarkdown: "Key throughput benchmark",
+    const cmtA = await sdk.comments.create({
+      targetType: "document",
+      targetId: docA.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "SQLite WAL handles 10k local reads per second." },
+      bodyMarkdown: "Key throughput benchmark",
     });
-    const hlSecret = await sdk.highlights.create(secretDoc.id, {
-      quote: "Confidential roadmap item.",
-      noteMarkdown: "Private",
+    const cmtSecret = await sdk.comments.create({
+      targetType: "document",
+      targetId: secretDoc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Confidential roadmap item." },
+      bodyMarkdown: "Private",
     });
+    await sdk.search.reindex();
 
-    // Offline strict-grounded synthesis over explicit docs + highlight
+    // Offline strict-grounded synthesis over explicit docs + entity comment
     const offlineRes = await sdk.ai.askStream({
       question: "对比这两种方案",
       strictGrounded: true,
       depth: "detailed",
-      highlightIds: [hlA.id],
       context: {
-        mode: "documents",
-        documentIds: [docA.id, docB.id],
+        mode: "entities",
+        entities: [
+          { entityType: "document", entityId: docA.id },
+          { entityType: "document", entityId: docB.id },
+          { entityType: "entity_comment", entityId: cmtA.id },
+        ],
       },
     });
     expect(offlineRes.fallbackMode).toBe(true);
     expect(offlineRes.fullText).toContain("严格闭卷");
-    const citedDocIds = new Set(offlineRes.citations.map((c) => c.docId));
+    const citedDocIds = new Set(offlineRes.citations.map((c) => c.target.entityId));
     expect(citedDocIds.has(docA.id)).toBe(true);
     expect(citedDocIds.has(docB.id)).toBe(true);
 
@@ -92,14 +103,17 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       apiKey: "sk-test-1234567890",
     });
     const llmRes = await sdk.ai.askStream({
-      question: "Compare A and B",
+      question: "Compare A and B throughput benchmark",
       strictGrounded: true,
       depth: "detailed",
-      highlightIds: [hlA.id],
       targetLanguage: "en-US",
       context: {
-        mode: "documents",
-        documentIds: [docA.id, docB.id],
+        mode: "entities",
+        entities: [
+          { entityType: "document", entityId: docA.id },
+          { entityType: "document", entityId: docB.id },
+          { entityType: "entity_comment", entityId: cmtA.id },
+        ],
       },
     });
     expect(llmRes.fallbackMode).toBe(false);
@@ -107,9 +121,9 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
     expect(capturedBodies.length).toBe(1);
     expect(capturedBodies[0]?.system).toContain("STRICT CLOSED-BOOK MODE");
     expect(capturedBodies[0]?.system).toContain("DEPTH = DETAILED");
-    expect(capturedBodies[0]?.prompt).toContain("Key throughput benchmark");
+    expect(capturedBodies[0]?.prompt).toContain("SQLite WAL handles 10k local reads per second");
 
-    // Fail-closed: token restricted to research space cannot synthesize inbox highlight
+    // Fail-closed: token restricted to research space cannot synthesize inbox comment
     const createdToken = await sdk.tokens.create({
       name: "research-reader",
       scope: {
@@ -122,15 +136,18 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
     const scopedSdk = createInkadeClient({ baseUrl, token: createdToken.rawToken });
     await expectInkadeError(
       scopedSdk.ai.askStream({
-        question: "Summarize private highlight",
-        highlightIds: [hlSecret.id],
+        question: "Summarize private comment",
+        context: {
+          mode: "entities",
+          entities: [{ entityType: "entity_comment", entityId: cmtSecret.id }],
+        },
         strictGrounded: true,
       }),
       { status: 404, code: "NOT_FOUND" },
     );
   });
 
-  test("G1: batchSend supports agent_dispatch, ai_rewrite with batchId rollback, cross-doc rejection, and outline rejection", async () => {
+  test("G1: entityComments.dispatch sends agent wake + batch AI rewrite supports batchId rollback and outline write guard", async () => {
     const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-wave1-g1-",
       localAutoAuth: true,
@@ -153,11 +170,11 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       contentMarkdown:
         "# Spec\n\n## Intro\nSQLite WAL mode.\n\n## Rollout\nDeploy directly.\n",
     });
-    const otherDoc = await sdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
+    const inboxDoc = await sdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
       kind: "article",
-      title: "Other",
-      contentMarkdown: "# Other\n\nUnrelated.\n",
+      title: "Inbox Doc",
+      contentMarkdown: "# Inbox\n\nPrivate note.\n",
     });
     const outlineDoc = await sdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -165,52 +182,67 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       title: "Outline Spec",
     });
 
-    const hlSecond = await sdk.highlights.create(doc.id, {
-      quote: "Deploy directly.",
-      noteMarkdown: "Add rollback guard",
+    const cmtFirst = await sdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "SQLite WAL mode." },
+      bodyMarkdown: "Mention busy_timeout=5000ms",
     });
-    const hlFirst = await sdk.highlights.create(doc.id, {
-      quote: "SQLite WAL mode.",
-      noteMarkdown: "Mention busy_timeout=5000ms",
-    });
-    const hlOther = await sdk.highlights.create(otherDoc.id, {
-      quote: "Unrelated.",
-      noteMarkdown: "Other doc",
-    });
-    const hlOutline = await sdk.highlights.create(outlineDoc.id, {
-      quote: "Outline item",
-      noteMarkdown: "Note",
-    });
-
-    await sdk.highlights.addComment(hlFirst.id, {
+    await sdk.comments.reply(cmtFirst.id, {
       bodyMarkdown: "Prefer 5000ms timeout",
       authorName: "Owner",
     });
+    const cmtInbox = await sdk.comments.create({
+      targetType: "document",
+      targetId: inboxDoc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Private note." },
+      bodyMarkdown: "Secret",
+    });
+    const docBinding = await sdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      title: "Doc Agent Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_wave1_g1_1",
+      status: "running",
+    });
 
-    // 1. Cross-document highlight ID must fail closed
+    // 1. Out-of-scope token cannot dispatch comment in inbox space (fails closed with 404)
+    const researchWriter = await sdk.tokens.create({
+      name: "research-writer-g1",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const researchSdk = createInkadeClient({ baseUrl, token: researchWriter.rawToken });
     await expectInkadeError(
-      sdk.highlights.batchSend(doc.id, {
-        highlightIds: [hlFirst.id, hlOther.id],
-        mode: "agent_dispatch",
-      }),
+      researchSdk.comments.dispatch(cmtInbox.id),
       { status: 404, code: "NOT_FOUND" },
     );
 
-    // 2. agent_dispatch bundles multiple highlights into one sorted wake event and marks comments sent
-    const dispatchRes = await sdk.highlights.batchSend(doc.id, {
-      highlightIds: [hlSecond.id, hlFirst.id],
-      mode: "agent_dispatch",
+    // 2. entityComments.dispatch emits a wake event and stamps sentToAgentAt
+    const dispatchRes = await sdk.comments.dispatch(cmtFirst.id, {
+      bindingId: docBinding.id,
     });
-    expect(dispatchRes.mode).toBe("agent_dispatch");
-    expect(dispatchRes.matchedHighlightIds).toEqual([hlSecond.id, hlFirst.id]);
-    expect(dispatchRes.wakeEvent).toBeDefined();
-    expect(dispatchRes.markdownSummary.indexOf("SQLite WAL mode.")).toBeLessThan(
-      dispatchRes.markdownSummary.indexOf("Deploy directly."),
-    );
-    const commentsAfter = await sdk.highlights.listComments(hlFirst.id);
-    expect(commentsAfter.comments[0]?.sentToAgentAt).not.toBeNull();
+    expect(dispatchRes.wakeEvent).toBeTruthy();
+    const afterDispatch = await sdk.comments.get(cmtFirst.id);
+    expect(afterDispatch.sentToAgentAt).not.toBeNull();
 
-    // 3. Outline doc must reject ai_rewrite (Dual-Engine Write Integrity)
+    // 3. Outline doc rejects article section patching (Dual-Engine Write Integrity)
+    await expectInkadeError(
+      sdk.documents.patchSection(outlineDoc.id, {
+        headingPath: "Root",
+        mode: "replace",
+        markdown: "Invalid article patch",
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+
+    // 4. AI rewrite + batchId document update records reversible audit log & supports batch rollback
     await sdk.ai.updateSettings({
       enabled: true,
       provider: "openai",
@@ -218,30 +250,38 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       model: "gpt-4o-mini",
       apiKey: "sk-test-1234567890",
     });
-    await expectInkadeError(
-      sdk.highlights.batchSend(outlineDoc.id, {
-        highlightIds: [hlOutline.id],
-        mode: "ai_rewrite",
-      }),
-      { status: 400, code: "VALIDATION_ERROR" },
-    );
-
-    // 4. ai_rewrite updates article with a single batchId revision snapshot & supports rollback
-    const rewriteRes = await sdk.highlights.batchSend(doc.id, {
-      highlightIds: [hlFirst.id, hlSecond.id],
-      mode: "ai_rewrite",
+    const rewrittenMarkdown = await sdk.ai.rewriteStream({
+      documentId: doc.id,
+      action: "polish",
+      selectedText: doc.contentMarkdown,
     });
-    expect(rewriteRes.mode).toBe("ai_rewrite");
-    expect(rewriteRes.batchId).toMatch(/^bat_/);
-    expect(rewriteRes.updatedDocument?.version).toBe(doc.version + 1);
-    expect(rewriteRes.updatedDocument?.contentMarkdown).toContain("busy_timeout=5000ms");
+    expect(rewrittenMarkdown).toContain("busy_timeout=5000ms");
+
+    const rewriteBatchId = asAuditBatchId("bat_wave1_g1_rewrite");
+    const patchRes = await fetch(`${baseUrl}/api/v1/documents/${doc.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${researchWriter.rawToken}`,
+        "content-type": "application/json",
+        "x-inkade-batch-id": rewriteBatchId,
+      },
+      body: JSON.stringify({
+        contentMarkdown: rewrittenMarkdown,
+        expectedVersion: doc.version,
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const updatedDoc = await sdk.documents.get(doc.id);
+    expect(updatedDoc.version).toBe(doc.version + 1);
+    expect(updatedDoc.contentMarkdown).toContain("busy_timeout=5000ms");
+
     const rewriteAuditLogs = await instance.repos.audit.listAuditLogsByBatch(
       DEFAULT_WORKSPACE_ID,
-      rewriteRes.batchId!,
+      rewriteBatchId,
     );
-    expect(rewriteAuditLogs.some((log) => log.documentId === doc.id && log.reversible)).toBe(true);
+    expect(rewriteAuditLogs.some((log) => log.entityId === doc.id && log.reversible)).toBe(true);
 
-    const rollbackRes = await sdk.auditLogs.rollbackBatch(rewriteRes.batchId!);
+    const rollbackRes = await sdk.auditLogs.rollbackBatch(rewriteBatchId);
     expect(rollbackRes.rolledBackCount).toBeGreaterThanOrEqual(1);
     const restoredDoc = await sdk.documents.get(doc.id);
     expect(restoredDoc.contentMarkdown).toContain("Deploy directly.");

@@ -1,106 +1,84 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
 import { createSqliteDatabase } from "../../client.ts";
 import {
-  INLINE_MIGRATION_JOURNAL,
-  INLINE_MIGRATIONS,
-} from "../../migrations-inline.ts";
-import { seedDefaultWorkspace } from "../../seed.ts";
-import { createSqliteRepositories } from "./index.ts";
+  documents,
+  entityTags,
+  projects,
+  spaces,
+  tasks,
+  workflowStates,
+  workspaces,
+} from "../../schema/sqlite.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
+import { createSqliteSyncRepo } from "./sync.repo.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
 
-const WS_ID = "ws_default";
+const WS_ID = asWorkspaceId("ws_default");
+const SPC_RESEARCH = asSpaceId("spc_research");
+const SPC_INBOX = asSpaceId("spc_inbox");
 const LEGACY_DOC_IDS = ["doc_legacy_cjk", "doc_legacy_en"] as const;
+const TS = "2026-02-01T00:00:00.000Z";
 
-function createPreSyncMigrationsFolder(root: string): string {
-  const folder = join(root, "pre-0005-migrations");
-  mkdirSync(join(folder, "meta"), { recursive: true });
-  const preSyncMigrations = INLINE_MIGRATIONS.slice(
-    0,
-    INLINE_MIGRATIONS.findIndex((migration) => migration.tag === "0005_sync_engine"),
-  );
-  for (const migration of preSyncMigrations) {
-    writeFileSync(join(folder, `${migration.tag}.sql`), migration.sql, "utf8");
+function seedPreSyncEntities(db: ReturnType<typeof createSqliteDatabase>["db"]): void {
+  db.insert(workspaces).values({ id: WS_ID, slug: "personal", name: "Personal", ownerUserId: asUserId("user_owner"), createdAt: TS, updatedAt: TS }).run();
+  db.insert(spaces).values([
+    { id: SPC_INBOX, workspaceId: WS_ID, slug: "inbox", name: "Inbox", defaultKind: "clip", sortOrder: 20, createdAt: TS, updatedAt: TS },
+    { id: SPC_RESEARCH, workspaceId: WS_ID, slug: "research", name: "Research", defaultKind: "article", sortOrder: 30, createdAt: TS, updatedAt: TS },
+  ]).run();
+  db.insert(documents).values([
+    { id: LEGACY_DOC_IDS[0], workspaceId: WS_ID, spaceId: SPC_RESEARCH, kind: "article", title: "旧版中文笔记", slug: "legacy-cjk", contentMarkdown: "# 旧版中文笔记", contentText: "旧版中文笔记", createdAt: TS, updatedAt: TS },
+    { id: LEGACY_DOC_IDS[1], workspaceId: WS_ID, spaceId: SPC_INBOX, kind: "clip", title: "Legacy English Clip", slug: "legacy-en", contentMarkdown: "Legacy body", contentText: "Legacy body", createdAt: TS, updatedAt: TS },
+  ]).run();
+  for (const [docId, spaceId] of [[LEGACY_DOC_IDS[0], SPC_RESEARCH], [LEGACY_DOC_IDS[1], SPC_INBOX]] as const) {
+    registerEntityRootSync(db, { entityType: "document", entityId: docId, workspaceId: WS_ID, spaceId });
   }
-  writeFileSync(
-    join(folder, "meta/_journal.json"),
-    JSON.stringify({
-      ...INLINE_MIGRATION_JOURNAL,
-      entries: INLINE_MIGRATION_JOURNAL.entries.slice(
-        0,
-        INLINE_MIGRATION_JOURNAL.entries.findIndex(
-          (entry) => entry.tag === "0005_sync_engine",
-        ),
-      ),
-    }),
-    "utf8",
-  );
-  return folder;
+  db.insert(workflowStates).values({ id: "wst_todo", workspaceId: WS_ID, scopeType: "workspace", name: "Todo", category: "unstarted", position: 0, isDefault: true, createdAt: TS, updatedAt: TS }).run();
+  db.insert(projects).values({ id: "prj_pre", workspaceId: WS_ID, spaceId: SPC_RESEARCH, slug: "pre-proj", keyPrefix: "PRE", name: "Pre Project", createdAt: TS, updatedAt: TS }).run();
+  registerEntityRootSync(db, { entityType: "project", entityId: "prj_pre", workspaceId: WS_ID, spaceId: SPC_RESEARCH });
+  db.insert(tasks).values({ id: "tsk_pre", workspaceId: WS_ID, spaceId: SPC_RESEARCH, projectId: "prj_pre", orderKey: "a0", title: "Pre Task", statusId: "wst_todo", createdAt: TS, updatedAt: TS }).run();
+  registerEntityRootSync(db, { entityType: "task", entityId: "tsk_pre", workspaceId: WS_ID, spaceId: SPC_RESEARCH });
+  db.insert(entityTags).values({ id: "etg_pre", workspaceId: WS_ID, spaceId: SPC_RESEARCH, entityType: "document", entityId: LEGACY_DOC_IDS[0], tagKey: "archive", createdAt: TS }).run();
 }
 
-function seedLegacyRows(sqlite: ReturnType<typeof createSqliteDatabase>["sqlite"]): void {
-  const ts = "2026-02-01T00:00:00.000Z";
-  sqlite.exec(`
-    INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
-      VALUES ('${WS_ID}', 'personal', 'Personal', 'user_owner', '${ts}', '${ts}');
-    INSERT INTO spaces (id, workspace_id, parent_id, slug, name, default_kind, sort_order, created_at, updated_at)
-      VALUES
-        ('spc_daily', '${WS_ID}', NULL, 'daily', 'Daily', 'outline', 10, '${ts}', '${ts}'),
-        ('spc_inbox', '${WS_ID}', NULL, 'inbox', 'Inbox', 'clip', 20, '${ts}', '${ts}'),
-        ('spc_research', '${WS_ID}', NULL, 'research', 'Research', 'article', 30, '${ts}', '${ts}');
-    INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, content_markdown, content_text, created_at, updated_at)
-      VALUES
-        ('doc_legacy_cjk', '${WS_ID}', 'spc_research', 'article', '旧版中文笔记', 'legacy-cjk', '# 旧版中文笔记', '旧版中文笔记', '${ts}', '${ts}'),
-        ('doc_legacy_en', '${WS_ID}', 'spc_inbox', 'clip', 'Legacy English Clip', 'legacy-en', 'Legacy body', 'Legacy body', '${ts}', '${ts}');
-  `);
-}
-
-function checksummedDocumentIds(sqlite: ReturnType<typeof createSqliteDatabase>["sqlite"]): string[] {
+function checksummedIds(sqlite: ReturnType<typeof createSqliteDatabase>["sqlite"], entityType: string): string[] {
   return sqlite
-    .query<{ entity_id: string }, []>(
-      "SELECT entity_id FROM sync_entity_checksums WHERE entity_type = 'document' ORDER BY entity_id",
-    )
-    .all()
-    .map((row) => row.entity_id);
+    .query<{ entity_id: string }, [string]>(`SELECT entity_id FROM sync_entity_checksums WHERE entity_type = ? ORDER BY entity_id`)
+    .all(entityType)
+    .map((r) => r.entity_id);
 }
 
-describe("legacy pre-0005 upgrade sync checksum backfill", () => {
-  test("startup seed must not hide pre-upgrade documents from bootstrap_full", async () => {
-    const root = mkdtempSync(join(tmpdir(), "inkade-sync-legacy-backfill-"));
+describe("pre-existing row sync checksum backfill", () => {
+  test("startup seed checksums do not mask un-tracked pre-existing documents, tasks, or projects during bootstrap_full", async () => {
+    const root = mkdtempSync(join(tmpdir(), "inkade-sync-backfill-"));
     try {
-      const migrationsFolder = createPreSyncMigrationsFolder(root);
       const dbPath = join(root, "inkade.db");
-      const legacy = createSqliteDatabase(dbPath, { migrationsFolder });
-      seedLegacyRows(legacy.sqlite);
-      legacy.sqlite.close();
+      const first = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+      seedPreSyncEntities(first.db);
+      first.sqlite.close();
 
       const upgraded = createSqliteDatabase(dbPath, { useInlineMigrations: true });
-      const repos = createSqliteRepositories(upgraded.sqlite, upgraded.db);
       try {
-        // Mirrors apps/server/src/app.ts boot: seeding writes checksum rows before any pull.
-        await seedDefaultWorkspace(repos);
-        const seededDocumentIds = checksummedDocumentIds(upgraded.sqlite);
-        expect(seededDocumentIds.length).toBeGreaterThan(0);
-        expect(seededDocumentIds).not.toContain(LEGACY_DOC_IDS[0]);
-        expect(seededDocumentIds).not.toContain(LEGACY_DOC_IDS[1]);
+        const syncRepo = createSqliteSyncRepo({ sqlite: upgraded.sqlite, db: upgraded.db, tx: new SqliteTransactionRunner(upgraded.sqlite) });
+        // Seed a brand new document checksum before backfill (simulates partial startup seed)
+        upgraded.db.insert(documents).values({ id: "doc_seeded_welcome", workspaceId: WS_ID, spaceId: SPC_RESEARCH, kind: "article", title: "Welcome", slug: "welcome", createdAt: TS, updatedAt: TS }).run();
+        recordSyncChangeSync(upgraded.sqlite, WS_ID, [
+          { entityType: "document", entityId: "doc_seeded_welcome", op: "put", scopeRootType: "document", scopeRootId: "doc_seeded_welcome", spaceId: SPC_RESEARCH, entitySubtype: "article", visibility: "user", occurredAt: TS },
+        ], TS);
+        expect(checksummedIds(upgraded.sqlite, "document")).toEqual(["doc_seeded_welcome"]);
 
-        const snapshot = await repos.sync.getBootstrapSnapshot(
-          WS_ID,
-          { allowedSpaceIds: "*", principalKey: "user:owner" },
-          { mode: "bootstrap_full" },
-        );
-        const legacyCandidates = snapshot.candidates
-          .filter((candidate) => candidate.entityType === "document")
-          .map((candidate) => candidate.entityId);
-
-        expect(legacyCandidates).toContain(LEGACY_DOC_IDS[0]);
-        expect(legacyCandidates).toContain(LEGACY_DOC_IDS[1]);
-
-        const afterBackfill = checksummedDocumentIds(upgraded.sqlite);
-        expect(afterBackfill).toContain(LEGACY_DOC_IDS[0]);
-        expect(afterBackfill).toContain(LEGACY_DOC_IDS[1]);
-        expect(new Set(afterBackfill).size).toBe(afterBackfill.length);
+        const snapshot = await syncRepo.getBootstrapSnapshot(WS_ID, { allowedSpaceIds: "*", principalKey: "user:owner" }, { mode: "bootstrap_full" });
+        const docIds = snapshot.candidates.filter((c) => c.entityType === "document").map((c) => c.entityId);
+        expect(docIds).toContain("doc_seeded_welcome");
+        expect(docIds).toContain(LEGACY_DOC_IDS[0]);
+        expect(docIds).toContain(LEGACY_DOC_IDS[1]);
+        expect(snapshot.candidates.some((c) => c.entityType === "project" && c.entityId === "prj_pre")).toBe(true);
+        expect(snapshot.candidates.some((c) => c.entityType === "task" && c.entityId === "tsk_pre")).toBe(true);
+        expect(snapshot.candidates.some((c) => c.entityType === "entity_tag" && c.entityId === "etg_pre")).toBe(true);
       } finally {
         upgraded.sqlite.close();
       }
@@ -109,37 +87,29 @@ describe("legacy pre-0005 upgrade sync checksum backfill", () => {
     }
   });
 
-  test("repeated boots stay idempotent after the legacy backfill", async () => {
-    const root = mkdtempSync(join(tmpdir(), "inkade-sync-legacy-idempotent-"));
+  test("repeated boots stay idempotent after checksum backfill", async () => {
+    const root = mkdtempSync(join(tmpdir(), "inkade-sync-idempotent-"));
     try {
-      const migrationsFolder = createPreSyncMigrationsFolder(root);
       const dbPath = join(root, "inkade.db");
-      const legacy = createSqliteDatabase(dbPath, { migrationsFolder });
-      seedLegacyRows(legacy.sqlite);
-      legacy.sqlite.close();
+      const initial = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+      seedPreSyncEntities(initial.db);
+      initial.sqlite.close();
 
       const scope = { allowedSpaceIds: "*" as const, principalKey: "user:owner" };
-      const checksumCounts: number[] = [];
-
+      const counts: number[] = [];
       for (let boot = 0; boot < 3; boot += 1) {
         const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
-        const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
         try {
-          if (boot === 0) {
-            await seedDefaultWorkspace(repos);
-          }
-          const snapshot = await repos.sync.getBootstrapSnapshot(WS_ID, scope, {
-            mode: "bootstrap_full",
-          });
+          const syncRepo = createSqliteSyncRepo({ sqlite: bundle.sqlite, db: bundle.db, tx: new SqliteTransactionRunner(bundle.sqlite) });
+          const snapshot = await syncRepo.getBootstrapSnapshot(WS_ID, scope, { mode: "bootstrap_full" });
           expect(snapshot.candidates.map((c) => c.entityId)).toContain(LEGACY_DOC_IDS[0]);
           expect(snapshot.candidates.map((c) => c.entityId)).toContain(LEGACY_DOC_IDS[1]);
-          checksumCounts.push(checksummedDocumentIds(bundle.sqlite).length);
+          counts.push(checksummedIds(bundle.sqlite, "document").length);
         } finally {
           bundle.sqlite.close();
         }
       }
-
-      expect(new Set(checksumCounts).size).toBe(1);
+      expect(new Set(counts).size).toBe(1);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

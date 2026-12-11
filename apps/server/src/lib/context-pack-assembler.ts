@@ -1,49 +1,90 @@
 import {
   clamp,
   countBpeTokens,
+  formatContextPackEntityKey,
   truncateToTokenBudget,
+  type ContentTrustTier,
   type ContextPack,
-  type ContextPackDocBreakdownItem,
-  type ContextPackDocItem,
-  type DocumentRecord,
+  type ContextPackBreakdownItem,
+  type ContextPackItem,
+  type DocumentKind,
+  type EntityRef,
+  type LinkId,
   type RenderedContextPack,
-  type TrustClassifiableDocument,
+  type SpaceId,
 } from "@inkade/core";
-import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "./trust.ts";
+import { buildUntrustedDataNotice } from "./trust.ts";
+
+export interface ContextSectionHeaderInput {
+  readonly target: EntityRef;
+  readonly title: string;
+  readonly kind?: DocumentKind | null | undefined;
+  readonly spaceId: SpaceId;
+  readonly updatedAt: string;
+  readonly tags?: readonly string[] | undefined;
+  readonly trustTier: ContentTrustTier;
+  readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  readonly hop?: 0 | 1 | undefined;
+  readonly viaLinkId?: LinkId | null | undefined;
+}
 
 /**
  * Formats the uniform Markdown section header used both in rendered context packs and during
- * per-document token budget pre-accounting.
+ * per-entity token budget pre-accounting, labelling non-owner content with explicit trust &
+ * `[UNTRUSTED]` data-isolation notices.
  */
 export function formatContextSectionHeader(
-  doc: Pick<DocumentRecord, "id" | "title" | "kind" | "spaceId" | "updatedAt" | "tags" | "sourceMeta"> &
-    TrustClassifiableDocument,
+  entity: ContextSectionHeaderInput,
   options?: { readonly summaryOnly?: boolean | undefined },
 ): string {
-  const trustTier = deriveDocumentTrustTier(doc);
-  const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
+  const untrustedNotice = buildUntrustedDataNotice(entity.trustTier, entity.sourceMeta);
   const modeTag = options?.summaryOnly ? " | Mode: summary_only" : "";
-  const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}${modeTag}`;
+  const kindPart = entity.kind ? `Kind: ${entity.kind} | ` : "";
+  const hopPart =
+    entity.hop === 1
+      ? ` | Hop: 1${entity.viaLinkId ? ` (via ${entity.viaLinkId})` : ""}`
+      : "";
+  const tagsPart =
+    entity.tags && entity.tags.length > 0
+      ? ` | Tags: ${entity.tags.map((t) => `#${t}`).join(" ")}`
+      : "";
+  const metaLine = `Entity: ${entity.target.entityType} | ${kindPart}Space: ${entity.spaceId} | Updated: ${entity.updatedAt}${tagsPart}${hopPart}${modeTag}`;
+  const isUntrustedTier = entity.trustTier !== "owner_authored";
   return [
-    `## ${doc.title} (${doc.id})`,
-    trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
-    ...(untrustedNotice ? [`> [DATA ISOLATION / ${trustTier}] ${untrustedNotice}`] : []),
+    `## ${entity.title} (${entity.target.entityId})`,
+    isUntrustedTier
+      ? `${metaLine} | Trust: ${entity.trustTier} [UNTRUSTED]`
+      : metaLine,
+    ...(untrustedNotice
+      ? [`> [UNTRUSTED] [DATA ISOLATION / ${entity.trustTier}] ${untrustedNotice}`]
+      : []),
     "",
   ].join("\n");
 }
 
 export interface AssembleContextPackCandidate {
-  readonly doc: DocumentRecord;
+  readonly target: EntityRef;
+  readonly title: string;
+  readonly kind?: DocumentKind | null | undefined;
+  readonly spaceId: SpaceId;
+  readonly updatedAt: string;
+  readonly tags?: readonly string[] | undefined;
+  readonly pinned?: boolean | undefined;
+  readonly trustTier: ContentTrustTier;
+  readonly sourceMeta?: Record<string, unknown> | null | undefined;
   readonly bodyText: string;
+  readonly hop: 0 | 1;
+  readonly viaLinkId?: LinkId | null | undefined;
   readonly explicitPinned?: boolean | undefined;
   readonly summaryOnly?: boolean | undefined;
   readonly excluded?: boolean | undefined;
+  readonly exclusionReason?: "excluded" | "excluded_by_trust" | "excluded_by_scope" | undefined;
 }
 
 /**
- * Prioritizes pinned documents first, then most recently updated, and packs them
- * strictly within `maxTokens` BPE tokens using `gpt-tokenizer`, returning a full
- * per-document transparent breakdown (included / summary_only / truncated / excluded).
+ * Prioritizes pinned entities first, then direct matches (`hop=0`) before 1-hop links (`hop=1`),
+ * then most recently updated, packing strictly within `maxTokens` BPE tokens and producing a full
+ * per-entity breakdown.
  */
 export function assembleContextPack(options: {
   readonly pack: ContextPack;
@@ -55,15 +96,22 @@ export function assembleContextPack(options: {
     100,
     200_000,
   );
-  const pinnedIdSet = new Set(options.pack.rules.pinnedDocIds ?? []);
-  const summaryOnlySet = new Set(options.pack.rules.summaryOnlyDocIds ?? []);
-  const excludedSet = new Set(options.pack.rules.excludedDocIds ?? []);
+  const pinnedKeySet = new Set(options.pack.rules.pinnedEntities.map(formatContextPackEntityKey));
+  const summaryOnlyKeySet = new Set(
+    options.pack.rules.summaryOnlyEntities.map(formatContextPackEntityKey),
+  );
+  const excludedKeySet = new Set(
+    options.pack.rules.excludedEntities.map(formatContextPackEntityKey),
+  );
 
   const sorted = [...options.candidates].sort((a, b) => {
-    const aPinned = Boolean(a.explicitPinned || pinnedIdSet.has(a.doc.id) || a.doc.pinned);
-    const bPinned = Boolean(b.explicitPinned || pinnedIdSet.has(b.doc.id) || b.doc.pinned);
+    const aKey = formatContextPackEntityKey(a.target);
+    const bKey = formatContextPackEntityKey(b.target);
+    const aPinned = Boolean(a.explicitPinned || pinnedKeySet.has(aKey) || a.pinned);
+    const bPinned = Boolean(b.explicitPinned || pinnedKeySet.has(bKey) || b.pinned);
     if (aPinned !== bPinned) return aPinned ? -1 : 1;
-    return b.doc.updatedAt.localeCompare(a.doc.updatedAt);
+    if (a.hop !== b.hop) return a.hop - b.hop;
+    return b.updatedAt.localeCompare(a.updatedAt);
   });
 
   const headerLines = [
@@ -75,34 +123,46 @@ export function assembleContextPack(options: {
   const headerText = headerLines.join("\n");
   let usedTokens = countBpeTokens(headerText);
 
-  const items: ContextPackDocItem[] = [];
-  const breakdown: ContextPackDocBreakdownItem[] = [];
+  const items: ContextPackItem[] = [];
+  const breakdown: ContextPackBreakdownItem[] = [];
   const markdownBlocks: string[] = [headerText];
   let truncated = false;
   let omittedCount = 0;
 
   for (const candidate of sorted) {
-    const { doc, bodyText } = candidate;
-    const isPinned = Boolean(candidate.explicitPinned || pinnedIdSet.has(doc.id) || doc.pinned);
-    const isExcluded = Boolean(candidate.excluded || excludedSet.has(doc.id));
-    const isSummaryOnly = Boolean(candidate.summaryOnly || summaryOnlySet.has(doc.id));
-    const trustTier = deriveDocumentTrustTier(doc);
+    const entityKey = formatContextPackEntityKey(candidate.target);
+    const isPinned = Boolean(candidate.explicitPinned || pinnedKeySet.has(entityKey) || candidate.pinned);
+    const exclusionReason =
+      candidate.exclusionReason ??
+      (candidate.excluded || excludedKeySet.has(entityKey) ? "excluded" : undefined);
+    const isSummaryOnly = Boolean(candidate.summaryOnly || summaryOnlyKeySet.has(entityKey));
+    const trustTier = candidate.trustTier;
 
-    if (isExcluded) {
+    if (exclusionReason) {
       breakdown.push({
-        docId: doc.id,
-        title: doc.title,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
+        target: candidate.target,
+        title: candidate.title,
+        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+        spaceId: candidate.spaceId,
         tokens: 0,
         trustTier,
-        inclusionReason: "excluded",
-        status: "excluded",
+        hop: candidate.hop,
+        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
+        inclusionReason: exclusionReason,
+        status: exclusionReason,
       });
       continue;
     }
 
-    const sectionHeader = formatContextSectionHeader(doc, { summaryOnly: isSummaryOnly });
+    const baseReason = isSummaryOnly
+      ? "summary_only"
+      : isPinned
+        ? "pinned"
+        : candidate.hop === 1
+          ? "link_hop"
+          : "rule";
+
+    const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
     const sectionHeaderTokens = countBpeTokens(sectionHeader);
     const remaining = budgetTokens - usedTokens;
 
@@ -110,19 +170,21 @@ export function assembleContextPack(options: {
       omittedCount += 1;
       truncated = true;
       breakdown.push({
-        docId: doc.id,
-        title: doc.title,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
+        target: candidate.target,
+        title: candidate.title,
+        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+        spaceId: candidate.spaceId,
         tokens: 0,
         trustTier,
+        hop: candidate.hop,
+        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
         inclusionReason: "truncated_budget",
         status: "truncated",
       });
       continue;
     }
 
-    const cleanBody = bodyText.trim();
+    const cleanBody = candidate.bodyText.trim();
     const bodyBudget = remaining - sectionHeaderTokens - 2;
     const rawBodyTokens = countBpeTokens(cleanBody);
 
@@ -148,12 +210,14 @@ export function assembleContextPack(options: {
         omittedCount += 1;
         truncated = true;
         breakdown.push({
-          docId: doc.id,
-          title: doc.title,
-          kind: doc.kind,
-          spaceId: doc.spaceId,
+          target: candidate.target,
+          title: candidate.title,
+          ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+          spaceId: candidate.spaceId,
           tokens: 0,
           trustTier,
+          hop: candidate.hop,
+          ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
           inclusionReason: "truncated_budget",
           status: "truncated",
         });
@@ -165,12 +229,14 @@ export function assembleContextPack(options: {
         omittedCount += 1;
         truncated = true;
         breakdown.push({
-          docId: doc.id,
-          title: doc.title,
-          kind: doc.kind,
-          spaceId: doc.spaceId,
+          target: candidate.target,
+          title: candidate.title,
+          ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+          spaceId: candidate.spaceId,
           tokens: 0,
           trustTier,
+          hop: candidate.hop,
+          ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
           inclusionReason: "truncated_budget",
           status: "truncated",
         });
@@ -179,25 +245,29 @@ export function assembleContextPack(options: {
       usedTokens += safeTokens;
       markdownBlocks.push(safeBlock);
       items.push({
-        docId: doc.id,
-        title: doc.title,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
-        updatedAt: doc.updatedAt,
+        target: candidate.target,
+        title: candidate.title,
+        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+        spaceId: candidate.spaceId,
+        updatedAt: candidate.updatedAt,
         pinned: isPinned,
         truncated: true,
         tokens: safeTokens,
         content: tighter,
         trustTier,
+        hop: candidate.hop,
+        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
       });
       breakdown.push({
-        docId: doc.id,
-        title: doc.title,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
+        target: candidate.target,
+        title: candidate.title,
+        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+        spaceId: candidate.spaceId,
         tokens: safeTokens,
         trustTier,
-        inclusionReason: isSummaryOnly ? "summary_only" : isPinned ? "pinned" : "rule",
+        hop: candidate.hop,
+        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
+        inclusionReason: baseReason,
         status: "truncated",
       });
       truncated = true;
@@ -207,25 +277,29 @@ export function assembleContextPack(options: {
     usedTokens += blockTokens;
     markdownBlocks.push(block);
     items.push({
-      docId: doc.id,
-      title: doc.title,
-      kind: doc.kind,
-      spaceId: doc.spaceId,
-      updatedAt: doc.updatedAt,
+      target: candidate.target,
+      title: candidate.title,
+      ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+      spaceId: candidate.spaceId,
+      updatedAt: candidate.updatedAt,
       pinned: isPinned,
       truncated: docTruncated,
       tokens: blockTokens,
       content: finalBody,
       trustTier,
+      hop: candidate.hop,
+      ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
     });
     breakdown.push({
-      docId: doc.id,
-      title: doc.title,
-      kind: doc.kind,
-      spaceId: doc.spaceId,
+      target: candidate.target,
+      title: candidate.title,
+      ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+      spaceId: candidate.spaceId,
       tokens: blockTokens,
       trustTier,
-      inclusionReason: isSummaryOnly ? "summary_only" : isPinned ? "pinned" : "rule",
+      hop: candidate.hop,
+      ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
+      inclusionReason: baseReason,
       status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
     });
   }

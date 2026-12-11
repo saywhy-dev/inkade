@@ -403,7 +403,7 @@ describe("@inkade/clipper background message handlers", () => {
         deletedUrls.push(url);
         return Promise.resolve(jsonResponse({ ok: true }));
       }
-      return Promise.resolve(jsonResponse({ highlights: [] }));
+      return Promise.resolve(jsonResponse({ comments: [] }));
     }) as unknown as typeof globalThis.fetch;
 
     const deleteHl = createDeferredResponse();
@@ -411,7 +411,7 @@ describe("@inkade/clipper background message handlers", () => {
       dispatchBackgroundMessage(
         {
           type: CLIPPER_MESSAGES.uiDeleteHighlight,
-          highlightId: "hl_123",
+          commentId: "cmt_123",
           documentId: "doc_456",
         },
         { tabId: 12 },
@@ -419,7 +419,7 @@ describe("@inkade/clipper background message handlers", () => {
       ),
     ).toBe(true);
     expect(await deleteHl.promise).toEqual({ ok: true });
-    expect(deletedUrls.some((u) => u.endsWith("/api/v1/highlights/hl_123"))).toBe(true);
+    expect(deletedUrls.some((u) => u.endsWith("/api/v1/comments/cmt_123"))).toBe(true);
 
     const flushRes = createDeferredResponse();
     expect(
@@ -551,7 +551,7 @@ describe("@inkade/clipper background message handlers", () => {
     let fetchCalls = 0;
     globalThis.fetch = (() => {
       fetchCalls += 1;
-      return Promise.resolve(jsonResponse({ found: false, document: null, highlights: [] }));
+      return Promise.resolve(jsonResponse({ found: false, document: null, comments: [] }));
     }) as unknown as typeof globalThis.fetch;
 
     // Restricted URL & unconfigured settings exit early without fetching
@@ -559,31 +559,49 @@ describe("@inkade/clipper background message handlers", () => {
     await handlePageReady(1, "https://example.com/unconfigured");
     expect(fetchCalls).toBe(0);
 
-    // Configured with highlights + autoRestoreHighlights: true -> badge count & render highlights
+    // Configured with comments + autoRestoreHighlights: true -> badge count & render highlights
     await saveClipperSettings({
       serverUrl: "https://api.inkade.test",
       token: "tok_ready",
       autoRestoreHighlights: true,
       showFloatingToolbar: true,
     });
-    const highlight = {
-      id: "hl_ready_1",
+    const comment = {
+      id: "cmt_ready_1",
       workspaceId: "ws_1",
-      documentId: "doc_ready_1",
-      quote: "Important quote",
-      prefixContext: "",
-      suffixContext: "",
+      spaceId: "spc_1",
+      targetType: "document",
+      targetId: "doc_ready_1",
+      parentId: null,
+      anchorKind: "text_quote",
+      anchor: {
+        quote: "Important quote",
+        prefixContext: "",
+        suffixContext: "",
+      },
       color: "amber",
-      noteMarkdown: "",
+      bodyMarkdown: "",
+      status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      deletedAt: null,
     };
     globalThis.fetch = (() =>
       Promise.resolve(
         jsonResponse({
           found: true,
           document: { id: "doc_ready_1" },
-          highlights: [highlight],
+          comments: [comment],
         }),
       )) as unknown as typeof globalThis.fetch;
 
@@ -599,11 +617,11 @@ describe("@inkade/clipper background message handlers", () => {
       ),
     ).toBe(true);
 
-    // Found clip with zero highlights + showFloatingToolbar: true -> clears highlights and injects page UI
+    // Found clip with zero comments + showFloatingToolbar: true -> clears highlights and injects page UI
     webExt.executedScripts.length = 0;
     globalThis.fetch = (() =>
       Promise.resolve(
-        jsonResponse({ found: true, document: { id: "doc_ready_2" }, highlights: [] }),
+        jsonResponse({ found: true, document: { id: "doc_ready_2" }, comments: [] }),
       )) as unknown as typeof globalThis.fetch;
 
     await handlePageReady(22, "https://example.com/no-hl");

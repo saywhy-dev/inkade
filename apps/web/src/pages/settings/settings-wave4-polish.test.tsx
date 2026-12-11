@@ -87,9 +87,9 @@ function createWorkspaceClient(workspaces: readonly ReturnType<typeof makeWorksp
           scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
           effectiveSummary: {
             permission: "admin",
-            spaceIds: "*",
+            allowedSpaceIds: "*",
             includeDescendants: true,
-            allowedKinds: null,
+            allowedEntityTypes: null,
             tagAllowlist: null,
             denyHardDelete: true,
           },
@@ -119,6 +119,8 @@ function createWorkspaceClient(workspaces: readonly ReturnType<typeof makeWorksp
     if (url.includes("/api/v1/spaces")) {
       return Promise.resolve(jsonResponse({ spaces: [makeTestSpace({ id: asSpaceId("spc_1"), name: "Research" })] }));
     }
+    if (url.includes("/api/v1/projects")) return Promise.resolve(jsonResponse({ projects: [] }));
+    if (url.includes("/api/v1/workflow-states")) return Promise.resolve(jsonResponse({ states: [] }));
     if (url.includes("/api/v1/scope-rules")) return Promise.resolve(jsonResponse({ rules: [] }));
     if (url.includes("/api/v1/members")) return Promise.resolve(jsonResponse({ members: [] }));
     if (url.includes("/api/v1/invitations")) return Promise.resolve(jsonResponse({ invitations: [] }));
@@ -364,7 +366,16 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
               name: "Core",
               description: "",
               maxTokens: 4000,
-              rules: { excludeSystem: true, pinnedDocIds: [asDocumentId("doc_1")] },
+              rules: {
+                excludeSystem: true,
+                includeLinkHops: 0,
+                allowedTrustTiers: ["owner_authored", "agent_authored"],
+                includeOpenTasks: false,
+                includeRecentComments: false,
+                summaryOnlyEntities: [],
+                excludedEntities: [],
+                pinnedEntities: [{ entityType: "document", entityId: asDocumentId("doc_1") }],
+              },
               createdAt: WEB_TEST_ISO,
               updatedAt: WEB_TEST_ISO,
             },
@@ -378,12 +389,13 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
             items: [],
             breakdown: [
               {
-                docId: asDocumentId("doc_1"),
+                target: { entityType: "document", entityId: asDocumentId("doc_1") },
                 title: "Note",
                 kind: "article",
                 spaceId: space.id,
                 tokens: 120,
                 trustTier: "owner_authored",
+                hop: 0,
                 inclusionReason: "pinned",
                 status: "included",
               },
@@ -391,7 +403,7 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
           }}
           isAdmin
           isFetching={false}
-          onToggleDocMode={() => undefined}
+          onToggleEntityMode={() => undefined}
         />
       </>,
       { container: badgeContainer, client },

@@ -80,12 +80,12 @@ describe("document-presenters & useLibraryFilters", () => {
     const ade = summarizeDocAde([
       makeTestBinding({
         id: asThreadBindingId("bnd_1"),
-        documentId: doc.id,
+        target: { entityType: "document", entityId: doc.id },
         status: "completed",
       }),
       makeTestBinding({
         id: asThreadBindingId("bnd_2"),
-        documentId: doc.id,
+        target: { entityType: "document", entityId: doc.id },
         status: "waiting_input",
       }),
     ]);
@@ -147,7 +147,7 @@ describe("document-presenters & useLibraryFilters", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), []);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData([...inkadeQueryKeys.documents(), "infinite"], {
       pages: [[]],
       pageParams: [0],
@@ -242,7 +242,7 @@ describe("document-presenters & useLibraryFilters", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), []);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData([...inkadeQueryKeys.documents(), "infinite"], {
       pages: [[]],
       pageParams: [0],
@@ -501,7 +501,7 @@ describe("document-presenters & useLibraryFilters", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
     });
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), []);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchemas(), []);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
     queryClient.setQueryData([...inkadeQueryKeys.documents(), "infinite"], {
       pages: [[]],
       pageParams: [0],

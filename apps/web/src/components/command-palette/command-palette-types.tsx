@@ -162,6 +162,7 @@ export function getEntryDocumentTarget(
 ): { readonly documentId: DocumentId; readonly title: string } | null {
   if (!entry) return null;
   if (entry.entryType === "hit") {
+    if (!entry.hit.documentId) return null;
     return { documentId: entry.hit.documentId, title: entry.hit.title.trim() || untitledFallback };
   }
   if (entry.entryType === "document") {

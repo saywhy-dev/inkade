@@ -1,4 +1,5 @@
 import {
+  ENTITY_TYPE_MANIFEST_HASH,
   InkadeError,
   type SyncPullRequest,
   type SyncPullResponse,
@@ -18,9 +19,8 @@ import {
   buildBootstrapCacheKey,
   compareEntityKey,
   findKeysetResumeIndex,
-  isZeroSpaceScope,
 } from "./types.ts";
-import { decodeCursor, encodeCursor, setBoundedCacheEntry } from "./scope.ts";
+import { decodeCursor, encodeCursor, isEmptySyncScope, setBoundedCacheEntry } from "./scope.ts";
 import { buildRebootstrapResponse, packPlanItems } from "./helpers.ts";
 
 interface BootstrapSnapshot {
@@ -117,10 +117,11 @@ export async function pullBootstrapCore(
   ctx: PullRequestContext,
 ): Promise<SyncPullResponse> {
   const wsId = principal.workspaceId;
-  if (isZeroSpaceScope(ctx.scopeFilter)) {
+  if (isEmptySyncScope(ctx.scopeFilter)) {
     const state = await deps.syncRepo.ensureWorkspaceState(wsId);
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: state.currentSeq,
@@ -175,6 +176,7 @@ export async function pullBootstrapCore(
     const lastConsumed = planItems[packed.nextOffset - 1];
     return {
       protocolVersion: ctx.protocolVersion,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: ctx.serverInstanceId,
       syncEpoch: state.syncEpoch,
       serverCurrentSeq: state.currentSeq,
@@ -199,6 +201,7 @@ export async function pullBootstrapCore(
   caches.bootstrapCache.delete(cacheKey);
   return {
     protocolVersion: ctx.protocolVersion,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: ctx.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: state.currentSeq,

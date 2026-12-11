@@ -2,10 +2,7 @@ import {
   asWorkspaceId,
   deduplicateTags,
   extractExcerpt,
-  isPlainRecord,
   normalizeTagKey,
-  type DocumentHighlight,
-  type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
@@ -19,22 +16,40 @@ import {
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
 import {
-  compareLexicalAsc,
-  compareLexicalDesc,
-  isStoredDocumentRecord,
-} from "./replica-reader-primitives.ts";
-import {
   readReplicaDocument,
   readReplicaOutlineNodes,
 } from "./replica-document-readers.ts";
-
-export { readReplicaDocument, readReplicaOutlineNodes } from "./replica-document-readers.ts";
-export {
+import {
   compareLexicalAsc,
   compareLexicalDesc,
   isStoredDocumentRecord,
-  isStoredOutlineNode,
+  isStoredEntityTagRecord,
+  isStoredSavedView,
+  isStoredSpace,
+  isStoredTemplate,
+  isStoredWorkspaceTagMeta,
 } from "./replica-reader-primitives.ts";
+
+export { readReplicaDocument, readReplicaOutlineNodes } from "./replica-document-readers.ts";
+export {
+  hasBootstrappedReplica,
+  isStoredAttachmentRecord,
+  toReplicaSyncEntityType,
+} from "./replica-reader-primitives.ts";
+export {
+  readReplicaAttachments,
+  readReplicaEntityAttachments,
+  readReplicaEntityComments,
+  readReplicaEntityLinks,
+  readReplicaProjects,
+  readReplicaPropertySchemas,
+  readReplicaWorkflowStates,
+  type ReadReplicaEntityCommentsFilter,
+  type ReadReplicaEntityLinksParams,
+  type ReadReplicaProjectsParams,
+  type ReadReplicaPropertySchemasParams,
+  type ReadReplicaWorkflowStatesParams,
+} from "./replica-entity-readers.ts";
 
 export interface ReadReplicaDocumentsParams extends ListDocumentsParams {
   readonly dailyDate?: string | undefined;
@@ -44,53 +59,6 @@ export interface ReadReplicaDocumentsParams extends ListDocumentsParams {
 
 export interface ReadReplicaSpacesOptions {
   readonly includeArchived?: boolean | undefined;
-}
-
-function isStoredSpace(data: unknown): data is Space {
-  if (!isPlainRecord(data)) return false;
-  return typeof data.id === "string" && typeof data.name === "string";
-}
-
-function isStoredHighlight(data: unknown): data is DocumentHighlight {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.documentId === "string" &&
-    typeof data.quote === "string"
-  );
-}
-
-function isStoredSavedView(data: unknown): data is SavedView {
-  if (!isPlainRecord(data)) return false;
-  return typeof data.id === "string" && typeof data.name === "string";
-}
-
-function isStoredTemplate(data: unknown): data is DocumentTemplate {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.name === "string" &&
-    typeof data.kind === "string"
-  );
-}
-
-function isStoredWorkspaceTagMeta(data: unknown): data is WorkspaceTagMeta {
-  return (
-    isPlainRecord(data) &&
-    typeof data.tagKey === "string" &&
-    typeof data.workspaceId === "string" &&
-    typeof data.displayName === "string"
-  );
-}
-
-export function hasBootstrappedReplica(
-  meta: { readonly bootstrapComplete?: boolean; readonly bootstrapPhase?: string } | null,
-): boolean {
-  return (
-    meta?.bootstrapComplete === true ||
-    meta?.bootstrapPhase === "hot" ||
-    meta?.bootstrapPhase === "full"
-  );
 }
 
 function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
@@ -109,16 +77,11 @@ function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
 function matchesDocumentSearchQuery(doc: DocumentRecord, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
-  if (doc.title.toLowerCase().includes(q)) return true;
-  if (doc.slug.toLowerCase().includes(q)) return true;
-  if ((doc.excerpt ?? "").toLowerCase().includes(q)) return true;
-  if ((doc.contentText ?? "").toLowerCase().includes(q)) return true;
-  if (Array.isArray(doc.tags)) {
-    for (const tag of doc.tags) {
-      if (typeof tag === "string" && tag.toLowerCase().includes(q)) return true;
-    }
+  if (doc.title.toLowerCase().includes(q) || doc.slug.toLowerCase().includes(q)) return true;
+  if ((doc.excerpt ?? "").toLowerCase().includes(q) || (doc.contentText ?? "").toLowerCase().includes(q)) {
+    return true;
   }
-  return false;
+  return Array.isArray(doc.tags) && doc.tags.some((t) => typeof t === "string" && t.toLowerCase().includes(q));
 }
 
 function matchesDocumentListFilter(
@@ -126,7 +89,7 @@ function matchesDocumentListFilter(
   params: ReadReplicaDocumentsParams,
   normalizedTag: string | null,
 ): boolean {
-  if (doc.visibility === "system_hidden" || doc.visibility === "tasks_inbox") return false;
+  if (doc.visibility === "system_hidden") return false;
   const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
   const wantTrashed = params.trashed ?? params.trashedOnly;
   if (wantTrashed === true && !isTrashed) return false;
@@ -135,9 +98,7 @@ function matchesDocumentListFilter(
   if (params.spaceId !== undefined && doc.spaceId !== params.spaceId) return false;
   if (params.kind !== undefined && doc.kind !== params.kind) return false;
   if (normalizedTag !== null) {
-    const tags = Array.isArray(doc.tags)
-      ? doc.tags.filter((t): t is string => typeof t === "string")
-      : [];
+    const tags = Array.isArray(doc.tags) ? doc.tags.filter((t): t is string => typeof t === "string") : [];
     if (!tags.some((t) => normalizeTagKey(t) === normalizedTag)) return false;
   }
   const wantPinned = params.pinnedOnly ?? params.pinned;
@@ -149,25 +110,6 @@ function matchesDocumentListFilter(
   return true;
 }
 
-function sortDocumentRecords(
-  docs: readonly DocumentRecord[],
-  trashedOnly: boolean | undefined,
-): DocumentRecord[] {
-  return [...docs].sort((a, b) => {
-    if (trashedOnly) {
-      const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
-      return trashCmp !== 0 ? trashCmp : compareLexicalAsc(a.id, b.id);
-    }
-    const updatedCmp = compareLexicalDesc(a.updatedAt, b.updatedAt);
-    if (updatedCmp !== 0) return updatedCmp;
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    return compareLexicalAsc(a.id, b.id);
-  });
-}
-
-/**
- * Reads and filters document summaries from `LocalReplicaStore` matching server list semantics.
- */
 export async function readReplicaDocuments(
   replicaStore: LocalReplicaStore,
   params: ReadReplicaDocumentsParams = {},
@@ -182,7 +124,16 @@ export async function readReplicaDocuments(
       matched.push(entity.data);
     }
   }
-  const sorted = sortDocumentRecords(matched, params.trashedOnly);
+  const sorted = [...matched].sort((a, b) => {
+    if (params.trashedOnly) {
+      const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
+      return trashCmp !== 0 ? trashCmp : compareLexicalAsc(a.id, b.id);
+    }
+    const updatedCmp = compareLexicalDesc(a.updatedAt, b.updatedAt);
+    if (updatedCmp !== 0) return updatedCmp;
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return compareLexicalAsc(a.id, b.id);
+  });
   const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
   const end = params.limit !== undefined && params.limit >= 0 ? offset + params.limit : undefined;
   return sorted.slice(offset, end).map(buildDocumentSummary);
@@ -196,8 +147,7 @@ export async function readReplicaSpaces(
   const spaces: Space[] = [];
   for (const entity of entities) {
     if (!isStoredSpace(entity.data)) continue;
-    const isArchived =
-      typeof entity.data.archivedAt === "string" && entity.data.archivedAt.length > 0;
+    const isArchived = typeof entity.data.archivedAt === "string" && entity.data.archivedAt.length > 0;
     if (!options.includeArchived && isArchived) continue;
     spaces.push(entity.data);
   }
@@ -208,58 +158,28 @@ export async function readReplicaSpaces(
   });
 }
 
-export async function readReplicaHighlights(
-  replicaStore: LocalReplicaStore,
-  documentId?: DocumentId,
-): Promise<DocumentHighlight[]> {
-  const entities = await replicaStore.listEntities(
-    "document_highlight",
-    documentId !== undefined ? { documentId } : undefined,
-  );
-  const highlights: DocumentHighlight[] = [];
-  for (const entity of entities) {
-    if (isStoredHighlight(entity.data)) highlights.push(entity.data);
-  }
-  return [...highlights].sort((a, b) => {
-    const createdCmp = compareLexicalDesc(a.createdAt, b.createdAt);
-    return createdCmp !== 0 ? createdCmp : compareLexicalAsc(a.id, b.id);
-  });
-}
-
-/** Reads saved views from `LocalReplicaStore` sorted by `(sortOrder ASC, createdAt ASC)`. */
 export async function readReplicaSavedViews(replicaStore: LocalReplicaStore): Promise<SavedView[]> {
   const entities = await replicaStore.listEntities("saved_view");
-  const views: SavedView[] = [];
-  for (const entity of entities) {
-    if (isStoredSavedView(entity.data)) views.push(entity.data);
-  }
-  return [...views].sort((a, b) => {
-    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-    const createdCmp = compareLexicalAsc(a.createdAt, b.createdAt);
-    return createdCmp !== 0 ? createdCmp : compareLexicalAsc(a.id, b.id);
-  });
+  const views = entities.map((e) => e.data).filter(isStoredSavedView);
+  return [...views].sort((a, b) =>
+    a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : compareLexicalAsc(a.createdAt, b.createdAt) || compareLexicalAsc(a.id, b.id),
+  );
 }
 
-/** Reads document templates from `LocalReplicaStore`, optionally filtered by `kind`. */
 export async function readReplicaTemplates(
   replicaStore: LocalReplicaStore,
   kind?: DocumentKind,
 ): Promise<DocumentTemplate[]> {
   const entities = await replicaStore.listEntities("document_template");
-  const templates: DocumentTemplate[] = [];
-  for (const entity of entities) {
-    if (!isStoredTemplate(entity.data)) continue;
-    if (kind !== undefined && entity.data.kind !== kind) continue;
-    templates.push(entity.data);
-  }
+  const templates = entities
+    .map((e) => e.data)
+    .filter((d): d is DocumentTemplate => isStoredTemplate(d) && (kind === undefined || d.kind === kind));
   return [...templates].sort((a, b) => {
     if (a.isDefaultDaily !== b.isDefaultDaily) return a.isDefaultDaily ? -1 : 1;
-    const nameCmp = compareLexicalAsc(a.name, b.name);
-    return nameCmp !== 0 ? nameCmp : compareLexicalAsc(a.id, b.id);
+    return compareLexicalAsc(a.name, b.name) || compareLexicalAsc(a.id, b.id);
   });
 }
 
-/** Resolves a Daily outline document and its nodes for `YYYY-MM-DD` from `LocalReplicaStore`. */
 export async function readReplicaDailyOutline(
   replicaStore: LocalReplicaStore,
   date: string,
@@ -267,10 +187,13 @@ export async function readReplicaDailyOutline(
   const entities = await replicaStore.listEntities("document");
   let matchedDoc: DocumentRecord | null = null;
   for (const entity of entities) {
-    if (!isStoredDocumentRecord(entity.data)) continue;
-    const doc = entity.data;
-    if (doc.dailyDate === date && doc.trashedAt === null && doc.kind === "outline") {
-      matchedDoc = await readReplicaDocument(replicaStore, doc.id);
+    if (
+      isStoredDocumentRecord(entity.data) &&
+      entity.data.dailyDate === date &&
+      entity.data.trashedAt === null &&
+      entity.data.kind === "outline"
+    ) {
+      matchedDoc = await readReplicaDocument(replicaStore, entity.data.id);
       break;
     }
   }
@@ -279,18 +202,18 @@ export async function readReplicaDailyOutline(
   return { document: matchedDoc, nodes, created: false };
 }
 
-/** Reads workspace tag metadata merged with live per-tag counts from active user documents. */
 export async function readReplicaWorkspaceTags(
   replicaStore: LocalReplicaStore,
 ): Promise<WorkspaceTagEntry[]> {
-  const [tagEntities, docEntities] = await Promise.all([
+  const [tagMetaEntities, entityTagEntities, docEntities] = await Promise.all([
     replicaStore.listEntities("workspace_tag"),
+    replicaStore.listEntities("entity_tag"),
     replicaStore.listEntities("document"),
   ]);
 
   const metaByTag = new Map<string, WorkspaceTagMeta>();
   let fallbackWorkspaceId: WorkspaceId | null = null;
-  for (const entity of tagEntities) {
+  for (const entity of tagMetaEntities) {
     if (!isStoredWorkspaceTagMeta(entity.data)) continue;
     fallbackWorkspaceId ??= entity.data.workspaceId;
     metaByTag.set(entity.data.tagKey, entity.data);
@@ -298,94 +221,81 @@ export async function readReplicaWorkspaceTags(
 
   const countsByTag = new Map<string, number>();
   const tagWorkspaceIds = new Map<string, WorkspaceId>();
+  const countedEntityTags = new Set<string>();
+  for (const entity of entityTagEntities) {
+    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
+    const dedupeKey = `${entity.data.entityType}:${entity.data.entityId}:${entity.data.tagKey}`;
+    if (countedEntityTags.has(dedupeKey)) continue;
+    countedEntityTags.add(dedupeKey);
+    fallbackWorkspaceId ??= entity.data.workspaceId;
+    countsByTag.set(entity.data.tagKey, (countsByTag.get(entity.data.tagKey) ?? 0) + 1);
+    if (!tagWorkspaceIds.has(entity.data.tagKey)) tagWorkspaceIds.set(entity.data.tagKey, entity.data.workspaceId);
+  }
   for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data)) continue;
-    const doc = entity.data;
-    if (typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) continue;
-    if (doc.visibility === "system_hidden" || doc.visibility === "tasks_inbox") continue;
-    fallbackWorkspaceId ??= doc.workspaceId;
-    const rawTags = Array.isArray(doc.tags)
-      ? doc.tags.filter((t): t is string => typeof t === "string")
-      : [];
+    if (!isStoredDocumentRecord(entity.data) || entity.data.trashedAt || entity.data.visibility === "system_hidden") continue;
+    fallbackWorkspaceId ??= entity.data.workspaceId;
+    const rawTags = Array.isArray(entity.data.tags) ? entity.data.tags.filter((t): t is string => typeof t === "string") : [];
     for (const tagKey of deduplicateTags(rawTags)) {
+      const dedupeKey = `document:${entity.data.id}:${tagKey}`;
+      if (countedEntityTags.has(dedupeKey)) continue;
+      countedEntityTags.add(dedupeKey);
       countsByTag.set(tagKey, (countsByTag.get(tagKey) ?? 0) + 1);
-      if (!tagWorkspaceIds.has(tagKey)) tagWorkspaceIds.set(tagKey, doc.workspaceId);
+      if (!tagWorkspaceIds.has(tagKey)) tagWorkspaceIds.set(tagKey, entity.data.workspaceId);
     }
   }
 
   const resolvedWorkspaceId = fallbackWorkspaceId ?? asWorkspaceId("ws_default");
   const fallbackTs = new Date().toISOString();
-  const entries: WorkspaceTagEntry[] = [];
-  for (const tagKey of new Set([...countsByTag.keys(), ...metaByTag.keys()])) {
-    const meta = metaByTag.get(tagKey);
-    entries.push({
-      workspaceId: meta?.workspaceId ?? tagWorkspaceIds.get(tagKey) ?? resolvedWorkspaceId,
-      tagKey,
-      displayName: meta?.displayName ?? tagKey,
-      color: meta?.color ?? null,
-      icon: meta?.icon ?? null,
-      description: meta?.description ?? "",
-      createdAt: meta?.createdAt ?? fallbackTs,
-      updatedAt: meta?.updatedAt ?? fallbackTs,
-      count: countsByTag.get(tagKey) ?? 0,
-    });
-  }
-
-  return entries.sort((a, b) =>
-    b.count !== a.count ? b.count - a.count : compareLexicalAsc(a.tagKey, b.tagKey),
-  );
+  return [...new Set([...countsByTag.keys(), ...metaByTag.keys()])]
+    .map((tagKey) => {
+      const meta = metaByTag.get(tagKey);
+      return {
+        workspaceId: meta?.workspaceId ?? tagWorkspaceIds.get(tagKey) ?? resolvedWorkspaceId,
+        tagKey,
+        displayName: meta?.displayName ?? tagKey,
+        color: meta?.color ?? null,
+        icon: meta?.icon ?? null,
+        description: meta?.description ?? "",
+        createdAt: meta?.createdAt ?? fallbackTs,
+        updatedAt: meta?.updatedAt ?? fallbackTs,
+        count: countsByTag.get(tagKey) ?? 0,
+      };
+    })
+    .sort((a, b) => (b.count !== a.count ? b.count - a.count : compareLexicalAsc(a.tagKey, b.tagKey)));
 }
 
-interface ReplicaEntityWriteMeta {
+export interface ReplicaEntityWriteMeta {
   readonly existing?: StoredSyncEntity | null | undefined;
   readonly spaceId?: StoredSyncEntity["spaceId"] | undefined;
-  readonly documentId?: StoredSyncEntity["documentId"] | undefined;
+  readonly scopeRootType?: StoredSyncEntity["scopeRootType"] | undefined;
+  readonly scopeRootId?: StoredSyncEntity["scopeRootId"] | undefined;
   readonly version?: number | null | undefined;
   readonly updatedAt: string;
-  /**
-   * Local optimistic writes keep the last server-known `version` and use `syncSeq: 0` so the
-   * monotonic replica guard lets the authoritative server entry replace them at the same
-   * version. The domain version must never be fabricated here: a speculative `+1` could outrank
-   * the real server version and make a later pull look stale.
-   */
   readonly optimistic?: boolean | undefined;
 }
 
-function resolveReplicaVersion(meta: ReplicaEntityWriteMeta): number | null {
-  const explicit = meta.version;
-  if (explicit !== undefined) return explicit;
-  return meta.existing?.version ?? null;
-}
-
-function resolveReplicaSyncSeq(meta: ReplicaEntityWriteMeta): number {
-  if (meta.optimistic ?? true) return 0;
-  return meta.existing?.syncSeq ?? 0;
-}
-
-/** ISO-8601 timestamps compare lexically; never let a local clock rollback rewind `updatedAt`. */
-function resolveReplicaUpdatedAt(meta: ReplicaEntityWriteMeta): string {
-  const previous = meta.existing?.updatedAt;
-  if (previous !== undefined && previous > meta.updatedAt) return previous;
-  return meta.updatedAt;
-}
-
-/** Builds a `StoredSyncEntity` with monotonic `syncSeq` / `version` and non-regressing `updatedAt`. */
+/** Builds a V2 `StoredSyncEntity` with `spaceId`, `scopeRootType`, `scopeRootId`, and monotonic metadata. */
 export function buildReplicaEntityRecord<T>(
   entityType: StoredSyncEntity["entityType"],
   entityId: string,
   data: T,
   meta: ReplicaEntityWriteMeta,
 ): StoredSyncEntity<T> {
+  const previousUpdated = meta.existing?.updatedAt;
+  const updatedAt =
+    previousUpdated !== undefined && previousUpdated > meta.updatedAt ? previousUpdated : meta.updatedAt;
   return {
     key: `${entityType}:${entityId}`,
     entityType,
     entityId,
     spaceId: meta.spaceId !== undefined ? meta.spaceId : (meta.existing?.spaceId ?? null),
-    documentId:
-      meta.documentId !== undefined ? meta.documentId : (meta.existing?.documentId ?? null),
-    syncSeq: resolveReplicaSyncSeq(meta),
-    version: resolveReplicaVersion(meta),
-    updatedAt: resolveReplicaUpdatedAt(meta),
+    scopeRootType:
+      meta.scopeRootType !== undefined ? meta.scopeRootType : (meta.existing?.scopeRootType ?? null),
+    scopeRootId:
+      meta.scopeRootId !== undefined ? meta.scopeRootId : (meta.existing?.scopeRootId ?? null),
+    syncSeq: (meta.optimistic ?? true) ? 0 : (meta.existing?.syncSeq ?? 0),
+    version: meta.version !== undefined ? meta.version : (meta.existing?.version ?? null),
+    updatedAt,
     data,
   };
 }

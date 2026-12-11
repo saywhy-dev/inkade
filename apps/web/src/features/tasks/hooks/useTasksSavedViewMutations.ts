@@ -48,9 +48,11 @@ export function useTasksSavedViewMutations({
     {
       mutationFn: (client, name) =>
         client.savedViews.create({
+          targetEntityType: "task",
           name: name.trim(),
           filter: {
             target: "tasks",
+            targetEntityType: "task",
             taskFilter: serializeTaskFilterToSavedView(filterState, {
               viewMode,
               boardGroupBy,
@@ -79,7 +81,6 @@ export function useTasksSavedViewMutations({
     onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
   });
 
-  // Stable identity: `useTasksFilterAndUrlState` spreads this into its own memoized return object.
   return useMemo(
     () => ({
       taskSavedViews,

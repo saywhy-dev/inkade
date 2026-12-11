@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-  asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
   asWorkspaceId,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
-  type DocumentHighlight,
+  type EntityCommentRecord,
   type ReaderTypographyPrefs,
 } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
@@ -24,28 +24,41 @@ import {
 } from "./reader-dom-helpers.ts";
 import { useReaderInteractions } from "./use-reader-interactions.ts";
 
-function makeHighlight(partial: {
+function makeComment(partial: {
   readonly id: string;
   readonly quote: string;
   readonly prefixContext?: string;
   readonly suffixContext?: string;
-}): DocumentHighlight {
+}): EntityCommentRecord {
   return {
-    id: asHighlightId(partial.id),
+    id: asEntityCommentId(partial.id),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_align"),
-    anchorKind: "quote",
-    quote: partial.quote,
-    prefixContext: partial.prefixContext ?? "",
-    suffixContext: partial.suffixContext ?? "",
+    spaceId: asSpaceId("spc_default"),
+    targetType: "document",
+    targetId: "doc_align",
+    parentId: null,
+    anchorKind: "text_quote",
     color: "amber",
-    noteMarkdown: "",
+    anchor: {
+      quote: partial.quote,
+      prefixContext: partial.prefixContext ?? "",
+      suffixContext: partial.suffixContext ?? "",
+    },
+    bodyMarkdown: "",
     status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: "usr_1",
+    authorName: "Owner",
     bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    deletedAt: null,
   };
 }
 
@@ -64,7 +77,7 @@ afterAll(() => {
   initInkadeI18n("zh-CN");
 });
 
-describe("Cross-block highlight alignment and contextual >=24-char fallback", () => {
+describe("Cross-block comment anchor alignment and contextual >=24-char fallback", () => {
   it("aligns block-boundary spacing between Reader collectTextSegments and Editor textBetween", async () => {
     const env = installEditorDomEnv({ locale: "en-US" });
     try {
@@ -78,7 +91,6 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
         "Alpha paragraph ends here. Bravo paragraph starts now. Quoted line one. Quoted line two.",
       );
 
-      // Selection spanning across two paragraphs resolves aligned quote + prefix/suffix
       const p1StrongText = prose.querySelectorAll("p")[0]!.querySelector("strong")!.firstChild!;
       const p2Text = prose.querySelectorAll("p")[1]!.firstChild!;
       const range = env.document.createRange();
@@ -90,22 +102,21 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       const capturedQuote = fullText.slice(offsets!.start, offsets!.end).trim();
       expect(capturedQuote).toBe("here. Bravo paragraph");
 
-      // Editor ProseMirror doc produces the identical normalized match across blocks
       const editor = new Editor({
         element: env.document.createElement("div"),
         extensions: [
           StarterKit,
           Markdown,
           InkadeHighlightsDecorationExtension.configure({
-            getHighlights: () => [
-              makeHighlight({
-                id: "hl_cross",
+            getComments: () => [
+              makeComment({
+                id: "cmt_cross",
                 quote: capturedQuote,
                 prefixContext: "Alpha paragraph ends ",
                 suffixContext: " starts now.",
               }),
             ],
-            getActiveHighlightId: () => null,
+            getActiveCommentId: () => null,
           }),
         ],
         content: [
@@ -120,7 +131,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
         contentType: "markdown",
       });
 
-      const editorMarks = [...editor.view.dom.querySelectorAll("mark[data-highlight-id='hl_cross']")];
+      const editorMarks = [...editor.view.dom.querySelectorAll("mark[data-comment-id='cmt_cross']")];
       expect(editorMarks.length).toBeGreaterThanOrEqual(2);
       const joinedEditorText = editorMarks.map((el) => el.textContent ?? "").join("");
       expect(joinedEditorText).toContain("here.");
@@ -145,28 +156,25 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
         `Target section two. ${sharedEdge}governs strict beta invariants. End beta.`,
       ].join("\n");
 
-      // Simulate middle/tail edit on a >=24-char quote anchored specifically in section two
       const editedQuote = `${sharedEdge}was rewritten completely beyond recognition`;
-      const highlights: DocumentHighlight[] = [
-        makeHighlight({
-          id: "hl_ctx",
+      const comments: EntityCommentRecord[] = [
+        makeComment({
+          id: "cmt_ctx",
           quote: editedQuote,
           prefixContext: "Target section two. ",
           suffixContext: "governs strict beta invariants.",
         }),
       ];
 
-      // 1. Direct index check confirms contextual fallback picks section two, not section one
       const idx = createNormalizedTextIndex(md);
       const ctxMatch = matchHighlightAnchorContextualWithIndex(idx, {
         quote: editedQuote,
-        prefixContext: highlights[0]!.prefixContext,
-        suffixContext: highlights[0]!.suffixContext,
+        prefixContext: comments[0]!.anchor?.prefixContext,
+        suffixContext: comments[0]!.anchor?.suffixContext,
       });
       expect(ctxMatch).not.toBeNull();
       expect(md.slice(0, ctxMatch!.start)).toContain("Target section two.");
 
-      // 2. When context points to an unrecoverable deleted section, it returns null instead of jumping to alpha
       const orphanMatch = matchHighlightAnchorContextualWithIndex(idx, {
         quote: editedQuote,
         prefixContext: "Deleted gamma chapter:",
@@ -174,7 +182,6 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       });
       expect(orphanMatch).toBeNull();
 
-      // 3. Reader useReaderInteractions places the dynamic <mark> on section two, never section one
       function ReaderContextualHarness() {
         const rootRef = useRef<HTMLDivElement | null>(null);
         const proseRef = useRef<HTMLDivElement | null>(null);
@@ -187,7 +194,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
           renderedMarkdown: md,
           toc: [],
           showToc: false,
-          highlights,
+          comments,
           bindings: [],
           prefs: DEFAULT_PREFS,
           enableKeyboardNav: false,
@@ -212,18 +219,17 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       });
 
       const paragraphs = container.querySelectorAll("p");
-      expect(paragraphs[0]!.querySelectorAll("mark[data-highlight-id='hl_ctx']").length).toBe(0);
-      expect(paragraphs[1]!.querySelectorAll("mark[data-highlight-id='hl_ctx']").length).toBe(1);
+      expect(paragraphs[0]!.querySelectorAll("mark[data-comment-id='cmt_ctx']").length).toBe(0);
+      expect(paragraphs[1]!.querySelectorAll("mark[data-comment-id='cmt_ctx']").length).toBe(1);
 
-      // 4. Editor InkadeHighlightsDecorationExtension also decorates section two, never section one
       const editor = new Editor({
         element: env.document.createElement("div"),
         extensions: [
           StarterKit,
           Markdown,
           InkadeHighlightsDecorationExtension.configure({
-            getHighlights: () => highlights,
-            getActiveHighlightId: () => null,
+            getComments: () => comments,
+            getActiveCommentId: () => null,
           }),
         ],
         content: md,
@@ -231,8 +237,8 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       });
 
       const editorParagraphs = editor.view.dom.querySelectorAll("p");
-      expect(editorParagraphs[0]!.querySelectorAll("mark[data-highlight-id='hl_ctx']").length).toBe(0);
-      expect(editorParagraphs[1]!.querySelectorAll("mark[data-highlight-id='hl_ctx']").length).toBe(1);
+      expect(editorParagraphs[0]!.querySelectorAll("mark[data-comment-id='cmt_ctx']").length).toBe(0);
+      expect(editorParagraphs[1]!.querySelectorAll("mark[data-comment-id='cmt_ctx']").length).toBe(1);
 
       editor.destroy();
       act(() => {

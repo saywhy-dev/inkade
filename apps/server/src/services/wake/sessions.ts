@@ -1,20 +1,21 @@
 import {
-  evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
   type ApiTokenId,
   type BridgeSessionRecord,
-  type DocumentId,
+  type EntityRef,
   type HeartbeatBridgeSessionInput,
   type ListBridgeSessionsInput,
   type WorkspaceId,
 } from "@inkade/core";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
+import { getAllWorkspaceSpaces } from "../scope-guard.ts";
 import {
-  getAllWorkspaceSpaces,
-  loadDocumentMapByIds,
-} from "../scope-guard.ts";
+  batchLoadEntityTargets,
+  evaluateLoadedTargetAccess,
+  formatEntityRefKey,
+} from "./target-auth.ts";
 import { BRIDGE_TOKEN_CAPABILITY_KEY, type WakeServiceRepos } from "./types.ts";
 
 /** The token that registered a bridge session owns every wake addressed to that thread. */
@@ -75,8 +76,7 @@ export function assertBridgeSessionNotForeign(
 
 /**
  * Lists bridge sessions visible to the caller. Token principals only see sessions they registered,
- * plus unowned sessions and sessions bound to a document inside their own read scope, so the
- * endpoint can never enumerate another token's thread ids.
+ * plus unowned sessions and sessions bound to an entity inside their own read scope.
  */
 export async function listVisibleBridgeSessionsOp(
   repos: WakeServiceRepos,
@@ -87,34 +87,26 @@ export async function listVisibleBridgeSessionsOp(
   if (principal.kind !== "token" || sessions.length === 0) return sessions;
 
   const bindings = await repos.threadBindingRepo.listThreadBindings(principal.workspaceId);
-  const boundDocIdByThreadKey = new Map<string, DocumentId>();
+  const boundTargetByThreadKey = new Map<string, EntityRef>();
   for (const binding of bindings) {
-    boundDocIdByThreadKey.set(`${binding.adeKind}::${binding.externalThreadId}`, binding.documentId);
+    boundTargetByThreadKey.set(`${binding.adeKind}::${binding.externalThreadId}`, binding.target);
   }
 
   const allSpaces = await getAllWorkspaceSpaces(repos.spaceRepo, principal.workspaceId);
-  const docCache = await loadDocumentMapByIds(
-    repos.documentRepo,
-    principal.workspaceId,
-    [...new Set(boundDocIdByThreadKey.values())],
-  );
+  const targetCache = await batchLoadEntityTargets(repos, principal.workspaceId, [
+    ...boundTargetByThreadKey.values(),
+  ]);
 
   return sessions.filter((session) => {
     const ownerTokenId = ownerTokenIdOfSession(session);
     if (ownerTokenId === principal.tokenId) return true;
-    const boundDocId = boundDocIdByThreadKey.get(
+    const boundTarget = boundTargetByThreadKey.get(
       `${session.adeKind}::${session.externalThreadId}`,
     );
     // Unbound sessions stay discoverable only while nobody owns them (they are claimable).
-    if (!boundDocId) return ownerTokenId === null;
-    const doc = docCache.get(boundDocId);
-    if (!doc || doc.trashedAt !== null) return false;
-    return evaluateScopeAccess(
-      principal.scope,
-      "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    ).allowed;
+    if (!boundTarget) return ownerTokenId === null;
+    const loaded = targetCache.get(formatEntityRefKey(boundTarget));
+    return evaluateLoadedTargetAccess(principal, loaded, "read", allSpaces);
   });
 }
 
@@ -155,7 +147,7 @@ export async function heartbeatBridgeSessionOp(
     spaceId: null,
     actorType: principal.actorType,
     payload: {
-      action: result.session.status === "offline" ? "offline" : "heartbeat",
+      action: "heartbeat",
       session: result.session,
     },
   });

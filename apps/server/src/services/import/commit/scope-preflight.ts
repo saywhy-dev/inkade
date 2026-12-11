@@ -13,7 +13,7 @@ export function assertImportCommitScope(ctx: ImportCommitContext): void {
   assertScope(
     ctx.principal.scope,
     "write",
-    { spaceId: ctx.rootSpace.id, resourceType: "space" },
+    { entityType: "space", spaceId: ctx.rootSpace.id },
     ctx.allSpaces,
   );
 
@@ -27,7 +27,7 @@ export function assertImportCommitScope(ctx: ImportCommitContext): void {
     assertScope(
       ctx.principal.scope,
       "write",
-      { spaceId: parent.id, resourceType: "space" },
+      { entityType: "space", spaceId: parent.id },
       ctx.allSpaces,
     );
   }
@@ -37,7 +37,7 @@ export function assertImportCommitScope(ctx: ImportCommitContext): void {
     assertScope(
       ctx.principal.scope,
       "write",
-      { spaceId: root.id, resourceType: "space" },
+      { entityType: "space", spaceId: root.id },
       ctx.allSpaces,
     );
     const { parent, hasMissingSegments } = resolveExistingFolderSpace(
@@ -49,7 +49,7 @@ export function assertImportCommitScope(ctx: ImportCommitContext): void {
     assertScope(
       ctx.principal.scope,
       "write",
-      { spaceId: parent.id, kind: candidate.kind, tags: [...candidate.tags] },
+      { entityType: "document", spaceId: parent.id, tags: [...candidate.tags] },
       ctx.allSpaces,
     );
   }

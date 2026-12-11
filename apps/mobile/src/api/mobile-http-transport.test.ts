@@ -3,6 +3,7 @@ import {
   asAttachmentId,
   asDocumentId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type AttachmentRecord,
 } from "@inkade/core";
 import {
@@ -73,7 +74,6 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
         const attachment: AttachmentRecord = {
           id: asAttachmentId("att_sync_1"),
           workspaceId: asWorkspaceId("ws_team_7"),
-          documentId: asDocumentId("doc_1"),
           filename: "photo.png",
           mimeType: "image/png",
           byteSize: 4,
@@ -92,7 +92,8 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              protocolVersion: 1,
+              protocolVersion: 2,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               serverInstanceId: "srv_unified",
               syncEpoch: "ep_1",
               serverCurrentSeq: 4,

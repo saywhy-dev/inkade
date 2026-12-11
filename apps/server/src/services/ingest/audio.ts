@@ -55,7 +55,9 @@ export async function transcribeAudioAndSaveOp(
   });
 
   const uploadRes = await deps.attachmentService.uploadAttachment(principal, {
-    documentId: effectiveDocumentId ?? null,
+    ...(effectiveDocumentId
+      ? { bindTarget: { entityType: "document", entityId: effectiveDocumentId, role: "inline" } }
+      : {}),
     filename: cleanFilename,
     mimeType: input.mimeType || "audio/webm",
     bytes: input.bytes,

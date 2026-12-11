@@ -143,7 +143,8 @@ async function runUpsertSpace(
       buildReplicaEntityRecord("space", spaceId, optimisticSpace, {
         existing: existingEntity,
         spaceId,
-        documentId: null,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
         version: null,
         updatedAt: nowIso,
       }),
@@ -188,7 +189,8 @@ async function runArchiveSpace(
         buildReplicaEntityRecord("space", vars.spaceId, updatedSpace, {
           existing: existingEntity,
           spaceId: vars.spaceId,
-          documentId: null,
+          scopeRootType: "space",
+          scopeRootId: vars.spaceId,
           version: null,
           updatedAt: nowIso,
         }),

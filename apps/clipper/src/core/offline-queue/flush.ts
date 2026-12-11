@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
-import { utf8ByteLength } from "@inkade/sync-engine";
+import { clipperUtf8ByteLength } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { uploadPreparedClipImages } from "../image-mirror.ts";
 import { buildFailedQueueItemPatch } from "../offline-queue-policy.ts";
@@ -28,7 +28,6 @@ async function uploadEntryAttachments(
 ): Promise<void> {
   if (!entry.docId) return;
   const resolvedDocId =
-    primaryResult?.canonicalDocumentId ??
     (primaryResult?.canonicalEntityId &&
     isPrefixedId(ID_PREFIXES.document, primaryResult.canonicalEntityId)
       ? asDocumentId(primaryResult.canonicalEntityId)
@@ -264,7 +263,7 @@ export async function flushSyncEligibleRun(
     }
 
     const entryBytes = entry.envelopes.reduce(
-      (sum, env) => sum + utf8ByteLength(JSON.stringify(env)) + 1,
+      (sum, env) => sum + clipperUtf8ByteLength(JSON.stringify(env)) + 1,
       0,
     );
     const clientMismatch = currentClientId !== null && entry.syncMeta.clientId !== currentClientId;

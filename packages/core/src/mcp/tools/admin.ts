@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { ID_PREFIXES, apiTokenIdSchema } from "../../ids.ts";
+import { ID_PREFIXES, apiTokenIdSchema, auditBatchIdSchema } from "../../ids.ts";
 import {
   AUDIT_DECISIONS,
   AUDIT_TRANSPORTS,
   auditDecisionSchema,
   auditTransportSchema,
+  entityTypeSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
@@ -17,7 +18,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = {
     mcpName: "get_audit_logs",
     title: "Inspect Audit Logs",
     toolset: "admin",
-    description: "Inspect agent/token audit logs, denials, and reversible batches (admin only).",
+    description: "Inspect agent/token audit logs, denials, and reversible batches across all entities (admin only).",
     whenToUse: "Audit activity or find `batchId` values for rollback.",
     requiredPermission: "admin",
     actionCategory: "governance",
@@ -25,6 +26,17 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = {
     openWorldHint: false,
     inputShape: {
       tokenId: apiTokenIdSchema.optional().describe(`Token ID (${ID_PREFIXES.apiToken}_*).`),
+      entityType: entityTypeSchema.optional().describe("Filter by EntityType (e.g. 'task', 'document', 'project')."),
+      entityId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe(
+          `Filter by entity ID (${ID_PREFIXES.document}_*, ${ID_PREFIXES.task}_*, ${ID_PREFIXES.project}_*, ${ID_PREFIXES.outlineNode}_*).`,
+        ),
+      batchId: auditBatchIdSchema.optional().describe(`Filter by batch ID (${ID_PREFIXES.auditBatch}_*).`),
       decision: auditDecisionSchema.optional().describe(`${DECISIONS_LABEL}.`),
       transport: auditTransportSchema.optional().describe(`${TRANSPORTS_LABEL}.`),
       action: z.string().min(1).optional().describe("Exact action name."),

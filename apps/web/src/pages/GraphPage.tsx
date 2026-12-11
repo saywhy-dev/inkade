@@ -1,13 +1,15 @@
-import type {
-  DocumentId,
-  DocumentKind,
-  SpaceId,
-  WorkspaceGraphEdge,
-  WorkspaceGraphEdgeKind,
-  WorkspaceGraphNode,
+import {
+  asDocumentId,
+  type DocumentKind,
+  type EntityType,
+  type SpaceId,
+  type WorkspaceGraphEdge,
+  type WorkspaceGraphEdgeKind,
+  type WorkspaceGraphNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useCreateEntityLinkMutation,
   useInkadeDocument,
   useInkadeSpaces,
   useInkadeWorkspaceGraph,
@@ -31,7 +33,7 @@ export { buildGraphologyInstance, resolveGraphThemePalette, type GraphThemePalet
 function computeGraphNeighbors(
   selectedNode: WorkspaceGraphNode | null,
   edges: readonly WorkspaceGraphEdge[],
-  nodeById: ReadonlyMap<DocumentId, WorkspaceGraphNode>,
+  nodeById: ReadonlyMap<string, WorkspaceGraphNode>,
 ) {
   if (!selectedNode) {
     return {
@@ -39,8 +41,8 @@ function computeGraphNeighbors(
       semanticNeighbors: [] as Array<{ readonly node: WorkspaceGraphNode; readonly weight: number }>,
     };
   }
-  const directMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>();
-  const semanticMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly weight: number }>();
+  const directMap = new Map<string, { readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>();
+  const semanticMap = new Map<string, { readonly node: WorkspaceGraphNode; readonly weight: number }>();
   for (const edge of edges) {
     if (edge.source !== selectedNode.id && edge.target !== selectedNode.id) continue;
     const otherId = edge.source === selectedNode.id ? edge.target : edge.source;
@@ -85,6 +87,92 @@ function useSyncedGraphPalette(graphProbeRef: React.RefObject<HTMLDivElement | n
   return palette;
 }
 
+function computeAvailableTags(nodes: readonly WorkspaceGraphNode[]): string[] {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    for (const tag of node.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 30)
+    .map(([tag]) => tag);
+}
+
+function computeSearchMatchedIds(
+  nodes: readonly WorkspaceGraphNode[],
+  searchQuery: string,
+): ReadonlySet<string> | null {
+  const needle = searchQuery.trim().toLowerCase();
+  if (!needle) return null;
+  const matched = new Set<string>();
+  for (const node of nodes) {
+    if (
+      node.title.toLowerCase().includes(needle) ||
+      node.tags.some((tag) => tag.toLowerCase().includes(needle))
+    ) {
+      matched.add(node.id);
+    }
+  }
+  return matched;
+}
+
+function openGraphPrimaryNode(
+  node: WorkspaceGraphNode,
+  navigate: ReturnType<typeof useNavigate>,
+): void {
+  if (node.entityType === "project") {
+    void navigate({ to: "/projects/$projectId", params: { projectId: node.id } });
+    return;
+  }
+  if (node.entityType === "task") {
+    void navigate({ to: "/tasks" });
+    return;
+  }
+  if (node.entityType === "document") {
+    void navigate({ to: "/docs/$docId", params: { docId: asDocumentId(node.id) } });
+  }
+}
+
+function useGraphLinkActions(nodeById: ReadonlyMap<string, WorkspaceGraphNode>) {
+  const { t } = useInkadeTranslation();
+  const linkTargetMutation = useLinkDocumentTargetMutation({
+    onSuccess: (res, vars) => {
+      const targetTitle = nodeById.get(vars.targetDocumentId)?.title ?? "";
+      inkadeNotifier.success(t(res.alreadyLinked ? "graph.alreadyLinkedToast" : "graph.linkedToast", { title: targetTitle }));
+    },
+    onError: (err) => inkadeNotifier.error(t("graph.linkFailedToast"), err),
+  });
+  const createEntityLinkMutation = useCreateEntityLinkMutation({
+    onSuccess: (link) => {
+      const targetTitle = link.dstId ? (nodeById.get(link.dstId)?.title ?? "") : "";
+      inkadeNotifier.success(t("graph.linkedToast", { title: targetTitle }));
+    },
+    onError: (err) => inkadeNotifier.error(t("graph.linkFailedToast"), err),
+  });
+
+  const handleLinkSemantic = (source: WorkspaceGraphNode, target: WorkspaceGraphNode): void => {
+    if (source.entityType === "document" && target.entityType === "document") {
+      linkTargetMutation.mutate({
+        documentId: asDocumentId(source.id),
+        targetDocumentId: asDocumentId(target.id),
+      });
+      return;
+    }
+    createEntityLinkMutation.mutate({
+      srcType: source.entityType,
+      srcId: source.id,
+      dstType: target.entityType,
+      dstId: target.id,
+      relationKind: "relates_to",
+    });
+  };
+
+  return {
+    handleLinkSemantic,
+    linkPending: linkTargetMutation.isPending || createEntityLinkMutation.isPending,
+  };
+}
+
 export function GraphPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
@@ -96,14 +184,15 @@ export function GraphPage(): React.ReactElement {
     readonly searchQuery: string;
     readonly spaceId: SpaceId | null;
     readonly kind: DocumentKind | null;
+    readonly entityTypes: readonly EntityType[];
     readonly tag: string | null;
     readonly includeSemantic: boolean;
     readonly includeIsolated: boolean;
-  }>({ searchQuery: "", spaceId: null, kind: null, tag: null, includeSemantic: true, includeIsolated: true });
+  }>({ searchQuery: "", spaceId: null, kind: null, entityTypes: [], tag: null, includeSemantic: true, includeIsolated: true });
 
   const [interaction, setInteraction] = useState<{
-    readonly selectedNodeId: DocumentId | null;
-    readonly hoveredNodeId: DocumentId | null;
+    readonly selectedNodeId: string | null;
+    readonly hoveredNodeId: string | null;
     readonly layoutVersion: number;
     readonly fitSignal: number;
   }>({ selectedNodeId: null, hoveredNodeId: null, layoutVersion: 0, fitSignal: 0 });
@@ -125,43 +214,25 @@ export function GraphPage(): React.ReactElement {
   });
   const nodes = useMemo(() => graphQuery.data?.nodes ?? [], [graphQuery.data?.nodes]);
   const edges = useMemo(() => graphQuery.data?.edges ?? [], [graphQuery.data?.edges]);
-
-  const availableTags = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const node of nodes) {
-      for (const tag of node.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 30).map(([tag]) => tag);
-  }, [nodes]);
-
-  const searchMatchedIds = useMemo(() => {
-    const needle = filters.searchQuery.trim().toLowerCase();
-    if (!needle) return null;
-    const matched = new Set<DocumentId>();
-    for (const node of nodes) {
-      if (node.title.toLowerCase().includes(needle) || node.tags.some((tag) => tag.toLowerCase().includes(needle))) matched.add(node.id);
-    }
-    return matched;
-  }, [filters.searchQuery, nodes]);
+  const availableTags = useMemo(() => computeAvailableTags(nodes), [nodes]);
+  const searchMatchedIds = useMemo(
+    () => computeSearchMatchedIds(nodes, filters.searchQuery),
+    [filters.searchQuery, nodes],
+  );
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selectedNode = interaction.selectedNodeId ? (nodeById.get(interaction.selectedNodeId) ?? null) : null;
-  const selectedDocQuery = useInkadeDocument(selectedNode?.id);
-
-  const linkTargetMutation = useLinkDocumentTargetMutation({
-    onSuccess: (res, vars) => {
-      const targetTitle = nodeById.get(vars.targetDocumentId)?.title ?? "";
-      inkadeNotifier.success(t(res.alreadyLinked ? "graph.alreadyLinkedToast" : "graph.linkedToast", { title: targetTitle }));
-    },
-    onError: (err) => inkadeNotifier.error(t("graph.linkFailedToast"), err),
-  });
+  const selectedDocQuery = useInkadeDocument(
+    selectedNode?.entityType === "document" ? asDocumentId(selectedNode.id) : undefined,
+  );
+  const { handleLinkSemantic, linkPending } = useGraphLinkActions(nodeById);
 
   const { directNeighbors, semanticNeighbors } = useMemo(
     () => computeGraphNeighbors(selectedNode, edges, nodeById),
     [edges, nodeById, selectedNode],
   );
-  const handleSelectNode = useCallback((selectedNodeId: DocumentId | null) => setInteraction((prev) => ({ ...prev, selectedNodeId })), []);
-  const handleHoverNode = useCallback((hoveredNodeId: DocumentId | null) => setInteraction((prev) => ({ ...prev, hoveredNodeId })), []);
+  const handleSelectNode = useCallback((selectedNodeId: string | null) => setInteraction((prev) => ({ ...prev, selectedNodeId })), []);
+  const handleHoverNode = useCallback((hoveredNodeId: string | null) => setInteraction((prev) => ({ ...prev, hoveredNodeId })), []);
   const kindLabels = useMemo(() => getDocumentKindLabels(t, "short"), [t]);
 
   return (
@@ -189,13 +260,19 @@ export function GraphPage(): React.ReactElement {
         />
         {selectedNode ? (
           <GraphNodeDrawer
-            directNeighbors={directNeighbors} excerpt={selectedDocQuery.data?.excerpt} excerptPending={selectedDocQuery.isPending}
-            kindLabels={kindLabels} linkPending={linkTargetMutation.isPending}
+            directNeighbors={directNeighbors}
+            excerpt={selectedNode.entityType === "document" ? selectedDocQuery.data?.excerpt : null}
+            excerptPending={selectedNode.entityType === "document" ? selectedDocQuery.isPending : false}
+            kindLabels={kindLabels}
+            linkPending={linkPending}
             onClose={() => handleSelectNode(null)}
-            onLinkSemantic={(targetDocumentId) => linkTargetMutation.mutate({ documentId: selectedNode.id, targetDocumentId })}
-            onOpenPrimary={(docId) => void navigate({ to: "/docs/$docId", params: { docId } })}
-            onOpenSplit={(docId) => requestOpenSplitDoc(docId)}
-            onSelectNode={handleSelectNode} selectedNode={selectedNode} semanticNeighbors={semanticNeighbors} spaceNameMap={spaceNameMap}
+            onLinkSemantic={(targetNode) => handleLinkSemantic(selectedNode, targetNode)}
+            onOpenPrimary={() => openGraphPrimaryNode(selectedNode, navigate)}
+            onOpenSplit={(docId) => requestOpenSplitDoc(asDocumentId(docId))}
+            onSelectNode={handleSelectNode}
+            selectedNode={selectedNode}
+            semanticNeighbors={semanticNeighbors}
+            spaceNameMap={spaceNameMap}
           />
         ) : null}
       </div>

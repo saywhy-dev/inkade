@@ -10,9 +10,9 @@ import type {
   ParsedUpdateDocumentArtifactInput,
   ParsedValidateDocumentArtifactInput,
   SandboxRuntimeConfigStatus,
-  SendHighlightToAgentResult,
   SubmitArtifactCommentInput,
 } from "@inkade/core";
+import type { DispatchCommentResult } from "./entity-comment-service.ts";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { TRUSTED_NATIVE_SHELL_ORIGINS } from "../auth/origin-policy.ts";
 import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
@@ -208,7 +208,7 @@ export class ArtifactService {
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
     ctx?: ExecutionContext,
-  ): Promise<SendHighlightToAgentResult> {
+  ): Promise<DispatchCommentResult> {
     return submitArtifactCommentOp(this.repos, this.deps, principal, artifactId, input, ctx);
   }
 }

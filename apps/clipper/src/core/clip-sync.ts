@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
-import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
+import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import type { ClipExtractionMode } from "../shared/storage/types.ts";
 import { appendClipToDaily, appendClipToDailySafely, resolveTargetSpaceId } from "./connection.ts";
 import {
@@ -395,7 +395,7 @@ export async function syncClipPage(
 
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractReferencedAttachmentIds(effectiveMarkdown),
+      ...extractClipperReferencedAttachmentIds(effectiveMarkdown),
       ...preparedImages.map((img) => img.attachmentId),
       ...(preparedSnapshot ? [preparedSnapshot.attachmentId] : []),
     ]),
