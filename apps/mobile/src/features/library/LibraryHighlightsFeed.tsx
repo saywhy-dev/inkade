@@ -1,10 +1,10 @@
 import {
   formatRelativeTime,
   resolveDocumentDisplayTitle,
-  type HighlightColor,
+  type CommentColor,
+  type EntityCommentListItem,
   type Space,
   type SpaceId,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
@@ -24,13 +24,13 @@ import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
 import {
-  isDocumentDiscussionHighlight,
-  resolveHighlightColorLabelKey,
+  isEntityDiscussionComment,
+  resolveCommentColorLabelKey,
 } from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
 
-interface HighlightFeedCardProps {
-  readonly item: WorkspaceHighlightItem;
+interface CommentFeedCardProps {
+  readonly item: EntityCommentListItem;
   readonly space: Space | undefined;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
@@ -83,22 +83,23 @@ function HighlightCardMetaRow({
   );
 }
 
-function HighlightFeedCard({
+function CommentFeedCard({
   item,
   space,
   locale,
   hapticsEnabled,
-}: HighlightFeedCardProps): React.ReactElement {
+}: CommentFeedCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const palette = theme.colors.highlights[item.color] ?? theme.colors.highlights.amber;
+  const palette = theme.colors.commentColors[item.color] ?? theme.colors.commentColors.amber;
   const docTitle = resolveDocumentDisplayTitle(
-    { title: item.documentTitle },
+    { title: item.targetTitle ?? "" },
     t("document.untitledPlaceholder"),
   );
   const relativeTime = formatRelativeTime(item.createdAt, { locale });
-  const isDiscussion = isDocumentDiscussionHighlight(item);
-  const hasNote = item.noteMarkdown.trim().length > 0;
+  const isDiscussion = isEntityDiscussionComment(item);
+  const quoteText = item.anchor?.quote ?? "";
+  const hasNote = item.bodyMarkdown.trim().length > 0;
 
   return (
     <View style={[styles.rowWrapper, { backgroundColor: theme.colors.canvas }]}>
@@ -108,7 +109,15 @@ function HighlightFeedCard({
         accessibilityLabel={isDiscussion ? `${docTitle} — ${t("document.discussionsTitle")}` : docTitle}
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
-          router.push(`/doc/${item.documentId}`);
+          if (item.targetType === "task") {
+            router.push(`/tasks?taskId=${encodeURIComponent(item.targetId)}`);
+            return;
+          }
+          if (item.targetType === "project") {
+            router.push(`/tasks?projectId=${encodeURIComponent(item.targetId)}`);
+            return;
+          }
+          router.push(`/doc/${encodeURIComponent(item.targetId)}`);
         }}
         style={({ pressed }) => [
           styles.rowBody,
@@ -156,7 +165,7 @@ function HighlightFeedCard({
               <View style={[styles.quoteSwatchDot, { backgroundColor: palette.border }]} />
               <View style={styles.quoteTextWrap}>
                 <NativeInlineMarkdown
-                  text={item.quote}
+                  text={quoteText}
                   variant="prose"
                   numberOfLines={5}
                   color={theme.colors.foreground}
@@ -169,7 +178,7 @@ function HighlightFeedCard({
         {hasNote ? (
           <View style={styles.noteWrap}>
             <NativeRichText
-              markdown={item.noteMarkdown}
+              markdown={item.bodyMarkdown}
               usePaperPalette={false}
               compact
               selectable={false}
@@ -196,7 +205,14 @@ export interface LibraryHighlightsFeedProps {
   readonly bottomPadding?: number | undefined;
 }
 
-const HIGHLIGHT_COLORS: readonly HighlightColor[] = ["amber", "emerald", "blue", "rose"];
+const COMMENT_COLORS: readonly CommentColor[] = [
+  "amber",
+  "emerald",
+  "sky",
+  "violet",
+  "rose",
+  "slate",
+];
 
 export function LibraryHighlightsFeed({
   spaceId,
@@ -206,7 +222,7 @@ export function LibraryHighlightsFeed({
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const [selectedColor, setSelectedColor] = useState<HighlightColor | null>(null);
+  const [selectedColor, setSelectedColor] = useState<CommentColor | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const feed = useMobileHighlightsFeed({ spaceId, color: selectedColor });
@@ -220,9 +236,9 @@ export function LibraryHighlightsFeed({
 
   const themeExtraData = buildThemeListExtraData(theme);
 
-  const renderHighlightCard = useCallback(
-    ({ item }: { readonly item: WorkspaceHighlightItem }) => (
-      <HighlightFeedCard
+  const renderCommentCard = useCallback(
+    ({ item }: { readonly item: EntityCommentListItem }) => (
+      <CommentFeedCard
         item={item}
         space={spaceById.get(item.spaceId)}
         locale={i18n.language}
@@ -256,9 +272,9 @@ export function LibraryHighlightsFeed({
           selected={selectedColor === null}
           onPress={() => setSelectedColor(null)}
         />
-        {HIGHLIGHT_COLORS.map((color) => {
-          const swatch = theme.colors.highlights[color];
-          const colorLabel = t(resolveHighlightColorLabelKey(color));
+        {COMMENT_COLORS.map((color) => {
+          const swatch = theme.colors.commentColors[color];
+          const colorLabel = t(resolveCommentColorLabelKey(color));
           return (
             <MobileChip
               key={color}
@@ -281,7 +297,7 @@ export function LibraryHighlightsFeed({
         recycleItems
         refreshing={refreshing}
         onRefresh={handleRefresh}
-        renderItem={renderHighlightCard}
+        renderItem={renderCommentCard}
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomPadding }]}
         ListEmptyComponent={
           <MobileEmptyState

@@ -116,7 +116,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         libraryView: ["TRASH"],
       }),
     ).toBe(false);
-    for (const view of ["documents", "highlights", "tasks", undefined] as const) {
+    for (const view of ["documents", "projects", "highlights", "tasks", undefined] as const) {
       expect(
         shouldShowTabsFloatingFab({
           segments: ["(tabs)", "library"],

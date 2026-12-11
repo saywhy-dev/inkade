@@ -78,7 +78,7 @@ export function handleBgClipPageMessage(
         const docId = res.document?.id;
         const docTitle = res.document?.title ?? article.title;
         if (targetTabId !== undefined && res.document) {
-          await updateTabClipBadge(targetTabId, { found: true, highlights: [] });
+          await updateTabClipBadge(targetTabId, { found: true, comments: [] });
         }
         broadcastClipperStateChanged({
           tabId: targetTabId,
@@ -151,7 +151,7 @@ export function handleUiClipArticleMessage(
         const docId = res.document?.id;
         const docTitle = res.document?.title ?? article.title;
         if (senderTabId !== undefined && res.document) {
-          await updateTabClipBadge(senderTabId, { found: true, highlights: [] });
+          await updateTabClipBadge(senderTabId, { found: true, comments: [] });
         }
         broadcastClipperStateChanged({
           tabId: senderTabId,

@@ -335,3 +335,46 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun run lint -- apps/web packages/ui packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
   EXPECT: ceiling increase check passed
   EVIDENCE: automatic-evidence=v1; definition-sha256=fc75d1dbc738163e8a7371f7ad94d9738fa9e0af0676db659e7930c16a3e203e; exit=0; EXPECT=matched; output-sha256=239193c11928307d4d87883b53b6e95db85d8755e784caf55ff969e7850892f1; output-bytes=5057; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M7 · apps/mobile, apps/clipper & apps/desktop Full Cross-Platform Convergence
+
+- [x] M7-G1: zero legacy highlight/task/scope/attachment symbols remain inside apps/mobile, apps/clipper/src, packages/clipper-core/src, and apps/desktop/src
+  CHECK: bun -e 'import { spawnSync } from "node:child_process"; const rg = spawnSync("rg", ["-n", "-e", "\\bDocumentHighlight\\b", "-e", "\\bHighlightId\\b", "-e", "\\bHighlightComment\\b", "-e", "\\basHighlightId\\b", "-e", "\\bWorkspaceHighlightItem\\b", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bWorkspaceTaskItem\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\bTaskSourceEngine\\b", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "markdown_task\\.patch", "-e", "attachment\\.bind_document", "apps/mobile/app/", "apps/mobile/src/", "apps/clipper/src/", "packages/clipper-core/src/", "apps/desktop/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy M7 matches:\n" + rg.stdout); process.exit(1); } console.log("M7_G1_CROSS_PLATFORM_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M7_G1_CROSS_PLATFORM_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8558fc20f05717e9ac78cd70a4103977a8063870b25915f989a28c612253dc1e; exit=0; EXPECT=matched; output-sha256=633295b2ae45a9f0f58701ff857feeec230f0efb0e4b18cc8f0f62567fe5e5e5; output-bytes=42; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G2: mobile-editor Vite config isolates TaskEmbed via VIRTUAL_NOOP_TASK_EMBED, bans vendor-datepicker, uses 7.00 MiB advisory / 8.50 MiB hard ceiling, and builds + syncs with SHA-256 parity
+  CHECK: bun -e 'import { readFileSync } from "node:fs"; const vite = readFileSync("apps/web/vite.mobile-editor.config.ts", "utf8"); const contract = readFileSync("apps/mobile/scripts/mobile-editor-bundle-contract.ts", "utf8"); if (!vite.includes("VIRTUAL_NOOP_TASK_EMBED")) { console.error("Missing VIRTUAL_NOOP_TASK_EMBED"); process.exit(1); } if (!contract.includes("vendor-datepicker") || !contract.includes("8.5")) { console.error("Missing vendor-datepicker ban or 8.50 MiB ceiling"); process.exit(1); }' && bun run build:mobile-editor && bun run --cwd apps/mobile sync:web-dist && bun -e 'console.log("M7_G2_MOBILE_EDITOR_SYNC_OK")'
+  EXPECT: M7_G2_MOBILE_EDITOR_SYNC_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=21521d5adc9180cab6291055b778f99b1fae1f1b399e952dba2b9b159792f526; exit=0; EXPECT=matched; output-sha256=8e806b54c735b4d69de5a95e57cfc9f10840790ed1bfc0fd4f5d5fc28336086a; output-bytes=12897; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G3: apps/clipper builds cleanly and passes verify-bundles.ts budgets (<= 15 KB / <= 650 KB / <= 1250 KB) with per-chunk attribution
+  CHECK: bun run --cwd apps/clipper build && bun run apps/clipper/scripts/verify-bundles.ts && bun -e 'console.log("M7_G3_CLIPPER_BUNDLES_OK")'
+  EXPECT: M7_G3_CLIPPER_BUNDLES_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=a6c18c6dae935c7d3c009675ff08e8f13bfa8a5c38deb16f12dd0e220c335d32; exit=0; EXPECT=matched; output-sha256=292d5e4b6925437837ccb81161ea073c21d46137e2969489cc3545b7d367544b; output-bytes=2880; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G4: all 15 monorepo workspaces and scripts pass TypeScript typecheck cleanly
+  CHECK: bun run --filter '*' typecheck && bunx tsc -p tsconfig.scripts.json --noEmit && bun -e 'console.log("M7_G4_ALL_WORKSPACES_TYPECHECK_OK")'
+  EXPECT: M7_G4_ALL_WORKSPACES_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=997f70d5a28edf4d33eb1456cb5385af34b90386410bda5bf081fb5a898da98c; exit=0; EXPECT=matched; output-sha256=6a5ca3dac7cfa40fd858a1f4a318d6db4af037f2573aed2466ccb1d4d785b97f; output-bytes=702; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G5: full apps/mobile, apps/clipper, packages/clipper-core, and apps/desktop unit test suites pass with zero failures
+  CHECK: bun test apps/mobile apps/clipper packages/clipper-core apps/desktop
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=1a1790e3e4cc5bdf33dd76c20423a2c0da37c169775e08eec1663ad99311d4ac; exit=0; EXPECT=matched; output-sha256=a06de20b40911c1ad5a6296625835965390df15172a7c81a049d8de84fe8a666; output-bytes=90331; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G6: all static architecture, security, i18n, icon, motion, css, ownership, tag-sites, serializer, persisted-shape, orphan, fts, mcp-ssot, and gate-integrity checks pass
+  CHECK: bun run check:licenses && bun run check:i18n && bun run check:icons && bun run check:motion && bun run check:css-tokens && bun run check:deps && bun run check:ownership && bun run check:tag-sites && bun run check:production-wiring && bun run check:test-hygiene && bun run check:serializers && bun run check:persisted-shape && bun run check:orphans && bun run check:fts-schema && bun run check:mcp-ssot && bun run check:gate-integrity
+  EXPECT: [check:gate-integrity] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4b6198c954ef8a15d086280d6cb770c6cd9479d8c3e33f94a23915183e8ec4e4; exit=0; EXPECT=matched; output-sha256=e070ce7d3bd42a92668974fed624d870b14c3027ee16342f1b7f370893af3dc3; output-bytes=2454; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G7: uncached lint across M7 workspaces and strict code-health baseline pass cleanly
+  CHECK: bun run lint -- apps/mobile apps/clipper packages/clipper-core apps/desktop apps/web/vite.mobile-editor.config.ts packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=77a07a410dcd594c2d7d68e7470f64f1ca2c1f8637a6427ee8f3203188272b28; exit=0; EXPECT=matched; output-sha256=947b1e46bc7e70c9639fa5778b8ea91774b912f6f1b92b015297a222d7c9b8c7; output-bytes=5142; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M7-G8: production builds (web, plugins, clipper, mobile-editor) and check:artifacts SHA-256 parity pass cleanly
+  CHECK: bun run build:web && bun run build:plugins && bun run check:artifacts && bun -e 'console.log("M7_G8_ARTIFACTS_PARITY_OK")'
+  EXPECT: M7_G8_ARTIFACTS_PARITY_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=a934b9a87dfcf3715893c7e152e2673d364adbe2c82ea25416c6779095e5d601; exit=0; EXPECT=matched; output-sha256=6c1a2d9fc59185fdddce5e64e8c7ad4c4aea8bdfcca967bb15cf95ba5420f0a3; output-bytes=62028; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries

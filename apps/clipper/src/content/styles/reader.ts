@@ -342,9 +342,11 @@ export const PAGE_UI_READER_CSS = `
   border-left: 2.5px solid #d97706;
 }
 
-.ink-reader-hl-quote.emerald { border-left-color: #059669; }
-.ink-reader-hl-quote.blue { border-left-color: #2563eb; }
 .ink-reader-hl-quote.rose { border-left-color: #e11d48; }
+.ink-reader-hl-quote.emerald { border-left-color: #059669; }
+.ink-reader-hl-quote.sky { border-left-color: #0284c7; }
+.ink-reader-hl-quote.violet { border-left-color: #7c3aed; }
+.ink-reader-hl-quote.slate { border-left-color: #475569; }
 
 .ink-reader-hl-note {
   font-size: 11px;

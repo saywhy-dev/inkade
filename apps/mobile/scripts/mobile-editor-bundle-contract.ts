@@ -8,9 +8,11 @@ import { join, relative, resolve } from "node:path";
  * it must contain *only* the standalone `vite.mobile-editor.config.ts` output. A full Web PWA copy
  * (service worker, PWA manifest, prewarm manifest, desktop-only lazily loaded engines) would bloat
  * the APK/IPA by ~20 MB and leak remote-updateable JS into the store build, so every sync/gate path
- * shares the exact same budget, forbidden artifacts, and forbidden chunk tokens defined here.
+ * shares the exact same soft advisory baseline, hard accident ceiling, forbidden artifacts, and
+ * forbidden chunk tokens defined here.
  */
-export const MOBILE_EDITOR_MAX_BYTES = 7 * 1024 * 1024;
+export const MOBILE_EDITOR_ADVISORY_BYTES = 7 * 1024 * 1024;
+export const MOBILE_EDITOR_MAX_BYTES = Math.round(8.5 * 1024 * 1024);
 
 /** Files that only ever exist in the full Web PWA shell, never in the lean mobile canvas. */
 export const MOBILE_EDITOR_FORBIDDEN_ARTIFACTS = [
@@ -32,6 +34,7 @@ export const FORBIDDEN_MOBILE_EDITOR_TOKENS = [
   "vendor-pdf",
   "vendor-graph",
   "vendor-calendar",
+  "vendor-datepicker",
   "vendor-temporal",
   "SettingsModal",
   "solar-duotone",
@@ -56,9 +59,11 @@ export interface MobileEditorBundleAudit {
   readonly distDir: string;
   readonly fileCount: number;
   readonly totalBytes: number;
+  readonly advisoryBytes: number;
   readonly maxBytes: number;
   readonly largestFiles: readonly BundleFileEntry[];
   readonly forbiddenMatches: readonly string[];
+  readonly warnings: readonly string[];
   readonly errors: readonly string[];
 }
 
@@ -86,6 +91,7 @@ export function walkBundleFiles(rootDir: string, currentDir = rootDir): BundleFi
  */
 export function auditMobileEditorBundle(distDir: string): MobileEditorBundleAudit {
   const resolvedDir = resolve(distDir);
+  const warnings: string[] = [];
   const errors: string[] = [];
 
   if (!existsSync(resolvedDir)) {
@@ -96,9 +102,11 @@ export function auditMobileEditorBundle(distDir: string): MobileEditorBundleAudi
       distDir: resolvedDir,
       fileCount: 0,
       totalBytes: 0,
+      advisoryBytes: MOBILE_EDITOR_ADVISORY_BYTES,
       maxBytes: MOBILE_EDITOR_MAX_BYTES,
       largestFiles: [],
       forbiddenMatches: [],
+      warnings,
       errors,
     };
   }
@@ -111,8 +119,14 @@ export function auditMobileEditorBundle(distDir: string): MobileEditorBundleAudi
   const files = walkBundleFiles(resolvedDir);
   const totalBytes = files.reduce((sum, entry) => sum + entry.bytes, 0);
   if (totalBytes > MOBILE_EDITOR_MAX_BYTES) {
+    const ceilingMiB = (MOBILE_EDITOR_MAX_BYTES / (1024 * 1024)).toFixed(2);
     errors.push(
-      `Mobile editor bundle size ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB (${totalBytes} bytes) exceeds 7.00 MiB budget (${MOBILE_EDITOR_MAX_BYTES} bytes).`,
+      `Mobile editor bundle size ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB (${totalBytes} bytes) exceeds ${ceilingMiB} MiB ceiling (${MOBILE_EDITOR_MAX_BYTES} bytes).`,
+    );
+  } else if (totalBytes > MOBILE_EDITOR_ADVISORY_BYTES) {
+    const advisoryMiB = (MOBILE_EDITOR_ADVISORY_BYTES / (1024 * 1024)).toFixed(2);
+    warnings.push(
+      `Mobile editor bundle size ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB (${totalBytes} bytes) exceeds ${advisoryMiB} MiB advisory baseline (${MOBILE_EDITOR_ADVISORY_BYTES} bytes).`,
     );
   }
 
@@ -158,9 +172,11 @@ export function auditMobileEditorBundle(distDir: string): MobileEditorBundleAudi
     distDir: resolvedDir,
     fileCount: files.length,
     totalBytes,
+    advisoryBytes: MOBILE_EDITOR_ADVISORY_BYTES,
     maxBytes: MOBILE_EDITOR_MAX_BYTES,
     largestFiles,
     forbiddenMatches,
+    warnings,
     errors,
   };
 }

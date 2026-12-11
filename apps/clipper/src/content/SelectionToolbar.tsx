@@ -2,7 +2,7 @@ import {
   formatMarkdownBlockquote,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "./page-ui-icons.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -17,13 +17,13 @@ import { useSelectionToolbarState } from "./use-selection-toolbar.ts";
 
 export interface SelectionToolbarProps {
   readonly enabled: boolean;
-  readonly defaultHighlightColor?: HighlightColor | undefined;
+  readonly defaultHighlightColor?: CommentColor | undefined;
   readonly readerArticleEl?: HTMLElement | null | undefined;
   readonly shadowRoot?: ShadowRoot | null | undefined;
   readonly onCreateHighlight: (
     anchor: ExtractedHighlightAnchor,
-    color: HighlightColor,
-    noteMarkdown: string,
+    color: CommentColor,
+    bodyMarkdown: string,
   ) => Promise<void>;
   readonly onClipSelection: (
     anchor: ExtractedHighlightAnchor,
@@ -103,7 +103,7 @@ export function SelectionToolbar({
 
   if (!enabled || hiddenForSession || !state) return null;
 
-  const handleHighlight = async (color: HighlightColor, note = "") => {
+  const handleHighlight = async (color: CommentColor, note = "") => {
     setBusy(true);
     try {
       await onCreateHighlight(state.anchor, color, note);

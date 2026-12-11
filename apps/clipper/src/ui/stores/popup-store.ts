@@ -1,6 +1,6 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
-import type { ClipLookupResult, ClipperTemplate, HighlightColor, Space, SpaceId } from "@inkade/core";
+import type { ClipLookupResult, ClipperTemplate, CommentColor, Space, SpaceId } from "@inkade/core";
 import type { TagSuggestionItem } from "@inkade/ui/composites";
 import { create } from "zustand";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
@@ -44,7 +44,7 @@ export interface PopupStoreState {
   readonly saveSnapshot: boolean;
   readonly appendToDaily: boolean;
 
-  readonly highlightColor: HighlightColor;
+  readonly highlightColor: CommentColor;
   readonly highlightNote: string;
 
   readonly templates: readonly ClipperTemplate[];

@@ -88,7 +88,7 @@ describe("@inkade/clipper uiClipArticle URL dedupe", () => {
             found: true,
             normalizedUrl: SAMPLE_ARTICLE.url,
             document: existingDoc,
-            highlights: [],
+            comments: [],
             threadBindings: [],
           }),
         );
@@ -106,7 +106,6 @@ describe("@inkade/clipper uiClipArticle URL dedupe", () => {
             mutationId: mut.mutationId,
             status: "applied" as const,
             canonicalEntityId: entityId,
-            canonicalDocumentId: entityId,
             newVersion: existingDoc.version + 1,
             entity: { ...existingDoc, id: entityId, version: existingDoc.version + 1 },
           };

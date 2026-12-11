@@ -1,12 +1,12 @@
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { HIGHLIGHT_COLORS } from "../shared/clipper-catalog.ts";
 
 export interface HighlightColorDotsProps {
-  readonly activeColor?: HighlightColor | undefined;
+  readonly activeColor?: CommentColor | undefined;
   readonly disabled?: boolean | undefined;
   readonly markPressed?: boolean | undefined;
-  readonly onSelect: (color: HighlightColor) => void;
+  readonly onSelect: (color: CommentColor) => void;
 }
 
 export function HighlightColorDots({

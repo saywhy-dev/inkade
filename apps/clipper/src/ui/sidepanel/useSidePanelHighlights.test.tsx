@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asDocumentId, asHighlightId, asWorkspaceId } from "@inkade/core";
-import type { ClipLookupResult, DocumentHighlight } from "@inkade/core/clipper-lite";
+import {
+  asDocumentId,
+  asEntityCommentId,
+  asSpaceId,
+  type ClipLookupResult,
+  type EntityCommentRecord,
+} from "@inkade/core/clipper-lite";
 import { InkadeI18nProvider, initInkadeI18n, zhCN } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import { act, createRef, type MutableRefObject } from "react";
@@ -12,22 +17,35 @@ import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
 import { useSidePanelHighlights } from "./useSidePanelHighlights.ts";
 
-const HIGHLIGHT: DocumentHighlight = {
-  id: asHighlightId("hl_note_flush"),
-  workspaceId: asWorkspaceId("ws_1"),
-  documentId: asDocumentId("doc_note_flush"),
-  anchorKind: "quote",
-  quote: "Quoted sentence",
-  prefixContext: "",
-  suffixContext: "",
+const HIGHLIGHT: EntityCommentRecord = {
+  id: asEntityCommentId("cmt_note_flush"),
+  workspaceId: "ws_1" as EntityCommentRecord["workspaceId"],
+  spaceId: asSpaceId("spc_inbox"),
+  targetType: "document",
+  targetId: asDocumentId("doc_note_flush"),
+  parentId: null,
+  anchorKind: "text_quote",
   color: "amber",
-  noteMarkdown: "",
-  bindingId: null,
+  anchor: {
+    quote: "Quoted sentence",
+    prefixContext: "",
+    suffixContext: "",
+  },
+  bodyMarkdown: "",
   status: "open",
+  trustTier: "owner_authored",
+  authorType: "human",
+  authorId: null,
+  authorName: "",
+  bindingId: null,
+  wakeEventId: null,
+  sentToAgentAt: null,
   resolvedAt: null,
   resolvedByType: null,
+  version: 1,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-01T00:00:00.000Z",
+  deletedAt: null,
 };
 
 const LOOKUP: ClipLookupResult = {
@@ -56,14 +74,14 @@ const LOOKUP: ClipLookupResult = {
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
   } as ClipLookupResult["document"] & object,
-  highlights: [HIGHLIGHT],
+  comments: [HIGHLIGHT],
   threadBindings: [],
 };
 
-function readNoteMarkdown(init?: RequestInit): string {
+function readBodyMarkdown(init?: RequestInit): string {
   const body = typeof init?.body === "string" ? init.body : "{}";
-  const parsed = JSON.parse(body) as { readonly noteMarkdown?: unknown };
-  return typeof parsed.noteMarkdown === "string" ? parsed.noteMarkdown : "";
+  const parsed = JSON.parse(body) as { readonly bodyMarkdown?: unknown };
+  return typeof parsed.bodyMarkdown === "string" ? parsed.bodyMarkdown : "";
 }
 
 function setupDom() {
@@ -127,7 +145,7 @@ describe("@inkade/clipper side panel highlight note flush", () => {
     initInkadeI18n("zh-CN");
   });
 
-  test("S11-F11: a pending note stays dirty until highlights.update resolves, so close-flush is retryable", async () => {
+  test("S11-F11: a pending note stays dirty until comments.update resolves, so close-flush is retryable", async () => {
     const env = setupDom();
     restoreDom = env.restore;
 
@@ -136,7 +154,7 @@ describe("@inkade/clipper side panel highlight note flush", () => {
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (!url.includes("/api/v1/highlights/")) {
+      if (!url.includes("/api/v1/comments/")) {
         return Promise.reject(new Error(`Unexpected request: ${url}`));
       }
       calls += 1;
@@ -146,18 +164,22 @@ describe("@inkade/clipper side panel highlight note flush", () => {
           releaseFirst = () =>
             resolve(
               jsonResponse({
-                ...HIGHLIGHT,
-                noteMarkdown: readNoteMarkdown(init),
-                version: 2,
+                comment: {
+                  ...HIGHLIGHT,
+                  bodyMarkdown: readBodyMarkdown(init),
+                  version: 2,
+                },
               }),
             );
         });
       }
       return Promise.resolve(
         jsonResponse({
-          ...HIGHLIGHT,
-          noteMarkdown: readNoteMarkdown(init),
-          version: 2,
+          comment: {
+            ...HIGHLIGHT,
+            bodyMarkdown: readBodyMarkdown(init),
+            version: 2,
+          },
         }),
       );
     }) as unknown as typeof fetch;
@@ -213,13 +235,13 @@ describe("@inkade/clipper side panel highlight note flush", () => {
     );
   });
 
-  test("SidePanelHighlightsCard displays discussionsTitle and hides Locate/Drifted for anchorKind='document'", () => {
-    const docDiscussion: DocumentHighlight = {
+  test("SidePanelHighlightsCard displays discussionsTitle and hides Locate/Drifted for anchorKind='entity'", () => {
+    const docDiscussion: EntityCommentRecord = {
       ...HIGHLIGHT,
-      id: asHighlightId("hl_doc_panel"),
-      anchorKind: "document",
-      quote: "",
-      noteMarkdown: "General thoughts on this clip",
+      id: asEntityCommentId("cmt_doc_panel"),
+      anchorKind: "entity",
+      anchor: null,
+      bodyMarkdown: "General thoughts on this clip",
     };
 
     const markup = renderToStaticMarkup(
@@ -228,7 +250,7 @@ describe("@inkade/clipper side panel highlight note flush", () => {
           busyHlId={null}
           driftedHighlightIds={[docDiscussion.id]}
           highlights={[docDiscussion, HIGHLIGHT]}
-          noteDrafts={{ [docDiscussion.id]: docDiscussion.noteMarkdown }}
+          noteDrafts={{ [docDiscussion.id]: docDiscussion.bodyMarkdown }}
           noteSaveStates={{}}
           onDelete={() => undefined}
           onFlushNoteNow={() => undefined}
@@ -239,7 +261,7 @@ describe("@inkade/clipper side panel highlight note flush", () => {
       </InkadeI18nProvider>,
     );
 
-    expect(markup).toContain(zhCN.document.discussionsTitle);
+    expect(markup).toContain(zhCN.clipper.discussionsTitle);
     expect(markup).toContain("Quoted sentence");
     // Only the quote highlight renders the Locate-on-page button (not the document discussion).
     const locateAttr = `aria-label="${zhCN.clipper.sidePanelLocateHighlight}"`;

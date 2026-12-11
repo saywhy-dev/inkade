@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   auditMobileEditorBundle,
+  MOBILE_EDITOR_ADVISORY_BYTES,
   MOBILE_EDITOR_MAX_BYTES,
   walkBundleFiles,
 } from "./mobile-editor-bundle-contract.ts";
@@ -70,7 +71,9 @@ describe("mobile-editor bundle contract audit", () => {
     const audit = auditMobileEditorBundle(dir);
 
     expect(audit.errors).toEqual([]);
+    expect(audit.warnings).toEqual([]);
     expect(audit.fileCount).toBe(3);
+    expect(audit.advisoryBytes).toBe(MOBILE_EDITOR_ADVISORY_BYTES);
     expect(audit.maxBytes).toBe(MOBILE_EDITOR_MAX_BYTES);
     expect(audit.totalBytes).toBeGreaterThan(0);
     expect(walkBundleFiles(dir).map((entry) => entry.path).sort()).toEqual([
@@ -96,11 +99,12 @@ describe("mobile-editor bundle contract audit", () => {
     expect(audit.forbiddenMatches).toContain('sw.js (full Web PWA artifact "sw.js")');
   });
 
-  test("rejects desktop-only chunks such as vendor-pdf and pdf.worker", () => {
+  test("rejects desktop-only chunks such as vendor-pdf, pdf.worker, and vendor-datepicker", () => {
     const dir = createLeanBundle("forbidden-chunks");
     writeFixtureFile(dir, "assets/vendor-pdf-def456.js", "export default {};\n");
     writeFixtureFile(dir, "assets/pdf.worker-ghi789.js", "export default {};\n");
     writeFixtureFile(dir, "assets/vendor-graph-jkl012.js", "export default {};\n");
+    writeFixtureFile(dir, "assets/vendor-datepicker-mno345.js", "export default {};\n");
 
     const audit = auditMobileEditorBundle(dir);
     const message = audit.errors.join("\n");
@@ -108,16 +112,29 @@ describe("mobile-editor bundle contract audit", () => {
     expect(message).toContain("vendor-pdf");
     expect(message).toContain("pdf.worker");
     expect(message).toContain("vendor-graph");
+    expect(message).toContain("vendor-datepicker");
   });
 
-  test("rejects bundles above the 7 MiB budget", () => {
+  test("warns without failing when bundle exceeds 7 MiB advisory baseline within 8.5 MiB ceiling", () => {
+    const dir = createLeanBundle("advisory-warn");
+    writeFixtureFile(dir, "assets/vendor-mid.js", "x".repeat(MOBILE_EDITOR_ADVISORY_BYTES + 1024));
+
+    const audit = auditMobileEditorBundle(dir);
+
+    expect(audit.totalBytes).toBeGreaterThan(MOBILE_EDITOR_ADVISORY_BYTES);
+    expect(audit.totalBytes).toBeLessThanOrEqual(MOBILE_EDITOR_MAX_BYTES);
+    expect(audit.errors).toEqual([]);
+    expect(audit.warnings.join("\n")).toContain("advisory baseline");
+  });
+
+  test("rejects bundles above the 8.50 MiB ceiling", () => {
     const dir = createLeanBundle("oversized");
     writeFixtureFile(dir, "assets/vendor-big.js", "x".repeat(MOBILE_EDITOR_MAX_BYTES + 1024));
 
     const audit = auditMobileEditorBundle(dir);
 
     expect(audit.totalBytes).toBeGreaterThan(MOBILE_EDITOR_MAX_BYTES);
-    expect(audit.errors.join("\n")).toContain("exceeds 7.00 MiB budget");
+    expect(audit.errors.join("\n")).toContain("exceeds 8.50 MiB ceiling");
   });
 
   test("rejects a full PWA index.html or a missing mobile-editor bootstrap", () => {

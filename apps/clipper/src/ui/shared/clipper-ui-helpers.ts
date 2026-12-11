@@ -4,8 +4,8 @@ import {
   isNeutralHostKind,
   type AdeKind,
   type AdeThreadStatus,
+  type CommentColor,
   type DocumentId,
-  type HighlightColor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { formatQueueItemErrorText } from "../../core/offline-queue-policy.ts";
@@ -69,7 +69,7 @@ export function formatSummaryAsCallout(summary: string): string {
   return `> [!NOTE]\n${formatMarkdownBlockquote(cleaned)}`;
 }
 
-export function getHighlightColorLabel(t: ClipperTranslateFn, color: HighlightColor): string {
+export function getHighlightColorLabel(t: ClipperTranslateFn, color: CommentColor): string {
   return t(findCatalogOption(HIGHLIGHT_COLORS, color).labelKey);
 }
 
@@ -85,6 +85,8 @@ const THREAD_STATUS_KEYS = {
   completed: "common.statusCompleted",
   failed: "common.statusFailed",
   archived: "common.statusArchived",
+  canceled: "clipper.adeStatusCanceled",
+  expired: "clipper.adeStatusExpired",
 } as const satisfies Record<AdeThreadStatus, string>;
 
 export function getThreadStatusLabel(t: ClipperTranslateFn, status: AdeThreadStatus): string {

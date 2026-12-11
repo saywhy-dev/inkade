@@ -2,7 +2,7 @@ import { inferClipImageFilename } from "@inkade/clipper-core";
 import { sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
-import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
+import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
 import {
   buildDeterministicAttachmentDownloadUrl,
@@ -277,7 +277,7 @@ export async function mirrorImagesAndPatchDocument(
   const hasMarkdownChanges = prepared.updatedMarkdown !== input.originalMarkdown;
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractReferencedAttachmentIds(prepared.updatedMarkdown),
+      ...extractClipperReferencedAttachmentIds(prepared.updatedMarkdown),
       ...prepared.preparedImages.map((img) => img.attachmentId),
       ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
     ]),

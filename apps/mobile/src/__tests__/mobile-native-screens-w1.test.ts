@@ -2,17 +2,19 @@ import { describe, expect, test } from "bun:test";
 import {
   asApprovalId,
   asDocumentId,
-  asDocumentTaskId,
-  asHighlightId,
-  asOutlineNodeId,
+  asEntityCommentId,
   asSpaceId,
+  asTaskId,
   asThreadBindingId,
+  asWorkflowStateId,
   asWorkspaceId,
   type AdeThreadBinding,
   type DocumentSummary,
+  type EntityCommentListItem,
   type Space,
-  type WorkspaceHighlightItem,
-  type WorkspaceTaskItem,
+  type TaskPriority,
+  type TaskRecord,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import {
   buildMobileInboxItems,
@@ -26,20 +28,22 @@ import {
 import {
   buildDocumentMetaSignals,
   filterAndSortLibraryDocuments,
-  filterLibraryHighlights,
+  filterLibraryComments,
 } from "../features/library/library-helpers.ts";
 import {
   highlightQueryInSnippet,
   mergeSearchResults,
 } from "../features/search/search-helpers.ts";
 import {
-  buildTaskPatchTarget,
   computeTomorrowIsoDate,
+  enrichTasksForProjection,
   flattenTaskSections,
   getTaskEffectiveDate,
   groupMobileTasks,
   isTaskOverdue,
+  isTaskRecordDone,
   resolveTaskPriorityLabelKey,
+  resolveTaskRowMicroIndicators,
 } from "../features/tasks/task-helpers.ts";
 import type { MobileOfflineSearchResult } from "../storage/sync-sqlite-store.ts";
 
@@ -96,96 +100,123 @@ function makeDoc(
   return { ...base, kind: "article" };
 }
 
-function makeHighlight(
+function makeComment(
   id: string,
-  overrides: Partial<WorkspaceHighlightItem> = {},
-): WorkspaceHighlightItem {
+  overrides: Partial<EntityCommentListItem> = {},
+): EntityCommentListItem {
   return {
-    id: asHighlightId(id),
+    id: asEntityCommentId(id),
     workspaceId: WS_ID,
-    documentId: asDocumentId("doc_1"),
-    anchorKind: "quote",
-    quote: `Quote ${id}`,
-    prefixContext: "",
-    suffixContext: "",
+    spaceId: SPACE_WORK,
+    targetType: "document",
+    targetId: asDocumentId("doc_1"),
+    parentId: null,
+    anchorKind: "text_quote",
     color: "amber",
-    noteMarkdown: "",
+    anchor: { quote: `Quote ${id}`, anchorStatus: "anchored" },
+    bodyMarkdown: "",
+    authorType: "human",
+    authorId: null,
+    authorName: "Alice",
+    trustTier: "owner_authored",
     bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     status: "open",
-    anchorStatus: "anchored",
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: "2026-12-05T10:00:00.000Z",
     updatedAt: "2026-12-05T10:00:00.000Z",
-    documentTitle: "Source Doc",
-    documentKind: "article",
-    spaceId: SPACE_WORK,
-    documentTags: [],
+    deletedAt: null,
+    targetTitle: "Source Doc",
+    targetTags: [],
     ...overrides,
   };
 }
 
+const STATE_TODO: WorkflowStateRecord = {
+  id: asWorkflowStateId("wst_todo"),
+  workspaceId: WS_ID,
+  scopeType: "workspace",
+  scopeId: null,
+  name: "Todo",
+  category: "unstarted",
+  color: "slate",
+  position: 0,
+  isDefault: true,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+};
+
+const STATE_DONE: WorkflowStateRecord = {
+  ...STATE_TODO,
+  id: asWorkflowStateId("wst_done"),
+  name: "Done",
+  category: "completed",
+  color: "emerald",
+  position: 1,
+  isDefault: false,
+};
+
 function makeTask(
   id: string,
   options: {
-    readonly checked?: boolean;
+    readonly completed?: boolean;
     readonly scheduledDate?: string | null | undefined;
     readonly dueDate?: string | null | undefined;
-    readonly dailyDate?: string | null;
-    readonly priority?: "p1" | "p2" | "p3" | "p4" | null;
+    readonly priority?: TaskPriority;
     readonly spaceId?: ReturnType<typeof asSpaceId>;
-    readonly sourceEngine?: "outline" | "markdown";
-    readonly blockKey?: string;
-    readonly lineIndex?: number;
     readonly updatedAt?: string;
     readonly completedAt?: string | null;
     readonly title?: string;
+    readonly delegatedBindingId?: ReturnType<typeof asThreadBindingId> | null;
+    readonly recurrenceRule?: string | null;
   } = {},
-): WorkspaceTaskItem {
-  const docId = asDocumentId(`doc_${id}`);
-  const nodeId = asOutlineNodeId(`nod_${id}`);
+): TaskRecord {
   const updatedAt = options.updatedAt ?? "2026-12-05T10:00:00.000Z";
-  const text = options.title ?? `Task ${id}`;
+  const completed = options.completed ?? Boolean(options.completedAt);
   return {
-    ...(options.sourceEngine === "markdown"
-      ? {
-          taskId: asDocumentTaskId(`tsk_${id}`),
-          sourceEngine: "markdown" as const,
-          blockKey: options.blockKey ?? `blk_${id}`,
-          lineIndex: options.lineIndex ?? 4,
-        }
-      : {
-          sourceEngine: "outline" as const,
-        }),
-    node: {
-      id: nodeId,
-      documentId: docId,
-      parentNodeId: null,
-      orderKey: "a0",
-      contentMarkdown: text,
-      contentText: text,
-      checked: options.checked ?? false,
-      collapsed: false,
-      authorType: "human",
-      authorId: null,
-      sourceBindingId: null,
-      priority: options.priority ?? null,
-      ...("scheduledDate" in options ? { scheduledDate: options.scheduledDate } : {}),
-      ...("dueDate" in options ? { dueDate: options.dueDate } : {}),
-      completedAt: options.completedAt ?? null,
-      createdAt: "2026-12-01T10:00:00.000Z",
-      updatedAt,
-      deletedAt: null,
-    },
-    document: {
-      id: docId,
-      title: `Doc ${id}`,
-      kind: options.sourceEngine === "markdown" ? "article" : "outline",
-      spaceId: options.spaceId ?? SPACE_WORK,
-      dailyDate: options.dailyDate ?? null,
-      tags: [],
-    },
-    bindings: [],
+    id: asTaskId(id),
+    workspaceId: WS_ID,
+    spaceId: options.spaceId ?? SPACE_WORK,
+    projectId: null,
+    milestoneId: null,
+    parentTaskId: null,
+    treeDepth: 0,
+    sequenceNumber: 1,
+    taskKey: null,
+    orderKey: "a0",
+    title: options.title ?? `Task ${id}`,
+    descriptionMarkdown: "",
+    descriptionText: "",
+    statusId: completed ? STATE_DONE.id : STATE_TODO.id,
+    cancelRevertStatusId: null,
+    priority: options.priority ?? "none",
+    assigneeId: null,
+    delegatedBindingId: options.delegatedBindingId ?? null,
+    reporterId: null,
+    estimate: null,
+    scheduledDate: options.scheduledDate ?? null,
+    scheduledSlot: null,
+    scheduledStartMin: null,
+    durationMin: null,
+    dueDate: options.dueDate ?? null,
+    dueTimeMin: null,
+    timezone: "UTC",
+    recurrenceRule: options.recurrenceRule ?? null,
+    recurrenceMode: "schedule",
+    spawnedNextTaskId: null,
+    sourceKind: "native",
+    trustTier: "owner_authored",
+    properties: null,
+    tags: [],
+    version: 1,
+    completedAt: completed ? (options.completedAt ?? updatedAt) : null,
+    canceledAt: null,
+    trashedAt: null,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    updatedAt,
   };
 }
 
@@ -196,9 +227,9 @@ function makeThreadBinding(
   return {
     id: asThreadBindingId(id),
     workspaceId: WS_ID,
-    documentId: asDocumentId("doc_1"),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: SPACE_WORK,
+    target: { entityType: "document", entityId: asDocumentId("doc_1") },
+    targetTitle: "Doc 1",
     adeKind: "codex",
     externalWorkspaceId: null,
     externalThreadId: `ext_${id}`,
@@ -209,6 +240,11 @@ function makeThreadBinding(
     unreadResult: false,
     lastSyncedAt: "2026-12-05T10:00:00.000Z",
     createdAt: "2026-12-05T09:00:00.000Z",
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
+    activities: [],
     ...overrides,
   };
 }
@@ -239,8 +275,8 @@ describe("Library helpers: filtering, sorting, highlights feed & metadata cap", 
         createdAt: "2026-12-06T08:00:00.000Z",
       }),
       makeDoc("doc_sys", {
-        title: "Internal Tasks Inbox",
-        visibility: "tasks_inbox",
+        title: "Internal System Doc",
+        visibility: "system_hidden",
         spaceId: SPACE_WORK,
       }),
       makeDoc("doc_trash_1", {
@@ -253,7 +289,7 @@ describe("Library helpers: filtering, sorting, highlights feed & metadata cap", 
       }),
     ];
 
-    // Default active list: excludes system_hidden/tasks_inbox & trashed; pinned first then updatedAt desc
+    // Default active list: excludes system_hidden & trashed; pinned first then updatedAt desc
     const activeByUpdated = filterAndSortLibraryDocuments(docs);
     expect(activeByUpdated.map((d) => d.id)).toEqual([
       asDocumentId("doc_b"),
@@ -292,34 +328,34 @@ describe("Library helpers: filtering, sorting, highlights feed & metadata cap", 
     ]);
   });
 
-  test("filters Global Highlights Feed (G2) by space and color in newest-first order", () => {
-    const highlights = [
-      makeHighlight("hl_1", {
+  test("filters Global Comments Feed by space and color in newest-first order", () => {
+    const comments = [
+      makeComment("cmt_1", {
         spaceId: SPACE_WORK,
         color: "amber",
         createdAt: "2026-12-01T10:00:00.000Z",
       }),
-      makeHighlight("hl_2", {
+      makeComment("cmt_2", {
         spaceId: SPACE_WORK,
-        color: "blue",
+        color: "sky",
         createdAt: "2026-12-06T10:00:00.000Z",
       }),
-      makeHighlight("hl_3", {
+      makeComment("cmt_3", {
         spaceId: SPACE_READING,
-        color: "blue",
+        color: "sky",
         createdAt: "2026-12-07T10:00:00.000Z",
       }),
     ];
 
-    expect(filterLibraryHighlights(highlights).map((h) => h.id)).toEqual([
-      asHighlightId("hl_3"),
-      asHighlightId("hl_2"),
-      asHighlightId("hl_1"),
+    expect(filterLibraryComments(comments).map((c) => c.id)).toEqual([
+      asEntityCommentId("cmt_3"),
+      asEntityCommentId("cmt_2"),
+      asEntityCommentId("cmt_1"),
     ]);
 
     expect(
-      filterLibraryHighlights(highlights, { spaceId: SPACE_WORK, color: "blue" }).map((h) => h.id),
-    ).toEqual([asHighlightId("hl_2")]);
+      filterLibraryComments(comments, { spaceId: SPACE_WORK, color: "sky" }).map((c) => c.id),
+    ).toEqual([asEntityCommentId("cmt_2")]);
   });
 
   test("caps document row metadata to <= 3 signals and prefers first tag over kind", () => {
@@ -354,53 +390,52 @@ describe("Library helpers: filtering, sorting, highlights feed & metadata cap", 
   });
 });
 
-describe("Task helpers: bucketing, defer calendar math & dual-engine patch routing", () => {
-  test("groups tasks into Today (with overdue first), Upcoming, No Date, and Completed", () => {
+describe("Task helpers: bucketing, defer calendar math & V2 workflow classification", () => {
+  test("groups first-class TaskRecord items into Today (with overdue first), Upcoming, No Date, and Completed", () => {
     const todayIso = "2026-12-07";
-    const tasks: readonly WorkspaceTaskItem[] = [
+    const statesById = new Map([
+      [STATE_TODO.id, STATE_TODO],
+      [STATE_DONE.id, STATE_DONE],
+    ]);
+    const records: readonly TaskRecord[] = [
       makeTask("overdue", { scheduledDate: "2026-12-05", priority: "p3" }),
       makeTask("today_p2", { scheduledDate: "2026-12-07", priority: "p2" }),
       makeTask("today_p1", { dueDate: "2026-12-07", priority: "p1" }),
-      makeTask("daily_inherited", { dailyDate: "2026-12-07", priority: "p4" }),
       makeTask("upcoming_later", { scheduledDate: "2026-12-12" }),
       makeTask("upcoming_tomorrow", { scheduledDate: "2026-12-08" }),
-      makeTask("anytime_explicit", { scheduledDate: null, dailyDate: "2026-12-07" }),
       makeTask("no_date_p1", { priority: "p1" }),
-      makeTask("done_old", { checked: true, completedAt: "2026-12-06T08:00:00.000Z" }),
-      makeTask("done_new", { checked: true, completedAt: "2026-12-07T09:00:00.000Z" }),
+      makeTask("done_old", { completed: true, completedAt: "2026-12-06T08:00:00.000Z" }),
+      makeTask("done_new", { completed: true, completedAt: "2026-12-07T09:00:00.000Z" }),
     ];
+    const tasks = enrichTasksForProjection(records, statesById);
 
     const sections = groupMobileTasks(tasks, { todayIso });
     expect(sections.map((s) => s.key)).toEqual(["today", "upcoming", "no_date", "completed"]);
 
-    expect(sections[0]?.items.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_overdue"),
-      asOutlineNodeId("nod_today_p1"),
-      asOutlineNodeId("nod_today_p2"),
-      asOutlineNodeId("nod_daily_inherited"),
+    expect(sections[0]?.items.map((t) => t.id)).toEqual([
+      asTaskId("overdue"),
+      asTaskId("today_p1"),
+      asTaskId("today_p2"),
     ]);
-    expect(sections[1]?.items.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_upcoming_tomorrow"),
-      asOutlineNodeId("nod_upcoming_later"),
+    expect(sections[1]?.items.map((t) => t.id)).toEqual([
+      asTaskId("upcoming_tomorrow"),
+      asTaskId("upcoming_later"),
     ]);
-    expect(sections[2]?.items.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_no_date_p1"),
-      asOutlineNodeId("nod_anytime_explicit"),
-    ]);
-    expect(sections[3]?.items.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_done_new"),
-      asOutlineNodeId("nod_done_old"),
+    expect(sections[2]?.items.map((t) => t.id)).toEqual([asTaskId("no_date_p1")]);
+    expect(sections[3]?.items.map((t) => t.id)).toEqual([
+      asTaskId("done_new"),
+      asTaskId("done_old"),
     ]);
 
     expect(isTaskOverdue(tasks[0]!, todayIso)).toBe(true);
     expect(isTaskOverdue(tasks[1]!, todayIso)).toBe(false);
-    expect(getTaskEffectiveDate(tasks[6]!)).toBeNull();
+    expect(getTaskEffectiveDate(tasks[5]!)).toBeNull();
     expect(resolveTaskPriorityLabelKey("p1")).toBe("tasks.priorityShortP1");
-    expect(resolveTaskPriorityLabelKey(null)).toBeNull();
+    expect(resolveTaskPriorityLabelKey("none")).toBeNull();
 
     const flattened = flattenTaskSections(sections);
     expect(flattened.filter((r) => r.kind === "header")).toHaveLength(4);
-    expect(flattened.filter((r) => r.kind === "task")).toHaveLength(10);
+    expect(flattened.filter((r) => r.kind === "task")).toHaveLength(8);
   });
 
   test("computes tomorrow ISO date cleanly across month-end, leap year, and year boundaries", () => {
@@ -412,35 +447,14 @@ describe("Task helpers: bucketing, defer calendar math & dual-engine patch routi
     expect(computeTomorrowIsoDate("2026-12-31")).toBe("2027-01-01");
   });
 
-  test("routes markdown tasks vs outline tasks to their respective local-first mutation targets", () => {
-    const mdTask = makeTask("md1", {
-      sourceEngine: "markdown",
-      blockKey: "blk_md_7",
-      lineIndex: 11,
-      title: "Ship native tasks",
+  test("resolves workflow state completion and micro-indicators on first-class tasks", () => {
+    const delegated = makeTask("delegated_1", {
+      delegatedBindingId: asThreadBindingId("thr_dev"),
+      recurrenceRule: "weekly",
     });
-    const outlineTask = makeTask("out1", {
-      sourceEngine: "outline",
-      dailyDate: "2026-12-07",
-    });
-
-    expect(buildTaskPatchTarget(mdTask)).toEqual({
-      engine: "markdown",
-      documentId: asDocumentId("doc_md1"),
-      selector: {
-        blockKey: "blk_md_7",
-        title: "Ship native tasks",
-        lineIndex: 11,
-      },
-      taskId: asDocumentTaskId("tsk_md1"),
-    });
-
-    expect(buildTaskPatchTarget(outlineTask)).toEqual({
-      engine: "outline",
-      documentId: asDocumentId("doc_out1"),
-      nodeId: asOutlineNodeId("nod_out1"),
-      dailyDate: "2026-12-07",
-    });
+    expect(resolveTaskRowMicroIndicators(delegated)).toEqual(["recurrence", "delegate"]);
+    expect(isTaskRecordDone(delegated, STATE_TODO)).toBe(false);
+    expect(isTaskRecordDone(delegated, STATE_DONE)).toBe(true);
   });
 });
 

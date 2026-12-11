@@ -6,6 +6,7 @@ import {
   asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   PROPERTY_OPTION_COLORS,
   type Space,
   type SyncPullResponse,
@@ -143,7 +144,7 @@ function makeTestWhoami(overrides?: Partial<WhoAmIScopeResponse>): WhoAmIScopeRe
       allowedSpaceIds: "*",
       includeDescendants: true,
       tagAllowlist: null,
-      allowedKinds: null,
+      allowedEntityTypes: null,
       denyHardDelete: true,
     },
     ...overrides,
@@ -480,7 +481,8 @@ describe("apps/mobile thin-shell core logic", () => {
         entityType: "document",
         entityId: docId,
         spaceId: asSpaceId("spc_inbox"),
-        documentId: docId,
+        scopeRootType: "document",
+        scopeRootId: docId,
         syncSeq: 0,
         version: 1,
         updatedAt: nowIso,
@@ -516,7 +518,8 @@ describe("apps/mobile thin-shell core logic", () => {
           typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
         if (url.endsWith("/api/v1/sync/push")) {
           const pushRes: SyncPushResponse = {
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_sql",
             serverCurrentSeq: 2,
             results: [
@@ -538,7 +541,8 @@ describe("apps/mobile thin-shell core logic", () => {
           );
         }
         const pullRes: SyncPullResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_sql",
           syncEpoch: "ep_sql",
           serverCurrentSeq: 2,
@@ -1032,7 +1036,8 @@ describe("apps/mobile thin-shell core logic", () => {
         const pushRes: SyncPushResponse =
           phase === "403_first"
             ? {
-                protocolVersion: 1,
+                protocolVersion: 2,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                 syncEpoch: "ep_1",
                 serverCurrentSeq: 2,
                 results: [
@@ -1055,7 +1060,8 @@ describe("apps/mobile thin-shell core logic", () => {
                 ],
               }
             : {
-                protocolVersion: 1,
+                protocolVersion: 2,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                 syncEpoch: "ep_1",
                 serverCurrentSeq: 3,
                 results: [
@@ -1078,7 +1084,8 @@ describe("apps/mobile thin-shell core logic", () => {
       }
       if (url.endsWith("/api/v1/sync/pull")) {
         const pullRes: SyncPullResponse = {
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "ep_1",
           serverCurrentSeq: 3,

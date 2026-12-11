@@ -1,7 +1,6 @@
-import type { AdeThreadBinding, DocumentId, SpaceId } from "@inkade/core";
+import type { AdeThreadBinding, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInfiniteInkadeDocuments,
   useInkadeSpaces,
   useInkadeThreadBindings,
   useSyncEngineState,
@@ -63,16 +62,11 @@ export function useThreadsTabState(params: {
   const syncState = useSyncEngineState();
   const threadsQuery = useInkadeThreadBindings();
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const docsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });
 
   const activeSpaces = useMemo(() => selectActiveSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
   const spaceNameById = useMemo(
     () => new Map<SpaceId, string>(activeSpaces.map((space) => [space.id, space.name])),
     [activeSpaces],
-  );
-  const docSpaceById = useMemo(
-    () => new Map<DocumentId, SpaceId>(docsQuery.documents.map((doc) => [doc.id, doc.spaceId])),
-    [docsQuery.documents],
   );
   const allBindings = useMemo(() => threadsQuery.data ?? [], [threadsQuery.data]);
   const adeScopedBindings = useMemo(
@@ -122,19 +116,15 @@ export function useThreadsTabState(params: {
     setAdeFilter,
     setSelectedBinding,
     activeSelectedBinding,
-    activeSelectedDocSpaceId: activeSelectedBinding
-      ? (docSpaceById.get(activeSelectedBinding.documentId) ?? null)
-      : null,
+    activeSelectedTargetSpaceId: activeSelectedBinding?.spaceId ?? null,
     refreshing,
     hapticsEnabled,
     activeSpaces,
     spaceNameById,
-    docSpaceById,
     allBindings,
     filteredBindings,
     segmentOptions,
     threadsQuery,
-    docsQuery,
     syncStatus: resolveMobileSyncDotStatus({
       isOnline,
       syncPhase: syncState?.phase,

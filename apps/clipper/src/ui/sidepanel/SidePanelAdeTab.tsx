@@ -1,6 +1,6 @@
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import type { EditorWorkspaceDocSummary } from "@inkade/editor/core";
-import type { DocumentId } from "@inkade/core";
+import { asDocumentId, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AdePlatformBadge,
@@ -252,14 +252,16 @@ export function SidePanelAdeTab({
                     </p>
                   ) : null}
                 </div>
-                <Button
-                  className="h-auto shrink-0 px-1 py-0 text-xs"
-                  onClick={() => onOpenDoc(binding.documentId)}
-                  size="xs"
-                  variant="link"
-                >
-                  {t("clipper.openInInkade")}
-                </Button>
+                {binding.target.entityType === "document" ? (
+                  <Button
+                    className="h-auto shrink-0 px-1 py-0 text-xs"
+                    onClick={() => onOpenDoc(asDocumentId(binding.target.entityId))}
+                    size="xs"
+                    variant="link"
+                  >
+                    {t("clipper.openInInkade")}
+                  </Button>
+                ) : null}
               </div>
             </div>
           ))

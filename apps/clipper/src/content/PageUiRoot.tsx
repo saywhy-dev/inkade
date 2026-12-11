@@ -4,10 +4,10 @@ import {
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
 import type {
-  DocumentHighlight,
+  CommentColor,
   DocumentId,
-  HighlightColor,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
 } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,8 +34,8 @@ import { useReaderState } from "./use-reader-state.ts";
 
 export interface PageUiControllerHandles {
   pushToast: PushToast;
-  setHighlightsState: (docId: DocumentId | undefined, items: readonly DocumentHighlight[]) => void;
-  scrollToHighlight: (highlightId: HighlightId) => boolean;
+  setHighlightsState: (docId: DocumentId | undefined, items: readonly EntityCommentRecord[]) => void;
+  scrollToHighlight: (highlightId: EntityCommentId) => boolean;
   startRegionPicker: () => void;
   toggleReader: () => void;
 }
@@ -56,7 +56,7 @@ export function PageUiRoot({
 }: {
   readonly shadowRoot: ShadowRoot;
   readonly initialFloatingToolbar: boolean;
-  readonly initialHighlightColor: HighlightColor;
+  readonly initialHighlightColor: CommentColor;
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
   readonly initialReaderFontFamily: ClipperReaderFontFamily;
@@ -184,11 +184,11 @@ export function PageUiRoot({
   const handleAskAde = useCallback(
     async (
       anchor: {
-        readonly url?: string;
-        readonly title?: string;
+        readonly url?: string | undefined;
+        readonly title?: string | undefined;
         readonly quote: string;
-        readonly prefixContext?: string;
-        readonly suffixContext?: string;
+        readonly prefixContext?: string | undefined;
+        readonly suffixContext?: string | undefined;
       },
       prompt?: string,
     ) => {

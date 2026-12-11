@@ -2,35 +2,40 @@ import {
   asSpaceId,
   formatRelativeTime,
   projectLibraryDocuments,
+  type CommentAnchorKind,
+  type CommentColor,
   type DocumentKind,
   type DocumentStatus,
   type DocumentSummary,
-  type HighlightAnchorKind,
-  type HighlightColor,
+  type EntityCommentListItem,
   type LibraryProjectionSortField,
   type Space,
   type SpaceId,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
-export type LibraryViewMode = "documents" | "highlights" | "tasks" | "trash";
+
+export type LibraryViewMode = "documents" | "projects" | "highlights" | "tasks" | "trash";
 export type LibrarySortMode = "updated" | "created" | "title";
 export type LibraryKindFilter = "all" | DocumentKind;
 
-export type HighlightColorLabelKey =
+export type CommentColorLabelKey =
   | "mobile.highlights.colorAmber"
   | "mobile.highlights.colorEmerald"
-  | "mobile.highlights.colorBlue"
-  | "mobile.highlights.colorRose";
+  | "mobile.highlights.colorRose"
+  | "mobile.comments.colorSky"
+  | "mobile.comments.colorViolet"
+  | "mobile.comments.colorSlate";
 
-export const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<Record<HighlightColor, HighlightColorLabelKey>> = {
+export const COMMENT_COLOR_LABEL_KEYS: Readonly<Record<CommentColor, CommentColorLabelKey>> = {
   amber: "mobile.highlights.colorAmber",
-  emerald: "mobile.highlights.colorEmerald",
-  blue: "mobile.highlights.colorBlue",
   rose: "mobile.highlights.colorRose",
+  emerald: "mobile.highlights.colorEmerald",
+  sky: "mobile.comments.colorSky",
+  violet: "mobile.comments.colorViolet",
+  slate: "mobile.comments.colorSlate",
 };
 
-export function resolveHighlightColorLabelKey(color: HighlightColor): HighlightColorLabelKey {
-  return HIGHLIGHT_COLOR_LABEL_KEYS[color];
+export function resolveCommentColorLabelKey(color: CommentColor): CommentColorLabelKey {
+  return COMMENT_COLOR_LABEL_KEYS[color];
 }
 
 export function parseLibraryViewParam(
@@ -38,8 +43,10 @@ export function parseLibraryViewParam(
 ): LibraryViewMode | null {
   const first = typeof raw === "string" ? raw : raw?.[0];
   const normalized = typeof first === "string" ? first.trim().toLowerCase() : "";
+  if (normalized === "comments") return "highlights";
   if (
     normalized === "documents" ||
+    normalized === "projects" ||
     normalized === "highlights" ||
     normalized === "tasks" ||
     normalized === "trash"
@@ -68,10 +75,10 @@ export interface LibraryDocumentsFilter {
   readonly untitledFallback?: string | undefined;
 }
 
-export interface LibraryHighlightsFilter {
+export interface LibraryCommentsFilter {
   readonly spaceId?: SpaceId | null | undefined;
-  readonly color?: HighlightColor | null | undefined;
-  readonly anchorKind?: HighlightAnchorKind | null | undefined;
+  readonly color?: CommentColor | null | undefined;
+  readonly anchorKind?: CommentAnchorKind | null | undefined;
 }
 
 export type DocumentSolarIconName =
@@ -176,11 +183,13 @@ export function resolveDocumentStatusBadgeSpec(
   return DOCUMENT_STATUS_BADGE_SPECS[status] ?? null;
 }
 
-export function isDocumentDiscussionHighlight(hl: {
-  readonly anchorKind?: HighlightAnchorKind | undefined;
-  readonly quote: string;
+export function isEntityDiscussionComment(comment: {
+  readonly anchorKind?: CommentAnchorKind | undefined;
+  readonly anchor?: { readonly quote?: string | undefined } | null | undefined;
+  readonly quote?: string | undefined;
 }): boolean {
-  return hl.anchorKind === "document" || hl.quote.trim().length === 0;
+  const quoteText = comment.anchor?.quote ?? comment.quote ?? "";
+  return comment.anchorKind === "entity" || quoteText.trim().length === 0;
 }
 
 export interface DocumentRowMetaSignal {
@@ -230,20 +239,21 @@ export function filterAndSortLibraryDocuments(
 }
 
 /**
- * Filters and sorts Global Highlights Feed (G2) items by space and optional highlight color.
+ * Filters and sorts V2 Entity Comment feed items by space, comment color, and anchor kind.
  */
-export function filterLibraryHighlights(
-  highlights: readonly WorkspaceHighlightItem[],
-  filter: LibraryHighlightsFilter = {},
-): readonly WorkspaceHighlightItem[] {
+export function filterLibraryComments(
+  comments: readonly EntityCommentListItem[],
+  filter: LibraryCommentsFilter = {},
+): readonly EntityCommentListItem[] {
   const spaceId = filter.spaceId ?? null;
   const color = filter.color ?? null;
   const anchorKind = filter.anchorKind ?? null;
 
-  const matched = highlights.filter((item) => {
+  const matched = comments.filter((item) => {
+    if (item.deletedAt !== null) return false;
     if (spaceId && item.spaceId !== spaceId) return false;
     if (color && item.color !== color) return false;
-    if (anchorKind && (item.anchorKind ?? "quote") !== anchorKind) return false;
+    if (anchorKind && item.anchorKind !== anchorKind) return false;
     return true;
   });
 

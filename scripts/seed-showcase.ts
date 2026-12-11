@@ -148,7 +148,7 @@ async function seedHeroDoc(
       targetType: "document",
       targetId: updated.id,
       anchorKind: "text_quote",
-      anchor: { exact: hlSpec.quote },
+      anchor: { quote: hlSpec.quote },
       color: hlSpec.color,
       bodyMarkdown: hlSpec.noteMarkdown || hlSpec.quote,
     });

@@ -94,6 +94,7 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
     const remoteHits: readonly SearchHit[] = [
       {
         entityType: "document",
+        entityId: "doc_shared",
         documentId: asDocumentId("doc_shared"),
         nodeId: null,
         title: "Enterprise Sync Plan",
@@ -106,6 +107,7 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
       },
       {
         entityType: "document",
+        entityId: "doc_remote_only",
         documentId: asDocumentId("doc_remote_only"),
         nodeId: null,
         title: "Workspace RBAC",
@@ -133,5 +135,44 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
     expect(fused[1]?.id).toBe(asDocumentId("doc_remote_only"));
     expect(fused[1]?.source).toBe("remote");
     expect(fused[1]?.snippetMarkdown).toBe("Owner and admin ==enterprise== workspace permissions");
+  });
+
+  test("routes multi-entity V2 SearchHit results (document, task, project) cleanly", () => {
+    const spcId = asSpaceId("spc_eng");
+    const fused = mergeUnifiedSearchHits({
+      localHits: [],
+      remoteHits: [
+        {
+          entityType: "task",
+          entityId: "tsk_42",
+          documentId: null,
+          nodeId: null,
+          title: "Fix mobile auth token cache",
+          snippet: "Invalidate legacy auth cache",
+          spaceId: spcId,
+          tags: ["mobile"],
+          score: 3.0,
+          updatedAt: "2026-12-08T11:00:00.000Z",
+        },
+        {
+          entityType: "project",
+          entityId: "prj_v2",
+          documentId: null,
+          projectId: "prj_v2" as never,
+          nodeId: null,
+          title: "Enterprise Kernel V2",
+          snippet: "Kernel V2 rollout",
+          spaceId: spcId,
+          tags: [],
+          score: 2.5,
+          updatedAt: "2026-12-08T10:30:00.000Z",
+        },
+      ],
+      query: "Enterprise mobile",
+      kindFilter: "all",
+    }).map(toMobileSearchResultItem);
+
+    expect(fused[0]?.entityType).toBe("task");
+    expect(fused[1]?.entityType).toBe("project");
   });
 });

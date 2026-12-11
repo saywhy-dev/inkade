@@ -1,9 +1,9 @@
 import {
   sha256Hex,
   type AdeThreadBinding,
-  type DocumentHighlight,
   type DocumentId,
   type DocumentRecord,
+  type EntityCommentRecord,
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
@@ -204,7 +204,7 @@ export interface MobileEditorRebaseHandlerDeps {
   readonly getActiveMarkdown: () => string;
   readonly getDocument: () => DocumentRecord | undefined;
   readonly getOutlineNodes?: (() => readonly OutlineNode[] | undefined) | undefined;
-  readonly getHighlights?: (() => readonly DocumentHighlight[] | undefined) | undefined;
+  readonly getComments?: (() => readonly EntityCommentRecord[] | undefined) | undefined;
   readonly getBindings?: (() => readonly AdeThreadBinding[] | undefined) | undefined;
   readonly sendCanvasMessage: (message: MobileHostToCanvasMessage) => void;
   readonly updateDocumentCache: (
@@ -252,7 +252,7 @@ export function createMobileEditorRebaseHandler(
         toMobileCanvasDocumentUpdateMessage({
           document: nextDoc,
           bindings: deps.getBindings?.(),
-          highlights: deps.getHighlights?.(),
+          comments: deps.getComments?.(),
           outlineNodes: deps.getOutlineNodes?.(),
         }),
       );

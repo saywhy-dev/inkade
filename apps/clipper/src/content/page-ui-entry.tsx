@@ -1,5 +1,5 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
-import { asDocumentId, asHighlightId, type DocumentHighlight } from "@inkade/core/clipper-lite";
+import { asDocumentId, asEntityCommentId, type EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n/clipper";
 import { createRoot } from "react-dom/client";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
@@ -99,8 +99,8 @@ function mountPageUi(): void {
       readonly text?: string;
       readonly openUrl?: string;
       readonly documentId?: string;
-      readonly highlights?: readonly DocumentHighlight[];
-      readonly highlightId?: string;
+      readonly comments?: readonly EntityCommentRecord[];
+      readonly commentId?: string;
     };
 
     if (msg.type === CLIPPER_MESSAGES.showToast && msg.text) {
@@ -112,14 +112,14 @@ function mountPageUi(): void {
 
     if (msg.type === CLIPPER_MESSAGES.renderHighlights) {
       const docId = msg.documentId ? asDocumentId(msg.documentId) : undefined;
-      const items = msg.highlights ?? [];
+      const items = msg.comments ?? [];
       dispatchOrQueue((h) => h.setHighlightsState(docId, items));
       sendResponse({ ok: true });
       return true;
     }
 
-    if (msg.type === CLIPPER_MESSAGES.scrollToHighlight && msg.highlightId) {
-      const hlId = asHighlightId(msg.highlightId);
+    if (msg.type === CLIPPER_MESSAGES.scrollToHighlight && msg.commentId) {
+      const hlId = asEntityCommentId(msg.commentId);
       if (handles) {
         const found = handles.scrollToHighlight(hlId);
         sendResponse({ ok: true, found });

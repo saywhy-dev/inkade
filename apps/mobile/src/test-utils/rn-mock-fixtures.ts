@@ -1,8 +1,6 @@
 import {
   asApprovalId,
   asDocumentId,
-  asHighlightId,
-  asOutlineNodeId,
   asRevisionId,
   asSpaceId,
   asThreadBindingId,
@@ -12,14 +10,18 @@ import {
   type AdeThreadBinding,
   type DocumentRecord,
   type DocumentRevision,
+  type EntityCommentListItem,
+  type EntityLinkRecord,
   type OutlineNode,
+  type ProjectRecord,
   type SearchHit,
   type Space,
-  type WorkspaceHighlightItem,
+  type TaskRecord,
+  type WorkflowStateRecord,
   type WorkspaceMembershipSummary,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import { buildDefaultNodesAndTasks } from "./rn-mock-domain-fixtures.ts";
 
 export interface RecordedMockRequest {
   readonly method: string;
@@ -34,8 +36,11 @@ export interface MobileScreenSeedData {
   readonly spaces?: readonly Space[] | undefined;
   readonly documents?: readonly DocumentRecord[] | undefined;
   readonly dailyNodesByDate?: Readonly<Record<string, readonly OutlineNode[]>> | undefined;
-  readonly tasks?: readonly WorkspaceTaskItem[] | undefined;
-  readonly workspaceHighlights?: readonly WorkspaceHighlightItem[] | undefined;
+  readonly tasks?: readonly TaskRecord[] | undefined;
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
+  readonly entityLinks?: readonly EntityLinkRecord[] | undefined;
+  readonly entityComments?: readonly EntityCommentListItem[] | undefined;
   readonly revisionsByDocId?: Readonly<Record<string, readonly DocumentRevision[]>> | undefined;
   readonly threadBindings?: readonly AdeThreadBinding[] | undefined;
   readonly searchHits?: readonly SearchHit[] | undefined;
@@ -48,8 +53,11 @@ export interface MutableMobileSeedState {
   spaces: Space[];
   documents: DocumentRecord[];
   dailyNodesByDate: Record<string, OutlineNode[]>;
-  tasks: WorkspaceTaskItem[];
-  workspaceHighlights: WorkspaceHighlightItem[];
+  tasks: TaskRecord[];
+  workflowStates: WorkflowStateRecord[];
+  projects: ProjectRecord[];
+  entityLinks: EntityLinkRecord[];
+  entityComments: EntityCommentListItem[];
   revisionsByDocId: Record<string, DocumentRevision[]>;
   threadBindings: AdeThreadBinding[];
   searchHits: SearchHit[];
@@ -112,7 +120,7 @@ function buildDefaultAuth(): {
       allowedSpaceIds: "*",
       includeDescendants: true,
       tagAllowlist: null,
-      allowedKinds: null,
+      allowedEntityTypes: null,
       denyHardDelete: false,
     },
     workspaces,
@@ -197,86 +205,6 @@ function buildDefaultDocuments(today: string): DocumentRecord[] {
   ];
 }
 
-function buildDefaultNodesAndTasks(today: string): {
-  readonly dailyNode: OutlineNode;
-  readonly tasks: WorkspaceTaskItem[];
-  readonly workspaceHighlights: WorkspaceHighlightItem[];
-} {
-  const dailyNode: OutlineNode = {
-    id: asOutlineNodeId("nod_daily_1"),
-    documentId: DOC_DAILY,
-    parentNodeId: null,
-    orderKey: "a0",
-    contentMarkdown: "Ship mobile component test suite",
-    contentText: "Ship mobile component test suite",
-    noteMarkdown: "",
-    noteText: "",
-    checked: false,
-    scheduledDate: today,
-    priority: "p1",
-    collapsed: false,
-    authorType: "human",
-    authorId: null,
-    sourceBindingId: null,
-    createdAt: SEED_FIXED_ISO,
-    updatedAt: SEED_FIXED_ISO,
-    deletedAt: null,
-  };
-  const tasks: WorkspaceTaskItem[] = [
-    {
-      sourceEngine: "outline",
-      node: dailyNode,
-      document: { id: DOC_DAILY, title: today, kind: "outline", spaceId: SPC_INBOX, dailyDate: today, tags: ["daily"] },
-      bindings: [],
-    },
-    {
-      sourceEngine: "outline",
-      node: {
-        ...dailyNode,
-        id: asOutlineNodeId("nod_task_done"),
-        orderKey: "a1",
-        contentMarkdown: "Verify zero cross-test pollution",
-        contentText: "Verify zero cross-test pollution",
-        checked: true,
-        priority: "p2",
-      },
-      document: {
-        id: DOC_ARTICLE,
-        title: "Mobile Architecture Blueprint",
-        kind: "article",
-        spaceId: SPC_RESEARCH,
-        dailyDate: null,
-        tags: ["mobile"],
-      },
-      bindings: [],
-    },
-  ];
-  const workspaceHighlights: WorkspaceHighlightItem[] = [
-    {
-      id: asHighlightId("hl_mobile_1"),
-      workspaceId: WS_MAIN,
-      documentId: DOC_ARTICLE,
-      anchorKind: "quote",
-      quote: "Offline-first sync preserves every user edit.",
-      prefixContext: "",
-      suffixContext: "",
-      color: "amber",
-      noteMarkdown: "Keep this invariant verified in CI.",
-      bindingId: null,
-      status: "open",
-      resolvedAt: null,
-      resolvedByType: null,
-      createdAt: SEED_FIXED_ISO,
-      updatedAt: SEED_FIXED_ISO,
-      documentTitle: "Mobile Architecture Blueprint",
-      documentKind: "article",
-      spaceId: SPC_RESEARCH,
-      documentTags: ["mobile"],
-    },
-  ];
-  return { dailyNode, tasks, workspaceHighlights };
-}
-
 function buildDefaultRevisionsAndThreads(): {
   readonly revisionsByDocId: Record<string, DocumentRevision[]>;
   readonly threadBindings: AdeThreadBinding[];
@@ -310,10 +238,9 @@ function buildDefaultRevisionsAndThreads(): {
     {
       id: asThreadBindingId("thr_approval_1"),
       workspaceId: WS_MAIN,
-      documentId: DOC_ARTICLE,
-      documentTitle: "Mobile Architecture Blueprint",
-      nodeId: null,
-      selectionAnchor: null,
+      spaceId: SPC_RESEARCH,
+      target: { entityType: "document", entityId: DOC_ARTICLE },
+      targetTitle: "Mobile Architecture Blueprint",
       adeKind: "codex",
       externalWorkspaceId: null,
       externalThreadId: "ext_thr_1",
@@ -324,6 +251,11 @@ function buildDefaultRevisionsAndThreads(): {
       unreadResult: true,
       lastSyncedAt: SEED_FIXED_ISO,
       createdAt: SEED_FIXED_ISO,
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      activities: [],
       pendingApproval: {
         id: asApprovalId("apr_1"),
         action: "Patch transport retries",
@@ -335,10 +267,9 @@ function buildDefaultRevisionsAndThreads(): {
     {
       id: asThreadBindingId("thr_running_1"),
       workspaceId: WS_MAIN,
-      documentId: DOC_CLIP,
-      documentTitle: "React Native Performance Deep Dive",
-      nodeId: null,
-      selectionAnchor: null,
+      spaceId: SPC_INBOX,
+      target: { entityType: "document", entityId: DOC_CLIP },
+      targetTitle: "React Native Performance Deep Dive",
       adeKind: "claude-code",
       externalWorkspaceId: null,
       externalThreadId: "ext_thr_2",
@@ -349,10 +280,15 @@ function buildDefaultRevisionsAndThreads(): {
       unreadResult: false,
       lastSyncedAt: SEED_FIXED_ISO,
       createdAt: SEED_FIXED_ISO,
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      activities: [],
     },
   ];
   const searchHits: SearchHit[] = [{
-    entityType: "document", documentId: DOC_ARTICLE, nodeId: null, spaceId: SPC_RESEARCH,
+    entityType: "document", entityId: DOC_ARTICLE, documentId: DOC_ARTICLE, nodeId: null, spaceId: SPC_RESEARCH,
     kind: "article", title: "Mobile Architecture Blueprint",
     snippet: "Offline-first sync notes for native mobile screens.",
     tags: ["mobile", "architecture"], score: 10, updatedAt: SEED_FIXED_ISO,
@@ -364,7 +300,8 @@ export function createMobileSeedState(overrides?: MobileScreenSeedData): Mutable
   const today = todayLocalDateString();
   const auth = buildDefaultAuth();
   const docs = buildDefaultDocuments(today);
-  const { dailyNode, tasks, workspaceHighlights } = buildDefaultNodesAndTasks(today);
+  const { dailyNode, workflowStates, projects, tasks, entityLinks, entityComments } =
+    buildDefaultNodesAndTasks(today);
   const { revisionsByDocId, threadBindings, searchHits } = buildDefaultRevisionsAndThreads();
 
   const dailyMap: Record<string, OutlineNode[]> = {};
@@ -382,7 +319,10 @@ export function createMobileSeedState(overrides?: MobileScreenSeedData): Mutable
     documents: [...(overrides?.documents ?? docs)],
     dailyNodesByDate: dailyMap,
     tasks: [...(overrides?.tasks ?? tasks)],
-    workspaceHighlights: [...(overrides?.workspaceHighlights ?? workspaceHighlights)],
+    workflowStates: [...(overrides?.workflowStates ?? workflowStates)],
+    projects: [...(overrides?.projects ?? projects)],
+    entityLinks: [...(overrides?.entityLinks ?? entityLinks)],
+    entityComments: [...(overrides?.entityComments ?? entityComments)],
     revisionsByDocId: revMap,
     threadBindings: [...(overrides?.threadBindings ?? threadBindings)],
     searchHits: [...(overrides?.searchHits ?? searchHits)],

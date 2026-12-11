@@ -1,10 +1,10 @@
 import type { ExtractedHighlightAnchor } from "@inkade/clipper-core/dom";
 import {
   asDocumentId,
-  type DocumentHighlight,
+  type CommentColor,
   type DocumentId,
-  type HighlightColor,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
 } from "@inkade/core/clipper-lite";
 import { useCallback, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
@@ -30,11 +30,11 @@ export function usePageHighlights({
   readonly readerScrollEl?: HTMLElement | null | undefined;
 }) {
   const [documentId, setDocumentId] = useState<DocumentId | undefined>(undefined);
-  const [highlights, setHighlights] = useState<readonly DocumentHighlight[]>([]);
-  const { value: pulseId, trigger: triggerPulse } = useTransientFlag<HighlightId>(2000);
+  const [highlights, setHighlights] = useState<readonly EntityCommentRecord[]>([]);
+  const { value: pulseId, trigger: triggerPulse } = useTransientFlag<EntityCommentId>(2000);
 
   const setHighlightsState = useCallback(
-    (docId: DocumentId | undefined, items: readonly DocumentHighlight[]) => {
+    (docId: DocumentId | undefined, items: readonly EntityCommentRecord[]) => {
       setDocumentId(docId);
       setHighlights(items);
     },
@@ -42,7 +42,7 @@ export function usePageHighlights({
   );
 
   const scrollToHighlight = useCallback(
-    (highlightId: HighlightId): boolean => {
+    (highlightId: EntityCommentId): boolean => {
       const found = scrollToHighlightInPage({
         highlights,
         highlightId,
@@ -62,21 +62,21 @@ export function usePageHighlights({
   const createHighlight = useCallback(
     async (
       anchor: ExtractedHighlightAnchor,
-      color: HighlightColor,
-      noteMarkdown: string,
+      color: CommentColor,
+      bodyMarkdown: string,
     ) => {
       await runPageAction<{
         readonly ok: boolean;
         readonly documentId?: string;
-        readonly highlights?: readonly DocumentHighlight[];
+        readonly comments?: readonly EntityCommentRecord[];
       }>({
-        message: { type: CLIPPER_MESSAGES.uiCreateHighlight, anchor, color, noteMarkdown },
+        message: { type: CLIPPER_MESSAGES.uiCreateHighlight, anchor, color, bodyMarkdown },
         errorKey: "clipper.highlightFailed",
         t,
         pushToast,
         onSuccess: (res) => {
           setDocumentId(res.documentId ? asDocumentId(res.documentId) : undefined);
-          if (res.highlights) setHighlights(res.highlights);
+          if (res.comments) setHighlights(res.comments);
         },
       });
     },
@@ -85,23 +85,23 @@ export function usePageHighlights({
 
   const updateHighlight = useCallback(
     async (
-      highlightId: HighlightId,
-      patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
+      commentId: EntityCommentId,
+      patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string },
     ) => {
       await runPageAction<{
         readonly ok: boolean;
-        readonly highlight?: DocumentHighlight;
+        readonly comment?: EntityCommentRecord;
         readonly error?: string;
       }>({
-        message: { type: CLIPPER_MESSAGES.uiUpdateHighlight, highlightId, patch },
+        message: { type: CLIPPER_MESSAGES.uiUpdateHighlight, commentId, patch },
         errorKey: "clipper.highlightFailed",
         t,
         pushToast,
         successKey: "clipper.highlightUpdated",
         onSuccess: (res) => {
-          const updated = res.highlight;
+          const updated = res.comment;
           if (!updated) throw new Error(res.error || "Failed");
-          setHighlights((prev) => prev.map((h) => (h.id === highlightId ? updated : h)));
+          setHighlights((prev) => prev.map((h) => (h.id === commentId ? updated : h)));
         },
       });
     },
@@ -109,7 +109,7 @@ export function usePageHighlights({
   );
 
   const deleteHighlight = useCallback(
-    (highlight: DocumentHighlight) => {
+    (highlight: EntityCommentRecord) => {
       deleteHighlightWithUndo({
         highlight,
         documentId,

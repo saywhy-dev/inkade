@@ -6,6 +6,7 @@ import { useDebouncedSearchQuery } from "../../lib/debounced-search-query.ts";
 import { queryMobileOfflineSearch } from "../../storage/sync-sqlite-store.ts";
 import {
   offlineSearchHitToUnifiedInput,
+  resolveSearchFilterTarget,
   toMobileSearchResultItem,
   type MobileSearchResultItem,
   type SearchKindFilter,
@@ -64,10 +65,12 @@ export function useMobileUnifiedSearch({
     [limit],
   );
 
+  const filterTarget = resolveSearchFilterTarget(kindFilter);
   const unified = useInkadeUnifiedSearch(
     {
       query: trimmedQuery,
-      kind: kindFilter,
+      ...(filterTarget.entityType ? { entityType: filterTarget.entityType } : {}),
+      kind: filterTarget.kind ?? "all",
       limit,
     },
     {

@@ -39,21 +39,21 @@ export function DocumentSheetsHost({
       <DocumentRelationsSheet
         visible={ctrl.activeSheet?.kind === "relations"}
         initialTab={ctrl.activeSheet?.kind === "relations" ? ctrl.activeSheet.tab : "annotations"}
-        focusedHighlightId={
-          ctrl.activeSheet?.kind === "relations" ? ctrl.activeSheet.highlightId : undefined
+        focusedCommentId={
+          ctrl.activeSheet?.kind === "relations" ? ctrl.activeSheet.commentId : undefined
         }
         document={document}
         outlineNodes={ctrl.outlineNodes}
         spaces={ctrl.spaces}
-        highlights={ctrl.highlights}
+        comments={ctrl.comments}
         backlinks={ctrl.backlinks}
         relatedDocs={ctrl.relatedDocs}
         workspaceDocs={ctrl.workspaceDocs}
         onNavigateDocument={(targetId) => {
           router.push(`/doc/${encodeURIComponent(targetId)}`);
         }}
-        onToggleResolveHighlight={ctrl.handleToggleResolveHighlight}
-        onDeleteHighlight={ctrl.handleDeleteHighlight}
+        onToggleResolveComment={ctrl.handleToggleResolveComment}
+        onDeleteComment={ctrl.handleDeleteComment}
         onClose={closeSheet}
       />
 

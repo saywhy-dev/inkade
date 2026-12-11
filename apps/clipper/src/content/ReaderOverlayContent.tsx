@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight, HighlightId } from "@inkade/core/clipper-lite";
+import type { EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import type { ClipperReaderFontFamily } from "../shared/storage/types.ts";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { ReaderSideRail, type ReaderRailTab, type ReaderTocEntry } from "./ReaderSideRail.tsx";
@@ -9,12 +9,12 @@ import type { ReaderLightboxState } from "./ReaderOverlayUtils.ts";
 export interface ReaderOverlayRailProps {
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly tab: ReaderRailTab;
   readonly onChangeTab: (tab: ReaderRailTab) => void;
   readonly onClose: () => void;
   readonly onSelectHeading: (entry: ReaderTocEntry) => void;
-  readonly onSelectHighlight: (highlightId: HighlightId) => void;
+  readonly onSelectHighlight: (highlightId: EntityCommentId) => void;
 }
 
 export interface ReaderOverlayContentProps extends ReaderOverlayRailProps {
@@ -132,11 +132,11 @@ export function ReaderOverlayContent({
 interface ReaderOverlayRailBuildParams {
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly tab: ReaderRailTab;
   readonly onChangeTab: (tab: ReaderRailTab) => void;
   readonly closeRail: () => void;
-  readonly onScrollToHighlight: ((highlightId: HighlightId) => void) | undefined;
+  readonly onScrollToHighlight: ((highlightId: EntityCommentId) => void) | undefined;
 }
 
 export function buildReaderOverlayRails({

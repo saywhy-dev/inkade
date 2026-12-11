@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react-native/bold/check-circle";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
@@ -136,6 +137,11 @@ export function LibraryViewSheet({
       value: "documents",
       label: t("mobile.library.viewDocuments"),
       icon: <DocumentTextIcon size={20} color={theme.colors.statusIconForeground} />,
+    },
+    {
+      value: "projects",
+      label: t("mobile.library.viewProjects"),
+      icon: <FolderIcon size={20} color={theme.colors.statusIconForeground} />,
     },
     {
       value: "highlights",

@@ -1,11 +1,13 @@
 import {
   asDocumentId,
   asSpaceId,
+  asWorkflowStateId,
   asWorkspaceId,
   cloneDefaultUserPreferences,
+  ENTITY_TYPE_MANIFEST_HASH,
   safeDecodeUriComponent,
-  type DocumentHighlight,
   type DocumentRecord,
+  type EntityCommentListItem,
 } from "@inkade/core";
 import type { FetchLike } from "@inkade/sdk";
 import {
@@ -144,11 +146,13 @@ function handleDocumentRoutes(
   const suffix = sub[1];
   const doc = state.documents.find((d) => d.id === docId);
   if (suffix === "revisions") return jsonResp({ revisions: state.revisionsByDocId[docId] ?? [] });
-  if (suffix === "highlights") {
-    const list: DocumentHighlight[] = state.workspaceHighlights.filter((h) => h.documentId === docId);
-    return jsonResp({ highlights: list });
+  if (suffix === "comments") {
+    const list: EntityCommentListItem[] = state.entityComments.filter(
+      (c) => c.targetType === "document" && c.targetId === docId,
+    );
+    return jsonResp({ comments: list });
   }
-  if (suffix === "backlinks") return jsonResp({ backlinks: [] });
+  if (suffix === "backlinks") return jsonResp({ links: [] });
   if (suffix === "related") return jsonResp({ related: [] });
   if (suffix === "outline-nodes") {
     const nodes = doc?.dailyDate ? (state.dailyNodesByDate[doc.dailyDate] ?? []) : [];
@@ -169,18 +173,57 @@ function handleDocumentRoutes(
   return jsonResp({ document: doc });
 }
 
+function applySyncTaskUpdateToSeedState(
+  state: MutableMobileSeedState,
+  entityId: string,
+  patch: Record<string, unknown>,
+): void {
+  state.tasks = state.tasks.map((task) => {
+    if (task.id !== entityId) return task;
+    let nextStatusId =
+      typeof patch.statusId === "string" ? asWorkflowStateId(patch.statusId) : task.statusId;
+    if (typeof patch.statusId !== "string" && typeof patch.completed === "boolean") {
+      const targetCategory = patch.completed ? "completed" : "unstarted";
+      const fallbackState = state.workflowStates.find((s) => s.category === targetCategory);
+      if (fallbackState) nextStatusId = fallbackState.id;
+    }
+    const matchedState = state.workflowStates.find((s) => s.id === nextStatusId);
+    let nextCompletedAt: string | null = task.completedAt;
+    if (patch.completedAt === null || typeof patch.completedAt === "string") {
+      nextCompletedAt = patch.completedAt;
+    } else if (typeof patch.completed === "boolean") {
+      nextCompletedAt = patch.completed ? SEED_FIXED_ISO : null;
+    } else if (matchedState) {
+      nextCompletedAt = matchedState.category === "completed" ? SEED_FIXED_ISO : null;
+    }
+    return {
+      ...task,
+      statusId: nextStatusId,
+      completedAt: nextCompletedAt,
+      ...(patch.scheduledDate === null || typeof patch.scheduledDate === "string"
+        ? { scheduledDate: patch.scheduledDate }
+        : {}),
+      version: task.version + 1,
+      updatedAt: SEED_FIXED_ISO,
+    };
+  });
+}
+
 export function applySyncOpToSeedState(
   state: MutableMobileSeedState,
-  op: { readonly kind?: unknown; readonly operations?: unknown },
+  op: { readonly kind?: unknown; readonly entityId?: unknown; readonly patch?: unknown; readonly operations?: unknown },
 ): void {
+  if (op.kind === "task.update" && typeof op.entityId === "string" && op.patch && typeof op.patch === "object") {
+    applySyncTaskUpdateToSeedState(state, op.entityId, op.patch as Record<string, unknown>);
+  }
   if (op.kind === "outline.batch" && Array.isArray(op.operations)) {
     for (const step of op.operations as Array<Record<string, unknown>>) {
       if (step.op === "update" && typeof step.nodeId === "string" && typeof step.checked === "boolean") {
-        state.tasks = state.tasks.map((t) =>
-          t.node.id === step.nodeId
-            ? { ...t, node: { ...t.node, checked: step.checked as boolean } }
-            : t,
-        );
+        for (const [date, nodes] of Object.entries(state.dailyNodesByDate)) {
+          state.dailyNodesByDate[date] = nodes.map((n) =>
+            n.id === step.nodeId ? { ...n, checked: step.checked as boolean } : n,
+          );
+        }
       }
     }
   }
@@ -211,21 +254,46 @@ function handleMiscRoutes(
   }
   if (path === "/api/v1/spaces") return jsonResp({ spaces: state.spaces });
   if (path === "/api/v1/workspaces") return jsonResp({ workspaces: state.workspaces });
-  if (path === "/api/v1/highlights") {
+  if (/^\/api\/v1\/workspaces\/[^/]+\/members$/.test(path)) return jsonResp({ members: [] });
+  if (path === "/api/v1/workflow-states") return jsonResp({ states: state.workflowStates });
+  if (path === "/api/v1/projects") return jsonResp({ projects: state.projects });
+  if (path === "/api/v1/entity-links") return jsonResp({ links: state.entityLinks });
+  if (path === "/api/v1/comments" && method === "GET") {
+    const targetType = url.searchParams.get("targetType");
+    const targetId = url.searchParams.get("targetId");
+    const spaceId = url.searchParams.get("spaceId");
+    const filtered = state.entityComments.filter((c) => {
+      if (targetType && c.targetType !== targetType) return false;
+      if (targetId && c.targetId !== targetId) return false;
+      if (spaceId && c.spaceId !== spaceId) return false;
+      return true;
+    });
     return jsonResp({
-      highlights: state.workspaceHighlights,
-      total: state.workspaceHighlights.length,
+      comments: filtered,
+      total: filtered.length,
       hasMore: false,
     });
   }
   if (path === "/api/v1/tasks" && method === "GET") {
-    const status = url.searchParams.get("status");
-    const filtered = state.tasks.filter((t) => {
-      if (status === "open") return t.node.checked !== true;
-      if (status === "completed") return t.node.checked === true;
+    const includeCompleted = url.searchParams.get("includeCompleted") === "true";
+    const projectId = url.searchParams.get("projectId");
+    const spaceId = url.searchParams.get("spaceId");
+    const filtered = state.tasks.filter((task) => {
+      if (!includeCompleted && (task.completedAt !== null || task.canceledAt !== null)) return false;
+      if (projectId && task.projectId !== projectId) return false;
+      if (spaceId && task.spaceId !== spaceId) return false;
       return true;
     });
     return jsonResp({ tasks: filtered, total: filtered.length, hasMore: false });
+  }
+  if (path.startsWith("/api/v1/tasks/") && method === "POST" && path.endsWith("/complete")) {
+    const taskId = safeDecodeUriComponent(path.slice("/api/v1/tasks/".length, -"/complete".length));
+    const completed = body.completed !== false;
+    state.tasks = state.tasks.map((task) =>
+      task.id === taskId ? { ...task, completedAt: completed ? SEED_FIXED_ISO : null } : task,
+    );
+    const updated = state.tasks.find((t) => t.id === taskId);
+    return jsonResp({ task: updated });
   }
   if (path === "/api/v1/thread-bindings") return jsonResp({ bindings: state.threadBindings });
   if (path === "/api/v1/search") {
@@ -245,22 +313,30 @@ function handleMiscRoutes(
     applySyncPushToSeedState(state, rawMuts);
     state.syncSeq += Math.max(1, rawMuts.length);
     return jsonResp({
-      protocolVersion: 1,
+      protocolVersion: 2,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       syncEpoch: "ep_test",
       serverCurrentSeq: state.syncSeq,
-      results: rawMuts.map((m) => ({
-        mutationId: m.mutationId,
-        status: "applied",
-        entityType: "document",
-        entityId: typeof m.op?.entityId === "string" ? m.op.entityId : "doc_1",
-        newVersion: 2,
-        syncSeq: state.syncSeq,
-      })),
+      results: rawMuts.map((m) => {
+        const kind = typeof m.op?.kind === "string" ? m.op.kind : "";
+        let entityType = "document";
+        if (kind.startsWith("task.")) entityType = "task";
+        else if (kind.startsWith("entity_comment.")) entityType = "entity_comment";
+        return {
+          mutationId: m.mutationId,
+          status: "applied",
+          entityType,
+          entityId: typeof m.op?.entityId === "string" ? m.op.entityId : "doc_1",
+          newVersion: 2,
+          syncSeq: state.syncSeq,
+        };
+      }),
     });
   }
   if (path === "/api/v1/sync/pull") {
     return jsonResp({
-      protocolVersion: 1,
+      protocolVersion: 2,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       serverInstanceId: state.whoami.serverInstanceId ?? "srv_mobile_test",
       syncEpoch: "ep_test",
       serverCurrentSeq: state.syncSeq,

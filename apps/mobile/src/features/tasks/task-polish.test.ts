@@ -1,55 +1,65 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asDocumentId,
-  asOutlineNodeId,
   asSpaceId,
-  type WorkspaceTaskItem,
+  asTaskId,
+  asThreadBindingId,
+  asWorkflowStateId,
+  asWorkspaceId,
+  type TaskRecord,
 } from "@inkade/core";
 import {
   classifyTaskDateTone,
+  isTaskRecordDone,
   resolveTaskRowMicroIndicators,
 } from "./task-helpers.ts";
 
 function makeTask(overrides: {
-  readonly noteMarkdown?: string | undefined;
-  readonly subtasksCount?: number | undefined;
-} = {}): WorkspaceTaskItem {
-  const subtasks = overrides.subtasksCount
-    ? Array.from({ length: overrides.subtasksCount }, (_, idx) => ({
-        id: asOutlineNodeId(`nd_sub_${idx}`),
-        contentMarkdown: `Subtask ${idx}`,
-        contentText: `Subtask ${idx}`,
-        checked: false,
-      }))
-    : undefined;
-
+  readonly descriptionMarkdown?: string | undefined;
+  readonly recurrenceRule?: string | null | undefined;
+  readonly delegatedBindingId?: ReturnType<typeof asThreadBindingId> | null | undefined;
+  readonly completedAt?: string | null | undefined;
+} = {}): TaskRecord {
   return {
-    node: {
-      id: asOutlineNodeId("nd_1"),
-      documentId: asDocumentId("doc_1"),
-      parentNodeId: null,
-      orderKey: "a0",
-      contentMarkdown: "Ship polish",
-      contentText: "Ship polish",
-      noteMarkdown: overrides.noteMarkdown,
-      checked: false,
-      collapsed: false,
-      authorType: "human",
-      authorId: null,
-      sourceBindingId: null,
-      createdAt: "2026-12-08T00:00:00.000Z",
-      updatedAt: "2026-12-08T00:00:00.000Z",
-      deletedAt: null,
-    },
-    document: {
-      id: asDocumentId("doc_1"),
-      title: "Launch Plan",
-      spaceId: asSpaceId("spc_1"),
-      dailyDate: null,
-      tags: [],
-    },
-    bindings: [],
-    subtasks,
+    id: asTaskId("tsk_1"),
+    workspaceId: asWorkspaceId("ws_1"),
+    spaceId: asSpaceId("spc_1"),
+    projectId: null,
+    milestoneId: null,
+    parentTaskId: null,
+    treeDepth: 0,
+    sequenceNumber: 1,
+    taskKey: "ENG-1",
+    orderKey: "a0",
+    title: "Ship polish",
+    descriptionMarkdown: overrides.descriptionMarkdown ?? "",
+    descriptionText: overrides.descriptionMarkdown ?? "",
+    statusId: asWorkflowStateId("wst_1"),
+    cancelRevertStatusId: null,
+    priority: "none",
+    assigneeId: null,
+    delegatedBindingId: overrides.delegatedBindingId ?? null,
+    reporterId: null,
+    estimate: null,
+    scheduledDate: null,
+    scheduledSlot: null,
+    scheduledStartMin: null,
+    durationMin: null,
+    dueDate: null,
+    dueTimeMin: null,
+    timezone: "UTC",
+    recurrenceRule: overrides.recurrenceRule ?? null,
+    recurrenceMode: "schedule",
+    spawnedNextTaskId: null,
+    sourceKind: "native",
+    trustTier: "owner_authored",
+    properties: null,
+    tags: [],
+    version: 1,
+    completedAt: overrides.completedAt ?? null,
+    canceledAt: null,
+    trashedAt: null,
+    createdAt: "2026-12-08T00:00:00.000Z",
+    updatedAt: "2026-12-08T00:00:00.000Z",
   };
 }
 
@@ -67,21 +77,22 @@ describe("Tasks visual date tone & row micro-indicator classification", () => {
     expect(classifyTaskDateTone("2026-12-07", todayIso, true)).toBe("today");
   });
 
-  test("resolves compact trailing micro-indicators capped at 2 glyphs", () => {
+  test("resolves compact trailing micro-indicators capped at 2 glyphs and completion status", () => {
     expect(resolveTaskRowMicroIndicators(makeTask())).toEqual([]);
-    expect(resolveTaskRowMicroIndicators(makeTask(), { hasPriorityMeta: true })).toEqual([
-      "linked_doc",
-    ]);
     expect(
       resolveTaskRowMicroIndicators(
-        makeTask({ noteMarkdown: "Context note", subtasksCount: 2 }),
-        { hasPriorityMeta: true },
+        makeTask({
+          descriptionMarkdown: "Context note",
+          recurrenceRule: "daily",
+          delegatedBindingId: asThreadBindingId("bnd_1"),
+        }),
       ),
-    ).toEqual(["note", "checklist"]);
+    ).toEqual(["note", "recurrence"]);
     expect(
-      resolveTaskRowMicroIndicators(makeTask({ noteMarkdown: "   " }), {
-        hasPriorityMeta: false,
-      }),
-    ).toEqual([]);
+      resolveTaskRowMicroIndicators(makeTask({ delegatedBindingId: asThreadBindingId("bnd_1") })),
+    ).toEqual(["delegate"]);
+    expect(resolveTaskRowMicroIndicators(makeTask({ descriptionMarkdown: "   " }))).toEqual([]);
+    expect(isTaskRecordDone(makeTask(), { category: "completed" })).toBe(true);
+    expect(isTaskRecordDone(makeTask(), { category: "started" })).toBe(false);
   });
 });

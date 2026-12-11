@@ -49,18 +49,36 @@ function makeDocRecord(id = "doc_act_1", title = "Actions Spec Article") {
   };
 }
 
-function makeHighlightRecord(id = "hl_1", documentId = "doc_act_1", quote = "Key insight") {
+function makeCommentRecord(id = "cmt_1", targetId = "doc_act_1", quote = "Key insight") {
   return {
     id,
     workspaceId: "ws_1",
-    documentId,
-    quote,
-    prefixContext: "before ",
-    suffixContext: " after",
+    spaceId: "spc_inbox",
+    targetType: "document",
+    targetId,
+    parentId: null,
+    anchorKind: "text_quote",
+    anchor: {
+      quote,
+      prefixContext: "before ",
+      suffixContext: " after",
+    },
     color: "amber",
-    noteMarkdown: "Initial note",
+    bodyMarkdown: "Initial note",
+    status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: null,
+    authorName: "",
+    bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
+    resolvedAt: null,
+    resolvedByType: null,
+    version: 1,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    deletedAt: null,
   };
 }
 
@@ -152,32 +170,32 @@ describe("@inkade/clipper background actions & webext helpers", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
       if (url.includes("/api/v1/clips/lookup")) {
-        return Promise.resolve(jsonResponse({ found: true, document: makeDocRecord(), highlights: [] }));
+        return Promise.resolve(jsonResponse({ found: true, document: makeDocRecord(), comments: [] }));
       }
-      if (url.endsWith("/api/v1/documents/doc_act_1/highlights") && method === "POST") {
+      if (url.endsWith("/api/v1/comments") && method === "POST") {
         const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
-          quote?: string;
-          noteMarkdown?: string;
+          anchor?: { quote?: string };
+          bodyMarkdown?: string;
         };
         return Promise.resolve(
           jsonResponse(
-            { highlight: makeHighlightRecord("hl_created", "doc_act_1", body.quote ?? "Key insight") },
+            { comment: makeCommentRecord("cmt_created", "doc_act_1", body.anchor?.quote ?? "Key insight") },
             201,
           ),
         );
       }
-      if (url.endsWith("/api/v1/documents/doc_act_1/highlights") && method === "GET") {
+      if (url.includes("/api/v1/comments") && method === "GET") {
         return Promise.resolve(
-          jsonResponse({ highlights: [makeHighlightRecord("hl_created", "doc_act_1", "Key insight")] }),
+          jsonResponse({ comments: [makeCommentRecord("cmt_created", "doc_act_1", "Key insight")] }),
         );
       }
-      if (url.endsWith("/api/v1/highlights/hl_created") && method === "PATCH") {
+      if (url.endsWith("/api/v1/comments/cmt_created") && method === "PATCH") {
         return Promise.resolve(
           jsonResponse({
-            highlight: {
-              ...makeHighlightRecord("hl_created", "doc_act_1", "Key insight"),
-              color: "blue",
-              noteMarkdown: "Updated note",
+            comment: {
+              ...makeCommentRecord("cmt_created", "doc_act_1", "Key insight"),
+              color: "sky",
+              bodyMarkdown: "Updated note",
             },
           }),
         );
@@ -202,7 +220,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
             suffixContext: " after",
           },
           color: "amber",
-          noteMarkdown: "Initial note",
+          bodyMarkdown: "Initial note",
         },
         { tabId: 9, tabUrl: "https://example.com/actions", tabTitle: "Actions Spec Article" },
         createRes.sendResponse,
@@ -237,7 +255,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     ).toBe(true);
     expect(await restoreRes.promise).toMatchObject({
       ok: true,
-      highlight: { quote: "Restored quote" },
+      comment: { anchor: { quote: "Restored quote" } },
     });
 
     // 3. Update highlight
@@ -246,8 +264,8 @@ describe("@inkade/clipper background actions & webext helpers", () => {
       dispatchBackgroundMessage(
         {
           type: "INKADE_UI_UPDATE_HIGHLIGHT",
-          highlightId: "hl_created",
-          patch: { color: "blue", noteMarkdown: "Updated note" },
+          commentId: "cmt_created",
+          patch: { color: "sky", bodyMarkdown: "Updated note" },
         },
         { tabId: 9 },
         updateRes.sendResponse,
@@ -255,7 +273,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     ).toBe(true);
     expect(await updateRes.promise).toMatchObject({
       ok: true,
-      highlight: { id: "hl_created", color: "blue", noteMarkdown: "Updated note" },
+      comment: { id: "cmt_created", color: "sky", bodyMarkdown: "Updated note" },
     });
 
     // 4. Selection clip via runtime message and via context menu action

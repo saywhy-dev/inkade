@@ -1,12 +1,14 @@
 import { dirname, join, resolve } from "node:path";
 import {
   auditMobileEditorBundle,
+  MOBILE_EDITOR_ADVISORY_BYTES,
   MOBILE_EDITOR_MAX_BYTES,
   type MobileEditorBundleAudit,
 } from "./mobile-editor-bundle-contract.ts";
 
 export {
   FORBIDDEN_MOBILE_EDITOR_TOKENS,
+  MOBILE_EDITOR_ADVISORY_BYTES,
   MOBILE_EDITOR_FORBIDDEN_ARTIFACTS,
   MOBILE_EDITOR_MAX_BYTES,
   type BundleFileEntry,
@@ -24,6 +26,7 @@ export type MobileEditorAuditTarget = "both" | "source" | "assets";
 export interface MobileEditorVerification {
   readonly target: MobileEditorAuditTarget;
   readonly audits: readonly MobileEditorBundleAudit[];
+  readonly warnings: readonly string[];
   readonly errors: readonly string[];
 }
 
@@ -64,11 +67,15 @@ export function verifyMobileEditorBundle(
     options.dirs ??
     resolveMobileEditorBundleDirs(target, options.mobileRoot ?? resolveMobileRoot());
   const audits = dirs.map((entry) => auditMobileEditorBundle(entry.dir));
+  const warnings = audits.flatMap((audit, index) => {
+    const label = dirs[index]?.label ?? "bundle";
+    return audit.warnings.map((warning) => `[${label}] ${warning}`);
+  });
   const errors = audits.flatMap((audit, index) => {
     const label = dirs[index]?.label ?? "bundle";
     return audit.errors.map((error) => `[${label}] ${error}`);
   });
-  return { target, audits, errors };
+  return { target, audits, warnings, errors };
 }
 
 function formatKiB(bytes: number): string {
@@ -119,16 +126,20 @@ if (import.meta.main) {
         })
       : verifyMobileEditorBundle({ target });
 
+  const advisoryMiB = (MOBILE_EDITOR_ADVISORY_BYTES / (1024 * 1024)).toFixed(2);
   const budgetMiB = (MOBILE_EDITOR_MAX_BYTES / (1024 * 1024)).toFixed(2);
   console.log(`[verify:mobile-editor] target=${verification.target}`);
   for (const audit of verification.audits) {
     const totalMiB = (audit.totalBytes / (1024 * 1024)).toFixed(2);
     console.log(
-      `[verify:mobile-editor] ${audit.fileCount} files, ${totalMiB} MiB / ${budgetMiB} MiB (${audit.totalBytes} bytes) in ${audit.distDir}`,
+      `[verify:mobile-editor] ${audit.fileCount} files, ${totalMiB} MiB (advisory ${advisoryMiB} MiB, ceiling ${budgetMiB} MiB, ${audit.totalBytes} bytes) in ${audit.distDir}`,
     );
     for (const entry of audit.largestFiles) {
       console.log(`  - ${entry.path}: ${formatKiB(entry.bytes)}`);
     }
+  }
+  for (const warning of verification.warnings) {
+    console.warn(`[WARN] ${warning}`);
   }
   if (verification.errors.length > 0) {
     for (const err of verification.errors) {

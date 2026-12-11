@@ -26,6 +26,7 @@ import {
 } from "@inkade/ui/primitives";
 import { useMemo, type RefObject } from "react";
 import { isAiInterpreterReady } from "../../core/interpreter.ts";
+import { commentsToTemplateHighlights } from "../../shared/comment-helpers.ts";
 import type { TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { usePopupStore } from "../stores/popup-store.ts";
@@ -130,23 +131,21 @@ export function PopupClipForm({
       return renderClipTemplate(vm.selectedTemplate, {
         article: extracted,
         doc: parseArticleSnapshotDocument(extracted.htmlSnapshot),
-        highlights: existingLookup?.highlights,
+        highlights: commentsToTemplateHighlights(existingLookup?.comments),
         selection: selection ?? undefined,
         selectionMarkdown,
       });
     } catch {
       return null;
     }
-  }, [existingLookup?.highlights, extracted, selection, selectionMarkdown, vm?.selectedTemplate]);
+  }, [existingLookup?.comments, extracted, selection, selectionMarkdown, vm?.selectedTemplate]);
 
   if (!extracted || !vm) return null;
 
   const renderedPreviewMarkdown = liveTemplatePlan?.contentMarkdown ?? extracted.markdown;
   const effectiveBodyValue = bodyEditedManually ? bodyOverride : renderedPreviewMarkdown;
   const isServerIngest = clipMode === "server-ingest";
-  const renderedPropsEntries = liveTemplatePlan?.properties
-    ? Object.entries(liveTemplatePlan.properties)
-    : [];
+  const renderedPropsEntries = liveTemplatePlan?.properties ? Object.entries(liveTemplatePlan.properties) : [];
   const defaultSubmitAction = existingLookup?.found ? "update-body" : "create-new";
 
   return (

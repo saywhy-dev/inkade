@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   asApprovalId,
-  asDocumentId,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
@@ -19,9 +18,12 @@ import {
   filterAndSortThreadBindings,
   findThreadBindingByDeepLink,
   hasPendingActionableApproval,
+  matchesThreadFilter,
   resolveThreadScopePosture,
   resolveThreadScopeSummary,
   resolveThreadStatusBadgeKind,
+  resolveThreadStatusLabelKey,
+  resolveThreadTargetLabel,
   resolveThreadTitleHierarchy,
   stripDiffCodeFences,
 } from "./threads-helpers.ts";
@@ -34,10 +36,10 @@ function makeBinding(
   return {
     id: asThreadBindingId(id),
     workspaceId: asWorkspaceId("ws_1"),
-    documentId: asDocumentId("doc_1"),
-    documentTitle: "Architecture Notes",
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_default"),
+    target: { entityType: "document", entityId: "doc_1" },
+    targetTitle: "Architecture Notes",
+    anchor: null,
     adeKind: "codex",
     externalWorkspaceId: null,
     externalThreadId: `ext_${id}`,
@@ -48,6 +50,11 @@ function makeBinding(
     unreadResult: false,
     lastSyncedAt: "2026-12-08T10:00:00.000Z",
     createdAt: "2026-12-08T09:00:00.000Z",
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
+    activities: overrides.activities ?? [],
     ...overrides,
   };
 }
@@ -163,6 +170,11 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     const completedUnreadBinding = makeBinding("th_done_unread", "completed", { unreadResult: true });
     const failedBinding = makeBinding("th_fail", "failed");
     const archivedBinding = makeBinding("th_arch", "archived");
+    const canceledBinding = makeBinding("th_cancel", "canceled", {
+      target: { entityType: "task", entityId: "tsk_1" },
+      targetTitle: "Migrate mobile tasks",
+    });
+    const expiredBinding = makeBinding("th_exp", "expired");
 
     expect(resolveThreadStatusBadgeKind(pendingApprovalBinding)).toBe("waiting_approval");
     expect(resolveThreadStatusBadgeKind(waitingBinding)).toBe("waiting_approval");
@@ -170,6 +182,16 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     expect(resolveThreadStatusBadgeKind(completedReadBinding)).toBe("completed");
     expect(resolveThreadStatusBadgeKind(failedBinding)).toBe("failed");
     expect(resolveThreadStatusBadgeKind(archivedBinding)).toBe("archived");
+    expect(resolveThreadStatusBadgeKind(canceledBinding)).toBe("canceled");
+    expect(resolveThreadStatusBadgeKind(expiredBinding)).toBe("expired");
+    expect(resolveThreadStatusLabelKey("canceled")).toBe("editor.adeStatusCanceled");
+    expect(resolveThreadStatusLabelKey("expired")).toBe("editor.adeStatusExpired");
+    expect(matchesThreadFilter("canceled", "done")).toBe(true);
+    expect(matchesThreadFilter("expired", "done")).toBe(true);
+    expect(resolveThreadTargetLabel(canceledBinding)).toBe("Migrate mobile tasks");
+    expect(
+      resolveThreadTargetLabel(makeBinding("th_notitle", "queued", { targetTitle: null })),
+    ).toBe("doc_1");
 
     expect(resolveThreadTitleHierarchy(pendingApprovalBinding)).toEqual({
       emphasized: true,
@@ -267,10 +289,10 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       }).posture,
     ).toBe("read_only");
 
-    // Executing thread -> writable posture; exact documentSpaceId resolves its space title
+    // Executing thread -> writable posture; exact targetSpaceId resolves its space title
     expect(
       resolveThreadScopeSummary(running, [research, product], {
-        documentSpaceId: product.id,
+        targetSpaceId: product.id,
       }),
     ).toEqual({
       posture: "writable",
@@ -313,7 +335,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
         hostDisplayName: "Claude Code",
         statusLabel: "待确认",
         badgeKind: "waiting_approval",
-        documentLabel: "产品架构",
+        targetLabel: "产品架构",
       }),
     ).toBe("Claude Code · 待确认 · 产品架构");
 
@@ -322,7 +344,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
         hostDisplayName: "Codex",
         statusLabel: "运行中",
         badgeKind: "running",
-        documentLabel: "Offline Sync",
+        targetLabel: "Offline Sync",
       }),
     ).toBe("Codex · 运行中 · Offline Sync");
 
@@ -332,7 +354,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
         hostDisplayName: "Codex",
         statusLabel: "已完成",
         badgeKind: "completed",
-        documentLabel: "Architecture Notes",
+        targetLabel: "Architecture Notes",
       }),
     ).toBe("Codex · Architecture Notes");
 
@@ -341,7 +363,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
         hostDisplayName: "Cursor",
         statusLabel: "已归档",
         badgeKind: "archived",
-        documentLabel: "",
+        targetLabel: "",
         spaceTitle: "Engineering",
       }),
     ).toBe("Cursor · Engineering");

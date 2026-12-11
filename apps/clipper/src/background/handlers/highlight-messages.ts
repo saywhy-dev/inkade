@@ -1,4 +1,4 @@
-import { asDocumentId, asHighlightId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asSpaceId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
@@ -58,7 +58,7 @@ export function handleCreateHighlightMessage(
       compressWebp: settings.compressImagesToWebp,
       anchor,
       color: msg.color ?? settings.highlightColor,
-      noteMarkdown: msg.noteMarkdown ?? "",
+      bodyMarkdown: msg.bodyMarkdown ?? "",
     };
 
     await runBackgroundSyncAction({
@@ -71,8 +71,10 @@ export function handleCreateHighlightMessage(
       run: async () => {
         const client = createClipperSdkClient(settings);
         const res = await syncHighlightToInkade(client, hlPayload);
-        const highlights = await client.highlights.list(res.document.id).catch(() => [res.highlight]);
-        await pushHighlightsToTab(tabId, res.document.id, highlights, true);
+        const comments = await client.comments
+          .list({ targetType: "document", targetId: res.document.id })
+          .catch(() => [res.comment]);
+        await pushHighlightsToTab(tabId, res.document.id, comments, true);
         broadcastClipperStateChanged({
           tabId,
           url: hlPayload.url,
@@ -82,7 +84,8 @@ export function handleCreateHighlightMessage(
         sendResponse({
           ok: true,
           documentId: res.document.id,
-          highlights,
+          comment: res.comment,
+          comments,
           createdClip: res.createdClip,
           message: res.createdClip
             ? t("clipper.highlightSuccessCreated", { title: res.document.title })
@@ -110,17 +113,24 @@ export function handleRestoreHighlightMessage(
     try {
       const settings = await loadClipperSettings();
       const client = createClipperSdkClient(settings);
-      const highlight = await client.highlights.create(docId, {
-        quote: msg.anchor.quote,
-        prefixContext: msg.anchor.prefixContext ?? "",
-        suffixContext: msg.anchor.suffixContext ?? "",
+      const comment = await client.comments.create({
+        targetType: "document",
+        targetId: docId,
+        anchorKind: "text_quote",
+        anchor: {
+          quote: msg.anchor.quote,
+          prefixContext: msg.anchor.prefixContext ?? "",
+          suffixContext: msg.anchor.suffixContext ?? "",
+        },
         color: msg.color ?? "amber",
-        noteMarkdown: msg.noteMarkdown ?? "",
+        bodyMarkdown: msg.bodyMarkdown ?? "",
       });
-      const highlights = await client.highlights.list(docId).catch(() => [highlight]);
-      await pushHighlightsToTab(tabId, docId, highlights, false);
+      const comments = await client.comments
+        .list({ targetType: "document", targetId: docId })
+        .catch(() => [comment]);
+      await pushHighlightsToTab(tabId, docId, comments, false);
       broadcastClipperStateChanged({ tabId, documentId: docId, reason: "highlight-restore" });
-      sendResponse({ ok: true, highlight, highlights });
+      sendResponse({ ok: true, comment, comments });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }
@@ -136,19 +146,19 @@ export function handleUpdateHighlightMessage(
   senderTabId: number | undefined,
   sendResponse: SendRuntimeResponse,
 ): boolean {
-  if (!msg.highlightId || !msg.patch) return false;
-  const highlightId = asHighlightId(msg.highlightId);
+  if (!msg.commentId || !msg.patch) return false;
+  const commentId = asEntityCommentId(msg.commentId);
   void (async () => {
     try {
       const settings = await loadClipperSettings();
       const client = createClipperSdkClient(settings);
-      const highlight = await client.highlights.update(highlightId, msg.patch);
+      const comment = await client.comments.update(commentId, msg.patch);
       broadcastClipperStateChanged({
         tabId: senderTabId,
-        documentId: highlight.documentId,
+        documentId: comment.targetType === "document" ? comment.targetId : undefined,
         reason: "highlight-update",
       });
-      sendResponse({ ok: true, highlight });
+      sendResponse({ ok: true, comment });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }
@@ -164,18 +174,20 @@ export function handleDeleteHighlightMessage(
   senderTabId: number | undefined,
   sendResponse: SendRuntimeResponse,
 ): boolean {
-  if (!msg.highlightId) return false;
-  const highlightId = asHighlightId(msg.highlightId);
+  if (!msg.commentId) return false;
+  const commentId = asEntityCommentId(msg.commentId);
   const tabId = msg.tabId ?? senderTabId;
   const docId = msg.documentId ? asDocumentId(msg.documentId) : undefined;
   void (async () => {
     try {
       const settings = await loadClipperSettings();
       const client = createClipperSdkClient(settings);
-      await client.highlights.delete(highlightId);
+      await client.comments.delete(commentId);
       if (tabId !== undefined && docId) {
-        const highlights = await client.highlights.list(docId).catch(() => []);
-        await updateTabClipBadge(tabId, { found: true, highlights });
+        const comments = await client.comments
+          .list({ targetType: "document", targetId: docId })
+          .catch(() => []);
+        await updateTabClipBadge(tabId, { found: true, comments });
       }
       broadcastClipperStateChanged({ tabId, documentId: docId, reason: "highlight-delete" });
       sendResponse({ ok: true });

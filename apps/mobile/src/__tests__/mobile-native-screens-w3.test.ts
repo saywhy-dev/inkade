@@ -4,14 +4,17 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  asTaskId,
   asThreadBindingId,
+  asWorkflowStateId,
   asWorkspaceId,
   UI_SKIN_IDS,
   userPreferencesPatchSchema,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type OutlineNode,
-  type WorkspaceTaskItem,
+  type TaskPriority,
+  type TaskProjectionItem,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
@@ -91,9 +94,6 @@ function makeOutlineNode(
     authorType: overrides.authorType ?? "human",
     authorId: null,
     sourceBindingId: null,
-    priority: overrides.priority ?? null,
-    scheduledDate: overrides.scheduledDate ?? null,
-    dueDate: overrides.dueDate ?? null,
     createdAt: "2026-12-07T08:00:00.000Z",
     updatedAt: "2026-12-07T08:00:00.000Z",
     deletedAt: overrides.deletedAt ?? null,
@@ -103,33 +103,55 @@ function makeOutlineNode(
 function makeTaskItem(
   id: string,
   opts: {
-    readonly checked?: boolean | null;
-    readonly priority?: WorkspaceTaskItem["node"]["priority"];
+    readonly completed?: boolean;
+    readonly priority?: TaskPriority;
     readonly scheduledDate?: string | null;
     readonly dueDate?: string | null;
-    readonly orderKey?: string;
   } = {},
-): WorkspaceTaskItem {
-  const node = makeOutlineNode({
-    id,
-    checked: opts.checked ?? false,
-    priority: opts.priority ?? null,
-    scheduledDate: opts.scheduledDate ?? null,
-    dueDate: opts.dueDate ?? null,
-    orderKey: opts.orderKey ?? id,
-    contentMarkdown: `Task ${id}`,
-  });
+): TaskProjectionItem {
+  const done = opts.completed ?? false;
   return {
-    node,
-    document: {
-      id: node.documentId,
-      title: "Daily",
-      kind: "outline",
-      spaceId: asSpaceId("spc_daily"),
-      dailyDate: null,
-      tags: [],
-    },
-    bindings: [],
+    id: asTaskId(id),
+    workspaceId: asWorkspaceId("ws_test"),
+    spaceId: asSpaceId("spc_daily"),
+    projectId: null,
+    milestoneId: null,
+    parentTaskId: null,
+    treeDepth: 0,
+    sequenceNumber: 1,
+    taskKey: null,
+    orderKey: id,
+    title: `Task ${id}`,
+    descriptionMarkdown: "",
+    descriptionText: "",
+    statusId: asWorkflowStateId(done ? "wst_done" : "wst_todo"),
+    cancelRevertStatusId: null,
+    priority: opts.priority ?? "none",
+    assigneeId: null,
+    delegatedBindingId: null,
+    reporterId: null,
+    estimate: null,
+    scheduledDate: opts.scheduledDate ?? null,
+    scheduledSlot: null,
+    scheduledStartMin: null,
+    durationMin: null,
+    dueDate: opts.dueDate ?? null,
+    dueTimeMin: null,
+    timezone: "UTC",
+    recurrenceRule: null,
+    recurrenceMode: "schedule",
+    spawnedNextTaskId: null,
+    sourceKind: "native",
+    trustTier: "owner_authored",
+    properties: null,
+    tags: [],
+    version: 1,
+    completedAt: done ? "2026-12-07T08:00:00.000Z" : null,
+    canceledAt: null,
+    trashedAt: null,
+    createdAt: "2026-12-07T08:00:00.000Z",
+    updatedAt: "2026-12-07T08:00:00.000Z",
+    statusCategory: done ? "completed" : "unstarted",
   };
 }
 
@@ -141,10 +163,9 @@ function makeThreadBinding(
   return {
     id: asThreadBindingId(id),
     workspaceId: asWorkspaceId("ws_test"),
-    documentId: asDocumentId("doc_target"),
-    documentTitle: "Architecture Spec",
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_work"),
+    target: { entityType: "document", entityId: asDocumentId("doc_target") },
+    targetTitle: "Architecture Spec",
     adeKind: "codex",
     externalWorkspaceId: null,
     externalThreadId: `ext_${id}`,
@@ -155,6 +176,11 @@ function makeThreadBinding(
     unreadResult: overrides.unreadResult ?? false,
     lastSyncedAt: overrides.lastSyncedAt ?? "2026-12-07T10:00:00.000Z",
     createdAt: "2026-12-07T09:00:00.000Z",
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
+    activities: [],
     ...overrides,
   };
 }
@@ -192,8 +218,8 @@ describe("Wave 3 Daily helpers: date strip, month calendar, focus tasks & outlin
   });
 
   test("prioritizes overdue & due-today open focus tasks by priority and caps at limit", () => {
-    const tasks: WorkspaceTaskItem[] = [
-      makeTaskItem("nod_done", { checked: true, dueDate: "2026-12-07", priority: "p1" }),
+    const tasks: TaskProjectionItem[] = [
+      makeTaskItem("nod_done", { completed: true, dueDate: "2026-12-07", priority: "p1" }),
       makeTaskItem("nod_future", { scheduledDate: "2026-12-10", priority: "p1" }),
       makeTaskItem("nod_today_p3", { scheduledDate: "2026-12-07", priority: "p3" }),
       makeTaskItem("nod_today_p1", { dueDate: "2026-12-07", priority: "p1" }),
@@ -204,12 +230,12 @@ describe("Wave 3 Daily helpers: date strip, month calendar, focus tasks & outlin
     ];
 
     const selected = selectDailyFocusTasks(tasks, "2026-12-07", 5);
-    expect(selected.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_overdue_p1"),
-      asOutlineNodeId("nod_overdue_p2"),
-      asOutlineNodeId("nod_today_p1"),
-      asOutlineNodeId("nod_today_p2"),
-      asOutlineNodeId("nod_today_p3"),
+    expect(selected.map((t) => t.id)).toEqual([
+      asTaskId("nod_overdue_p1"),
+      asTaskId("nod_overdue_p2"),
+      asTaskId("nod_today_p1"),
+      asTaskId("nod_today_p2"),
+      asTaskId("nod_today_p3"),
     ]);
 
     // Falls back to upcoming open tasks when nothing is overdue or due today
@@ -218,7 +244,7 @@ describe("Wave 3 Daily helpers: date strip, month calendar, focus tasks & outlin
       "2026-12-07",
       5,
     );
-    expect(fallback.map((t) => t.node.id)).toEqual([asOutlineNodeId("nod_upcoming")]);
+    expect(fallback.map((t) => t.id)).toEqual([asTaskId("nod_upcoming")]);
   });
 
   test("flattens outline hierarchy with depth cap at 4, collapsed skipping, and subtree focus", () => {
@@ -340,6 +366,8 @@ describe("Wave 3 Threads helpers: status filtering, sorting & diff tokenization"
       "waiting_input",
       "completed",
       "failed",
+      "canceled",
+      "expired",
       "archived",
     ];
     for (const status of statuses) {

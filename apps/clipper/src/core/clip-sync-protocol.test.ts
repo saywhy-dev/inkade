@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityCommentId,
+  asOutlineNodeId,
   asSpaceId,
   ID_PREFIXES,
   isClientDeterministicId,
@@ -8,10 +10,16 @@ import {
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  type SyncMutationOp,
   type SyncPushMutationResult,
   type SyncPushRequest,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
+import {
+  derivePartitionKey,
+  extractReferencedAttachmentIds,
+  utf8ByteLength,
+} from "@inkade/sync-engine";
 import {
   loadOfflineQueueItems,
   saveOfflineQueueItems,
@@ -27,6 +35,11 @@ import {
   getOfflineQueueItemSyncMeta,
   retryOfflineQueueItem,
 } from "./offline-queue.ts";
+import {
+  clipperUtf8ByteLength,
+  deriveClipperPartitionKey,
+  extractClipperReferencedAttachmentIds,
+} from "./sync-helpers.ts";
 
 interface StoredMockDoc {
   readonly id: string;
@@ -177,7 +190,6 @@ function createStatefulSyncSimulator(options?: {
               mutationId: env.mutationId,
               status: "redirected",
               canonicalEntityId: canonicalDoc.id,
-              canonicalDocumentId: asDocumentId(canonicalDoc.id),
               entity: makeDocRecord(canonicalDoc),
             };
             appliedMutations.set(cacheKey, res);
@@ -211,7 +223,6 @@ function createStatefulSyncSimulator(options?: {
             mutationId: env.mutationId,
             status: "applied",
             canonicalEntityId: created.id,
-            canonicalDocumentId: asDocumentId(created.id),
             newVersion: 1,
             syncSeq: seq,
             entity: makeDocRecord(created),
@@ -262,7 +273,6 @@ function createStatefulSyncSimulator(options?: {
             mutationId: env.mutationId,
             status: "applied",
             canonicalEntityId: updated.id,
-            canonicalDocumentId: asDocumentId(updated.id),
             newVersion: updated.version,
             syncSeq: seq,
             entity: makeDocRecord(updated),
@@ -284,7 +294,6 @@ function createStatefulSyncSimulator(options?: {
             mutationId: env.mutationId,
             status: "applied",
             canonicalEntityId: "doc_daily_1",
-            canonicalDocumentId: asDocumentId("doc_daily_1"),
             newVersion: 1,
             syncSeq: seq,
           };
@@ -293,15 +302,15 @@ function createStatefulSyncSimulator(options?: {
           continue;
         }
 
-        if (env.op.kind === "highlight.create") {
+        if (env.op.kind === "entity_comment.create") {
           const targetDocId =
-            clientAliases.get(`${req.clientId}:${env.op.documentId}`) ?? env.op.documentId;
+            clientAliases.get(`${req.clientId}:${env.op.targetId}`) ?? env.op.targetId;
+          void targetDocId;
           seq += 1;
           const res: SyncPushMutationResult = {
             mutationId: env.mutationId,
             status: "applied",
             canonicalEntityId: env.op.entityId,
-            canonicalDocumentId: asDocumentId(targetDocId),
             syncSeq: seq,
           };
           appliedMutations.set(cacheKey, res);
@@ -382,7 +391,7 @@ function createStatefulSyncSimulator(options?: {
     }
 
     if (pathname === "/api/v1/clips/lookup" && method === "GET") {
-      return jsonResponse({ found: false, normalizedUrl: "", document: null, highlights: [], threadBindings: [] });
+      return jsonResponse({ found: false, normalizedUrl: "", document: null, comments: [], threadBindings: [] });
     }
 
     return Promise.reject(new Error(`Unexpected API request: ${method} ${pathname}`));
@@ -589,7 +598,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
     expect(sim.dailyNodes.size).toBe(1);
   });
 
-  test("handles server redirected canonicalDocumentId aliases and idempotent retryOfflineQueueItem", async () => {
+  test("handles server redirected canonicalEntityId aliases and idempotent retryOfflineQueueItem", async () => {
     const sim = createStatefulSyncSimulator({
       redirectDailyDate: "2026-12-07",
       canonicalRedirectDocId: "doc_canonical_server_1",
@@ -627,7 +636,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
     });
     const meta = await getOfflineQueueItemSyncMeta(queuedClip);
     expect(meta.snapshotAttachmentId).toBeDefined();
-    expect(queuedHl.partitionKey).toBe(`doc:${queuedClip.entityId}`);
+    expect(queuedHl.partitionKey).toBe(`cmt:${queuedHl.entityId}`);
 
     // Retry single highlight item first -> succeeds via server alias/clip creation
     // Instead, flush both together so document.create redirects and snapshot binds to doc_canonical_server_1
@@ -856,7 +865,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
             found: true,
             normalizedUrl: "https://example.com/existing",
             document: { id: "doc_existing_remote", version: 4 },
-            highlights: [],
+            comments: [],
             threadBindings: [],
           });
         }
@@ -864,7 +873,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
           found: false,
           normalizedUrl: "",
           document: null,
-          highlights: [],
+          comments: [],
           threadBindings: [],
         });
       }
@@ -896,7 +905,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
     expect(await flushOfflineQueue(client)).toEqual({ synced: 1, remaining: 0 });
     expect(pushedRequests[0]?.mutations).toHaveLength(1);
     expect(pushedRequests[0]?.mutations[0]?.clientSeq).toBe(10);
-    expect(pushedRequests[0]?.mutations[0]?.op.kind).toBe("highlight.create");
+    expect(pushedRequests[0]?.mutations[0]?.op.kind).toBe("entity_comment.create");
 
     pushedRequests.length = 0;
     remoteLookupFound = false;
@@ -1155,6 +1164,99 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
       expect(halted.remaining).toBe(2);
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Clipper local sync helpers match @inkade/sync-engine SSOT identically", () => {
+    const utf8Samples = ["", "ascii", "中文测试", "emoji 🚀✨ and surrogates 𝌆"];
+    for (const sample of utf8Samples) {
+      expect(clipperUtf8ByteLength(sample)).toBe(utf8ByteLength(sample));
+    }
+
+    const mdSamples = [
+      "",
+      "plain markdown without attachments",
+      "![one](/api/v1/attachments/att_alpha123/download) and [two](/api/v1/attachments/att_beta-456/download) plus duplicate ![dup](/api/v1/attachments/att_alpha123/download)",
+      "ignore ![bad](/api/v1/attachments/notatt_123/download) and ![missing](/api/v1/files/att_gamma/download)",
+    ];
+    for (const md of mdSamples) {
+      expect(extractClipperReferencedAttachmentIds(md)).toEqual(extractReferencedAttachmentIds(md));
+    }
+
+    const docId = asDocumentId("doc_ssot_1");
+    const spaceId = asSpaceId("spc_ssot_1");
+    const commentId = asEntityCommentId("cmt_ssot_1");
+    const nodeId = asOutlineNodeId("nod_ssot_1");
+    const ops: readonly SyncMutationOp[] = [
+      {
+        kind: "document.create",
+        entityId: docId,
+        input: {
+          spaceId,
+          kind: "clip",
+          title: "Clip",
+          contentMarkdown: "",
+          tags: [],
+          pinned: false,
+        },
+      },
+      {
+        kind: "document.create",
+        entityId: docId,
+        dailyDate: "2026-12-12",
+        input: {
+          spaceId,
+          kind: "outline",
+          title: "Daily",
+          dailyDate: "2026-12-12",
+          contentMarkdown: "",
+          tags: [],
+          pinned: false,
+        },
+      },
+      {
+        kind: "document.update_content",
+        entityId: docId,
+        baseVersion: 1,
+        contentSha256: "0".repeat(64),
+      },
+      { kind: "document.patch_meta", entityId: docId, patch: { title: "Updated" } },
+      { kind: "document.trash", entityId: docId },
+      { kind: "document.restore", entityId: docId },
+      {
+        kind: "daily.append",
+        entityId: "daily:2026-12-12",
+        date: "2026-12-12",
+        nodeId,
+        input: { contentMarkdown: "- clip" },
+      },
+      {
+        kind: "entity_comment.create",
+        entityId: commentId,
+        targetType: "document",
+        targetId: docId,
+        input: {
+          targetType: "document",
+          targetId: docId,
+          anchorKind: "text_quote",
+          anchor: { quote: "q" },
+          color: "amber",
+          bodyMarkdown: "note",
+        },
+      },
+      {
+        kind: "entity_comment.update",
+        entityId: commentId,
+        baseVersion: 1,
+        patch: { color: "sky" },
+      },
+      { kind: "entity_comment.delete", entityId: commentId },
+      { kind: "space.archive", entityId: spaceId, archived: true },
+      { kind: "preferences.patch", entityId: "self", patch: {} },
+      { kind: "tag.upsert_meta", entityId: "reading", input: { displayName: "Reading", color: "amber" } },
+    ];
+    for (const op of ops) {
+      expect(deriveClipperPartitionKey(op)).toBe(derivePartitionKey(op));
     }
   });
 });

@@ -7,34 +7,15 @@ import { compile } from "tailwindcss";
 import type { PluginOption } from "vite";
 import { defineConfig } from "vite";
 import { createInkadeTailwindVitePlugin } from "../../scripts/tailwind-v4-compiler.ts";
+import {
+  loadMobileEditorVirtualModule,
+  resolveMobileEditorVirtualId,
+  type MobileEditorVirtualIds,
+} from "./src/features/mobile-editor/mobile-editor-vite-shims.ts";
 
 const WEB_ROOT = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = resolve(WEB_ROOT, "dist-mobile-editor");
-
-/**
- * Core Shiki grammars bundled in the standalone mobile-editor canvas.
- * Non-core languages gracefully fall back to plaintext inside `shiki-highlighter.ts`
- * so total mobile bundle size stays lean without breaking syntax highlighting.
- */
-const MOBILE_CORE_SHIKI_LANGS = new Set([
-  "bash",
-  "css",
-  "diff",
-  "go",
-  "html",
-  "javascript",
-  "json",
-  "jsonc",
-  "jsx",
-  "markdown",
-  "python",
-  "rust",
-  "shellscript",
-  "sql",
-  "tsx",
-  "typescript",
-  "yaml",
-]);
+const EDITOR_RESOLVE_ANCHOR = resolve(WEB_ROOT, "../../packages/editor/src/index.ts");
 
 const VIRTUAL_OMITTED_SHIKI = "\0inkade-mobile-omitted-shiki";
 const VIRTUAL_NOOP_SKIN = "\0inkade-mobile-noop-skin";
@@ -42,15 +23,17 @@ const VIRTUAL_NOOP_SKETCH_RUNTIME = "\0inkade-mobile-noop-sketch-runtime";
 const VIRTUAL_NOOP_READER_MARGINALIA = "\0inkade-mobile-noop-reader-marginalia";
 const VIRTUAL_OMITTED_MERMAID_LAYOUT = "\0inkade-mobile-omitted-mermaid-layout";
 const VIRTUAL_OMITTED_MERMAID_DIAGRAM = "\0inkade-mobile-omitted-mermaid-diagram";
+const VIRTUAL_NOOP_TASK_EMBED = "\0inkade-mobile-noop-task-embed";
 
-/**
- * Exotic/secondary Mermaid v11 diagrams that pull in Cytoscape (~1.6 MiB),
- * the Langium `@mermaid-js/parser` runtime (~1.3 MiB), or niche layouts.
- * Core Mermaid diagrams (flowchart/graph, sequence, class, state, ER, gantt,
- * xychart, timeline) stay 100% bundled and interactive.
- */
-const OMITTED_MERMAID_CHUNK_RE =
-  /(?:^|\/)(?:architectureDiagram|abnfDiagram|ebnfDiagram|pegDiagram|railroadDiagram|cynefinDiagram|wardleyDiagram|infoDiagram|pieDiagram|gitGraphDiagram|swimlanesDiagram|ishikawaDiagram|vennDiagram|mindmap-definition|kanban-definition|c4Diagram|sankeyDiagram|blockDiagram|requirementDiagram|quadrantDiagram|journeyDiagram|diagram)-[^/]+\.mjs$|\/(?:classDiagram|stateDiagram)-(?!v2-)[^/]+\.mjs$/;
+const MOBILE_EDITOR_VIRTUAL_IDS: MobileEditorVirtualIds = {
+  omittedShiki: VIRTUAL_OMITTED_SHIKI,
+  noopSkin: VIRTUAL_NOOP_SKIN,
+  noopSketchRuntime: VIRTUAL_NOOP_SKETCH_RUNTIME,
+  noopReaderMarginalia: VIRTUAL_NOOP_READER_MARGINALIA,
+  omittedMermaidLayout: VIRTUAL_OMITTED_MERMAID_LAYOUT,
+  omittedMermaidDiagram: VIRTUAL_OMITTED_MERMAID_DIAGRAM,
+  noopTaskEmbed: VIRTUAL_NOOP_TASK_EMBED,
+};
 
 const MOBILE_EDITOR_INIT_SCRIPT = `(() => {
   try {
@@ -80,66 +63,14 @@ function mobileEditorOptimizationPlugin(): PluginOption {
   return {
     name: "inkade-mobile-editor-optimize",
     enforce: "pre",
-    resolveId(source, importer) {
-      const normalizedSource = source.replace(/\\/g, "/");
-      const shikiLangMatch = normalizedSource.match(/^(?:@shikijs|shiki)\/langs\/([^/.]+)\.mjs$/);
-      if (shikiLangMatch?.[1] && !MOBILE_CORE_SHIKI_LANGS.has(shikiLangMatch[1])) {
-        return VIRTUAL_OMITTED_SHIKI;
+    async resolveId(source, importer) {
+      if (importer === VIRTUAL_NOOP_TASK_EMBED) {
+        return this.resolve(source, EDITOR_RESOLVE_ANCHOR, { skipSelf: true });
       }
-      if (
-        importer?.replace(/\\/g, "/").includes("/packages/ui/src/control-ui/skin-loader.ts") &&
-        normalizedSource.startsWith("./skins/")
-      ) {
-        return VIRTUAL_NOOP_SKIN;
-      }
-      if (normalizedSource.includes("sketch-stroke-runtime")) {
-        return VIRTUAL_NOOP_SKETCH_RUNTIME;
-      }
-      if (
-        normalizedSource.endsWith("/ReaderMarginaliaSlot.tsx") ||
-        normalizedSource === "./ReaderMarginaliaSlot.tsx" ||
-        normalizedSource === "./article-reader/ReaderMarginaliaSlot.tsx"
-      ) {
-        return VIRTUAL_NOOP_READER_MARGINALIA;
-      }
-      if (
-        importer?.replace(/\\/g, "/").includes("/mermaid/dist/") &&
-        normalizedSource.includes("cose-bilkent-")
-      ) {
-        return VIRTUAL_OMITTED_MERMAID_LAYOUT;
-      }
-      if (
-        importer?.replace(/\\/g, "/").includes("/mermaid/dist/") &&
-        OMITTED_MERMAID_CHUNK_RE.test(normalizedSource)
-      ) {
-        return VIRTUAL_OMITTED_MERMAID_DIAGRAM;
-      }
-      return null;
+      return resolveMobileEditorVirtualId(source, importer, MOBILE_EDITOR_VIRTUAL_IDS);
     },
     load(id) {
-      if (id === VIRTUAL_OMITTED_SHIKI) {
-        return 'throw new Error("Shiki grammar omitted from lean mobile-editor bundle");';
-      }
-      if (id === VIRTUAL_NOOP_SKIN) {
-        return "export {};";
-      }
-      if (id === VIRTUAL_NOOP_SKETCH_RUNTIME) {
-        return "export function SketchStrokeRuntime() { return null; }";
-      }
-      if (id === VIRTUAL_NOOP_READER_MARGINALIA) {
-        return [
-          "export function ReaderMarginaliaSlot() { return null; }",
-          "export function ReaderTopMarginaliaDrawerTrigger() { return null; }",
-          "export function ReaderInlineMarginaliaLayer() { return null; }",
-        ].join("\n");
-      }
-      if (id === VIRTUAL_OMITTED_MERMAID_LAYOUT) {
-        return 'export const render = () => { throw new Error("cose-bilkent layout omitted in mobile-editor"); };';
-      }
-      if (id === VIRTUAL_OMITTED_MERMAID_DIAGRAM) {
-        return 'throw new Error("Exotic Mermaid diagram omitted from lean mobile-editor bundle");';
-      }
-      return null;
+      return loadMobileEditorVirtualModule(id, MOBILE_EDITOR_VIRTUAL_IDS);
     },
     transform(code, id) {
       // Modern iOS WKWebView & Android WebView natively support WOFF2; prune legacy .woff/.ttf KaTeX fonts (~800 KiB).
@@ -301,8 +232,6 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/chunking.ts") ||
             normalized.endsWith("/packages/core/src/frontmatter.ts") ||
             normalized.includes("/packages/core/src/markdown/") ||
-            normalized.endsWith("/packages/core/src/markdown-tasks.ts") ||
-            normalized.endsWith("/packages/core/src/task-schemas.ts") ||
             normalized.endsWith("/packages/core/src/tasks.ts")
           ) {
             return false;

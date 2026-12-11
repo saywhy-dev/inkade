@@ -2,10 +2,10 @@ import {
   extractExcerpt,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
-  type DocumentHighlight,
   type DocumentRecord,
   type DocumentSummary,
-  type MobileCanvasHighlightSummary,
+  type EntityCommentRecord,
+  type MobileCanvasCommentSummary,
   type MobileCanvasMode,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThemePayload,
@@ -41,18 +41,23 @@ function mapBindingsToCanvasSummaries(
   }));
 }
 
-function mapHighlightsToCanvasSummaries(
-  highlights: readonly DocumentHighlight[] | undefined,
-): MobileCanvasHighlightSummary[] {
-  return (highlights ?? [])
+function mapCommentsToCanvasSummaries(
+  comments: readonly EntityCommentRecord[] | undefined,
+): MobileCanvasCommentSummary[] {
+  return (comments ?? [])
     .filter(
-      (highlight) => highlight.anchorKind !== "document" && highlight.quote.trim().length > 0,
+      (comment) =>
+        comment.deletedAt === null &&
+        comment.anchorKind === "text_quote" &&
+        (comment.anchor?.quote ?? "").trim().length > 0,
     )
-    .map((highlight) => ({
-      id: highlight.id,
-      quote: highlight.quote,
-      color: highlight.color,
-      noteMarkdown: highlight.noteMarkdown,
+    .map((comment) => ({
+      id: comment.id,
+      anchorKind: comment.anchorKind,
+      quote: comment.anchor?.quote ?? "",
+      color: comment.color,
+      bodyMarkdown: comment.bodyMarkdown,
+      status: comment.status,
     }));
 }
 
@@ -72,9 +77,6 @@ function mapOutlineNodesToCanvasSummaries(
     collapsed: node.collapsed,
     authorType: node.authorType,
     sourceBindingId: node.sourceBindingId,
-    ...(node.priority !== undefined ? { priority: node.priority } : {}),
-    ...(node.scheduledDate !== undefined ? { scheduledDate: node.scheduledDate } : {}),
-    ...(node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
     createdAt: node.createdAt,
     updatedAt: node.updatedAt,
     deletedAt: node.deletedAt,
@@ -86,7 +88,7 @@ export function toMobileCanvasInitMessage(input: {
   readonly theme: MobileCanvasThemePayload;
   readonly mode: MobileCanvasMode;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
 }): Extract<MobileHostToCanvasMessage, { readonly kind: "init" }> {
   const mappedOutlineNodes =
@@ -104,7 +106,7 @@ export function toMobileCanvasInitMessage(input: {
     theme: input.theme,
     mode: input.mode,
     bindings: mapBindingsToCanvasSummaries(input.bindings),
-    highlights: mapHighlightsToCanvasSummaries(input.highlights),
+    comments: mapCommentsToCanvasSummaries(input.comments),
     ...(mappedOutlineNodes !== undefined ? { outlineNodes: mappedOutlineNodes } : {}),
   };
 }
@@ -112,7 +114,7 @@ export function toMobileCanvasInitMessage(input: {
 export function toMobileCanvasDocumentUpdateMessage(input: {
   readonly document: DocumentRecord;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
 }): Extract<MobileHostToCanvasMessage, { readonly kind: "document_update" }> {
   const mappedOutlineNodes =
@@ -127,7 +129,7 @@ export function toMobileCanvasDocumentUpdateMessage(input: {
     markdown: input.document.contentMarkdown,
     version: Math.max(1, input.document.version),
     bindings: mapBindingsToCanvasSummaries(input.bindings),
-    highlights: mapHighlightsToCanvasSummaries(input.highlights),
+    comments: mapCommentsToCanvasSummaries(input.comments),
     ...(mappedOutlineNodes !== undefined ? { outlineNodes: mappedOutlineNodes } : {}),
   };
 }

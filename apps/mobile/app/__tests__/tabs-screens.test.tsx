@@ -168,6 +168,10 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
       screen.requests.some((r) => r.path === "/api/v1/documents" && r.search.includes("offset=2")),
     ).toBe(true);
 
+    // Switch to Projects view.
+    await screen.press(screen.getByTestId("library-seg-projects"));
+    await screen.waitFor(() => screen.queryByText("Enterprise Mobile Kernel"));
+
     // Switch to Highlights view.
     await screen.press(screen.getByTestId("library-seg-highlights"));
     await screen.waitFor(() =>

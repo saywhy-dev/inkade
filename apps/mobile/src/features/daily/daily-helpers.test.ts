@@ -3,11 +3,13 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
   asWorkspaceId,
   type DocumentSummary,
   type OutlineNode,
   type RelatedDocumentHit,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
 import {
   build12WeekHeatmapGrid,
@@ -40,9 +42,6 @@ function makeNode(
     authorType: "human",
     authorId: null,
     sourceBindingId: null,
-    priority: null,
-    dueDate: null,
-    scheduledDate: null,
     createdAt: "2026-12-08T08:00:00.000Z",
     updatedAt: "2026-12-08T08:00:00.000Z",
     deletedAt: null,
@@ -417,26 +416,52 @@ describe("daily-helpers resurfacing shuffle, keep & snooze triage", () => {
 describe("daily-helpers 7-day presence dots & focus progress ring", () => {
   function makeTaskItem(overrides: {
     readonly id: string;
-    readonly checked?: boolean;
+    readonly completed?: boolean;
     readonly dueDate?: string | null;
     readonly scheduledDate?: string | null;
-    readonly dailyDate?: string | null;
-  }): WorkspaceTaskItem {
+  }): TaskRecord {
+    const completedAt = overrides.completed ? "2026-12-08T08:30:00.000Z" : null;
     return {
-      node: makeNode({
-        id: overrides.id,
-        checked: overrides.checked ?? false,
-        dueDate: overrides.dueDate ?? null,
-        scheduledDate: overrides.scheduledDate ?? null,
-      }),
-      document: {
-        id: asDocumentId(`doc_${overrides.id}`),
-        title: `Doc ${overrides.id}`,
-        spaceId: asSpaceId("spc_1"),
-        dailyDate: overrides.dailyDate ?? null,
-        tags: [],
-      },
-      bindings: [],
+      id: asTaskId(overrides.id),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: null,
+      taskKey: null,
+      orderKey: "a0",
+      title: `Task ${overrides.id}`,
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("wst_todo"),
+      cancelRevertStatusId: null,
+      priority: "none",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: overrides.scheduledDate ?? null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: overrides.dueDate ?? null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 1,
+      completedAt,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: "2026-12-08T08:00:00.000Z",
+      updatedAt: "2026-12-08T08:00:00.000Z",
     };
   }
 
@@ -453,12 +478,12 @@ describe("daily-helpers 7-day presence dots & focus progress ring", () => {
 
   test("computes focus ring ratio across overdue, today, completed-today, optimistic checks, and fallback tasks", () => {
     const today = "2026-12-08";
-    const tasks: WorkspaceTaskItem[] = [
-      makeTaskItem({ id: "t_overdue", dueDate: "2026-12-06", checked: false }),
-      makeTaskItem({ id: "t_today_open", dueDate: today, checked: false }),
-      makeTaskItem({ id: "t_today_done", dueDate: today, checked: true }),
-      makeTaskItem({ id: "t_past_done", dueDate: "2026-12-05", checked: true }),
-      makeTaskItem({ id: "t_future", dueDate: "2026-12-12", checked: false }),
+    const tasks: TaskRecord[] = [
+      makeTaskItem({ id: "t_overdue", dueDate: "2026-12-06", completed: false }),
+      makeTaskItem({ id: "t_today_open", dueDate: today, completed: false }),
+      makeTaskItem({ id: "t_today_done", dueDate: today, completed: true }),
+      makeTaskItem({ id: "t_past_done", dueDate: "2026-12-05", completed: true }),
+      makeTaskItem({ id: "t_future", dueDate: "2026-12-12", completed: false }),
     ];
 
     expect(computeDailyFocusProgress(tasks, today)).toEqual({
@@ -469,7 +494,7 @@ describe("daily-helpers 7-day presence dots & focus progress ring", () => {
 
     // Optimistically checking an open overdue or today task increments completed immediately
     expect(
-      computeDailyFocusProgress(tasks, today, new Set([asOutlineNodeId("t_today_open")])),
+      computeDailyFocusProgress(tasks, today, new Set([asTaskId("t_today_open")])),
     ).toEqual({
       completed: 2,
       total: 3,
@@ -477,12 +502,12 @@ describe("daily-helpers 7-day presence dots & focus progress ring", () => {
     });
 
     // When zero tasks target the selected day, falls back to top open tasks
-    const undatedOnly: WorkspaceTaskItem[] = [
-      makeTaskItem({ id: "t_u1", checked: false }),
-      makeTaskItem({ id: "t_u2", checked: false }),
+    const undatedOnly: TaskRecord[] = [
+      makeTaskItem({ id: "t_u1", completed: false }),
+      makeTaskItem({ id: "t_u2", completed: false }),
     ];
     expect(
-      computeDailyFocusProgress(undatedOnly, today, new Set([asOutlineNodeId("t_u1")])),
+      computeDailyFocusProgress(undatedOnly, today, new Set([asTaskId("t_u1")])),
     ).toEqual({
       completed: 1,
       total: 2,

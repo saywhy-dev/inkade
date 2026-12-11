@@ -6,18 +6,24 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
+  type EntityType,
+  type ProjectId,
   type SpaceId,
   type UnifiedSearchHitInput,
   type UnifiedSearchResultItem,
 } from "@inkade/core";
 import type { MobileOfflineSearchResult } from "../../storage/sync-sqlite-store.ts";
 
-export type SearchKindFilter = "all" | DocumentKind;
+export type SearchKindFilter = "all" | DocumentKind | "task" | "project";
 
 export interface MobileSearchResultItem {
-  readonly id: DocumentId;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly id: string;
+  readonly documentId: DocumentId | null;
+  readonly projectId: ProjectId | null;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind: DocumentKind | null;
   readonly excerpt: string;
   readonly snippetMarkdown: string;
   readonly spaceId: SpaceId | null;
@@ -25,6 +31,32 @@ export interface MobileSearchResultItem {
   readonly updatedAt: string | null;
   readonly source: "local" | "remote" | "both";
   readonly score: number;
+}
+
+export function resolveSearchFilterTarget(kindFilter: SearchKindFilter): {
+  readonly entityType?: EntityType | undefined;
+  readonly kind?: DocumentKind | "all" | undefined;
+} {
+  if (kindFilter === "task" || kindFilter === "project") {
+    return { entityType: kindFilter, kind: "all" };
+  }
+  if (kindFilter === "all") {
+    return { entityType: undefined, kind: "all" };
+  }
+  return { entityType: "document", kind: kindFilter };
+}
+
+export function resolveSearchResultRoute(
+  item: Pick<MobileSearchResultItem, "entityType" | "entityId" | "documentId" | "projectId">,
+): string {
+  if (item.entityType === "task") {
+    return `/tasks?taskId=${encodeURIComponent(item.entityId)}`;
+  }
+  if (item.entityType === "project") {
+    return `/tasks?projectId=${encodeURIComponent(item.projectId ?? item.entityId)}`;
+  }
+  const docId = item.documentId ?? item.entityId;
+  return `/doc/${encodeURIComponent(docId)}`;
 }
 
 export interface MergeSearchResultsInput {
@@ -59,7 +91,10 @@ export function offlineSearchHitToUnifiedInput(
   hit: MobileOfflineSearchResult,
 ): UnifiedSearchHitInput {
   return {
+    entityType: "document",
+    entityId: hit.id,
     id: asDocumentId(hit.id),
+    documentId: asDocumentId(hit.id),
     title: hit.title,
     kind: hit.kind,
     excerpt: hit.excerpt,
@@ -78,7 +113,11 @@ export function toMobileSearchResultItem(
   item: UnifiedSearchResultItem,
 ): MobileSearchResultItem {
   return {
+    entityType: item.entityType,
+    entityId: item.entityId,
     id: item.id,
+    documentId: item.documentId,
+    projectId: item.projectId,
     title: item.title,
     kind: item.kind,
     excerpt: item.excerpt,
@@ -101,10 +140,14 @@ export function mergeSearchResults({
   query,
   kindFilter = "all",
 }: MergeSearchResultsInput): readonly MobileSearchResultItem[] {
+  const filterTarget = resolveSearchFilterTarget(kindFilter);
   const merged = mergeUnifiedSearchHits({
     localHits: localHits.map(offlineSearchHitToUnifiedInput),
     remoteHits: remoteDocs.map((doc) => ({
+      entityType: "document" as const,
+      entityId: doc.id,
       id: doc.id,
+      documentId: doc.id,
       title: doc.title,
       kind: doc.kind,
       excerpt: doc.excerpt,
@@ -116,7 +159,8 @@ export function mergeSearchResults({
       score: 0,
     })),
     query,
-    kindFilter,
+    ...(filterTarget.entityType ? { entityTypeFilter: filterTarget.entityType } : {}),
+    kindFilter: filterTarget.kind ?? "all",
   });
 
   return merged.map(toMobileSearchResultItem);

@@ -11,7 +11,7 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
-import type { MobileSearchResultItem } from "./search-helpers.ts";
+import { resolveSearchResultRoute, type MobileSearchResultItem } from "./search-helpers.ts";
 
 export interface SearchResultRowProps {
   readonly item: MobileSearchResultItem;
@@ -77,7 +77,7 @@ export function SearchResultRow({
       meta={meta.slice(0, 3)}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${item.id}`);
+        router.push(resolveSearchResultRoute(item));
       }}
     />
   );

@@ -1,4 +1,4 @@
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import { initInkadeI18n } from "@inkade/i18n/clipper";
 import { useEffect, useState } from "react";
 import { isHostnameBlocked } from "../shared/hostname-match.ts";
@@ -30,7 +30,7 @@ export function usePageUiSettings({
   initialDisabledToolbarDomains,
 }: {
   readonly initialFloatingToolbar: boolean;
-  readonly initialHighlightColor: HighlightColor;
+  readonly initialHighlightColor: CommentColor;
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
   readonly initialReaderFontFamily: ClipperReaderFontFamily;
@@ -42,7 +42,7 @@ export function usePageUiSettings({
 }) {
   const [floatingToolbarEnabled, setFloatingToolbarEnabled] = useState(initialFloatingToolbar);
   const [defaultHighlightColor, setDefaultHighlightColor] =
-    useState<HighlightColor>(initialHighlightColor);
+    useState<CommentColor>(initialHighlightColor);
   const [readerTheme, setReaderTheme] = useState<ClipperReaderTheme>(initialReaderTheme);
   const [readerFontSize, setReaderFontSize] = useState<number>(initialReaderFontSize);
   const [readerFontFamily, setReaderFontFamily] =

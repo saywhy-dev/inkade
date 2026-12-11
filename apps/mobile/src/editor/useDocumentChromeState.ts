@@ -28,7 +28,7 @@ export type ActiveDocumentSheet =
   | {
       readonly kind: "relations";
       readonly tab: DocumentRelationsTab;
-      readonly highlightId?: string | undefined;
+      readonly commentId?: string | undefined;
     }
   | { readonly kind: "typography" }
   | { readonly kind: "more" }

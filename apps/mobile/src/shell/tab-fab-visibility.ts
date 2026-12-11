@@ -64,7 +64,7 @@ export function getActiveLibraryView(): string | null {
 }
 
 /**
- * Publishes the active Library sub-view (`documents` | `highlights` | `tasks` | `trash`)
+ * Publishes the active Library sub-view (`documents` | `projects` | `highlights` | `tasks` | `trash`)
  * so the tabs layout can hide the global `+` capture FAB immediately when viewing Trash.
  */
 export function setActiveLibraryView(nextView: string | null): void {

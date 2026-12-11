@@ -1,6 +1,6 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
 import type { OfflineEnqueueRequest } from "../core/offline-queue/types.ts";
-import type { ClipperTemplateBehavior, HighlightColor } from "@inkade/core/clipper-lite";
+import type { ClipperTemplateBehavior, CommentColor } from "@inkade/core/clipper-lite";
 import type { ClipExtractionMode } from "./storage/types.ts";
 
 export const CLIPPER_MESSAGES = {
@@ -50,8 +50,8 @@ export interface HighlightSyncMessageFields {
   readonly mirrorImages?: boolean | undefined;
   readonly saveHtmlSnapshot?: boolean | undefined;
   readonly anchor: ExtractedHighlightAnchor;
-  readonly color?: HighlightColor | undefined;
-  readonly noteMarkdown?: string | undefined;
+  readonly color?: CommentColor | undefined;
+  readonly bodyMarkdown?: string | undefined;
 }
 
 export interface SelectionClipMessageFields {
@@ -127,18 +127,18 @@ export type ClipperBackgroundMessage =
       readonly tabId?: number | undefined;
       readonly documentId: string;
       readonly anchor: ExtractedHighlightAnchor;
-      readonly color?: HighlightColor | undefined;
-      readonly noteMarkdown?: string | undefined;
+      readonly color?: CommentColor | undefined;
+      readonly bodyMarkdown?: string | undefined;
     }
   | {
       readonly type: typeof CLIPPER_MESSAGES.uiUpdateHighlight;
-      readonly highlightId: string;
-      readonly patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string };
+      readonly commentId: string;
+      readonly patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string };
     }
   | {
       readonly type: typeof CLIPPER_MESSAGES.uiDeleteHighlight;
       readonly tabId?: number | undefined;
-      readonly highlightId: string;
+      readonly commentId: string;
       readonly documentId?: string | undefined;
     }
   | ({ readonly type: typeof CLIPPER_MESSAGES.uiClipSelection } & SelectionClipMessageFields)

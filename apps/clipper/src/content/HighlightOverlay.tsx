@@ -1,7 +1,8 @@
-import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core/clipper-lite";
+import type { CommentColor, DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ChatIcon, CloseIcon, ExternalLinkIcon, SparklesIcon, TrashIcon } from "./page-ui-icons.tsx";
 import React, { useCallback, useState } from "react";
+import { getCommentQuote } from "../shared/comment-helpers.ts";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import {
   computeOverlayPinPosition,
@@ -12,18 +13,25 @@ import {
 import { useHighlightGeometries } from "./useHighlightGeometries.ts";
 
 export interface HighlightOverlayProps {
-  readonly highlights: readonly DocumentHighlight[];
+  readonly highlights: readonly EntityCommentRecord[];
   readonly documentId?: DocumentId | undefined;
-  readonly pulseHighlightId?: HighlightId | null | undefined;
+  readonly pulseHighlightId?: EntityCommentId | null | undefined;
   readonly rootNode?: HTMLElement | null | undefined;
   readonly scrollContainer?: HTMLElement | null | undefined;
   readonly topClipPx?: number | undefined;
   readonly onUpdateHighlight: (
-    highlightId: HighlightId,
-    patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
+    commentId: EntityCommentId,
+    patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string },
   ) => Promise<void>;
-  readonly onDeleteHighlight: (highlight: DocumentHighlight) => Promise<void>;
-  readonly onAskAde: (highlight: DocumentHighlight, prompt?: string) => Promise<void>;
+  readonly onDeleteHighlight: (highlight: EntityCommentRecord) => Promise<void>;
+  readonly onAskAde: (
+    anchor: {
+      readonly quote: string;
+      readonly prefixContext?: string | undefined;
+      readonly suffixContext?: string | undefined;
+    },
+    prompt?: string,
+  ) => Promise<void>;
   readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
 }
 
@@ -44,9 +52,9 @@ export function HighlightOverlay({
   const [noteDraft, setNoteDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const handleHitHighlight = useCallback((highlight: DocumentHighlight) => {
+  const handleHitHighlight = useCallback((highlight: EntityCommentRecord) => {
     setActiveId(highlight.id);
-    setNoteDraft(highlight.noteMarkdown);
+    setNoteDraft(highlight.bodyMarkdown);
   }, []);
   const handleClearActive = useCallback(() => setActiveId(null), []);
 
@@ -97,11 +105,12 @@ export function HighlightOverlay({
               }
               return [rect];
             });
-          const hasNote = item.highlight.noteMarkdown.trim().length > 0;
+          const hasNote = item.highlight.bodyMarkdown.trim().length > 0;
           const anchorVisible =
             isRectInViewport(item.anchorRect, 12) &&
             (topClipPx <= 0 || item.anchorRect.top >= topClipPx);
           const pinPos = hasNote && anchorVisible ? computeOverlayPinPosition(item.anchorRect) : null;
+          const quote = getCommentQuote(item.highlight);
 
           return (
             <React.Fragment key={item.highlight.id}>
@@ -121,7 +130,7 @@ export function HighlightOverlay({
               ))}
               {pinPos ? (
                 <button
-                  aria-label={item.highlight.noteMarkdown || item.highlight.quote}
+                  aria-label={item.highlight.bodyMarkdown || quote}
                   className={`ink-hl-pin ${item.highlight.color}`}
                   {...INKADE_UI_CHROME_PROPS}
                   onClick={(e) => {
@@ -129,7 +138,7 @@ export function HighlightOverlay({
                     handleHitHighlight(item.highlight);
                   }}
                   style={pinPos}
-                  title={item.highlight.noteMarkdown || item.highlight.quote}
+                  title={item.highlight.bodyMarkdown || quote}
                   type="button"
                 >
                   <ChatIcon size={9} />
@@ -169,7 +178,7 @@ export function HighlightOverlay({
             </button>
           </div>
 
-          <div className="ink-popover-quote">{activeGeom.highlight.quote}</div>
+          <div className="ink-popover-quote">{getCommentQuote(activeGeom.highlight)}</div>
 
           <textarea
             className="ink-popover-textarea"
@@ -186,7 +195,7 @@ export function HighlightOverlay({
                 e.preventDefault();
                 e.stopPropagation();
                 void runOverlayMutation(() =>
-                  onUpdateHighlight(activeGeom.highlight.id, { noteMarkdown: noteDraft }),
+                  onUpdateHighlight(activeGeom.highlight.id, { bodyMarkdown: noteDraft }),
                 );
               }
             }}
@@ -198,10 +207,10 @@ export function HighlightOverlay({
             <div className="ink-toolbar-row">
               <button
                 className="ink-btn-sm primary"
-                disabled={busy || noteDraft === activeGeom.highlight.noteMarkdown}
+                disabled={busy || noteDraft === activeGeom.highlight.bodyMarkdown}
                 onClick={() =>
                   void runOverlayMutation(() =>
-                    onUpdateHighlight(activeGeom.highlight.id, { noteMarkdown: noteDraft }),
+                    onUpdateHighlight(activeGeom.highlight.id, { bodyMarkdown: noteDraft }),
                   )
                 }
                 type="button"
@@ -211,7 +220,16 @@ export function HighlightOverlay({
               <button
                 className="ink-btn-sm"
                 disabled={busy}
-                onClick={() => void onAskAde(activeGeom.highlight, noteDraft.trim() || undefined)}
+                onClick={() =>
+                  void onAskAde(
+                    {
+                      quote: getCommentQuote(activeGeom.highlight),
+                      prefixContext: activeGeom.highlight.anchor?.prefixContext,
+                      suffixContext: activeGeom.highlight.anchor?.suffixContext,
+                    },
+                    noteDraft.trim() || undefined,
+                  )
+                }
                 title={t("clipper.toolbarAskAde")}
                 type="button"
               >

@@ -3,7 +3,7 @@ import {
   extractSelectionMarkdown,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { HighlightColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDisallowedSelectionNode } from "./overlay-geometry.ts";
 
@@ -36,7 +36,7 @@ export function useSelectionToolbarState({
   onSelectionChange,
 }: {
   readonly enabled: boolean;
-  readonly defaultHighlightColor: HighlightColor;
+  readonly defaultHighlightColor: CommentColor;
   readonly readerArticleEl?: HTMLElement | null | undefined;
   readonly shadowRoot?: ShadowRoot | null | undefined;
   readonly onSelectionChange?:
@@ -48,7 +48,7 @@ export function useSelectionToolbarState({
   const [activePopover, setActivePopover] = useState<"none" | "note" | "ade">("none");
   const [noteText, setNoteText] = useState("");
   const [adePrompt, setAdePrompt] = useState("");
-  const [noteColor, setNoteColor] = useState<HighlightColor>(defaultHighlightColor);
+  const [noteColor, setNoteColor] = useState<CommentColor>(defaultHighlightColor);
   const lastQuoteRef = useRef<string>("");
   const activePopoverRef = useRef(activePopover);
   const stateRef = useRef(state);

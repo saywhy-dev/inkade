@@ -1,10 +1,16 @@
-import { resolveDocumentDisplayTitle, type TaskPriority, type WorkspaceTaskItem } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  ProjectRecord,
+  TaskPriority,
+  TaskRecord,
+  WorkflowStateRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
-import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
-import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { NotesMinimalisticIcon } from "@solar-icons/react-native/linear/notes-minimalistic";
+import { RepeatIcon } from "@solar-icons/react-native/linear/repeat";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -18,18 +24,25 @@ import {
   classifyTaskDateTone,
   getTaskEffectiveDate,
   isTaskOverdue,
+  isTaskRecordDone,
   resolveTaskPriorityLabelKey,
   resolveTaskRowMicroIndicators,
   type MobileTaskListRow,
   type TaskDateVisualTone,
+  type TaskProjectionItem,
 } from "./task-helpers.ts";
+import { TaskDualTrackCapsules, WorkflowStateBadge } from "./TaskMetaBadges.tsx";
 
 export interface TaskListRowItemProps {
   readonly row: MobileTaskListRow;
   readonly todayIso: string;
-  readonly onSelectTask: (rowKey: string) => void;
-  readonly onToggleDone: (task: WorkspaceTaskItem) => void;
-  readonly onDeferTomorrow: (task: WorkspaceTaskItem) => void;
+  readonly workflowState?: WorkflowStateRecord | null | undefined;
+  readonly project?: ProjectRecord | null | undefined;
+  readonly assigneeName?: string | null | undefined;
+  readonly delegatedBinding?: AdeThreadBinding | null | undefined;
+  readonly onSelectTask: (taskId: string) => void;
+  readonly onToggleDone: (task: TaskRecord, isCompleted: boolean) => void;
+  readonly onDeferTomorrow: (task: TaskRecord) => void;
 }
 
 function resolveTaskDateTextColor(
@@ -41,10 +54,7 @@ function resolveTaskDateTextColor(
   return theme.colors.mutedForeground;
 }
 
-function resolvePriorityDotColor(
-  priority: TaskPriority | null | undefined,
-  theme: MobileTheme,
-): string {
+function resolvePriorityDotColor(priority: TaskPriority, theme: MobileTheme): string {
   if (priority === "p1") return theme.colors.todayFlag;
   if (priority === "p2") return theme.colors.warning;
   if (priority === "p3") return theme.colors.actionTint;
@@ -95,93 +105,109 @@ function TaskSectionHeaderRow({
 
 function TaskRowMetadata({
   task,
-  rowKey,
   todayIso,
   isCompleted,
+  workflowState,
+  project,
+  assigneeName,
+  delegatedBinding,
 }: {
-  readonly task: WorkspaceTaskItem;
-  readonly rowKey: string;
+  readonly task: TaskProjectionItem;
   readonly todayIso: string;
   readonly isCompleted: boolean;
+  readonly workflowState?: WorkflowStateRecord | null | undefined;
+  readonly project?: ProjectRecord | null | undefined;
+  readonly assigneeName?: string | null | undefined;
+  readonly delegatedBinding?: AdeThreadBinding | null | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const effectiveDate = getTaskEffectiveDate(task);
-  const priorityKey = resolveTaskPriorityLabelKey(task.node.priority);
-  const docTitle = resolveDocumentDisplayTitle(
-    { title: task.document.title },
-    t("document.untitledPlaceholder"),
-  );
+  const priorityKey = resolveTaskPriorityLabelKey(task.priority);
   const dateVisualTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
   const isTodayOrOverdue =
     !isCompleted && (dateVisualTone === "overdue" || dateVisualTone === "today");
   const dateTextColor = resolveTaskDateTextColor(dateVisualTone, isCompleted, theme);
   const dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
   const priorityTextColor =
-    !isCompleted && task.node.priority === "p1"
-      ? theme.colors.todayFlag
-      : theme.colors.mutedForeground;
-  const microKinds = resolveTaskRowMicroIndicators(task, { hasPriorityMeta: Boolean(priorityKey) });
+    !isCompleted && task.priority === "p1" ? theme.colors.todayFlag : theme.colors.mutedForeground;
+  const microKinds = resolveTaskRowMicroIndicators(task);
   const microIconColor = isCompleted
     ? theme.colors.mutedForeground
     : theme.colors.statusIconForeground;
 
   return (
-    <View style={styles.metaRow}>
-      <View style={styles.metaItemsGroup}>
-        {dateLabel ? (
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[
-              theme.typography.tabularNums,
-              styles.metaText,
-              { color: dateTextColor, fontWeight: isTodayOrOverdue ? "500" : "400" },
-            ]}
-          >
-            {dateLabel}
-          </Text>
-        ) : null}
-
-        {priorityKey ? (
-          <View style={styles.priorityMeta}>
-            <View
-              style={[
-                styles.priorityDot,
-                { backgroundColor: resolvePriorityDotColor(task.node.priority, theme) },
-              ]}
-            />
+    <View style={styles.metaCol}>
+      <View style={styles.metaRow}>
+        <View style={styles.metaItemsGroup}>
+          {workflowState ? <WorkflowStateBadge state={workflowState} compact /> : null}
+          {task.taskKey ? (
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-              style={[styles.metaText, { color: priorityTextColor, fontWeight: "500" }]}
+              style={[styles.metaText, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
             >
-              {t(priorityKey)}
+              {task.taskKey}
             </Text>
+          ) : null}
+          {dateLabel ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={[
+                theme.typography.tabularNums,
+                styles.metaText,
+                { color: dateTextColor, fontWeight: isTodayOrOverdue ? "500" : "400" },
+              ]}
+            >
+              {dateLabel}
+            </Text>
+          ) : null}
+          {priorityKey ? (
+            <View style={styles.priorityMeta}>
+              <View style={[styles.priorityDot, { backgroundColor: resolvePriorityDotColor(task.priority, theme) }]} />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[styles.metaText, { color: priorityTextColor, fontWeight: "500" }]}
+              >
+                {t(priorityKey)}
+              </Text>
+            </View>
+          ) : null}
+          {project ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={[styles.metaText, styles.projectMetaText, { color: theme.colors.mutedForeground }]}
+            >
+              {project.name}
+            </Text>
+          ) : null}
+        </View>
+
+        {microKinds.length > 0 ? (
+          <View testID={`task-row-${task.id}-micro-indicators`} style={styles.microIndicatorsRow}>
+            {microKinds.map((kind) => {
+              if (kind === "note") {
+                return <NotesMinimalisticIcon key="note" size={13} color={microIconColor} />;
+              }
+              if (kind === "recurrence") {
+                return <RepeatIcon key="recurrence" size={13} color={microIconColor} />;
+              }
+              return <StarsMinimalisticIcon key="delegate" size={13} color={theme.colors.actionTint} />;
+            })}
           </View>
-        ) : (
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[styles.metaText, styles.docMetaText, { color: theme.colors.mutedForeground }]}
-          >
-            {docTitle}
-          </Text>
-        )}
+        ) : null}
       </View>
 
-      {microKinds.length > 0 ? (
-        <View testID={`task-row-${rowKey}-micro-indicators`} style={styles.microIndicatorsRow}>
-          {microKinds.map((kind) => {
-            if (kind === "note") {
-              return <NotesMinimalisticIcon key="note" size={13} color={microIconColor} />;
-            }
-            if (kind === "checklist") {
-              return <ChecklistMinimalisticIcon key="checklist" size={13} color={microIconColor} />;
-            }
-            return <DocumentTextIcon key="linked_doc" size={13} color={microIconColor} />;
-          })}
-        </View>
+      {task.assigneeId || task.delegatedBindingId ? (
+        <TaskDualTrackCapsules
+          task={task}
+          assigneeName={assigneeName}
+          delegatedBinding={delegatedBinding}
+          compact
+        />
       ) : null}
     </View>
   );
@@ -190,6 +216,10 @@ function TaskRowMetadata({
 export function TaskListRowItem({
   row,
   todayIso,
+  workflowState,
+  project,
+  assigneeName,
+  delegatedBinding,
   onSelectTask,
   onToggleDone,
   onDeferTomorrow,
@@ -202,12 +232,9 @@ export function TaskListRowItem({
   }
 
   const task = row.item;
-  const isCompleted = task.node.checked === true;
+  const isCompleted = isTaskRecordDone(task, workflowState);
   const overdue = isTaskOverdue(task, todayIso);
-  const rowTitle = task.node.contentMarkdown || task.node.contentText;
-  const checkboxLabel = t("tasks.toggleTaskAria", {
-    title: task.node.contentText || task.node.contentMarkdown,
-  });
+  const checkboxLabel = t("tasks.toggleTaskAria", { title: task.title });
 
   return (
     <MobileRow
@@ -215,7 +242,7 @@ export function TaskListRowItem({
       surface="canvas"
       title={
         <NativeInlineMarkdown
-          text={rowTitle}
+          text={task.title}
           variant="row"
           numberOfLines={2}
           muted={isCompleted}
@@ -226,9 +253,12 @@ export function TaskListRowItem({
       subtitle={
         <TaskRowMetadata
           task={task}
-          rowKey={row.key}
           todayIso={todayIso}
           isCompleted={isCompleted}
+          workflowState={workflowState}
+          project={project}
+          assigneeName={assigneeName}
+          delegatedBinding={delegatedBinding}
         />
       }
       leading={
@@ -237,7 +267,7 @@ export function TaskListRowItem({
           checked={isCompleted}
           overdue={overdue}
           accessibilityLabel={checkboxLabel}
-          onPress={() => onToggleDone(task)}
+          onPress={() => onToggleDone(task, isCompleted)}
           style={styles.checkboxLead}
         />
       }
@@ -248,7 +278,7 @@ export function TaskListRowItem({
           label: isCompleted ? t("tasks.batchReopen") : t("mobile.common.done"),
           tone: isCompleted ? "default" : "success",
           icon: <CheckCircleIcon size={20} color="#ffffff" />,
-          onPress: () => onToggleDone(task),
+          onPress: () => onToggleDone(task, isCompleted),
         },
       ]}
       rightSwipeActions={
@@ -277,23 +307,24 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  metaCol: { gap: 4, marginTop: 2 },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
-    marginTop: 2,
   },
   metaItemsGroup: {
     flex: 1,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
     minWidth: 0,
   },
-  metaText: { fontSize: 13, lineHeight: 18 },
-  docMetaText: { flexShrink: 1 },
-  priorityMeta: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
+  metaText: { fontSize: 12.5, lineHeight: 17 },
+  projectMetaText: { flexShrink: 1 },
+  priorityMeta: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
   priorityDot: { width: 6, height: 6, borderRadius: 3 },
   microIndicatorsRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   checkboxLead: { marginLeft: -10, marginVertical: -6 },

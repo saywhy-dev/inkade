@@ -1,6 +1,6 @@
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   ID_PREFIXES,
   isPrefixedId,
@@ -8,7 +8,7 @@ import {
   type DocumentId,
   type OutlineNodeId,
 } from "@inkade/core";
-import { derivePartitionKey } from "@inkade/sync-engine";
+import { deriveClipperPartitionKey } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import {
   readSyncMetaFromPayload,
@@ -20,7 +20,7 @@ import {
   allocateClipperSyncIdentity,
   createClipperAttachmentId,
   createClipperDocumentId,
-  createClipperHighlightId,
+  createClipperCommentId,
   createClipperMutationId,
   createClipperOutlineNodeId,
   type ClipperQueuedSyncMeta,
@@ -67,14 +67,14 @@ function resolvePartitionKeyForQueuedItem(
         { readonly kind: "clip-page" }
       >["payload"];
       if (clipPayload.existingDocumentId) {
-        return derivePartitionKey({
+        return deriveClipperPartitionKey({
           kind: "document.update_content",
           entityId: clipPayload.existingDocumentId,
           baseVersion: ids.baseVersion ?? 1,
           contentSha256: "0".repeat(64),
         });
       }
-      return derivePartitionKey({
+      return deriveClipperPartitionKey({
         kind: "document.create",
         entityId: asDocumentId(ids.entityId),
         input: {
@@ -94,7 +94,7 @@ function resolvePartitionKeyForQueuedItem(
       >["payload"];
       const dateStr = ids.dailyDate ?? dailyPayload.date ?? todayLocalDateString();
       const nodeId = ids.nodeId ?? createClipperOutlineNodeId();
-      return derivePartitionKey({
+      return deriveClipperPartitionKey({
         kind: "daily.append",
         entityId: `daily:${dateStr}`,
         date: dateStr,
@@ -109,17 +109,22 @@ function resolvePartitionKeyForQueuedItem(
       >["payload"];
       const targetDocId =
         ids.documentId ?? hlPayload.existingDocumentId ?? createClipperDocumentId();
-      return derivePartitionKey({
-        kind: "highlight.create",
-        entityId: asHighlightId(ids.entityId),
-        documentId: targetDocId,
-        baseDocVersion: 1,
+      return deriveClipperPartitionKey({
+        kind: "entity_comment.create",
+        entityId: asEntityCommentId(ids.entityId),
+        targetType: "document",
+        targetId: targetDocId,
         input: {
-          quote: hlPayload.anchor.quote,
-          prefixContext: hlPayload.anchor.prefixContext ?? "",
-          suffixContext: hlPayload.anchor.suffixContext ?? "",
+          targetType: "document",
+          targetId: targetDocId,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: hlPayload.anchor.quote,
+            prefixContext: hlPayload.anchor.prefixContext ?? "",
+            suffixContext: hlPayload.anchor.suffixContext ?? "",
+          },
           color: hlPayload.color ?? "amber",
-          noteMarkdown: hlPayload.noteMarkdown ?? "",
+          bodyMarkdown: hlPayload.bodyMarkdown ?? "",
         },
       });
     }
@@ -225,7 +230,7 @@ function buildSaveHighlightMeta(
     ClipperOfflineQueueItem,
     { readonly kind: "save-highlight" }
   >["payload"];
-  const entityId = overrides?.entityId ?? createClipperHighlightId();
+  const entityId = overrides?.entityId ?? createClipperCommentId();
   const documentId =
     hlPayload.existingDocumentId ??
     overrides?.documentId ??

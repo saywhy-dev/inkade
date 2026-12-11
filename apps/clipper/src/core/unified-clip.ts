@@ -11,13 +11,14 @@ import type {
   ClipLookupResult,
   ClipperTemplate,
   ClipperTemplateBehavior,
-  DocumentHighlight,
   DocumentId,
   DocumentRecord,
+  EntityCommentRecord,
   OutlineNode,
   SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import { commentsToTemplateHighlights } from "../shared/comment-helpers.ts";
 import type { ClipExtractionMode, ClipperAiProviderConfig } from "../shared/storage/types.ts";
 import { resolveTemplateAiPrompts } from "./interpreter.ts";
 import { syncClipPage } from "./clip-sync.ts";
@@ -36,7 +37,7 @@ export async function resolveTemplatePlanForArticle(input: {
   readonly client?: Pick<InkadeClient, "ai"> | undefined;
   readonly selection?: ExtractedHighlightAnchor | null | undefined;
   readonly selectionMarkdown?: string | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly templateIdOverride?: string | undefined;
   readonly fetchFn?: FetchLike | undefined;
 }): Promise<UnifiedClipTemplateResolution> {
@@ -69,7 +70,7 @@ export async function resolveTemplatePlanForArticle(input: {
     doc: parseArticleSnapshotDocument(input.article.htmlSnapshot),
     selection: input.selection,
     selectionMarkdown: input.selectionMarkdown,
-    highlights: input.highlights,
+    highlights: commentsToTemplateHighlights(input.comments),
   });
 
   if (plan.pendingPrompts.length > 0 && (input.client || input.aiProvider)) {
@@ -173,7 +174,7 @@ export async function executeUnifiedClip(
       client,
       selection: input.selection,
       selectionMarkdown: input.selectionMarkdown,
-      highlights: existingLookup?.highlights,
+      comments: existingLookup?.comments,
       templateIdOverride: input.templateIdOverride,
       fetchFn: input.fetchFn,
     });

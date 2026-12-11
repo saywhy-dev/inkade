@@ -86,7 +86,7 @@ export function DocumentCanvasSurface({
             testID="doc-editor-canvas-webview"
             document={document}
             outlineNodes={ctrl.outlineNodes}
-            highlights={ctrl.highlights}
+            comments={ctrl.comments}
             bindings={ctrl.bindings}
             mode={ctrl.mode}
             isDirty={ctrl.isDirty}
@@ -106,8 +106,8 @@ export function DocumentCanvasSurface({
             onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
             onNavigateWikilink={ctrl.handleNavigateWikilink}
             onOpenAdeBinding={ctrl.handleOpenAdeBinding}
-            onOpenMarginaliaSheet={({ highlightId }) => {
-              ctrl.setActiveSheet({ kind: "relations", tab: "annotations", highlightId });
+            onOpenMarginaliaSheet={({ commentId }) => {
+              ctrl.setActiveSheet({ kind: "relations", tab: "annotations", commentId });
             }}
             onDispatchSelection={ctrl.handleDispatchSelection}
             onCopyText={ctrl.handleCopyText}

@@ -215,7 +215,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       expectedBaseSha256: sha256Hex(doc.contentMarkdown),
       mergedContentMarkdown: mergedMarkdown,
       mergedVersion: 4,
-      orphanedHighlightIds: [],
+      orphanedCommentIds: [],
     };
 
     const result = await registry.bridge.applyNonDestructiveRebase(event);
@@ -267,7 +267,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       expectedBaseSha256: sha256Hex(doc.contentMarkdown),
       mergedContentMarkdown: "Remote merge",
       mergedVersion: 4,
-      orphanedHighlightIds: [],
+      orphanedCommentIds: [],
     });
     expect(divergedResult).toEqual({
       applied: false,
@@ -283,7 +283,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       expectedBaseSha256: sha256Hex(divergedMarkdown),
       mergedContentMarkdown: "Remote merge",
       mergedVersion: 4,
-      orphanedHighlightIds: [],
+      orphanedCommentIds: [],
     });
     expect(wrongDocResult).toEqual({ applied: false });
   });

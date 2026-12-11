@@ -41,10 +41,13 @@ export function syncWebDistDirectory(options?: SyncWebDistOptions): SyncWebDistR
     );
   }
 
-  assertMobileEditorBundle(
+  const sourceAudit = assertMobileEditorBundle(
     sourceDir,
     "mobile offline canvas source (expected apps/web/dist-mobile-editor)",
   );
+  for (const warning of sourceAudit.warnings) {
+    console.warn(`[WARN] ${warning}`);
+  }
 
   rmSync(targetDir, { recursive: true, force: true });
   mkdirSync(targetDir, { recursive: true });

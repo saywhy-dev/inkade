@@ -70,6 +70,7 @@ export const MOBILE_NATIVE_I18N_KEYS = {
   library: {
     allSpaces: "mobile.library.allSpaces",
     viewDocuments: "mobile.library.viewDocuments",
+    viewProjects: "mobile.library.viewProjects",
     viewHighlights: "mobile.library.viewHighlights",
     viewTasks: "mobile.library.viewTasks",
     viewTrash: "mobile.library.viewTrash",
@@ -107,6 +108,9 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     rollbackBatch: "mobile.threads.rollbackBatch",
     noThreads: "mobile.threads.noThreads",
     openLinkedDoc: "mobile.threads.openLinkedDoc",
+    openLinkedTask: "mobile.threads.openLinkedTask",
+    openLinkedProject: "mobile.threads.openLinkedProject",
+    openLinkedEntity: "mobile.threads.openLinkedEntity",
     scopeReadOnly: "mobile.threads.scopeReadOnly",
     scopeApprovalGated: "mobile.threads.scopeApprovalGated",
     scopeWritable: "mobile.threads.scopeWritable",
@@ -117,6 +121,11 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     colorEmerald: "mobile.highlights.colorEmerald",
     colorBlue: "mobile.highlights.colorBlue",
     colorRose: "mobile.highlights.colorRose",
+  },
+  comments: {
+    colorSky: "mobile.comments.colorSky",
+    colorViolet: "mobile.comments.colorViolet",
+    colorSlate: "mobile.comments.colorSlate",
   },
   doc: {
     readMode: "mobile.doc.readMode",

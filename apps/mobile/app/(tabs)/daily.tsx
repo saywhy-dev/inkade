@@ -1,4 +1,4 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, TaskId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CalendarIcon } from "@solar-icons/react-native/linear/calendar";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -77,6 +77,10 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const headerActions = useDailyHeaderActions(state.hapticsEnabled, openCalendar);
 
   const handleOpenDocument = useCallback((documentId: DocumentId) => router.push(`/doc/${documentId}`), []);
+  const handleOpenTask = useCallback(
+    (taskId: TaskId) => router.push(`/tasks?taskId=${encodeURIComponent(taskId)}`),
+    [],
+  );
   const handleOpenWikilink = useCallback((q: string) => router.push({ pathname: "/search", params: { q } }), []);
   const handleClickTag = useCallback((tag: string) => router.push({ pathname: "/search", params: { q: `#${tag}` } }), []);
   const { appendBottomOffset, scrollBottomPadding } = computeDailyDockMetrics(
@@ -123,7 +127,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             todayDate={state.todayIso}
             isViewingToday={state.isViewingToday}
             onOpenTasks={() => router.push("/tasks")}
-            onOpenDocument={handleOpenDocument}
+            onOpenTask={handleOpenTask}
           />
           <DailyOutlineStream
             documentId={state.dailyDoc?.id}

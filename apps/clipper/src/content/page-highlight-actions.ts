@@ -1,5 +1,6 @@
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
+import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import type { Dispatch, SetStateAction } from "react";
+import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { formatErrorMessage } from "../shared/webext.ts";
 import { locateHighlightRange } from "./highlight-renderer.ts";
@@ -8,23 +9,23 @@ import type { PushToast } from "./use-page-toasts.tsx";
 
 /** Scrolls the page (or the Reader scroll container) to a highlight and invokes `onPulse` briefly. */
 export function scrollToHighlightInPage(params: {
-  readonly highlights: readonly DocumentHighlight[];
-  readonly highlightId: HighlightId;
+  readonly highlights: readonly EntityCommentRecord[];
+  readonly highlightId: EntityCommentId;
   readonly readerOpen: boolean;
   readonly readerArticleEl: HTMLElement | null;
   readonly readerScrollEl?: HTMLElement | null | undefined;
-  readonly onPulse: (highlightId: HighlightId) => void;
+  readonly onPulse: (highlightId: EntityCommentId) => void;
 }): boolean {
   const { highlights, highlightId, readerOpen, readerArticleEl, readerScrollEl, onPulse } = params;
   const target = highlights.find((h) => h.id === highlightId);
-  if (!target || target.anchorKind === "document" || target.quote.trim().length === 0) return false;
+  if (!target || !isTextQuoteComment(target)) return false;
   const scopeRoot = readerOpen && readerArticleEl ? readerArticleEl : document.body;
   const located = locateHighlightRange(
     document,
     {
-      quote: target.quote,
-      prefixContext: target.prefixContext,
-      suffixContext: target.suffixContext,
+      quote: getCommentQuote(target),
+      prefixContext: target.anchor?.prefixContext,
+      suffixContext: target.anchor?.suffixContext,
     },
     undefined,
     scopeRoot,
@@ -53,9 +54,9 @@ export function scrollToHighlightInPage(params: {
  * lifecycle so hovering the Undo toast pauses deletion in lockstep with the countdown bar.
  */
 export function deleteHighlightWithUndo(params: {
-  readonly highlight: DocumentHighlight;
+  readonly highlight: EntityCommentRecord;
   readonly documentId: DocumentId | undefined;
-  readonly setHighlights: Dispatch<SetStateAction<readonly DocumentHighlight[]>>;
+  readonly setHighlights: Dispatch<SetStateAction<readonly EntityCommentRecord[]>>;
   readonly pushToast: PushToast;
   readonly t: PageTranslate;
 }): void {
@@ -80,7 +81,7 @@ export function deleteHighlightWithUndo(params: {
           // the server instead of silently dropping a highlight that still exists remotely.
           const res = await sendBgMessage<{ readonly ok: boolean; readonly error?: string }>({
             type: CLIPPER_MESSAGES.uiDeleteHighlight,
-            highlightId: highlight.id,
+            commentId: highlight.id,
             documentId,
           });
           if (res?.ok !== true) {
@@ -110,12 +111,12 @@ export function deleteHighlightWithUndo(params: {
           type: CLIPPER_MESSAGES.uiRestoreHighlight,
           documentId,
           anchor: {
-            quote: highlight.quote,
-            prefixContext: highlight.prefixContext,
-            suffixContext: highlight.suffixContext,
+            quote: getCommentQuote(highlight),
+            prefixContext: highlight.anchor?.prefixContext,
+            suffixContext: highlight.anchor?.suffixContext,
           },
           color: highlight.color,
-          noteMarkdown: highlight.noteMarkdown,
+          bodyMarkdown: highlight.bodyMarkdown,
         }).catch((err) => {
           pushToast({
             kind: "error",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asOutlineNodeId,
   asSpaceId,
   asThreadBindingId,
@@ -10,9 +10,9 @@ import {
   mobileCanvasThemePayloadSchema,
   parseMobileHostMessage,
   type AdeThreadBinding,
-  type DocumentHighlight,
   type DocumentRecord,
   type DocumentSummary,
+  type EntityCommentRecord,
   type MobileCanvasSelectionState,
   type MobileHostToCanvasMessage,
   type OutlineNode,
@@ -164,7 +164,7 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
     }
   });
 
-  test("converts SDK DocumentRecord + OutlineNodes + Highlights + Bindings into valid init and update messages", () => {
+  test("converts SDK DocumentRecord + OutlineNodes + Comments + Bindings into valid init and update messages", () => {
     const doc = makeSampleDocument({ kind: "outline" });
     const theme = buildThemePayloadFromMobileTheme(buildMobileTheme({ preference: "light" }));
     const node: OutlineNode = {
@@ -183,31 +183,43 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       updatedAt: "2026-12-07T08:00:00.000Z",
       deletedAt: null,
     };
-    const highlight: DocumentHighlight = {
-      id: asHighlightId("hl_1"),
+    const comment: EntityCommentRecord = {
+      id: asEntityCommentId("cmt_1"),
       workspaceId: doc.workspaceId,
-      documentId: doc.id,
-      anchorKind: "quote",
-      quote: "zero white flash",
-      prefixContext: "with ",
-      suffixContext: " on cold start",
+      spaceId: doc.spaceId,
+      targetType: "document",
+      targetId: doc.id,
+      parentId: null,
+      anchorKind: "text_quote",
       color: "emerald",
-      noteMarkdown: "Verified in Android WebView",
+      anchor: {
+        quote: "zero white flash",
+        prefixContext: "with ",
+        suffixContext: " on cold start",
+        anchorStatus: "anchored",
+      },
+      bodyMarkdown: "Verified in Android WebView",
+      authorType: "human",
+      authorId: null,
+      authorName: "Alice",
+      trustTier: "owner_authored",
       bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
       status: "open",
-      anchorStatus: "anchored",
       resolvedAt: null,
       resolvedByType: null,
-      commentCount: 0,
+      version: 1,
       createdAt: "2026-12-07T08:00:00.000Z",
       updatedAt: "2026-12-07T08:00:00.000Z",
+      deletedAt: null,
     };
     const binding: AdeThreadBinding = {
       id: asThreadBindingId("thr_1"),
       workspaceId: doc.workspaceId,
-      documentId: doc.id,
-      nodeId: null,
-      selectionAnchor: null,
+      spaceId: doc.spaceId,
+      target: { entityType: "document", entityId: doc.id },
+      targetTitle: doc.title,
       adeKind: "claude-code",
       externalWorkspaceId: null,
       externalThreadId: "ext_1",
@@ -218,6 +230,11 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       unreadResult: false,
       lastSyncedAt: "2026-12-07T08:00:00.000Z",
       createdAt: "2026-12-07T08:00:00.000Z",
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      activities: [],
     };
 
     const initMsg = toMobileCanvasInitMessage({
@@ -225,7 +242,7 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       theme,
       mode: "edit",
       bindings: [binding],
-      highlights: [highlight],
+      comments: [comment],
       outlineNodes: [node],
     });
     const parsedInit = parseMobileHostMessage(JSON.stringify(initMsg));
@@ -233,14 +250,14 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
     if (parsedInit?.kind === "init") {
       expect(parsedInit.documentId).toBe(doc.id);
       expect(parsedInit.outlineNodes).toHaveLength(1);
-      expect(parsedInit.highlights).toHaveLength(1);
+      expect(parsedInit.comments).toHaveLength(1);
       expect(parsedInit.bindings).toHaveLength(1);
     }
 
     const updateMsg = toMobileCanvasDocumentUpdateMessage({
       document: { ...doc, version: 4 },
       bindings: [binding],
-      highlights: [highlight],
+      comments: [comment],
       outlineNodes: [node],
     });
     const parsedUpdate = parseMobileHostMessage(JSON.stringify(updateMsg));
@@ -372,8 +389,8 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       onDirtyState: (p: { readonly dirty: boolean }) => received.push(`dirty:${p.dirty}`),
       onNavigateWikilink: (target: string) => received.push(`wiki:${target}`),
       onOpenAdeBinding: (p: { readonly bindingId: string }) => received.push(`ade:${p.bindingId}`),
-      onOpenMarginaliaSheet: (p: { readonly highlightId?: string | undefined }) =>
-        received.push(`marg:${p.highlightId ?? "none"}`),
+      onOpenMarginaliaSheet: (p: { readonly commentId?: string | undefined }) =>
+        received.push(`marg:${p.commentId ?? "none"}`),
       onDispatchSelection: (p: { readonly quote: string }) => received.push(`quote:${p.quote}`),
       onCopyText: (text: string) => received.push(`copy:${text}`),
       onOpenExternalUrl: (url: string) => received.push(`ext:${url}`),
@@ -415,7 +432,7 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       { kind: "dirty_state", documentId: "doc_1", dirty: true },
       { kind: "navigate_wikilink", target: "Architecture" },
       { kind: "open_ade_binding", bindingId: "thr_9", deepLink: null },
-      { kind: "open_marginalia_sheet", documentId: "doc_1", highlightId: "hl_7" },
+      { kind: "open_marginalia_sheet", documentId: "doc_1", commentId: "cmt_7" },
       { kind: "dispatch_selection", documentId: "doc_1", quote: "Key passage" },
       { kind: "copy_text", text: "inkade://doc/doc_1" },
       { kind: "open_external_url", url: "https://inkade.app" },
@@ -437,7 +454,7 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       "dirty:true",
       "wiki:Architecture",
       "ade:thr_9",
-      "marg:hl_7",
+      "marg:cmt_7",
       "quote:Key passage",
       "copy:inkade://doc/doc_1",
       "ext:https://inkade.app",

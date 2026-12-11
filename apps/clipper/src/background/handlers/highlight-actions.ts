@@ -1,4 +1,4 @@
-import type { DocumentHighlight } from "@inkade/core";
+import type { EntityCommentRecord } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
@@ -26,7 +26,7 @@ import {
 export async function pushHighlightsToTab(
   tabId: number | undefined,
   documentId: string,
-  highlights: readonly DocumentHighlight[],
+  comments: readonly EntityCommentRecord[],
   injectContentUi: boolean,
 ): Promise<void> {
   if (tabId === undefined) return;
@@ -37,10 +37,10 @@ export async function pushHighlightsToTab(
     ?.sendMessage(tabId, {
       type: CLIPPER_MESSAGES.renderHighlights,
       documentId,
-      highlights,
+      comments,
     })
     .catch(() => { /* tab content receiver may have been torn down */ });
-  await updateTabClipBadge(tabId, { found: true, highlights });
+  await updateTabClipBadge(tabId, { found: true, comments });
 }
 
 export async function handleSaveHighlightAction(
@@ -103,8 +103,10 @@ export async function handleSaveHighlightAction(
     run: async () => {
       const client = createClipperSdkClient(settings);
       const res = await syncHighlightToInkade(client, hlPayload);
-      const allHighlights = await client.highlights.list(res.document.id).catch(() => [res.highlight]);
-      await pushHighlightsToTab(tab.id, res.document.id, allHighlights, true);
+      const allComments = await client.comments
+        .list({ targetType: "document", targetId: res.document.id })
+        .catch(() => [res.comment]);
+      await pushHighlightsToTab(tab.id, res.document.id, allComments, true);
       await notifyTabToast(
         tab.id,
         "success",

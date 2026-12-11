@@ -4,10 +4,10 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type TaskPriority,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import type { MobileHeaderSyncStatus } from "../../components/native/index.ts";
+import { isTaskRecordDone, type TaskProjectionItem } from "../tasks/task-helpers.ts";
 
 export {
   build12WeekHeatmapGrid,
@@ -62,17 +62,17 @@ function resolveTaskPriorityRank(priority: TaskPriority | null | undefined): num
   return priority ? PRIORITY_RANK[priority] : PRIORITY_RANK.none;
 }
 
-function resolveTaskTargetDate(item: WorkspaceTaskItem): string | null {
-  return item.node.scheduledDate ?? item.node.dueDate ?? item.document.dailyDate ?? null;
+function resolveTaskTargetDate(item: TaskProjectionItem): string | null {
+  return item.scheduledDate ?? item.dueDate ?? null;
 }
 
 /** Selects up to `limit` (default 5) open focus tasks relevant to `targetIsoDate`. */
 export function selectDailyFocusTasks(
-  tasks: readonly WorkspaceTaskItem[],
+  tasks: readonly TaskProjectionItem[],
   targetIsoDate: string,
   limit = 5,
-): readonly WorkspaceTaskItem[] {
-  const openTasks = tasks.filter((item) => item.node.checked !== true);
+): readonly TaskProjectionItem[] {
+  const openTasks = tasks.filter((item) => item.trashedAt === null && !isTaskRecordDone(item));
   if (openTasks.length === 0 || limit <= 0) return [];
 
   const scored = openTasks.map((item) => {
@@ -84,7 +84,7 @@ export function selectDailyFocusTasks(
     return {
       item,
       urgencyBucket,
-      priorityRank: resolveTaskPriorityRank(item.node.priority),
+      priorityRank: resolveTaskPriorityRank(item.priority),
       targetDate: date ?? "9999-12-31",
     };
   });
@@ -95,7 +95,7 @@ export function selectDailyFocusTasks(
     if (a.urgencyBucket !== b.urgencyBucket) return a.urgencyBucket - b.urgencyBucket;
     if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
     if (a.targetDate !== b.targetDate) return a.targetDate < b.targetDate ? -1 : 1;
-    return a.item.node.orderKey < b.item.node.orderKey ? -1 : 1;
+    return a.item.orderKey < b.item.orderKey ? -1 : 1;
   });
 
   return pool.slice(0, limit).map((entry) => entry.item);
@@ -174,7 +174,7 @@ export function collectPopulatedDailyDates(
 
 /** Computes completed-vs-total progress for today's focus tasks ring. */
 export function computeDailyFocusProgress(
-  tasks: readonly WorkspaceTaskItem[],
+  tasks: readonly TaskProjectionItem[],
   targetIsoDate: string,
   optimisticDoneIds: ReadonlySet<string> = new Set(),
 ): DailyFocusProgress {
@@ -182,15 +182,17 @@ export function computeDailyFocusProgress(
   let datedCompleted = 0;
 
   for (const item of tasks) {
+    if (item.trashedAt !== null) continue;
     const targetDate = resolveTaskTargetDate(item);
     if (targetDate === null) continue;
-    const taskKey = item.taskId ?? item.node.id;
-    const isChecked = item.node.checked === true || optimisticDoneIds.has(taskKey);
+    const taskKey = item.id;
+    const itemDone = isTaskRecordDone(item);
+    const isChecked = itemDone || optimisticDoneIds.has(taskKey);
 
     if (targetDate === targetIsoDate) {
       datedTotal += 1;
       if (isChecked) datedCompleted += 1;
-    } else if (targetDate < targetIsoDate && item.node.checked !== true) {
+    } else if (targetDate < targetIsoDate && !itemDone) {
       datedTotal += 1;
       if (optimisticDoneIds.has(taskKey)) datedCompleted += 1;
     }
@@ -208,7 +210,7 @@ export function computeDailyFocusProgress(
   if (fallback.length === 0) return { completed: 0, total: 0, ratio: 0 };
   let fallbackCompleted = 0;
   for (const item of fallback) {
-    if (optimisticDoneIds.has(item.taskId ?? item.node.id)) fallbackCompleted += 1;
+    if (optimisticDoneIds.has(item.id)) fallbackCompleted += 1;
   }
   return {
     completed: fallbackCompleted,

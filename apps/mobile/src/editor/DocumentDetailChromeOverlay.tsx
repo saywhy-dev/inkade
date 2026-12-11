@@ -137,7 +137,7 @@ export function DocumentFloatingCanvasOverlay({
       <View pointerEvents="box-none" style={styles.floatingBottomOverlay}>
         <DocumentReaderFloatingBar
           visible
-          annotationsCount={ctrl.highlights.length}
+          annotationsCount={ctrl.comments.length}
           onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}

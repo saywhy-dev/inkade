@@ -1,9 +1,12 @@
-import { todayLocalDateString, type DocumentId, type WorkspaceTaskItem } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useLocalFirstMarkdownTaskPatch,
-  useLocalFirstOutlineBatch,
-} from "@inkade/sdk/react";
+  todayLocalDateString,
+  type TaskId,
+  type TaskRecord,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeWorkflowStates, useLocalFirstTaskMutations } from "@inkade/sdk/react";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import React, { useMemo, useState } from "react";
@@ -14,6 +17,7 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { enrichTasksForProjection, isTaskRecordDone, type TaskProjectionItem } from "../tasks/task-helpers.ts";
 import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
 import {
   computeDailyFocusProgress,
@@ -32,7 +36,7 @@ export interface DailyFocusTasksCardProps {
   readonly todayDate?: string | undefined;
   readonly isViewingToday?: boolean | undefined;
   readonly onOpenTasks: () => void;
-  readonly onOpenDocument: (documentId: DocumentId) => void;
+  readonly onOpenTask?: ((taskId: TaskId) => void) | undefined;
 }
 
 function DailyFocusProgressRing({
@@ -92,27 +96,26 @@ function DailyFocusTaskRow({
   locale,
   dateLabels,
   onToggle,
-  onOpenDocument,
+  onOpenTask,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly item: TaskProjectionItem;
   readonly isChecked: boolean;
   readonly resolvedToday: string;
   readonly locale: string;
   readonly dateLabels: { readonly today: string; readonly yesterday: string; readonly tomorrow: string };
-  readonly onToggle: (item: WorkspaceTaskItem) => void;
-  readonly onOpenDocument: (documentId: DocumentId) => void;
+  readonly onToggle: (item: TaskProjectionItem) => void;
+  readonly onOpenTask?: ((taskId: TaskId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const dateBadge = resolveDailyTaskDateBadge({
-    dueDate: item.node.dueDate,
-    scheduledDate: item.node.scheduledDate,
+    dueDate: item.dueDate,
+    scheduledDate: item.scheduledDate,
     todayDate: resolvedToday,
     isChecked,
     locale,
     labels: dateLabels,
   });
-  const showDocSource = !item.document.dailyDate && item.document.title.trim().length > 0;
   const isTodayFlag = dateBadge?.tone === "todayFlag";
 
   return (
@@ -120,33 +123,31 @@ function DailyFocusTaskRow({
       <MobileTaskCheckbox
         checked={isChecked}
         overdue={isTodayFlag}
-        accessibilityLabel={t("tasks.toggleTaskAria", {
-          title: item.node.contentText || item.node.contentMarkdown,
-        })}
+        accessibilityLabel={t("tasks.toggleTaskAria", { title: item.title })}
         onPress={() => onToggle(item)}
         style={styles.checkboxLead}
       />
       <Pressable
         accessibilityRole="button"
-        onPress={() => onOpenDocument(item.document.id)}
+        onPress={() => onOpenTask?.(item.id)}
         style={({ pressed }) => [styles.taskBody, pressed ? { opacity: 0.72 } : undefined]}
       >
         <View style={styles.taskBodyContent}>
           <NativeInlineMarkdown
-            text={item.node.contentMarkdown || item.node.contentText}
+            text={item.title}
             variant="row"
             numberOfLines={2}
             muted={isChecked}
             color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
             style={isChecked ? styles.checkedTitle : undefined}
           />
-          {showDocSource ? (
+          {item.taskKey ? (
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
               style={[styles.taskSource, { color: theme.colors.mutedForeground }]}
             >
-              {item.document.title}
+              {item.taskKey}
             </Text>
           ) : null}
         </View>
@@ -177,13 +178,12 @@ function useDailyFocusTaskToggle(refetchTasks: () => Promise<unknown>) {
   const { t } = useInkadeTranslation();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const markdownTaskPatch = useLocalFirstMarkdownTaskPatch();
-  const outlineBatch = useLocalFirstOutlineBatch();
+  const taskMutations = useLocalFirstTaskMutations();
   const [optimisticDoneIds, setOptimisticDoneIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  const handleToggleTask = async (item: WorkspaceTaskItem): Promise<void> => {
-    const taskKey = item.taskId ?? item.node.id;
-    const currentlyChecked = item.node.checked === true || optimisticDoneIds.has(taskKey);
+  const handleToggleTask = async (item: TaskProjectionItem): Promise<void> => {
+    const taskKey = item.id;
+    const currentlyChecked = isTaskRecordDone(item) || optimisticDoneIds.has(taskKey);
     const nextChecked = !currentlyChecked;
 
     void triggerOutcomeHaptic(hapticsEnabled, "success");
@@ -195,27 +195,11 @@ function useDailyFocusTaskToggle(refetchTasks: () => Promise<unknown>) {
     });
 
     try {
-      const isMarkdownTask =
-        item.sourceEngine === "markdown" ||
-        (item.document.kind !== undefined && item.document.kind !== "outline");
-      if (isMarkdownTask) {
-        await markdownTaskPatch.mutateAsync({
-          documentId: item.document.id,
-          selector: {
-            blockKey: item.blockKey ?? item.node.id,
-            title: item.node.contentText || item.node.contentMarkdown,
-            ...(item.lineIndex !== undefined && item.lineIndex !== null ? { lineIndex: item.lineIndex } : {}),
-          },
-          patch: { completed: nextChecked, checked: nextChecked },
-          ...(item.taskId ? { taskId: item.taskId } : {}),
-        });
-      } else {
-        await outlineBatch.mutateAsync({
-          documentId: item.document.id,
-          ...(item.document.dailyDate ? { dailyDate: item.document.dailyDate } : {}),
-          operations: [{ op: "update", nodeId: item.node.id, checked: nextChecked }],
-        });
-      }
+      await taskMutations.complete.mutateAsync({
+        taskId: item.id,
+        completed: nextChecked,
+        baseVersion: item.version,
+      });
       void refetchTasks();
     } catch (error) {
       setOptimisticDoneIds((prev) => {
@@ -236,7 +220,7 @@ export function DailyFocusTasksCard({
   todayDate,
   isViewingToday = true,
   onOpenTasks,
-  onOpenDocument,
+  onOpenTask,
 }: DailyFocusTasksCardProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
@@ -244,7 +228,16 @@ export function DailyFocusTasksCard({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [expanded, setExpanded] = useState(true);
 
-  const tasksQuery = useInfiniteMobileTasks({ status: "all" });
+  const tasksQuery = useInfiniteMobileTasks({ includeCompleted: true });
+  const workflowQuery = useInkadeWorkflowStates();
+  const workflowStatesById = useMemo(
+    () => new Map<WorkflowStateId, WorkflowStateRecord>((workflowQuery.data ?? []).map((wf) => [wf.id, wf])),
+    [workflowQuery.data],
+  );
+  const projectedTasks = useMemo(
+    () => enrichTasksForProjection(tasksQuery.tasks, workflowStatesById),
+    [tasksQuery.tasks, workflowStatesById],
+  );
   const { optimisticDoneIds, handleToggleTask } = useDailyFocusTaskToggle(() => tasksQuery.refetch());
   const resolvedToday = useMemo(() => todayDate ?? todayLocalDateString(), [todayDate]);
   const dateLabels = useMemo(
@@ -256,12 +249,12 @@ export function DailyFocusTasksCard({
     [t],
   );
   const focusTasks = useMemo(
-    () => selectDailyFocusTasks(tasksQuery.tasks, selectedDate, 5),
-    [selectedDate, tasksQuery.tasks],
+    () => selectDailyFocusTasks(projectedTasks, selectedDate, 5),
+    [projectedTasks, selectedDate],
   );
   const focusProgress = useMemo(
-    () => computeDailyFocusProgress(tasksQuery.tasks, selectedDate, optimisticDoneIds),
-    [optimisticDoneIds, selectedDate, tasksQuery.tasks],
+    () => computeDailyFocusProgress(projectedTasks, selectedDate, optimisticDoneIds),
+    [optimisticDoneIds, projectedTasks, selectedDate],
   );
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
@@ -322,21 +315,18 @@ export function DailyFocusTasksCard({
               {t("mobile.daily.noTasksToday")}
             </Text>
           ) : (
-            focusTasks.map((item) => {
-              const taskKey = item.taskId ?? item.node.id;
-              return (
-                <DailyFocusTaskRow
-                  key={taskKey}
-                  item={item}
-                  isChecked={item.node.checked === true || optimisticDoneIds.has(taskKey)}
-                  resolvedToday={resolvedToday}
-                  locale={locale}
-                  dateLabels={dateLabels}
-                  onToggle={(target) => void handleToggleTask(target)}
-                  onOpenDocument={onOpenDocument}
-                />
-              );
-            })
+            focusTasks.map((item: TaskRecord) => (
+              <DailyFocusTaskRow
+                key={item.id}
+                item={item}
+                isChecked={isTaskRecordDone(item) || optimisticDoneIds.has(item.id)}
+                resolvedToday={resolvedToday}
+                locale={locale}
+                dateLabels={dateLabels}
+                onToggle={(target) => void handleToggleTask(target)}
+                onOpenTask={onOpenTask ?? (() => onOpenTasks())}
+              />
+            ))
           )}
         </View>
       ) : null}

@@ -21,7 +21,7 @@ function buildUpdatedLookup(
     found: true,
     normalizedUrl: prev?.normalizedUrl ?? fallbackUrl,
     document,
-    highlights: prev?.highlights ?? [],
+    comments: prev?.comments ?? [],
     threadBindings: prev?.threadBindings ?? [],
   };
 }
@@ -72,7 +72,7 @@ export function usePopupClipActions(options: {
               client: sdkClient,
               selection: state.selection,
               selectionMarkdown: state.selectionMarkdown,
-              highlights: state.existingLookup?.highlights,
+              comments: state.existingLookup?.comments,
               templateIdOverride: state.selectedTemplateId || undefined,
             });
       } catch (error) {

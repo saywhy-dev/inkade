@@ -140,7 +140,7 @@ function PopupView() {
           existingDocTitle={
             store.existingLookup?.found ? store.existingLookup.document?.title : undefined
           }
-          existingHighlightsCount={store.existingLookup?.highlights.length ?? 0}
+          existingHighlightsCount={store.existingLookup?.comments.length ?? 0}
           extraction={store.extraction}
           hasActiveTab={Boolean(store.activeTab)}
           isConfigured={controller.isConfigured}

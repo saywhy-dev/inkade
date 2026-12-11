@@ -82,7 +82,6 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
                 mutationId: mut.mutationId,
                 status: "applied",
                 canonicalEntityId: "doc_1",
-                canonicalDocumentId: "doc_1",
                 newVersion: 2,
                 entity: makeDocumentRecord({ id: "doc_1", version: 2, contentMarkdown }),
               },
@@ -220,7 +219,6 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
                 mutationId: mut.mutationId,
                 status: "applied",
                 canonicalEntityId: "doc_cap",
-                canonicalDocumentId: "doc_cap",
                 newVersion: 2,
                 entity: makeDocumentRecord({
                   id: "doc_cap",
@@ -392,7 +390,6 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
                   mutationId: mut.mutationId,
                   status: "applied",
                   canonicalEntityId: mut.op.entityId,
-                  canonicalDocumentId: mut.op.entityId,
                   newVersion: 1,
                   entity: doc,
                 },
