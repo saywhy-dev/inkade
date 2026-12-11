@@ -297,3 +297,34 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun run lint -- packages/editor packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
   EXPECT: ceiling increase check passed
   EVIDENCE: automatic-evidence=v1; definition-sha256=63848aafc1e98c5e5e941ff04a2105d5be6ca5209999c97e6faaa7b359c5ad06; exit=0; EXPECT=matched; output-sha256=205e46d1598077f198fe9f99e590a0856e0ceedccbdb89a24556413f9b615188; output-bytes=5057; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M6 · apps/web & packages/ui Enterprise Kernel V2
+
+- [ ] M6-G1: zero legacy highlight/task/scope symbols remain inside apps/web/src and packages/ui/src
+  CHECK: bun -e 'import { spawnSync } from "node:child_process"; const rg = spawnSync("rg", ["-n", "-e", "\\bDocumentHighlight\\b", "-e", "\\bHighlightId\\b", "-e", "\\bHighlightComment\\b", "-e", "\\basHighlightId\\b", "-e", "\\bWorkspaceHighlightItem\\b", "-e", "\\bSendHighlightToAgentResult\\b", "-e", "\\bBatchSendHighlightsMode\\b", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bWorkspaceTaskItem\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\bTaskSourceEngine\\b", "-e", "\\btaskSourceEngineSchema\\b", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "markdown_task\\.patch", "apps/web/src/", "packages/ui/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy web/ui matches:\n" + rg.stdout); process.exit(1); } console.log("M6_G1_WEB_UI_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M6_G1_WEB_UI_ZERO_LEGACY_VERIFIED
+
+- [ ] M6-G2: first-class Projects & Tasks routes and feature modules are wired into apps/web router
+  CHECK: bun -e 'import { readFileSync, existsSync } from "node:fs"; const router = readFileSync("apps/web/src/router.tsx", "utf8"); const views = readFileSync("apps/web/src/router/route-views.tsx", "utf8"); if (!router.includes("/projects") || !router.includes("$projectId")) { console.error("Missing /projects routes in router.tsx"); process.exit(1); } if (!views.includes("features/projects/") || !existsSync("apps/web/src/features/projects/ProjectsView.tsx") || !existsSync("apps/web/src/features/projects/ProjectDetailView.tsx")) { console.error("Missing projects views wiring"); process.exit(1); } console.log("M6_G2_PROJECTS_ROUTES_WIRED");'
+  EXPECT: M6_G2_PROJECTS_ROUTES_WIRED
+
+- [ ] M6-G3: all upstream packages, @inkade/server, and @inkade/web pass TypeScript typecheck cleanly
+  CHECK: bun run --filter './packages/*' --filter @inkade/server --filter @inkade/web typecheck && bun -e 'console.log("M6_G3_WEB_TYPECHECK_OK")'
+  EXPECT: M6_G3_WEB_TYPECHECK_OK
+
+- [ ] M6-G4: production Web bundle builds cleanly and passes dynamic bundle budget accident guardrails
+  CHECK: bun run build:web && bun run scripts/check-web-bundle-budget.ts && bun -e 'console.log("M6_G4_WEB_BUNDLE_OK")'
+  EXPECT: M6_G4_WEB_BUNDLE_OK
+
+- [ ] M6-G5: full apps/web and packages/ui unit/component test suites pass with zero failures
+  CHECK: bun test apps/web packages/ui
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+
+- [ ] M6-G6: check:i18n, check:icons, check:motion, check:css-tokens, check:deps, check:ownership, check:tag-sites, check:production-wiring, and check:test-hygiene all pass
+  CHECK: bun run check:i18n && bun run check:icons && bun run check:motion && bun run check:css-tokens && bun run check:deps && bun run check:ownership && bun run check:tag-sites && bun run check:production-wiring && bun run check:test-hygiene
+  EXPECT: [check:test-hygiene] PASS
+
+- [ ] M6-G7: uncached lint on apps/web, packages/ui, and packages/i18n passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- apps/web packages/ui packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed

@@ -2,14 +2,18 @@ import type {
   AskContextMode,
   AskSynthesisDepth,
   DocumentId,
-  HighlightId,
+  EntityCommentId,
+  EntityRef,
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
+  OutlineNodeId,
+  ProjectId,
   PublicSiteSourceType,
   SavedViewId,
   SelectionAnchor,
   Space,
   SpaceId,
+  TaskId,
 } from "@inkade/core";
 import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import { create } from "zustand";
@@ -24,9 +28,10 @@ import {
 import { useWorkspaceTabsStore } from "./workspace-tabs-store.ts";
 
 export interface DispatchThreadTarget {
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
-  readonly nodeId?: import("@inkade/core").OutlineNodeId | null | undefined;
+  readonly target: EntityRef;
+  readonly spaceId?: SpaceId | undefined;
+  readonly title: string;
+  readonly nodeId?: OutlineNodeId | null | undefined;
   readonly selectionAnchor?: SelectionAnchor | null | undefined;
   readonly excerpt: string;
   readonly defaultTitle?: string | undefined;
@@ -47,7 +52,9 @@ export interface ShellAskPrefill {
   readonly savedViewId?: SavedViewId | undefined;
   readonly tag?: string | undefined;
   readonly selectedDocIds?: readonly DocumentId[] | undefined;
-  readonly highlightIds?: readonly HighlightId[] | undefined;
+  readonly selectedTaskIds?: readonly TaskId[] | undefined;
+  readonly selectedProjectIds?: readonly ProjectId[] | undefined;
+  readonly commentIds?: readonly EntityCommentId[] | undefined;
   readonly strictGrounded?: boolean | undefined;
   readonly depth?: AskSynthesisDepth | undefined;
   readonly question?: string | undefined;
