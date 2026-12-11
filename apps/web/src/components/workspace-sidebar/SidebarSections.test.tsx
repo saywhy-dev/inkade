@@ -209,24 +209,17 @@ describe("workspace sidebar sections", () => {
     const calls: string[] = [];
     const handle = await renderWithApp(
       <SidebarWorkspaceMenu
-        effectiveTheme="dark"
         isPeek={false}
         onCloseDrawers={() => calls.push("close")}
-        onExportZip={() => {
-          calls.push("export");
-          return Promise.resolve();
-        }}
         onOpenCommandPalette={() => calls.push("command")}
         onOpenNewDoc={(options) => calls.push(`new:${options?.kind ?? "default"}`)}
-        onOpenOnboarding={() => calls.push("onboarding")}
         onOpenSettingsModal={() => calls.push("settings")}
-        onOpenShortcuts={() => calls.push("shortcuts")}
+        onOpenWorkspaceSettings={() => calls.push("workspace-settings")}
         onSetSidebarCollapsed={(collapsed) => calls.push(`collapsed:${collapsed}`)}
         onSignOut={() => {
           calls.push("signout");
           return Promise.resolve();
         }}
-        onToggleTheme={() => calls.push("theme")}
         permissionLabels={{ read: "Read", append: "Append", write: "Write", admin: "Admin" }}
         whoami={{
           workspaceId: asWorkspaceId("ws_default"),
@@ -261,9 +254,15 @@ describe("workspace sidebar sections", () => {
       expect(harness.document.body.textContent).not.toContain("Principal:");
       expect(harness.document.body.textContent).not.toContain("OWNER SESSION");
       expect(harness.document.body.textContent).toContain("Owner");
-      const prefs = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-        (item) => item.textContent?.includes("Preferences"),
-      );
+      const menuPopup = harness.document.body.querySelector<HTMLElement>('[data-slot="content"][role="menu"]');
+      expect(menuPopup?.className).toContain("w-68");
+      const menuItems = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      expect(menuItems.some((item) => item.textContent?.includes("Toggle Light / Dark"))).toBe(false);
+      expect(menuItems.some((item) => item.textContent?.includes("Brand Accent"))).toBe(false);
+      expect(menuItems.some((item) => item.textContent?.includes("Customize sidebar"))).toBe(false);
+      expect(menuItems.some((item) => item.textContent?.includes("Export Workspace ZIP"))).toBe(false);
+      const prefs = menuItems.find((item) => item.textContent?.includes("Preferences"));
+      expect(prefs?.textContent).toContain("⌘,");
       click(prefs);
       expect(calls).toContain("settings");
       click(harness.container.querySelector('[data-testid="sidebar-unified-create-btn"]'));

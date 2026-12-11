@@ -20,6 +20,37 @@ export const artifactFallbackUrlTransform = createInkadeMarkdownUrlTransform({
   allowInkadeSchemes: false,
 });
 
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower === "127.0.0.1" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    lower.endsWith(".localhost")
+  );
+}
+
+/**
+ * Detects when the user visits Inkade over a non-loopback origin (e.g., remote reverse proxy)
+ * while the server issues a loopback/localhost sandbox URL that the remote browser cannot reach.
+ */
+export function isRemoteProxyLoopbackSandbox(
+  sandboxOrigin: string,
+  currentHostname?: string,
+): boolean {
+  const activeHost =
+    currentHostname ?? (typeof window !== "undefined" ? window.location.hostname : "");
+  if (!activeHost || isLoopbackHostname(activeHost)) return false;
+  try {
+    const sandboxHost = new URL(sandboxOrigin).hostname;
+    return Boolean(sandboxHost && isLoopbackHostname(sandboxHost));
+  } catch {
+    // intentional-fallback: invalid sandboxOrigin URL falls back to normal iframe handling
+    return false;
+  }
+}
+
 export function resolveArtifactHeightPx(raw?: number): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
     return ARTIFACT_DEFAULT_HEIGHT_PX;

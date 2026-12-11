@@ -75,13 +75,14 @@ export function InlineTagPillEditor({
             {canEdit && (
               <button
                 aria-label={t("document.removeTagAria", { tag })}
-                className="relative -ml-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-100 transition-opacity duration-[var(--duration-quick)] after:absolute after:-inset-1 after:content-[''] hover:bg-muted hover:text-foreground focus-visible:opacity-100 md:opacity-0 md:group-hover/tag:opacity-100 md:group-focus-within/tag:opacity-100"
+                className="relative ml-0.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-100 transition-opacity duration-[var(--duration-quick)] [--inkade-touch-expand-block-pad:10px] [--inkade-touch-expand-inline-pad:10px] hover:bg-muted hover:text-foreground focus-visible:opacity-100 md:-ml-0.5 md:size-4 md:opacity-0 md:group-hover/tag:opacity-100 md:group-focus-within/tag:opacity-100 [@media(pointer:coarse)]:ml-0.5 [@media(pointer:coarse)]:size-6 [@media(pointer:coarse)]:opacity-100"
+                data-touch-expand="true"
                 onClick={() =>
                   onUpdateTags?.(tags.filter((item) => normalizeTagLookupKey(item) !== normalizeTagLookupKey(tag)))
                 }
                 type="button"
               >
-                <CloseIcon className="size-2.5" />
+                <CloseIcon className="size-3 md:size-2.5 [@media(pointer:coarse)]:size-3" />
               </button>
             )}
           </span>

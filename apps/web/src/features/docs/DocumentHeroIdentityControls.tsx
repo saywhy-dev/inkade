@@ -63,7 +63,14 @@ function DocumentIconPickerControl({
         disabled={isReadOnly || !onSelectIcon}
         render={
           <Button
-            className={cn("h-6 gap-1 px-1.5 text-[11px]", hasIcon ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+            className={cn(
+              "h-6 gap-1 px-1.5 text-[11px] transition-opacity duration-[var(--duration-quick)]",
+              hasIcon
+                ? "text-foreground"
+                : "text-muted-foreground hover:text-foreground group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
+              !hasIcon && !open && "opacity-0",
+              open && "opacity-100",
+            )}
             data-testid="doc-hero-icon-trigger"
             size="xs"
             type="button"
@@ -142,7 +149,20 @@ function DocumentStatusPickerControl({
     <Popover onOpenChange={onOpenChange} open={open}>
       <PopoverTrigger
         disabled={isReadOnly || !onSelectStatus}
-        render={<Button className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground" data-testid="doc-hero-status-trigger" size="xs" type="button" variant="ghost" />}
+        render={
+          <Button
+            className={cn(
+              "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
+              !statusMeta && "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
+              !statusMeta && !open && "opacity-0",
+              open && "opacity-100",
+            )}
+            data-testid="doc-hero-status-trigger"
+            size="xs"
+            type="button"
+            variant="ghost"
+          />
+        }
       >
         {statusMeta ? (
           <Badge size="sm" variant={statusMeta.variant}>{t(statusMeta.key)}</Badge>
@@ -201,17 +221,23 @@ export function DocumentHeroIdentityControls({
 
   const hasIcon = Boolean(doc.icon);
   const hasStatus = Boolean(doc.docStatus);
-  if (!hasIcon && !hasStatus && (isReadOnly || !onUpdateIdentity)) {
+  const isEmpty = !hasIcon && !hasStatus;
+  const isPopoverOpen = iconOpen || statusOpen;
+  if (isEmpty && (isReadOnly || !onUpdateIdentity)) {
     return null;
   }
 
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-1.5 text-xs transition-opacity duration-[var(--duration-quick)]",
-        !hasIcon && !hasStatus && "opacity-0 group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
-        (iconOpen || statusOpen) && "opacity-100",
+        "flex flex-wrap items-center gap-1.5 text-xs transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+        isEmpty && "absolute bottom-full left-0 z-10 pb-1",
+        isEmpty &&
+          !isPopoverOpen &&
+          "pointer-events-none translate-y-0.5 opacity-0 group-hover/hero:pointer-events-auto group-hover/hero:translate-y-0 group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:translate-y-0 group-focus-within/hero:opacity-100",
+        isEmpty && isPopoverOpen && "pointer-events-auto translate-y-0 opacity-100",
       )}
+      data-empty={isEmpty ? "true" : undefined}
       data-testid="doc-hero-identity-controls"
     >
       <DocumentIconPickerControl

@@ -1,3 +1,4 @@
+import type { InkadeLocale } from "@inkade/i18n";
 import {
   Badge,
   DatePicker,
@@ -7,10 +8,57 @@ import {
 } from "@inkade/ui";
 import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { formatDailyCompactHeading, formatDailyHeading } from "../shell/dates.ts";
 import { MiniCalendarHeatmap } from "./MiniCalendarHeatmap.tsx";
 import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+
+function DailyHeaderDateTitle({
+  activeDate,
+  locale,
+}: {
+  readonly activeDate: string;
+  readonly locale: InkadeLocale;
+}): React.ReactElement {
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const [compact, setCompact] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = headingRef.current;
+    if (!el) return;
+    const container =
+      el.closest('[data-slot="view-header-bar"], [data-slot="view-header-bar-inline"]') ??
+      el.parentElement;
+    if (!container) return;
+
+    const sync = (): void => {
+      const width = container.getBoundingClientRect().width;
+      if (width > 0) {
+        const nextCompact = width < 624;
+        setCompact((prev) => (prev === nextCompact ? prev : nextCompact));
+      }
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
+  const fullHeading = formatDailyHeading(activeDate, locale);
+  const displayHeading = compact ? formatDailyCompactHeading(activeDate, locale) : fullHeading;
+
+  return (
+    <h1
+      aria-label={compact ? fullHeading : undefined}
+      className="min-w-0 truncate whitespace-nowrap text-sm font-semibold tracking-tight text-foreground sm:text-base"
+      ref={headingRef}
+    >
+      {displayHeading}
+    </h1>
+  );
+}
 
 export function DailyDateNavPopover({
   state,
@@ -46,14 +94,7 @@ export function DailyDateNavPopover({
           }
         >
           <span className="sr-only">{t("daily.openCalendarAria")}</span>
-          <h1 className="min-w-0 truncate whitespace-nowrap text-sm font-semibold tracking-tight text-foreground sm:text-base">
-            <span className="@[39rem]/header:hidden">
-              {formatDailyCompactHeading(activeDate, locale)}
-            </span>
-            <span className="hidden @[39rem]/header:inline">
-              {formatDailyHeading(activeDate, locale)}
-            </span>
-          </h1>
+          <DailyHeaderDateTitle activeDate={activeDate} locale={locale} />
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-[320px]" viewportClassName="gap-3 p-3.5">

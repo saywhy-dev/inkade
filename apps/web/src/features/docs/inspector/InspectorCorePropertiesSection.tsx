@@ -65,7 +65,10 @@ export function InspectorDocumentInfoSection({
       )}
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted-foreground">{t("inspector.infoVersion")}</span>
-        <span className="font-mono text-[11px] tabular-nums text-foreground">
+        <span
+          className="font-mono text-[11px] tabular-nums text-foreground"
+          title={t("document.statusRevisionsCount", { count: doc.version })}
+        >
           {t("common.version", { version: doc.version })}
         </span>
       </div>

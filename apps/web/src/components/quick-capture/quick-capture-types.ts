@@ -138,6 +138,7 @@ export interface QuickCaptureDraftSlice {
   readonly detectedDomain: string | null;
   readonly hasDraftContent: boolean;
   readonly isDraggingFiles: boolean;
+  readonly expanded: boolean;
   readonly createMore: boolean;
   readonly createdFeedback: boolean;
   readonly submitPending: boolean;
@@ -161,6 +162,7 @@ export interface QuickCaptureActionsSlice {
   ) => void;
   readonly setIsDraggingFiles: (dragging: boolean) => void;
   readonly selectMode: (mode: QuickCaptureMode) => void;
+  readonly toggleExpanded: () => void;
   readonly toggleCreateMore: (next: boolean) => void;
   readonly applyTemplate: (templateId: string) => void;
   readonly uploadFiles: (files: readonly File[]) => Promise<void>;

@@ -23,7 +23,7 @@ export function InkadeSpeakerNoteNodeView({
     <NodeViewWrapper
       className={
         selected
-          ? "my-2 rounded-lg border border-dashed border-primary/50 bg-muted/45 px-3 py-2 text-xs ring-2 ring-primary/25"
+          ? "my-2 rounded-lg border border-dashed border-primary bg-muted/45 px-3 py-2 text-xs"
           : "my-2 rounded-lg border border-dashed border-border/80 bg-muted/35 px-3 py-2 text-xs"
       }
       contentEditable={false}
@@ -72,6 +72,7 @@ export function InkadeSpeakerNoteNodeView({
             preset="composer"
             spaces={spaces}
             value={note}
+            variant="borderless"
             workspaceDocs={workspaceDocs}
           />
         </div>

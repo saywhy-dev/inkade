@@ -114,7 +114,7 @@ export class OutlineItemNodeView implements NodeView {
     this.chevronBtn.tabIndex = -1;
     this.chevronBtn.setAttribute("data-touch-expand", "true");
     this.chevronBtn.className =
-      "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-transform hover:bg-muted hover:text-foreground";
+      "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-[transform,background-color,color] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] hover:bg-muted hover:text-foreground";
     this.chevronBtn.innerHTML =
       '<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
     this.chevronBtn.addEventListener("mousedown", (e) => {
@@ -150,7 +150,7 @@ export class OutlineItemNodeView implements NodeView {
     this.collapsedPill.setAttribute("data-outline-collapsed-pill", "true");
     this.collapsedPill.setAttribute("data-touch-expand", "true");
     this.collapsedPill.className =
-      "inkade-outline-collapsed-pill inline-flex min-h-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-muted/75 px-[9px] py-0.5 text-[12.5px] leading-none font-medium tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:bg-brand-subtle hover:text-brand-subtle-foreground";
+      "inkade-outline-collapsed-pill inline-flex min-h-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-muted/75 px-[9px] py-0.5 text-[12.5px] leading-none font-medium tabular-nums text-muted-foreground transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] hover:border-primary/40 hover:bg-brand-subtle hover:text-brand-subtle-foreground";
     this.collapsedPill.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();

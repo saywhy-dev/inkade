@@ -40,6 +40,8 @@ export interface UseQuickCaptureIngestParams {
   readonly open: boolean;
   readonly spaces: readonly Space[];
   readonly prefill: QuickCapturePrefill | null;
+  readonly expanded: boolean;
+  readonly onToggleExpanded: () => void;
   readonly createMore: boolean;
   readonly onToggleCreateMore: (next: boolean) => void;
   readonly onClose: () => void;
@@ -57,6 +59,8 @@ function assembleQuickCaptureContext(params: {
   readonly defaultWritableSpaceId: ReturnType<typeof resolveDefaultWritableSpaceId>;
   readonly composerDocs: NonNullable<ReturnType<typeof useInkadeDocuments>["data"]>;
   readonly composerTemplates: readonly QuickCaptureTemplateOption[];
+  readonly expanded: boolean;
+  readonly onToggleExpanded: () => void;
   readonly createMore: boolean;
   readonly onToggleCreateMore: (next: boolean) => void;
   readonly attachments: ReturnType<typeof useQuickCaptureAttachments>;
@@ -105,6 +109,7 @@ function assembleQuickCaptureContext(params: {
       detectedDomain: extractUrlHostname(detectedUrl),
       hasDraftContent,
       isDraggingFiles: ui.isDraggingFiles,
+      expanded: params.expanded,
       createMore: params.createMore,
       createdFeedback: commit.createdFeedback,
       submitPending: mutations.submitPending || commit.taskPending,
@@ -124,6 +129,7 @@ function assembleQuickCaptureContext(params: {
       setIngestedResult: (ingestedResult) => setUi((p) => ({ ...p, ingestedResult })),
       setIsDraggingFiles: (isDraggingFiles) => setUi((p) => ({ ...p, isDraggingFiles })),
       selectMode: params.selectMode,
+      toggleExpanded: params.onToggleExpanded,
       toggleCreateMore: params.onToggleCreateMore,
       applyTemplate: commit.applyTemplate,
       uploadFiles: attachments.uploadFiles,
@@ -177,6 +183,8 @@ export function useQuickCaptureIngest({
   open,
   spaces,
   prefill,
+  expanded,
+  onToggleExpanded,
   createMore,
   onToggleCreateMore,
   onClose,
@@ -252,10 +260,10 @@ export function useQuickCaptureIngest({
   return useMemo<QuickCaptureContextValue>(
     () =>
       assembleQuickCaptureContext({
-        client, formState, ui, setUi, ...catalogs, createMore, onToggleCreateMore,
+        client, formState, ui, setUi, ...catalogs, expanded, onToggleExpanded, createMore, onToggleCreateMore,
         attachments, mutations, commit, selectMode, handleFormKeyDown, titleInputRef, composerRef, attachInputRef,
       }),
-    [attachments, catalogs, client, commit, createMore, formState, handleFormKeyDown, mutations, onToggleCreateMore, selectMode, ui],
+    [attachments, catalogs, client, commit, createMore, expanded, formState, handleFormKeyDown, mutations, onToggleCreateMore, onToggleExpanded, selectMode, ui],
   );
 }
 

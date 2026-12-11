@@ -31,14 +31,13 @@ import {
   MenuTrigger,
   ScrollArea,
 } from "@inkade/ui";
-import { InfoCircleIcon, KeyboardIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
+import { InfoCircleIcon, KeyboardIcon, SettingsIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { version as webAppVersion } from "../../package.json";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
-import { useExportWorkspaceZip } from "../features/shell/export-workspace.ts";
 import type { NewDocumentNavigationOptions } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useShellStyle, useUserPreferences } from "../features/shell/preferences-store.ts";
@@ -92,14 +91,16 @@ export interface WorkspaceSidebarProps {
 }
 
 function SidebarFooterBar({
-  realtimeState, realtimeVisual, pathname, isDrawer,
-  onCloseDrawers, onOpenShortcuts, onOpenOnboarding, onOpenAbout,
+  realtimeState, realtimeVisual, pathname, isDrawer, isSettingsRoute,
+  onCloseDrawers, onOpenSettingsModal, onOpenShortcuts, onOpenOnboarding, onOpenAbout,
 }: {
   readonly realtimeState: string;
   readonly realtimeVisual: ReturnType<typeof resolveRealtimeIndicator>;
   readonly pathname: string;
   readonly isDrawer: boolean;
+  readonly isSettingsRoute: boolean;
   readonly onCloseDrawers: () => void;
+  readonly onOpenSettingsModal: () => void;
   readonly onOpenShortcuts: () => void;
   readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenAbout?: (() => void) | undefined;
@@ -117,7 +118,8 @@ function SidebarFooterBar({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
-        <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
+        <Button aria-label={t("settings.preferencesModalTitle")} data-testid="sidebar-settings-trigger" onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }} size="icon-xs" title={t("settings.preferencesModalTitle")} type="button" variant={isSettingsRoute ? "secondary" : "ghost"}><SettingsIcon /></Button>
+        <Button aria-label={t("nav.trash")} nativeButton={false} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
         {!isDrawer ? (
           <Menu>
             <MenuTrigger
@@ -244,7 +246,9 @@ function useWorkspaceSidebarData() {
     () => (summaryQuery.data?.tags && summaryQuery.data.tags.length > 0 ? buildNestedTagTree(summaryQuery.data.tags) : buildNestedTagTree(aggregateTagCounts(activeDocs))),
     [summaryQuery.data, activeDocs],
   );
-  return { whoami: whoamiQuery.data, badges, spaces, savedViews, workspaceName, workspaceInitial, spaceDocCountMap, pinnedDocs, nestedTagTree };
+  const docsLoading = docsQuery.isPending;
+  const workspaceId = whoamiQuery.data?.workspaceId;
+  return { whoami: whoamiQuery.data, workspaceId, docsLoading, badges, spaces, savedViews, workspaceName, workspaceInitial, spaceDocCountMap, pinnedDocs, nestedTagTree };
 }
 
 function buildSavedViewLibrarySearch(view: SavedView) {
@@ -260,8 +264,8 @@ function buildSavedViewLibrarySearch(view: SavedView) {
 
 export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactElement {
   const {
-    isPeek = false, isDrawer = false, fixedWidth, pathname, searchStr,
-    realtimeState, reconnectAttempt, effectiveTheme, onToggleTheme, onOpenNewDoc,
+    isPeek = false, isDrawer = false, fixedWidth, pathname, searchStr, isSettingsRoute,
+    realtimeState, reconnectAttempt, onOpenNewDoc,
     onOpenQuickCapture, onOpenSpaceDialog, onOpenSavedViewDialog, onOpenCommandPalette, onOpenShortcuts,
     onOpenOnboarding, onOpenSettingsModal, onOpenWorkspaceSettings, onSetSidebarCollapsed, onCloseDrawers,
   } = props;
@@ -289,7 +293,6 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
     onSuccess: () => inkadeNotifier.success(t("nav.savedViewDeleted")),
     onError: (err) => inkadeNotifier.error(t("nav.savedViewDeleteFailed"), err),
   });
-  const { exportZip: handleExportZip } = useExportWorkspaceZip();
   const handleSignOut = useCallback(async () => {
     await signOutSession(queryClient);
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
@@ -313,16 +316,15 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   return (
     <div className={cn("flex h-full flex-col text-sidebar-foreground", fixedWidth !== undefined && "shrink-0", surfaceClass)} style={fixedWidth !== undefined ? { width: `${fixedWidth}px`, minWidth: `${fixedWidth}px` } : undefined}>
       <SidebarWorkspaceMenu
-        effectiveTheme={effectiveTheme} isDrawer={isDrawer} isPeek={isPeek} onCloseDrawers={onCloseDrawers}
-        onExportZip={handleExportZip} onOpenCommandPalette={onOpenCommandPalette} onOpenNewDoc={onOpenNewDoc}
-        onOpenOnboarding={onOpenOnboarding} onOpenQuickCapture={onOpenQuickCapture} onOpenSettingsModal={onOpenSettingsModal}
-        onOpenShortcuts={onOpenShortcuts} onOpenWorkspaceSettings={onOpenWorkspaceSettings ?? (() => void navigate({ to: "/settings/$section", params: { section: "workspace" } }))}
-        onSetSidebarCollapsed={onSetSidebarCollapsed} onSignOut={handleSignOut} onToggleTheme={onToggleTheme}
+        isDrawer={isDrawer} isPeek={isPeek} onCloseDrawers={onCloseDrawers}
+        onOpenCommandPalette={onOpenCommandPalette} onOpenNewDoc={onOpenNewDoc}
+        onOpenQuickCapture={onOpenQuickCapture} onOpenSettingsModal={onOpenSettingsModal}
+        onOpenWorkspaceSettings={onOpenWorkspaceSettings ?? (() => void navigate({ to: "/settings/$section", params: { section: "workspace" } }))}
+        onSetSidebarCollapsed={onSetSidebarCollapsed} onSignOut={handleSignOut}
         permissionLabels={permissionLabels} whoami={data.whoami} workspaceInitial={data.workspaceInitial} workspaceName={data.workspaceName}
         workspaceSwitcherSlot={
           <WorkspaceSwitcher
             mode="menu-section" onCloseDrawers={onCloseDrawers}
-            onOpenWorkspaceSettings={() => void navigate({ to: "/settings/$section", params: { section: "workspace" } })}
             onRequestCreateWorkspace={() => setCreateWorkspaceOpen(true)}
             onSwitchWorkspace={() => { if (pathname.startsWith("/docs/") || pathname.startsWith("/spaces/")) void navigate({ to: "/daily" }); }}
             whoami={data.whoami}
@@ -343,12 +345,13 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
             runningThreadsCount={data.badges.runningThreadsCount} unifiedInboxCount={data.badges.inboxExceptionsCount}
           />
           <SidebarSpacesAndPinnedSection
-            activeSpaceId={routeEntities.spaceId} onCloseDrawers={onCloseDrawers} onOpenNewDoc={onOpenNewDoc}
+            activeSpaceId={routeEntities.spaceId} docsLoading={data.docsLoading} onCloseDrawers={onCloseDrawers} onOpenNewDoc={onOpenNewDoc}
             onOpenSpaceDialog={onOpenSpaceDialog}
             onPublishGarden={(space) => openGardenDialog({ sourceType: "space", sourceId: space.id, suggestedTitle: space.name })}
             onTogglePinned={() => toggleSectionCollapsed("pinned")} onToggleSpaces={() => toggleSectionCollapsed("spaces")}
             pathname={pathname} pinnedDocs={data.pinnedDocs} pinnedExpanded={!collapsedSections.has("pinned")}
             spaceDocCountMap={data.spaceDocCountMap} spaces={data.spaces} spacesExpanded={!collapsedSections.has("spaces")}
+            workspaceId={data.workspaceId}
           />
           <SidebarViewsAndTagsSection
             activeLibraryTag={routeEntities.libraryTag} activeSavedViewId={routeEntities.savedViewId} expandedTagPaths={expandedTagPaths}
@@ -363,9 +366,9 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
         </div>
       </ScrollArea>
       <SidebarFooterBar
-        isDrawer={isDrawer}
+        isDrawer={isDrawer} isSettingsRoute={isSettingsRoute}
         onCloseDrawers={onCloseDrawers} onOpenAbout={() => setAboutOpen(true)} onOpenOnboarding={onOpenOnboarding}
-        onOpenShortcuts={onOpenShortcuts}
+        onOpenSettingsModal={onOpenSettingsModal} onOpenShortcuts={onOpenShortcuts}
         pathname={pathname} realtimeState={realtimeState} realtimeVisual={realtimeVisual}
       />
       <AboutInkadeDialog onOpenChange={setAboutOpen} open={aboutOpen} />

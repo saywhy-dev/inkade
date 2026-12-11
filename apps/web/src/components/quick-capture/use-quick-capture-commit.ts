@@ -22,13 +22,11 @@ import {
   type QuickCaptureTemplateOption,
   type ReadyComposerAttachment,
 } from "./quick-capture-types.ts";
-import { publishQuickCaptureResetting } from "./quick-capture-context.tsx";
 import type { useQuickCaptureFormState } from "./use-quick-capture-form-state.ts";
 
 type FormApi = ReturnType<typeof useQuickCaptureFormState>;
 
 const CREATED_FEEDBACK_MS = 650;
-const CREATE_MORE_RESET_MS = 120;
 
 interface TaskCreateInput {
   readonly title: string;
@@ -243,11 +241,10 @@ function useQuickCaptureDocumentCreation(params: Pick<
 
   const handleExpandToFullDraft = useCallback(() => {
     const values = getValues();
+    if (values.mode !== "note") return;
     const liveMarkdown = readLiveMarkdown();
     const readyAttachments = getReadyAttachments();
-    let targetSpaceId = defaultWritableSpaceId;
-    if ((values.mode === "note" || values.mode === "task") && values.spaceId.trim()) targetSpaceId = asSpaceId(values.spaceId.trim());
-    else if (values.mode === "inbox") targetSpaceId = defaultInboxSpaceId;
+    const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
     const urlNote = values.sourceUrl.trim() ? `\n\n${values.sourceUrl.trim()}` : "";
     const titleLine = values.title.trim() ? `# ${values.title.trim()}\n\n` : "";
     const bodyWithAttachments = mergeNoteWithAttachments(liveMarkdown, readyAttachments);
@@ -263,7 +260,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
     expandInFlightRef.current = true;
     onClose();
     navigation.openNewDocument?.({ draftKey, spaceId: targetSpaceId, kind: values.docKind });
-  }, [clearAttachments, client, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, navigation, onClose, readLiveMarkdown]);
+  }, [clearAttachments, client, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, navigation, onClose, readLiveMarkdown]);
 
   return { createDocumentInline, handleExpandToFullDraft };
 }
@@ -273,18 +270,6 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   const { t } = useInkadeTranslation();
   const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
   const { createdFeedback, triggerFeedback } = useCreatedFeedback();
-  const resetTimerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (resetTimerRef.current !== null) {
-        window.clearTimeout(resetTimerRef.current);
-        resetTimerRef.current = null;
-      }
-      publishQuickCaptureResetting(composerRef, false);
-    },
-    [composerRef],
-  );
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
     if (composerRef.current) {
@@ -324,22 +309,14 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   }, [expandInFlightRef]);
 
   const resetAfterCreate = useCallback(() => {
-    if (resetTimerRef.current !== null) {
-      window.clearTimeout(resetTimerRef.current);
-    }
     triggerFeedback();
     inkadeNotifier.success(t("composer.createMoreDone"));
-    publishQuickCaptureResetting(composerRef, true);
-    resetTimerRef.current = window.setTimeout(() => {
-      resetTimerRef.current = null;
-      const values = getValues();
-      composerRef.current?.setContent("");
-      form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
-      clearAttachments();
-      onResetUiAfterCreate();
-      publishQuickCaptureResetting(composerRef, false);
-      refocusComposerAfterReset(values.mode, titleInputRef, composerRef);
-    }, CREATE_MORE_RESET_MS);
+    const values = getValues();
+    composerRef.current?.setContent("");
+    form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
+    clearAttachments();
+    onResetUiAfterCreate();
+    refocusComposerAfterReset(values.mode, titleInputRef, composerRef);
   }, [clearAttachments, composerRef, form, getValues, onResetUiAfterCreate, t, titleInputRef, triggerFeedback]);
 
   const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft });

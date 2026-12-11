@@ -23,6 +23,8 @@ import {
   useArtifactSandboxFrame,
   type UseArtifactSandboxFrameOptions,
 } from "./useArtifactSandboxFrame.ts";
+import { InkadeArtifactBlock } from "./InkadeArtifactBlock.tsx";
+import { isRemoteProxyLoopbackSandbox } from "./artifact-sandbox-utils.ts";
 
 let domEnv: EditorDomEnv | null = null;
 let activeRoot: Root | null = null;
@@ -324,5 +326,91 @@ describe("useArtifactSandboxFrame protocol security & lifecycle", () => {
       requestId: "req_same_1",
       ok: false,
     });
+  });
+
+  it("detects remote reverse-proxy loopback sandboxes and degrades handshake timeout into friendly fallback with source preview toggle", async () => {
+    expect(
+      isRemoteProxyLoopbackSandbox("http://art_1.sandbox.localhost:3456", "euanguo.getbb.app"),
+    ).toBe(true);
+    expect(
+      isRemoteProxyLoopbackSandbox("http://art_1.sandbox.localhost:3456", "localhost"),
+    ).toBe(false);
+
+    const artifactId = asDocumentArtifactId("art_timeout_1");
+    const ticket = makeTicket({
+      artifactId,
+      fallbackMarkdown: "## Snapshot Summary\n\n- Revenue: $120k",
+    });
+
+    const container = domEnv!.container;
+    const root = createRoot(container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <InkadeArtifactBlock
+            artifactId={artifactId}
+            handshakeTimeoutMs={15}
+            headerExtra={<button data-testid="art-del" type="button">Delete</button>}
+            onIssueTicket={() => Promise.resolve(ticket)}
+            onUpdateHeight={() => undefined}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    // After timeout, visible iframe placeholder is replaced with friendly fallback card
+    const fallbackCard = await waitForCondition(
+      () => container.querySelector('[data-testid="inkade-artifact-fallback-card"]'),
+      { label: "degraded fallback card after timeout" },
+    );
+    expect(fallbackCard).not.toBeNull();
+    expect(container.querySelector('[data-testid="inkade-artifact-iframe"]')).toBeNull();
+    const hiddenProbeIframe = container.querySelector("iframe");
+    expect(hiddenProbeIframe?.className).toContain("hidden");
+    expect(container.querySelectorAll(".bg-border\\/70").length).toBeGreaterThanOrEqual(2);
+
+    const sourceToggle = container.querySelector<HTMLButtonElement>(
+      '[data-testid="inkade-artifact-source-toggle"]',
+    );
+    expect(sourceToggle).not.toBeNull();
+    act(() => {
+      sourceToggle?.click();
+    });
+
+    const sourcePreview = container.querySelector('[data-testid="inkade-artifact-source-preview"]');
+    expect(sourcePreview?.textContent).toContain("## Snapshot Summary");
+
+    // Under a remote reverse-proxy hostname, loopback sandboxes do not even mount an iframe
+    domEnv!.dom.reconfigure({ url: "https://euanguo.getbb.app/" });
+    try {
+      const remoteTicket = makeTicket({
+        artifactId: asDocumentArtifactId("art_remote_1"),
+        sandboxOrigin: "http://art_remote_1.sandbox.localhost:3456",
+        fallbackMarkdown: "Remote degraded fallback",
+      });
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <InkadeArtifactBlock
+              artifactId="art_remote_1"
+              handshakeTimeoutMs={5_000}
+              onIssueTicket={() => Promise.resolve(remoteTicket)}
+            />
+          </InkadeI18nProvider>,
+        );
+        await flushEditorTasks();
+      });
+      const remoteNotice = await waitForCondition(
+        () => container.querySelector('[data-testid="inkade-artifact-degraded-notice"]'),
+        { label: "remote reverse-proxy fallback notice" },
+      );
+      expect(remoteNotice).not.toBeNull();
+      expect(container.querySelector("iframe")).toBeNull();
+    } finally {
+      domEnv!.dom.reconfigure({ url: "http://localhost/" });
+    }
   });
 });

@@ -183,28 +183,65 @@ export function measureHighlightInlineBadges(
   }
 
   const hostRect = container.getBoundingClientRect();
+  const hostWidth = Math.round(hostRect.width);
+  const viewportRight =
+    typeof window !== "undefined" && window.innerWidth > 0
+      ? window.innerWidth
+      : hostRect.right + 48;
+  const outerSpaceRight = viewportRight - hostRect.right;
+
+  interface PlacedInlineBadge {
+    readonly top: number;
+    readonly left: number;
+    readonly width: number;
+  }
   const badges: MarginaliaInlineBadgeLayout[] = [];
+  const placedBoxes: PlacedInlineBadge[] = [];
 
   for (const hl of anchoredHighlights) {
     const mark = lastMarkById.get(hl.id);
     if (!mark) continue;
     const rects = typeof mark.getClientRects === "function" ? mark.getClientRects() : null;
-    const tailRect = rects && rects.length > 0 ? rects.item(rects.length - 1) : null;
+    const tailRect =
+      rects && rects.length > 0
+        ? (typeof rects.item === "function" ? rects.item(rects.length - 1) : rects[rects.length - 1])
+        : null;
     const rect = tailRect ?? mark.getBoundingClientRect();
     const commentCount = (commentsByHighlightId[hl.id] ?? []).length;
     const badgeWidth = commentCount > 0 ? 34 : 20;
-    const maxLeft = Math.max(0, Math.round(hostRect.width - badgeWidth));
+    // Anchor inline comment pills in the outer right margin whitespace when space permits,
+    // or flush against the container's right safe edge — never at `rect.right + 2` over prose.
+    const anchorLeft =
+      outerSpaceRight >= badgeWidth + 10
+        ? hostWidth + 6
+        : Math.max(
+            0,
+            Math.min(hostWidth - badgeWidth, Math.round(viewportRight - hostRect.left - badgeWidth - 4)),
+          );
 
     let top = Math.max(0, Math.round(rect.top - hostRect.top));
-    let left = Math.max(0, Math.min(maxLeft, Math.round(rect.right - hostRect.left + 2)));
+    let left = Math.max(0, anchorLeft);
 
-    for (const placed of badges) {
-      if (Math.abs(placed.top - top) < 16 && Math.abs(placed.left - left) < 22) {
-        const nudgedLeft = placed.left + 24;
-        if (nudgedLeft <= maxLeft) left = nudgedLeft;
-        else top = placed.top + 16;
+    let guard = 0;
+    while (guard < 24) {
+      guard += 1;
+      const collided = placedBoxes.find(
+        (placed) =>
+          Math.abs(placed.top - top) < 18 &&
+          placed.left < left + badgeWidth + 4 &&
+          left < placed.left + placed.width + 4,
+      );
+      if (!collided) break;
+      const shiftedLeft = collided.left - badgeWidth - 4;
+      if (shiftedLeft >= 0) {
+        left = shiftedLeft;
+      } else {
+        top = collided.top + 18;
+        left = Math.max(0, anchorLeft);
       }
     }
+
+    placedBoxes.push({ top, left, width: badgeWidth });
     badges.push({ highlight: hl, commentCount, top, left });
   }
   return badges;
@@ -304,7 +341,7 @@ export function MarginaliaInlineAnchorBadges({
 
   return (
     <div
-      className="not-typeset pointer-events-none absolute inset-0 z-[var(--z-raised)] overflow-hidden"
+      className="not-typeset pointer-events-none absolute inset-0 z-[var(--z-raised)]"
       data-inkade-ui-overlay="true"
       data-slot="marginalia-inline-badges"
     >
@@ -319,8 +356,10 @@ export function MarginaliaInlineAnchorBadges({
                 : t("reader.jumpToHighlight")
             }
             className={cn(
-              "pointer-events-auto absolute inline-flex h-4 min-w-4 cursor-pointer items-center justify-center gap-0.5 rounded-full border border-border/80 bg-popover/95 px-1 text-[10px] font-medium leading-none text-foreground shadow-xs transition-[transform,box-shadow,background-color] duration-[var(--duration-quick)] hover:scale-105 hover:border-primary/50 hover:bg-popover",
-              isActive && "border-primary/60 ring-2 ring-primary/40",
+              "pointer-events-auto absolute inline-flex h-4 min-w-4 cursor-pointer items-center justify-center gap-0.5 rounded-full border px-1 text-[10px] font-medium leading-none text-foreground shadow-xs transition-[transform,box-shadow,background-color] duration-[var(--duration-quick)] hover:scale-105",
+              isActive
+                ? "border-primary/65 bg-primary/10"
+                : "border-border/80 bg-popover/95 hover:border-primary/50 hover:bg-popover",
             )}
             data-highlight-id={hl.id}
             data-inkade-ui-overlay="true"

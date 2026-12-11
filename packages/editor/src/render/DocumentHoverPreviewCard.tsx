@@ -54,7 +54,7 @@ export function DocumentHoverPreviewCard({
   onOpenDocument,
   onCreateMissingDoc,
   onClickTag,
-  compact = false,
+  compact: _compact = false,
   className,
 }: DocumentHoverPreviewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -125,12 +125,7 @@ export function DocumentHoverPreviewCard({
       </p>
 
       {distinctExcerpt ? (
-        <div
-          className={cn(
-            "text-xs leading-relaxed text-muted-foreground",
-            compact ? "line-clamp-3" : "line-clamp-4 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2",
-          )}
-        >
+        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
           <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
         </div>
       ) : !rawExcerpt ? (
@@ -139,7 +134,7 @@ export function DocumentHoverPreviewCard({
 
       {doc.tags && doc.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {doc.tags.slice(0, 4).map((tag) => (
+          {doc.tags.slice(0, 3).map((tag) => (
             <TagPill
               key={tag}
               onClick={onClickTag ? () => onClickTag(tag) : undefined}
@@ -151,7 +146,7 @@ export function DocumentHoverPreviewCard({
       )}
 
       {onOpenDocument && (
-        <div className="flex justify-end pt-0.5">
+        <div className="flex justify-end border-t border-border/45 pt-1.5">
           <Button
             onClick={(e) => {
               e.stopPropagation();
@@ -159,7 +154,7 @@ export function DocumentHoverPreviewCard({
             }}
             size="xs"
             type="button"
-            variant="outline"
+            variant="ghost"
           >
             <ExternalLinkIcon className="size-3.5" />
             {t("reader.openDocumentAction")}

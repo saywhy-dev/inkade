@@ -1,4 +1,4 @@
-import { ACCENT_PRESETS, type AccentPreset, type TokenPermission } from "@inkade/core";
+import { type TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeWhoami } from "@inkade/sdk/react";
 import {
@@ -8,47 +8,27 @@ import {
   Menu,
   MenuItem,
   MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
   MenuSeparator,
   MenuShortcut,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
   MenuTrigger,
 } from "@inkade/ui";
 import {
   ChevronDownIcon,
   CloseIcon,
-  DownloadIcon,
   LogoutIcon,
-  MoonIcon,
-  PaletteIcon,
   PanelLeftCloseIcon,
-  PanelLeftIcon,
   PanelLeftOpenIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
-  SunIcon,
   UsersIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
-import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
-import { useAccentPreset } from "../../features/shell/preferences-store.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
-import { getAccentLabels } from "../shell/domain-labels.ts";
 import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
-
-const ACCENT_DOT_CLASS: Readonly<Record<AccentPreset, string>> = {
-  indigo: "bg-indigo-600 dark:bg-indigo-400",
-  sage: "bg-emerald-700 dark:bg-emerald-400",
-  terracotta: "bg-orange-700 dark:bg-orange-400",
-  mono: "bg-neutral-800 dark:bg-neutral-200",
-};
 
 export interface SidebarWorkspaceMenuProps {
   readonly isPeek: boolean;
@@ -57,21 +37,14 @@ export interface SidebarWorkspaceMenuProps {
   readonly workspaceInitial: string;
   readonly whoami: ReturnType<typeof useInkadeWhoami>["data"];
   readonly permissionLabels: Readonly<Record<TokenPermission, string>>;
-  readonly effectiveTheme: "light" | "dark";
   readonly workspaceSwitcherSlot?: React.ReactNode | undefined;
-  readonly onToggleTheme: () => void;
   readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
   readonly onOpenQuickCapture?: (() => void) | undefined;
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onOpenCommandPalette: () => void;
-  readonly onOpenShortcuts: () => void;
-  readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenSettingsModal: () => void;
-  /** Opens the personal preferences `Behavior` section (sidebar ordering / visibility / badge style). */
-  readonly onCustomizeSidebar?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings?: (() => void) | undefined;
   readonly onCloseDrawers: () => void;
-  readonly onExportZip: () => Promise<void>;
   readonly onSignOut: () => Promise<void>;
 }
 
@@ -97,29 +70,32 @@ function resolveWorkspaceAccountSummary(
 }
 
 function WorkspaceAccountMenuPopup({
-  isDrawer, workspaceName, whoami, permissionLabels, effectiveTheme, workspaceSwitcherSlot,
-  onToggleTheme, onOpenSettingsModal, onOpenWorkspaceSettings, onCloseDrawers, onExportZip, onSignOut,
-  onCustomizeSidebar,
+  isDrawer,
+  workspaceName,
+  whoami,
+  permissionLabels,
+  workspaceSwitcherSlot,
+  onOpenSettingsModal,
+  onOpenWorkspaceSettings,
+  onCloseDrawers,
+  onSignOut,
 }: Pick<
   SidebarWorkspaceMenuProps,
-  | "isDrawer" | "workspaceName" | "whoami" | "permissionLabels" | "effectiveTheme"
-  | "workspaceSwitcherSlot" | "onToggleTheme" | "onOpenSettingsModal"
-  | "onOpenWorkspaceSettings" | "onCloseDrawers" | "onExportZip" | "onSignOut"
-  | "onCustomizeSidebar"
+  | "isDrawer"
+  | "workspaceName"
+  | "whoami"
+  | "permissionLabels"
+  | "workspaceSwitcherSlot"
+  | "onOpenSettingsModal"
+  | "onOpenWorkspaceSettings"
+  | "onCloseDrawers"
+  | "onSignOut"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { accent, setAccent } = useAccentPreset();
-  const accentLabels = getAccentLabels(t, "short");
-  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
   const summary = resolveWorkspaceAccountSummary(whoami, workspaceName, permissionLabels, t);
-  const handleCustomizeSidebar = (): void => {
-    onCloseDrawers();
-    if (onCustomizeSidebar) onCustomizeSidebar();
-    else openSettingsModal("behavior");
-  };
 
   return (
-    <MenuPopup align="start" className="w-64">
+    <MenuPopup align="start" className="w-68">
       {summary ? (
         <>
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
@@ -129,51 +105,55 @@ function WorkspaceAccountMenuPopup({
           <MenuSeparator />
         </>
       ) : null}
-      {workspaceSwitcherSlot}
-      <MenuItem onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }}>
-        <SlidersHorizontalIcon />
-        <span>{t("nav.openPreferencesModal")}</span>
-        {!isDrawer ? <MenuShortcut><Kbd>{getWorkspaceShortcutChord("open-settings")}</Kbd></MenuShortcut> : null}
+      <MenuItem
+        data-testid="workspace-menu-preferences"
+        onClick={() => {
+          onCloseDrawers();
+          onOpenSettingsModal();
+        }}
+      >
+        <SlidersHorizontalIcon className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{t("nav.openPreferencesModal")}</span>
+        {!isDrawer ? (
+          <MenuShortcut className="shrink-0 pl-2">
+            <Kbd>{getWorkspaceShortcutChord("open-settings")}</Kbd>
+          </MenuShortcut>
+        ) : null}
       </MenuItem>
+      <MenuSeparator />
       {onOpenWorkspaceSettings ? (
-        <MenuItem onClick={() => { onCloseDrawers(); onOpenWorkspaceSettings(); }}>
-          <SettingsIcon />
-          <span>{t("nav.openWorkspaceSettings")}</span>
+        <MenuItem
+          data-testid="workspace-menu-workspace-settings"
+          onClick={() => {
+            onCloseDrawers();
+            onOpenWorkspaceSettings();
+          }}
+        >
+          <SettingsIcon className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{t("nav.openWorkspaceSettings")}</span>
         </MenuItem>
       ) : (
-        <MenuItem onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }}>
-          <UsersIcon />
-          <span>{t("nav.goToSettings")}</span>
+        <MenuItem
+          data-testid="workspace-menu-workspace-settings"
+          onClick={() => {
+            onCloseDrawers();
+            onOpenSettingsModal();
+          }}
+        >
+          <UsersIcon className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{t("nav.goToSettings")}</span>
         </MenuItem>
       )}
-      <MenuItem data-testid="workspace-menu-customize-sidebar" onClick={handleCustomizeSidebar}>
-        <PanelLeftIcon />
-        <span>{t("sidebarAux.customize")}</span>
+      <MenuSeparator />
+      {workspaceSwitcherSlot}
+      <MenuItem
+        data-testid="workspace-menu-sign-out"
+        onClick={() => void onSignOut()}
+        variant="destructive"
+      >
+        <LogoutIcon className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{t("nav.signOut")}</span>
       </MenuItem>
-      <MenuSeparator />
-      <MenuItem onClick={onToggleTheme}>
-        {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}
-        <span>{t("nav.switchTheme")}</span>
-      </MenuItem>
-      <MenuSub>
-        <MenuSubTrigger><PaletteIcon /><span>{t("nav.switchAccent")}</span></MenuSubTrigger>
-        <MenuSubPopup>
-          <MenuRadioGroup onValueChange={(next) => setAccent(next as AccentPreset)} value={accent}>
-            {ACCENT_PRESETS.map((preset) => (
-              <MenuRadioItem key={preset} value={preset}>
-                <span className="flex items-center gap-2">
-                  <span className={`size-2.5 rounded-full ${ACCENT_DOT_CLASS[preset]}`} />
-                  <span>{accentLabels[preset]}</span>
-                </span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        </MenuSubPopup>
-      </MenuSub>
-      <MenuSeparator />
-      <MenuItem onClick={() => void onExportZip()}><DownloadIcon /><span>{t("nav.exportWorkspaceZip")}</span></MenuItem>
-      <MenuSeparator />
-      <MenuItem onClick={() => void onSignOut()} variant="destructive"><LogoutIcon /><span>{t("nav.signOut")}</span></MenuItem>
     </MenuPopup>
   );
 }

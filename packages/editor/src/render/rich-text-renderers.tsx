@@ -120,7 +120,7 @@ function RichAnchor({
     const fullTarget = safeDecodeUriComponent(href.slice("wikilink:".length));
     return (
       <button
-        className="inline cursor-pointer rounded bg-brand-subtle/70 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2 [box-decoration-break:clone] hover:bg-brand-subtle hover:decoration-primary"
+        className="inline cursor-pointer rounded-sm bg-transparent px-0.5 py-[1px] font-medium text-foreground underline decoration-primary/45 underline-offset-[3px] [box-decoration-break:clone] transition-colors hover:bg-brand-subtle/40 hover:decoration-primary"
         data-wikilink={fullTarget}
         onClick={(e) => {
           e.preventDefault();

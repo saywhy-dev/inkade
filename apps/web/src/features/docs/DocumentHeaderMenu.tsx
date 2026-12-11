@@ -3,6 +3,8 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -26,22 +28,18 @@ import {
   GitDiffIcon,
   Link2Icon,
   MoreHorizontalIcon,
-  PencilIcon,
   PinIcon,
   PinOffIcon,
   PresentationIcon,
   PrinterIcon,
   SearchIcon,
   SendIcon,
-  ShareIcon,
   TextFormatIcon,
   TrashIcon,
   TuningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
-import { computeDocumentReadingStats } from "../shell/daily-studio.ts";
 import type { SplitMode } from "./types.ts";
 
 export interface DocumentHeaderMenuProps {
@@ -66,7 +64,6 @@ export interface DocumentHeaderMenuProps {
   readonly onOpenDispatch?: (() => void) | undefined;
   readonly onToggleSyncBacklinks: () => void;
   readonly onToggleSplitPane: () => void;
-  readonly onOpenShare: () => void;
   readonly onTogglePin: () => void;
   readonly onMoveSpace: (spaceId: SpaceId) => void;
   readonly onExportMd: () => void;
@@ -88,29 +85,201 @@ interface ExportActionDescriptor {
   readonly onSelect: () => void;
 }
 
-function DocumentMenuReadingMeta({
-  version,
-  readingStats,
+function DocumentHeaderViewMenuGroup({
+  supportsDirectMarkdown,
+  isReadOnly,
+  editing,
+  docVersion,
+  isLgUp,
+  splitMode,
+  shareViewerContext,
+  onOpenTypography,
+  onToggleFind,
+  onToggleAgentDiff,
+  onOpenPresentation,
+  onToggleShareViewerContext,
+  onToggleSplitPane,
 }: {
-  readonly version: number;
-  readonly readingStats: { readonly wordCount: number; readonly charCount: number; readonly minutes: number };
+  readonly supportsDirectMarkdown: boolean;
+  readonly isReadOnly: boolean;
+  readonly editing: boolean;
+  readonly docVersion: number;
+  readonly isLgUp: boolean;
+  readonly splitMode: SplitMode;
+  readonly shareViewerContext: boolean;
+  readonly onOpenTypography: () => void;
+  readonly onToggleFind: () => void;
+  readonly onToggleAgentDiff: () => void;
+  readonly onOpenPresentation: () => void;
+  readonly onToggleShareViewerContext: () => void;
+  readonly onToggleSplitPane: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <>
-      <MenuSeparator />
-      <div
-        className="flex items-center gap-1.5 px-2 py-1 text-[11px] tabular-nums text-muted-foreground/80"
-        data-testid="document-menu-reading-meta"
-        role="presentation"
-      >
-        <span>{t("document.statusWordCharCount", { words: readingStats.wordCount, chars: readingStats.charCount })}</span>
-        <span aria-hidden="true">·</span>
-        <span>{t("reader.readingTime", { minutes: readingStats.minutes })}</span>
-        <span aria-hidden="true">·</span>
-        <span className="font-mono" title={t("document.statusRevisionsCount", { count: version })}>{t("common.version", { version })}</span>
-      </div>
-    </>
+    <MenuGroup>
+      <MenuGroupLabel>{t("document.headerMenuViewGroup")}</MenuGroupLabel>
+      <MenuItem onClick={onOpenTypography}>
+        <TextFormatIcon />
+        <span>{t("document.readingTypographyMenu")}</span>
+      </MenuItem>
+      {supportsDirectMarkdown && !editing ? (
+        <MenuItem onClick={onToggleFind}>
+          <SearchIcon />
+          <span>{t("editor.findActionAria")}</span>
+        </MenuItem>
+      ) : null}
+      {docVersion > 1 ? (
+        <MenuItem onClick={onToggleAgentDiff}>
+          <GitDiffIcon />
+          <span>{t("reader.viewDiff")}</span>
+        </MenuItem>
+      ) : null}
+      {supportsDirectMarkdown ? (
+        <MenuItem data-testid="document-presentation-btn" onClick={onOpenPresentation}>
+          <PresentationIcon />
+          <span>{t("document.presentAction")}</span>
+        </MenuItem>
+      ) : null}
+      {!isReadOnly ? (
+        <MenuItem data-testid="toggle-share-viewer-context" onClick={onToggleShareViewerContext}>
+          {shareViewerContext ? <EyeIcon /> : <EyeOffIcon />}
+          <span>{shareViewerContext ? t("document.shareViewerContextActive") : t("document.shareViewerContext")}</span>
+        </MenuItem>
+      ) : null}
+      {isLgUp ? (
+        <MenuItem onClick={onToggleSplitPane}>
+          <Columns2Icon />
+          <span>{splitMode !== "closed" ? t("document.splitPaneClose") : t("document.splitPaneOpen")}</span>
+        </MenuItem>
+      ) : null}
+    </MenuGroup>
+  );
+}
+
+function DocumentHeaderEditMenuGroup({
+  supportsDirectMarkdown,
+  editing,
+  editorMode,
+  showFormatBar,
+  syncBacklinks,
+  onToggleReadLock,
+  onToggleFormatBar,
+  onToggleEditorMode,
+  onToggleSyncBacklinks,
+  onOpenDispatch,
+}: {
+  readonly supportsDirectMarkdown: boolean;
+  readonly editing: boolean;
+  readonly editorMode: "rich" | "source";
+  readonly showFormatBar: boolean;
+  readonly syncBacklinks: boolean;
+  readonly onToggleReadLock?: (() => void) | undefined;
+  readonly onToggleFormatBar: () => void;
+  readonly onToggleEditorMode: () => void;
+  readonly onToggleSyncBacklinks: () => void;
+  readonly onOpenDispatch?: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const showDirectEditActions = supportsDirectMarkdown && editing;
+  if (!showDirectEditActions && !onOpenDispatch) return null;
+
+  return (
+    <MenuGroup>
+      <MenuGroupLabel>{t("document.headerMenuEditGroup")}</MenuGroupLabel>
+      {showDirectEditActions && onToggleReadLock ? (
+        <MenuItem onClick={onToggleReadLock}>
+          <BookOpenIcon />
+          <span>{t("editor.readingLockMode")}</span>
+        </MenuItem>
+      ) : null}
+      {showDirectEditActions && editorMode === "rich" ? (
+        <MenuItem onClick={onToggleFormatBar}>
+          <TuningIcon />
+          <span className="flex-1">{t("editor.toggleFormatToolbar")}</span>
+          {showFormatBar ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
+        </MenuItem>
+      ) : null}
+      {showDirectEditActions ? (
+        <MenuItem onClick={onToggleEditorMode}>
+          <Code2Icon />
+          <span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span>
+        </MenuItem>
+      ) : null}
+      {showDirectEditActions ? (
+        <MenuItem onClick={onToggleSyncBacklinks}>
+          <Link2Icon />
+          <span className="flex-1">{t("document.syncBacklinksAuto")}</span>
+          {syncBacklinks ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
+        </MenuItem>
+      ) : null}
+      {onOpenDispatch ? (
+        <MenuItem onClick={onOpenDispatch}>
+          <SendIcon />
+          <span>{t("document.dispatchAde")}</span>
+        </MenuItem>
+      ) : null}
+    </MenuGroup>
+  );
+}
+
+function DocumentHeaderFileMenuGroup({
+  isReadOnly,
+  pinned,
+  spaceId,
+  activeSpaces,
+  exportActions,
+  onTogglePin,
+  onMoveSpace,
+}: {
+  readonly isReadOnly: boolean;
+  readonly pinned: boolean;
+  readonly spaceId: SpaceId;
+  readonly activeSpaces: readonly Space[];
+  readonly exportActions: readonly ExportActionDescriptor[];
+  readonly onTogglePin: () => void;
+  readonly onMoveSpace: (spaceId: SpaceId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <MenuGroup>
+      <MenuGroupLabel>{t("document.headerMenuFileGroup")}</MenuGroupLabel>
+      {!isReadOnly ? (
+        <MenuItem onClick={onTogglePin}>
+          {pinned ? <PinOffIcon /> : <PinIcon />}
+          <span>{pinned ? t("document.unpin") : t("document.pin")}</span>
+        </MenuItem>
+      ) : null}
+      {!isReadOnly && activeSpaces.length > 0 ? (
+        <MenuSub>
+          <MenuSubTrigger>
+            <FolderMoveIcon />
+            <span>{t("document.move")}</span>
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            {activeSpaces.map((s) => (
+              <MenuItem disabled={s.id === spaceId} key={s.id} onClick={() => onMoveSpace(s.id)}>
+                <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
+                <span>{s.name}</span>
+              </MenuItem>
+            ))}
+          </MenuSubPopup>
+        </MenuSub>
+      ) : null}
+      <MenuSub>
+        <MenuSubTrigger>
+          <DownloadIcon />
+          <span>{t("common.contextExport")}</span>
+        </MenuSubTrigger>
+        <MenuSubPopup>
+          {exportActions.map((item) => (
+            <MenuItem data-testid={item.testId} key={item.id} onClick={item.onSelect}>
+              {item.icon}
+              <span>{t(item.labelKey)}</span>
+            </MenuItem>
+          ))}
+        </MenuSubPopup>
+      </MenuSub>
+    </MenuGroup>
   );
 }
 
@@ -118,10 +287,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
   const { t } = useInkadeTranslation();
   const { doc, isReadOnly, editing, editorMode, showFormatBar, isLgUp, splitMode, syncBacklinks, shareViewerContext, activeSpaces } = props;
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
-  const readingStats = useMemo(
-    () => computeDocumentReadingStats(doc.contentMarkdown ?? ""),
-    [doc.contentMarkdown],
-  );
+  const hasEditSection = !isReadOnly && ((supportsDirectMarkdown && editing) || Boolean(props.onOpenDispatch));
 
   const exportActions: readonly ExportActionDescriptor[] = [
     { id: "md", labelKey: "document.exportMarkdownLabel", icon: <DownloadIcon />, onSelect: props.onExportMd },
@@ -147,86 +313,57 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
         <MoreHorizontalIcon />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem onClick={props.onOpenTypography}><TextFormatIcon /><span>{t("document.readingTypographyMenu")}</span></MenuItem>
-        <MenuItem onClick={props.onToggleFind}><SearchIcon /><span>{t("editor.findActionAria")}</span></MenuItem>
-        {doc.version > 1 && <MenuItem onClick={props.onToggleAgentDiff}><GitDiffIcon /><span>{t("reader.viewDiff")}</span></MenuItem>}
-        {supportsDirectMarkdown && (
-          <MenuItem data-testid="document-presentation-btn" onClick={props.onOpenPresentation}><PresentationIcon /><span>{t("document.presentAction")}</span></MenuItem>
-        )}
-        {!isReadOnly && (
-          <MenuItem data-testid="toggle-share-viewer-context" onClick={props.onToggleShareViewerContext}>
-            {shareViewerContext ? <EyeIcon /> : <EyeOffIcon />}
-            <span>{shareViewerContext ? t("document.shareViewerContextActive") : t("document.shareViewerContext")}</span>
-          </MenuItem>
-        )}
-        {supportsDirectMarkdown && !isReadOnly && props.onToggleReadLock ? (
-          <MenuItem onClick={props.onToggleReadLock}>
-            {editing ? <BookOpenIcon /> : <PencilIcon />}
-            <span>{editing ? t("editor.readingLockMode") : t("editor.resumeDirectEdit")}</span>
-          </MenuItem>
-        ) : null}
-        {!isReadOnly && props.onOpenDispatch ? (
-          <MenuItem onClick={props.onOpenDispatch}>
-            <SendIcon />
-            <span>{t("document.dispatchAde")}</span>
-          </MenuItem>
-        ) : null}
-        {supportsDirectMarkdown && !isReadOnly && editing && (
+        <DocumentHeaderViewMenuGroup
+          docVersion={doc.version}
+          editing={editing}
+          isLgUp={isLgUp}
+          isReadOnly={isReadOnly}
+          onOpenPresentation={props.onOpenPresentation}
+          onOpenTypography={props.onOpenTypography}
+          onToggleAgentDiff={props.onToggleAgentDiff}
+          onToggleFind={props.onToggleFind}
+          onToggleShareViewerContext={props.onToggleShareViewerContext}
+          onToggleSplitPane={props.onToggleSplitPane}
+          shareViewerContext={shareViewerContext}
+          splitMode={splitMode}
+          supportsDirectMarkdown={supportsDirectMarkdown}
+        />
+        {hasEditSection ? (
           <>
             <MenuSeparator />
-            {editorMode === "rich" && (
-              <MenuItem onClick={props.onToggleFormatBar}>
-                <TuningIcon />
-                <span className="flex-1">{t("editor.toggleFormatToolbar")}</span>
-                {showFormatBar ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
-              </MenuItem>
-            )}
-            <MenuItem onClick={props.onToggleEditorMode}>
-              <Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span>
-            </MenuItem>
-            <MenuItem onClick={props.onToggleSyncBacklinks}>
-              <Link2Icon />
-              <span className="flex-1">{t("document.syncBacklinksAuto")}</span>
-              {syncBacklinks ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
+            <DocumentHeaderEditMenuGroup
+              editing={editing}
+              editorMode={editorMode}
+              onOpenDispatch={props.onOpenDispatch}
+              onToggleEditorMode={props.onToggleEditorMode}
+              onToggleFormatBar={props.onToggleFormatBar}
+              onToggleReadLock={props.onToggleReadLock}
+              onToggleSyncBacklinks={props.onToggleSyncBacklinks}
+              showFormatBar={showFormatBar}
+              supportsDirectMarkdown={supportsDirectMarkdown}
+              syncBacklinks={syncBacklinks}
+            />
+          </>
+        ) : null}
+        <MenuSeparator />
+        <DocumentHeaderFileMenuGroup
+          activeSpaces={activeSpaces}
+          exportActions={exportActions}
+          isReadOnly={isReadOnly}
+          onMoveSpace={props.onMoveSpace}
+          onTogglePin={props.onTogglePin}
+          pinned={doc.pinned}
+          spaceId={doc.spaceId}
+        />
+        {!isReadOnly ? (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={props.onTrash} variant="destructive">
+              <TrashIcon />
+              <span>{t("document.trashAria")}</span>
             </MenuItem>
           </>
-        )}
-        <MenuSeparator />
-        {isLgUp && (
-          <MenuItem onClick={props.onToggleSplitPane}>
-            <Columns2Icon /><span>{splitMode !== "closed" ? t("document.splitPaneClose") : t("document.splitPaneOpen")}</span>
-          </MenuItem>
-        )}
-        <MenuItem onClick={props.onOpenShare}><ShareIcon /><span>{t("document.shareAction")}</span></MenuItem>
-        <MenuItem onClick={props.onTogglePin}>
-          {doc.pinned ? <PinOffIcon /> : <PinIcon />}<span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span>
-        </MenuItem>
-        <MenuSub>
-          <MenuSubTrigger><FolderMoveIcon /><span>{t("document.move")}</span></MenuSubTrigger>
-          <MenuSubPopup>
-            {activeSpaces.map((s) => (
-              <MenuItem disabled={s.id === doc.spaceId} key={s.id} onClick={() => props.onMoveSpace(s.id)}>
-                <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" /><span>{s.name}</span>
-              </MenuItem>
-            ))}
-          </MenuSubPopup>
-        </MenuSub>
-        <MenuSub>
-          <MenuSubTrigger>
-            <DownloadIcon />
-            <span>{t("common.contextExport")}</span>
-          </MenuSubTrigger>
-          <MenuSubPopup>
-            {exportActions.map((item) => (
-              <MenuItem data-testid={item.testId} key={item.id} onClick={item.onSelect}>
-                {item.icon}<span>{t(item.labelKey)}</span>
-              </MenuItem>
-            ))}
-          </MenuSubPopup>
-        </MenuSub>
-        <MenuSeparator />
-        <MenuItem onClick={props.onTrash} variant="destructive"><TrashIcon /><span>{t("document.trashAria")}</span></MenuItem>
-        {supportsDirectMarkdown ? <DocumentMenuReadingMeta readingStats={readingStats} version={doc.version} /> : null}
+        ) : null}
       </MenuPopup>
     </Menu>
   );

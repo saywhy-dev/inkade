@@ -174,7 +174,7 @@ export function DocumentHeaderBar({
   const attachmentItems = attachments?.items ?? [];
 
   const heroSection = (
-    <header className="group/hero flex flex-col gap-1.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
+    <header className="group/hero relative flex flex-col gap-1.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
       <DocumentHeroIdentityControls
         doc={doc}
         isReadOnly={effectiveHeroReadOnly}

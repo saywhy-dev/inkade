@@ -94,7 +94,7 @@ function PdfPageAnnotationsOverlay({
             className={cn(
               "group/hl pointer-events-auto absolute rounded-[2px] border mix-blend-multiply transition-opacity dark:mix-blend-screen",
               HIGHLIGHT_FILL_CLASSES[colorKey],
-              isFlashing && "animate-pulse ring-2 ring-primary ring-offset-1",
+              isFlashing && "ring-1 ring-primary/50",
             )}
             data-pdf-annotation-id={ann.id}
             key={`${ann.id}-${idx}`}

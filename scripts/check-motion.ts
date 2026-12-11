@@ -88,13 +88,6 @@ function auditCssRawTransitionDurations(
   if (!CSS_TRANSITION_SCOPE.test(rel)) return;
   for (const match of masked.matchAll(CSS_TRANSITION_DECL)) {
     const rawValue = match[1] ?? "";
-    // Wave 2.1 tracks packages/editor/src/outline/outline-editor/outline-editor.css:100 opacity 150ms transition.
-    if (
-      rel === "packages/editor/src/outline/outline-editor/outline-editor.css" &&
-      /\bopacity\s+150ms\b/i.test(rawValue)
-    ) {
-      continue;
-    }
     const scrubbed = rawValue.replace(DURATION_VAR_REF, "").replace(ZERO_TIME_LITERAL, "");
     const rawLiteral = RAW_TIME_LITERAL.exec(scrubbed);
     if (rawLiteral) {

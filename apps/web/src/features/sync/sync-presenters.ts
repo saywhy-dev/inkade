@@ -59,7 +59,7 @@ export function formatSyncPhaseLabel(phase: SyncEnginePhase, t: SyncTranslateFn)
 
 /**
  * Resolves the top-bar status pill presentation following Chrome Anti-Clutter rules:
- * quiet subtle dot during healthy idle; expanded semantic pill for actionable or degraded states.
+ * quiet centered ready icon during healthy idle; expanded semantic pill for actionable or degraded states.
  */
 export function resolveSyncPillPresentation(
   state: SyncEngineState,

@@ -22,6 +22,7 @@ import {
   resolveClickedHighlightMark,
   type MarginaliaInlineAnchorTarget,
 } from "./MarginaliaInlinePopover.tsx";
+import { measureHighlightInlineBadges } from "./marginalia-surfaces.tsx";
 
 function makeHighlight(
   id: string,
@@ -275,5 +276,95 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
       outsideEl?.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
     });
     expect(document.querySelector('[data-testid="marginalia-inline-popover"]')).toBeNull();
+  });
+
+  it("anchors inline badges at the safe right margin without overlapping adjacent prose or same-line sibling badges", async () => {
+    const hl1 = makeHighlight("hl_edge_1", { quote: "First quote" });
+    const hl2 = makeHighlight("hl_edge_2", { quote: "Second quote" });
+    const commentsByHighlightId: Record<string, readonly HighlightComment[]> = {
+      [hl1.id]: [makeComment("cmt_edge_1", hl1.id, "Reply")],
+      [hl2.id]: [makeComment("cmt_edge_2", hl2.id, "Reply 2"), makeComment("cmt_edge_3", hl2.id, "Reply 3")],
+    };
+
+    const host = document.createElement("div");
+    Object.defineProperty(host, "getBoundingClientRect", {
+      value: () => new DOMRect(0, 0, 640, 200),
+    });
+
+    const p = document.createElement("p");
+    const mark1 = document.createElement("mark");
+    mark1.setAttribute("data-highlight-id", hl1.id);
+    mark1.textContent = "First quote";
+    const mark1Rect = new DOMRect(40, 12, 80, 20);
+    Object.defineProperty(mark1, "getClientRects", {
+      value: () => Object.assign([mark1Rect], { item: (i: number) => (i === 0 ? mark1Rect : null) }),
+    });
+    Object.defineProperty(mark1, "getBoundingClientRect", {
+      value: () => mark1Rect,
+    });
+
+    const mark2 = document.createElement("mark");
+    mark2.setAttribute("data-highlight-id", hl2.id);
+    mark2.textContent = "Second quote";
+    const mark2Rect = new DOMRect(190, 12, 90, 20);
+    Object.defineProperty(mark2, "getClientRects", {
+      value: () => Object.assign([mark2Rect], { item: (i: number) => (i === 0 ? mark2Rect : null) }),
+    });
+    Object.defineProperty(mark2, "getBoundingClientRect", {
+      value: () => mark2Rect,
+    });
+
+    p.append(mark1, document.createTextNode(" and "), mark2);
+    host.appendChild(p);
+    domEnv!.container.appendChild(host);
+
+    const layouts = measureHighlightInlineBadges(host, [hl1, hl2], commentsByHighlightId);
+    expect(layouts).toHaveLength(2);
+    const first = layouts[0]!;
+    const second = layouts[1]!;
+
+    // Following word `" and "` sits at [120, 160]; neither badge may overlap it or mark rectangles
+    expect(first.left).toBeGreaterThanOrEqual(600);
+    expect(second.left).toBeGreaterThanOrEqual(550);
+    expect(second.left + 34).toBeLessThanOrEqual(first.left);
+
+    const mountNode = domEnv!.container;
+    root = createRoot(mountNode);
+    await act(async () => {
+      root?.render(
+        <InkadeI18nProvider locale="en-US">
+          <div className="relative" ref={(el) => {
+            if (el) {
+              Object.defineProperty(el, "getBoundingClientRect", {
+                configurable: true,
+                value: () => new DOMRect(0, 0, 640, 200),
+              });
+            }
+          }}>
+            <p>
+              Intro <mark data-highlight-id={hl1.id}>First quote</mark> and{" "}
+              <mark data-highlight-id={hl2.id}>Second quote</mark>
+            </p>
+            <MarginaliaInlineLayer
+              activeHighlightId={hl1.id}
+              commentsByHighlightId={commentsByHighlightId}
+              containerRef={{ current: host }}
+              enabled
+              highlights={[hl1, hl2]}
+              onTargetChange={() => undefined}
+              portal={false}
+              target={null}
+            />
+          </div>
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const badgesOverlay = mountNode.querySelector('[data-slot="marginalia-inline-badges"]');
+    expect(badgesOverlay?.className).not.toContain("overflow-hidden");
+    const activeBadge = mountNode.querySelector(`[data-testid="marginalia-inline-badge-${hl1.id}"]`);
+    expect(activeBadge?.className).not.toContain("ring-2");
+    expect(activeBadge?.className).toContain("border-primary/65");
   });
 });

@@ -52,7 +52,7 @@ export const InkadeWikilinkExtension = Node.create<InkadeWikilinkOptions>({
       "span",
       mergeAttributes(HTMLAttributes, {
         class:
-          "inkade-wikilink-pill inline cursor-pointer rounded-sm bg-brand-subtle/75 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2",
+          "inkade-wikilink-pill inline cursor-pointer rounded-sm bg-transparent px-0.5 py-[1px] font-medium text-foreground underline decoration-primary/45 underline-offset-[3px] hover:bg-brand-subtle/40 hover:decoration-primary",
         "data-type": "inkade-wikilink",
         "data-target": target,
       }),

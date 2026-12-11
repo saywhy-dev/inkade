@@ -327,6 +327,7 @@ export function ComposerSplitButton(): React.ReactElement {
   const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
   const canDispatch = draft.mode !== "daily";
+  const canExpandToFullDraft = draft.mode === "note";
   const disabled = attachments.uploading || attachments.importingPdf;
 
   return (
@@ -376,11 +377,15 @@ export function ComposerSplitButton(): React.ReactElement {
               <span>{t("composer.createAndDispatch")}</span>
             </MenuItem>
           ) : null}
-          <MenuSeparator />
-          <MenuItem onClick={actions.handleExpandToFullDraft}>
-            <MaximizeIcon />
-            <span>{t("dialogs.expandToFullDraft")}</span>
-          </MenuItem>
+          {canExpandToFullDraft ? (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={actions.handleExpandToFullDraft}>
+                <MaximizeIcon />
+                <span>{t("dialogs.expandToFullDraft")}</span>
+              </MenuItem>
+            </>
+          ) : null}
         </MenuPopup>
       </Menu>
     </div>

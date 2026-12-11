@@ -13,8 +13,9 @@ import {
   PanelRightIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
-import { SpaceIcon } from "@inkade/ui";
-import { useMemo } from "react";
+import { type InkadeLocale, useInkadeLocale } from "@inkade/i18n";
+import { SpaceIcon, toastManager } from "@inkade/ui";
+import { useCallback, useMemo } from "react";
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
 import { useAccentPreset, useIconPackPreference, useSurfaceTheme, useUiSkinId } from "../../features/shell/preferences-store.ts";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
@@ -26,6 +27,7 @@ import {
   buildAppearanceCommandActions,
   buildCommandNavAction,
   buildContextualCommandActions,
+  buildPersonalPreferenceCommandActions,
   type CommandNavigateFn,
   type CommandTranslateFn,
 } from "./command-action-builders.tsx";
@@ -56,6 +58,8 @@ export interface UseCommandPaletteActionsOptions {
   readonly onCreateTodo: (text: string) => void;
   readonly onCreateArticle: (title: string) => void;
   readonly onExportZip: () => Promise<void>;
+  readonly onOpenPreferences?: (() => void) | undefined;
+  readonly onSwitchLanguage?: (() => void) | undefined;
 }
 
 function buildDailyNavActions(
@@ -75,10 +79,131 @@ function buildDailyNavActions(
   return items;
 }
 
+interface BuildCommandActionsListParams {
+  readonly options: UseCommandPaletteActionsOptions;
+  readonly todayDate: string;
+  readonly yesterdayDate: string;
+  readonly tomorrowDate: string;
+  readonly surfaceTheme: ReturnType<typeof useSurfaceTheme>["surfaceTheme"];
+  readonly accent: ReturnType<typeof useAccentPreset>["accent"];
+  readonly uiSkinId: ReturnType<typeof useUiSkinId>["uiSkinId"];
+  readonly iconPackPreference: ReturnType<typeof useIconPackPreference>["iconPackPreference"];
+  readonly setSurfaceTheme: ReturnType<typeof useSurfaceTheme>["setSurfaceTheme"];
+  readonly setAccent: ReturnType<typeof useAccentPreset>["setAccent"];
+  readonly setUiSkinId: ReturnType<typeof useUiSkinId>["setUiSkinId"];
+  readonly setIconPackPreference: ReturnType<typeof useIconPackPreference>["setIconPackPreference"];
+  readonly documentActions: readonly CommandPaletteAction[];
+  readonly toggleInspector: () => void;
+  readonly toggleRightRail: (kind: "inspector" | "focus" | "ask" | "toc") => void;
+  readonly onOpenPreferences: () => void;
+  readonly onSwitchLanguage: () => void;
+  readonly onCustomizeSidebar: () => void;
+}
+
+function buildCommandActionsList({
+  options,
+  todayDate,
+  yesterdayDate,
+  tomorrowDate,
+  surfaceTheme,
+  accent,
+  uiSkinId,
+  iconPackPreference,
+  setSurfaceTheme,
+  setAccent,
+  setUiSkinId,
+  setIconPackPreference,
+  documentActions,
+  toggleInspector,
+  toggleRightRail,
+  onOpenPreferences,
+  onSwitchLanguage,
+  onCustomizeSidebar,
+}: BuildCommandActionsListParams): CommandPaletteAction[] {
+  const { t, navigate, pathname } = options;
+  const contextualActions = buildContextualCommandActions({ ...options, todayDate });
+  const appearanceActions = buildAppearanceCommandActions({
+    t,
+    effectiveTheme: options.effectiveTheme,
+    surfaceTheme,
+    accent,
+    setSurfaceTheme,
+    setAccent,
+    skinId: uiSkinId,
+    iconPackPreference,
+    setSkinId: setUiSkinId,
+    setIconPackPreference,
+    onToggleTheme: options.onToggleTheme,
+  });
+
+  const navActions = WORKSPACE_NAV_ITEMS.filter((item) => item.inCommandPalette).flatMap((item) => {
+    const baseItem = buildCommandNavAction(item, t, navigate);
+    if (item.id !== "daily") return [baseItem];
+    return [
+      baseItem,
+      ...buildDailyNavActions(t, navigate, {
+        pathname,
+        yesterdayDate,
+        tomorrowDate,
+        onToggleFocusRail: () => toggleRightRail("focus"),
+        onRequestDailySerendipity: options.onRequestDailySerendipity,
+      }),
+    ];
+  });
+
+  const preferenceActions = buildPersonalPreferenceCommandActions({
+    t,
+    onOpenPreferences,
+    onSwitchLanguage,
+    onCustomizeSidebar,
+  });
+
+  const utilityActions: CommandPaletteAction[] = [
+    { id: "open-ask-drawer", label: t("command.openAskDrawerLabel"), description: t("command.openAskDrawerDesc"), shortcut: getWorkspaceShortcutChord("cmd-shift-j"), icon: <SparklesIcon className="size-4" />, keywords: ["ask", "ai", "rag", "search", "drawer", "question"], onSelect: options.onOpenAskDrawer },
+    { id: "quick-capture", label: t("command.quickCaptureLabel"), description: t("command.quickCaptureDesc"), shortcut: getWorkspaceShortcutChord("quick-capture"), icon: <BoltIcon className="size-4" />, keywords: ["capture", "note", "quick"], onSelect: options.onQuickCapture },
+    { id: "new-article", label: t("command.newArticleLabel"), description: t("command.newArticleDesc"), icon: <FilePlusIcon className="size-4" />, keywords: ["new", "create", "article", "document"], onSelect: options.onNewDocument },
+    { id: "toggle-inspector", label: t("command.toggleInspectorLabel"), description: t("command.toggleInspectorDesc"), shortcut: getWorkspaceShortcutChord("cmd-dot"), icon: <PanelRightIcon className="size-4" />, keywords: ["inspector", "backlinks", "revisions"], onSelect: toggleInspector },
+    ...preferenceActions,
+    ...appearanceActions,
+  ];
+
+  const settingsSectionActions: CommandPaletteAction[] = SETTINGS_SECTION_REGISTRY.map((entry) => ({
+    id: `go-settings-${entry.id}`,
+    label: t(entry.labelKey),
+    description: t(entry.descriptionKey),
+    icon: <entry.Icon className="size-4" />,
+    keywords: [...entry.keywords],
+    onSelect: () => void navigate({ to: "/settings/$section", params: { section: entry.id } }),
+  }));
+
+  const exportAndSpaceActions: CommandPaletteAction[] = [
+    { id: "export-zip", label: t("command.exportZipLabel"), description: t("command.exportZipDesc"), icon: <DownloadIcon className="size-4" />, keywords: ["export", "zip", "backup", "markdown"], onSelect: () => void options.onExportZip() },
+    ...options.activeSpaces.map((space) => ({
+      id: `go-space:${space.id}`,
+      label: space.name,
+      description: t("nav.spaces"),
+      icon: <SpaceIcon color={space.color} icon={space.icon} size="sm" />,
+      keywords: ["space", space.slug, space.name],
+      onSelect: () => void navigate({ to: "/spaces/$spaceId", params: { spaceId: space.id } }),
+    })),
+  ];
+
+  return [
+    ...documentActions,
+    ...contextualActions,
+    ...navActions,
+    ...utilityActions,
+    ...settingsSectionActions,
+    ...exportAndSpaceActions,
+  ];
+}
+
 export function useCommandPaletteActions(options: UseCommandPaletteActionsOptions) {
-  const { t, navigate, pathname, parsedLive, waitingBindings, docById } = options;
+  const { t, navigate, parsedLive, waitingBindings, docById, onOpenPreferences, onSwitchLanguage } = options;
   const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
   const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
+  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const { locale, setLocale } = useInkadeLocale();
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
   const { accent, setAccent } = useAccentPreset();
   const { uiSkinId, setUiSkinId } = useUiSkinId();
@@ -87,82 +212,66 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
   const yesterdayDate = shiftDailyDate(todayDate, -1);
   const tomorrowDate = shiftDailyDate(todayDate, 1);
 
+  const handleOpenPreferences = useCallback(() => {
+    if (onOpenPreferences) {
+      onOpenPreferences();
+      return;
+    }
+    openSettingsModal("general");
+  }, [onOpenPreferences, openSettingsModal]);
+
+  const handleCustomizeSidebar = useCallback(() => {
+    openSettingsModal("behavior");
+  }, [openSettingsModal]);
+
+  const handleSwitchLanguage = useCallback(() => {
+    if (onSwitchLanguage) {
+      onSwitchLanguage();
+      return;
+    }
+    const nextLocale: InkadeLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+    setLocale(nextLocale, (result) => {
+      if (!result.ok && !result.stale) {
+        toastManager.add({
+          title: t("settings.languageLoadFailed"),
+          type: "error",
+          timeout: 4500,
+        });
+      }
+    });
+  }, [locale, onSwitchLanguage, setLocale, t]);
+
   const extraGroups = useWaitingThreadsGroup({
     t, navigate, waitingOnly: parsedLive.waitingOnly, textQuery: parsedLive.textQuery, waitingBindings, docById,
   });
   const documentActions = useDocumentPaletteActions({
-    t, docById, activeSpaces: options.activeSpaces, pathname,
+    t, docById, activeSpaces: options.activeSpaces, pathname: options.pathname,
   });
 
-  const actions = useMemo<CommandPaletteAction[]>(() => {
-    const contextualActions = buildContextualCommandActions({ ...options, todayDate });
-    const appearanceActions = buildAppearanceCommandActions({
-      t,
-      effectiveTheme: options.effectiveTheme,
-      surfaceTheme,
-      accent,
-      setSurfaceTheme,
-      setAccent,
-      skinId: uiSkinId,
-      iconPackPreference,
-      setSkinId: setUiSkinId,
-      setIconPackPreference,
-      onToggleTheme: options.onToggleTheme,
-    });
-
-    const navActions = WORKSPACE_NAV_ITEMS.filter((item) => item.inCommandPalette).flatMap((item) => {
-      const baseItem = buildCommandNavAction(item, t, navigate);
-      if (item.id !== "daily") return [baseItem];
-      return [
-        baseItem,
-        ...buildDailyNavActions(t, navigate, {
-          pathname,
-          yesterdayDate,
-          tomorrowDate,
-          onToggleFocusRail: () => toggleRightRail("focus"),
-          onRequestDailySerendipity: options.onRequestDailySerendipity,
-        }),
-      ];
-    });
-
-    const utilityActions: CommandPaletteAction[] = [
-      { id: "open-ask-drawer", label: t("command.openAskDrawerLabel"), description: t("command.openAskDrawerDesc"), shortcut: getWorkspaceShortcutChord("cmd-shift-j"), icon: <SparklesIcon className="size-4" />, keywords: ["ask", "ai", "rag", "search", "drawer", "question"], onSelect: options.onOpenAskDrawer },
-      { id: "quick-capture", label: t("command.quickCaptureLabel"), description: t("command.quickCaptureDesc"), shortcut: getWorkspaceShortcutChord("quick-capture"), icon: <BoltIcon className="size-4" />, keywords: ["capture", "note", "quick"], onSelect: options.onQuickCapture },
-      { id: "new-article", label: t("command.newArticleLabel"), description: t("command.newArticleDesc"), icon: <FilePlusIcon className="size-4" />, keywords: ["new", "create", "article", "document"], onSelect: options.onNewDocument },
-      { id: "toggle-inspector", label: t("command.toggleInspectorLabel"), description: t("command.toggleInspectorDesc"), shortcut: getWorkspaceShortcutChord("cmd-dot"), icon: <PanelRightIcon className="size-4" />, keywords: ["inspector", "backlinks", "revisions"], onSelect: toggleInspector },
-      ...appearanceActions,
-    ];
-
-    const settingsSectionActions: CommandPaletteAction[] = SETTINGS_SECTION_REGISTRY.map((entry) => ({
-      id: `go-settings-${entry.id}`,
-      label: t(entry.labelKey),
-      description: t(entry.descriptionKey),
-      icon: <entry.Icon className="size-4" />,
-      keywords: [...entry.keywords],
-      onSelect: () => void navigate({ to: "/settings/$section", params: { section: entry.id } }),
-    }));
-
-    const exportAndSpaceActions: CommandPaletteAction[] = [
-      { id: "export-zip", label: t("command.exportZipLabel"), description: t("command.exportZipDesc"), icon: <DownloadIcon className="size-4" />, keywords: ["export", "zip", "backup", "markdown"], onSelect: () => void options.onExportZip() },
-      ...options.activeSpaces.map((space) => ({
-        id: `go-space:${space.id}`,
-        label: space.name,
-        description: t("nav.spaces"),
-        icon: <SpaceIcon color={space.color} icon={space.icon} size="sm" />,
-        keywords: ["space", space.slug, space.name],
-        onSelect: () => void navigate({ to: "/spaces/$spaceId", params: { spaceId: space.id } }),
-      })),
-    ];
-
-    return [
-      ...documentActions,
-      ...contextualActions,
-      ...navActions,
-      ...utilityActions,
-      ...settingsSectionActions,
-      ...exportAndSpaceActions,
-    ];
-  }, [accent, documentActions, iconPackPreference, navigate, options, pathname, setAccent, setIconPackPreference, setSurfaceTheme, setUiSkinId, surfaceTheme, t, todayDate, toggleInspector, toggleRightRail, tomorrowDate, uiSkinId, yesterdayDate]);
+  const actions = useMemo<CommandPaletteAction[]>(
+    () =>
+      buildCommandActionsList({
+        options,
+        todayDate,
+        yesterdayDate,
+        tomorrowDate,
+        surfaceTheme,
+        accent,
+        uiSkinId,
+        iconPackPreference,
+        setSurfaceTheme,
+        setAccent,
+        setUiSkinId,
+        setIconPackPreference,
+        documentActions,
+        toggleInspector,
+        toggleRightRail,
+        onOpenPreferences: handleOpenPreferences,
+        onSwitchLanguage: handleSwitchLanguage,
+        onCustomizeSidebar: handleCustomizeSidebar,
+      }),
+    [accent, documentActions, handleCustomizeSidebar, handleOpenPreferences, handleSwitchLanguage, iconPackPreference, options, setAccent, setIconPackPreference, setSurfaceTheme, setUiSkinId, surfaceTheme, todayDate, toggleInspector, toggleRightRail, tomorrowDate, uiSkinId, yesterdayDate],
+  );
 
   return { extraGroups, actions };
 }

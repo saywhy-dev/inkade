@@ -53,10 +53,10 @@ export function WikilinkNodeView({
           render={
             <button
               className={cn(
-                "inkade-wikilink-pill inline cursor-pointer [box-decoration-break:clone] rounded-sm px-1 py-[1px] leading-snug font-medium underline underline-offset-2 transition-colors",
+                "inkade-wikilink-pill inline cursor-pointer [box-decoration-break:clone] rounded-sm px-0.5 py-[1px] leading-snug font-medium underline transition-colors",
                 matchedDoc
-                  ? "bg-brand-subtle/75 text-brand-subtle-foreground decoration-primary/40 hover:bg-brand-subtle"
-                  : "border-b border-dashed border-muted-foreground/60 bg-muted/60 text-muted-foreground no-underline hover:bg-muted",
+                  ? "bg-transparent text-foreground decoration-primary/45 underline-offset-[3px] hover:bg-brand-subtle/40 hover:decoration-primary"
+                  : "border-b border-dashed border-muted-foreground/55 bg-transparent text-muted-foreground no-underline hover:bg-muted/45 hover:text-foreground",
                 selected && "outline-1 outline-foreground/40",
               )}
               onClick={(e) => {

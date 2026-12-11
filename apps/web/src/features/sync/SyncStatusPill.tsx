@@ -12,6 +12,7 @@ import {
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
+  CheckCircleIcon,
   DownloadIcon,
   RefreshIcon,
   SettingsIcon,
@@ -39,12 +40,7 @@ function renderStatusIcon(
   phase: SyncStatusPillProps["state"]["phase"],
 ): React.ReactElement {
   if (tone === "quiet") {
-    return (
-      <span
-        aria-hidden="true"
-        className="size-1.5 shrink-0 rounded-full bg-muted-foreground/65 transition-colors duration-[var(--duration-fast)]"
-      />
-    );
+    return <CheckCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />;
   }
   if (tone === "syncing") return <Spinner className="size-3 shrink-0" />;
   if (!online || phase === "offline") return <WifiOffIcon className="size-3.5 shrink-0" />;
@@ -191,7 +187,7 @@ function SyncStatusPopoverActions({
 
 /**
  * Chrome-minimal top-header Sync status pill:
- * renders as a quiet subtle dot when healthy & idle, and expands smoothly into a semantic pill
+ * renders as a quiet centered ready icon when healthy & idle, and expands smoothly into a semantic pill
  * whenever syncing, offline, pending, conflicted, dead-lettered, auth-paused, or quota-degraded.
  */
 export function SyncStatusPill({
@@ -206,6 +202,7 @@ export function SyncStatusPill({
 }: SyncStatusPillProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const presentation = resolveSyncPillPresentation(state, t);
+  const iconOnlyPill = presentation.quiet || presentation.tone === "syncing";
 
   return (
     <Popover>
@@ -214,7 +211,8 @@ export function SyncStatusPill({
           <button
             aria-label={presentation.ariaLabel}
             className={cn(
-              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border text-[11px] font-medium transition-[background-color,border-color,color,padding] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
+              "inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full border text-[11px] font-medium transition-[background-color,border-color,color,padding] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
+              iconOnlyPill ? "gap-0" : "gap-1.5",
               PILL_TONE_CLASS[presentation.tone],
               className,
             )}
@@ -222,6 +220,7 @@ export function SyncStatusPill({
             data-sync-quiet={presentation.quiet ? "true" : "false"}
             data-sync-tone={presentation.tone}
             data-testid="sync-status-pill"
+            data-touch-expand="true"
             title={presentation.ariaLabel}
             type="button"
           />

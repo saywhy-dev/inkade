@@ -143,7 +143,7 @@ function renderTokenList(
         const { parsed } = token;
         const defaultNode = interactive ? (
           <button
-            className="inline cursor-pointer [box-decoration-break:clone] rounded-sm bg-brand-subtle/75 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-brand-subtle"
+            className="inline cursor-pointer [box-decoration-break:clone] rounded-sm bg-transparent px-0.5 py-[1px] font-medium text-foreground underline decoration-primary/45 underline-offset-[3px] transition-colors hover:bg-brand-subtle/40 hover:decoration-primary"
             data-wikilink={parsed.fullTarget}
             key={idx}
             onClick={(e) => {
@@ -164,7 +164,7 @@ function renderTokenList(
           </button>
         ) : (
           <span
-            className="inline [box-decoration-break:clone] rounded-sm bg-brand-subtle/75 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2"
+            className="inline [box-decoration-break:clone] rounded-sm bg-transparent px-0.5 py-[1px] font-medium text-foreground underline decoration-primary/45 underline-offset-[3px]"
             data-wikilink={parsed.fullTarget}
             key={idx}
           >

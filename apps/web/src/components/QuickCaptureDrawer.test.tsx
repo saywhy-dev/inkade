@@ -1,6 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asDocumentAssetId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { toastManager } from "@inkade/ui";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -22,6 +23,10 @@ import {
 } from "../test-utils/factories.ts";
 import { renderWithApp } from "../test-utils/render-with-app.tsx";
 import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
+import { QuickCaptureFormFields } from "./QuickCaptureFormFields.tsx";
+import { QuickCaptureProvider } from "./quick-capture/quick-capture-context.tsx";
+import { QuickCaptureSurface, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
+import { useQuickCaptureIngest } from "./useQuickCaptureIngest.ts";
 
 function createCaptureRouter(ui: React.ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui });
@@ -625,9 +630,9 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("renders selected tags with TagPill workspace colors, loads candidates from useInkadeTags with doc fallback, and triggers 120ms lift-fade on Create more", async () => {
+  it("renders selected tags with TagPill workspace colors, loads candidates from useInkadeTags with doc fallback, and resets synchronously without flicker on Create more", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const createdTitles: string[] = [];
+    const createdDocs: Array<{ readonly title?: string | undefined; readonly tags?: readonly string[] | undefined }> = [];
     const client = createTestInkadeClient();
     client.templates.list = () => Promise.resolve([]);
     client.documents.list = () => Promise.resolve([]);
@@ -646,7 +651,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         },
       ]);
     client.documents.create = (input) => {
-      createdTitles.push(input.title ?? "");
+      createdDocs.push({ title: input.title, tags: input.tags });
       return Promise.resolve(makeTestDoc({ id: asDocumentId("doc_cm_1"), title: input.title ?? "Note" }));
     };
 
@@ -654,8 +659,11 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space", text: "Initial body for reset" }}
-        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+        prefill={{ target: "space", spaceId: asSpaceId("spc_work"), text: "Initial body for reset" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
       />,
     );
     const handle = await renderWithApp(<RouterProvider router={router} />, {
@@ -703,34 +711,37 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "TagPill removed on button click" },
       );
 
-      // Enable Create more and verify the 120ms lift-fade resetting phase & cleanup.
+      // Re-select tag to verify Create more keeps space & tag context while resetting synchronously.
+      typeInto(tagsInput, "roadmap");
+      await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-slot="tag-pill"]'),
+        { label: "roadmap tag re-applied" },
+      );
+
       click(dialog.querySelector<HTMLElement>("#quick-capture-create-more"));
       const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
-      typeInto(titleInput!, "Lift fade note");
+      typeInto(titleInput!, "Zero flicker note");
       click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
 
-      const bodyContainer = await waitForCondition(
-        () => {
-          const el = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]');
-          return el?.getAttribute("data-resetting") === "true" ? el : null;
-        },
-        { label: "composer body enters 120ms resetting lift-fade phase" },
-      );
-      expect(bodyContainer.className).toContain("opacity-0");
-      expect(bodyContainer.className).toContain("-translate-y-1");
-      expect(bodyContainer.className).toContain("duration-[var(--duration-micro)]");
-      expect(bodyContainer.className).toContain("motion-reduce:transition-none");
-
+      const bodyContainer = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]');
+      expect(bodyContainer).not.toBeNull();
       await waitForCondition(
         () =>
-          bodyContainer.getAttribute("data-resetting") === null &&
+          createdDocs.length === 1 &&
           titleInput?.value === "" &&
           !dialog.textContent?.includes("Initial body for reset")
             ? true
             : null,
-        { label: "composer body resets after 120ms transition" },
+        { label: "composer body resets synchronously on Create more" },
       );
-      expect(createdTitles).toEqual(["Lift fade note"]);
+      expect(bodyContainer!.getAttribute("data-resetting")).toBeNull();
+      expect(bodyContainer!.className).not.toContain("opacity-0");
+      expect(bodyContainer!.className).not.toContain("-translate-y-1");
+      expect(dialog.querySelector('[data-created="true"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')?.textContent).toContain("Work");
+      expect(dialog.querySelector('[data-slot="tag-pill"]')?.textContent).toContain("roadmap");
+      expect(createdDocs[0]?.title).toBe("Zero flicker note");
+      expect(createdDocs[0]?.tags).toEqual(["roadmap"]);
     } finally {
       await handle.unmount();
     }
@@ -771,6 +782,334 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => (harness!.document.body.textContent?.includes("offline-tag") ? true : null),
         { label: "fallback tag candidate from composerDocs" },
       );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("expands and collapses in place on desktop Task mode without losing task fields or navigating, and resets on close", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+
+    function ControlledHost(): React.ReactElement {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button data-testid="reopen-capture" onClick={() => setOpen(true)} type="button">
+            Reopen
+          </button>
+          <QuickCaptureDrawer
+            onOpenChange={setOpen}
+            open={open}
+            prefill={{ target: "task", spaceId: asSpaceId("spc_work") }}
+            spaces={[
+              makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+              makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+            ]}
+          />
+        </>
+      );
+    }
+
+    const router = createCaptureRouter(<ControlledHost />);
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+
+      // Fill title, schedule, and priority in Task mode.
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "In-place expanded task");
+
+      click(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]'));
+      const todayOption = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-picker-option="today"]'),
+        { label: "Today schedule option" },
+      );
+      click(todayOption);
+
+      click(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]'));
+      const p1Option = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-picker-option="p1"]'),
+        { label: "P1 priority option" },
+      );
+      click(p1Option);
+
+      const expandBtn = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-expand-toggle"]');
+      expect(expandBtn).not.toBeNull();
+      expect(expandBtn!.getAttribute("data-expanded")).toBe("false");
+      expect(expandBtn!.getAttribute("aria-label")).toBe("Expand");
+      expect(dialog.getAttribute("data-expanded")).toBe("false");
+      expect(dialog.className).toContain("max-w-[680px]");
+      expect(dialog.className).toContain("sm:top-[12vh]");
+      expect(dialog.className).toContain("transition-[max-width,top,height]");
+      expect(dialog.className).toContain("duration-[var(--duration-slow)]");
+      expect(dialog.className).toContain("ease-[var(--ease-emphasized)]");
+      expect(dialog.className).toContain("motion-reduce:transition-none");
+
+      // Expand in place.
+      click(expandBtn);
+      await waitForCondition(
+        () => (dialog.getAttribute("data-expanded") === "true" ? true : null),
+        { label: "dialog expanded in place" },
+      );
+      expect(expandBtn!.getAttribute("data-expanded")).toBe("true");
+      expect(expandBtn!.getAttribute("aria-label")).toBe("Collapse");
+      expect(expandBtn!.getAttribute("title")).toBe("Collapse");
+      expect(dialog.className).toContain("max-w-[820px]");
+      expect(dialog.className).toContain("sm:top-[6vh]");
+      expect(dialog.className).toContain("h-[88dvh]");
+      expect(dialog.className).toContain("max-h-[88dvh]");
+
+      const composerSurface = dialog.querySelector<HTMLElement>('[data-slot="inkade-rich-composer-surface"]');
+      expect(composerSurface?.className).toContain("flex-1");
+      expect(composerSurface?.className).toContain("min-h-[320px]");
+
+      // Must stay on Task tab, keep all entered fields/chips, and never navigate away.
+      expect(router.state.location.pathname).toBe("/");
+      expect(dialog.querySelector('[role="tab"][data-mode="task"]')?.getAttribute("aria-selected")).toBe("true");
+      expect(titleInput?.value).toBe("In-place expanded task");
+      expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]')?.textContent).toContain("Today");
+      expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]')?.textContent).toContain("P1 Urgent");
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')?.textContent).toContain("Work");
+
+      // Collapse back in place.
+      click(expandBtn);
+      await waitForCondition(
+        () => (dialog.getAttribute("data-expanded") === "false" ? true : null),
+        { label: "dialog collapsed in place" },
+      );
+      expect(expandBtn!.getAttribute("data-expanded")).toBe("false");
+      expect(expandBtn!.getAttribute("aria-label")).toBe("Expand");
+      expect(dialog.className).toContain("max-w-[680px]");
+      expect(dialog.className).toContain("sm:top-[12vh]");
+      expect(titleInput?.value).toBe("In-place expanded task");
+      expect(router.state.location.pathname).toBe("/");
+
+      // Expand again, close via Cancel, and verify reopening resets expanded to false.
+      click(expandBtn);
+      await waitForCondition(
+        () => (dialog.getAttribute("data-expanded") === "true" ? true : null),
+        { label: "dialog re-expanded before close" },
+      );
+      click(findButton(dialog, "Cancel"));
+      await waitForCondition(
+        () => (harness!.document.body.querySelector('[data-testid="quick-capture-dialog"]') === null ? true : null),
+        { label: "dialog closed" },
+      );
+
+      click(harness.document.body.querySelector<HTMLButtonElement>('[data-testid="reopen-capture"]'));
+      const reopenedDialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "dialog reopened" },
+      );
+      expect(reopenedDialog.getAttribute("data-expanded")).toBe("false");
+      expect(
+        reopenedDialog.querySelector('[data-testid="quick-capture-expand-toggle"]')?.getAttribute("data-expanded"),
+      ).toBe("false");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("shows expandToFullDraft in split-button dropdown only in Note mode and hides it in Task mode", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { target: "task" } });
+    try {
+      const splitBtn = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-split-button"]');
+      expect(splitBtn).not.toBeNull();
+      const dropdownTrigger = splitBtn!.querySelector<HTMLButtonElement>('button[aria-label="More create options"]');
+      expect(dropdownTrigger).not.toBeNull();
+
+      // In Task mode, dropdown must not expose Expand to full draft.
+      click(dropdownTrigger);
+      const taskMenu = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[role="menu"]'),
+        { label: "split-button menu in Task mode" },
+      );
+      expect(taskMenu.textContent).toContain("Create task");
+      expect(taskMenu.textContent).not.toContain("Expand to full draft");
+
+      // Close menu, switch to Note mode, and verify Expand to full draft appears.
+      click(dropdownTrigger);
+      await waitForCondition(
+        () => (harness!.document.body.querySelector('[role="menu"]') === null ? true : null),
+        { label: "task menu closed" },
+      );
+
+      const noteTab = dialog.querySelector<HTMLElement>('[role="tab"][data-mode="note"]');
+      click(noteTab);
+      click(dropdownTrigger);
+      const noteMenu = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[role="menu"]'),
+        { label: "split-button menu in Note mode" },
+      );
+      expect(noteMenu.textContent).toContain("Expand to full draft");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("resets Task Create More synchronously with zero resetting flicker, keeping space/priority/schedule/tags and emitting toast feedback", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const toastTitles: string[] = [];
+    const origToastAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      if (typeof opts?.title === "string") toastTitles.push(opts.title);
+      return origToastAdd(opts);
+    }) as typeof toastManager.add;
+
+    const createdPayloads: Array<{
+      readonly title: string;
+      readonly spaceId?: string | undefined;
+      readonly priority?: string | null | undefined;
+      readonly scheduledDate?: string | null | undefined;
+    }> = [];
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.tasks.create = (input) => {
+      const taskTitle = input.title ?? "";
+      createdPayloads.push({
+        title: taskTitle,
+        spaceId: input.spaceId,
+        priority: input.priority ?? null,
+        scheduledDate: input.scheduledDate ?? null,
+      });
+      return Promise.resolve({
+        node: makeTestNode({ contentMarkdown: taskTitle, checked: false }),
+        document: makeTestDoc({ id: asDocumentId("doc_task_cm_1") }),
+      });
+    };
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "task", spaceId: asSpaceId("spc_work") }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+
+      click(dialog.querySelector<HTMLElement>("#quick-capture-create-more"));
+      click(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]'));
+      click(
+        await waitForCondition(
+          () => harness!.document.body.querySelector<HTMLElement>('[data-picker-option="today"]'),
+          { label: "Today schedule option" },
+        ),
+      );
+      click(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]'));
+      click(
+        await waitForCondition(
+          () => harness!.document.body.querySelector<HTMLElement>('[data-picker-option="p1"]'),
+          { label: "P1 priority option" },
+        ),
+      );
+      click(findButton(dialog, "Add tags"));
+      const tagsInput = await waitForCondition(
+        () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),
+        { label: "tags input revealed" },
+      );
+      typeInto(tagsInput, "sprint");
+
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "Batch task alpha");
+      const bodyContainer = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]');
+      expect(bodyContainer).not.toBeNull();
+
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+
+      await waitForCondition(
+        () => (createdPayloads.length === 1 && titleInput?.value === "" ? true : null),
+        { label: "task submitted and synchronously reset" },
+      );
+      expect(createdPayloads[0]?.title).toBe("Batch task alpha");
+      expect(createdPayloads[0]?.spaceId).toBe("spc_work");
+      expect(createdPayloads[0]?.priority).toBe("p1");
+      expect(createdPayloads[0]?.scheduledDate).toBeTruthy();
+
+      expect(bodyContainer!.getAttribute("data-resetting")).toBeNull();
+      expect(bodyContainer!.className).not.toContain("opacity-0");
+      expect(bodyContainer!.className).not.toContain("-translate-y-1");
+      expect(dialog.querySelector('[data-created="true"]')).not.toBeNull();
+      expect(dialog.querySelector('[role="tab"][data-mode="task"]')?.getAttribute("aria-selected")).toBe("true");
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')?.textContent).toContain("Work");
+      expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]')?.textContent).toContain("P1 Urgent");
+      expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]')?.textContent).toContain("Today");
+      expect(dialog.querySelector('[data-slot="tag-pill"]')?.textContent).toContain("sprint");
+      expect(toastTitles.some((msg) => msg.includes("Created"))).toBe(true);
+    } finally {
+      toastManager.add = origToastAdd;
+      await handle.unmount();
+    }
+  });
+
+  it("does not render the expand toggle in mobile Drawer mode", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const mobileSpaces = [makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })];
+    const mobilePrefill: QuickCapturePrefill = { target: "task" };
+    const noop = (): void => undefined;
+    const noopNav = (_docId: string): void => undefined;
+    const noopKeyDown = (_event: React.KeyboardEvent): void => undefined;
+    const noopOpenChange = (_open: boolean): void => undefined;
+
+    function MobileSurfaceHost(): React.ReactElement {
+      const ingest = useQuickCaptureIngest({
+        open: true,
+        spaces: mobileSpaces,
+        prefill: mobilePrefill,
+        expanded: false,
+        onToggleExpanded: noop,
+        createMore: false,
+        onToggleCreateMore: noopOpenChange,
+        onClose: noop,
+      });
+      const guard = useDraftCloseGuard(ingest.draft.hasDraftContent, noopOpenChange);
+      return (
+        <QuickCaptureProvider value={ingest}>
+          <QuickCaptureSurface
+            fields={<QuickCaptureFormFields onNavigateDoc={noopNav} />}
+            guard={guard}
+            isMobile
+            onKeyDownCapture={noopKeyDown}
+            onOpenChange={noopOpenChange}
+            open
+          />
+        </QuickCaptureProvider>
+      );
+    }
+
+    const router = createCaptureRouter(<MobileSurfaceHost />);
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      const mobileBody = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]'),
+        { label: "mobile quick capture drawer body" },
+      );
+      expect(mobileBody).not.toBeNull();
+      expect(harness.document.body.querySelector('[data-testid="quick-capture-expand-toggle"]')).toBeNull();
+      expect(harness.document.body.querySelector('[data-testid="quick-capture-dialog"]')).toBeNull();
     } finally {
       await handle.unmount();
     }

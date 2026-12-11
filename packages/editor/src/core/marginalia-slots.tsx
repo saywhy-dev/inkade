@@ -24,6 +24,7 @@ export interface MarginaliaComposerSlotProps {
   readonly autoFocus?: boolean | undefined;
   readonly minRows?: number | undefined;
   readonly preset?: "inline" | "composer" | "compact" | undefined;
+  readonly variant?: "bordered" | "borderless" | undefined;
 }
 
 export interface MarginaliaRenderSlots {
@@ -63,12 +64,16 @@ function FallbackMarginaliaComposer({
   ariaLabel,
   autoFocus,
   minRows = 2,
+  variant = "bordered",
 }: MarginaliaComposerSlotProps): React.ReactElement {
   return (
     <Textarea
       aria-label={ariaLabel ?? placeholder}
       autoFocus={autoFocus}
-      className="min-w-0 text-xs"
+      className={cn(
+        "min-w-0 text-xs",
+        variant === "borderless" && "border-0 bg-transparent px-0 py-0.5 shadow-none focus-visible:ring-0",
+      )}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Escape" && onCancel) {

@@ -3,7 +3,7 @@ import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
-  Badge, Button, FormControl, FormField, FormItem, FormMessage, Input,
+  Badge, Button, cn, FormControl, FormField, FormItem, FormMessage, Input,
   SpaceIcon, Spinner, TagPill, isSemanticHue, type SemanticHue,
 } from "@inkade/ui";
 import {
@@ -92,14 +92,23 @@ function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): 
       control={draft.form.control}
       name="text"
       render={({ field }) => (
-        <FormItem className="w-full gap-1.5">
-          <div className={`w-full rounded-md transition-colors duration-[var(--duration-quick)] ${draft.isDraggingFiles ? "bg-primary/5" : ""}`}>
+        <FormItem className={cn("w-full gap-1.5", draft.expanded && "min-h-0 flex-1")}>
+          <div
+            className={cn(
+              "w-full rounded-md transition-colors duration-[var(--duration-quick)]",
+              draft.expanded && "flex min-h-0 flex-1 flex-col",
+              draft.isDraggingFiles && "bg-primary/5",
+            )}
+          >
             <FormControl>
               <RichMarkdownComposer
                 ariaLabel={t("dialogs.thoughtLabel")}
                 autoFocus={!showTitle}
-                className={draft.isDraggingFiles ? "border-primary" : undefined}
-                minRows={draft.mode === "daily" ? 3 : 4}
+                className={cn(
+                  draft.isDraggingFiles && "border-primary",
+                  draft.expanded && "min-h-0 flex-1",
+                )}
+                minRows={draft.expanded ? 12 : draft.mode === "daily" ? 3 : 4}
                 onChange={(md) => field.onChange(md)}
                 onFetchUrlTitle={actions.handleComposerFetchUrlTitle}
                 onIngestUrl={actions.handleComposerIngestUrl}
@@ -109,7 +118,10 @@ function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): 
                 preset="composer"
                 ref={actions.composerRef}
                 spaces={draft.activeSpaces}
-                surfaceClassName="transition-[min-height] duration-[var(--duration-quick)]"
+                surfaceClassName={cn(
+                  "transition-[min-height] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)] motion-reduce:transition-none",
+                  draft.expanded && "min-h-[320px] flex-1",
+                )}
                 templates={draft.composerTemplates}
                 testId="quick-capture-composer"
                 value={field.value}

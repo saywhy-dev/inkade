@@ -27,7 +27,7 @@ export function DailyCreatedTodaySection({
     <Collapsible className="flex flex-col gap-2.5 py-3.5" defaultOpen>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <ChevronDownIcon className="size-3.5 -rotate-90 transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+          <ChevronDownIcon className="size-3.5 -rotate-90 transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] group-data-[panel-open]:rotate-0" />
           <span>{t("daily.createdTodayTitle")}</span>
         </span>
         <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -52,8 +52,8 @@ export function DailyCreatedTodaySection({
             </Button>
           </div>
         ) : createdTodayDocs.length === 0 ? (
-          <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground/80">
-            <FileTextIcon className="size-3.5 shrink-0 opacity-70" />
+          <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
+            <FileTextIcon className="size-3.5 shrink-0" />
             <span>{t("daily.createdTodayEmpty")}</span>
           </div>
         ) : (
