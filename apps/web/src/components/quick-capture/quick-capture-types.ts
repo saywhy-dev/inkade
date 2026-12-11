@@ -1,15 +1,19 @@
-import type {
-  AttachmentId,
-  DocumentId,
-  DocumentRecord,
-  DocumentSummary,
-  Space,
-  SpaceId,
-  TaskPriority,
-  TaskScheduleSlot,
+import {
+  asWorkspaceId,
+  type AttachmentId,
+  type AttachmentRecord,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
+  type TaskPriority,
+  type TaskScheduleSlot,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
-import type { InkadeClient } from "@inkade/sdk";
+import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import type { SyncEngine } from "@inkade/sync-engine";
+import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
@@ -227,18 +231,44 @@ export async function bindQuickCaptureAttachments(
   client: Pick<InkadeClient, "attachments">,
   documentId: DocumentId,
   attachments: readonly ReadyComposerAttachment[],
+  options?: { readonly syncEngine?: SyncEngine | null | undefined; readonly queryClient?: QueryClient | undefined },
 ): Promise<number> {
   if (attachments.length === 0) return 0;
-  const results = await Promise.allSettled(
-    attachments.map((att) => client.attachments.bindDocument(att.attachmentId, documentId)),
-  );
-  let failures = 0;
-  for (const res of results) {
-    if (res.status === "rejected") {
-      failures += 1;
-      console.warn("[quick-capture] attachment bind failed", res.reason);
+  const syncEngine = options?.syncEngine ?? null;
+  const queryClient = options?.queryClient;
+  const key = inkadeQueryKeys.attachments({ documentId });
+  if (syncEngine) {
+    let failures = 0;
+    const nowIso = new Date().toISOString();
+    const optimistic: AttachmentRecord[] = [];
+    for (const att of attachments) {
+      try {
+        await syncEngine.enqueueMutation({ kind: "attachment.bind_document", entityId: att.attachmentId, documentId });
+        optimistic.push({
+          id: att.attachmentId, workspaceId: asWorkspaceId("ws_default"), documentId, mimeType: att.mimeType,
+          byteSize: att.byteSize, sha256: "", storageKey: "", filename: att.filename, createdAt: nowIso,
+        });
+      } catch (err) {
+        failures += 1;
+        console.warn("[quick-capture] local-first attachment bind enqueue failed", err);
+      }
     }
+    if (queryClient && optimistic.length > 0) {
+      queryClient.setQueryData<readonly AttachmentRecord[]>(key, (prev) => {
+        const list = prev ?? [];
+        const ids = new Set(list.map((item) => item.id));
+        return [...list, ...optimistic.filter((item) => !ids.has(item.id))];
+      });
+    }
+    void syncEngine.syncNow().then(() => { if (queryClient) void queryClient.invalidateQueries({ queryKey: key }); }).catch(() => undefined);
+    return failures;
   }
+  const results = await Promise.allSettled(attachments.map((att) => client.attachments.bindDocument(att.attachmentId, documentId)));
+  const failures = results.filter((res) => {
+    if (res.status === "rejected") { console.warn("[quick-capture] attachment bind failed", res.reason); return true; }
+    return false;
+  }).length;
+  if (queryClient) await queryClient.invalidateQueries({ queryKey: key });
   return failures;
 }
 

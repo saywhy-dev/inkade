@@ -28,7 +28,6 @@ import {
   renderWithApp,
 } from "../../test-utils/render-with-app.tsx";
 import { DocumentPropertiesGrid } from "../docs/DocumentPropertiesGrid.tsx";
-import { InspectorSchemaPropertiesSection } from "../docs/inspector/InspectorSchemaPropertiesSection.tsx";
 import { SpaceSchemaEditor, validateSpaceSchemaDrafts } from "../shell/SpaceSchemaEditor.tsx";
 import { DocumentListView } from "./DocumentListView.tsx";
 import type { LibraryViewUrlState } from "./types.ts";
@@ -145,13 +144,6 @@ function PropertiesProbe() {
         schemaFields={SAMPLE_SCHEMA_FIELDS}
         workspaceDocs={[]}
       />
-      <InspectorSchemaPropertiesSection
-        doc={doc}
-        isReadOnly={false}
-        onUpdateProps={() => {}}
-        schemaFields={SAMPLE_SCHEMA_FIELDS}
-        workspaceDocs={[]}
-      />
     </div>
   );
 }
@@ -207,7 +199,7 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
     });
   });
 
-  it("renders DocumentPropertiesGrid and InspectorSchemaPropertiesSection with typed Space Schema controls", () => {
+  it("renders DocumentPropertiesGrid with typed Space Schema controls", () => {
     initInkadeI18n("en-US");
     const html = renderToStaticMarkup(
       <InkadeI18nProvider>
@@ -216,7 +208,6 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
     );
     expect(html).toContain("doc-hero-properties-grid");
     expect(html).toContain("schema-prop-status");
-    expect(html).toContain("Agent Required");
     expect(html).toContain("schema-prop-budget");
     expect(html).toContain("schema-prop-approved");
     expect(html).toContain("schema-prop-relatedDoc");

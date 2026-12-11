@@ -59,6 +59,7 @@ function MobileArticleReadStage({
           onCopyQuoteLink: (anchor) => bridge.handleCopyText(anchor.quote),
           onOpenWikilink: (target) => bridge.handleNavigateWikilink(target),
         }}
+        hideMarginaliaSurface
         showMarginaliaRail={false}
         showToc={false}
         suppressInnerSepiaBox

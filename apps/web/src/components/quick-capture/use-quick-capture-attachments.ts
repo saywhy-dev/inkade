@@ -1,7 +1,7 @@
 import { asSpaceId, type DocumentId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -198,6 +198,8 @@ function useSinglePdfStudyImport(params: {
 export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsParams) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const [items, setItems] = useState<readonly PendingComposerAttachment[]>([]);
   const itemsRef = useRef<readonly PendingComposerAttachment[]>(items);
   const fileMapRef = useRef<Map<string, File>>(new Map());
@@ -248,10 +250,13 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
     async (documentId: DocumentId, readyAttachments?: readonly ReadyComposerAttachment[]): Promise<void> => {
       const list = readyAttachments ?? getReadyAttachments();
       if (list.length === 0) return;
-      const failures = await bindQuickCaptureAttachments(client, documentId, list);
+      const failures = await bindQuickCaptureAttachments(client, documentId, list, {
+        syncEngine: syncCtx?.engine,
+        queryClient,
+      });
       if (failures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
     },
-    [client, getReadyAttachments, t],
+    [client, getReadyAttachments, queryClient, syncCtx?.engine, t],
   );
 
   const uploading = useMemo(() => items.some((item) => item.status === "uploading"), [items]);

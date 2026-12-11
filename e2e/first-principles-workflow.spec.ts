@@ -81,8 +81,10 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
       txtFilename,
     );
 
-    // Submit to create Note document and verify automatic navigation + Hero attachments pill
-    await qcDialog.getByTestId("quick-capture-split-button").getByRole("button").first().click();
+    // Open split-button menu and choose "创建并打开" to create Note document, bind attachment, and navigate
+    const splitBtn = qcDialog.getByTestId("quick-capture-split-button");
+    await splitBtn.getByRole("button").nth(1).click();
+    await page.getByRole("menuitem", { name: /创建并打开|Create & open/ }).click();
 
     await expect(page).toHaveURL(/\/docs\/doc_/);
     const createdDocId = new URL(page.url()).pathname.replace("/docs/", "").split("?")[0] ?? "";
@@ -293,11 +295,14 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
       .filter({ has: page.locator("table") })
       .first();
     await expect(proseMain).toBeVisible();
-    await expect(proseMain.locator("thead th")).toHaveCount(5);
+    await expect(proseMain.locator("table th")).toHaveCount(5);
 
     const marginRail = page.getByTestId("document-canvas-margin-rail");
     await expect(marginRail).toBeVisible();
     await expect(marginRail).toContainText(hlNote);
+    // Resting folded marginalia card shows reply count; clicking expands the full reply thread.
+    await expect(marginRail).toContainText(/1 条回复|1 repl/);
+    await marginRail.getByText(hlNote).first().click();
     await expect(marginRail).toContainText(replyText);
 
     await waitForTwoFrames(page);
@@ -346,23 +351,24 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect(annotationsTab).toHaveAttribute("aria-selected", "true");
     await expect(inspectorAside.getByTestId("inspector-annotations-panel")).toBeVisible();
 
-    const discussionPostResp = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/documents/${doc.id}/highlights`) &&
-        res.request().method() === "POST",
-    );
     await inspectorAside
       .locator('[data-testid="inspector-doc-discussion-form"] textarea')
       .fill(docDiscussionText);
     await inspectorAside.getByTestId("inspector-post-discussion-btn").click();
-    const postResult = await discussionPostResp;
-    expect(postResult.status()).toBe(201);
-    const postPayload = postResult.request().postDataJSON() as { readonly anchorKind?: string };
-    expect(postPayload.anchorKind).toBe("document");
 
     await expect(inspectorAside.getByTestId("inspector-doc-discussions-list")).toContainText(
       docDiscussionText,
     );
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{
+          readonly highlights: readonly { readonly anchorKind?: string; readonly noteMarkdown: string }[];
+        }>(request, "GET", `/api/v1/documents/${doc.id}/highlights`);
+        return res.body.highlights.some(
+          (item) => item.anchorKind === "document" && item.noteMarkdown.includes(docDiscussionText),
+        );
+      })
+      .toBe(true);
   });
 
   test("4. Highlight -> Task Provenance (Hero 0/1 -> 1/1 toggle) & Canonical ?filter= URL Roundtrip", async ({

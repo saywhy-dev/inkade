@@ -80,6 +80,8 @@ export interface ArticleReaderProps {
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly readOnly?: boolean | undefined;
   readonly showMarginaliaRail?: boolean | undefined;
+  /** Suppresses all web marginalia chrome (rail, top drawer trigger, inline popover) when native host renders its own sheet. */
+  readonly hideMarginaliaSurface?: boolean | undefined;
   /** When true, parent canvas owns outer `DocumentCanvasFrame` & col 3 rail (`DocumentDetailView`). */
   readonly embeddedInCanvas?: boolean | undefined;
   /** When `embeddedInCanvas`, reflects whether parent's outer col 3 marginalia rail is active. */
@@ -246,7 +248,7 @@ function ArticleReaderBodySection({
         </div>
         <ReaderInlineMarginaliaLayer
           containerRef={ctrl.proseRef}
-          enabled={!marginaliaRailActive && hasAnchoredHighlights}
+          enabled={!props.hideMarginaliaSurface && !marginaliaRailActive && hasAnchoredHighlights}
           measureKey={`${ctrl.renderedMarkdown}:${ctrl.activeFontFamily}:${ctrl.activeFontSize}:${ctrl.activeMeasure}:${paperMode}`}
           onTargetChange={setInlinePopoverTarget}
           slotProps={marginaliaSlotBase}
@@ -282,15 +284,15 @@ function ArticleReaderStandaloneFrame({
   marginaliaSlotBase,
   onMarginRailFitChange,
 }: ArticleReaderStandaloneProps): React.ReactElement {
-  const { document: doc, className, hideTitleHeader = false, hideTypographyControl = false, showMarginaliaRail = false, showToc = true, agentActions } = props;
+  const { document: doc, className, hideTitleHeader = false, hideTypographyControl = false, showMarginaliaRail = false, hideMarginaliaSurface = false, showToc = true, agentActions } = props;
   const { interactions } = ctrl;
   const standaloneMarginRail =
-    showMarginaliaRail && hasAnchoredMarginalia ? (
+    !hideMarginaliaSurface && showMarginaliaRail && hasAnchoredMarginalia ? (
       <ReaderMarginaliaSlot {...marginaliaSlotBase} mode="rail" />
     ) : showToc && ctrl.toc.length > 0 ? (
       <ReaderTocRail activeSlug={interactions.activeSlug} onSelectSlug={interactions.handleSelectTocSlug} toc={ctrl.toc} />
     ) : null;
-  const showStandaloneTopTrigger = !marginaliaRailActive && hasAnyMarginalia;
+  const showStandaloneTopTrigger = !hideMarginaliaSurface && !marginaliaRailActive && hasAnyMarginalia;
   const standaloneHeader =
     doc.unreadAgentUpdate || !hideTitleHeader || !hideTypographyControl || showStandaloneTopTrigger ? (
       <>

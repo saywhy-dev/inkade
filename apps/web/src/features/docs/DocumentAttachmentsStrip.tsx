@@ -29,7 +29,7 @@ export function DocumentHeroAttachmentsPill({
   return (
     <button
       aria-expanded={open}
-      aria-label={t("document.attachmentsPillAria")}
+      aria-label={`${t("document.attachmentsPillAria")} ${count}`}
       className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-muted/55 px-2 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted"
       data-testid="doc-hero-attachments-pill"
       onClick={onToggle}

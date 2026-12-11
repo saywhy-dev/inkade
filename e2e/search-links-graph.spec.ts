@@ -85,10 +85,12 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await expect(page.getByRole("heading", { name: targetTitle })).toBeVisible();
 
     // 3. Navigate back to source article, create persistent highlight + Marginalia note
+    // Use 1440px wide viewport (>= 1152px document canvas) so zero-squeeze outer Marginalia rail renders.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${sourceDocId}`);
     await expect(page.locator(".inkade-prose")).toContainText(highlightQuote);
 
-    // Ensure Inspector is closed so Marginalia right rail renders on 1360px wide viewport
+    // Ensure Inspector is closed so Marginalia outer right rail renders alongside prose
     const inspectorClose = page.getByRole("button", { name: "关闭 Inspector" });
     if (await inspectorClose.isVisible()) {
       await inspectorClose.click();

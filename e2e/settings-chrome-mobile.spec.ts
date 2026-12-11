@@ -209,7 +209,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
       ["/daily", page.locator(".inkade-pm-outliner")],
       ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
       ["/library", page.getByRole("heading", { name: "知识库" })],
-      ["/tasks", page.getByRole("heading", { name: "待办" })],
+      ["/tasks", page.getByRole("heading", { name: "待办", exact: true })],
       ["/settings/appearance", page.getByRole("heading", { name: "外观与主题" })],
     ] as const) {
       await page.goto(route);

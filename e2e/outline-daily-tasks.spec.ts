@@ -247,7 +247,7 @@ test.describe("Outline, Daily & Global Tasks", () => {
 
     // Navigate to Global /tasks page, filter, and toggle completion
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办", exact: true })).toBeVisible();
 
     // The inline search bar is gone: the unified top-bar filter now drives narrowing (KPI group + status)
     const taskCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();

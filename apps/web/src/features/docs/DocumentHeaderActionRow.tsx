@@ -147,7 +147,7 @@ export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): Re
       ) : null}
       {canQueryRelated ? <ConnectedRelatedNotesHintButton docId={doc.id} /> : null}
       {!draftIsUnmaterialized && navActions.onOpenAnnotations ? (
-        <Button aria-label={t("inspector.tabAnnotations")} className="gap-1 text-muted-foreground hover:text-foreground" data-testid="doc-header-annotations-btn" data-touch-expand="true" onClick={navActions.onOpenAnnotations} size={annotationsCount > 0 ? "sm" : "icon-sm"} title={t("inspector.tabAnnotations")} type="button" variant="ghost">
+        <Button aria-label={annotationsCount > 0 ? `${t("inspector.tabAnnotations")} ${annotationsCount}` : t("inspector.tabAnnotations")} className="gap-1 text-muted-foreground hover:text-foreground" data-testid="doc-header-annotations-btn" data-touch-expand="true" onClick={navActions.onOpenAnnotations} size={annotationsCount > 0 ? "sm" : "icon-sm"} title={t("inspector.tabAnnotations")} type="button" variant="ghost">
           <ChatIcon className="size-3.5" />
           {annotationsCount > 0 ? <span className="font-mono text-[11px] tabular-nums">{annotationsCount}</span> : null}
         </Button>

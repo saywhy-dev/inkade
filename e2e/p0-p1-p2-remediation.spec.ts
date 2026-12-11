@@ -584,7 +584,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办", exact: true })).toBeVisible();
 
     // Assert Daily->Anytime task displays `随时` badge and does NOT display today's date
     const movedCard = page.locator('[data-slot="task-item-card"]', { hasText: movedAnytimeTitle }).first();

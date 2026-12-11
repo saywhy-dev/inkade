@@ -190,6 +190,16 @@ async function executeLocalFirstDrawerCapture(ctx: {
   return { mode: "doc", docId: created.document.id, nodeId: null, title };
 }
 
+function resolveCaptureSuccessTitle(
+  isOffline: boolean,
+  mode: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (isOffline) return t("desktop.offlineQueuedStatus");
+  if (mode === "daily") return t("dialogs.appendedToDaily");
+  return t("dialogs.savedToInbox");
+}
+
 export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -270,31 +280,24 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
           defaultTitle: t("dialogs.defaultCaptureTitle"), readyAttachments, client, queryClient, syncCtx,
           localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
         });
-        if (result.docId && !isOffline && readyAttachments.length > 0) {
-          const bindFailures = await bindQuickCaptureAttachments(client, result.docId, readyAttachments);
+        if (result.docId && readyAttachments.length > 0) {
+          const bindFailures = await bindQuickCaptureAttachments(client, result.docId, readyAttachments, {
+            syncEngine: syncCtx?.engine,
+            queryClient,
+          });
           if (bindFailures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
           await Promise.all(inkadeInvalidations.documentChanged(queryClient, { documentId: result.docId }));
         }
         const desc = values.markForAde ? t("dialogs.queuedForAdeHint") : undefined;
-        let successTitle = t("dialogs.savedToInbox");
-        if (isOffline) successTitle = t("desktop.offlineQueuedStatus");
-        else if (result.mode === "daily") successTitle = t("dialogs.appendedToDaily");
-        inkadeNotifier.success(successTitle, desc);
-        // The document is committed at this point: close the drawer and drop the draft before the
-        // secondary ADE binding, so a failed binding can never look like a failed capture.
+        inkadeNotifier.success(resolveCaptureSuccessTitle(isOffline, result.mode, t), desc);
+        // The document is committed: close drawer and drop draft before the secondary ADE binding.
         clearQuickCaptureDraft();
         params.onClearAttachments?.();
         params.onClose();
         if (values.markForAde && result.docId && !isOffline) {
           const bound = await attachCaptureAdeBinding({
-            client,
-            queryClient,
-            input: {
-              docId: result.docId,
-              nodeId: result.nodeId,
-              title: result.title,
-              excerpt: truncateText(trimmed || result.title, 240),
-            },
+            client, queryClient,
+            input: { docId: result.docId, nodeId: result.nodeId, title: result.title, excerpt: truncateText(trimmed || result.title, 240) },
           });
           if (!bound) inkadeNotifier.error(t("quickCapture.adeBindingFailed"));
         }

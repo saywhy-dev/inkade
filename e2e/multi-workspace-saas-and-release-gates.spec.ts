@@ -204,7 +204,14 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
       await expect(paletteInput).toBeVisible();
       await paletteInput.fill(secretTitle);
       await waitForTwoFrames(pageB);
-      await expect(palette.getByText(secretTitle)).toHaveCount(0);
+      // Client-side quick-create fallback echoes the typed query; assert zero document hit or snippet leakage.
+      await expect(
+        palette
+          .getByRole("option")
+          .filter({ hasText: secretTitle })
+          .filter({ hasNotText: /新建文章|Create article/i }),
+      ).toHaveCount(0);
+      await expect(palette.getByText(secretCanary)).toHaveCount(0);
       await pageB.keyboard.press("Escape");
       await expect(palette).toBeHidden();
 

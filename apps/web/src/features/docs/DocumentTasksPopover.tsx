@@ -327,7 +327,7 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger render={<button aria-label={t("document.linkedTasksCount", { count: totalCount })} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-muted/55 px-2 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted" data-testid="doc-meta-tasks-pill" title={t("document.linkedTasksTitle")} type="button" />}>
+      <PopoverTrigger render={<button aria-label={`${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-muted/55 px-2 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted" data-testid="doc-meta-tasks-pill" title={t("document.linkedTasksTitle")} type="button" />}>
         <CheckSquareIcon className={cn("size-3", doneCount === totalCount ? "text-success" : "text-muted-foreground")} />
         <span className="font-mono tabular-nums">{doneCount}/{totalCount}</span>
       </PopoverTrigger>
