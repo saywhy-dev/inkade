@@ -1,7 +1,7 @@
 # Inkade 全站页面资料与视觉基线总图鉴（INDEX）
 
-> **基线快照版本**：`main @ fdc31a7d`（采集源：本地 Showcase 预览实例，含 7 Space / 12 篇文档 / 任务 / 收件箱 / AI 线程 / 批注）  
-> **机器清单**：[manifest.json](./manifest.json)（58 张精选代表图，约 8.5 MB）  
+> **基线快照版本**：`main`（已完成 UI/UX 全站系统性修复 Wave 0–4B 后的最新基线，采集源：隔离 Showcase 实例，含 7 Space / 文档 / 任务 / 收件箱 / AI 线程 / 批注）  
+> **机器清单**：[manifest.json](./manifest.json)（60 张精选代表图：56 张实机页面态 + 4 张 Linear 2026 标杆参考）  
 > **更新规范**：见 [README.md](./README.md) · **当前缺陷账本**：[../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **修复计划**：[../UIUX-CRAFT-REMEDIATION-PLAN.md](../UIUX-CRAFT-REMEDIATION-PLAN.md)
 
 ---
@@ -21,8 +21,8 @@
 ## 3. 待办中心（`/tasks`）
 - **核心源码**：`apps/web/src/features/tasks/{TasksView.tsx,TasksHeaderBar.tsx,TasksVirtualList.tsx,TasksBoardView.tsx,TasksAgendaView.tsx,TaskSchedulePopover.tsx,TaskDetailDrawer.tsx}`
 - **已归档截图**：
-  - [清单 1440 浅色](./captures/tasks/list-1440-light.png) · [看板 1440 浅色](./captures/tasks/board-1440-light.png) · [排期 When 弹层](./captures/tasks/when-popover-1440.png) · [桌面 1440 暗色](./captures/tasks/desktop-1440-dark.png) · [平板 768](./captures/tasks/tablet-768-light.png) · [移动端 390](./captures/tasks/mobile-390-light.png)
-- **缺失待补状态**：`⬜ Agenda 日程 1440 默认皮肤态` · `⬜ 右侧 TaskDetailDrawer 展开态` · `⬜ 批量勾选底部悬浮条态` · `⬜ 0 待办空态`
+  - [清单 1440 浅色](./captures/tasks/list-1440-light.png) · [看板 1440 浅色](./captures/tasks/board-1440-light.png) · [日程 Agenda 1440 浅色](./captures/tasks/agenda-1440-light.png) · [排期 When 弹层](./captures/tasks/when-popover-1440.png) · [桌面 1440 暗色](./captures/tasks/desktop-1440-dark.png) · [平板 768](./captures/tasks/tablet-768-light.png) · [移动端 390](./captures/tasks/mobile-390-light.png)
+- **缺失待补状态**：`⬜ 右侧 TaskDetailDrawer 展开态` · `⬜ 批量勾选底部悬浮条态` · `⬜ 0 待办空态`
 
 ## 4. 知识库（`/library`）
 - **核心源码**：`apps/web/src/features/library/{DocumentListView.tsx,LibraryListMode.tsx,LibraryGridMode.tsx,LibraryPowerTable.tsx,LibraryBoardMode.tsx,LibraryHighlightsMode.tsx}`
@@ -57,8 +57,8 @@
 ## 9. 全局浮层与导航 chrome
 - **核心源码**：`apps/web/src/components/{QuickCaptureDrawer.tsx,CommandPalette.tsx,SettingsModal.tsx}`、`apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx`
 - **已归档截图**：
-  - [命令面板 ⌘K](./captures/overlays/command-palette-1440.png) · [工作区下拉菜单](./captures/overlays/workspace-menu-1440.png) · [个人偏好弹窗](./captures/overlays/preferences-modal-1440.png) · [QuickCapture 新建弹窗](./captures/overlays/quick-capture-1440.png)
-- **缺失待补状态**：`⬜ QuickCapture 扩大（Expanded）态与待提交附件托盘态` · `⬜ 401 单通道状态横幅与原地重登弹窗` · `⬜ 移动端底部抽屉新建态`
+  - [命令面板 ⌘K](./captures/overlays/command-palette-1440.png) · [工作区下拉菜单](./captures/overlays/workspace-menu-1440.png) · [个人偏好弹窗](./captures/overlays/preferences-modal-1440.png) · [QuickCapture 新建弹窗](./captures/overlays/quick-capture-1440.png) · [QuickCapture 原地扩大态](./captures/overlays/quick-capture-expanded-1440.png)
+- **缺失待补状态**：`⬜ 待提交附件托盘态` · `⬜ 401 单通道状态横幅与原地重登弹窗` · `⬜ 移动端底部抽屉新建态`
 
 ## 10. 错误态基准（404 / 500）
 - **核心源码**：`apps/web/src/components/shell/ViewErrorBoundary.tsx`、`apps/web/src/features/docs/DocumentDetailView.tsx`、`apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx`

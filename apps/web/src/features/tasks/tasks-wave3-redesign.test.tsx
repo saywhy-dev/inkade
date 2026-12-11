@@ -452,7 +452,7 @@ describe("Tasks Wave 3.2 redesign", () => {
       expect(card?.innerHTML).toContain("sm:w-8");
       expect(card?.innerHTML).toContain("sm:w-36");
       expect(card?.innerHTML).toContain("sm:w-12");
-      expect(card?.innerHTML).toContain("md:w-40");
+      expect(card?.innerHTML).toContain("md:w-44");
     } finally {
       await cardHandle.unmount();
     }
