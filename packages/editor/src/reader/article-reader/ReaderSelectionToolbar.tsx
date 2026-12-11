@@ -1,46 +1,31 @@
 "use client";
 
-import type { HighlightColor, SelectionAnchor } from "@inkade/core";
+import type { CommentColor, SelectionAnchor, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
-import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/marginalia-helpers.ts";
+import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
 import {
   formatReaderBlockquoteExcerpt,
   type SelectionOverlayState,
 } from "./reader-utils.ts";
 
-const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<
-  Record<
-    HighlightColor,
-    "reader.highlightAmber" | "reader.highlightEmerald" | "reader.highlightBlue" | "reader.highlightRose"
-  >
-> = {
-  amber: "reader.highlightAmber",
-  emerald: "reader.highlightEmerald",
-  blue: "reader.highlightBlue",
-  rose: "reader.highlightRose",
-};
-
-const HIGHLIGHT_COLOR_ENTRIES = Object.entries(HIGHLIGHT_COLOR_SWATCHES) as ReadonlyArray<
-  readonly [HighlightColor, (typeof HIGHLIGHT_COLOR_SWATCHES)[HighlightColor]]
->;
-
 export interface ReaderSelectionToolbarProps {
   readonly docTitle: string;
   readonly overlayState: NonNullable<SelectionOverlayState>;
   readonly onToggleComposer: () => void;
   readonly onNoteInputChange: (value: string) => void;
-  readonly onNoteColorChange: (color: HighlightColor) => void;
+  readonly onNoteColorChange: (color: CommentColor) => void;
   readonly onClose: () => void;
-  readonly onCreateHighlight?: ((input: {
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onExcerptToDaily?: ((anchor: SelectionAnchor, markdownQuote: string) => void) | undefined;
@@ -54,14 +39,14 @@ export function ReaderSelectionToolbar({
   onNoteInputChange,
   onNoteColorChange,
   onClose,
-  onCreateHighlight,
+  onCreateComment,
   onAskAgent,
   onExcerptToDaily,
   onCopyQuote,
 }: ReaderSelectionToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isComposerOpen = overlayState.mode === "composer";
-  const noteColor: HighlightColor = isComposerOpen ? overlayState.noteColor : "amber";
+  const noteColor: CommentColor = isComposerOpen ? overlayState.noteColor : "amber";
   const noteInput = isComposerOpen ? overlayState.noteInput : "";
 
   return (
@@ -72,7 +57,7 @@ export function ReaderSelectionToolbar({
     >
       <SelectionActionBar
         drawer={
-          onCreateHighlight ? (
+          onCreateComment ? (
             <EditorPopoverSurface
               as="form"
               className="w-80"
@@ -80,27 +65,27 @@ export function ReaderSelectionToolbar({
               key={isComposerOpen ? "reader-note-open" : "reader-note-closed"}
               onSubmit={(e) => {
                 e.preventDefault();
-                onCreateHighlight({
+                onCreateComment({
                   quote: overlayState.anchor.quote,
                   prefixContext: overlayState.prefixContext,
                   suffixContext: overlayState.suffixContext,
                   color: noteColor,
-                  noteMarkdown: noteInput.trim(),
+                  bodyMarkdown: noteInput.trim(),
                 });
                 onClose();
               }}
             >
               <div className="flex items-center gap-1.5">
-                {HIGHLIGHT_COLOR_ENTRIES.map(([color, swatch]) => (
+                {COMMENT_COLOR_SPECS.map((spec) => (
                   <button
-                    aria-label={t(HIGHLIGHT_COLOR_LABEL_KEYS[color])}
+                    aria-label={t(spec.i18nKey)}
                     className={cn(
                       "size-4 cursor-pointer rounded-full border",
-                      swatch.dotClass,
-                      noteColor === color && "ring-2 ring-foreground/50 ring-offset-1",
+                      spec.dotClass,
+                      noteColor === spec.color && "ring-2 ring-foreground/50 ring-offset-1",
                     )}
-                    key={color}
-                    onClick={() => onNoteColorChange(color)}
+                    key={spec.color}
+                    onClick={() => onNoteColorChange(spec.color)}
                     type="button"
                   />
                 ))}
@@ -129,27 +114,27 @@ export function ReaderSelectionToolbar({
             </EditorPopoverSurface>
           ) : undefined
         }
-        drawerOpen={Boolean(isComposerOpen && onCreateHighlight)}
+        drawerOpen={Boolean(isComposerOpen && onCreateComment)}
         morphKey={isComposerOpen ? "note" : "bar"}
         pillClassName="px-1.5"
         shape="pill"
       >
-        {onCreateHighlight && (
+        {onCreateComment && (
           <>
-            {HIGHLIGHT_COLOR_ENTRIES.map(([color, swatch]) => (
+            {COMMENT_COLOR_SPECS.map((spec) => (
               <button
-                aria-label={t(HIGHLIGHT_COLOR_LABEL_KEYS[color])}
+                aria-label={t(spec.i18nKey)}
                 className={cn(
                   "mx-0.5 size-4 cursor-pointer rounded-full border transition-transform hover:scale-110 active:scale-95",
-                  swatch.dotClass,
+                  spec.dotClass,
                 )}
-                key={color}
+                key={spec.color}
                 onClick={() => {
-                  onCreateHighlight({
+                  onCreateComment({
                     quote: overlayState.anchor.quote,
                     prefixContext: overlayState.prefixContext,
                     suffixContext: overlayState.suffixContext,
-                    color,
+                    color: spec.color,
                   });
                   onClose();
                 }}

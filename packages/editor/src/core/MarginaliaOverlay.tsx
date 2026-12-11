@@ -1,60 +1,88 @@
 "use client";
 
-import type { HighlightId } from "@inkade/core";
+import type { EntityCommentId } from "@inkade/core";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { readBindingQuote } from "./ade-status.ts";
 import { MarginaliaBatchBar } from "./MarginaliaBatchBar.tsx";
 import { MarginaliaBatchHeaderToggle } from "./MarginaliaStatusFilterBar.tsx";
 import { MarginaliaSurface } from "./marginalia-surfaces.tsx";
 import {
-  computeMarginaliaLayout,
+  COMMENT_COLOR_SPECS,
+  COMMENT_COLOR_SPEC_MAP,
+  getCommentColorSpec,
+  normalizeCommentColor,
+  type CommentColorSpec,
+} from "./marginalia-colors.ts";
+import {
   estimateMarginaliaCardHeight,
-  filterMarginaliaHighlights,
+  filterMarginaliaComments,
+  formatCommentsReviewMarkdown,
   formatThreadReceiptInfo,
-  HIGHLIGHT_COLOR_SWATCHES,
   matchHighlightAnchor,
-  partitionMarginaliaHighlights,
-  resolveHighlightBinding,
-  resolveMarginaliaCollisions,
+  partitionMarginaliaComments,
+  readCommentMarkId,
+  resolveCommentBinding,
   type AnchorMatchResult,
   type AnchorSpec,
+  type BatchSendCommentsMode,
+  type CommentWakeDeliveryTarget,
+  type DispatchEntityCommentResult,
   type EstimateMarginaliaHeightOptions,
-  type MarginaliaAnchorPosition,
   type MarginaliaDeliveryReceipt,
-  type MarginaliaLayoutItem,
-  type MarginaliaPositionedItem,
   type MarginaliaReceiptSummary,
   type MarginaliaStatusFilter,
-  type ResolveMarginaliaCollisionOptions,
 } from "./marginalia-helpers.ts";
-import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
+import {
+  computeMarginaliaLayout,
+  resolveMarginaliaCollisions,
+  type MarginaliaAnchorPosition,
+  type MarginaliaLayoutItem,
+  type MarginaliaPositionedItem,
+  type ResolveMarginaliaCollisionOptions,
+} from "./marginalia-layout.ts";
+import type {
+  CommentReplyMentionContext,
+  LinkedCommentTaskSummary,
+  MarginaliaOverlayProps,
+} from "./marginalia-overlay-props.ts";
 import { useMarginaliaCardMeasurements } from "./useMarginaliaCardMeasurements.ts";
 import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
 
 export type {
-  LinkedHighlightTaskSummary,
+  CommentReplyMentionContext,
+  LinkedCommentTaskSummary,
   MarginaliaOverlayProps,
-} from "./marginalia-overlay-props.ts";
+};
 
 export {
   MarginaliaInlineLayer,
-  resolveClickedHighlightMark,
+  resolveClickedCommentMark,
   type MarginaliaInlineAnchorTarget,
 } from "./MarginaliaInlinePopover.tsx";
 
 export {
+  COMMENT_COLOR_SPECS,
+  COMMENT_COLOR_SPEC_MAP,
   computeMarginaliaLayout,
   estimateMarginaliaCardHeight,
-  filterMarginaliaHighlights,
+  filterMarginaliaComments,
+  formatCommentsReviewMarkdown,
   formatThreadReceiptInfo,
-  HIGHLIGHT_COLOR_SWATCHES,
+  getCommentColorSpec,
   matchHighlightAnchor,
-  partitionMarginaliaHighlights,
-  resolveHighlightBinding,
+  normalizeCommentColor,
+  partitionMarginaliaComments,
+  readCommentMarkId,
+  resolveCommentBinding,
   resolveMarginaliaCollisions,
   type AnchorMatchResult,
   type AnchorSpec,
+  type BatchSendCommentsMode,
+  type CommentColorSpec,
+  type CommentWakeDeliveryTarget,
+  type DispatchEntityCommentResult,
   type EstimateMarginaliaHeightOptions,
   type MarginaliaAnchorPosition,
   type MarginaliaDeliveryReceipt,
@@ -65,19 +93,24 @@ export {
   type ResolveMarginaliaCollisionOptions,
 };
 
+const EMPTY_REPLIES: Readonly<Record<string, readonly import("@inkade/core").EntityCommentRecord[]>> = {};
+const EMPTY_BINDINGS: readonly import("@inkade/core").AdeThreadBinding[] = [];
+const EMPTY_SESSIONS: readonly import("@inkade/core").BridgeSessionRecord[] = [];
+const EMPTY_RECEIPTS: Readonly<Record<string, MarginaliaDeliveryReceipt>> = {};
+
 /**
  * Marginalia rail (desktop outer margin column) and inline (mobile) surfaces.
- * Rail surface filters out whole-document discussions (`anchorKind === "document"`),
+ * Rail surface filters out whole-entity discussions (`anchorKind === "entity"`),
  * leaving them in Inspector Tab 2; mobile inline mode includes both.
  */
 export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactElement | null {
   const {
-    highlights,
-    commentsByHighlightId = {},
-    bindings = [],
-    bridgeSessions = [],
+    comments,
+    repliesByCommentId = EMPTY_REPLIES,
+    bindings = EMPTY_BINDINGS,
+    bridgeSessions = EMPTY_SESSIONS,
     anchorPositions,
-    deliveryReceipts = {},
+    deliveryReceipts = EMPTY_RECEIPTS,
     readOnly = false,
     onAddComment,
     onSendToAgent,
@@ -85,29 +118,29 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     docTitle = "",
     docMarkdown,
     batchSending = false,
-    onBatchSendHighlights,
+    onBatchSendComments,
     mode = "rail",
     className,
   } = props;
-  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<EntityCommentId | null>(null);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const { measuredHeights, getCardRefCallback } = useMarginaliaCardMeasurements();
 
-  const { anchoredHighlights } = useMemo(
-    () => partitionMarginaliaHighlights(highlights),
-    [highlights],
+  const { anchoredComments } = useMemo(
+    () => partitionMarginaliaComments(comments),
+    [comments],
   );
-  const surfaceHighlights = mode === "rail" ? anchoredHighlights : highlights;
+  const surfaceComments = mode === "rail" ? anchoredComments : comments;
 
   const selection = useMarginaliaSelection({
-    highlights: surfaceHighlights,
-    commentsByHighlightId,
+    comments: surfaceComments,
+    repliesByCommentId,
     readOnly,
     statusFilter: props.statusFilter,
     onStatusFilterChange: props.onStatusFilterChange,
     docTitle,
     docMarkdown,
-    onBatchSendHighlights,
+    onBatchSendComments,
   });
 
   const onlineBridgeSessions = useMemo(
@@ -115,47 +148,47 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     [bridgeSessions],
   );
   const anchoredBindings = useMemo(
-    () => bindings.filter((binding) => Boolean(binding.selectionAnchor?.quote)),
+    () => bindings.filter((binding) => Boolean(readBindingQuote(binding))),
     [bindings],
   );
 
-  const toggleExpandedId = useCallback((highlightId: HighlightId, currentlyExpanded: boolean) => {
+  const toggleExpandedId = useCallback((commentId: EntityCommentId, currentlyExpanded: boolean) => {
     setExpandedIds((prev) => {
       const next = new Set(prev);
-      if (currentlyExpanded) next.delete(highlightId);
-      else next.add(highlightId);
+      if (currentlyExpanded) next.delete(commentId);
+      else next.add(commentId);
       return next;
     });
   }, []);
 
-  const { anchoredCards, orphanHighlights } = useMemo(
+  const { anchoredCards, orphanComments } = useMemo(
     () =>
       computeMarginaliaLayout({
-        filteredHighlights: selection.filteredHighlights,
+        filteredComments: selection.filteredComments,
         anchoredBindings,
         anchorPositions,
-        commentsByHighlightId,
+        repliesByCommentId,
         measuredHeights,
         hasReplyForm: !readOnly && Boolean(onAddComment || onSendToAgent),
         deliveryReceipts,
         bindings,
-        activeHighlightId: props.activeHighlightId,
-        editingHighlightId,
-        expandedHighlightIds: expandedIds,
+        activeCommentId: props.activeCommentId,
+        editingCommentId,
+        expandedCommentIds: expandedIds,
       }),
     [
-      selection.filteredHighlights,
+      selection.filteredComments,
       anchoredBindings,
       anchorPositions,
-      commentsByHighlightId,
+      repliesByCommentId,
       measuredHeights,
       readOnly,
       onAddComment,
       onSendToAgent,
       deliveryReceipts,
       bindings,
-      props.activeHighlightId,
-      editingHighlightId,
+      props.activeCommentId,
+      editingCommentId,
       expandedIds,
     ],
   );
@@ -166,20 +199,20 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     getCardRefCallback,
     selectable: selection.selectable,
     selectedIds: selection.selectedIds,
-    onToggleSelected: selection.toggleSelectHighlight,
-    editingHighlightId,
-    onEditingHighlightChange: setEditingHighlightId,
+    onToggleSelected: selection.toggleSelectComment,
+    editingCommentId,
+    onEditingCommentChange: setEditingCommentId,
     expandedIds,
     onToggleExpandedId: toggleExpandedId,
   });
 
-  if (surfaceHighlights.length === 0 && anchoredBindings.length === 0) return null;
+  if (surfaceComments.length === 0 && anchoredBindings.length === 0) return null;
 
   const batchHeaderToggle = selection.selectable ? (
     <MarginaliaBatchHeaderToggle
       allOpenSelected={selection.allOpenSelected}
       onToggleAll={selection.handleSelectAllOpen}
-      openCount={selection.openHighlights.length}
+      openCount={selection.openComments.length}
     />
   ) : null;
 
@@ -187,7 +220,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     <MarginaliaBatchBar
       batchSending={batchSending}
       copiedBatch={selection.copiedBatch}
-      hasBatchSend={Boolean(onBatchSendHighlights)}
+      hasBatchSend={Boolean(onBatchSendComments)}
       onBatchSend={(sendMode) => void selection.handleBatchSend(sendMode)}
       onClearSelection={selection.clearSelection}
       onCopyChecklist={selection.handleCopyBatchChecklist}
@@ -202,13 +235,13 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
       batchBar={batchBarNode}
       batchHeaderToggle={batchHeaderToggle}
       className={className}
-      filteredHighlights={selection.filteredHighlights}
+      comments={surfaceComments}
+      filteredComments={selection.filteredComments}
       getCardRefCallback={getCardRefCallback}
-      highlights={surfaceHighlights}
       mode={mode}
       onOpenBinding={onOpenBinding}
       onStatusFilterChange={selection.setStatusFilter}
-      orphanHighlights={orphanHighlights}
+      orphanComments={orphanComments}
       renderCard={renderCard}
       statusFilter={selection.statusFilter}
     />

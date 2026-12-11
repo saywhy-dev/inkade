@@ -84,4 +84,53 @@ describe("MarkdownComponents safe URI decoding", () => {
     expect(html).not.toContain("<script>");
     expect(html).not.toContain('node="[object Object]"');
   });
+
+  it("renders ```inkade-task``` blocks with live resolved state and graceful missing-task fallback", () => {
+    const md = [
+      "```inkade-task",
+      "id: tsk_live_1",
+      "title: Verify Reader task embed",
+      "display: card",
+      "```",
+      "",
+      "```inkade-task",
+      "id: tsk_missing_99",
+      "title: Missing or unauthorized task",
+      "display: compact",
+      "```",
+    ].join("\n");
+
+    const html = renderToStaticMarkup(
+      <InkadeI18nProvider>
+        <MemoizedMarkdownProse
+          bindings={[]}
+          docsByKey={new Map()}
+          readOnly
+          renderedMarkdown={md}
+          resolveTask={(taskId) =>
+            taskId === "tsk_live_1"
+              ? {
+                  id: "tsk_live_1",
+                  taskKey: "INK-42",
+                  title: "Verify Reader task embed live",
+                  priority: "p1",
+                  statusName: "In Progress",
+                  statusCategory: "started",
+                }
+              : null
+          }
+          spaceById={new Map()}
+          theme="light"
+        />
+      </InkadeI18nProvider>,
+    );
+
+    expect(html).toContain('data-testid="inkade-task-block"');
+    expect(html).toContain("INK-42");
+    expect(html).toContain("Verify Reader task embed live");
+    expect(html).toContain("In Progress");
+    expect(html).toContain('data-testid="inkade-task-fallback"');
+    expect(html).toContain("Missing or unauthorized task");
+    expect(html).toContain("Task not found or no access");
+  });
 });

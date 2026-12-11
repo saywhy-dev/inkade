@@ -1,6 +1,6 @@
 "use client";
 
-import type { DocumentHighlight } from "@inkade/core";
+import type { EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
@@ -8,21 +8,22 @@ import type { MarginaliaStatusFilter } from "./marginalia-helpers.ts";
 
 /** All / open / resolved segmented filter with live counts. */
 export function MarginaliaFilterBar({
-  highlights,
+  comments,
   statusFilter,
   onChange,
 }: {
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly statusFilter: MarginaliaStatusFilter;
   readonly onChange: (next: MarginaliaStatusFilter) => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  if (highlights.length === 0) return null;
-  const openCount = highlights.filter((hl) => hl.status !== "resolved").length;
+  const activeComments = comments.filter((c) => c.deletedAt === null && c.parentId === null);
+  if (activeComments.length === 0) return null;
+  const openCount = activeComments.filter((c) => c.status !== "resolved").length;
   const filterItems: readonly { readonly key: MarginaliaStatusFilter; readonly label: string }[] = [
-    { key: "all", label: `${t("reader.commentFilterAll")} (${highlights.length})` },
+    { key: "all", label: `${t("reader.commentFilterAll")} (${activeComments.length})` },
     { key: "open", label: `${t("reader.commentFilterOpen")} (${openCount})` },
-    { key: "resolved", label: `${t("reader.commentFilterResolved")} (${highlights.length - openCount})` },
+    { key: "resolved", label: `${t("reader.commentFilterResolved")} (${activeComments.length - openCount})` },
   ];
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid="marginalia-status-filter">

@@ -310,7 +310,7 @@ describe("Article slash catalog Linear parity", () => {
     domEnv = null;
   });
 
-  it("keeps 18 commands in 4 contiguous groups while exact-id search still wins", () => {
+  it("keeps 19 commands in 4 contiguous groups while exact-id search still wins", () => {
     const editor = createFullArticleEditor("Hello");
     activeEditor = editor;
     const commands = buildArticleSlashCommands({
@@ -324,7 +324,7 @@ describe("Article slash catalog Linear parity", () => {
       onInsertBindingChip: () => undefined,
     });
 
-    expect(commands).toHaveLength(18);
+    expect(commands).toHaveLength(19);
     const categories = commands.map((command) => command.category);
     expect(categories.filter((category, index) => index === 0 || category !== categories[index - 1])).toEqual([
       "basic",
@@ -351,5 +351,6 @@ describe("Article slash catalog Linear parity", () => {
     expect(rank("math")[0]).toBe("math");
     expect(rank("toggle")[0]).toBe("toggle");
     expect(rank("view")[0]).toBe("inkade-view");
+    expect(rank("task")[0]).toBe("task");
   });
 });

@@ -106,6 +106,50 @@ export function remarkInkadeCallouts(): (tree: MdastRoot) => void {
   };
 }
 
+export function remarkInkadeAgentMentions(): (tree: MdastRoot) => void {
+  const walkChildren = (children: MdastNode[]): void => {
+    for (let i = 0; i < children.length; i += 1) {
+      const curr = children[i];
+      if (!curr) continue;
+      const next = children[i + 1];
+      if (
+        curr.type === "text" &&
+        typeof curr.value === "string" &&
+        next?.type === "link" &&
+        typeof next.url === "string" &&
+        next.url.startsWith("binding:") &&
+        /(?:^|\s)@$/.test(curr.value)
+      ) {
+        const bindingId = next.url.slice("binding:".length).trim();
+        if (bindingId) {
+          curr.value = curr.value.slice(0, -1);
+          next.url = `ade-thread:${encodeURIComponent(bindingId)}`;
+          const firstChild = next.children?.[0];
+          if (firstChild && firstChild.type === "text" && typeof firstChild.value === "string") {
+            if (!firstChild.value.startsWith("@")) {
+              firstChild.value = `@${firstChild.value}`;
+            }
+          } else {
+            next.children = [{ type: "text", value: `@${bindingId}` }];
+          }
+          if (!curr.value) {
+            children.splice(i, 1);
+            i -= 1;
+          }
+          continue;
+        }
+      }
+      if (Array.isArray(curr.children)) {
+        walkChildren(curr.children);
+      }
+    }
+  };
+  return (tree: MdastRoot) => {
+    if (!Array.isArray(tree.children)) return;
+    walkChildren(tree.children);
+  };
+}
+
 /**
  * Lightweight zero-heavy-dep remark plugins shared by `@inkade/editor/render` (`<InkadeRichText>`)
  * without statically importing `remark-math` or `rehype-katex`.
@@ -121,6 +165,7 @@ export function createInkadeLightRemarkPlugins(options?: {
       remarkInkadeCallouts,
       remarkInkadeHighlights,
       remarkInkadeWikilinks,
+      remarkInkadeAgentMentions,
     );
   }
   return plugins;
@@ -137,7 +182,12 @@ export function createInkadeMarkdownUrlTransform(options?: {
   return (url: string): string => {
     const trimmed = url.trim();
     if (!trimmed || trimmed.startsWith("//")) return "";
-    if (allowInkadeSchemes && (trimmed.startsWith("wikilink:") || trimmed.startsWith("ade-thread:"))) {
+    if (
+      allowInkadeSchemes &&
+      (trimmed.startsWith("wikilink:") ||
+        trimmed.startsWith("ade-thread:") ||
+        trimmed.startsWith("binding:"))
+    ) {
       return trimmed;
     }
     return isSafeExportHref(trimmed) || isSafeExternalDeepLink(trimmed) ? trimmed : "";

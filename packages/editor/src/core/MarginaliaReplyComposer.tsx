@@ -4,147 +4,39 @@ import type {
   AdeThreadBinding,
   BridgeSessionId,
   BridgeSessionRecord,
-  HighlightComment,
-  HighlightId,
+  EntityCommentId,
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import { BotIcon, SendIcon, UserIcon, UsersIcon } from "@inkade/ui/icons";
+import { Badge, Button, HostBrandIcon } from "@inkade/ui";
+import { AtSignIcon, CloseIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { formatCompactTimeHm } from "./editor-formatters.ts";
-import { formatCompactWorkspacePath, type MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
+import { useMemo, useState } from "react";
 import {
-  getMarginaliaSlots,
-  type MarginaliaComposerSlotProps,
-  type MarginaliaRichTextSlotProps,
-} from "./marginalia-slots.tsx";
+  applyAgentMentionSelection,
+  buildAgentMentionCandidates,
+  buildStructuredCommentReplyPayload,
+  detectAgentMentionTrigger,
+  formatAgentMentionMarkdown,
+  type AgentMentionCandidate,
+  type StructuredCommentMentionOutput,
+} from "./agent-mention.ts";
+import type { MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
+import {
+  AgentMentionInlineMenu,
+  BridgeSessionPickerPopover,
+  EntityCommentReplyThread,
+  resolveEffectiveDispatchTarget,
+} from "./MarginaliaReplyParts.tsx";
+import { getMarginaliaSlots, type MarginaliaComposerSlotProps } from "./marginalia-slots.tsx";
 
-export function HighlightCommentThread({
-  comments,
-  RichTextSlot,
-}: {
-  readonly comments: readonly HighlightComment[];
-  readonly RichTextSlot?: React.ComponentType<MarginaliaRichTextSlotProps> | undefined;
-}): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
-  if (comments.length === 0) return null;
-
-  const MarkdownView = RichTextSlot ?? getMarginaliaSlots().RichText;
-
-  return (
-    <div className="mt-2 flex flex-col divide-y divide-border/50 border-t border-border/50 pt-1.5" data-testid="highlight-comment-list">
-      {comments.map((comment) => {
-        const authorLabel =
-          comment.authorType === "agent"
-            ? comment.authorName || t("reader.authorAgent")
-            : comment.authorType === "collaborator"
-              ? comment.authorName || t("reader.authorCollaborator")
-              : t("reader.authorOwner");
-        return (
-          <div
-            className={cn(
-              "px-1.5 py-1.5 text-[11px]",
-              comment.authorType === "agent"
-                ? "bg-primary/[0.04] text-foreground"
-                : comment.authorType === "collaborator"
-                  ? "bg-amber-500/[0.06] text-foreground"
-                  : "bg-muted/25 text-foreground",
-            )}
-            key={comment.id}
-          >
-            <div className="mb-0.5 flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
-                {comment.authorType === "agent" ? (
-                  <BotIcon className="size-3 text-primary" />
-                ) : comment.authorType === "collaborator" ? (
-                  <UsersIcon className="size-3 text-amber-600 dark:text-amber-400" />
-                ) : (
-                  <UserIcon className="size-3" />
-                )}
-                <span>{authorLabel}</span>
-              </span>
-              <span className="tabular-nums">{formatCompactTimeHm(comment.createdAt)}</span>
-            </div>
-            <MarkdownView
-              compact
-              markdown={comment.bodyMarkdown}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function BridgeSessionPickerPopover({
-  onlineBridgeSessions,
-  sessionPickerOpen,
-  isSending,
-  onSessionPickerOpenChange,
-  onDispatchToAgent,
-}: {
-  readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
-  readonly sessionPickerOpen: boolean;
-  readonly isSending: boolean;
-  readonly onSessionPickerOpenChange: (open: boolean) => void;
-  readonly onDispatchToAgent: (options?: {
-    readonly bridgeSessionId?: BridgeSessionId | null | undefined;
-    readonly bindingId?: ThreadBindingId | null | undefined;
-  }) => Promise<void>;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <Popover onOpenChange={onSessionPickerOpenChange} open={sessionPickerOpen}>
-      <PopoverTrigger
-        render={
-          <Button disabled={isSending} loading={isSending} size="xs" type="button" variant="secondary">
-            <SendIcon className="size-3" />
-            {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
-          </Button>
-        }
-      />
-      <PopoverPopup align="end" className="w-72 bg-popover p-1.5 shadow-[var(--inkade-shadow-overlay)]" sideOffset={6}>
-        <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">{t("reader.selectTargetSession")}</p>
-        <div className="flex flex-col gap-0.5">
-          {onlineBridgeSessions.map((session) => {
-            const sessionTitle =
-              session.harnessName.trim().toLowerCase() === session.adeKind.trim().toLowerCase()
-                ? session.harnessName
-                : `${session.harnessName} (${session.adeKind})`;
-            return (
-              <button
-                className="flex w-full cursor-pointer flex-col rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent"
-                key={session.id}
-                onClick={() => void onDispatchToAgent({ bridgeSessionId: session.id })}
-                type="button"
-              >
-                <span className="font-medium text-foreground">{sessionTitle}</span>
-                {session.workspacePath && (
-                  <span className="truncate text-[10px] text-muted-foreground" title={session.workspacePath}>
-                    {formatCompactWorkspacePath(session.workspacePath)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          <button
-            className="mt-1 flex w-full cursor-pointer items-center rounded-md border-t border-border/60 px-2 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={() => void onDispatchToAgent()}
-            type="button"
-          >
-            {t("reader.unownedQueueOption")}
-          </button>
-        </div>
-      </PopoverPopup>
-    </Popover>
-  );
-}
+export { EntityCommentReplyThread };
 
 export interface MarginaliaReplyComposerProps {
-  readonly highlightId: HighlightId;
+  readonly commentId: EntityCommentId;
   readonly replyDraft: string;
   readonly boundThread: AdeThreadBinding | null;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly sessionPickerOpen: boolean;
   readonly isReplying: boolean;
@@ -154,22 +46,22 @@ export interface MarginaliaReplyComposerProps {
   readonly canSendToAgent: boolean;
   readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;
   readonly onReplyDraftChange: (next: string) => void;
-  readonly onSubmitReply: () => Promise<void>;
-  /**
-   * Host-owned send-key policy. When provided, the composer stops submitting on its own and the
-   * host decides (e.g. `Enter` vs `⌘+Enter`) while this component still guards IME + IME resets.
-   */
+  readonly onSubmitReply: (structured: StructuredCommentMentionOutput) => Promise<void>;
   readonly shouldSubmitOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
   readonly onSessionPickerOpenChange: (open: boolean) => void;
   readonly onDispatchToAgent: (options?: {
     readonly bridgeSessionId?: BridgeSessionId | null | undefined;
     readonly bindingId?: ThreadBindingId | null | undefined;
+    readonly mentionBindingId?: ThreadBindingId | null | undefined;
   }) => Promise<void>;
 }
+
+const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
 
 export function MarginaliaReplyComposer({
   replyDraft,
   boundThread,
+  bindings = EMPTY_BINDINGS,
   onlineBridgeSessions,
   sessionPickerOpen,
   isReplying,
@@ -186,18 +78,60 @@ export function MarginaliaReplyComposer({
 }: MarginaliaReplyComposerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const MarkdownComposer = ComposerSlot ?? getMarginaliaSlots().MarkdownComposer;
-  const submitReply = (): void => {
-    if (replyDraft.trim() && canAddComment) {
-      void onSubmitReply();
+  const [selectedMentionBindingId, setSelectedMentionBindingId] = useState<ThreadBindingId | null>(null);
+  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
+
+  const mentionCandidates = useMemo(() => buildAgentMentionCandidates(bindings), [bindings]);
+  const activeTrigger = useMemo(() => detectAgentMentionTrigger(replyDraft), [replyDraft]);
+  const filteredMentionCandidates = useMemo(
+    () => (activeTrigger ? buildAgentMentionCandidates(bindings, activeTrigger.query) : mentionCandidates),
+    [activeTrigger, bindings, mentionCandidates],
+  );
+  const structuredPayload = useMemo(
+    () => buildStructuredCommentReplyPayload({ bodyMarkdown: replyDraft, selectedBindingId: selectedMentionBindingId, bindings }),
+    [bindings, replyDraft, selectedMentionBindingId],
+  );
+  const selectedMentionCandidate = useMemo(
+    () =>
+      structuredPayload.mentionBindingId
+        ? mentionCandidates.find((c) => c.bindingId === structuredPayload.mentionBindingId) ?? null
+        : null,
+    [mentionCandidates, structuredPayload.mentionBindingId],
+  );
+
+  const showMentionMenu = (Boolean(activeTrigger) && mentionCandidates.length > 0) || mentionPickerOpen;
+  const effectiveDispatchBindingId = resolveEffectiveDispatchTarget(structuredPayload, boundThread);
+
+  const handleSelectMentionCandidate = (candidate: AgentMentionCandidate): void => {
+    if (activeTrigger) {
+      const applied = applyAgentMentionSelection({ draft: replyDraft, trigger: activeTrigger, candidate });
+      onReplyDraftChange(applied.nextDraft);
+      setSelectedMentionBindingId(applied.mentionBindingId);
+    } else {
+      const prefix = replyDraft && !replyDraft.endsWith(" ") ? `${replyDraft} ` : replyDraft;
+      onReplyDraftChange(`${prefix}${formatAgentMentionMarkdown(candidate)} `);
+      setSelectedMentionBindingId(candidate.bindingId);
     }
+    setMentionPickerOpen(false);
+  };
+
+  const submitReply = (): void => {
+    if (!replyDraft.trim() || !canAddComment) return;
+    void onSubmitReply(structuredPayload)
+      .then(() => {
+        setSelectedMentionBindingId(null);
+        setMentionPickerOpen(false);
+      })
+      .catch(() => {
+        /* intentional-fallback: caller handles error feedback */
+      });
   };
 
   return (
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2">
       <div
         onKeyDown={(event) => {
-          if (!shouldSubmitOnKeyDown || !shouldSubmitOnKeyDown(event)) return;
-          if (!replyDraft.trim() || !canAddComment) return;
+          if (!shouldSubmitOnKeyDown || !shouldSubmitOnKeyDown(event) || !replyDraft.trim() || !canAddComment) return;
           event.preventDefault();
           submitReply();
         }}
@@ -212,18 +146,73 @@ export function MarginaliaReplyComposer({
           variant="borderless"
         />
       </div>
+
+      {showMentionMenu && (
+        <AgentMentionInlineMenu
+          candidates={filteredMentionCandidates}
+          onSelectCandidate={handleSelectMentionCandidate}
+        />
+      )}
+
+      {selectedMentionCandidate && (
+        <div className="flex items-center gap-1" data-testid="marginalia-selected-agent-mention">
+          <Badge size="sm" variant="info">
+            <HostBrandIcon className="size-3" kind={selectedMentionCandidate.adeKind} variant="mono" />
+            <span>@{selectedMentionCandidate.label}</span>
+          </Badge>
+          <button
+            aria-label={t("editor.agentMentionClearAria")}
+            className="inline-flex cursor-pointer items-center text-muted-foreground hover:text-foreground"
+            onClick={() => setSelectedMentionBindingId(null)}
+            type="button"
+          >
+            <CloseIcon className="size-3" />
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-1">
         <div className="flex items-center gap-1">
           {canAddComment && (
-            <Button disabled={!replyDraft.trim() || isReplying} loading={isReplying} onClick={() => void onSubmitReply()} size="xs" type="button" variant="ghost">
+            <Button disabled={!replyDraft.trim() || isReplying} loading={isReplying} onClick={submitReply} size="xs" type="button" variant="ghost">
               {t("reader.addReply")}
+            </Button>
+          )}
+          {mentionCandidates.length > 0 && (
+            <Button
+              aria-expanded={mentionPickerOpen}
+              data-testid="marginalia-mention-agent-trigger"
+              onClick={() => setMentionPickerOpen((prev) => !prev)}
+              size="xs"
+              title={t("editor.agentMentionTriggerLabel")}
+              type="button"
+              variant={mentionPickerOpen ? "secondary" : "ghost"}
+            >
+              <AtSignIcon className="size-3" />
+              <span>{t("editor.agentMentionButtonLabel")}</span>
             </Button>
           )}
         </div>
 
         {canSendToAgent &&
-          (boundThread || onlineBridgeSessions.length === 0 ? (
-            <Button disabled={isSending} loading={isSending} onClick={() => void onDispatchToAgent(boundThread ? { bindingId: boundThread.id } : undefined)} size="xs" type="button" variant="secondary">
+          (effectiveDispatchBindingId || onlineBridgeSessions.length === 0 ? (
+            <Button
+              disabled={isSending}
+              loading={isSending}
+              onClick={() =>
+                void onDispatchToAgent(
+                  effectiveDispatchBindingId
+                    ? {
+                        bindingId: effectiveDispatchBindingId,
+                        ...(structuredPayload.mentionBindingId ? { mentionBindingId: structuredPayload.mentionBindingId } : {}),
+                      }
+                    : undefined,
+                )
+              }
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
               <SendIcon className="size-3" />
               {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
             </Button>

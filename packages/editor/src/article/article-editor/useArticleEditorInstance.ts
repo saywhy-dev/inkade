@@ -1,13 +1,14 @@
 import {
   sanitizeSerializedMarkdown,
   type AdeThreadBinding,
-  type DocumentHighlight,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
 } from "@inkade/core";
 import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import { inkadeHighlightsDecorationKey } from "../extensions/highlights-decoration.ts";
@@ -27,13 +28,16 @@ export interface LatestArticleEditorPropsSnapshot {
   onFocusTitle: (() => void) | undefined;
   onOpenBinding: ((binding: AdeThreadBinding) => void) | undefined;
   onOpenWikilink: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  resolveTask: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  onToggleTaskComplete: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  onOpenTask: ((taskId: string) => void) | undefined;
   emptyPlaceholder: string;
   focusedPlaceholder: string;
   docVersion: number;
   bindingMap: Map<string, AdeThreadBinding>;
-  highlights: readonly DocumentHighlight[];
-  activeHighlightId: HighlightId | null;
-  hoveredHighlightId: HighlightId | null;
+  comments: readonly EntityCommentRecord[];
+  activeCommentId: EntityCommentId | null;
+  hoveredCommentId: EntityCommentId | null;
 }
 
 export interface UseArticleEditorInstanceOptions {
@@ -41,9 +45,12 @@ export interface UseArticleEditorInstanceOptions {
   readonly incomingMarkdown: string;
   readonly docVersion: number;
   readonly bindings: readonly AdeThreadBinding[];
-  readonly highlights: readonly DocumentHighlight[];
-  readonly activeHighlightId: HighlightId | null;
-  readonly hoveredHighlightId: HighlightId | null;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly activeCommentId: EntityCommentId | null;
+  readonly hoveredCommentId: EntityCommentId | null;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly readOnly: boolean;
   readonly mode: "rich" | "source";
   readonly sourceDraft: string;
@@ -72,9 +79,12 @@ export function useArticleEditorInstance({
   incomingMarkdown,
   docVersion,
   bindings,
-  highlights,
-  activeHighlightId,
-  hoveredHighlightId,
+  comments,
+  activeCommentId,
+  hoveredCommentId,
+  resolveTask,
+  onToggleTaskComplete,
+  onOpenTask,
   readOnly,
   mode,
   t,
@@ -103,13 +113,16 @@ export function useArticleEditorInstance({
     onFocusTitle,
     onOpenBinding,
     onOpenWikilink,
+    resolveTask,
+    onToggleTaskComplete,
+    onOpenTask,
     emptyPlaceholder: t("editor.placeholder"),
     focusedPlaceholder: t("editor.placeholderFocused"),
     docVersion,
     bindingMap: new Map(bindings.map((b) => [b.id, b])),
-    highlights,
-    activeHighlightId,
-    hoveredHighlightId,
+    comments,
+    activeCommentId,
+    hoveredCommentId,
   });
 
   useEffect(() => {
@@ -120,13 +133,16 @@ export function useArticleEditorInstance({
       onFocusTitle,
       onOpenBinding,
       onOpenWikilink,
+      resolveTask,
+      onToggleTaskComplete,
+      onOpenTask,
       emptyPlaceholder: t("editor.placeholder"),
       focusedPlaceholder: t("editor.placeholderFocused"),
       docVersion,
       bindingMap: new Map(bindings.map((b) => [b.id, b])),
-      highlights,
-      activeHighlightId,
-      hoveredHighlightId,
+      comments,
+      activeCommentId,
+      hoveredCommentId,
     };
   });
 
@@ -160,9 +176,13 @@ export function useArticleEditorInstance({
           getEmptyDocPlaceholder: () => latestPropsRef.current.emptyPlaceholder,
           getFocusedLinePlaceholder: () => latestPropsRef.current.focusedPlaceholder,
           getBindingById: (id) => latestPropsRef.current.bindingMap.get(id),
-          getHighlights: () => latestPropsRef.current.highlights,
-          getActiveHighlightId: () => latestPropsRef.current.activeHighlightId,
-          getHoveredHighlightId: () => latestPropsRef.current.hoveredHighlightId,
+          getComments: () => latestPropsRef.current.comments,
+          getActiveCommentId: () => latestPropsRef.current.activeCommentId,
+          getHoveredCommentId: () => latestPropsRef.current.hoveredCommentId,
+          resolveTask: (taskId) => latestPropsRef.current.resolveTask?.(taskId),
+          onToggleTaskComplete: (taskId, nextCompleted) =>
+            latestPropsRef.current.onToggleTaskComplete?.(taskId, nextCompleted),
+          onOpenTask: (taskId) => latestPropsRef.current.onOpenTask?.(taskId),
           onOpenBinding: (binding) => latestPropsRef.current.onOpenBinding?.(binding),
           onOpenWikilink: (target, event) => latestPropsRef.current.onOpenWikilink?.(target, event),
           onFilesDroppedOrPasted: (files, pos) => fileInsertRef.current(files, pos),
@@ -282,7 +302,7 @@ export function useArticleEditorInstance({
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(inkadeHighlightsDecorationKey, true));
-  }, [activeHighlightId, editor, highlights, hoveredHighlightId]);
+  }, [activeCommentId, comments, editor, hoveredCommentId]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

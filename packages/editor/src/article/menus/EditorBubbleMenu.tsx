@@ -1,13 +1,21 @@
 "use client";
 
-import type { HighlightColor, SelectionAnchor } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  CommentColor,
+  HighlightColor,
+  SelectionAnchor,
+  ThreadBindingId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import { type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import type React from "react";
 import { useState } from "react";
+import { getCommentColorSpec } from "../../core/marginalia-colors.ts";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
 import {
   BubbleMenuDrawer,
   CLOSED_BUBBLE_DRAWER,
@@ -27,15 +35,18 @@ import { useBubbleMenuEditorState } from "./use-bubble-menu-editor-state.ts";
 export interface EditorBubbleMenuProps {
   readonly editor: Editor;
   readonly disabled?: boolean | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly onHighlightSelection?: ((input: { readonly quote: string; readonly color: HighlightColor }) => void) | undefined;
-  readonly onCreateHighlight?: ((input: {
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string | undefined;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string | undefined;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
     readonly titleHint: string;
@@ -47,16 +58,15 @@ export interface EditorBubbleMenuProps {
 /**
  * Streamlined 9-slot floating selection toolbar (Linear-density):
  * `[Block ▾] | [B] [I] [S] [</>] | [Link] [Highlight/Note] | [AI ▾] [⋯]`
- * The combined highlight/note entry opens one compact panel: five color swatches, a clear action,
- * and an optional one-line note that submits with Enter. Secondary formatting (Underline, Inline
- * Math, Extract-to-Doc) lives inside `⋯`.
  */
 export function EditorBubbleMenu({
   editor,
   disabled = false,
+  bindings,
   onHighlightSelection,
-  onCreateHighlight,
+  onCreateComment,
   onAskAgent,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
   onOpenAiMenu,
 }: EditorBubbleMenuProps): React.ReactElement {
@@ -69,27 +79,33 @@ export function EditorBubbleMenu({
 
   const editorState = useBubbleMenuEditorState(editor);
   const currentBlockLabel = t(editorState.blockLabelKey);
-  const [highlightColor, setHighlightColor] = useState<HighlightColor>("amber");
+  const [commentColor, setCommentColor] = useState<CommentColor>("amber");
 
-  const applyHighlight = (color: HighlightColor, highlightNote: string): void => {
+  const applyHighlightOrComment = (
+    color: CommentColor,
+    bodyDraft: string,
+    mentionBindingId?: ThreadBindingId,
+  ): void => {
     const anchor = extractSelectionAnchorWithContext(editor, " ");
     if (!anchor) {
       setDrawer(CLOSED_BUBBLE_DRAWER);
       return;
     }
-    const noteMarkdown = highlightNote.trim();
-    if (onCreateHighlight) {
-      onCreateHighlight({
+    const bodyMarkdown = bodyDraft.trim();
+    const markColor = getCommentColorSpec(color).markColor;
+    if (onCreateComment) {
+      onCreateComment({
         quote: anchor.quote,
         prefixContext: anchor.prefixContext,
         suffixContext: anchor.suffixContext,
         color,
-        noteMarkdown: noteMarkdown.length > 0 ? noteMarkdown : undefined,
+        bodyMarkdown: bodyMarkdown.length > 0 ? bodyMarkdown : undefined,
+        ...(mentionBindingId ? { mentionBindingId } : {}),
       });
     } else if (onHighlightSelection) {
-      onHighlightSelection({ quote: anchor.quote, color });
+      onHighlightSelection({ quote: anchor.quote, color: markColor });
     } else {
-      editor.chain().focus().setMark("inkadeHighlight", { color }).run();
+      editor.chain().focus().setMark("inkadeHighlight", { color: markColor }).run();
     }
     setDrawer(CLOSED_BUBBLE_DRAWER);
   };
@@ -121,19 +137,20 @@ export function EditorBubbleMenu({
           drawer={
             drawerKind === "highlight" ? (
               <BubbleHighlightPanel
-                color={highlightColor}
-                onApply={applyHighlight}
+                bindings={bindings}
+                color={commentColor}
+                onApply={applyHighlightOrComment}
                 onClear={handleClearHighlight}
                 onClose={() => setDrawer(CLOSED_BUBBLE_DRAWER)}
-                onColorChange={setHighlightColor}
-                onCreateHighlight={onCreateHighlight}
+                onColorChange={setCommentColor}
+                onCreateComment={onCreateComment}
               />
             ) : (
               <BubbleMenuDrawer
                 drawer={drawer}
                 editor={editor}
                 hasActiveLink={editorState.link}
-                onCreateHighlight={onCreateHighlight}
+                onCreateComment={onCreateComment}
                 onHighlightSelection={onHighlightSelection}
                 setDrawer={setDrawer}
               />
@@ -151,6 +168,7 @@ export function EditorBubbleMenu({
             onAskAgent={onAskAgent}
             onExtractBlockToDocument={onExtractBlockToDocument}
             onOpenAiMenu={onOpenAiMenu}
+            onPromoteChecklistToTask={onPromoteChecklistToTask}
             setDrawer={setDrawer}
           />
         </SelectionActionBar>

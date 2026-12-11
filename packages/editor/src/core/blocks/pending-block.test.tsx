@@ -78,9 +78,9 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
     const binding: AdeThreadBinding = {
       id: asThreadBindingId("bnd_p50_1"),
       workspaceId: asWorkspaceId("ws_default"),
-      documentId: asDocumentId("doc_p50_1"),
-      nodeId: null,
-      selectionAnchor: null,
+      spaceId: asSpaceId("spc_research"),
+      target: { entityType: "document", entityId: "doc_p50_1" },
+      anchor: null,
       adeKind: "codex",
       externalWorkspaceId: null,
       externalThreadId: "thr_abc",
@@ -96,6 +96,11 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
         { id: createId(ID_PREFIXES.agentStep), label: "Scan DB ports", status: "completed", durationMs: 320 },
         { id: createId(ID_PREFIXES.agentStep), label: "Drafting section 1", status: "running" },
       ],
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
     };
 
     const editableHtml = renderToStaticMarkup(
@@ -240,9 +245,9 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
     const binding: AdeThreadBinding = {
       id: asThreadBindingId("bnd_reader_1"),
       workspaceId: asWorkspaceId("ws_default"),
-      documentId: doc.id,
-      nodeId: null,
-      selectionAnchor: null,
+      spaceId: asSpaceId("spc_research"),
+      target: { entityType: "document", entityId: doc.id },
+      anchor: null,
       adeKind: "claude-code",
       externalWorkspaceId: null,
       externalThreadId: "thr_cc_1",
@@ -253,6 +258,11 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       unreadResult: false,
       lastSyncedAt: "2026-11-26T10:00:00.000Z",
       createdAt: "2026-11-26T09:59:00.000Z",
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
     };
 
     const readerHtml = renderToStaticMarkup(

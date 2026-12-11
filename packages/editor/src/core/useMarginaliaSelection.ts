@@ -1,120 +1,113 @@
 "use client";
 
-import {
-  formatHighlightsReviewMarkdown,
-  type BatchSendHighlightsMode,
-  type DocumentHighlight,
-  type HighlightComment,
-  type HighlightId,
-} from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import type { EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCopyFeedback } from "./editor-formatters.ts";
-import { filterMarginaliaHighlights, type MarginaliaStatusFilter } from "./marginalia-helpers.ts";
+import {
+  filterMarginaliaComments,
+  formatCommentsReviewMarkdown,
+  type BatchSendCommentsMode,
+  type MarginaliaStatusFilter,
+} from "./marginalia-helpers.ts";
 
 export interface MarginaliaSelectionOptions {
-  readonly highlights: readonly DocumentHighlight[];
-  readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>>;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly repliesByCommentId: Readonly<Record<string, readonly EntityCommentRecord[]>>;
   readonly readOnly: boolean;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
   readonly docTitle: string;
   readonly docMarkdown?: string | undefined;
-  readonly onBatchSendHighlights?: ((input: {
-    readonly highlightIds: readonly HighlightId[];
-    readonly mode: BatchSendHighlightsMode;
+  readonly onBatchSendComments?: ((input: {
+    readonly commentIds: readonly EntityCommentId[];
+    readonly mode: BatchSendCommentsMode;
   }) => void | Promise<unknown>) | undefined;
 }
 
 /**
- * Status filter + multi-select batch model for the marginalia surface: which open highlights are
+ * Status filter + multi-select batch model for the marginalia surface: which open comments are
  * selected, the clipboard checklist for them, and the batch hand-off to an agent thread.
  */
 export function useMarginaliaSelection({
-  highlights,
-  commentsByHighlightId,
+  comments,
+  repliesByCommentId,
   readOnly,
   statusFilter: statusFilterProp,
   onStatusFilterChange,
   docTitle,
-  docMarkdown,
-  onBatchSendHighlights,
+  onBatchSendComments,
 }: MarginaliaSelectionOptions) {
-  const { i18n } = useInkadeTranslation();
   const [internalFilter, setInternalFilter] = useState<MarginaliaStatusFilter>("all");
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<HighlightId>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EntityCommentId>>(() => new Set());
   const { copied: copiedBatch, copyText: copyBatchText } = useCopyFeedback(1800);
 
   const statusFilter = statusFilterProp ?? internalFilter;
   const setStatusFilter = onStatusFilterChange ?? setInternalFilter;
-  const filteredHighlights = useMemo(
-    () => filterMarginaliaHighlights(highlights, statusFilter),
-    [highlights, statusFilter],
+  const filteredComments = useMemo(
+    () => filterMarginaliaComments(comments, statusFilter),
+    [comments, statusFilter],
   );
-  const openHighlights = useMemo(
-    () => highlights.filter((hl) => hl.status !== "resolved"),
-    [highlights],
+  const openComments = useMemo(
+    () => comments.filter((c) => c.deletedAt === null && c.parentId === null && c.status !== "resolved"),
+    [comments],
   );
 
   useEffect(() => {
     setSelectedIds((prev) => {
       if (prev.size === 0) return prev;
-      const openIdSet = new Set(openHighlights.map((hl) => hl.id));
+      const openIdSet = new Set(openComments.map((c) => c.id));
       let changed = false;
-      const next = new Set<HighlightId>();
+      const next = new Set<EntityCommentId>();
       for (const id of prev) {
         if (openIdSet.has(id)) next.add(id);
         else changed = true;
       }
       return changed ? next : prev;
     });
-  }, [openHighlights]);
+  }, [openComments]);
 
-  const toggleSelectHighlight = useCallback((highlightId: HighlightId) => {
+  const toggleSelectComment = useCallback((commentId: EntityCommentId) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(highlightId)) next.delete(highlightId);
-      else next.add(highlightId);
+      if (next.has(commentId)) next.delete(commentId);
+      else next.add(commentId);
       return next;
     });
   }, []);
 
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
-  const selectable = !readOnly && openHighlights.length > 0;
-  const allOpenSelected = selectedIds.size === openHighlights.length;
-  const selectedHighlightItems = useMemo(
+  const selectable = !readOnly && openComments.length > 0;
+  const allOpenSelected = selectedIds.size === openComments.length;
+  const selectedCommentItems = useMemo(
     () =>
-      openHighlights
-        .filter((hl) => selectedIds.has(hl.id))
-        .map((highlight) => ({ highlight, comments: commentsByHighlightId[highlight.id] ?? [] })),
-    [commentsByHighlightId, openHighlights, selectedIds],
+      openComments
+        .filter((c) => selectedIds.has(c.id))
+        .map((comment) => ({ comment, replies: repliesByCommentId[comment.id] ?? [] })),
+    [openComments, repliesByCommentId, selectedIds],
   );
 
   const handleSelectAllOpen = useCallback(() => {
     setSelectedIds(
-      allOpenSelected ? new Set() : new Set(openHighlights.map((hl) => hl.id)),
+      allOpenSelected ? new Set() : new Set(openComments.map((c) => c.id)),
     );
-  }, [allOpenSelected, openHighlights]);
+  }, [allOpenSelected, openComments]);
 
   const handleCopyBatchChecklist = useCallback(() => {
-    if (selectedHighlightItems.length === 0) return;
-    const locale: "zh-CN" | "en-US" = i18n.language.startsWith("en") ? "en-US" : "zh-CN";
-    const markdown = formatHighlightsReviewMarkdown({
+    if (selectedCommentItems.length === 0) return;
+    const markdown = formatCommentsReviewMarkdown({
       docTitle,
-      contentMarkdown: docMarkdown,
-      items: selectedHighlightItems,
-      locale,
+      items: selectedCommentItems,
     });
     void copyBatchText(markdown);
-  }, [copyBatchText, docMarkdown, docTitle, i18n.language, selectedHighlightItems]);
+  }, [copyBatchText, docTitle, selectedCommentItems]);
 
   const handleBatchSend = useCallback(
-    async (sendMode: BatchSendHighlightsMode) => {
-      if (!onBatchSendHighlights || selectedHighlightItems.length === 0) return;
+    async (sendMode: BatchSendCommentsMode) => {
+      if (!onBatchSendComments || selectedCommentItems.length === 0) return;
       try {
-        await onBatchSendHighlights({
-          highlightIds: selectedHighlightItems.map((item) => item.highlight.id),
+        await onBatchSendComments({
+          commentIds: selectedCommentItems.map((item) => item.comment.id),
           mode: sendMode,
         });
         setSelectedIds(new Set());
@@ -122,20 +115,20 @@ export function useMarginaliaSelection({
         // intentional-fallback: caller surfaces the error toast; keep the selection for retry
       }
     },
-    [onBatchSendHighlights, selectedHighlightItems],
+    [onBatchSendComments, selectedCommentItems],
   );
 
   return {
     statusFilter,
     setStatusFilter,
-    filteredHighlights,
-    openHighlights,
+    filteredComments,
+    openComments,
     selectedIds,
     selectable,
     allOpenSelected,
-    selectedCount: selectedHighlightItems.length,
+    selectedCount: selectedCommentItems.length,
     copiedBatch,
-    toggleSelectHighlight,
+    toggleSelectComment,
     clearSelection,
     handleSelectAllOpen,
     handleCopyBatchChecklist,

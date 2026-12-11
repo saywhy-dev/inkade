@@ -13,6 +13,7 @@ import {
   SigmaIcon,
 } from "@inkade/ui";
 import {
+  CheckSquareIcon,
   ChevronDownIcon,
   ExportIcon,
   HighlighterIcon,
@@ -26,6 +27,8 @@ import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { INLINE_MARK_ACTIONS } from "../../core/editor-actions.ts";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
+import { promoteChecklistItemToTask } from "../../task-embed/checklist-promote.ts";
 import { CLOSED_BUBBLE_DRAWER, type BubbleDrawerState } from "./BubbleMenuDrawers.tsx";
 import type { BubbleMenuEditorState } from "./use-bubble-menu-editor-state.ts";
 
@@ -58,6 +61,7 @@ export interface BubbleMenuControlsProps {
   readonly setDrawer: React.Dispatch<React.SetStateAction<BubbleDrawerState>>;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onOpenAiMenu: () => void;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
     readonly titleHint: string;
@@ -199,9 +203,16 @@ export function BubbleMenuControls({
   setDrawer,
   onAskAgent,
   onOpenAiMenu,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: BubbleMenuControlsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const handlePromoteChecklist = (): void => {
+    if (!onPromoteChecklistToTask) return;
+    void promoteChecklistItemToTask(editor, onPromoteChecklistToTask).catch(() => {
+      /* intentional-fallback: caller handles task promotion error toast */
+    });
+  };
   return (
     <>
       <Button
@@ -272,6 +283,22 @@ export function BubbleMenuControls({
       </Button>
 
       <Separator className="mx-0.5 h-4" orientation="vertical" />
+
+      {editorState.taskItem && onPromoteChecklistToTask ? (
+        <Button
+          aria-label={t("editor.inkadeTaskPromoteAria")}
+          className="gap-1 px-1.5 text-xs font-medium"
+          data-testid="bubble-promote-checklist-btn"
+          onClick={handlePromoteChecklist}
+          size="xs"
+          title={t("editor.inkadeTaskPromoteAria")}
+          type="button"
+          variant="ghost"
+        >
+          <CheckSquareIcon className="size-3.5 text-primary" />
+          <span>{t("editor.inkadeTaskPromoteAction")}</span>
+        </Button>
+      ) : null}
 
       <BubbleMenuAiSection
         editor={editor}

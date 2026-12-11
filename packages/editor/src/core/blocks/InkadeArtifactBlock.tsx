@@ -4,9 +4,9 @@ import type {
   ArtifactSandboxTicket,
   DocumentArtifactId,
   ReaderPaperModePref,
-  SendHighlightToAgentResult,
   SubmitArtifactCommentInput,
 } from "@inkade/core";
+import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, Skeleton } from "@inkade/ui";
 import {
@@ -45,7 +45,7 @@ export interface InkadeArtifactBlockProps {
   readonly onSubmitComment?: ((
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
-  ) => Promise<SendHighlightToAgentResult>) | undefined;
+  ) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
 }
 

@@ -5,8 +5,10 @@ import {
   formatRelativeTime,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
+  INKADE_TASK_FENCE_LANG,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
+  parseInkadeTaskPayload,
   resolveDocumentDisplayTitle,
   safeDecodeUriComponent,
   type AdeThreadBinding,
@@ -15,7 +17,6 @@ import {
   type DocumentId,
   type DocumentStatus,
   type ReaderPaperModePref,
-  type SendHighlightToAgentResult,
   type Space,
   type SubmitArtifactCommentInput,
   type ViewQueryRequestInput,
@@ -52,6 +53,9 @@ import { InkadeInlineMarkdown } from "../../render/InkadeInlineMarkdown.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
 import { InkadeViewBlock } from "../../core/blocks/InkadeViewBlock.tsx";
+import type { DispatchEntityCommentResult } from "../../core/marginalia-helpers.ts";
+import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
+import { InkadeTaskBlock } from "../../task-embed/InkadeTaskBlock.tsx";
 import {
   createInkadeMarkdownUrlTransform,
   createInkadeRehypePlugins,
@@ -75,8 +79,13 @@ export interface MemoizedProseProps {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
+  readonly readOnly?: boolean | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
-  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;
@@ -107,20 +116,26 @@ interface MarkdownCallbacks {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenBindingById?: ((bindingId: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
-  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
 }
 
 interface MarkdownRenderContextValue {
   readonly theme: "light" | "dark";
   readonly paperMode: ReaderPaperModePref;
+  readonly readOnly: boolean;
   readonly docsByKey: ReadonlyMap<string, ReaderWorkspaceDoc>;
   readonly spaceById: ReadonlyMap<string, Pick<Space, "id" | "name" | "color" | "icon">>;
   readonly bindingById: ReadonlyMap<string, AdeThreadBinding>;
+  readonly bindings: readonly AdeThreadBinding[];
   readonly workspaceDocs: readonly ReaderWorkspaceDoc[];
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
+  readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
   readonly calloutTitles: Readonly<Record<GfmCalloutKind, string>>;
   readonly callbacksRef: React.RefObject<MarkdownCallbacks>;
 }
@@ -169,6 +184,88 @@ function extractReactText(node: React.ReactNode): string {
   return "";
 }
 
+function renderInkadeCodeFence(
+  lang: string,
+  rawText: string,
+  theme: "light" | "dark",
+  ctx: MarkdownRenderContextValue | null,
+): React.ReactElement | null {
+  if (lang === "inkade-view") {
+    const snapshot =
+      ctx?.embeddedViewSnapshots?.[rawText] ??
+      ctx?.embeddedViewSnapshots?.[rawText.trim()] ??
+      undefined;
+    const queryInkadeView = ctx?.callbacksRef.current.onQueryInkadeView;
+    return (
+      <InkadeViewBlock
+        embeddedSnapshot={snapshot}
+        onOpenDocument={(id, shareToken) => ctx?.callbacksRef.current.onOpenDocument?.(id, shareToken)}
+        onOpenWikilink={(target, e) => ctx?.callbacksRef.current.onOpenWikilink?.(target, e)}
+        onQueryInkadeView={queryInkadeView ? (spec) => queryInkadeView(spec) : undefined}
+        rawYaml={rawText}
+        spaces={ctx?.spaces}
+        workspaceDocs={ctx?.workspaceDocs}
+      />
+    );
+  }
+  if (lang === INKADE_PENDING_FENCE_LANG) {
+    const parsed = parseInkadePendingPayload(rawText);
+    const matchedBinding = parsed.bindingId ? ctx?.bindingById.get(parsed.bindingId) : undefined;
+    return (
+      <InkadePendingBlock
+        binding={matchedBinding}
+        bindingId={parsed.bindingId}
+        label={parsed.label}
+        onOpenBinding={matchedBinding ? (binding) => ctx?.callbacksRef.current.onOpenBinding?.(binding) : undefined}
+        pendingId={parsed.id}
+        readOnly
+        status={parsed.status}
+      />
+    );
+  }
+  if (lang === INKADE_TASK_FENCE_LANG) {
+    const parsed = parseInkadeTaskPayload(rawText);
+    const resolveTask = ctx?.callbacksRef.current.resolveTask;
+    const toggleTask = ctx?.callbacksRef.current.onToggleTaskComplete;
+    const openTask = ctx?.callbacksRef.current.onOpenTask;
+    const openBinding = ctx?.callbacksRef.current.onOpenBinding;
+    const task = parsed.id ? resolveTask?.(parsed.id) ?? ctx?.embeddedTaskSnapshots?.[parsed.id] ?? null : null;
+    return (
+      <InkadeTaskBlock
+        bindings={ctx?.bindings}
+        display={parsed.display}
+        fallbackTitle={parsed.title}
+        onOpenBinding={openBinding ? (binding) => openBinding(binding) : undefined}
+        onOpenTask={openTask ? (taskId) => openTask(taskId) : undefined}
+        onToggleComplete={toggleTask ? (taskId, nextCompleted) => toggleTask(taskId, nextCompleted) : undefined}
+        readOnly={ctx?.readOnly ?? true}
+        task={task}
+        taskId={parsed.id}
+      />
+    );
+  }
+  if (lang === INKADE_ARTIFACT_FENCE_LANG) {
+    const parsed = parseInkadeArtifactPayload(rawText);
+    const issueTicket = ctx?.callbacksRef.current.onIssueArtifactTicket;
+    const submitComment = ctx?.callbacksRef.current.onSubmitArtifactComment;
+    const openSecurity = ctx?.callbacksRef.current.onOpenSecuritySettings;
+    return (
+      <InkadeArtifactBlock
+        artifactId={parsed.id}
+        heightPx={parsed.height}
+        onIssueTicket={issueTicket ? (id: DocumentArtifactId) => issueTicket(id) : undefined}
+        onOpenSecuritySettings={openSecurity ? () => openSecurity() : undefined}
+        onSubmitComment={submitComment ? (id: DocumentArtifactId, input: SubmitArtifactCommentInput) => submitComment(id, input) : undefined}
+        paperMode={ctx?.paperMode}
+        readOnly
+        theme={theme}
+        title={parsed.title}
+      />
+    );
+  }
+  return null;
+}
+
 function MarkdownCode({
   className: codeClassName,
   children,
@@ -189,78 +286,9 @@ function MarkdownCode({
 
   const theme = ctx?.theme ?? "light";
   const lang = (match?.[1] ?? "text").toLowerCase();
-  if (lang === "inkade-view") {
-    const snapshot =
-      ctx?.embeddedViewSnapshots?.[rawText] ??
-      ctx?.embeddedViewSnapshots?.[rawText.trim()] ??
-      undefined;
-    return (
-      <InkadeViewBlock
-        embeddedSnapshot={snapshot}
-        onOpenDocument={(id, shareToken) => ctx?.callbacksRef.current.onOpenDocument?.(id, shareToken)}
-        onOpenWikilink={(target, e) => ctx?.callbacksRef.current.onOpenWikilink?.(target, e)}
-        onQueryInkadeView={
-          ctx?.callbacksRef.current.onQueryInkadeView
-            ? (spec) => ctx.callbacksRef.current.onQueryInkadeView!(spec)
-            : undefined
-        }
-        rawYaml={rawText}
-        spaces={ctx?.spaces}
-        workspaceDocs={ctx?.workspaceDocs}
-      />
-    );
-  }
-  if (lang === INKADE_PENDING_FENCE_LANG) {
-    const parsed = parseInkadePendingPayload(rawText);
-    const matchedBinding = parsed.bindingId ? ctx?.bindingById.get(parsed.bindingId) : undefined;
-    return (
-      <InkadePendingBlock
-        binding={matchedBinding}
-        bindingId={parsed.bindingId}
-        label={parsed.label}
-        onOpenBinding={
-          matchedBinding
-            ? (binding) => ctx?.callbacksRef.current.onOpenBinding?.(binding)
-            : undefined
-        }
-        pendingId={parsed.id}
-        readOnly
-        status={parsed.status}
-      />
-    );
-  }
-  if (lang === INKADE_ARTIFACT_FENCE_LANG) {
-    const parsed = parseInkadeArtifactPayload(rawText);
-    return (
-      <InkadeArtifactBlock
-        artifactId={parsed.id}
-        heightPx={parsed.height}
-        onIssueTicket={
-          ctx?.callbacksRef.current.onIssueArtifactTicket
-            ? (id: DocumentArtifactId) => ctx.callbacksRef.current.onIssueArtifactTicket!(id)
-            : undefined
-        }
-        onOpenSecuritySettings={
-          ctx?.callbacksRef.current.onOpenSecuritySettings
-            ? () => ctx.callbacksRef.current.onOpenSecuritySettings?.()
-            : undefined
-        }
-        onSubmitComment={
-          ctx?.callbacksRef.current.onSubmitArtifactComment
-            ? (id: DocumentArtifactId, input: SubmitArtifactCommentInput) =>
-                ctx.callbacksRef.current.onSubmitArtifactComment!(id, input)
-            : undefined
-        }
-        paperMode={ctx?.paperMode}
-        readOnly
-        theme={theme}
-        title={parsed.title}
-      />
-    );
-  }
-  if (lang === "mermaid") {
-    return <MermaidBlock chart={rawText} theme={theme} />;
-  }
+  const inkadeFence = renderInkadeCodeFence(lang, rawText, theme, ctx);
+  if (inkadeFence) return inkadeFence;
+  if (lang === "mermaid") return <MermaidBlock chart={rawText} theme={theme} />;
   return <ShikiCodeBlock code={rawText} language={lang} theme={theme} />;
 }
 
@@ -649,6 +677,11 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
   onOpenBinding,
   onQueryInkadeView,
   embeddedViewSnapshots,
+  resolveTask,
+  embeddedTaskSnapshots,
+  onToggleTaskComplete,
+  onOpenTask,
+  readOnly = true,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
   onOpenSecuritySettings,
@@ -667,6 +700,9 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     onOpenBinding,
     onOpenBindingById,
     onQueryInkadeView,
+    resolveTask,
+    onToggleTaskComplete,
+    onOpenTask,
     onIssueArtifactTicket,
     onSubmitArtifactComment,
     onOpenSecuritySettings,
@@ -680,6 +716,9 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
       onOpenBinding,
       onOpenBindingById,
       onQueryInkadeView,
+      resolveTask,
+      onToggleTaskComplete,
+      onOpenTask,
       onIssueArtifactTicket,
       onSubmitArtifactComment,
       onOpenSecuritySettings,
@@ -706,16 +745,19 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     () => ({
       theme,
       paperMode,
+      readOnly,
       docsByKey,
       spaceById,
       bindingById,
+      bindings,
       workspaceDocs,
       spaces,
       embeddedViewSnapshots,
+      embeddedTaskSnapshots,
       calloutTitles,
       callbacksRef,
     }),
-    [theme, paperMode, docsByKey, spaceById, bindingById, workspaceDocs, spaces, embeddedViewSnapshots, calloutTitles],
+    [theme, paperMode, readOnly, docsByKey, spaceById, bindingById, bindings, workspaceDocs, spaces, embeddedViewSnapshots, embeddedTaskSnapshots, calloutTitles],
   );
 
   return (

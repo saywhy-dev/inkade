@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import type { QuickCreateTaskEmbedHandler } from "../../core/task-embed-types.ts";
 import type { TriggerKeyboardState } from "../../core/triggers/useTriggerNavigation.ts";
 import type {
   MentionDocumentCandidate,
@@ -44,6 +45,7 @@ export interface UseArticleTriggersOptions {
     readonly title: string;
     readonly kind: "article" | "outline";
   }) => Promise<{ readonly id: string; readonly title: string } | null>) | undefined;
+  readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
 }
 
 function replaceRangeWithWikilink(
@@ -88,6 +90,7 @@ export function useArticleTriggers({
   onBindAdeThread,
   onDispatchAde,
   onCreateLinkedDocument,
+  onQuickCreateTask,
 }: UseArticleTriggersOptions) {
   const [creatingMentionDoc, setCreatingMentionDoc] = useState(false);
   const creatingMentionRef = useRef(false);
@@ -125,6 +128,7 @@ export function useArticleTriggers({
       onOpenChipPicker,
       onInsertBindingChip,
       onDispatchAde,
+      onQuickCreateTask,
     });
   }, [
     bindings,
@@ -135,6 +139,7 @@ export function useArticleTriggers({
     onOpenChipPicker,
     onOpenImageDialog,
     onOpenTemplatePicker,
+    onQuickCreateTask,
     t,
   ]);
 
@@ -149,12 +154,13 @@ export function useArticleTriggers({
         triggerMatch,
         slashCommands,
         mentionCandidates,
+        bindings,
         docId,
         docTitle,
         docTocEntries,
         t,
       }),
-    [docId, docTitle, docTocEntries, mentionCandidates, slashCommands, t, triggerMatch],
+    [bindings, docId, docTitle, docTocEntries, mentionCandidates, slashCommands, t, triggerMatch],
   );
 
   const itemsIdentityKey = useMemo(
@@ -209,6 +215,26 @@ export function useArticleTriggers({
           item.run();
           clearTrigger();
           return;
+
+        case "mention-agent": {
+          const maxPos = editor.state.doc.content.size;
+          const safeFrom = Math.min(Math.max(0, rangeFrom), maxPos);
+          const safeTo = Math.min(Math.max(safeFrom, rangeTo), maxPos);
+          editor
+            .chain()
+            .focus()
+            .deleteRange({ from: safeFrom, to: safeTo })
+            .insertContent([
+              {
+                type: "agentMention",
+                attrs: { bindingId: item.bindingId, label: item.label },
+              },
+              { type: "text", text: " " },
+            ])
+            .run();
+          clearTrigger();
+          return;
+        }
 
         case "mention-bind-ade":
           editor.chain().focus().deleteRange({ from: rangeFrom, to: rangeTo }).run();

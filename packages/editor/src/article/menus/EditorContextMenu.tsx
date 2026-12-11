@@ -4,12 +4,14 @@ import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { EditorPopoverSurface, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
-import { CheckSquareIcon, ExportIcon, ExternalLinkIcon } from "@inkade/ui/icons";
+import { CheckSquareIcon, ExportIcon, ExternalLinkIcon, ListCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
 import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-utils.ts";
+import { promoteChecklistItemToTask } from "../../task-embed/checklist-promote.ts";
 import { EditorTableContextItems } from "./editor-table-context-items.tsx";
 
 export interface EditorContextMenuState {
@@ -18,6 +20,7 @@ export interface EditorContextMenuState {
   readonly href: string | null;
   readonly wikilinkTarget: string | null;
   readonly inTable?: boolean | undefined;
+  readonly inTaskItem?: boolean | undefined;
 }
 
 export interface EditorContextMenuProps {
@@ -26,6 +29,7 @@ export interface EditorContextMenuProps {
   readonly onClose: () => void;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
     readonly titleHint: string;
@@ -149,6 +153,7 @@ function EditorContextNonTableItems({
   onClose,
   onOpenDocument,
   onOpenWikilink,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: {
   readonly editor: Editor;
@@ -158,6 +163,7 @@ function EditorContextNonTableItems({
   readonly onClose: () => void;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: EditorContextMenuProps["onExtractBlockToDocument"];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -197,6 +203,24 @@ function EditorContextNonTableItems({
         </button>
       ) : null}
 
+      {menuState.inTaskItem && onPromoteChecklistToTask ? (
+        <button
+          className={itemClass}
+          data-testid="context-promote-checklist-btn"
+          onClick={() => {
+            onClose();
+            void promoteChecklistItemToTask(editor, onPromoteChecklistToTask).catch(() => {
+              /* intentional-fallback: caller handles task promotion error toast */
+            });
+          }}
+          role="menuitem"
+          type="button"
+        >
+          <ListCheckIcon className="size-3.5 text-primary" />
+          <span>{t("editor.inkadeTaskPromoteAction")}</span>
+        </button>
+      ) : null}
+
       {onExtractBlockToDocument && !empty && (
         <button
           className={itemClass}
@@ -233,6 +257,7 @@ export function EditorContextMenu({
   onClose,
   onOpenDocument,
   onOpenWikilink,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: EditorContextMenuProps): React.ReactElement | null {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -298,6 +323,7 @@ export function EditorContextMenu({
         onExtractBlockToDocument={onExtractBlockToDocument}
         onOpenDocument={onOpenDocument}
         onOpenWikilink={onOpenWikilink}
+        onPromoteChecklistToTask={onPromoteChecklistToTask}
       />
     </>
   );

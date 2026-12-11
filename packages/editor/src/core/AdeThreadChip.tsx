@@ -12,6 +12,7 @@ import {
   ChatIcon,
   CheckCircleIcon,
   ClockIcon,
+  CloseCircleIcon,
   ExternalLinkIcon,
   EyeIcon,
   RestartIcon,
@@ -28,7 +29,7 @@ import {
   PreviewCardTrigger,
   Separator,
 } from "@inkade/ui";
-import { ADE_STATUS_META, getAdeStatusLabel } from "./ade-status.ts";
+import { ADE_STATUS_META, getAdeStatusLabel, readBindingHeadingSlug } from "./ade-status.ts";
 import { formatAdeKindLabel } from "./editor-formatters.ts";
 
 export { ADE_STATUS_META, formatAdeKindLabel };
@@ -45,6 +46,9 @@ function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement
       return <AlertCircleIcon className="size-3" />;
     case "archived":
       return <ArchiveIcon className="size-3" />;
+    case "canceled":
+      return <CloseCircleIcon className="size-3" />;
+    case "expired":
     case "queued":
       return <ClockIcon className="size-3" />;
   }
@@ -70,6 +74,7 @@ export function AdeThreadChip({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const statusMeta = ADE_STATUS_META[binding.status];
+  const headingSlug = readBindingHeadingSlug(binding);
   const kindLabel = formatAdeKindLabel(binding.adeKind, t);
   const statusLabel = getAdeStatusLabel(binding.status, t);
   const relTime = formatRelativeTime(binding.lastSyncedAt, {
@@ -197,8 +202,8 @@ export function AdeThreadChip({
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="truncate font-mono">{binding.externalThreadId}</span>
-          {binding.selectionAnchor?.headingSlug && (
-            <span className="truncate font-mono">#{binding.selectionAnchor.headingSlug}</span>
+          {headingSlug && (
+            <span className="truncate font-mono">#{headingSlug}</span>
           )}
         </div>
 

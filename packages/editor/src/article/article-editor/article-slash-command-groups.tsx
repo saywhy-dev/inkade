@@ -9,6 +9,7 @@ import {
   FileCodeIcon,
   ImageIcon,
   InfoCircleIcon,
+  ListCheckIcon,
   ListIcon,
   ListOrderedIcon,
   MinusIcon,
@@ -17,6 +18,7 @@ import {
   TableIcon,
 } from "@inkade/ui/icons";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import type { QuickCreateTaskEmbedHandler } from "../../core/task-embed-types.ts";
 import type { SlashCommandItem } from "../types.ts";
 
 /**
@@ -30,6 +32,10 @@ export interface ArticleSlashGroupDeps {
 
 export interface ArticleSlashBlockGroupDeps extends ArticleSlashGroupDeps {
   readonly onOpenImageDialog: () => void;
+}
+
+export interface ArticleSlashKnowledgeGroupDeps extends ArticleSlashGroupDeps {
+  readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
 }
 
 /** Group 1 — text blocks (5): paragraph, h1–h3, blockquote. */
@@ -117,11 +123,11 @@ export function buildListSlashCommands({
       run: () => editor.chain().focus().toggleOrderedList().run(),
     },
     {
-      id: "task",
+      id: "checklist",
       category: "media",
       label: t("editor.slashTaskList"),
       description: t("editor.slashTaskListDesc"),
-      keywords: "todo task check checklist []",
+      keywords: "todo check checklist []",
       shortcut: "[]",
       icon: <CheckSquareIcon className="size-4" />,
       run: () => editor.chain().focus().toggleTaskList().run(),
@@ -214,11 +220,66 @@ export function buildBlockSlashCommands({
   ];
 }
 
-/** Group 4 — knowledge & extensions (4): columns, math, mermaid, inkade view. */
+function buildTaskSlashCommand({
+  editor,
+  t,
+  onQuickCreateTask,
+}: ArticleSlashKnowledgeGroupDeps): SlashCommandItem {
+  return {
+    id: "task",
+    category: "knowledge",
+    label: t("editor.slashInkadeTask"),
+    description: t("editor.slashInkadeTaskDesc"),
+    keywords: "task formal embed inkade-task /task",
+    shortcut: "/task",
+    icon: <ListCheckIcon className="size-4 text-primary" />,
+    run: () => {
+      if (onQuickCreateTask) {
+        void Promise.resolve(onQuickCreateTask())
+          .then((created) => {
+            if (!created || !created.id.trim() || editor.isDestroyed) return;
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: "inkadeTask",
+                attrs: {
+                  taskId: created.id.trim(),
+                  title: created.title ?? "",
+                  display: created.display ?? "card",
+                  rawBody: "",
+                },
+              })
+              .run();
+          })
+          .catch(() => {
+            /* intentional-fallback: host handles task creation error toast */
+          });
+        return;
+      }
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "inkadeTask",
+          attrs: {
+            taskId: "",
+            title: t("editor.inkadeTaskDraftTitle"),
+            display: "card",
+            rawBody: "",
+          },
+        })
+        .run();
+    },
+  };
+}
+
+/** Group 4 — knowledge & extensions (5): columns, math, mermaid, inkade view, inkade task. */
 export function buildKnowledgeSlashCommands({
   editor,
   t,
-}: ArticleSlashGroupDeps): readonly SlashCommandItem[] {
+  onQuickCreateTask,
+}: ArticleSlashKnowledgeGroupDeps): readonly SlashCommandItem[] {
   return [
     {
       id: "columns",
@@ -310,5 +371,6 @@ export function buildKnowledgeSlashCommands({
           })
           .run(),
     },
+    buildTaskSlashCommand({ editor, t, onQuickCreateTask }),
   ];
 }

@@ -1,14 +1,12 @@
 "use client";
 
 import {
-  asHighlightId,
   asThreadBindingId,
   type AdeThreadBinding,
   type BridgeSessionRecord,
-  type DocumentHighlight,
   type DocumentRecord,
-  type HighlightComment,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type ReaderFontFamilyPref,
   type ReaderFontSizePref,
   type ReaderMeasurePref,
@@ -20,10 +18,12 @@ import {
 import { cn, useResolvedTheme } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
+import { readBindingQuote } from "../core/ade-status.ts";
 import { DocumentCanvasFrame } from "../core/DocumentCanvasFrame.tsx";
 import {
-  partitionMarginaliaHighlights,
-  resolveClickedHighlightMark,
+  partitionMarginaliaComments,
+  readCommentMarkId,
+  resolveClickedCommentMark,
   type MarginaliaDeliveryReceipt,
   type MarginaliaStatusFilter,
 } from "../core/marginalia-helpers.ts";
@@ -35,8 +35,9 @@ import { MemoizedMarkdownProse } from "./article-reader/MarkdownComponents.tsx";
 import type {
   ArticleReaderAgentActions,
   ArticleReaderArtifactActions,
-  ArticleReaderHighlightActions,
+  ArticleReaderCommentActions,
   ArticleReaderNavigationActions,
+  ArticleReaderTaskActions,
 } from "./article-reader/reader-actions.ts";
 import type { ReaderWorkspaceDoc } from "./article-reader/reader-dom-helpers.ts";
 import { closestHtmlElement } from "./article-reader/reader-utils.ts";
@@ -54,13 +55,14 @@ import { useArticleReaderController } from "./article-reader/useArticleReaderCon
 export type {
   ArticleReaderAgentActions,
   ArticleReaderArtifactActions,
-  ArticleReaderHighlightActions,
+  ArticleReaderCommentActions,
   ArticleReaderNavigationActions,
+  ArticleReaderTaskActions,
 };
 
 const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];
 const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
-const EMPTY_HIGHLIGHTS: readonly DocumentHighlight[] = [];
+const EMPTY_COMMENTS: readonly EntityCommentRecord[] = [];
 const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
 
 export interface ArticleReaderProps {
@@ -68,16 +70,16 @@ export interface ArticleReaderProps {
   readonly toc?: readonly TocEntry[] | undefined;
   readonly workspaceDocs?: readonly ReaderWorkspaceDoc[] | undefined;
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
-  readonly commentsByHighlightId?: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
+  readonly repliesByCommentId?: Readonly<Record<string, readonly EntityCommentRecord[]>> | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
-  readonly activeHighlightId?: HighlightId | null | undefined;
-  readonly hoveredHighlightId?: HighlightId | null | undefined;
-  readonly onHoverHighlight?: ((highlightId: HighlightId | null) => void) | undefined;
+  readonly activeCommentId?: EntityCommentId | null | undefined;
+  readonly hoveredCommentId?: EntityCommentId | null | undefined;
+  readonly onHoverComment?: ((commentId: EntityCommentId | null) => void) | undefined;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
-  readonly sendingHighlightId?: HighlightId | null | undefined;
-  readonly replyingHighlightId?: HighlightId | null | undefined;
+  readonly sendingCommentId?: EntityCommentId | null | undefined;
+  readonly replyingCommentId?: EntityCommentId | null | undefined;
   readonly deliveryReceipts?: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly readOnly?: boolean | undefined;
@@ -88,7 +90,7 @@ export interface ArticleReaderProps {
   readonly embeddedInCanvas?: boolean | undefined;
   /** When `embeddedInCanvas`, reflects whether parent's outer col 3 marginalia rail is active. */
   readonly marginRailActive?: boolean | undefined;
-  readonly linkedTasksByHighlightId?: MarginaliaOverlayProps["linkedTasksByHighlightId"] | undefined;
+  readonly linkedTasksByCommentId?: MarginaliaOverlayProps["linkedTasksByCommentId"] | undefined;
   readonly onConvertToTask?: MarginaliaOverlayProps["onConvertToTask"] | undefined;
   readonly onToggleLinkedTask?: MarginaliaOverlayProps["onToggleLinkedTask"] | undefined;
   readonly shouldSubmitReplyOnKeyDown?: MarginaliaOverlayProps["shouldSubmitOnKeyDown"] | undefined;
@@ -104,10 +106,11 @@ export interface ArticleReaderProps {
   readonly suppressInnerSepiaBox?: boolean | undefined;
   readonly theme?: "light" | "dark" | undefined;
   readonly className?: string | undefined;
-  readonly highlightActions?: ArticleReaderHighlightActions | undefined;
+  readonly commentActions?: ArticleReaderCommentActions | undefined;
   readonly agentActions?: ArticleReaderAgentActions | undefined;
   readonly navigationActions?: ArticleReaderNavigationActions | undefined;
   readonly artifactActions?: ArticleReaderArtifactActions | undefined;
+  readonly taskActions?: ArticleReaderTaskActions | undefined;
 }
 
 interface ArticleReaderBodySectionProps {
@@ -115,10 +118,10 @@ interface ArticleReaderBodySectionProps {
   readonly ctrl: ReturnType<typeof useArticleReaderController>;
   readonly theme: "light" | "dark";
   readonly paperMode: ReaderTypographyPrefs["paper"];
-  readonly hasAnchoredHighlights: boolean;
+  readonly hasAnchoredComments: boolean;
   readonly marginaliaRailActive: boolean;
-  readonly effectiveHoveredHighlightId: HighlightId | null;
-  readonly handleHoverHighlight: (next: HighlightId | null) => void;
+  readonly effectiveHoveredCommentId: EntityCommentId | null;
+  readonly handleHoverComment: (next: EntityCommentId | null) => void;
   readonly inlinePopoverTarget: MarginaliaInlineAnchorTarget | null;
   readonly setInlinePopoverTarget: React.Dispatch<React.SetStateAction<MarginaliaInlineAnchorTarget | null>>;
   readonly marginaliaSlotBase: Omit<ReaderMarginaliaSlotProps, "mode">;
@@ -126,23 +129,23 @@ interface ArticleReaderBodySectionProps {
 
 function handleReaderSurfaceClick(params: {
   readonly event: React.MouseEvent<HTMLDivElement>;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly marginaliaRailActive: boolean;
   readonly interactions: ReturnType<typeof useArticleReaderController>["interactions"];
   readonly bindingById: ReturnType<typeof useArticleReaderController>["bindingById"];
-  readonly highlightActions: ArticleReaderHighlightActions | undefined;
+  readonly commentActions: ArticleReaderCommentActions | undefined;
   readonly agentActions: ArticleReaderAgentActions | undefined;
   readonly setInlinePopoverTarget: React.Dispatch<React.SetStateAction<MarginaliaInlineAnchorTarget | null>>;
 }): void {
-  const { event, highlights, marginaliaRailActive, interactions, bindingById, highlightActions, agentActions, setInlinePopoverTarget } = params;
-  const markEl = resolveClickedHighlightMark(event.target);
-  if (markEl) {
-    const parsedId = asHighlightId(markEl.getAttribute("data-highlight-id") ?? "");
-    interactions.setActiveHighlightId(parsedId);
-    highlightActions?.onSelect?.(parsedId);
-    if (!marginaliaRailActive && highlights.some((hl) => hl.id === parsedId)) {
+  const { event, comments, marginaliaRailActive, interactions, bindingById, commentActions, agentActions, setInlinePopoverTarget } = params;
+  const markEl = resolveClickedCommentMark(event.target);
+  const parsedId = readCommentMarkId(markEl);
+  if (markEl && parsedId) {
+    interactions.setActiveCommentId(parsedId);
+    commentActions?.onSelect?.(parsedId);
+    if (!marginaliaRailActive && comments.some((c) => c.id === parsedId)) {
       setInlinePopoverTarget({
-        highlightId: parsedId,
+        commentId: parsedId,
         anchorRect: markEl.getBoundingClientRect(),
         anchorElement: markEl,
       });
@@ -159,14 +162,14 @@ function handleReaderSurfaceClick(params: {
 }
 
 function ArticleReaderBodySection({
-  props, ctrl, theme, paperMode, hasAnchoredHighlights,
-  marginaliaRailActive, effectiveHoveredHighlightId, handleHoverHighlight,
+  props, ctrl, theme, paperMode, hasAnchoredComments,
+  marginaliaRailActive, effectiveHoveredCommentId, handleHoverComment,
   inlinePopoverTarget, setInlinePopoverTarget, marginaliaSlotBase,
 }: ArticleReaderBodySectionProps): React.ReactElement {
   const {
     document: doc, workspaceDocs = EMPTY_WORKSPACE_DOCS, spaces = EMPTY_SPACES,
-    highlights = EMPTY_HIGHLIGHTS, bindings = EMPTY_BINDINGS, embeddedViewSnapshots,
-    suppressInnerSepiaBox = false, highlightActions, agentActions, navigationActions, artifactActions,
+    comments = EMPTY_COMMENTS, bindings = EMPTY_BINDINGS, embeddedViewSnapshots,
+    readOnly = true, suppressInnerSepiaBox = false, commentActions, agentActions, navigationActions, artifactActions, taskActions,
   } = props;
   const { interactions } = ctrl;
 
@@ -182,28 +185,27 @@ function ArticleReaderBodySection({
         onClick={(event) =>
           handleReaderSurfaceClick({
             event,
-            highlights,
+            comments,
             marginaliaRailActive,
             interactions,
             bindingById: ctrl.bindingById,
-            highlightActions,
+            commentActions,
             agentActions,
             setInlinePopoverTarget,
           })
         }
         onKeyUp={interactions.updateSelectionToolbar}
-        onMouseLeave={() => handleHoverHighlight(null)}
+        onMouseLeave={() => handleHoverComment(null)}
         onMouseOver={(e) => {
-          const targetEl = closestHtmlElement(e.target, "mark[data-highlight-id]");
-          const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
-          const nextId = hlId ? asHighlightId(hlId) : null;
-          if (nextId !== effectiveHoveredHighlightId) handleHoverHighlight(nextId);
+          const targetEl = closestHtmlElement(e.target, "mark[data-comment-id], mark[data-highlight-id]");
+          const nextId = readCommentMarkId(targetEl);
+          if (nextId !== effectiveHoveredCommentId) handleHoverComment(nextId);
         }}
         onMouseUp={interactions.updateSelectionToolbar}
         ref={ctrl.proseRef}
       >
         {interactions.overlayState &&
-          (highlightActions?.onCreate ||
+          (commentActions?.onCreate ||
             agentActions?.onAskAgent ||
             navigationActions?.onExcerptToDaily ||
             navigationActions?.onCopyQuoteLink) && (
@@ -212,7 +214,7 @@ function ArticleReaderBodySection({
               onAskAgent={agentActions?.onAskAgent}
               onClose={interactions.closeOverlay}
               onCopyQuote={interactions.handleCopyQuote}
-              onCreateHighlight={highlightActions?.onCreate}
+              onCreateComment={commentActions?.onCreate}
               onExcerptToDaily={navigationActions?.onExcerptToDaily}
               onNoteColorChange={interactions.setNoteColor}
               onNoteInputChange={interactions.setNoteInput}
@@ -230,6 +232,7 @@ function ArticleReaderBodySection({
           <MemoizedMarkdownProse
             bindings={bindings}
             docsByKey={ctrl.docsByKey}
+            embeddedTaskSnapshots={taskActions?.embeddedTaskSnapshots}
             embeddedViewSnapshots={embeddedViewSnapshots}
             onCreateMissingDoc={navigationActions?.onCreateMissingDoc}
             onIssueArtifactTicket={artifactActions?.onIssueArtifactTicket}
@@ -237,11 +240,15 @@ function ArticleReaderBodySection({
             onOpenBindingById={ctrl.handleOpenBindingById}
             onOpenDocument={navigationActions?.onOpenDocument}
             onOpenSecuritySettings={navigationActions?.onOpenSecuritySettings}
+            onOpenTask={taskActions?.onOpenTask}
             onOpenWikilink={navigationActions?.onOpenWikilink}
             onQueryInkadeView={artifactActions?.onQueryInkadeView}
             onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment}
+            onToggleTaskComplete={taskActions?.onToggleTaskComplete}
             paperMode={paperMode}
+            readOnly={readOnly}
             renderedMarkdown={ctrl.renderedMarkdown}
+            resolveTask={taskActions?.resolveTask}
             spaceById={ctrl.spaceById}
             spaces={spaces}
             theme={theme}
@@ -250,7 +257,7 @@ function ArticleReaderBodySection({
         </div>
         <ReaderInlineMarginaliaLayer
           containerRef={ctrl.proseRef}
-          enabled={!props.hideMarginaliaSurface && !marginaliaRailActive && hasAnchoredHighlights}
+          enabled={!props.hideMarginaliaSurface && !marginaliaRailActive && hasAnchoredComments}
           measureKey={`${ctrl.renderedMarkdown}:${ctrl.activeFontFamily}:${ctrl.activeFontSize}:${ctrl.activeMeasure}:${paperMode}`}
           onTargetChange={setInlinePopoverTarget}
           slotProps={marginaliaSlotBase}
@@ -316,7 +323,7 @@ function ArticleReaderStandaloneFrame({
 
 export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const {
-    document: doc, highlights = EMPTY_HIGHLIGHTS, bindings = EMPTY_BINDINGS,
+    document: doc, comments = EMPTY_COMMENTS, bindings = EMPTY_BINDINGS,
     embeddedInCanvas = false, marginRailActive: marginRailActiveProp = false,
     showMarginaliaRail = false, hideTitleHeader = false, hideTypographyControl = false,
     theme: explicitTheme, className, agentActions, navigationActions,
@@ -327,30 +334,30 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const [standaloneRailFits, setStandaloneRailFits] = useState(true);
   const [inlinePopoverTarget, setInlinePopoverTarget] = useState<MarginaliaInlineAnchorTarget | null>(null);
   const paperMode = ctrl.prefs.paper;
-  const { anchoredHighlights } = partitionMarginaliaHighlights(highlights);
-  const hasAnchoredHighlights = anchoredHighlights.length > 0;
-  const hasAnchoredMarginalia = hasAnchoredHighlights || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
-  const hasAnyMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
+  const { anchoredComments } = partitionMarginaliaComments(comments);
+  const hasAnchoredComments = anchoredComments.length > 0;
+  const hasAnchoredMarginalia = hasAnchoredComments || bindings.some((b) => Boolean(readBindingQuote(b)));
+  const hasAnyMarginalia = comments.length > 0 || bindings.some((b) => Boolean(readBindingQuote(b)));
   const marginaliaRailActive = embeddedInCanvas
     ? Boolean(marginRailActiveProp)
     : Boolean(showMarginaliaRail && hasAnchoredMarginalia && standaloneRailFits);
-  const effectiveHoveredHighlightId =
-    props.hoveredHighlightId !== undefined ? props.hoveredHighlightId : interactions.hoveredHighlightId;
-  const handleHoverHighlight = (next: HighlightId | null): void => {
-    interactions.setHoveredHighlightId(next);
-    props.onHoverHighlight?.(next);
+  const effectiveHoveredCommentId =
+    props.hoveredCommentId !== undefined ? props.hoveredCommentId : interactions.hoveredCommentId;
+  const handleHoverComment = (next: EntityCommentId | null): void => {
+    interactions.setHoveredCommentId(next);
+    props.onHoverComment?.(next);
   };
   const marginaliaSlotBase: Omit<ReaderMarginaliaSlotProps, "mode"> = {
-    docTitle: doc.title, docMarkdown: doc.contentMarkdown, highlights, bindings,
-    commentsByHighlightId: props.commentsByHighlightId, bridgeSessions: props.bridgeSessions,
-    anchorPositions: interactions.anchorPositions, activeHighlightId: interactions.activeHighlightId,
-    hoveredHighlightId: effectiveHoveredHighlightId, onHoverHighlight: handleHoverHighlight,
-    statusFilter: props.statusFilter, sendingHighlightId: props.sendingHighlightId,
-    replyingHighlightId: props.replyingHighlightId, deliveryReceipts: props.deliveryReceipts,
-    readOnly: props.readOnly ?? false, linkedTasksByHighlightId: props.linkedTasksByHighlightId,
+    docTitle: doc.title, docMarkdown: doc.contentMarkdown, comments, bindings,
+    repliesByCommentId: props.repliesByCommentId, bridgeSessions: props.bridgeSessions,
+    anchorPositions: interactions.anchorPositions, activeCommentId: interactions.activeCommentId,
+    hoveredCommentId: effectiveHoveredCommentId, onHoverComment: handleHoverComment,
+    statusFilter: props.statusFilter, sendingCommentId: props.sendingCommentId,
+    replyingCommentId: props.replyingCommentId, deliveryReceipts: props.deliveryReceipts,
+    readOnly: props.readOnly ?? false, linkedTasksByCommentId: props.linkedTasksByCommentId,
     onConvertToTask: props.onConvertToTask, onToggleLinkedTask: props.onToggleLinkedTask,
-    shouldSubmitOnKeyDown: props.shouldSubmitReplyOnKeyDown, highlightActions: props.highlightActions,
-    agentActions, onJumpToHighlight: interactions.handleJumpToHighlight,
+    shouldSubmitOnKeyDown: props.shouldSubmitReplyOnKeyDown, commentActions: props.commentActions,
+    agentActions, onJumpToComment: interactions.handleJumpToComment,
   };
   const progressBar = (
     <div aria-hidden="true" className="pointer-events-none sticky top-0 z-20 -mb-3 h-[2px] w-full overflow-hidden bg-transparent">
@@ -361,7 +368,7 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     <ReaderHeader activeFontFamily={ctrl.activeFontFamily} activeMeasure={ctrl.activeMeasure} document={doc} hideTitleHeader={hideTitleHeader} hideTypographyControl={hideTypographyControl} onEdit={navigationActions?.onEdit} onUpdatePrefs={ctrl.updatePrefs} paperMode={paperMode} prefs={ctrl.prefs} readingStats={ctrl.readingStats} />
   );
   const articleBody = (
-    <ArticleReaderBodySection ctrl={ctrl} effectiveHoveredHighlightId={effectiveHoveredHighlightId} handleHoverHighlight={handleHoverHighlight} hasAnchoredHighlights={hasAnchoredHighlights} inlinePopoverTarget={inlinePopoverTarget} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} paperMode={paperMode} props={props} setInlinePopoverTarget={setInlinePopoverTarget} theme={theme} />
+    <ArticleReaderBodySection ctrl={ctrl} effectiveHoveredCommentId={effectiveHoveredCommentId} handleHoverComment={handleHoverComment} hasAnchoredComments={hasAnchoredComments} inlinePopoverTarget={inlinePopoverTarget} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} paperMode={paperMode} props={props} setInlinePopoverTarget={setInlinePopoverTarget} theme={theme} />
   );
 
   if (embeddedInCanvas) {

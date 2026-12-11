@@ -1,7 +1,11 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { asHighlightId, type DocumentHighlight, type HighlightId } from "@inkade/core";
+import {
+  asEntityCommentId,
+  type EntityCommentId,
+  type EntityCommentRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, EditorPopoverSurface } from "@inkade/ui";
 import { CloseIcon } from "@inkade/ui/icons";
@@ -9,12 +13,12 @@ import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toDomRect, type RectLike } from "./FloatingTriggerMenu.tsx";
-import { resolveClickedHighlightMark } from "./marginalia-helpers.ts";
+import { resolveClickedCommentMark } from "./marginalia-helpers.ts";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
 import { MarginaliaInlineAnchorBadges } from "./marginalia-surfaces.tsx";
 import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
 
-export { resolveClickedHighlightMark };
+export { resolveClickedCommentMark };
 
 const POPOVER_MAX_WIDTH = 352;
 const POPOVER_DEFAULT_HEIGHT = 280;
@@ -22,24 +26,24 @@ const VIEWPORT_PADDING = 12;
 const POPOVER_OFFSET = 8;
 
 export interface MarginaliaInlineAnchorTarget {
-  readonly highlightId: HighlightId;
+  readonly commentId: EntityCommentId;
   readonly anchorRect: DOMRect;
   readonly anchorElement?: HTMLElement | null | undefined;
 }
 
 export type MarginaliaInlineSharedCallbacks = Pick<
   MarginaliaOverlayProps,
-  | "commentsByHighlightId" | "bindings" | "bridgeSessions" | "deliveryReceipts"
-  | "linkedTasksByHighlightId" | "docTitle" | "docMarkdown" | "readOnly"
-  | "replyingHighlightId" | "sendingHighlightId" | "shouldSubmitOnKeyDown"
-  | "onSelectHighlight" | "onUpdateHighlight" | "onDeleteHighlight"
-  | "onAddComment" | "onSendToAgent" | "onResolveHighlight" | "onReopenHighlight"
-  | "onOpenBinding" | "onAskFromHighlight" | "onConvertToTask"
+  | "repliesByCommentId" | "bindings" | "bridgeSessions" | "deliveryReceipts"
+  | "linkedTasksByCommentId" | "docTitle" | "docMarkdown" | "readOnly"
+  | "replyingCommentId" | "sendingCommentId" | "shouldSubmitOnKeyDown"
+  | "onSelectComment" | "onUpdateComment" | "onDeleteComment"
+  | "onAddComment" | "onSendToAgent" | "onResolveComment" | "onReopenComment"
+  | "onOpenBinding" | "onAskFromComment" | "onConvertToTask"
   | "onToggleLinkedTask" | "RichTextSlot" | "ComposerSlot"
 >;
 
 export interface MarginaliaInlinePopoverProps extends MarginaliaInlineSharedCallbacks {
-  readonly highlight: DocumentHighlight | null;
+  readonly comment: EntityCommentRecord | null;
   readonly anchorRect: RectLike | DOMRect | null;
   readonly anchorElement?: HTMLElement | null | undefined;
   readonly containerRef?: React.RefObject<HTMLElement | null> | undefined;
@@ -52,8 +56,8 @@ export interface MarginaliaInlinePopoverProps extends MarginaliaInlineSharedCall
 export interface MarginaliaInlineLayerProps extends MarginaliaInlineSharedCallbacks {
   readonly enabled: boolean;
   readonly containerRef: React.RefObject<HTMLElement | null>;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly activeHighlightId?: HighlightId | null | undefined;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly activeCommentId?: EntityCommentId | null | undefined;
   readonly target: MarginaliaInlineAnchorTarget | null;
   readonly onTargetChange: (next: MarginaliaInlineAnchorTarget | null) => void;
   readonly measureKey?: string | undefined;
@@ -86,33 +90,36 @@ export function computeClampedInlinePopoverCoords(
 }
 
 const DISMISS_GUARD_SELECTOR =
-  '[data-inkade-slot="popover-popup"], [data-marginalia-anchor-badge], mark[data-highlight-id], [role="menu"], [role="listbox"]';
+  '[data-inkade-slot="popover-popup"], [data-marginalia-anchor-badge], mark[data-comment-id], mark[data-highlight-id], [role="menu"], [role="listbox"]';
 
-function queryHighlightMark(container: HTMLElement | null, highlightId: string): HTMLElement | null {
+function queryCommentMark(container: HTMLElement | null, commentId: string): HTMLElement | null {
   if (!container) return null;
-  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(highlightId) : highlightId;
-  return container.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(commentId) : commentId;
+  return (
+    container.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
+    container.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`)
+  );
 }
 
-function resolveHighlightAnchorRect(
+function resolveCommentAnchorRect(
   container: HTMLElement | null,
-  highlightId: HighlightId,
+  commentId: EntityCommentId,
   anchorElement: HTMLElement | null | undefined,
   fallbackRect: DOMRect,
 ): DOMRect {
   if (anchorElement?.isConnected) return anchorElement.getBoundingClientRect();
-  return queryHighlightMark(container, highlightId)?.getBoundingClientRect() ?? fallbackRect;
+  return queryCommentMark(container, commentId)?.getBoundingClientRect() ?? fallbackRect;
 }
 
 function useFloatingPopoverPosition(options: {
   readonly open: boolean;
   readonly floatingRef: React.RefObject<HTMLDivElement | null>;
   readonly normalizedRect: DOMRect | null;
-  readonly highlightId: HighlightId | null;
+  readonly commentId: EntityCommentId | null;
   readonly anchorElement?: HTMLElement | null | undefined;
   readonly containerRef?: React.RefObject<HTMLElement | null> | undefined;
 }) {
-  const { open, floatingRef, normalizedRect, highlightId, anchorElement, containerRef } = options;
+  const { open, floatingRef, normalizedRect, commentId, anchorElement, containerRef } = options;
   const fallbackRectRef = useRef<DOMRect | null>(normalizedRect);
   useLayoutEffect(() => {
     fallbackRectRef.current = normalizedRect;
@@ -133,13 +140,13 @@ function useFloatingPopoverPosition(options: {
 
   useLayoutEffect(() => {
     const floatingEl = floatingRef.current;
-    if (!open || !floatingEl || !highlightId || rectLeft === undefined || rectTop === undefined) {
+    if (!open || !floatingEl || !commentId || rectLeft === undefined || rectTop === undefined) {
       setFloatingCoords(null);
       return;
     }
     const baseRect = fallbackRectRef.current ?? new DOMRect(rectLeft, rectTop, Math.max(1, rectWidth ?? 1), Math.max(16, rectHeight ?? 16));
     const virtualEl = {
-      getBoundingClientRect: () => resolveHighlightAnchorRect(containerRef?.current ?? null, highlightId, anchorElement, baseRect),
+      getBoundingClientRect: () => resolveCommentAnchorRect(containerRef?.current ?? null, commentId, anchorElement, baseRect),
     };
     let cancelled = false;
     const update = (): void => {
@@ -162,7 +169,7 @@ function useFloatingPopoverPosition(options: {
       cancelled = true;
       stopAutoUpdate();
     };
-  }, [anchorElement, containerRef, floatingRef, highlightId, open, rectHeight, rectLeft, rectTop, rectWidth]);
+  }, [anchorElement, commentId, containerRef, floatingRef, open, rectHeight, rectLeft, rectTop, rectWidth]);
 
   return floatingCoords ?? initialCoords;
 }
@@ -198,13 +205,13 @@ function usePopoverDismissHandlers(
 }
 
 function MarginaliaInlinePopoverCardBody({
-  highlight, callbacks, onClose,
+  comment, callbacks, onClose,
 }: {
-  readonly highlight: DocumentHighlight;
+  readonly comment: EntityCommentRecord;
   readonly callbacks: MarginaliaInlineSharedCallbacks;
   readonly onClose: () => void;
 }): React.ReactElement {
-  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<EntityCommentId | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
   const onlineBridgeSessions = useMemo(
@@ -212,55 +219,55 @@ function MarginaliaInlinePopoverCardBody({
     [callbacks.bridgeSessions],
   );
   const expandedIds = useMemo<ReadonlySet<string>>(
-    () => (collapsed ? new Set<string>() : new Set<string>([highlight.id])),
-    [collapsed, highlight.id],
+    () => (collapsed ? new Set<string>() : new Set<string>([comment.id])),
+    [collapsed, comment.id],
   );
-  const handleToggleExpandedId = useCallback((_id: HighlightId, currentlyExpanded: boolean) => {
+  const handleToggleExpandedId = useCallback((_id: EntityCommentId, currentlyExpanded: boolean) => {
     setCollapsed(currentlyExpanded);
   }, []);
-  const handleDeleteHighlight = useMemo(() => {
-    const deleteFn = callbacks.onDeleteHighlight;
+  const handleDeleteComment = useMemo(() => {
+    const deleteFn = callbacks.onDeleteComment;
     if (!deleteFn) return undefined;
-    return (hlId: HighlightId) => {
-      deleteFn(hlId);
+    return (id: EntityCommentId) => {
+      deleteFn(id);
       onClose();
     };
-  }, [callbacks.onDeleteHighlight, onClose]);
+  }, [callbacks.onDeleteComment, onClose]);
 
   const renderCard = useMarginaliaCardRenderer({
     props: {
-      ...callbacks, highlights: [highlight], anchorPositions: [],
-      activeHighlightId: highlight.id, hoveredHighlightId: highlight.id, onDeleteHighlight: handleDeleteHighlight,
+      ...callbacks, comments: [comment], anchorPositions: [],
+      activeCommentId: comment.id, hoveredCommentId: comment.id, onDeleteComment: handleDeleteComment,
     },
     onlineBridgeSessions, getCardRefCallback: () => () => {},
     selectable: false, selectedIds: new Set(), onToggleSelected: () => {},
-    editingHighlightId, onEditingHighlightChange: setEditingHighlightId,
+    editingCommentId, onEditingCommentChange: setEditingCommentId,
     expandedIds, onToggleExpandedId: handleToggleExpandedId,
   });
 
-  return renderCard(highlight);
+  return renderCard(comment);
 }
 
 export function MarginaliaInlinePopover({
-  highlight, anchorRect, anchorElement, containerRef, open: openProp,
+  comment, anchorRect, anchorElement, containerRef, open: openProp,
   portal = true, onClose, className, ...callbacks
 }: MarginaliaInlinePopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const normalizedRect = useMemo(() => toDomRect(anchorRect), [anchorRect]);
-  const isOpen = Boolean((openProp ?? true) && highlight && normalizedRect);
+  const isOpen = Boolean((openProp ?? true) && comment && normalizedRect);
   const coords = useFloatingPopoverPosition({
     open: isOpen, floatingRef: popoverRef, normalizedRect,
-    highlightId: highlight?.id ?? null, anchorElement, containerRef,
+    commentId: comment?.id ?? null, anchorElement, containerRef,
   });
   usePopoverDismissHandlers(isOpen, popoverRef, onClose);
-  if (!isOpen || !highlight || !coords) return null;
+  if (!isOpen || !comment || !coords) return null;
 
   const surface = (
     <EditorPopoverSurface
       aria-label={t("reader.marginaliaTitle")}
       className={cn("fixed max-h-[min(28rem,calc(100vh-1.5rem))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto p-2", className)}
-      data-highlight-id={highlight.id}
+      data-comment-id={comment.id}
       data-slot="marginalia-inline-popover"
       data-testid="marginalia-inline-popover"
       density="panel"
@@ -276,7 +283,7 @@ export function MarginaliaInlinePopover({
           <CloseIcon className="size-3" />
         </Button>
       </div>
-      <MarginaliaInlinePopoverCardBody callbacks={callbacks} highlight={highlight} key={highlight.id} onClose={onClose} />
+      <MarginaliaInlinePopoverCardBody callbacks={callbacks} comment={comment} key={comment.id} onClose={onClose} />
     </EditorPopoverSurface>
   );
 
@@ -289,39 +296,39 @@ export function MarginaliaInlinePopover({
 }
 
 export function MarginaliaInlineLayer({
-  enabled, containerRef, highlights, activeHighlightId, target,
+  enabled, containerRef, comments, activeCommentId, target,
   onTargetChange, measureKey, portal = true, ...callbacks
 }: MarginaliaInlineLayerProps): React.ReactElement | null {
-  const activeHighlight = useMemo(
-    () => (enabled && target ? highlights.find((hl) => hl.id === target.highlightId) ?? null : null),
-    [enabled, highlights, target],
+  const activeComment = useMemo(
+    () => (enabled && target ? comments.find((c) => c.id === target.commentId) ?? null : null),
+    [comments, enabled, target],
   );
   useEffect(() => {
-    if (target && (!enabled || !activeHighlight)) onTargetChange(null);
-  }, [activeHighlight, enabled, onTargetChange, target]);
+    if (target && (!enabled || !activeComment)) onTargetChange(null);
+  }, [activeComment, enabled, onTargetChange, target]);
   const handleClose = useCallback(() => { onTargetChange(null); }, [onTargetChange]);
   const handleBadgeClick = useCallback(
-    (hl: DocumentHighlight, badgeEl: HTMLElement) => {
-      if (target?.highlightId === hl.id) { onTargetChange(null); return; }
-      callbacks.onSelectHighlight?.(hl.id);
-      const anchorEl = queryHighlightMark(containerRef.current, hl.id) ?? badgeEl;
-      onTargetChange({ highlightId: asHighlightId(hl.id), anchorRect: anchorEl.getBoundingClientRect(), anchorElement: anchorEl });
+    (comment: EntityCommentRecord, badgeEl: HTMLElement) => {
+      if (target?.commentId === comment.id) { onTargetChange(null); return; }
+      callbacks.onSelectComment?.(comment.id);
+      const anchorEl = queryCommentMark(containerRef.current, comment.id) ?? badgeEl;
+      onTargetChange({ commentId: asEntityCommentId(comment.id), anchorRect: anchorEl.getBoundingClientRect(), anchorElement: anchorEl });
     },
-    [callbacks, containerRef, onTargetChange, target?.highlightId],
+    [callbacks, containerRef, onTargetChange, target?.commentId],
   );
 
   if (!enabled) return null;
   return (
     <>
       <MarginaliaInlineAnchorBadges
-        activeHighlightId={activeHighlightId} commentsByHighlightId={callbacks.commentsByHighlightId}
-        containerRef={containerRef} enabled={enabled} highlights={highlights}
-        measureKey={measureKey} onBadgeClick={handleBadgeClick} openHighlightId={activeHighlight?.id ?? null}
+        activeCommentId={activeCommentId} repliesByCommentId={callbacks.repliesByCommentId}
+        containerRef={containerRef} enabled={enabled} comments={comments}
+        measureKey={measureKey} onBadgeClick={handleBadgeClick} openCommentId={activeComment?.id ?? null}
       />
       <MarginaliaInlinePopover
         {...callbacks} anchorElement={target?.anchorElement} anchorRect={target?.anchorRect ?? null}
-        containerRef={containerRef} highlight={activeHighlight} onClose={handleClose}
-        open={Boolean(activeHighlight && target)} portal={portal}
+        containerRef={containerRef} comment={activeComment} onClose={handleClose}
+        open={Boolean(activeComment && target)} portal={portal}
       />
     </>
   );

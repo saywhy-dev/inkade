@@ -1,6 +1,6 @@
 "use client";
 
-import { HIGHLIGHT_COLOR_SPECS, type HighlightColor } from "@inkade/core";
+import type { CommentColor, HighlightColor, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, EditorPopoverSurface, GlideHighlight, Input, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -8,6 +8,7 @@ import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARTICLE_BLOCK_TYPES } from "../../core/editor-actions.ts";
+import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
 import { normalizeExternalUrl } from "../../core/url-utils.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
@@ -27,7 +28,7 @@ export type BubbleDrawerState =
       readonly quote: string;
       readonly prefixContext: string;
       readonly suffixContext: string;
-      readonly color: HighlightColor;
+      readonly color: CommentColor;
       readonly draft: string;
     };
 
@@ -146,7 +147,6 @@ export function useSelectionBubbleController(
 
   return { drawer, setDrawer, drawerKind, bubbleOptions, shouldShowBubble };
 }
-
 export interface BubbleMenuDrawerProps {
   readonly editor: Editor;
   readonly drawer: BubbleDrawerState;
@@ -155,13 +155,14 @@ export interface BubbleMenuDrawerProps {
   readonly onHighlightSelection?:
     | ((input: { readonly quote: string; readonly color: HighlightColor }) => void)
     | undefined;
-  readonly onCreateHighlight?:
+  readonly onCreateComment?:
     | ((input: {
         readonly quote: string;
         readonly prefixContext: string;
         readonly suffixContext: string;
-        readonly color: HighlightColor;
-        readonly noteMarkdown?: string | undefined;
+        readonly color: CommentColor;
+        readonly bodyMarkdown?: string | undefined;
+        readonly mentionBindingId?: ThreadBindingId | undefined;
       }) => void)
     | undefined;
 }
@@ -174,7 +175,7 @@ export function BubbleMenuDrawer({
   hasActiveLink,
   setDrawer,
   onHighlightSelection,
-  onCreateHighlight,
+  onCreateComment,
 }: BubbleMenuDrawerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
 
@@ -226,7 +227,7 @@ export function BubbleMenuDrawer({
           data-slot="editor-bubble-highlight-panel"
           density="toolbar"
         >
-          {HIGHLIGHT_COLOR_SPECS.map((spec) => (
+          {COMMENT_COLOR_SPECS.map((spec) => (
             <button
               aria-label={t(spec.i18nKey)}
               className={cn(
@@ -236,17 +237,17 @@ export function BubbleMenuDrawer({
               key={spec.color}
               onClick={() => {
                 const anchor = extractSelectionAnchorWithContext(editor, " ");
-                if (onCreateHighlight && anchor) {
-                  onCreateHighlight({
+                if (onCreateComment && anchor) {
+                  onCreateComment({
                     quote: anchor.quote,
                     prefixContext: anchor.prefixContext,
                     suffixContext: anchor.suffixContext,
                     color: spec.color,
                   });
                 } else if (onHighlightSelection && anchor) {
-                  onHighlightSelection({ quote: anchor.quote, color: spec.color });
+                  onHighlightSelection({ quote: anchor.quote, color: spec.markColor });
                 } else {
-                  editor.chain().focus().setMark("inkadeHighlight", { color: spec.color }).run();
+                  editor.chain().focus().setMark("inkadeHighlight", { color: spec.markColor }).run();
                 }
                 setDrawer(CLOSED_BUBBLE_DRAWER);
               }}
@@ -330,7 +331,7 @@ export function BubbleMenuDrawer({
       );
 
     case "note":
-      if (!onCreateHighlight) return null;
+      if (!onCreateComment) return null;
       return (
         <EditorPopoverSurface
           as="form"
@@ -340,18 +341,18 @@ export function BubbleMenuDrawer({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            onCreateHighlight({
+            onCreateComment({
               quote: drawer.quote,
               prefixContext: drawer.prefixContext,
               suffixContext: drawer.suffixContext,
               color: drawer.color,
-              noteMarkdown: drawer.draft.trim(),
+              bodyMarkdown: drawer.draft.trim(),
             });
             setDrawer(CLOSED_BUBBLE_DRAWER);
           }}
         >
           <div className="flex items-center gap-1.5">
-            {HIGHLIGHT_COLOR_SPECS.map((spec) => (
+            {COMMENT_COLOR_SPECS.map((spec) => (
               <button
                 aria-label={t(spec.i18nKey)}
                 className={cn(

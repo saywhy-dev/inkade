@@ -1,8 +1,9 @@
 import {
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
-  type DocumentHighlight,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentRecord,
+  type EntityType,
 } from "@inkade/core";
 import { Extension } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -12,20 +13,22 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 export const inkadeHighlightsDecorationKey =
   new PluginKey<HighlightsDecorationPluginState>("inkadeHighlightsDecoration");
 
-/** Dispatched meta value that forces a full re-anchor of every highlight decoration. */
+/** Dispatched meta value that forces a full re-anchor of every comment decoration. */
 export const REFRESH_HIGHLIGHT_DECORATIONS_META = "refresh";
 
 interface HighlightsDecorationPluginState {
   readonly decorations: DecorationSet;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly activeHighlightId: HighlightId | null;
-  readonly hoveredHighlightId: HighlightId | null;
+  readonly comments: readonly EntityCommentRecord[];
+  readonly activeCommentId: EntityCommentId | null;
+  readonly hoveredCommentId: EntityCommentId | null;
+  readonly targetType: EntityType;
 }
 
 export interface HighlightsDecorationOptions {
-  readonly getHighlights: () => readonly DocumentHighlight[];
-  readonly getActiveHighlightId: () => HighlightId | null;
-  readonly getHoveredHighlightId?: (() => HighlightId | null) | undefined;
+  readonly targetType?: EntityType | undefined;
+  readonly getComments: () => readonly EntityCommentRecord[];
+  readonly getActiveCommentId: () => EntityCommentId | null;
+  readonly getHoveredCommentId?: (() => EntityCommentId | null) | undefined;
 }
 
 interface TextSegment {
@@ -34,14 +37,23 @@ interface TextSegment {
   readonly textEnd: number;
 }
 
-function buildHighlightDecorations(
+function buildCommentDecorations(
   doc: PMNode,
-  highlights: readonly DocumentHighlight[],
-  activeHighlightId: HighlightId | null,
-  hoveredHighlightId: HighlightId | null = null,
+  comments: readonly EntityCommentRecord[],
+  activeCommentId: EntityCommentId | null,
+  hoveredCommentId: EntityCommentId | null = null,
+  targetType: EntityType = "document",
 ): DecorationSet {
-  if (highlights.length === 0) return DecorationSet.empty;
-  const focusedHighlightId = hoveredHighlightId ?? activeHighlightId;
+  const anchorCandidates = comments.filter(
+    (comment) =>
+      comment.deletedAt === null &&
+      comment.parentId === null &&
+      comment.targetType === targetType &&
+      comment.anchorKind === "text_quote" &&
+      Boolean(comment.anchor?.quote?.trim()),
+  );
+  if (anchorCandidates.length === 0) return DecorationSet.empty;
+  const focusedCommentId = hoveredCommentId ?? activeCommentId;
 
   const segments: TextSegment[] = [];
   let fullText = "";
@@ -77,11 +89,13 @@ function buildHighlightDecorations(
 
   const textIndex = createNormalizedTextIndex(fullText);
   const decorations: Decoration[] = [];
-  for (const hl of highlights) {
+  for (const comment of anchorCandidates) {
+    const quote = comment.anchor?.quote?.trim();
+    if (!quote) continue;
     const match = matchHighlightAnchorContextualWithIndex(textIndex, {
-      quote: hl.quote,
-      prefixContext: hl.prefixContext,
-      suffixContext: hl.suffixContext,
+      quote,
+      prefixContext: comment.anchor?.prefixContext,
+      suffixContext: comment.anchor?.suffixContext,
     });
     if (!match) continue;
 
@@ -101,10 +115,11 @@ function buildHighlightDecorations(
         Decoration.inline(seg.pmStart + localStart, seg.pmStart + localEnd, {
           nodeName: "mark",
           "data-inkade-mark": "true",
-          "data-highlight-id": hl.id,
-          "data-color": hl.color,
-          ...(focusedHighlightId === hl.id ? { "data-active": "true" } : {}),
-          ...(focusedHighlightId && focusedHighlightId !== hl.id ? { "data-dimmed": "true" } : {}),
+          "data-comment-id": comment.id,
+          "data-highlight-id": comment.id,
+          "data-color": comment.color,
+          ...(focusedCommentId === comment.id ? { "data-active": "true" } : {}),
+          ...(focusedCommentId && focusedCommentId !== comment.id ? { "data-dimmed": "true" } : {}),
         }),
       );
     }
@@ -118,63 +133,73 @@ export const InkadeHighlightsDecorationExtension = Extension.create<HighlightsDe
 
   addOptions() {
     return {
-      getHighlights: () => [],
-      getActiveHighlightId: () => null,
-      getHoveredHighlightId: () => null,
+      targetType: "document",
+      getComments: () => [],
+      getActiveCommentId: () => null,
+      getHoveredCommentId: () => null,
     };
   },
 
   addProseMirrorPlugins() {
-    const { getHighlights, getActiveHighlightId, getHoveredHighlightId } = this.options;
+    const {
+      targetType = "document",
+      getComments,
+      getActiveCommentId,
+      getHoveredCommentId,
+    } = this.options;
 
     return [
       new Plugin<HighlightsDecorationPluginState>({
         key: inkadeHighlightsDecorationKey,
         state: {
           init(_config, state): HighlightsDecorationPluginState {
-            const highlights = getHighlights();
-            const activeHighlightId = getActiveHighlightId();
-            const hoveredHighlightId = getHoveredHighlightId?.() ?? null;
+            const comments = getComments();
+            const activeCommentId = getActiveCommentId();
+            const hoveredCommentId = getHoveredCommentId?.() ?? null;
             return {
-              decorations: buildHighlightDecorations(
+              decorations: buildCommentDecorations(
                 state.doc,
-                highlights,
-                activeHighlightId,
-                hoveredHighlightId,
+                comments,
+                activeCommentId,
+                hoveredCommentId,
+                targetType,
               ),
-              highlights,
-              activeHighlightId,
-              hoveredHighlightId,
+              comments,
+              activeCommentId,
+              hoveredCommentId,
+              targetType,
             };
           },
           /**
            * Decorations live in plugin state: plain document edits (every keystroke) remap the
            * existing set through `tr.mapping`, and the full text index + 50 contextual anchor scans
-           * only rerun when the highlight list/active/hover identity changes or a refresh is
-           * requested. Rebuilding on every keystroke cost ~5ms at 120k chars / 50 highlights.
+           * only rerun when the comment list/active/hover identity changes or a refresh is requested.
            */
           apply(tr, value, _oldState, newState): HighlightsDecorationPluginState {
-            const highlights = getHighlights();
-            const activeHighlightId = getActiveHighlightId();
-            const hoveredHighlightId = getHoveredHighlightId?.() ?? null;
+            const comments = getComments();
+            const activeCommentId = getActiveCommentId();
+            const hoveredCommentId = getHoveredCommentId?.() ?? null;
             const refreshRequested =
               tr.getMeta(inkadeHighlightsDecorationKey) === REFRESH_HIGHLIGHT_DECORATIONS_META;
             const signatureChanged =
               refreshRequested ||
-              value.highlights !== highlights ||
-              value.activeHighlightId !== activeHighlightId ||
-              value.hoveredHighlightId !== hoveredHighlightId;
+              value.comments !== comments ||
+              value.activeCommentId !== activeCommentId ||
+              value.hoveredCommentId !== hoveredCommentId ||
+              value.targetType !== targetType;
             if (signatureChanged) {
               return {
-                decorations: buildHighlightDecorations(
+                decorations: buildCommentDecorations(
                   newState.doc,
-                  highlights,
-                  activeHighlightId,
-                  hoveredHighlightId,
+                  comments,
+                  activeCommentId,
+                  hoveredCommentId,
+                  targetType,
                 ),
-                highlights,
-                activeHighlightId,
-                hoveredHighlightId,
+                comments,
+                activeCommentId,
+                hoveredCommentId,
+                targetType,
               };
             }
             if (!tr.docChanged) return value;

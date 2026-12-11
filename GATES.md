@@ -259,3 +259,41 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m4-audit-3.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #3 missing PASS verdict"); process.exit(1); } console.log("M4_G9_AUDIT_3_PASS");'
   EXPECT: M4_G9_AUDIT_3_PASS
   EVIDENCE: automatic-evidence=v1; definition-sha256=27513ea4af1ccd3acf9e49c816fe199da862ec29dc3afa404d75269cec667fe1; exit=0; EXPECT=matched; output-sha256=cb4820489a3743b305672fbfbe698598c483cf1a4fe6e871883970050ec127d4; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M5 · @inkade/editor Fenced TaskEmbed, EntityComments Marginalia & Agent Mention
+
+- [x] M5-G1: zero legacy highlight/task contract symbols remain inside packages/editor/src
+  CHECK: bun -e 'import { spawnSync } from "node:child_process"; const rg = spawnSync("rg", ["-n", "-e", "\\bDocumentHighlight\\b", "-e", "\\bHighlightId\\b", "-e", "\\bHighlightComment\\b", "-e", "\\basHighlightId\\b", "-e", "\\bSendHighlightToAgentResult\\b", "-e", "\\bBatchSendHighlightsMode\\b", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "markdown_task\\.patch", "packages/editor/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy editor matches:\n" + rg.stdout); process.exit(1); } console.log("M5_G1_EDITOR_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M5_G1_EDITOR_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=04c2bce4b439030185db926a1423935caa18d36ae681894ec8bd00b1544e11b6; exit=0; EXPECT=matched; output-sha256=d17c66c96dae20f66b461665085ba61a92aed22716c253bf65003327bebc9494; output-bytes=34; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G2: @inkade/editor/task-embed subpath exists with fenced inkade-task extension, zero datepicker imports, checklist promote, and passing fast-check roundtrip PBT
+  CHECK: bun -e 'import { readFileSync, existsSync } from "node:fs"; const pkg = JSON.parse(readFileSync("packages/editor/package.json", "utf8")); if (!pkg.exports?.["./task-embed"]) { console.error("Missing ./task-embed export"); process.exit(1); } if (!existsSync("packages/editor/src/task-embed/index.ts")) { console.error("Missing task-embed/index.ts"); process.exit(1); }' && bun test packages/editor/src/task-embed/
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=6e02382f37eb373ac335ed965d2282fde023575f42b6d04c836e0238603c74f1; exit=0; EXPECT=matched; output-sha256=ccc2e7c12e1772f8720f6aa8ef7461bebb13a72602830e7af38d94289d6e4c88; output-bytes=1362; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G3: Marginalia 1000-case anchor roundtrip test and entity_comments/agent-mention migration tests pass
+  CHECK: bun test packages/editor/src/article/extensions/highlights-decoration-rebuild.test.ts packages/editor/src/core/MarginaliaOverlay.test.ts packages/editor/src/core/MarginaliaInlinePopover.test.tsx packages/editor/src/core/marginalia-anchor-roundtrip.test.ts
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=7c889034371fed9f0ed6af9a573973651c865108d646b40733efebabde20a7b3; exit=0; EXPECT=matched; output-sha256=a1184be2b4ea6d8e3139f0439d1ab679a1a877fbfaf19fe4553db245cbacb4c3; output-bytes=3559; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G4: all workspace packages (./packages/* including @inkade/editor) and @inkade/server pass TypeScript typecheck cleanly
+  CHECK: bun run --filter './packages/*' --filter @inkade/server typecheck && bun -e 'console.log("M5_G4_WORKSPACE_TYPECHECK_OK")'
+  EXPECT: M5_G4_WORKSPACE_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=c3696be2f606e6cb701f955d0855f5e97a222766ab7d8e2ab8c7b940b6d624cc; exit=0; EXPECT=matched; output-sha256=f9a65342bd02e763eca5287da99bdff55ea20fc505f97f976a32316fb1441e67; output-bytes=518; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G5: full packages/editor unit, markdown roundtrip, property, and marginalia test suite passes
+  CHECK: bun test packages/editor
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4c21073722e5031474608929e2adc6b5385430b924dc75e3e2ffc6b5905a9522; exit=0; EXPECT=matched; output-sha256=4ec94cef025b23891f366e0e9c3da66f55afa406240cd783c942fb011b5fab87; output-bytes=58650; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G6: check:serializers, check:i18n, check:deps, check:ownership, check:icons, check:motion, check:css-tokens, and check:test-hygiene all pass
+  CHECK: bun run check:serializers && bun run check:i18n && bun run check:deps && bun run check:ownership && bun run check:icons && bun run check:motion && bun run check:css-tokens && bun run check:test-hygiene
+  EXPECT: [check:test-hygiene] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=12f39e7bd351ffff1abdd30f9614cfa3af921f9f45feae8509da592254b01e9d; exit=0; EXPECT=matched; output-sha256=ac5bf2bbf0fbf408ef214238f388f212af5dcdcff2a0073932697d7d9fbb1a66; output-bytes=1312; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M5-G7: uncached lint on packages/editor and packages/i18n passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- packages/editor packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=63848aafc1e98c5e5e941ff04a2105d5be6ca5209999c97e6faaa7b359c5ad06; exit=0; EXPECT=matched; output-sha256=205e46d1598077f198fe9f99e590a0856e0ceedccbdb89a24556413f9b615188; output-bytes=5057; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries

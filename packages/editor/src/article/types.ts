@@ -1,13 +1,14 @@
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
+  CommentColor,
   DocumentArtifactId,
-  DocumentHighlight,
   DocumentId,
   DocumentRecord,
   DocumentTemplate,
+  EntityCommentId,
+  EntityCommentRecord,
   HighlightColor,
-  HighlightId,
   MobileCanvasSelectionState,
   MobileCanvasTrigger,
   MobileEditorCommand,
@@ -15,12 +16,18 @@ import type {
   ReaderMeasurePref,
   ReaderPaperModePref,
   SelectionAnchor,
-  SendHighlightToAgentResult,
   Space,
   SubmitArtifactCommentInput,
+  ThreadBindingId,
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
+import type { DispatchEntityCommentResult } from "../core/marginalia-helpers.ts";
+import type {
+  PromoteChecklistToTaskHandler,
+  QuickCreateTaskEmbedHandler,
+  TaskEmbedSummary,
+} from "../core/task-embed-types.ts";
 
 export type {
   MentionDateCandidate,
@@ -122,16 +129,23 @@ export interface ArticleEditorProps {
     readonly tags?: readonly string[] | undefined;
   })[] | undefined;
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
-  readonly activeHighlightId?: HighlightId | null | undefined;
-  readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
-  readonly onCreateHighlight?: ((input: {
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
+  readonly activeCommentId?: EntityCommentId | null | undefined;
+  readonly onSelectComment?: ((commentId: EntityCommentId) => void) | undefined;
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string | undefined;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string | undefined;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
+  readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
+  readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onOpenTask?: ((taskId: string) => void) | undefined;
+  readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly mentionDocuments?: readonly import("../core/triggers/types.ts").MentionDocumentCandidate[] | undefined;
   readonly templates?: readonly DocumentTemplate[] | undefined;
@@ -152,7 +166,7 @@ export interface ArticleEditorProps {
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
-  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onExtractBlockToDocument?: ((payload: {

@@ -4,7 +4,7 @@ import {
   type AdeKind,
   type AdeThreadBinding,
   type AdeThreadStatus,
-  asDocumentId,
+  asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
   DEFAULT_HOST_KIND,
@@ -27,6 +27,7 @@ import {
 
 const INLINE_FALLBACK_BINDING_ID = "ade_inline";
 const INLINE_FALLBACK_WORKSPACE_ID = "ws_inline";
+const INLINE_FALLBACK_SPACE_ID = "spc_inline";
 const INLINE_FALLBACK_DOCUMENT_ID = "doc_inline";
 const INLINE_FALLBACK_THREAD_ID = "thread";
 
@@ -37,6 +38,8 @@ function normalizeThreadStatus(raw: string): AdeThreadStatus {
     case "completed":
     case "failed":
     case "archived":
+    case "canceled":
+    case "expired":
       return raw;
     default:
       return "queued";
@@ -61,12 +64,13 @@ function AdeThreadChipNodeView({
   const opts = extension.options as AdeThreadChipExtensionOptions;
   const resolved = bindingId ? opts.getBindingById?.(bindingId) : undefined;
 
+  const now = new Date().toISOString();
   const binding: AdeThreadBinding = resolved ?? {
     id: asThreadBindingId(bindingId || INLINE_FALLBACK_BINDING_ID),
     workspaceId: asWorkspaceId(INLINE_FALLBACK_WORKSPACE_ID),
-    documentId: asDocumentId(INLINE_FALLBACK_DOCUMENT_ID),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId(INLINE_FALLBACK_SPACE_ID),
+    target: { entityType: "document", entityId: INLINE_FALLBACK_DOCUMENT_ID },
+    anchor: null,
     adeKind,
     externalWorkspaceId: null,
     externalThreadId,
@@ -75,8 +79,13 @@ function AdeThreadChipNodeView({
     status,
     lastSummary: null,
     unreadResult: false,
-    lastSyncedAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
+    lastSyncedAt: now,
+    createdAt: now,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
   };
 
   return (

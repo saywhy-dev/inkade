@@ -10,6 +10,7 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "@inkade/ui";
+import { ListCheckIcon } from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { Fragment } from "react";
@@ -18,6 +19,8 @@ import {
   BLOCK_TURN_INTO_OPTIONS,
   type BlockHandleActionId,
 } from "../../core/editor-actions.ts";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
+import { promoteChecklistItemToTask } from "../../task-embed/checklist-promote.ts";
 import {
   buildExtractedBlockPayload,
   copyBlockTextAtTarget,
@@ -35,6 +38,7 @@ export interface DragHandleActionMenuProps {
   readonly actionFilter: string;
   readonly onChangeFilter: (value: string) => void;
   readonly onCloseMenu: () => void;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?:
     | ((payload: {
         readonly markdown: string;
@@ -51,10 +55,12 @@ export function DragHandleActionMenu({
   actionFilter,
   onChangeFilter,
   onCloseMenu,
+  onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: DragHandleActionMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const normalizedFilter = actionFilter.trim().toLowerCase();
+  const isChecklistItem = activeTarget?.node.type.name === "taskItem";
 
   const visibleDescriptors = BLOCK_ACTION_DESCRIPTORS.filter((descriptor) => {
     if (descriptor.id === "turnInto" && !canTurnBlockInto) return false;
@@ -117,6 +123,27 @@ export function DragHandleActionMenu({
           value={actionFilter}
         />
       </div>
+
+      {isChecklistItem && onPromoteChecklistToTask ? (
+        <>
+          <MenuItem
+            data-testid="drag-promote-checklist-btn"
+            onClick={() => {
+              const targetPos = activeTarget?.pos;
+              onCloseMenu();
+              void promoteChecklistItemToTask(editor, onPromoteChecklistToTask, {
+                pos: targetPos,
+              }).catch(() => {
+                /* intentional-fallback: caller handles task promotion error toast */
+              });
+            }}
+          >
+            <ListCheckIcon className="text-primary" />
+            {t("editor.inkadeTaskPromoteAction")}
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      ) : null}
 
       {visibleDescriptors.length === 0 ? (
         <div className="px-2.5 py-2 text-xs text-muted-foreground">

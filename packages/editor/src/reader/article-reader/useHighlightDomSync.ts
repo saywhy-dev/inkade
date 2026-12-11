@@ -1,43 +1,43 @@
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   ReaderTypographyPrefs,
 } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import type { MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
+import { readCommentMarkId, type MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import { scrollElementWithinScrollParent, unwrapInkadeMarks } from "./reader-dom-helpers.ts";
 import { syncReaderDomHighlights } from "./reader-utils.ts";
 
 export interface UseHighlightDomSyncOptions {
   readonly proseRef: React.RefObject<HTMLDivElement | null>;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly renderedMarkdown: string;
   readonly prefs: ReaderTypographyPrefs;
-  readonly hoveredHighlightId?: HighlightId | null | undefined;
+  readonly hoveredCommentId?: EntityCommentId | null | undefined;
 }
 
 export function useHighlightDomSync({
   proseRef,
-  highlights,
+  comments,
   bindings,
   renderedMarkdown,
   prefs,
-  hoveredHighlightId: controlledHoveredHighlightId,
+  hoveredCommentId: controlledHoveredCommentId,
 }: UseHighlightDomSyncOptions) {
   const [anchorPositions, setAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
-  const [activeHighlightId, setActiveHighlightId] = useState<HighlightId | null>(null);
-  const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
-  const effectiveHoveredHighlightId =
-    controlledHoveredHighlightId !== undefined ? controlledHoveredHighlightId : hoveredHighlightId;
+  const [activeCommentId, setActiveCommentId] = useState<EntityCommentId | null>(null);
+  const [hoveredCommentId, setHoveredCommentId] = useState<EntityCommentId | null>(null);
+  const effectiveHoveredCommentId =
+    controlledHoveredCommentId !== undefined ? controlledHoveredCommentId : hoveredCommentId;
 
   useLayoutEffect(() => {
     const container = proseRef.current;
     if (!container) return;
 
-    const nextPositions = syncReaderDomHighlights(container, highlights, bindings);
+    const nextPositions = syncReaderDomHighlights(container, comments, bindings);
     setAnchorPositions((prev) => {
       if (
         prev.length === nextPositions.length &&
@@ -57,7 +57,7 @@ export function useHighlightDomSync({
       unwrapInkadeMarks(container);
     };
   }, [
-    highlights,
+    comments,
     bindings,
     renderedMarkdown,
     prefs.fontFamily,
@@ -70,11 +70,13 @@ export function useHighlightDomSync({
   useEffect(() => {
     const container = proseRef.current;
     if (!container) return;
-    const focusedId = effectiveHoveredHighlightId ?? activeHighlightId;
-    for (const mark of container.querySelectorAll<HTMLElement>("mark[data-highlight-id]")) {
-      const hlId = mark.getAttribute("data-highlight-id");
-      if (!hlId) continue;
-      if (focusedId === hlId) {
+    const focusedId = effectiveHoveredCommentId ?? activeCommentId;
+    for (const mark of container.querySelectorAll<HTMLElement>(
+      "mark[data-comment-id], mark[data-highlight-id]",
+    )) {
+      const commentId = readCommentMarkId(mark);
+      if (!commentId) continue;
+      if (focusedId === commentId) {
         mark.setAttribute("data-active", "true");
         mark.removeAttribute("data-dimmed");
       } else if (focusedId) {
@@ -85,14 +87,15 @@ export function useHighlightDomSync({
         mark.removeAttribute("data-dimmed");
       }
     }
-  }, [activeHighlightId, bindings, effectiveHoveredHighlightId, highlights, proseRef, renderedMarkdown]);
+  }, [activeCommentId, bindings, comments, effectiveHoveredCommentId, proseRef, renderedMarkdown]);
 
-  const handleJumpToHighlight = useCallback(
-    (highlightId: HighlightId): void => {
-      setActiveHighlightId(highlightId);
-      const el = proseRef.current?.querySelector<HTMLElement>(
-        `mark[data-highlight-id="${CSS.escape(highlightId)}"]`,
-      );
+  const handleJumpToComment = useCallback(
+    (commentId: EntityCommentId): void => {
+      setActiveCommentId(commentId);
+      const escaped = CSS.escape(commentId);
+      const el =
+        proseRef.current?.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
+        proseRef.current?.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
       scrollElementWithinScrollParent(el, "center");
     },
     [proseRef],
@@ -100,10 +103,10 @@ export function useHighlightDomSync({
 
   return {
     anchorPositions,
-    activeHighlightId,
-    setActiveHighlightId,
-    hoveredHighlightId: effectiveHoveredHighlightId,
-    setHoveredHighlightId,
-    handleJumpToHighlight,
+    activeCommentId,
+    setActiveCommentId,
+    hoveredCommentId: effectiveHoveredCommentId,
+    setHoveredCommentId,
+    handleJumpToComment,
   };
 }

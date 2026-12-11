@@ -1,8 +1,16 @@
 "use client";
 
-import type { DocumentId, HighlightColor, SelectionAnchor } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  CommentColor,
+  DocumentId,
+  HighlightColor,
+  SelectionAnchor,
+  ThreadBindingId,
+} from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
+import type { PromoteChecklistToTaskHandler } from "../../core/task-embed-types.ts";
 import { EditorMarqueeSelection } from "../EditorMarqueeSelection.tsx";
 import {
   AdeInlineActionMenu,
@@ -34,17 +42,20 @@ export interface ArticleEditorOverlaysProps {
   readonly onCloseContextMenu: () => void;
   readonly onHoverTriggerIndex: (index: number) => void;
   readonly onSelectTriggerIndex: (index: number) => void;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly onHighlightSelection?: ((input: {
     readonly quote: string;
     readonly color: HighlightColor;
   }) => void) | undefined;
-  readonly onCreateHighlight?: ((input: {
+  readonly onCreateComment?: ((input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
-    readonly color: HighlightColor;
-    readonly noteMarkdown?: string | undefined;
+    readonly color: CommentColor;
+    readonly bodyMarkdown?: string | undefined;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
   }) => void) | undefined;
+  readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
@@ -80,7 +91,9 @@ export function ArticleEditorOverlays({
   onHoverTriggerIndex,
   onSelectTriggerIndex,
   onHighlightSelection,
-  onCreateHighlight,
+  onCreateComment,
+  onPromoteChecklistToTask,
+  bindings,
   onAskAgent,
   onExtractBlockToDocument,
   onDispatchAde,
@@ -100,15 +113,18 @@ export function ArticleEditorOverlays({
       <EditorDragHandle
         editor={editor}
         onExtractBlockToDocument={onExtractBlockToDocument}
+        onPromoteChecklistToTask={onPromoteChecklistToTask}
       />
       <EditorBubbleMenu
+        bindings={bindings}
         disabled={aiSelectionRange !== null || isMarqueeDragging}
         editor={editor}
         onAskAgent={onAskAgent}
-        onCreateHighlight={onCreateHighlight}
+        onCreateComment={onCreateComment}
         onExtractBlockToDocument={onExtractBlockToDocument}
         onHighlightSelection={onHighlightSelection}
         onOpenAiMenu={onOpenAiMenu}
+        onPromoteChecklistToTask={onPromoteChecklistToTask}
       />
       <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
       <TableEdgeHandles
@@ -150,6 +166,7 @@ export function ArticleEditorOverlays({
         onExtractBlockToDocument={onExtractBlockToDocument}
         onOpenDocument={onOpenDocument}
         onOpenWikilink={onOpenWikilink}
+        onPromoteChecklistToTask={onPromoteChecklistToTask}
       />
     </>
   );

@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-  asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
   asWorkspaceId,
-  type DocumentHighlight,
-  type HighlightComment,
+  type EntityCommentRecord,
 } from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import type React from "react";
@@ -16,53 +14,61 @@ import {
   installEditorDomEnv,
   type EditorDomEnv,
 } from "../test-utils/dom-env.ts";
+import { readCommentMarkId } from "./marginalia-helpers.ts";
 import {
   computeClampedInlinePopoverCoords,
   MarginaliaInlineLayer,
-  resolveClickedHighlightMark,
+  resolveClickedCommentMark,
   type MarginaliaInlineAnchorTarget,
 } from "./MarginaliaInlinePopover.tsx";
-import { measureHighlightInlineBadges } from "./marginalia-surfaces.tsx";
+import { measureCommentInlineBadges } from "./marginalia-surfaces.tsx";
 
-function makeHighlight(
+function makeComment(
   id: string,
-  overrides: Partial<DocumentHighlight> = {},
-): DocumentHighlight {
+  overrides: Partial<EntityCommentRecord> = {},
+): EntityCommentRecord {
   const now = "2026-12-10T00:00:00.000Z";
   return {
-    id: asHighlightId(id),
+    id: asEntityCommentId(id),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_1"),
-    anchorKind: "quote",
-    quote: "Highlighted phrase",
-    prefixContext: "",
-    suffixContext: "",
+    spaceId: asSpaceId("spc_default"),
+    targetType: "document",
+    targetId: "doc_1",
+    parentId: null,
+    anchorKind: "text_quote",
     color: "amber",
-    noteMarkdown: "Inline margin note",
-    bindingId: null,
+    anchor: {
+      quote: "Highlighted phrase",
+      prefixContext: "",
+      suffixContext: "",
+    },
+    bodyMarkdown: "Inline margin note",
     status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: "usr_1",
+    authorName: "Euan",
+    bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: now,
     updatedAt: now,
+    deletedAt: null,
     ...overrides,
   };
 }
 
-function makeComment(id: string, highlightId: string, bodyMarkdown: string): HighlightComment {
-  return {
-    id: asHighlightCommentId(id),
-    workspaceId: asWorkspaceId("ws_default"),
-    highlightId: asHighlightId(highlightId),
-    documentId: asDocumentId("doc_1"),
-    authorType: "human",
-    authorId: "usr_1",
-    authorName: "Euan",
+function makeReply(id: string, parentId: string, bodyMarkdown: string): EntityCommentRecord {
+  return makeComment(id, {
+    parentId: asEntityCommentId(parentId),
+    anchorKind: "entity",
+    anchor: null,
     bodyMarkdown,
-    sentToAgentAt: null,
-    wakeEventId: null,
     createdAt: "2026-12-10T01:00:00.000Z",
-  };
+  });
 }
 
 describe("MarginaliaInlinePopover & anchor badges", () => {
@@ -108,26 +114,26 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     expect(bottomFlipped.y).toBeGreaterThanOrEqual(12);
   });
 
-  it("renders inline badges with comment counts, opens expanded card on mark click, and closes on Escape or outside click", async () => {
-    const hl1 = makeHighlight("hl_with_replies", {
-      quote: "First quote",
-      noteMarkdown: "Check concurrency invariant",
+  it("renders inline badges with reply counts, opens expanded card on mark click, and closes on Escape or outside click", async () => {
+    const cmt1 = makeComment("cmt_with_replies", {
+      anchor: { quote: "First quote" },
+      bodyMarkdown: "Check concurrency invariant",
     });
-    const hl2 = makeHighlight("hl_no_replies", {
-      quote: "Second quote",
-      color: "blue",
-      noteMarkdown: "",
+    const cmt2 = makeComment("cmt_no_replies", {
+      anchor: { quote: "Second quote" },
+      color: "sky",
+      bodyMarkdown: "",
     });
-    const docDiscussion = makeHighlight("hl_doc_only", {
-      anchorKind: "document",
-      quote: "",
-      noteMarkdown: "Whole document discussion",
+    const docDiscussion = makeComment("cmt_doc_only", {
+      anchorKind: "entity",
+      anchor: null,
+      bodyMarkdown: "Whole document discussion",
     });
 
-    const commentsByHighlightId: Record<string, readonly HighlightComment[]> = {
-      [hl1.id]: [
-        makeComment("cmt_1", hl1.id, "First reply"),
-        makeComment("cmt_2", hl1.id, "Second reply"),
+    const repliesByCommentId: Record<string, readonly EntityCommentRecord[]> = {
+      [cmt1.id]: [
+        makeReply("cmt_r1", cmt1.id, "First reply"),
+        makeReply("cmt_r2", cmt1.id, "Second reply"),
       ],
     };
 
@@ -145,12 +151,11 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
           <div
             className="relative"
             onClick={(e) => {
-              const mark = resolveClickedHighlightMark(e.target);
-              if (!mark) return;
-              const id = mark.getAttribute("data-highlight-id");
-              if (!id) return;
+              const mark = resolveClickedCommentMark(e.target);
+              const id = readCommentMarkId(mark);
+              if (!mark || !id) return;
               setTarget({
-                highlightId: asHighlightId(id),
+                commentId: id,
                 anchorRect: mark.getBoundingClientRect(),
                 anchorElement: mark,
               });
@@ -158,22 +163,21 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
             ref={containerRef}
           >
             <p>
-              Intro <mark data-color="amber" data-highlight-id={hl1.id}>First quote</mark> mid{" "}
-              <mark data-color="blue" data-highlight-id={hl2.id}>Second quote</mark>
+              Intro <mark data-color="amber" data-comment-id={cmt1.id}>First quote</mark> mid{" "}
+              <mark data-color="sky" data-comment-id={cmt2.id}>Second quote</mark>
             </p>
             <MarginaliaInlineLayer
-              activeHighlightId={target?.highlightId ?? null}
-              commentsByHighlightId={commentsByHighlightId}
+              activeCommentId={target?.commentId ?? null}
+              comments={[cmt1, cmt2, docDiscussion]}
               containerRef={containerRef}
               enabled={enabled}
-              highlights={[hl1, hl2, docDiscussion]}
               onAddComment={(id, text) => {
                 addedReplies.push({ id, text });
               }}
-              onConvertToTask={(hl) => {
-                convertedIds.push(hl.id);
+              onConvertToTask={(cmt) => {
+                convertedIds.push(cmt.id);
               }}
-              onResolveHighlight={(id) => {
+              onResolveComment={(id) => {
                 resolvedIds.push(id);
               }}
               onSendToAgent={(id) => {
@@ -181,6 +185,7 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
               }}
               onTargetChange={setTarget}
               portal={false}
+              repliesByCommentId={repliesByCommentId}
               target={target}
             />
           </div>
@@ -201,11 +206,11 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
       await Promise.resolve();
     });
 
-    const badge1 = document.querySelector(`[data-testid="marginalia-inline-badge-${hl1.id}"]`);
+    const badge1 = document.querySelector(`[data-testid="marginalia-inline-badge-${cmt1.id}"]`);
     const badge1Count = document.querySelector(
-      `[data-testid="marginalia-inline-badge-count-${hl1.id}"]`,
+      `[data-testid="marginalia-inline-badge-count-${cmt1.id}"]`,
     );
-    const badge2 = document.querySelector(`[data-testid="marginalia-inline-badge-${hl2.id}"]`);
+    const badge2 = document.querySelector(`[data-testid="marginalia-inline-badge-${cmt2.id}"]`);
     const badgeDoc = document.querySelector(
       `[data-testid="marginalia-inline-badge-${docDiscussion.id}"]`,
     );
@@ -214,12 +219,11 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     expect(badge1Count?.textContent).toBe("2");
     expect(badge2).not.toBeNull();
     expect(
-      document.querySelector(`[data-testid="marginalia-inline-badge-count-${hl2.id}"]`),
+      document.querySelector(`[data-testid="marginalia-inline-badge-count-${cmt2.id}"]`),
     ).toBeNull();
     expect(badgeDoc).toBeNull();
 
-    // Clicking mark[data-highlight-id] opens the in-place popover with full expanded MarginaliaHighlightCard
-    const mark1 = document.querySelector(`mark[data-highlight-id="${hl1.id}"]`) as HTMLElement;
+    const mark1 = document.querySelector(`mark[data-comment-id="${cmt1.id}"]`) as HTMLElement;
     act(() => {
       mark1.click();
     });
@@ -232,13 +236,13 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     expect(popover?.textContent).toContain("Second reply");
 
     const convertBtn = popover?.querySelector(
-      `[data-testid="marginalia-convert-task-${hl1.id}"]`,
+      `[data-testid="marginalia-convert-task-${cmt1.id}"]`,
     ) as HTMLButtonElement | null;
     expect(convertBtn).not.toBeNull();
     act(() => {
       convertBtn?.click();
     });
-    expect(convertedIds).toEqual([hl1.id]);
+    expect(convertedIds).toEqual([cmt1.id]);
 
     const resolveBtn = popover?.querySelector(
       'button[aria-label="Mark resolved"]',
@@ -247,7 +251,7 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     act(() => {
       resolveBtn?.click();
     });
-    expect(resolvedIds).toEqual([hl1.id]);
+    expect(resolvedIds).toEqual([cmt1.id]);
 
     const sendBtn = Array.from(popover?.querySelectorAll("button") ?? []).find((btn) =>
       btn.textContent?.includes("Send to Agent"),
@@ -256,15 +260,13 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     act(() => {
       sendBtn?.click();
     });
-    expect(sentAgentIds).toEqual([hl1.id]);
+    expect(sentAgentIds).toEqual([cmt1.id]);
 
-    // Escape closes the popover
     act(() => {
       window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(document.querySelector('[data-testid="marginalia-inline-popover"]')).toBeNull();
 
-    // Clicking badge opens the popover and outside pointerdown closes it
     act(() => {
       (badge2 as HTMLButtonElement).click();
     });
@@ -279,11 +281,14 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
   });
 
   it("anchors inline badges at the safe right margin without overlapping adjacent prose or same-line sibling badges", async () => {
-    const hl1 = makeHighlight("hl_edge_1", { quote: "First quote" });
-    const hl2 = makeHighlight("hl_edge_2", { quote: "Second quote" });
-    const commentsByHighlightId: Record<string, readonly HighlightComment[]> = {
-      [hl1.id]: [makeComment("cmt_edge_1", hl1.id, "Reply")],
-      [hl2.id]: [makeComment("cmt_edge_2", hl2.id, "Reply 2"), makeComment("cmt_edge_3", hl2.id, "Reply 3")],
+    const cmt1 = makeComment("cmt_edge_1", { anchor: { quote: "First quote" } });
+    const cmt2 = makeComment("cmt_edge_2", { anchor: { quote: "Second quote" } });
+    const repliesByCommentId: Record<string, readonly EntityCommentRecord[]> = {
+      [cmt1.id]: [makeReply("cmt_edge_r1", cmt1.id, "Reply")],
+      [cmt2.id]: [
+        makeReply("cmt_edge_r2", cmt2.id, "Reply 2"),
+        makeReply("cmt_edge_r3", cmt2.id, "Reply 3"),
+      ],
     };
 
     const host = document.createElement("div");
@@ -293,7 +298,7 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
 
     const p = document.createElement("p");
     const mark1 = document.createElement("mark");
-    mark1.setAttribute("data-highlight-id", hl1.id);
+    mark1.setAttribute("data-comment-id", cmt1.id);
     mark1.textContent = "First quote";
     const mark1Rect = new DOMRect(40, 12, 80, 20);
     Object.defineProperty(mark1, "getClientRects", {
@@ -304,7 +309,7 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     });
 
     const mark2 = document.createElement("mark");
-    mark2.setAttribute("data-highlight-id", hl2.id);
+    mark2.setAttribute("data-comment-id", cmt2.id);
     mark2.textContent = "Second quote";
     const mark2Rect = new DOMRect(190, 12, 90, 20);
     Object.defineProperty(mark2, "getClientRects", {
@@ -318,12 +323,11 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
     host.appendChild(p);
     domEnv!.container.appendChild(host);
 
-    const layouts = measureHighlightInlineBadges(host, [hl1, hl2], commentsByHighlightId);
+    const layouts = measureCommentInlineBadges(host, [cmt1, cmt2], repliesByCommentId);
     expect(layouts).toHaveLength(2);
     const first = layouts[0]!;
     const second = layouts[1]!;
 
-    // Following word `" and "` sits at [120, 160]; neither badge may overlap it or mark rectangles
     expect(first.left).toBeGreaterThanOrEqual(600);
     expect(second.left).toBeGreaterThanOrEqual(550);
     expect(second.left + 34).toBeLessThanOrEqual(first.left);
@@ -342,17 +346,17 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
             }
           }}>
             <p>
-              Intro <mark data-highlight-id={hl1.id}>First quote</mark> and{" "}
-              <mark data-highlight-id={hl2.id}>Second quote</mark>
+              Intro <mark data-comment-id={cmt1.id}>First quote</mark> and{" "}
+              <mark data-comment-id={cmt2.id}>Second quote</mark>
             </p>
             <MarginaliaInlineLayer
-              activeHighlightId={hl1.id}
-              commentsByHighlightId={commentsByHighlightId}
+              activeCommentId={cmt1.id}
+              comments={[cmt1, cmt2]}
               containerRef={{ current: host }}
               enabled
-              highlights={[hl1, hl2]}
               onTargetChange={() => undefined}
               portal={false}
+              repliesByCommentId={repliesByCommentId}
               target={null}
             />
           </div>
@@ -363,7 +367,7 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
 
     const badgesOverlay = mountNode.querySelector('[data-slot="marginalia-inline-badges"]');
     expect(badgesOverlay?.className).not.toContain("overflow-hidden");
-    const activeBadge = mountNode.querySelector(`[data-testid="marginalia-inline-badge-${hl1.id}"]`);
+    const activeBadge = mountNode.querySelector(`[data-testid="marginalia-inline-badge-${cmt1.id}"]`);
     expect(activeBadge?.className).not.toContain("ring-2");
     expect(activeBadge?.className).toContain("border-primary/65");
   });

@@ -3,6 +3,7 @@
 import type { AdeThreadBinding } from "@inkade/core";
 import { cn } from "@inkade/ui";
 import type React from "react";
+import { readBindingQuote } from "./ade-status.ts";
 import { AdeThreadChip } from "./AdeThreadChip.tsx";
 
 export interface MarginaliaBindingCardProps {
@@ -22,6 +23,7 @@ export function MarginaliaBindingCard({
 }: MarginaliaBindingCardProps): React.ReactElement {
   const isRail = mode === "rail";
   const bindingCardKey = `binding:${binding.id}`;
+  const quote = readBindingQuote(binding);
 
   return (
     <div
@@ -36,14 +38,14 @@ export function MarginaliaBindingCard({
       style={isRail && top !== undefined ? { top: `${top}px` } : undefined}
     >
       <AdeThreadChip binding={binding} compact onOpenInAde={onOpenBinding} />
-      {binding.selectionAnchor?.quote && (
+      {quote && (
         <p
           className={cn(
             "mt-1.5 line-clamp-2 min-w-0 border-l-2 border-border pl-2 text-muted-foreground [overflow-wrap:anywhere]",
             isRail && "text-[11px]",
           )}
         >
-          {binding.selectionAnchor.quote}
+          {quote}
         </p>
       )}
     </div>
