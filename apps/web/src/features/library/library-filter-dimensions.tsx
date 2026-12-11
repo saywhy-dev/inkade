@@ -25,10 +25,13 @@ import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
  * ones supports true multi-select (`is_any_of`) and exclusion (`is_not`).
  */
 export function useLibraryFilterDimensions(
-  state: Pick<LibraryWorkspaceState, "allWorkspaceTags" | "activeSpaces" | "kindLabels">,
+  state: Pick<
+    LibraryWorkspaceState,
+    "allWorkspaceTags" | "activeSpaces" | "kindLabels" | "isSpaceScopeLocked"
+  >,
 ): readonly FilterDimensionDefinition[] {
   const { t } = useInkadeTranslation();
-  const { allWorkspaceTags, activeSpaces, kindLabels } = state;
+  const { allWorkspaceTags, activeSpaces, kindLabels, isSpaceScopeLocked } = state;
 
   return useMemo<readonly FilterDimensionDefinition[]>(
     () => [
@@ -42,18 +45,22 @@ export function useLibraryFilterDimensions(
           (kind) => ({ value: kind, label: kindLabels[kind] }),
         ),
       },
-      {
-        id: LIBRARY_RULE_SPACE,
-        label: t("library.dimensionSpace"),
-        icon: <FolderKanbanIcon className="size-3.5" />,
-        multiple: true,
-        allowExclude: true,
-        options: activeSpaces.map((space) => ({
-          value: space.id,
-          label: space.name,
-          icon: <SpaceIcon color={space.color} icon={space.icon} size="xs" />,
-        })),
-      },
+      ...(isSpaceScopeLocked
+        ? []
+        : [
+            {
+              id: LIBRARY_RULE_SPACE,
+              label: t("library.dimensionSpace"),
+              icon: <FolderKanbanIcon className="size-3.5" />,
+              multiple: true,
+              allowExclude: true,
+              options: activeSpaces.map((space) => ({
+                value: space.id,
+                label: space.name,
+                icon: <SpaceIcon color={space.color} icon={space.icon} size="xs" />,
+              })),
+            } satisfies FilterDimensionDefinition,
+          ]),
       {
         id: LIBRARY_RULE_TAG,
         label: t("common.contextTags"),
@@ -93,6 +100,6 @@ export function useLibraryFilterDimensions(
         ],
       },
     ],
-    [activeSpaces, allWorkspaceTags, kindLabels, t],
+    [activeSpaces, allWorkspaceTags, isSpaceScopeLocked, kindLabels, t],
   );
 }

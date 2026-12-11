@@ -696,3 +696,116 @@ describe("fixed-light skin palette contrast", () => {
     }
   });
 });
+
+function replaceOklchLightness(oklchValue: string, nextLightness: number): string {
+  const match = /oklch\(\s*[\d.]+%?\s+([\d.]+)\s+([\d.]+)\s*\)/.exec(oklchValue);
+  if (!match) throw new Error(`Expected oklch(L C H) colour, got "${oklchValue}"`);
+  return `oklch(${nextLightness} ${match[1]} ${match[2]})`;
+}
+
+describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
+  const readUiFile = (relPath: string): string =>
+    readFileSync(join(repoRoot, "packages/ui/src", relPath), "utf8");
+
+  it("enforces non-zero card borders across all repaired skins and inkade dark depth ladder", () => {
+    const inkadeSkinCss = readUiFile("control-ui/inkade-skin.css");
+    const cardSkinFiles = [
+      "control-ui/inkade-skin.css",
+      "vendor/skins/linear/linear-surfaces.css",
+      "vendor/skins/mastra/skin.css",
+      "vendor/skins/sketch/skin.css",
+      "vendor/skins/modern-apple/modern-apple-surfaces.css",
+    ];
+    for (const file of cardSkinFiles) {
+      const css = readUiFile(file);
+      expect(css).not.toMatch(/--cui-card-border-width\s*:\s*0(?:px|rem|em)?\s*;/i);
+    }
+    for (const file of cardSkinFiles.slice(0, 4)) {
+      expect(readUiFile(file)).toMatch(/--cui-card-border-width\s*:\s*var\(--control-rim-width/);
+    }
+
+    const darkBlockMatch = /\.dark\[data-skin="inkade"\][^{]*\{([\s\S]*?)\n\}/.exec(inkadeSkinCss);
+    expect(darkBlockMatch?.[1]).toBeTruthy();
+    const darkBlock = darkBlockMatch?.[1] ?? "";
+    expect(darkBlock).toContain("--muted: oklch(0.225 0 0);");
+    expect(darkBlock).toContain("--popover: oklch(0.24 0 0);");
+    const lightnessOf = (token: string): number => {
+      const m = new RegExp(`--${token}:\\s*oklch\\(\\s*([\\d.]+)`).exec(darkBlock);
+      expect(m?.[1]).toBeTruthy();
+      return Number(m?.[1]);
+    };
+    expect(lightnessOf("background")).toBeLessThan(lightnessOf("card"));
+    expect(lightnessOf("card")).toBeLessThan(lightnessOf("muted"));
+    expect(lightnessOf("muted")).toBeLessThan(lightnessOf("popover"));
+  });
+
+  it("prevents linear badge white-on-white override and secures sketch active nav + win98/xp semantic badge contrast", () => {
+    const linearSurfacesCss = readUiFile("vendor/skins/linear/linear-surfaces.css");
+    expect(linearSurfacesCss).not.toMatch(
+      /\[data-control-family="badge"\]\[data-slot="root"\]\[data-variant="default"\]\)/,
+    );
+    expect(linearSurfacesCss).toContain('[data-color="neutral"][data-variant="default"]');
+    expect(linearSurfacesCss).toContain('[data-color="primary"][data-variant="default"]');
+    expect(linearSurfacesCss).toContain("--cui-badge-foreground: var(--primary-foreground);");
+
+    const sketchSkinCss = readUiFile("vendor/skins/sketch/skin.css");
+    expect(sketchSkinCss).toContain('[aria-current="page"]');
+    expect(sketchSkinCss).toContain(".bg-surface-active");
+
+    const win98SkinCss = readUiFile("vendor/skins/windows-98/skin.css");
+    const xpSkinCss = readUiFile("vendor/skins/xp/skin.css");
+    const xpCornersCss = readUiFile("vendor/skins/xp/xp-corners.css");
+    const xpThemeCss = readUiFile("vendor/skins/xp/theme.css");
+
+    expect(xpCornersCss).toContain(
+      '[data-skin="xp"] [data-control-family="app-shell-corner"][data-slot="corner"] :where([data-control-family="badge"][data-slot="root"])',
+    );
+    for (const color of ["neutral", "primary", "red", "orange", "yellow", "green", "blue", "purple", "pink"]) {
+      expect(win98SkinCss).toContain(
+        `[data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`,
+      );
+      expect(xpSkinCss).toContain(
+        `[data-skin="xp"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`,
+      );
+    }
+
+    const win98FaceLum = relativeLuminance(hexToLinearRgb(WINDOWS_98_FACE));
+    const xpLightSecondaryLum = relativeLuminance(oklchToLinearRgb("oklch(0.9318 0.0228 98.65)"));
+    const xpDarkCardLum = relativeLuminance(oklchToLinearRgb("oklch(0.2795 0.0085 255.574)"));
+    for (const hue of ["red", "orange", "yellow", "green", "blue", "purple", "pink"] as const) {
+      expect(windows98ThemeCss).toContain(
+        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-800) 0.34 c h);`,
+      );
+      expect(xpThemeCss).toContain(
+        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-800) 0.34 c h);`,
+      );
+      expect(xpThemeCss).toContain(
+        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-300) 0.92 c h);`,
+      );
+      const lightFgLum = relativeLuminance(
+        oklchToLinearRgb(replaceOklchLightness(resolveTailwindColor(`${hue}-800`), 0.34)),
+      );
+      const darkFgLum = relativeLuminance(
+        oklchToLinearRgb(replaceOklchLightness(resolveTailwindColor(`${hue}-300`), 0.92)),
+      );
+      expect(contrastRatio(lightFgLum, win98FaceLum)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(lightFgLum, xpLightSecondaryLum)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(darkFgLum, xpDarkCardLum)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps motion duration tokens, bounce overshoot, touch hover guard, and scroll-fade utility intact", () => {
+    const tokensBaseCss = readUiFile("theme/tokens-base.css");
+    expect(tokensBaseCss).toContain("--duration-fast: 150ms;");
+    expect(tokensBaseCss).toContain("--duration-glide: 220ms;");
+    expect(tokensBaseCss).toContain("--duration-slow: 300ms;");
+    expect(tokensBaseCss).toContain("--ease-bounce-return: cubic-bezier(0.34, 1.36, 0.64, 1);");
+    expect(tokensBaseCss).toContain(".inkade-scroll-fade-x");
+    expect(tokensBaseCss).toMatch(
+      /@media \(hover:\s*hover\) and \(pointer:\s*fine\)\s*\{[\s\S]*?\.inkade-bullet-halo:hover/,
+    );
+    expect(tokensBaseCss).toMatch(
+      /@media \(hover:\s*hover\) and \(pointer:\s*fine\)\s*\{[\s\S]*?\.group\\\/nav:hover \.inkade-nav-icon/,
+    );
+  });
+});

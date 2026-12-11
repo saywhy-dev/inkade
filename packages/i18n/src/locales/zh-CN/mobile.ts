@@ -85,7 +85,7 @@ export const mobileZhCN = {
     triageLater: "稍后阅读",
     triageMoveSpace: "移至空间",
     triageFullDoc: "完整打开",
-    offlineTasksUnavailable: "任务暂时无法从离线副本读取",
+    offlineTasksUnavailable: "待办暂时无法从离线副本读取",
   },
   library: {
     allSpaces: "全部空间",

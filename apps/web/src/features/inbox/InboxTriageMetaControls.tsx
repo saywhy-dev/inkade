@@ -106,8 +106,13 @@ function InboxSnoozePopover({
               ariaLabel={t("inbox.snoozeCustomDate")}
               className="w-full"
               onChange={(nextDate) => {
-                onCustomSnoozeDateChange(nextDate);
-                if (nextDate) onSnooze(buildLocalPresetIso(nextDate, 9));
+                if (!nextDate) {
+                  onCustomSnoozeDateChange("");
+                  return;
+                }
+                const effectiveDate = nextDate < tomorrowDate ? tomorrowDate : nextDate;
+                onCustomSnoozeDateChange(effectiveDate);
+                onSnooze(buildLocalPresetIso(effectiveDate, 9));
               }}
               placeholder={t("inbox.snoozeCustomDate")}
               size="xs"

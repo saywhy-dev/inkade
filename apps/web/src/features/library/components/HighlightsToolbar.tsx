@@ -15,6 +15,7 @@ export interface HighlightsToolbarProps {
   readonly onStatusFilterChange: (next: "all" | "open" | "resolved") => void;
   readonly colorFilter: HighlightColor | null;
   readonly onColorFilterChange: (next: HighlightColor | null) => void;
+  readonly colorCounts?: Readonly<Record<HighlightColor, number>> | undefined;
   readonly total: number;
 }
 
@@ -25,6 +26,7 @@ export function HighlightsToolbar({
   onStatusFilterChange,
   colorFilter,
   onColorFilterChange,
+  colorCounts,
   total,
 }: HighlightsToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -32,10 +34,11 @@ export function HighlightsToolbar({
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--inkade-divider)] px-4 py-2.5 lg:px-6">
       <Input
+        aria-label={t("library.highlightsSearchPlaceholder")}
         className="min-w-44 flex-1 sm:max-w-72"
         data-testid="highlights-feed-search"
         onChange={(e) => onSearchTextChange(e.target.value)}
-        placeholder={t("library.highlightsSearchPlaceholder")}
+        placeholder={t("common.pickerSearchPlaceholder")}
         size="sm"
         startAddon={<SearchIcon />}
         value={searchText}
@@ -60,9 +63,11 @@ export function HighlightsToolbar({
       <div className="flex items-center gap-1.5">
         {HIGHLIGHT_COLORS.map((color) => {
           const active = colorFilter === color;
+          const count = colorCounts?.[color] ?? 0;
+          const colorLabel = `${t(HIGHLIGHT_COLOR_LABEL_KEYS[color])} (${count})`;
           return (
             <button
-              aria-label={t(HIGHLIGHT_COLOR_LABEL_KEYS[color])}
+              aria-label={colorLabel}
               aria-pressed={active}
               className={cn(
                 "size-4 cursor-pointer rounded-full border transition-transform",
@@ -74,6 +79,7 @@ export function HighlightsToolbar({
               data-testid={`highlights-color-${color}`}
               key={color}
               onClick={() => onColorFilterChange(active ? null : color)}
+              title={colorLabel}
               type="button"
             />
           );

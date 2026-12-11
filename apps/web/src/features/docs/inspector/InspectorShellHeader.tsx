@@ -42,14 +42,24 @@ export function InspectorTabBar({
 
   return (
     <div className="flex h-10 shrink-0 items-center border-b border-border/60 px-3.5">
-      <TabsList className="h-full w-full gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" size="sm" variant="underline">
+      <TabsList className="inkade-scroll-fade-x h-full w-full gap-2.5 overflow-x-auto pr-4" size="sm" variant="underline">
         <TabsTab className="flex-none gap-1 px-0.5 text-xs font-medium" data-inspector-tab="outline" value="outline">
           <span>{t("inspector.tabOutline")}</span>
         </TabsTab>
-        <TabsTab className="flex-none gap-1 px-0.5 text-xs font-medium" data-inspector-tab="annotations" value="annotations">
-          <span>{t("inspector.tabAnnotations")}</span>
+        <TabsTab
+          aria-label={
+            annotationCount > 0
+              ? `${t("inspector.tabAnnotations")} ${annotationCount}`
+              : t("inspector.tabAnnotations")
+          }
+          className="flex-none gap-1 px-0.5 text-xs font-medium"
+          data-inspector-tab="annotations"
+          title={t("inspector.tabAnnotations")}
+          value="annotations"
+        >
+          <span>{t("inspector.tabAnnotationsShort")}</span>
           {annotationCount > 0 && (
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted/80 px-1 font-mono text-[11px] leading-none tabular-nums text-muted-foreground">
               {annotationCount}
             </span>
           )}
@@ -57,13 +67,19 @@ export function InspectorTabBar({
         <TabsTab className="flex-none gap-1 px-0.5 text-xs font-medium" data-inspector-tab="relations" value="relations">
           <span>{t("inspector.tabRelations")}</span>
           {relationCount > 0 && (
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted/80 px-1 font-mono text-[11px] leading-none tabular-nums text-muted-foreground">
               {relationCount}
             </span>
           )}
         </TabsTab>
-        <TabsTab className="flex-none gap-1.5 px-0.5 text-xs font-medium" data-inspector-tab="activity" value="activity">
-          <span>{t("inspector.tabActivity")}</span>
+        <TabsTab
+          aria-label={t("inspector.tabActivity")}
+          className="flex-none gap-1.5 px-0.5 text-xs font-medium"
+          data-inspector-tab="activity"
+          title={t("inspector.tabActivity")}
+          value="activity"
+        >
+          <span>{t("inspector.tabActivityShort")}</span>
           {hasActivityAttention && (
             <span
               aria-hidden="true"

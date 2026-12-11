@@ -25,9 +25,11 @@ import {
   partitionMarginaliaHighlights,
   resolveClickedHighlightMark,
   type MarginaliaDeliveryReceipt,
-  type MarginaliaInlineAnchorTarget,
-  type MarginaliaOverlayProps,
   type MarginaliaStatusFilter,
+} from "../core/marginalia-helpers.ts";
+import type {
+  MarginaliaInlineAnchorTarget,
+  MarginaliaOverlayProps,
 } from "../core/MarginaliaOverlay.tsx";
 import { MemoizedMarkdownProse } from "./article-reader/MarkdownComponents.tsx";
 import type {

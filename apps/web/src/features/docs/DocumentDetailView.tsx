@@ -6,9 +6,9 @@ import {
   partitionMarginaliaHighlights,
   type MarginaliaAnchorPosition,
 } from "@inkade/editor/core";
+import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadeTasks, useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
-import { Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, ScrollArea } from "@inkade/ui";
-import { AlertTriangleIcon } from "@inkade/ui/icons";
+import { cn, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -19,6 +19,7 @@ import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-detail-view-props.ts";
@@ -92,25 +93,19 @@ function renderDetailDialogs(params: {
   );
 }
 
+interface DetailClientCallbacks {
+  readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
+  readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
+  readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
+  readonly onOpenSecuritySettings: () => void;
+}
+
 function DetailScrollCanvas({
-  state,
-  doc,
-  supportsDirectMarkdown,
-  marginRailNode,
-  canvasHeader,
-  hoveredHighlightId,
-  linkedTasksByHighlightId,
-  setHoveredHighlightId,
-  setReaderAnchorPositions,
-  onMarginRailFitChange,
-  marginRailActive,
-  canShowMarginRail,
-  shouldSubmitReplyOnKeyDown,
-  onIssueArtifactTicket,
-  onOpenSecuritySettings,
-  onQueryInkadeView,
-  onSubmitArtifactComment,
-}: {
+  state, doc, supportsDirectMarkdown, marginRailNode, canvasHeader,
+  hoveredHighlightId, linkedTasksByHighlightId, setHoveredHighlightId, setReaderAnchorPositions,
+  onMarginRailFitChange, marginRailActive, canShowMarginRail, shouldSubmitReplyOnKeyDown,
+  onIssueArtifactTicket, onOpenSecuritySettings, onQueryInkadeView, onSubmitArtifactComment,
+}: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
   readonly supportsDirectMarkdown: boolean;
@@ -124,10 +119,6 @@ function DetailScrollCanvas({
   readonly marginRailActive: boolean;
   readonly canShowMarginRail: boolean;
   readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
-  readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
-  readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
-  readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
-  readonly onOpenSecuritySettings: () => void;
 }): React.ReactElement {
   const { t, navigation, stage } = state;
   return (
@@ -172,9 +163,24 @@ function DetailScrollCanvas({
           </div>
         </DocumentCanvasFrame>
       </ScrollArea>
-      {supportsDirectMarkdown && stage.toc.length >= 2 && !marginRailActive && (
-        <div className="pointer-events-auto absolute top-14 right-6 z-10 hidden xl:right-8 xl:block">
-          <OutlineTickScrubber ariaLabel={t("reader.tickScrubberAria")} isSplitOpen={state.isSplitOpen} onScrollToHeading={stage.scrollToHeading} outlineTitle={t("reader.sidebarOutlineTitle")} store={stage.activeHeadingStore} toc={stage.toc} />
+      {supportsDirectMarkdown && stage.toc.length >= 2 && (
+        <div
+          className={cn(
+            "pointer-events-auto absolute top-1/2 z-10 hidden -translate-y-1/2",
+            state.isSplitOpen ? "2xl:block" : "xl:block",
+            marginRailActive ? "left-3 xl:left-5" : "right-6 xl:right-8",
+          )}
+          data-scrubber-side={marginRailActive ? "left" : "right"}
+        >
+          <OutlineTickScrubber
+            ariaLabel={t("reader.tickScrubberAria")}
+            isSplitOpen={state.isSplitOpen}
+            onScrollToHeading={stage.scrollToHeading}
+            outlineTitle={t("reader.sidebarOutlineTitle")}
+            side={marginRailActive ? "left" : "right"}
+            store={stage.activeHeadingStore}
+            toc={stage.toc}
+          />
         </div>
       )}
     </div>
@@ -205,18 +211,10 @@ function useLinkedTasksByHighlightId(
 }
 
 function DocumentDetailBodyContent({
-  state,
-  doc,
-  headerBarProps,
-  supportsDirectMarkdown,
-  mergeReviews,
-  onDismissMergeReview,
-  onRollbackMergeReview,
-  onQueryInkadeView,
-  onIssueArtifactTicket,
-  onSubmitArtifactComment,
-  onOpenSecuritySettings,
-}: {
+  state, doc, headerBarProps, supportsDirectMarkdown, mergeReviews,
+  onDismissMergeReview, onRollbackMergeReview,
+  onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings,
+}: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
   readonly headerBarProps: DocumentHeaderBarProps;
@@ -224,10 +222,6 @@ function DocumentDetailBodyContent({
   readonly mergeReviews: ReturnType<typeof useSyncMergeReviews>["mergeReviews"];
   readonly onDismissMergeReview: (reviewId: string) => Promise<void>;
   readonly onRollbackMergeReview: (reviewId: string) => Promise<void>;
-  readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
-  readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
-  readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
-  readonly onOpenSecuritySettings: () => void;
 }): React.ReactElement {
   const { t, stage, review } = state;
   const sendMessageKey = useSendMessageKey();
@@ -239,24 +233,12 @@ function DocumentDetailBodyContent({
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
     [sendMessageKey],
   );
-  const linkedTasksByHighlightId = useLinkedTasksByHighlightId(
-    doc.id,
-    Boolean(state.documentId && !stage.pdfAsset),
-    t("common.untitled"),
-  );
-
+  const linkedTasksByHighlightId = useLinkedTasksByHighlightId(doc.id, Boolean(state.documentId && !stage.pdfAsset), t("common.untitled"));
   const sharedHighlights = review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
   const sharedBindings = review.bindingsQuery.data ?? EMPTY_BINDINGS;
-  const { anchoredHighlights } = useMemo(
-    () => partitionMarginaliaHighlights(sharedHighlights),
-    [sharedHighlights],
-  );
+  const { anchoredHighlights } = useMemo(() => partitionMarginaliaHighlights(sharedHighlights), [sharedHighlights]);
   const canShowMarginRail =
-    supportsDirectMarkdown &&
-    !stage.pdfAsset &&
-    !state.anyRightRailOpen &&
-    !state.isSplitOpen &&
-    stage.typographyPrefs.measure !== "full" &&
+    supportsDirectMarkdown && !stage.pdfAsset && !state.anyRightRailOpen && !state.isSplitOpen && stage.typographyPrefs.measure !== "full" &&
     (anchoredHighlights.length > 0 || sharedBindings.some((b) => Boolean(b.selectionAnchor?.quote)));
 
   const effectiveMarginRailActive = canShowMarginRail && marginRailActive;
@@ -321,6 +303,12 @@ function DocumentDetailBodyContent({
   );
 }
 
+function isDocumentNotFoundError(error: unknown): boolean {
+  if (isInkadeApiError(error)) return error.status === 404 || error.code === "NOT_FOUND";
+  if (typeof error === "object" && error !== null && "status" in error && Reflect.get(error, "status") === 404) return true;
+  return error instanceof Error && (/not found/i.test(error.message) || /\b404\b/.test(error.message));
+}
+
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
   useKatexStylesheet();
   const state = useDocumentDetailState(props);
@@ -354,17 +342,24 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     );
 
   if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && stage.splitMode !== "closed"} />);
-  if (!doc && docQuery.isError) {
+  if (!doc) {
+    const isError = docQuery.isError;
+    const notFound = !isError || isDocumentNotFoundError(docQuery.error);
+    const detail = isError && docQuery.error instanceof Error && docQuery.error.message.trim() ? docQuery.error.message : state.documentId;
+    const backToLibrary = { label: t("document.backToLibrary"), onClick: () => navigation.openLibrary() };
     return wrapWorkspace(
-      <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
-        <Empty className="w-full rounded-xl border border-dashed py-12">
-          <EmptyHeader><EmptyMedia variant="icon"><AlertTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
-          <Button onClick={() => void docQuery.refetch()} size="sm">{t("common.retry")}</Button>
-        </Empty>
-      </div>,
+      <ViewLoadErrorCard
+        description={notFound ? t("document.notFoundDesc") : t("document.loadFailedDesc")}
+        detail={detail}
+        kind={notFound ? "not-found" : "error"}
+        onRetry={isError ? () => void docQuery.refetch() : undefined}
+        primaryAction={notFound ? backToLibrary : undefined}
+        secondaryAction={notFound ? undefined : backToLibrary}
+        testId={notFound ? "document-not-found-card" : "document-load-error-card"}
+        title={notFound ? t("document.notFoundTitle") : t("document.loadFailedTitle")}
+      />,
     );
   }
-  if (!doc) return wrapWorkspace(<div className="p-8 text-center text-sm text-muted-foreground">{t("document.notFoundOrForbidden")}</div>);
   if (!supportsDirectMarkdown && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} hideHeader={state.suppressEmbeddedDailyHeader} readonly={state.isReadOnly} />;
 
   const headerBarProps = buildDocumentHeaderProps(state, "bar");

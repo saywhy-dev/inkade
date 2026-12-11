@@ -131,7 +131,7 @@ export function DailyPendingAdeSection({ state }: { readonly state: DailyWorkspa
     <Collapsible className="flex flex-col gap-1.5 py-3.5" defaultOpen>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between text-xs font-medium text-foreground">
         <span className="inline-flex items-center gap-1">
-          <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+          <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] group-data-[panel-open]:rotate-0" />
           <span>{t("daily.focusPendingAdeLabel")}</span>
         </span>
         <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -162,7 +162,7 @@ export function DailyPendingAdeSection({ state }: { readonly state: DailyWorkspa
             </Button>
           </div>
         ) : pendingAdeBindings.length === 0 ? (
-          <p className="text-xs text-muted-foreground/80">{t("daily.focusPendingAdeEmpty")}</p>
+          <p className="text-xs text-muted-foreground">{t("daily.focusPendingAdeEmpty")}</p>
         ) : (
           <div className="flex flex-col divide-y divide-border/60">
             {pendingAdeBindings.slice(0, 6).map((binding) => (

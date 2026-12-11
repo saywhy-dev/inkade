@@ -256,7 +256,9 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).toContain("grid-cols-1");
     expect(html).toContain("min-w-0");
     expect(html).toContain("[overflow-wrap:anywhere]");
-    expect(html).toContain("break-all");
+    expect(html).toContain("truncate");
+    expect(html).toContain("border-border/80");
+    expect(html).not.toContain("ring-2 ring-primary/40");
   });
 
   it("partitions anchorKind=document discussions out of anchored rail and orphanHighlights", () => {
@@ -373,7 +375,61 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).toContain(`data-testid="marginalia-convert-task-${highlight.id}"`);
     expect(html).toContain(`data-testid="marginalia-footer-convert-task-${highlight.id}"`);
     expect(html).toContain(`data-testid="marginalia-linked-tasks-${highlight.id}"`);
+    expect(html).toContain("absolute top-1.5 right-1.5");
     expect(html).toContain("Audit sync push path");
     expect(html).toContain("Ship Wave 3B badge");
+  });
+
+  it("uses measuredHeights even for collapsed cards so adjacent cards never physically overlap", () => {
+    const first = makeHighlight("hlt_folded", {
+      quote: "First highlight with bound thread",
+      noteMarkdown: "Collapsed note preview",
+      bindingId: asThreadBindingId("thr_bound_1"),
+    });
+    const second = makeHighlight("hlt_expanded", {
+      quote: "Second highlight active and expanded",
+      noteMarkdown: "Expanded note body",
+    });
+
+    const layout = computeMarginaliaLayout({
+      filteredHighlights: [first, second],
+      anchoredBindings: [],
+      anchorPositions: [
+        { kind: "highlight", id: first.id, top: 100 },
+        { kind: "highlight", id: second.id, top: 140 },
+      ],
+      commentsByHighlightId: {},
+      measuredHeights: {
+        [`highlight:${first.id}`]: 116,
+      },
+      hasReplyForm: true,
+      deliveryReceipts: {},
+      bindings: [makeBinding("thr_bound_1", "running", "Codex Agent")],
+      activeHighlightId: second.id,
+    });
+
+    expect(layout.anchoredCards).toHaveLength(2);
+    const firstCard = layout.anchoredCards[0]!;
+    const secondCard = layout.anchoredCards[1]!;
+    expect(firstCard.item.estimatedHeight).toBe(116);
+    expect(secondCard.top).toBeGreaterThanOrEqual(firstCard.top + 116 + 10);
+
+    const foldedWithoutMeasure = estimateMarginaliaCardHeight(first, [], {
+      isExpanded: false,
+      hasReplyForm: false,
+      hasBoundThread: true,
+      ignoreBoilerplateNote: true,
+    });
+    const foldedPlain = estimateMarginaliaCardHeight(
+      makeHighlight("hlt_plain", { noteMarkdown: "Collapsed note preview" }),
+      [],
+      {
+        isExpanded: false,
+        hasReplyForm: false,
+        hasBoundThread: false,
+        ignoreBoilerplateNote: true,
+      },
+    );
+    expect(foldedWithoutMeasure).toBeGreaterThan(foldedPlain);
   });
 });

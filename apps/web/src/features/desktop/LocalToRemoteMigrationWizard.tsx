@@ -201,7 +201,7 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
 
   if (props.bare) {
     return (
-      <div className="space-y-4 p-4 sm:p-5" data-testid="desktop-migration-wizard">
+      <div className="flex flex-col gap-3.5 px-4 py-3.5 sm:px-5" data-testid="desktop-migration-wizard">
         {controls}
       </div>
     );

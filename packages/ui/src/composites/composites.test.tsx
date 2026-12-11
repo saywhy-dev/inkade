@@ -312,6 +312,8 @@ describe("BoardTrack & BoardLane", () => {
     expect(html).toContain("Card A");
     expect(html).toContain("+ Add");
     expect(html).toContain("No items");
+    expect(html).toContain("text-muted-foreground");
+    expect(html).not.toContain("text-muted-foreground/70");
   });
 });
 

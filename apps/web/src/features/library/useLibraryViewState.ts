@@ -6,6 +6,7 @@ import {
   type SavedViewId,
   type SavedViewSortRule,
   type SortDirection,
+  type SpaceId,
 } from "@inkade/core";
 import { useInkadeSavedViews } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -106,86 +107,33 @@ function useSavedViewSessionState(
   };
 }
 
-/** Manages library view mode, sorting, display options, and saved-view layout overrides via unified resolve/commit. */
-export function useLibraryViewState({
-  activeViewId,
-  urlState,
-  onUrlStateChange,
-  onResetStudioDoc,
+function resolveLibraryEffectiveViewMode({
+  isSavedViewSession,
+  savedViewMode,
+  embeddedInSpaceHub,
+  urlViewMode,
+  localSpaceViewMode,
+  globalViewMode,
 }: {
-  readonly activeViewId?: SavedViewId | undefined;
-  readonly urlState?: LibraryViewUrlState | undefined;
-  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
-  readonly onResetStudioDoc?: (() => void) | undefined;
-}) {
-  const { preferences: globalPrefs, updatePreferences } = useUserPreferences();
-  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
-  const {
-    isSavedViewSession,
-    savedViewsQuery,
-    activeSavedView,
-    savedViewOverrides,
-    setSavedViewOverrides,
-    layout,
-    setLayout,
-  } = useSavedViewSessionState(activeViewId, onResetStudioDoc);
+  readonly isSavedViewSession: boolean;
+  readonly savedViewMode: LibraryViewMode | undefined;
+  readonly embeddedInSpaceHub: boolean;
+  readonly urlViewMode: LibraryViewMode | undefined;
+  readonly localSpaceViewMode: LibraryViewMode | undefined;
+  readonly globalViewMode: LibraryViewMode;
+}): LibraryViewMode {
+  if (isSavedViewSession) {
+    return savedViewMode ?? (embeddedInSpaceHub ? "list" : globalViewMode);
+  }
+  if (embeddedInSpaceHub) {
+    return urlViewMode ?? localSpaceViewMode ?? "list";
+  }
+  return urlViewMode ?? globalViewMode;
+}
 
-  const resolve = <K extends keyof ViewPrefsSlice>(
-    key: K,
-    urlVal: ViewPrefsSlice[K] | undefined,
-  ): ViewPrefsSlice[K] => {
-    const activeVal = isSavedViewSession ? savedViewOverrides?.[key] : urlVal;
-    return activeVal ?? globalPrefs.library[key];
-  };
-
-  const commit = useCallback(
-    (patch: Partial<ViewPrefsSlice>, urlPatch: Partial<LibraryViewUrlState>) => {
-      if (isSavedViewSession) {
-        setSavedViewOverrides((prev) => ({ ...prev, ...patch }));
-        return;
-      }
-      updatePreferences({ library: patch });
-      onUrlStateChange?.(urlPatch);
-    },
-    [isSavedViewSession, onUrlStateChange, setSavedViewOverrides, updatePreferences],
-  );
-
-  const viewMode = resolve("viewMode", urlState?.view);
-  const sortBy = resolve("sortBy", urlState?.sort);
-  const sortDir = resolve("sortDir", urlState?.dir);
-  const displayOptions = globalPrefs.library.displayOptions;
-
-  const setViewMode = useCallback(
-    (next: LibraryViewMode) => commit({ viewMode: next }, { view: next }),
-    [commit],
-  );
-  const setSortBy = useCallback(
-    (next: DocumentSortField) => commit({ sortBy: next }, { sort: next }),
-    [commit],
-  );
-  const setSortDir = useCallback(
-    (updater: SortDirection | ((prev: SortDirection) => SortDirection)) => {
-      const next = typeof updater === "function" ? updater(sortDir) : updater;
-      commit({ sortDir: next }, { dir: next });
-    },
-    [commit, sortDir],
-  );
-  const applyLibrarySort = useCallback(
-    (field: DocumentSortField, dir: SortDirection) =>
-      commit({ sortBy: field, sortDir: dir }, { sort: field, dir }),
-    [commit],
-  );
-  const updateDisplayOptions = useCallback(
-    (patch: Partial<LibraryDisplayOptions>) => {
-      updatePreferences({ library: { displayOptions: { ...displayOptions, ...patch } } });
-      setLayout((prev) => ({
-        ...prev,
-        tableVisibleColumns: syncColumnsWithDisplayPatch(prev.tableVisibleColumns, patch),
-      }));
-    },
-    [displayOptions, setLayout, updatePreferences],
-  );
-
+function useSavedViewLayoutSetters(
+  setLayout: React.Dispatch<React.SetStateAction<SavedViewLayoutState>>,
+) {
   const setBoardGroupByField = useCallback(
     (next: string | null) => setLayout((prev) => ({ ...prev, boardGroupByField: next })),
     [setLayout],
@@ -204,7 +152,110 @@ export function useLibraryViewState({
       setLayout((prev) => ({ ...prev, tableSortRules: next })),
     [setLayout],
   );
+  return {
+    setBoardGroupByField,
+    setTableVisibleColumns,
+    setTableColumnWidths,
+    setTableSortRules,
+  };
+}
 
+function useSpaceScopedViewOverride(embeddedInSpaceHub: boolean, spaceId: SpaceId | undefined) {
+  const spaceScopeKey = spaceId ?? "";
+  const [spaceViewModeOverride, setSpaceViewModeOverride] = useState<{
+    readonly key: string;
+    readonly mode: LibraryViewMode;
+  } | null>(null);
+  const localSpaceViewMode =
+    embeddedInSpaceHub && spaceViewModeOverride?.key === spaceScopeKey
+      ? spaceViewModeOverride.mode
+      : undefined;
+  const setLocalSpaceViewMode = useCallback(
+    (mode: LibraryViewMode) => setSpaceViewModeOverride({ key: spaceScopeKey, mode }),
+    [spaceScopeKey],
+  );
+  return { localSpaceViewMode, setLocalSpaceViewMode };
+}
+
+/** Manages library view mode, sorting, display options, and saved-view layout overrides via unified resolve/commit. */
+export function useLibraryViewState({
+  activeViewId,
+  embeddedInSpaceHub = false,
+  spaceId,
+  urlState,
+  onUrlStateChange,
+  onResetStudioDoc,
+}: {
+  readonly activeViewId?: SavedViewId | undefined;
+  readonly embeddedInSpaceHub?: boolean | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly urlState?: LibraryViewUrlState | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly onResetStudioDoc?: (() => void) | undefined;
+}) {
+  const { preferences: globalPrefs, updatePreferences } = useUserPreferences();
+  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
+  const { localSpaceViewMode, setLocalSpaceViewMode } = useSpaceScopedViewOverride(
+    embeddedInSpaceHub,
+    spaceId,
+  );
+  const {
+    isSavedViewSession, savedViewsQuery, activeSavedView, savedViewOverrides,
+    setSavedViewOverrides, layout, setLayout,
+  } = useSavedViewSessionState(activeViewId, onResetStudioDoc);
+
+  const viewMode = resolveLibraryEffectiveViewMode({
+    isSavedViewSession,
+    savedViewMode: savedViewOverrides?.viewMode,
+    embeddedInSpaceHub,
+    urlViewMode: urlState?.view,
+    localSpaceViewMode,
+    globalViewMode: globalPrefs.library.viewMode,
+  });
+
+  const commit = useCallback(
+    (patch: Partial<ViewPrefsSlice>, urlPatch: Partial<LibraryViewUrlState>) => {
+      if (isSavedViewSession) {
+        setSavedViewOverrides((prev) => ({ ...prev, ...patch }));
+        return;
+      }
+      if (embeddedInSpaceHub) {
+        if (patch.viewMode !== undefined) setLocalSpaceViewMode(patch.viewMode);
+        const { viewMode: _ignoredViewMode, ...prefRest } = patch;
+        if (Object.keys(prefRest).length > 0) updatePreferences({ library: prefRest });
+        onUrlStateChange?.(urlPatch);
+        return;
+      }
+      updatePreferences({ library: patch });
+      onUrlStateChange?.(urlPatch);
+    },
+    [embeddedInSpaceHub, isSavedViewSession, onUrlStateChange, setLocalSpaceViewMode, setSavedViewOverrides, updatePreferences],
+  );
+
+  const sortBy = (isSavedViewSession ? savedViewOverrides?.sortBy : urlState?.sort) ?? globalPrefs.library.sortBy;
+  const sortDir = (isSavedViewSession ? savedViewOverrides?.sortDir : urlState?.dir) ?? globalPrefs.library.sortDir;
+  const displayOptions = globalPrefs.library.displayOptions;
+
+  const setViewMode = useCallback((next: LibraryViewMode) => commit({ viewMode: next }, { view: next }), [commit]);
+  const setSortBy = useCallback((next: DocumentSortField) => commit({ sortBy: next }, { sort: next }), [commit]);
+  const setSortDir = useCallback(
+    (updater: SortDirection | ((prev: SortDirection) => SortDirection)) => {
+      commit({ sortDir: typeof updater === "function" ? updater(sortDir) : updater }, { dir: typeof updater === "function" ? updater(sortDir) : updater });
+    },
+    [commit, sortDir],
+  );
+  const applyLibrarySort = useCallback(
+    (field: DocumentSortField, dir: SortDirection) => commit({ sortBy: field, sortDir: dir }, { sort: field, dir }),
+    [commit],
+  );
+  const updateDisplayOptions = useCallback(
+    (patch: Partial<LibraryDisplayOptions>) => {
+      updatePreferences({ library: { displayOptions: { ...displayOptions, ...patch } } });
+      setLayout((prev) => ({ ...prev, tableVisibleColumns: syncColumnsWithDisplayPatch(prev.tableVisibleColumns, patch) }));
+    },
+    [displayOptions, setLayout, updatePreferences],
+  );
+  const layoutSetters = useSavedViewLayoutSetters(setLayout);
   const currentDisplayMode: SavedViewDisplayMode =
     viewMode === "table" || viewMode === "board" ? viewMode : "grid";
   const persistableSortBy: LibrarySortField | undefined = sortBy === "space" ? undefined : sortBy;
@@ -215,10 +266,11 @@ export function useLibraryViewState({
     isSavedViewSession, savedViewsQuery, activeSavedView,
     viewMode, setViewMode, sortBy, setSortBy, sortDir, setSortDir, applyLibrarySort,
     displayOptions, updateDisplayOptions, displayPopoverOpen, setDisplayPopoverOpen,
-    boardGroupByField: layout.boardGroupByField, setBoardGroupByField,
-    tableVisibleColumns: layout.tableVisibleColumns, setTableVisibleColumns,
-    tableColumnWidths: layout.tableColumnWidths, setTableColumnWidths,
-    tableSortRules: layout.tableSortRules, setTableSortRules,
+    boardGroupByField: layout.boardGroupByField,
+    tableVisibleColumns: layout.tableVisibleColumns,
+    tableColumnWidths: layout.tableColumnWidths,
+    tableSortRules: layout.tableSortRules,
+    ...layoutSetters,
     currentDisplayMode, persistableSortBy,
   };
 }

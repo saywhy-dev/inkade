@@ -148,7 +148,7 @@ function DocMentionHoverPreviewBody({
         <span>{displayTitle}</span>
       </p>
       {distinctExcerpt ? (
-        <div className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
           <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
         </div>
       ) : !rawExcerpt ? (
@@ -156,18 +156,18 @@ function DocMentionHoverPreviewBody({
       ) : null}
       {matchedTags && matchedTags.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {matchedTags.slice(0, 4).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
+          {matchedTags.slice(0, 3).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
         </div>
       )}
       {(onOpenWikilink || onOpenDocument) && (
-        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+        <div className="flex items-center justify-end gap-1 border-t border-border/45 pt-1.5">
           {onOpenWikilink && id && (
             <Button data-side-peek="true" onClick={(e) => { e.stopPropagation(); onClose(); onOpenWikilink(wikilinkTarget, e); }} size="xs" type="button" variant="ghost">
               <SidebarRightIcon className="size-3.5" />{t("document.openInSidePeek")}
             </Button>
           )}
           {onOpenDocument && id && (
-            <Button onClick={(e) => { e.stopPropagation(); onClose(); onOpenDocument(asDocumentId(id)); }} size="xs" type="button" variant="outline">
+            <Button onClick={(e) => { e.stopPropagation(); onClose(); onOpenDocument(asDocumentId(id)); }} size="xs" type="button" variant="ghost">
               <ExternalLinkIcon className="size-3.5" />{t("reader.openDocumentAction")}
             </Button>
           )}

@@ -1,0 +1,406 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  asApiTokenId,
+  asContextPackId,
+  asDocumentId,
+  asProjectRuleId,
+  asSpaceId,
+  asWorkspaceId,
+  type ApiTokenRecord,
+} from "@inkade/core";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import type React from "react";
+import { act } from "react";
+import { SettingsModal } from "../../components/SettingsModal.tsx";
+import { resetInkadeClient } from "../../lib/api.ts";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
+import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { ContextPackPreviewPanel } from "../connect-ai/ContextPackPreviewPanel.tsx";
+import { SettingsPage } from "../SettingsPage.tsx";
+import { AppearanceSettings } from "./AppearanceSettings.tsx";
+import { SETTINGS_SECTION_REGISTRY } from "./registry.ts";
+import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
+import { MatchTester } from "./scope-rules/MatchTester.tsx";
+import { TokenListGroup } from "./tokens/TokenListGroup.tsx";
+import { TokensAndScopeSettings } from "./TokensAndScopeSettings.tsx";
+import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+async function flushUi(rounds = 8): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function waitForDom(predicate: () => boolean, timeoutMs = 1500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate() && Date.now() < deadline) {
+    await flushUi(2);
+  }
+  expect(predicate()).toBe(true);
+}
+
+function wrapInMemoryRouter(element: React.ReactElement): React.ReactElement {
+  const rootRoute = createRootRoute({ component: () => element });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/settings/workspace"] }),
+  });
+  return <RouterProvider router={router} />;
+}
+
+function makeWorkspaceEntry(id: string, name: string, role: "owner" | "admin" = "owner") {
+  return {
+    workspaceId: asWorkspaceId(id),
+    slug: id,
+    name,
+    role,
+    ownerUserId: "usr_1",
+    memberCount: 1,
+    createdAt: WEB_TEST_ISO,
+  };
+}
+
+function createWorkspaceClient(workspaces: readonly ReturnType<typeof makeWorkspaceEntry>[]) {
+  return createTestInkadeClient((input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/v1/whoami")) {
+      return Promise.resolve(
+        jsonResponse({
+          principalKind: "user",
+          userId: "usr_1",
+          tokenId: null,
+          tokenName: "Owner",
+          workspaceId: workspaces[0]?.workspaceId ?? asWorkspaceId("ws_default"),
+          workspaceRole: workspaces[0]?.role ?? "owner",
+          workspaces,
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+          effectiveSummary: {
+            permission: "admin",
+            spaceIds: "*",
+            includeDescendants: true,
+            allowedKinds: null,
+            tagAllowlist: null,
+            denyHardDelete: true,
+          },
+          visibleSpaces: [],
+        }),
+      );
+    }
+    if (url.includes("/api/v1/workspaces")) return Promise.resolve(jsonResponse({ workspaces }));
+    if (url.includes("/api/v1/bootstrap")) {
+      return Promise.resolve(jsonResponse({ authMode: "local-auto", setupCompleted: true }));
+    }
+    if (url.includes("/api/v1/tokens")) {
+      const tok: ApiTokenRecord = {
+        id: asApiTokenId("tok_nightly"),
+        workspaceId: asWorkspaceId("ws_default"),
+        name: "Codex · Nightly Digest",
+        tokenPrefix: "ink_codex",
+        scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+        lastUsedAt: null,
+        expiresAt: null,
+        revokedAt: null,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      };
+      return Promise.resolve(jsonResponse({ tokens: [tok] }));
+    }
+    if (url.includes("/api/v1/spaces")) {
+      return Promise.resolve(jsonResponse({ spaces: [makeTestSpace({ id: asSpaceId("spc_1"), name: "Research" })] }));
+    }
+    if (url.includes("/api/v1/scope-rules")) return Promise.resolve(jsonResponse({ rules: [] }));
+    if (url.includes("/api/v1/members")) return Promise.resolve(jsonResponse({ members: [] }));
+    if (url.includes("/api/v1/invitations")) return Promise.resolve(jsonResponse({ invitations: [] }));
+    if (url.includes("/api/v1/tags")) return Promise.resolve(jsonResponse({ tags: [] }));
+    if (url.includes("/api/v1/documents")) return Promise.resolve(jsonResponse({ documents: [], total: 0 }));
+    return Promise.resolve(jsonResponse({ ok: true }));
+  });
+}
+
+describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile fade & badge contrast", () => {
+  const prevScrollToDescriptor = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+  let harness: WebDomHarness | null = null;
+  let mounted: RenderedAppHandle | null = null;
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US", url: "https://inkade.example.test/settings/workspace" });
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    Object.defineProperty(window, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    resetInkadeClient();
+  });
+
+  afterEach(async () => {
+    if (mounted) {
+      await mounted.unmount();
+      mounted = null;
+    }
+    if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
+    else delete (globalThis as Record<string, unknown>).scrollTo;
+    resetInkadeClient();
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("shows Personal group at top of /settings/workspace rail, softens rail footer, and widens SettingsModal rail", async () => {
+    const client = createWorkspaceClient([makeWorkspaceEntry("ws_default", "Personal Studio")]);
+    const pageContainer = document.createElement("div");
+    document.body.appendChild(pageContainer);
+    mounted = await renderWithApp(wrapInMemoryRouter(<SettingsPage section="workspace" />), {
+      container: pageContainer,
+      client,
+    });
+    await flushUi();
+
+    const nav = pageContainer.querySelector<HTMLElement>('aside[aria-label="Settings navigation"]');
+    expect(nav).not.toBeNull();
+    const text = nav!.textContent ?? "";
+    expect(text).toContain("Personal");
+    expect(text).toContain("General");
+    expect(text).toContain("Appearance & Theme");
+    expect(text).toContain("Behavior & Sidebar");
+    expect(text).toContain("Account & Session");
+    const railNavText = nav!.querySelector("nav")?.textContent ?? "";
+    expect(railNavText.indexOf("Personal")).toBeLessThan(railNavText.indexOf("Workspace"));
+
+    const appearanceLink = Array.from(nav!.querySelectorAll<HTMLAnchorElement>("a")).find((a) =>
+      a.textContent?.includes("Appearance & Theme"),
+    );
+    expect(appearanceLink?.getAttribute("href")).toBe("/settings/appearance");
+
+    const railFooter = nav!.querySelector<HTMLElement>('[data-slot="settings-workspace-status"]');
+    expect(railFooter).not.toBeNull();
+    expect(railFooter!.className).toContain("text-[11px]");
+    expect(railFooter!.className).toContain("select-none");
+    expect(railFooter!.querySelector(".font-semibold")).toBeNull();
+    await mounted.unmount();
+
+    const modalContainer = document.createElement("div");
+    document.body.appendChild(modalContainer);
+    mounted = await renderWithApp(
+      wrapInMemoryRouter(<SettingsModal initialSection="appearance" onOpenChange={() => undefined} open />),
+      { container: modalContainer, client },
+    );
+    await flushUi();
+
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const modalRail = dialog!.querySelector<HTMLElement>('aside[aria-label="Settings navigation"]');
+    expect(modalRail?.className).toContain("w-52");
+    expect(modalRail?.className).toContain("sm:w-56");
+    expect(modalRail?.className).not.toContain("w-[184px]");
+
+    const goWorkspaceBtn = dialog!.querySelector<HTMLButtonElement>('[data-testid="preferences-go-workspace-settings"]');
+    expect(goWorkspaceBtn).not.toBeNull();
+    expect(goWorkspaceBtn!.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("disables Delete workspace cleanly for single-workspace owner and enables it when multiple workspaces exist", async () => {
+    const singleClient = createWorkspaceClient([makeWorkspaceEntry("ws_only", "Solo Studio")]);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<WorkspaceSettings />), {
+      container,
+      client: singleClient,
+    });
+    await flushUi();
+
+    const deleteBtn = container.querySelector<HTMLButtonElement>('[data-testid="workspace-delete-btn"]');
+    expect(deleteBtn).not.toBeNull();
+    expect(deleteBtn!.disabled).toBe(true);
+    expect(deleteBtn!.getAttribute("data-tone")).not.toBe("danger");
+    expect(deleteBtn!.className).toContain("cursor-not-allowed");
+    expect(container.textContent).toContain("Cannot delete your only remaining workspace.");
+
+    await act(async () => {
+      deleteBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+    await mounted.unmount();
+
+    const multiClient = createWorkspaceClient([
+      makeWorkspaceEntry("ws_first", "Studio A"),
+      makeWorkspaceEntry("ws_second", "Studio B"),
+    ]);
+    const multiContainer = document.createElement("div");
+    document.body.appendChild(multiContainer);
+    mounted = await renderWithApp(wrapInMemoryRouter(<WorkspaceSettings />), {
+      container: multiContainer,
+      client: multiClient,
+    });
+    await flushUi();
+
+    const multiDeleteBtn = multiContainer.querySelector<HTMLButtonElement>('[data-testid="workspace-delete-btn"]');
+    expect(multiDeleteBtn).not.toBeNull();
+    expect(multiDeleteBtn!.disabled).toBe(false);
+    expect(multiDeleteBtn!.getAttribute("data-tone")).toBe("danger");
+    await act(async () => {
+      multiDeleteBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(document.body.querySelector('[role="alertdialog"]')).not.toBeNull();
+  });
+
+  it("applies .inkade-scroll-fade-x on mobile sub-nav, widens settings selects, and avoids Badge variant='default'", async () => {
+    const client = createWorkspaceClient([makeWorkspaceEntry("ws_default", "Studio")]);
+    const headerContainer = document.createElement("div");
+    document.body.appendChild(headerContainer);
+    mounted = await renderWithApp(
+      wrapInMemoryRouter(
+        <SettingsMobileHeader
+          activeSection="workspace"
+          filterQuery=""
+          filteredSections={SETTINGS_SECTION_REGISTRY}
+          isModal={false}
+          onFilterChange={() => undefined}
+        />,
+      ),
+      { container: headerContainer, client },
+    );
+    await flushUi();
+
+    const mobileNav = headerContainer.querySelector('nav[aria-label="Settings navigation"]');
+    expect(mobileNav?.className).toContain("inkade-scroll-fade-x");
+    await mounted.unmount();
+
+    const tokenContainer = document.createElement("div");
+    document.body.appendChild(tokenContainer);
+    mounted = await renderWithApp(wrapInMemoryRouter(<TokensAndScopeSettings />), {
+      container: tokenContainer,
+      client,
+    });
+    await flushUi();
+
+    await waitForDom(() =>
+      Boolean(tokenContainer.querySelector('button[role="combobox"][aria-label="Target Token:"]')),
+    );
+
+    const autonomyTrigger = tokenContainer.querySelector<HTMLElement>(
+      'button[role="combobox"][aria-label="Target Token:"]',
+    );
+    expect(autonomyTrigger).not.toBeNull();
+    expect(autonomyTrigger!.className).toContain("w-full");
+    expect(autonomyTrigger!.className).toContain("sm:w-56");
+    expect(autonomyTrigger!.className).toContain("sm:min-w-48");
+    expect(autonomyTrigger!.className.split(/\s+/)).not.toContain("w-48");
+
+    const appearanceContainer = document.createElement("div");
+    document.body.appendChild(appearanceContainer);
+    await mounted.unmount();
+    mounted = await renderWithApp(<AppearanceSettings />, { container: appearanceContainer, client });
+    await flushUi();
+
+    const themeTrigger = appearanceContainer.querySelector<HTMLElement>(
+      'button[role="combobox"][aria-label="Surface Theme"]',
+    );
+    expect(themeTrigger?.className).toContain("sm:min-w-60");
+    expect(themeTrigger?.className).not.toContain("max-w-56");
+    const deviceGroupGrid = appearanceContainer.querySelector<HTMLElement>(
+      '[data-testid="icon-pack-select-trigger"]',
+    )?.closest(".divide-y");
+    expect(deviceGroupGrid?.className).toContain("sm:[&_[data-testid=icon-pack-select-trigger]]:min-w-60");
+    await mounted.unmount();
+
+    const badgeContainer = document.createElement("div");
+    document.body.appendChild(badgeContainer);
+    const space = makeTestSpace({ id: asSpaceId("spc_1"), name: "Research" });
+    const token: ApiTokenRecord = {
+      id: asApiTokenId("tok_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      name: "Agent Token",
+      tokenPrefix: "ink_1",
+      scope: { permission: "write", spaceIds: [space.id], includeDescendants: true, denyHardDelete: true },
+      lastUsedAt: null,
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    mounted = await renderWithApp(
+      <>
+        <TokenListGroup isPending={false} onEditScope={() => undefined} spaces={[space]} tokens={[token]} />
+        <MatchTester
+          matchedRules={[
+            {
+              rule: {
+                id: asProjectRuleId("rul_1"),
+                workspaceId: asWorkspaceId("ws_default"),
+                matchType: "repo_name",
+                pattern: "inkade",
+                writableSpaceIds: [space.id],
+                readonlySpaceIds: [],
+                priority: 10,
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+              writableSpaceIds: [space.id],
+              readonlySpaceIds: [],
+              allReadableSpaceIds: [space.id],
+            },
+          ]}
+          onTestInputChange={() => undefined}
+          spaceById={new Map([[space.id, space]])}
+          testInput="inkade"
+        />
+        <ContextPackPreviewPanel
+          data={{
+            pack: {
+              id: asContextPackId("pack_1"),
+              workspaceId: asWorkspaceId("ws_default"),
+              slug: "core",
+              name: "Core",
+              description: "",
+              maxTokens: 4000,
+              rules: { excludeSystem: true, pinnedDocIds: [asDocumentId("doc_1")] },
+              createdAt: WEB_TEST_ISO,
+              updatedAt: WEB_TEST_ISO,
+            },
+            uri: "inkade://pack/core",
+            renderedMarkdown: "# Core",
+            totalTokens: 120,
+            budgetTokens: 4000,
+            truncated: false,
+            omittedCount: 0,
+            truncatedCount: 0,
+            items: [],
+            breakdown: [
+              {
+                docId: asDocumentId("doc_1"),
+                title: "Note",
+                kind: "article",
+                spaceId: space.id,
+                tokens: 120,
+                trustTier: "owner_authored",
+                inclusionReason: "pinned",
+                status: "included",
+              },
+            ],
+          }}
+          isAdmin
+          isFetching={false}
+          onToggleDocMode={() => undefined}
+        />
+      </>,
+      { container: badgeContainer, client },
+    );
+    await flushUi();
+
+    expect(badgeContainer.querySelectorAll('[data-control-family="badge"][data-color="primary"]')).toHaveLength(0);
+    expect(badgeContainer.textContent).toContain("Pinned");
+    expect(badgeContainer.textContent).toContain("Write");
+    expect(badgeContainer.textContent).toContain("repo_name");
+  });
+});

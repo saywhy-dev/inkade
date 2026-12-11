@@ -4,6 +4,7 @@ import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { MasterListBody } from "../shell/MasterListPane.tsx";
+import { canResetEmptyKind, resolveEmptyKind } from "../shell/empty-state-resolver.ts";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { LibraryInlineFilterBar } from "./components/LibraryInlineFilterBar.tsx";
@@ -152,6 +153,11 @@ export function LibraryListMode({
   }, [filteredDocs, itemRefs, scrollToDocIdRef, virtualizer]);
 
   const virtualItems = virtualizer.getVirtualItems();
+  const emptyKind = resolveEmptyKind({
+    hasData: filteredDocs.length > 0,
+    hasFilters: state.hasExtraFilters,
+    hasQuery: searchText.trim().length > 0,
+  });
 
   return (
     <>
@@ -168,6 +174,7 @@ export function LibraryListMode({
           <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
         ) : filteredDocs.length === 0 ? (
           <LibraryEmptyState
+            canResetFilters={canResetEmptyKind(emptyKind)}
             isReadOnly={state.isReadOnly}
             onCreateArticle={() =>
               navigation.openNewDocument?.({
@@ -175,6 +182,7 @@ export function LibraryListMode({
                 kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
               })
             }
+            onResetFilters={state.handleResetFilters}
           />
         ) : (
           <LibraryListVirtualContent

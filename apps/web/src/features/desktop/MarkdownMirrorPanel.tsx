@@ -119,24 +119,37 @@ export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps): React.Reac
     void executeMirror().catch(() => { /* stored in runState.errorMessage */ });
   };
 
-  const controls = (
+  const mirrorSwitchRow = (
+    <SettingRow
+      className={props.bare ? undefined : "px-0 py-0 sm:px-0"}
+      description={t("desktop.mirrorEnableDescription")}
+      title={t("desktop.mirrorEnableLabel")}
+    >
+      <Switch aria-label={t("desktop.mirrorEnableLabel")} checked={config.enabled} data-testid="mirror-enable-switch" onCheckedChange={(checked) => updateConfig({ enabled: Boolean(checked) })} />
+    </SettingRow>
+  );
+
+  const mirrorIntervalRow = (
+    <SettingRow
+      className={props.bare ? undefined : "px-0 py-0 sm:px-0"}
+      title={t("desktop.mirrorIntervalLabel")}
+    >
+      <Select onValueChange={(value) => { if (value && isValidIntervalMinutes(value)) updateConfig({ intervalMinutes: value }); }} value={config.intervalMinutes}>
+        <SelectTrigger aria-label={t("desktop.mirrorIntervalLabel")} size="sm">
+          <SelectValue>{resolveIntervalLabel(t, config.intervalMinutes)}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="5">{t("desktop.mirrorInterval5m")}</SelectItem>
+          <SelectItem value="15">{t("desktop.mirrorInterval15m")}</SelectItem>
+          <SelectItem value="30">{t("desktop.mirrorInterval30m")}</SelectItem>
+          <SelectItem value="60">{t("desktop.mirrorInterval60m")}</SelectItem>
+        </SelectPopup>
+      </Select>
+    </SettingRow>
+  );
+
+  const directoryAndStatusControls = (
     <>
-      <SettingRow description={t("desktop.mirrorEnableDescription")} title={t("desktop.mirrorEnableLabel")}>
-        <Switch aria-label={t("desktop.mirrorEnableLabel")} checked={config.enabled} data-testid="mirror-enable-switch" onCheckedChange={(checked) => updateConfig({ enabled: Boolean(checked) })} />
-      </SettingRow>
-      <SettingRow title={t("desktop.mirrorIntervalLabel")}>
-        <Select onValueChange={(value) => { if (value && isValidIntervalMinutes(value)) updateConfig({ intervalMinutes: value }); }} value={config.intervalMinutes}>
-          <SelectTrigger aria-label={t("desktop.mirrorIntervalLabel")} size="sm">
-            <SelectValue>{resolveIntervalLabel(t, config.intervalMinutes)}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="5">{t("desktop.mirrorInterval5m")}</SelectItem>
-            <SelectItem value="15">{t("desktop.mirrorInterval15m")}</SelectItem>
-            <SelectItem value="30">{t("desktop.mirrorInterval30m")}</SelectItem>
-            <SelectItem value="60">{t("desktop.mirrorInterval60m")}</SelectItem>
-          </SelectPopup>
-        </Select>
-      </SettingRow>
       <div className="flex flex-wrap items-center gap-2">
         <FolderIcon className="size-4 text-muted-foreground" />
         <div className="min-w-64 flex-1">
@@ -168,8 +181,12 @@ export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps): React.Reac
 
   if (props.bare) {
     return (
-      <div className="space-y-4 p-4 sm:p-5" data-testid="desktop-markdown-mirror-panel">
-        {controls}
+      <div className="divide-y divide-border/70" data-testid="desktop-markdown-mirror-panel">
+        {mirrorSwitchRow}
+        {mirrorIntervalRow}
+        <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
+          {directoryAndStatusControls}
+        </div>
       </div>
     );
   }
@@ -184,7 +201,9 @@ export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps): React.Reac
         <CardDescription>{t("desktop.mirrorSubtitle")}</CardDescription>
       </CardHeader>
       <CardPanel className="space-y-4">
-        {controls}
+        {mirrorSwitchRow}
+        {mirrorIntervalRow}
+        {directoryAndStatusControls}
       </CardPanel>
     </Card>
   );

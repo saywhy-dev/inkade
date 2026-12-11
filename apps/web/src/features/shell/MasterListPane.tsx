@@ -215,6 +215,16 @@ function resolveMasterListRowSurfaceClass(
 }
 
 /**
+ * Restrained hairline between queue rows so Library / Inbox / Threads stop reading as one
+ * featureless white slab (L1-02). Inset to the row's own horizontal padding so it never
+ * clips the `rounded-md` selection/hover fill, absolutely positioned so it adds no layout
+ * height (virtualised Inbox rows keep measuring exactly one row), and dropped on the last
+ * row so a list never ends on a dangling line.
+ */
+const ROW_DIVIDER_CLASS =
+  "relative after:pointer-events-none after:absolute after:inset-x-[var(--inkade-pad-row-x)] after:bottom-0 after:h-px after:bg-[var(--inkade-divider)] after:content-[''] last:after:hidden";
+
+/**
  * Pure presentational rounded-card row for master-detail queues.
  * Owns surface fill states so consumers never override selection backgrounds via `cn()`.
  */
@@ -233,6 +243,7 @@ export function MasterListRow(props: MasterListRowProps): React.ReactElement {
   const rowClassName = cn(
     "group flex w-full cursor-pointer flex-col rounded-md px-[var(--inkade-pad-row-x)] text-left transition-colors duration-[var(--duration-micro)]",
     ROW_DENSITY_CLASS[density],
+    ROW_DIVIDER_CLASS,
     surfaceClass,
     className,
   );

@@ -1,10 +1,11 @@
 import type { AgentBriefingJobRecord, BriefingPresetId, BriefingPresetTemplate } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui";
 import { CalendarMarkIcon, PlusIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { BriefingJobCard } from "./BriefingJobCard.tsx";
 import { BriefingJobDialog } from "./BriefingJobDialog.tsx";
+import { formatCronHumanReadable } from "./cron-format.ts";
 import { useBriefingJobs } from "./useBriefingJobs.ts";
 
 export interface BriefingsPanelProps {
@@ -27,6 +28,7 @@ function BriefingPresetsBar({
   readonly onQuickCreate: (id: BriefingPresetId) => Promise<void>;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
@@ -42,7 +44,9 @@ function BriefingPresetsBar({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-medium text-foreground">{labels.name}</span>
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{preset.cronExpr}</code>
+                  <Badge size="sm" title={preset.cronExpr} variant="outline">
+                    {formatCronHumanReadable(preset.cronExpr, t, locale)}
+                  </Badge>
                   {isConfigured ? <Badge size="sm" variant="secondary">{t("briefings.presetActiveBadge")}</Badge> : null}
                 </div>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{labels.desc}</p>
@@ -72,7 +76,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
           <div className="flex items-center gap-2">
             <CalendarMarkIcon className="size-4 text-primary" />
             <h2 className="text-base font-semibold tracking-tight text-foreground">{t("briefings.sectionTitle")}</h2>
-            <Badge size="sm" variant="secondary">{state.jobs.length}</Badge>
+            {state.jobs.length > 0 ? <Badge size="sm" variant="secondary">{state.jobs.length}</Badge> : null}
           </div>
           <p className="text-xs text-muted-foreground">{t("briefings.sectionDesc")}</p>
         </div>
@@ -98,10 +102,16 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
       {state.jobsPending ? (
         <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
       ) : state.jobs.length === 0 ? (
-        <div className="flex flex-col items-start gap-1 rounded-lg border border-dashed border-border/80 bg-muted/15 px-4 py-4">
-          <span className="text-xs font-medium text-foreground">{t("briefings.emptyTitle")}</span>
-          <p className="text-[11px] text-muted-foreground">{t("briefings.emptyDesc")}</p>
-        </div>
+        state.isReadOnly ? (
+          <div className="flex flex-col items-start gap-1 rounded-lg border border-dashed border-border/80 bg-muted/15 px-4 py-4">
+            <span className="text-xs font-medium text-foreground">{t("briefings.emptyTitle")}</span>
+            <p className="text-[11px] text-muted-foreground">{t("briefings.emptyDesc")}</p>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground" title={t("briefings.emptyDesc")}>
+            {t("briefings.emptyTitle")}
+          </p>
+        )
       ) : (
         <div className="flex flex-col gap-3">
           {state.jobs.map((job) => (

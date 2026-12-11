@@ -24,6 +24,7 @@ import type {
 export interface TasksHeaderBarProps {
   readonly boardGroupBy: TasksBoardGroupMode;
   readonly canvasWidth: WorkspaceCanvasWidth;
+  readonly embeddedInSpaceHub?: boolean | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly isReadOnly: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
@@ -77,7 +78,7 @@ function TasksHeaderKpiTabs({
   return (
     <div
       aria-label={t("tasks.groupAll")}
-      className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-auto"
+      className="inkade-scroll-fade-x flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto pr-5 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px] md:w-auto"
       role="group"
     >
       {kpiGroups.map((grp) => {
@@ -127,13 +128,13 @@ function TasksHeaderActions({
   onApplySavedView,
   onDeleteSavedView,
   onCreateSavedView,
-}: Omit<TasksHeaderBarProps, "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
+}: Omit<TasksHeaderBarProps, "embeddedInSpaceHub" | "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
   // Single creation entry: the header `+` preselects Task in the unified composer instead of
   // toggling a second inline form. The compact `n` shortcut keeps the inline row for power users.
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 [--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:4px]">
       {filterSlot}
       <TasksSavedViewsControl
         activeSavedViewId={activeSavedViewId}
@@ -207,6 +208,7 @@ function TasksHeaderActions({
           aria-label={t("tasks.quickAddToggleAria")}
           className="hidden md:inline-flex"
           data-testid="tasks-header-new-task"
+          data-touch-expand="true"
           onClick={() => openQuickCapture({ target: "task" })}
           size="icon-sm"
           title={t("tasks.quickAddToggleAria")}
@@ -220,6 +222,7 @@ function TasksHeaderActions({
 }
 
 export function TasksHeaderBar({
+  embeddedInSpaceHub = false,
   groupFilter,
   kpiGroups,
   onGroupFilterChange,
@@ -232,27 +235,34 @@ export function TasksHeaderBar({
     <TasksHeaderKpiTabs groupFilter={groupFilter} kpiGroups={kpiGroups} onGroupFilterChange={onGroupFilterChange} />
   );
 
+  let headerTitle: React.ReactNode = (
+    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
+        {t("tasks.title")}
+      </h1>
+      {isDesktop && (
+        <>
+          <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+          <div className="flex min-w-0 flex-1 items-center">{kpiTabs}</div>
+        </>
+      )}
+    </div>
+  );
+  if (embeddedInSpaceHub) {
+    headerTitle = isDesktop ? (
+      <div className="flex min-w-0 flex-1 items-center">{kpiTabs}</div>
+    ) : null;
+  }
+
   return (
     <>
       <ViewHeaderBar
         actions={<TasksHeaderActions {...actionProps} showCardDetails={showCardDetails} />}
         testId="tasks-header"
-        title={
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
-              {t("tasks.title")}
-            </h1>
-            {isDesktop && (
-              <>
-                <span aria-hidden="true" className="h-3.5 w-px bg-border" />
-                <div className="flex min-w-0 items-center">{kpiTabs}</div>
-              </>
-            )}
-          </div>
-        }
+        title={headerTitle}
       />
       {!isDesktop && (
-        <div className="flex w-full shrink-0 items-center border-b border-[var(--inkade-divider)] bg-background px-3">
+        <div className="flex w-full min-w-0 shrink-0 items-center border-b border-[var(--inkade-divider)] bg-background px-3">
           {kpiTabs}
         </div>
       )}

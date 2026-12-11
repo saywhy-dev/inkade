@@ -8,6 +8,7 @@ import {
   Button,
   cn,
   DatePicker,
+  GridDisclosure,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -16,6 +17,7 @@ import {
   ArrowRightIcon,
   CalendarIcon,
   CalendarMarkIcon,
+  ChevronDownIcon,
   ClockIcon,
   FlagIcon,
   InboxIcon,
@@ -74,15 +76,25 @@ interface SchedulePopoverBodyProps {
   readonly applyPatch: (patch: TaskSchedulePatch, forceClose?: boolean) => void;
 }
 
-function ScheduleDateAndTimeSection({
+function hasSecondaryScheduleFields(value: TaskScheduleValue): boolean {
+  return Boolean(
+    value.dueDate ||
+      value.recurrenceRule ||
+      value.scheduledStartMin != null ||
+      (value.durationMin != null && value.durationMin > 0),
+  );
+}
+
+function SchedulePrimarySection({
   value,
   todayStr,
   isDisabled,
   applyPatch,
 }: SchedulePopoverBodyProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const resolvedStartMin = value.scheduledStartMin ?? null;
   const presets = buildQuickSchedulePresets(todayStr, value.scheduledSlot);
+  const resolvedPriority: TaskPriority = value.priority ?? "none";
+  const resolvedStartMin = value.scheduledStartMin ?? null;
 
   return (
     <>
@@ -132,43 +144,6 @@ function ScheduleDateAndTimeSection({
       </div>
 
       <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
-        <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-          <span className="flex items-center gap-1"><ClockIcon className="size-3" /><span>{t("tasks.startTimeLabel")}</span></span>
-          {resolvedStartMin !== null && (
-            <button className="cursor-pointer text-[10px] hover:text-foreground" disabled={isDisabled} onClick={() => applyPatch({ scheduledStartMin: null }, false)} type="button">
-              {t("tasks.startTimeClear")}
-            </button>
-          )}
-        </div>
-        <TaskTimePresetsRow
-          disabled={isDisabled}
-          onSelectStartMin={(nextMin, derivedSlot) => {
-            if (nextMin === null) return applyPatch({ scheduledStartMin: null }, false);
-            applyPatch(
-              { ...(value.scheduledDate === null ? { scheduledDate: todayStr } : {}), scheduledStartMin: nextMin, scheduledSlot: derivedSlot ?? slotForScheduledStartMin(nextMin) },
-              false,
-            );
-          }}
-          startMin={resolvedStartMin}
-        />
-      </div>
-    </>
-  );
-}
-
-function ScheduleAttributesSection({
-  value,
-  todayStr,
-  isDisabled,
-  applyPatch,
-}: SchedulePopoverBodyProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const resolvedPriority: TaskPriority = value.priority ?? "none";
-  const resolvedStartMin = value.scheduledStartMin ?? null;
-
-  return (
-    <>
-      <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
         <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
           <ClockIcon className="size-3" />
           <span>{t("tasks.slotLabel")}</span>
@@ -187,20 +162,6 @@ function ScheduleAttributesSection({
         />
       </div>
 
-      <TaskDurationButtonsGrid
-        disabled={isDisabled}
-        durationMin={value.durationMin}
-        onClear={() => applyPatch({ durationMin: null })}
-        onToggleDuration={(next) => applyPatch({ durationMin: next })}
-      />
-
-      <TaskScheduleDeadlineField
-        disabled={isDisabled}
-        dueDate={value.dueDate}
-        onChangeDue={(nextDue) => applyPatch({ dueDate: nextDue || null }, false)}
-        onClear={() => applyPatch({ dueDate: null }, false)}
-      />
-
       <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
         <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
           <FlagIcon className="size-3" />
@@ -213,24 +174,90 @@ function ScheduleAttributesSection({
           value={resolvedPriority}
         />
       </div>
-
-      <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
-        <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-          <RepeatIcon className="size-3" />
-          <span>{t("tasks.recurrenceLabel")}</span>
-        </span>
-        <TaskRecurrenceSelector
-          disabled={isDisabled}
-          onSelectRule={(rule) =>
-            applyPatch({
-              recurrenceRule: rule,
-              ...(value.scheduledDate === null && rule !== null ? { scheduledDate: todayStr } : {}),
-            })
-          }
-          value={value.recurrenceRule ?? ""}
-        />
-      </div>
     </>
+  );
+}
+
+function ScheduleSecondarySection({
+  value,
+  todayStr,
+  isDisabled,
+  applyPatch,
+}: SchedulePopoverBodyProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const resolvedStartMin = value.scheduledStartMin ?? null;
+  const [moreOpen, setMoreOpen] = useState(() => hasSecondaryScheduleFields(value));
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
+      <button
+        aria-expanded={moreOpen}
+        className="flex w-full cursor-pointer items-center justify-between text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        data-testid="task-schedule-more-toggle"
+        onClick={() => setMoreOpen((prev) => !prev)}
+        type="button"
+      >
+        <span>{t("tasks.scheduleMoreOptions")}</span>
+        <ChevronDownIcon className={cn("size-3.5 transition-transform duration-[var(--duration-micro)]", moreOpen && "rotate-180")} />
+      </button>
+
+      <GridDisclosure duration="quick" open={moreOpen}>
+        <div className="flex flex-col gap-2.5 pt-1">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+              <span className="flex items-center gap-1"><ClockIcon className="size-3" /><span>{t("tasks.startTimeLabel")}</span></span>
+              {resolvedStartMin !== null && (
+                <button className="cursor-pointer text-[10px] hover:text-foreground" disabled={isDisabled} onClick={() => applyPatch({ scheduledStartMin: null }, false)} type="button">
+                  {t("tasks.startTimeClear")}
+                </button>
+              )}
+            </div>
+            <TaskTimePresetsRow
+              disabled={isDisabled}
+              onSelectStartMin={(nextMin, derivedSlot) => {
+                if (nextMin === null) return applyPatch({ scheduledStartMin: null }, false);
+                applyPatch(
+                  { ...(value.scheduledDate === null ? { scheduledDate: todayStr } : {}), scheduledStartMin: nextMin, scheduledSlot: derivedSlot ?? slotForScheduledStartMin(nextMin) },
+                  false,
+                );
+              }}
+              startMin={resolvedStartMin}
+            />
+          </div>
+
+          <TaskDurationButtonsGrid
+            disabled={isDisabled}
+            durationMin={value.durationMin}
+            onClear={() => applyPatch({ durationMin: null })}
+            onToggleDuration={(next) => applyPatch({ durationMin: next })}
+          />
+
+          <TaskScheduleDeadlineField
+            disabled={isDisabled}
+            dueDate={value.dueDate}
+            onChangeDue={(nextDue) => applyPatch({ dueDate: nextDue || null }, false)}
+            onClear={() => applyPatch({ dueDate: null }, false)}
+          />
+
+          <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
+            <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <RepeatIcon className="size-3" />
+              <span>{t("tasks.recurrenceLabel")}</span>
+            </span>
+            <TaskRecurrenceSelector
+              disabled={isDisabled}
+              onSelectRule={(rule) =>
+                applyPatch({
+                  recurrenceRule: rule,
+                  ...(value.scheduledDate === null && rule !== null ? { scheduledDate: todayStr } : {}),
+                })
+              }
+              value={value.recurrenceRule ?? ""}
+            />
+          </div>
+        </div>
+      </GridDisclosure>
+    </div>
   );
 }
 
@@ -271,7 +298,8 @@ export function TaskSchedulePopover({
   const defaultTrigger = (
     <Button
       aria-label={triggerAriaLabel ?? t("tasks.whenLabel")}
-      className={cn(triggerClassName)}
+      className={cn("[--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:4px]", triggerClassName)}
+      data-touch-expand="true"
       disabled={isDisabled}
       size="xs"
       title={triggerAriaLabel ?? t("tasks.whenLabel")}
@@ -291,8 +319,12 @@ export function TaskSchedulePopover({
         onClick={(e) => e.stopPropagation()}
         viewportClassName="gap-2.5 p-3"
       >
-        <ScheduleDateAndTimeSection applyPatch={applyPatch} isDisabled={isDisabled} todayStr={todayStr} value={value} />
-        <ScheduleAttributesSection applyPatch={applyPatch} isDisabled={isDisabled} todayStr={todayStr} value={value} />
+        {open ? (
+          <>
+            <SchedulePrimarySection applyPatch={applyPatch} isDisabled={isDisabled} todayStr={todayStr} value={value} />
+            <ScheduleSecondarySection applyPatch={applyPatch} isDisabled={isDisabled} todayStr={todayStr} value={value} />
+          </>
+        ) : null}
       </PopoverPopup>
     </Popover>
   );

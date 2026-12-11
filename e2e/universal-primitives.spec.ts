@@ -110,15 +110,15 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await expect(page.locator('[data-testid="doc-contextual-related-badge"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="document-contextual-ai-btn"]')).toHaveCount(0);
 
-    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     const inspectorAside = page
       .locator("aside")
-      .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+      .filter({ has: page.getByRole("button", { name: "关闭检查器" }) });
     await expect(inspectorAside).toBeVisible();
     await inspectorAside.getByRole("tab", { name: /^关系/ }).click();
     await expect(inspectorAside.getByText("相关语义推荐")).toBeVisible();
     await expect(inspectorAside.getByText(doc2Title).first()).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: "关闭 Inspector" }).click();
+    await page.getByRole("button", { name: "关闭检查器" }).click();
 
     // 2. G2B Global Highlights Feed + G2A Strict-Grounded Ask Prefill & Real Submission
     await page.goto("/library");

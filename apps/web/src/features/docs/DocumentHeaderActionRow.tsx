@@ -64,7 +64,6 @@ function buildHeaderMenuProps({
     onOpenDispatch: docActions.onOpenDispatch,
     onToggleSyncBacklinks: docActions.onToggleSyncBacklinks,
     onToggleSplitPane: docActions.onToggleSplitPane,
-    onOpenShare: docActions.onOpenShare,
     onTogglePin: docActions.onTogglePin,
     onMoveSpace: docActions.onMoveSpace,
     onExportMd: docActions.onExportMd,

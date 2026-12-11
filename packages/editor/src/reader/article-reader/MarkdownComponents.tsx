@@ -372,7 +372,7 @@ function ResolvedWikilinkPreviewContent({
         <span>{displayTitle}</span>
       </p>
       {distinctExcerpt ? (
-        <div className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
           <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
         </div>
       ) : !rawExcerpt ? (
@@ -380,18 +380,18 @@ function ResolvedWikilinkPreviewContent({
       ) : null}
       {matchedDoc.tags && matchedDoc.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {matchedDoc.tags.slice(0, 4).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
+          {matchedDoc.tags.slice(0, 3).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
         </div>
       )}
       {(onSidePeek || onOpenPreviewDoc) && (
-        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+        <div className="flex items-center justify-end gap-1 border-t border-border/45 pt-1.5">
           {onSidePeek && (
             <Button data-side-peek="true" onClick={onSidePeek} size="xs" type="button" variant="ghost">
               <SidebarRightIcon className="size-3.5" />{t("document.openInSidePeek")}
             </Button>
           )}
           {onOpenPreviewDoc && (
-            <Button onClick={(e) => { e.stopPropagation(); onOpenPreviewDoc(matchedDoc.id, e); }} size="xs" type="button" variant="outline">
+            <Button onClick={(e) => { e.stopPropagation(); onOpenPreviewDoc(matchedDoc.id, e); }} size="xs" type="button" variant="ghost">
               <ExternalLinkIcon className="size-3.5" />{t("reader.openDocumentAction")}
             </Button>
           )}
@@ -440,7 +440,7 @@ function WikilinkPreviewAnchor({
           delay={250}
           render={
             <button
-              className="inline cursor-pointer rounded bg-brand-subtle/60 px-1 py-0.5 font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-3 [box-decoration-break:clone] hover:bg-brand-subtle hover:decoration-primary"
+              className="inline cursor-pointer rounded-sm bg-transparent px-0.5 py-[1px] font-medium text-foreground underline decoration-primary/45 underline-offset-[3px] [box-decoration-break:clone] transition-colors hover:bg-brand-subtle/40 hover:decoration-primary"
               data-wikilink={fullTarget}
               data-wikilink-state="resolved"
               onClick={(e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)}

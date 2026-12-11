@@ -156,10 +156,10 @@ function WorkspaceDeleteDialog({
 }
 
 function WorkspaceDangerZoneCard({
-  canDelete,
+  canDeleteWorkspace,
   onRequestDelete,
 }: {
-  readonly canDelete: boolean;
+  readonly canDeleteWorkspace: boolean;
   readonly onRequestDelete: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -167,16 +167,22 @@ function WorkspaceDangerZoneCard({
     <DangerZone description={t("settings.workspaceDangerDesc")}>
       <SettingRow
         description={
-          canDelete ? t("settings.workspaceDeleteDesc") : t("settings.workspaceDeleteSingleBlocked")
+          canDeleteWorkspace ? t("settings.workspaceDeleteDesc") : t("settings.workspaceDeleteSingleBlocked")
         }
         title={t("settings.workspaceDeleteTitle")}
       >
         <Button
-          disabled={!canDelete}
-          onClick={onRequestDelete}
+          className={!canDeleteWorkspace ? "cursor-not-allowed" : undefined}
+          data-testid="workspace-delete-btn"
+          disabled={!canDeleteWorkspace}
+          onClick={() => {
+            if (!canDeleteWorkspace) return;
+            onRequestDelete();
+          }}
           size="sm"
+          title={!canDeleteWorkspace ? t("settings.workspaceDeleteSingleBlocked") : undefined}
           type="button"
-          variant="destructive-outline"
+          variant={canDeleteWorkspace ? "destructive-outline" : "outline"}
         >
           <TrashIcon className="size-3.5" />
           <span>{t("settings.workspaceDeleteAction")}</span>
@@ -206,7 +212,7 @@ export function WorkspaceSettings(): React.ReactElement {
     whoami?.workspaceRole ?? activeWorkspace?.role ?? (whoami?.scope.permission === "admin" ? "owner" : "viewer");
   const canManage = currentRole === "owner" || currentRole === "admin";
   const isOwner = currentRole === "owner";
-  const canDelete = isOwner && workspaces.length > 1;
+  const canDeleteWorkspace = isOwner && workspaces.length > 1;
 
   useEffect(() => {
     setNameInput(resolvedName);
@@ -288,8 +294,10 @@ export function WorkspaceSettings(): React.ReactElement {
 
       {isOwner ? (
         <WorkspaceDangerZoneCard
-          canDelete={canDelete}
-          onRequestDelete={() => setDeleteDialogOpen(true)}
+          canDeleteWorkspace={canDeleteWorkspace}
+          onRequestDelete={() => {
+            if (canDeleteWorkspace) setDeleteDialogOpen(true);
+          }}
         />
       ) : null}
 

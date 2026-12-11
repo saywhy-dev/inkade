@@ -40,7 +40,7 @@ export function buildBaseColumns({
   return [
     {
       id: BUILTIN_COLUMN_IDS.select,
-      size: 38,
+      size: 36,
       enableResizing: false,
       enableSorting: false,
       enableGrouping: false,
@@ -64,7 +64,7 @@ export function buildBaseColumns({
     {
       id: BUILTIN_COLUMN_IDS.title,
       accessorKey: "title",
-      size: 260,
+      size: 220,
       minSize: 160,
       header: t("library.colTitle"),
       enableGrouping: false,
@@ -73,7 +73,7 @@ export function buildBaseColumns({
     {
       id: BUILTIN_COLUMN_IDS.kind,
       accessorKey: "kind",
-      size: 96,
+      size: 84,
       header: t("library.colKind"),
       cell: ({ row }) => (
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -85,7 +85,7 @@ export function buildBaseColumns({
     {
       id: BUILTIN_COLUMN_IDS.space,
       accessorFn: (doc) => state.spaceById.get(doc.spaceId)?.name ?? doc.spaceId,
-      size: 136,
+      size: 120,
       header: t("library.colSpace"),
       cell: ({ row }) => (
         <SpaceMenuCell
@@ -106,7 +106,7 @@ export function buildBaseColumns({
         }
         return doc.properties?.["priority"] ?? "none";
       },
-      size: 96,
+      size: 92,
       header: t("library.colPriority"),
       cell: ({ row }) => {
         const doc = row.original;
@@ -175,7 +175,7 @@ export function buildTrailingColumns({
     },
     {
       id: BUILTIN_COLUMN_IDS.ade,
-      size: 110,
+      size: 96,
       enableSorting: false,
       enableGrouping: false,
       header: t("library.colAde"),
@@ -191,12 +191,12 @@ export function buildTrailingColumns({
     {
       id: BUILTIN_COLUMN_IDS.updatedAt,
       accessorKey: "updatedAt",
-      size: 110,
+      size: 96,
       enableGrouping: false,
       header: t("library.colUpdated"),
       cell: ({ row }) => (
         <span
-          className="font-mono text-xs text-muted-foreground tabular-nums"
+          className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums"
           title={row.original.updatedAt}
         >
           {formatRelativeTime(row.original.updatedAt, { locale })}
@@ -206,12 +206,12 @@ export function buildTrailingColumns({
     {
       id: BUILTIN_COLUMN_IDS.createdAt,
       accessorKey: "createdAt",
-      size: 105,
+      size: 96,
       enableGrouping: false,
       header: t("library.colCreated"),
       cell: ({ row }) => (
         <span
-          className="font-mono text-xs text-muted-foreground tabular-nums"
+          className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums"
           title={row.original.createdAt}
         >
           {formatTimestamp(row.original.createdAt, { variant: "date-only" })}
@@ -220,7 +220,7 @@ export function buildTrailingColumns({
     },
     {
       id: BUILTIN_COLUMN_IDS.actions,
-      size: 120,
+      size: 116,
       enableResizing: false,
       enableSorting: false,
       enableGrouping: false,

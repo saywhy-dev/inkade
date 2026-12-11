@@ -57,7 +57,7 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     phaseMigratingAttachments: "Migrating attachments",
     phaseComplete: "Migration complete",
     checkpointSavedHint:
-      "Checkpoint saved {{attachments}} completed attachment(s) and {{mutations}} mutation(s); you can resume safely without duplicates.",
+      "Checkpoint saved {{attachments}} completed attachments and {{mutations}} mutations; you can resume safely without duplicates.",
     migrationCompleteTitle: "Migration Complete",
     summaryMigratedEntities: "Migrated entities: {{count}}",
     summaryRemappedIds: "Remapped IDs: {{count}}",
@@ -82,6 +82,6 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     mirrorRunNowAction: "Mirror now",
     mirrorRunningAction: "Mirroring…",
     mirrorStatsSummary:
-      "Last run processed {{count}} document(s) ({{written}} written, {{skipped}} unchanged)",
+      "Last run processed {{count}} documents ({{written}} written, {{skipped}} unchanged)",
   },
 };

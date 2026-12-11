@@ -157,7 +157,7 @@ export function DailyReviewCard<TDoc extends DailyReviewDocCandidate>({
           ))}
         </div>
       ) : items.length === 0 ? (
-        <p className="py-1 text-xs text-muted-foreground/80">{t("daily.serendipityEmpty")}</p>
+        <p className="py-1 text-xs text-muted-foreground">{t("daily.serendipityEmpty")}</p>
       ) : (
         <div className="flex flex-col divide-y divide-border/60">
           {items.map((pick) => (

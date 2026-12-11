@@ -23,7 +23,7 @@
   [data-skin="xp"] :where([data-control-family="app-shell-corner"][data-slot="corner"] [data-control-family="kbd"][data-slot="root"]) {
     --cui-kbd-foreground: oklch(from var(--xp-white) l c h / 0.85);
   }
-  [data-skin="xp"] :where([data-control-family="app-shell-corner"][data-slot="corner"] [data-control-family="badge"][data-slot="root"]) {
+  [data-skin="xp"] [data-control-family="app-shell-corner"][data-slot="corner"] :where([data-control-family="badge"][data-slot="root"]) {
     --cui-badge-background: var(--xp-white);
     --cui-badge-foreground: var(--xp-title-blue);
   }

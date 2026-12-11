@@ -7,14 +7,12 @@ import {
   PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
-  Separator,
   Switch,
 } from "@inkade/ui";
 import { SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
 import {
-  buildLibraryDisplayFooterActions,
   buildLibraryPropertyToggles,
   type LibraryPropertyToggleLabels,
 } from "../library-display-toggles.tsx";
@@ -29,7 +27,6 @@ export interface LibraryDisplayOptionsPopoverProps {
   readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
   readonly displayOptions: LibraryDisplayOptions;
   readonly onUpdateDisplayOptions: (patch: Partial<LibraryDisplayOptions>) => void;
-  readonly onOpenGraph?: (() => void) | undefined;
   readonly sortBy: DocumentSortField;
   readonly sortDir: SortDirection;
   readonly onSortByChange: (next: DocumentSortField) => void;
@@ -122,7 +119,6 @@ export function LibraryDisplayOptionsPopover(
     displayOptions,
     onCanvasWidthChange,
     onOpenChange,
-    onOpenGraph,
     onSortByChange,
     onSortDirChange,
     onUpdateDisplayOptions,
@@ -144,11 +140,6 @@ export function LibraryDisplayOptionsPopover(
     displayOptions,
     onUpdateDisplayOptions,
     labels: propertyLabels,
-  });
-  const footerActions = buildLibraryDisplayFooterActions({
-    onOpenGraph,
-    onOpenChange,
-    label: t("library.openGraphLink"),
   });
 
   return (
@@ -201,24 +192,6 @@ export function LibraryDisplayOptionsPopover(
               </label>
             ))}
           </div>
-          {footerActions && footerActions.length > 0 ? (
-            <>
-              <Separator />
-              <div className="flex flex-col gap-1">
-                {footerActions.map((action) => (
-                  <button
-                    className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    key={action.key}
-                    onClick={action.onClick}
-                    type="button"
-                  >
-                    {action.icon}
-                    <span>{action.label}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : null}
         </div>
       </PopoverPopup>
     </Popover>

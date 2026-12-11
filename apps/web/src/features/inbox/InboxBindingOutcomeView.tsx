@@ -1,15 +1,21 @@
 import {
+  formatRelativeTime,
   resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
   type ThreadBindingId,
 } from "@inkade/core";
+import { formatAdeKindLabel } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button, cn, HostBrandIcon, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import {
+  AlertTriangleIcon,
   ArchiveIcon,
   ArrowLeftIcon,
+  CheckCircleIcon,
+  ClockIcon,
   ExternalLinkIcon,
   MoreHorizontalIcon,
   RotateCcwIcon,
@@ -17,6 +23,7 @@ import {
 import type React from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { formatTimestamp } from "../shell/dates.ts";
+import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import { getInboxItemKindLabel } from "./inbox-kind-registry.ts";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -63,7 +70,14 @@ function InboxBindingOutcomeHeaderActions({
       {metaControls}
       <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
       {!isCompleted && (
-        <Button loading={retryPending} onClick={() => onRetryBinding(bindingId)} size="xs" variant="secondary">
+        <Button
+          aria-label={t("inbox.retryRun")}
+          loading={retryPending}
+          onClick={() => onRetryBinding(bindingId)}
+          size="xs"
+          title={t("inbox.retryRun")}
+          variant="secondary"
+        >
           <RotateCcwIcon />
           <span>{t("inbox.retryRun")}</span>
         </Button>
@@ -93,12 +107,144 @@ function InboxBindingOutcomeHeaderActions({
   );
 }
 
+function InboxBindingStatusCallout({
+  item,
+  attentionText,
+}: {
+  readonly item: Extract<UnifiedInboxItem, { kind: "completed" | "attention" | "failed" }>;
+  readonly attentionText: string | null;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const isCompleted = item.kind === "completed";
+  const isFailed = item.kind === "failed";
+  const evidence = item.kind === "completed" ? item.evidence : null;
+  const binding = item.binding;
+
+  let toneClass = "border-warning/40 bg-warning/10";
+  let headline = getInboxItemKindLabel(item, t);
+  let detailText = attentionText ?? t("threads.groupWaitingDesc");
+  let StatusIcon = ClockIcon;
+  let iconToneClass = "text-warning";
+
+  if (isFailed) {
+    toneClass = "border-destructive/35 bg-destructive/5";
+    detailText = t("threads.groupFailedDesc");
+    StatusIcon = AlertTriangleIcon;
+    iconToneClass = "text-destructive";
+  } else if (isCompleted) {
+    toneClass = "border-border/80 bg-muted/25";
+    headline = t("inbox.kindCompleted");
+    detailText = evidence
+      ? t("inbox.completionEvidence", { time: formatTimestamp(evidence.at, { variant: "local-short" }) })
+      : t("inbox.completionClaimed");
+    StatusIcon = CheckCircleIcon;
+    iconToneClass = "text-primary";
+  }
+
+  return (
+    <div
+      className={cn("flex flex-col gap-1.5 rounded-lg border p-4", toneClass)}
+      data-slot={isCompleted ? "inbox-completion-evidence" : "inbox-binding-status-callout"}
+      role={isFailed || attentionText ? "status" : undefined}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <StatusIcon className={cn("size-4 shrink-0", iconToneClass)} />
+          <span className="text-xs font-semibold text-foreground">{headline}</span>
+        </div>
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {formatRelativeTime(binding.lastSyncedAt, { locale })}
+        </span>
+      </div>
+      <p className="min-h-5 text-xs leading-relaxed text-muted-foreground">{detailText}</p>
+    </div>
+  );
+}
+
+function InboxBindingActionsBar({
+  binding,
+  targetDoc,
+  isCompleted,
+  retryPending,
+  archivePending,
+  onRetryBinding,
+  onArchiveBinding,
+  onOpenDocument,
+  onOpenThreads,
+}: {
+  readonly binding: AdeThreadBinding;
+  readonly targetDoc: DocumentSummary | undefined;
+  readonly isCompleted: boolean;
+  readonly retryPending: boolean;
+  readonly archivePending: boolean;
+  readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
+  readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
+  readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenThreads: (conflictMode?: boolean) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-card/60 px-4 py-3"
+      data-slot="inbox-binding-actions-bar"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {!isCompleted ? (
+          <Button
+            aria-label={t("inbox.retryRun")}
+            loading={retryPending}
+            onClick={() => onRetryBinding(binding.id)}
+            size="xs"
+            title={t("inbox.retryRun")}
+            variant="default"
+          >
+            <RotateCcwIcon />
+            <span>{t("inbox.retryRun")}</span>
+          </Button>
+        ) : null}
+        <Button
+          disabled={archivePending}
+          onClick={() => onArchiveBinding(binding.id)}
+          size="xs"
+          title={t("inbox.dismissAlert")}
+          variant="outline"
+        >
+          <ArchiveIcon />
+          <span>{t("inbox.dismissAlert")}</span>
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {targetDoc ? (
+          <Button
+            onClick={() => onOpenDocument(targetDoc.id)}
+            size="xs"
+            title={t("inbox.openDocForConflict")}
+            variant="ghost"
+          >
+            <ExternalLinkIcon />
+            <span>{t("inbox.openDocForConflict")}</span>
+          </Button>
+        ) : null}
+        <Button
+          onClick={() => onOpenThreads(false)}
+          size="xs"
+          title={t("inbox.openThreadsConsole")}
+          variant="ghost"
+        >
+          <ExternalLinkIcon />
+          <span>{t("inbox.openThreadsConsole")}</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { item, targetDoc } = props;
   const binding = item.binding;
   const isCompleted = item.kind === "completed";
-  const evidence = item.kind === "completed" ? item.evidence : null;
   const attentionReason = item.kind === "attention" ? item.attentionReason : null;
   const attentionText =
     attentionReason === "stalled"
@@ -108,6 +254,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
         : attentionReason === "quiet"
           ? t("inbox.attentionQuiet")
           : null;
+  const docTitle = targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.documentTitle ?? undefined;
 
   return (
     <InboxDetailShell
@@ -117,7 +264,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
             <ArrowLeftIcon />
             {t("inbox.backToQueue")}
           </Button>
-          <Badge size="sm" variant={isCompleted ? "info" : attentionText ? "warning" : "outline"}>
+          <Badge size="sm" variant={isCompleted ? "info" : item.kind === "failed" ? "destructive" : attentionText ? "warning" : "outline"}>
             {getInboxItemKindLabel(item, t)}
           </Badge>
           <span className="truncate text-sm font-medium text-foreground">
@@ -140,39 +287,46 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
         />
       }
     >
-      {isCompleted ? (
-        <div
-          className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4"
-          data-slot="inbox-completion-evidence"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="uppercase">{binding.adeKind}</span>
-            {targetDoc && <span>{resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}</span>}
-          </div>
-          <div className="text-sm text-foreground">
-            {binding.lastSummary ? <InkadeRichText compact markdown={binding.lastSummary} /> : t("inbox.completedSummaryEmpty")}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {evidence
-              ? t("inbox.completionEvidence", { time: formatTimestamp(evidence.at, { variant: "local-short" }) })
-              : t("inbox.completionClaimed")}
-          </p>
+      <InboxBindingStatusCallout attentionText={attentionText} item={item} />
+
+      <div className="flex flex-col gap-2.5 rounded-lg border border-border/80 bg-card p-4" data-slot="inbox-binding-summary-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <HostBrandIcon className="size-3.5 shrink-0" kind={binding.adeKind} variant="color" />
+            <span>{formatAdeKindLabel(binding.adeKind, t)}</span>
+          </span>
+          {docTitle ? (
+            <span className="truncate font-medium text-muted-foreground">{docTitle}</span>
+          ) : null}
         </div>
-      ) : (
-        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="uppercase">{binding.adeKind}</span>
-            {targetDoc && <span>{resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}</span>}
-          </div>
-          {attentionText && <p className="text-sm text-foreground">{attentionText}</p>}
-          {binding.lastSummary && (
-            <InkadeRichText className="text-xs text-muted-foreground" compact markdown={binding.lastSummary} />
+        <div className="text-sm leading-relaxed text-foreground">
+          {binding.lastSummary ? (
+            <InkadeRichText compact markdown={binding.lastSummary} />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {isCompleted ? t("inbox.completedSummaryEmpty") : t("inbox.failedSummaryEmpty")}
+            </p>
           )}
         </div>
-      )}
-      {binding.progressSteps && binding.progressSteps.length > 0 && (
+      </div>
+
+      <InboxBindingActionsBar
+        archivePending={props.archivePending}
+        binding={binding}
+        isCompleted={isCompleted}
+        onArchiveBinding={props.onArchiveBinding}
+        onOpenDocument={props.onOpenDocument}
+        onOpenThreads={props.onOpenThreads}
+        onRetryBinding={props.onRetryBinding}
+        retryPending={props.retryPending}
+        targetDoc={targetDoc}
+      />
+
+      <InboxBindingContextList binding={binding} documentTitle={docTitle} />
+
+      {binding.progressSteps && binding.progressSteps.length > 0 ? (
         <AgentStepsLog defaultExpanded steps={binding.progressSteps} />
-      )}
+      ) : null}
     </InboxDetailShell>
   );
 }

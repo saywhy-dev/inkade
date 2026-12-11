@@ -129,8 +129,15 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.getByRole("button", { name: "今日", exact: true }).click();
     await expect(page.getByRole("heading", { name: /今晚/ })).toBeVisible();
 
-    // Select row and complete with Space -> triggers Undo toast & allows undo
-    await taskRow.locator("p", { hasText: taskTitle }).first().click();
+    // Focus row via keyboard `j` (desktop single-click opens detail drawer) and complete with Space -> triggers Undo toast & allows undo
+    await expect(taskRow).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const rowCount = await page.locator('[data-slot="task-item-card"]').count();
+    for (let i = 0; i < Math.max(1, rowCount) + 2; i += 1) {
+      if ((await taskRow.getAttribute("data-selected")) === "true") break;
+      await page.keyboard.press("j");
+    }
+    await expect(taskRow).toHaveAttribute("data-selected", "true");
     await page.keyboard.press("Space");
     await expect(page.getByText(`已完成「${taskTitle}」`)).toBeVisible();
     await page.getByRole("button", { name: "撤销" }).click();

@@ -73,7 +73,7 @@ export function SettingsMobileHeader({
           "flex items-center pb-0.5",
           useCompactModalTabs
             ? "w-full gap-1"
-            : "gap-1.5 overflow-x-auto pr-4 scroll-px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            : "inkade-scroll-fade-x gap-1.5 overflow-x-auto pr-6 scroll-px-4",
         )}
       >
         {filteredSections.map((entry) => {

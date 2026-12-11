@@ -1,4 +1,5 @@
 import {
+  asSpaceId,
   type DocumentId,
   type PropertyFieldDefinition,
   type Space,
@@ -6,13 +7,14 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   BoardTrack,
+  Button,
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { KanbanIcon } from "@inkade/ui/icons";
+import { FolderKanbanIcon, KanbanIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -22,9 +24,11 @@ import { LibraryBoardToolbar } from "./components/LibraryBoardToolbar.tsx";
 import { LibraryBoardColumn } from "./components/LibraryBoardColumn.tsx";
 import { LibraryTagEditDialog } from "./components/LibraryTagEditDialog.tsx";
 import {
+  BOARD_GROUP_SPACE_FIELD,
   buildBoardColumns,
   buildMovedDocPropertyChange,
   groupDocsByBoardColumn,
+  isBoardGroupingEmpty,
   resolveBoardGroupField,
 } from "./library-board-columns.ts";
 import { PROPERTY_FIELD_STRATEGIES } from "./table/property-field-strategies.ts";
@@ -47,37 +51,65 @@ function LibraryBoardEmptyState(): React.ReactElement {
 
 /** Group-by candidates, the resolved group field, its definition, columns and their buckets. */
 function useLibraryBoardGrouping(state: LibraryWorkspaceState) {
-  const { activeSchemaFields, allSchemaFields, boardGroupByField, filteredDocs, t } = state;
+  const {
+    activeSchemaFields,
+    allSchemaFields,
+    activeSpace,
+    boardGroupByField,
+    filteredDocs,
+    spaces,
+    t,
+  } = state;
   const baseFields = activeSchemaFields.length > 0 ? activeSchemaFields : allSchemaFields;
   const selectFields = useMemo(
     () => baseFields.filter((f) => PROPERTY_FIELD_STRATEGIES[f.type].isBoardGroupable),
     [baseFields],
   );
   const effectiveGroupField = useMemo(
-    () => resolveBoardGroupField(boardGroupByField, selectFields),
-    [boardGroupByField, selectFields],
+    () =>
+      resolveBoardGroupField(boardGroupByField, selectFields, {
+        preferSpaceFallback: !activeSpace,
+      }),
+    [activeSpace, boardGroupByField, selectFields],
   );
   const activeFieldDef = useMemo(
     () => selectFields.find((f) => f.key === effectiveGroupField) ?? null,
     [effectiveGroupField, selectFields],
   );
   const columns = useMemo(
-    () => buildBoardColumns(effectiveGroupField, activeFieldDef, filteredDocs, t),
-    [activeFieldDef, effectiveGroupField, filteredDocs, t],
+    () => buildBoardColumns(effectiveGroupField, activeFieldDef, filteredDocs, t, spaces),
+    [activeFieldDef, effectiveGroupField, filteredDocs, spaces, t],
   );
   const docsByColumn = useMemo(
     () => groupDocsByBoardColumn(columns, filteredDocs, effectiveGroupField),
     [columns, effectiveGroupField, filteredDocs],
   );
   const cardSchemaFields = useMemo(() => baseFields.filter((f) => f.showInCard), [baseFields]);
-  return { selectFields, effectiveGroupField, activeFieldDef, columns, docsByColumn, cardSchemaFields };
+  const isEmptyGrouping = useMemo(
+    () => isBoardGroupingEmpty(columns, docsByColumn, effectiveGroupField),
+    [columns, docsByColumn, effectiveGroupField],
+  );
+  return {
+    selectFields,
+    effectiveGroupField,
+    activeFieldDef,
+    columns,
+    docsByColumn,
+    cardSchemaFields,
+    isEmptyGrouping,
+  };
 }
 
 function useLibraryBoardMoveHandler(state: LibraryWorkspaceState, effectiveGroupField: string) {
-  const { filteredDocs, quickUpdatePropertiesMutation, t } = state;
+  const { filteredDocs, quickMoveSpaceMutation, quickUpdatePropertiesMutation, t } = state;
   return (docId: DocumentId, targetBucket: string | null, targetLabel: string): void => {
     const doc = filteredDocs.find((d) => d.id === docId);
     if (!doc) return;
+    if (effectiveGroupField === BOARD_GROUP_SPACE_FIELD) {
+      if (!targetBucket || doc.spaceId === targetBucket) return;
+      quickMoveSpaceMutation.mutate({ docId, spaceId: asSpaceId(targetBucket) });
+      return;
+    }
     quickUpdatePropertiesMutation.mutate(
       { docId, changes: buildMovedDocPropertyChange(effectiveGroupField, targetBucket) },
       {
@@ -88,6 +120,15 @@ function useLibraryBoardMoveHandler(state: LibraryWorkspaceState, effectiveGroup
   };
 }
 
+function resolveSaveBoardGroupLabel(
+  effectiveGroupField: string,
+  activeFieldDef: PropertyFieldDefinition | null,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (effectiveGroupField === BOARD_GROUP_SPACE_FIELD) return t("library.boardGroupBySpace");
+  return activeFieldDef?.label ?? t("library.groupByPriority");
+}
+
 function buildSaveBoardViewInput(
   state: LibraryWorkspaceState,
   effectiveGroupField: string,
@@ -96,7 +137,7 @@ function buildSaveBoardViewInput(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ) {
   return {
-    groupLabel: activeFieldDef?.label ?? t("library.groupByPriority"),
+    groupLabel: resolveSaveBoardGroupLabel(effectiveGroupField, activeFieldDef, t),
     groupByField: effectiveGroupField,
     filter: {
       ...state.currentViewFilterSnapshot,
@@ -116,7 +157,14 @@ export function LibraryBoardMode({
   const saveBoardAsViewMutation = useSaveBoardViewMutation();
   const rowActions = useLibraryDocRowActions(state);
   const grouping = useLibraryBoardGrouping(state);
-  const { effectiveGroupField, activeFieldDef, columns, docsByColumn, cardSchemaFields } = grouping;
+  const {
+    effectiveGroupField,
+    activeFieldDef,
+    columns,
+    docsByColumn,
+    cardSchemaFields,
+    isEmptyGrouping,
+  } = grouping;
   const handleMoveDoc = useLibraryBoardMoveHandler(state, effectiveGroupField);
 
   if (filteredDocs.length === 0) return <LibraryBoardEmptyState />;
@@ -140,6 +188,25 @@ export function LibraryBoardMode({
         savingView={saveBoardAsViewMutation.isPending}
         selectFields={grouping.selectFields}
       />
+
+      {isEmptyGrouping ? (
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/80 bg-muted/20 px-3 py-2 text-xs"
+          data-testid="library-board-empty-group-banner"
+        >
+          <span className="text-muted-foreground">{t("library.boardEmptySwitchToSpace")}</span>
+          <Button
+            data-testid="library-board-switch-to-space"
+            onClick={() => setBoardGroupByField(BOARD_GROUP_SPACE_FIELD)}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <FolderKanbanIcon className="size-3.5" />
+            <span>{t("library.boardGroupBySpace")}</span>
+          </Button>
+        </div>
+      ) : null}
 
       <BoardTrack>
         {columns.map((column) => (

@@ -9,9 +9,12 @@ import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toDomRect, type RectLike } from "./FloatingTriggerMenu.tsx";
+import { resolveClickedHighlightMark } from "./marginalia-helpers.ts";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
 import { MarginaliaInlineAnchorBadges } from "./marginalia-surfaces.tsx";
 import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
+
+export { resolveClickedHighlightMark };
 
 const POPOVER_MAX_WIDTH = 352;
 const POPOVER_DEFAULT_HEIGHT = 280;
@@ -55,19 +58,6 @@ export interface MarginaliaInlineLayerProps extends MarginaliaInlineSharedCallba
   readonly onTargetChange: (next: MarginaliaInlineAnchorTarget | null) => void;
   readonly measureKey?: string | undefined;
   readonly portal?: boolean | undefined;
-}
-
-export function resolveClickedHighlightMark(eventTarget: EventTarget | null): HTMLElement | null {
-  if (!(eventTarget instanceof Element)) return null;
-  if (eventTarget.closest('[data-inkade-ui-overlay="true"]')) return null;
-  if (typeof window !== "undefined") {
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return null;
-  }
-  const mark = eventTarget.closest("mark[data-highlight-id]");
-  if (!(mark instanceof HTMLElement)) return null;
-  const hlId = mark.getAttribute("data-highlight-id")?.trim();
-  return hlId ? mark : null;
 }
 
 export function computeClampedInlinePopoverCoords(
@@ -151,6 +141,7 @@ function useFloatingPopoverPosition(options: {
     const virtualEl = {
       getBoundingClientRect: () => resolveHighlightAnchorRect(containerRef?.current ?? null, highlightId, anchorElement, baseRect),
     };
+    let cancelled = false;
     const update = (): void => {
       void computePosition(virtualEl, floatingEl, {
         strategy: "fixed",
@@ -158,6 +149,7 @@ function useFloatingPopoverPosition(options: {
         middleware: [offset(POPOVER_OFFSET), flip({ padding: VIEWPORT_PADDING }), shift({ padding: VIEWPORT_PADDING })],
       })
         .then(({ x, y }) => {
+          if (cancelled) return;
           setFloatingCoords({ x: Math.max(VIEWPORT_PADDING, Math.round(x)), y: Math.max(VIEWPORT_PADDING, Math.round(y)) });
         })
         .catch(() => {
@@ -165,7 +157,11 @@ function useFloatingPopoverPosition(options: {
         });
     };
     update();
-    return autoUpdate(virtualEl, floatingEl, update);
+    const stopAutoUpdate = autoUpdate(virtualEl, floatingEl, update);
+    return () => {
+      cancelled = true;
+      stopAutoUpdate();
+    };
   }, [anchorElement, containerRef, floatingRef, highlightId, open, rectHeight, rectLeft, rectTop, rectWidth]);
 
   return floatingCoords ?? initialCoords;

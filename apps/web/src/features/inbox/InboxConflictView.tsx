@@ -128,11 +128,21 @@ export function InboxConflictView({
         <>
           {metaControls}
           <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-          <Button onClick={() => onOpenDocument(conflict.documentId)} size="xs" variant="secondary">
+          <Button
+            onClick={() => onOpenDocument(conflict.documentId)}
+            size="xs"
+            title={t("inbox.openDocForConflict")}
+            variant="secondary"
+          >
             <GitDiffIcon />
             <span>{t("inbox.openDocForConflict")}</span>
           </Button>
-          <Button onClick={() => onOpenThreads(true)} size="xs" variant="ghost">
+          <Button
+            onClick={() => onOpenThreads(true)}
+            size="xs"
+            title={t("inbox.openThreadsConsole")}
+            variant="ghost"
+          >
             <span>{t("inbox.openThreadsConsole")}</span>
           </Button>
         </>

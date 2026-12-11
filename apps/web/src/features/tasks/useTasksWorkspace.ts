@@ -20,6 +20,7 @@ export interface UseTasksWorkspaceOptions extends TasksViewProps {
 /** Composition root for the Tasks workspace: data, local selection, batch/keyboard, and intents. */
 export function useTasksWorkspace({
   readonly: readonlyProp,
+  embeddedInSpaceHub = false,
   initialViewMode,
   urlState,
   onUrlStateChange,
@@ -90,6 +91,7 @@ export function useTasksWorkspace({
     t,
     navigation,
     isReadOnly,
+    embeddedInSpaceHub,
     todayStr,
     tomorrowStr,
     ...filterState,

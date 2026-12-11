@@ -160,7 +160,7 @@ export function LibraryListRowItem({
               {doc.pinned && (
                 <PinIcon
                   aria-label={t("library.pinnedFilterBadge")}
-                  className="size-3 shrink-0 text-muted-foreground"
+                  className="size-3 shrink-0 text-amber-500 dark:text-warning"
                 />
               )}
             </button>

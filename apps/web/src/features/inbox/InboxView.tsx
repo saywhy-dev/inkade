@@ -14,7 +14,7 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@inkade/ui";
-import { AlertTriangleIcon, CalendarIcon, ChatIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import { CalendarIcon, ChatIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -24,6 +24,7 @@ import {
   UnifiedFilterTrigger,
 } from "../shell/UnifiedFilterBuilder.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
@@ -48,22 +49,13 @@ function InboxEmptyOrErrorState({
   const { t, navigation } = triage;
   if (hasEmptyQueueError) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 items-center justify-center px-4 py-10">
-        <Empty className="w-full rounded-lg border border-destructive/30 bg-background py-16" role="alert">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <AlertTriangleIcon className="text-destructive-text" />
-            </EmptyMedia>
-            <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
-            <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-            <Button onClick={triage.retryQueueSources} size="sm" variant="outline">
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </div>
+      <ViewLoadErrorCard
+        className="max-w-lg"
+        description={t("inbox.loadFailedDesc")}
+        onRetry={triage.retryQueueSources}
+        testId="inbox-queue-error-state"
+        title={t("inbox.loadFailedTitle")}
+      />
     );
   }
   return (
@@ -200,7 +192,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">{t("inbox.title")}</h1>
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-            {isEmptyInboxZero ? 0 : triage.filteredItems.length + visibleHighlightReplies.length}
+            {isEmptyInboxZero ? 0 : triage.tabCounts.all + visibleHighlightReplies.length}
           </span>
         </div>
       }

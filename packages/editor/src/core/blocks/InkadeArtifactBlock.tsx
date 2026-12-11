@@ -11,6 +11,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, Skeleton } from "@inkade/ui";
 import {
   AlertTriangleIcon,
+  CodeIcon,
   DatabaseIcon,
   FileTextIcon,
   MaximizeIcon,
@@ -56,6 +57,7 @@ function ArtifactHeaderBar({
   sourcesCount,
   loading,
   showFallback,
+  isDegraded,
   hasIssueTicket,
   hasUpdateHeight,
   headerExtra,
@@ -72,6 +74,7 @@ function ArtifactHeaderBar({
   readonly sourcesCount: number;
   readonly loading: boolean;
   readonly showFallback: boolean;
+  readonly isDegraded: boolean;
   readonly hasIssueTicket: boolean;
   readonly hasUpdateHeight: boolean;
   readonly headerExtra?: React.ReactNode;
@@ -97,32 +100,131 @@ function ArtifactHeaderBar({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="ml-auto flex flex-wrap items-center gap-1">
         {!readOnly && hasUpdateHeight ? (
-          <div className="mr-1 hidden items-center rounded-[var(--radius-panel)] border border-border/70 bg-background/70 p-0.5 sm:flex">
-            <Button onClick={() => onApplyHeightPreset(260)} size="xs" type="button" variant={heightPx <= 300 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetCompact")}</Button>
-            <Button onClick={() => onApplyHeightPreset(420)} size="xs" type="button" variant={heightPx > 300 && heightPx <= 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetDefault")}</Button>
-            <Button onClick={() => onApplyHeightPreset(680)} size="xs" type="button" variant={heightPx > 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetTall")}</Button>
-          </div>
+          <>
+            <div className="hidden items-center rounded-[var(--radius-panel)] border border-border/70 bg-background/70 p-0.5 sm:flex">
+              <Button onClick={() => onApplyHeightPreset(260)} size="xs" type="button" variant={heightPx <= 300 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetCompact")}</Button>
+              <Button onClick={() => onApplyHeightPreset(420)} size="xs" type="button" variant={heightPx > 300 && heightPx <= 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetDefault")}</Button>
+              <Button onClick={() => onApplyHeightPreset(680)} size="xs" type="button" variant={heightPx > 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetTall")}</Button>
+            </div>
+            <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-border/70 sm:inline-block" />
+          </>
         ) : null}
-        <Button onClick={onOpenSources} size="xs" type="button" variant="ghost">
-          <DatabaseIcon className="size-3.5" /><span>{t("inkadeArtifact.sourcesAction", { count: sourcesCount })}</span>
-        </Button>
-        {hasIssueTicket ? (
-          <Button aria-label={t("inkadeArtifact.refreshAction")} disabled={loading} onClick={onRefresh} size="icon-xs" title={t("inkadeArtifact.refreshAction")} type="button" variant="ghost">
-            <RefreshIcon className={cn("size-3.5", loading && "animate-spin")} />
+
+        <div className="flex items-center gap-1">
+          <Button onClick={onOpenSources} size="xs" type="button" variant="ghost">
+            <DatabaseIcon className="size-3.5" /><span>{t("inkadeArtifact.sourcesAction", { count: sourcesCount })}</span>
           </Button>
-        ) : null}
-        <Button onClick={onToggleFallback} size="xs" type="button" variant={showFallback ? "secondary" : "ghost"}>
-          <FileTextIcon className="size-3.5" /><span>{showFallback ? t("inkadeArtifact.toggleLive") : t("inkadeArtifact.toggleFallback")}</span>
-        </Button>
-        {ticket ? (
-          <Button aria-label={t("inkadeArtifact.fullscreenOpen")} onClick={onOpenFullscreen} size="icon-xs" title={t("inkadeArtifact.fullscreenOpen")} type="button" variant="ghost">
-            <MaximizeIcon className="size-3.5" />
+          {hasIssueTicket ? (
+            <Button aria-label={t("inkadeArtifact.refreshAction")} disabled={loading} onClick={onRefresh} size="icon-xs" title={t("inkadeArtifact.refreshAction")} type="button" variant="ghost">
+              <RefreshIcon className={cn("size-3.5", loading && "animate-spin")} />
+            </Button>
+          ) : null}
+        </div>
+
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/70" />
+
+        <div className="flex items-center gap-1">
+          <Button onClick={onToggleFallback} size="xs" type="button" variant={showFallback ? "secondary" : "ghost"}>
+            <FileTextIcon className="size-3.5" /><span>{showFallback ? t("inkadeArtifact.toggleLive") : t("inkadeArtifact.toggleFallback")}</span>
           </Button>
+          {ticket && !isDegraded && !showFallback ? (
+            <Button aria-label={t("inkadeArtifact.fullscreenOpen")} onClick={onOpenFullscreen} size="icon-xs" title={t("inkadeArtifact.fullscreenOpen")} type="button" variant="ghost">
+              <MaximizeIcon className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+
+        {headerExtra ? (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/70" />
+            <div className="ml-auto flex items-center">{headerExtra}</div>
+          </>
         ) : null}
-        {headerExtra}
       </div>
+    </div>
+  );
+}
+
+function ArtifactStaticFallbackCard({
+  frame,
+  effectiveFallback,
+  hasIssueTicket,
+  isSandboxDegraded,
+}: {
+  readonly frame: ReturnType<typeof useArtifactSandboxFrame>;
+  readonly effectiveFallback: string;
+  readonly hasIssueTicket: boolean;
+  readonly isSandboxDegraded: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div className="flex flex-col gap-3 p-4" data-testid="inkade-artifact-fallback-card">
+      {frame.loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
+          <div className="flex items-center gap-2"><AlertTriangleIcon className="size-4 shrink-0" /><span>{frame.loadError}</span></div>
+          {hasIssueTicket ? <Button onClick={frame.triggerRefresh} size="xs" type="button" variant="outline">{t("inkadeArtifact.retryLoad")}</Button> : null}
+        </div>
+      ) : isSandboxDegraded ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-100"
+          data-testid={frame.remoteSandboxUnreachable ? "inkade-artifact-degraded-notice" : "inkade-artifact-handshake-warning"}
+          role="status"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="flex flex-col gap-0.5">
+              <span className="font-medium">
+                {frame.remoteSandboxUnreachable
+                  ? t("connect.sandboxPostureRemote")
+                  : t("inkadeArtifact.handshakeTimeoutTitle")}
+              </span>
+              <span className="text-[11px] opacity-85">{t("inkadeArtifact.handshakeTimeoutDesc")}</span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!frame.remoteSandboxUnreachable ? (
+              <Button onClick={() => frame.setShowFallback(true)} size="xs" type="button" variant="outline">
+                {t("inkadeArtifact.handshakeTimeoutFallbackBtn")}
+              </Button>
+            ) : null}
+            {hasIssueTicket ? (
+              <Button onClick={frame.triggerRetryHandshake} size="xs" type="button" variant="outline">
+                {t("inkadeArtifact.retryLoad")}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge variant="outline">{t("inkadeArtifact.fallbackBadge")}</Badge>
+        <Button
+          data-testid="inkade-artifact-source-toggle"
+          onClick={() => frame.setShowSourcePreview((prev) => !prev)}
+          size="xs"
+          type="button"
+          variant={frame.showSourcePreview ? "secondary" : "ghost"}
+        >
+          <CodeIcon className="size-3.5" />
+          <span>{frame.showSourcePreview ? t("editor.codeMermaidPreview") : t("editor.codeMermaidSource")}</span>
+        </Button>
+      </div>
+
+      {frame.showSourcePreview ? (
+        <pre
+          className="overflow-x-auto rounded-md border border-border/70 bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+          data-testid="inkade-artifact-source-preview"
+        >
+          {effectiveFallback}
+        </pre>
+      ) : (
+        <div className="inkade-prose max-w-none text-sm">
+          <Markdown remarkPlugins={ARTIFACT_FALLBACK_REMARK_PLUGINS} urlTransform={artifactFallbackUrlTransform}>{effectiveFallback}</Markdown>
+        </div>
+      )}
     </div>
   );
 }
@@ -133,12 +235,14 @@ function ArtifactBlockBody({
   effectiveFallback,
   sandboxAttr,
   hasIssueTicket,
+  isSandboxDegraded,
 }: {
   readonly frame: ReturnType<typeof useArtifactSandboxFrame>;
   readonly displayTitle: string;
   readonly effectiveFallback: string;
   readonly sandboxAttr: string;
   readonly hasIssueTicket: boolean;
+  readonly isSandboxDegraded: boolean;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   if (frame.loading) {
@@ -149,52 +253,52 @@ function ArtifactBlockBody({
       </div>
     );
   }
-  if (frame.ticket && !frame.loadError && !frame.showFallback) {
+  if (frame.ticket && !frame.loadError && !frame.showFallback && !isSandboxDegraded) {
     return (
-      <>
-        {frame.handshakeTimedOut && !frame.handshakeReady ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-500/12 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100" data-testid="inkade-artifact-handshake-warning" role="status">
-            <div className="flex items-start gap-2">
-              <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium">{t("inkadeArtifact.handshakeTimeoutTitle")}</span>
-                <span className="text-[11px] opacity-85">{t("inkadeArtifact.handshakeTimeoutDesc")}</span>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button onClick={() => frame.setShowFallback(true)} size="xs" type="button" variant="outline">{t("inkadeArtifact.handshakeTimeoutFallbackBtn")}</Button>
-              {hasIssueTicket ? <Button onClick={frame.triggerRetryHandshake} size="xs" type="button" variant="outline">{t("inkadeArtifact.retryLoad")}</Button> : null}
-            </div>
-          </div>
-        ) : null}
+      <iframe
+        className="block w-full border-0 bg-background"
+        data-testid="inkade-artifact-iframe"
+        height={frame.heightPx}
+        onLoad={() => frame.syncThemeToFrame(frame.inlineIframeRef.current?.contentWindow, frame.ticket)}
+        ref={frame.inlineIframeRef}
+        referrerPolicy="no-referrer"
+        sandbox={sandboxAttr}
+        src={frame.ticket.sandboxUrl}
+        style={{ height: `${frame.heightPx}px` }}
+        title={displayTitle}
+      />
+    );
+  }
+  const keepHiddenLateHandshakeFrame = Boolean(
+    frame.ticket &&
+      !frame.loadError &&
+      !frame.showFallback &&
+      !frame.remoteSandboxUnreachable &&
+      frame.handshakeTimedOut &&
+      !frame.handshakeReady,
+  );
+  return (
+    <>
+      {keepHiddenLateHandshakeFrame && frame.ticket ? (
         <iframe
-          className="block w-full border-0 bg-background"
-          data-testid="inkade-artifact-iframe"
-          height={frame.heightPx}
+          aria-hidden="true"
+          className="hidden"
           onLoad={() => frame.syncThemeToFrame(frame.inlineIframeRef.current?.contentWindow, frame.ticket)}
           ref={frame.inlineIframeRef}
           referrerPolicy="no-referrer"
           sandbox={sandboxAttr}
           src={frame.ticket.sandboxUrl}
-          style={{ height: `${frame.heightPx}px` }}
+          tabIndex={-1}
           title={displayTitle}
         />
-      </>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-3 p-4">
-      {frame.loadError ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
-          <div className="flex items-center gap-2"><AlertTriangleIcon className="size-4 shrink-0" /><span>{frame.loadError}</span></div>
-          {hasIssueTicket ? <Button onClick={frame.triggerRefresh} size="xs" type="button" variant="outline">{t("inkadeArtifact.retryLoad")}</Button> : null}
-        </div>
       ) : null}
-      <div className="flex items-center gap-2"><Badge variant="outline">{t("inkadeArtifact.fallbackBadge")}</Badge></div>
-      <div className="inkade-prose max-w-none text-sm">
-        <Markdown remarkPlugins={ARTIFACT_FALLBACK_REMARK_PLUGINS} urlTransform={artifactFallbackUrlTransform}>{effectiveFallback}</Markdown>
-      </div>
-    </div>
+      <ArtifactStaticFallbackCard
+        effectiveFallback={effectiveFallback}
+        frame={frame}
+        hasIssueTicket={hasIssueTicket}
+        isSandboxDegraded={isSandboxDegraded}
+      />
+    </>
   );
 }
 
@@ -232,12 +336,14 @@ export function InkadeArtifactBlock({
   const effectiveFallback = frame.ticket?.fallbackMarkdown || initialFallbackMarkdown?.trim() || `> **${displayTitle}**`;
   const effectiveSources = frame.ticket?.sources ?? [];
   const sandboxAttr = frame.ticket?.sameSite ? "allow-scripts" : "allow-scripts allow-same-origin";
+  const isSandboxDegraded =
+    frame.remoteSandboxUnreachable || (frame.handshakeTimedOut && !frame.handshakeReady);
 
   return (
     <div className={cn("not-typeset my-4 overflow-hidden rounded-[var(--radius-card)] border border-border bg-card text-card-foreground shadow-xs transition-[border-color] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]", className)} data-inkade-artifact-block={frame.parsedArtifactId}>
       <div data-inkade-artifact-live="1">
-        <ArtifactHeaderBar displayTitle={displayTitle} hasIssueTicket={Boolean(onIssueTicket)} hasUpdateHeight={Boolean(onUpdateHeight)} headerExtra={headerExtra} heightPx={frame.heightPx} loading={frame.loading} onApplyHeightPreset={frame.applyHeightPreset} onOpenFullscreen={() => frame.setFullscreenOpen(true)} onOpenSources={() => frame.setSourcesOpen(true)} onRefresh={frame.triggerRefresh} onToggleFallback={() => frame.setShowFallback((prev) => !prev)} readOnly={readOnly} showFallback={frame.showFallback} sourcesCount={effectiveSources.length} ticket={frame.ticket} />
-        {frame.ticket?.sameSite ? (
+        <ArtifactHeaderBar displayTitle={displayTitle} hasIssueTicket={Boolean(onIssueTicket)} hasUpdateHeight={Boolean(onUpdateHeight)} headerExtra={headerExtra} heightPx={frame.heightPx} isDegraded={isSandboxDegraded} loading={frame.loading} onApplyHeightPreset={frame.applyHeightPreset} onOpenFullscreen={() => frame.setFullscreenOpen(true)} onOpenSources={() => frame.setSourcesOpen(true)} onRefresh={frame.triggerRefresh} onToggleFallback={() => frame.setShowFallback((prev) => !prev)} readOnly={readOnly} showFallback={frame.showFallback} sourcesCount={effectiveSources.length} ticket={frame.ticket} />
+        {frame.ticket?.sameSite && !isSandboxDegraded && !frame.showFallback ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100">
             <div className="flex items-start gap-2">
               <ShieldWarningIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -246,7 +352,7 @@ export function InkadeArtifactBlock({
             {onOpenSecuritySettings ? <Button onClick={onOpenSecuritySettings} size="xs" type="button" variant="outline">{t("inkadeArtifact.openSecuritySettings")}</Button> : null}
           </div>
         ) : null}
-        <ArtifactBlockBody displayTitle={displayTitle} effectiveFallback={effectiveFallback} frame={frame} hasIssueTicket={Boolean(onIssueTicket)} sandboxAttr={sandboxAttr} />
+        <ArtifactBlockBody displayTitle={displayTitle} effectiveFallback={effectiveFallback} frame={frame} hasIssueTicket={Boolean(onIssueTicket)} isSandboxDegraded={isSandboxDegraded} sandboxAttr={sandboxAttr} />
       </div>
       <div aria-hidden="true" className="hidden" data-inkade-artifact-static-fallback="1">
         <div className="inkade-pending-card" data-artifact-id={frame.parsedArtifactId}>

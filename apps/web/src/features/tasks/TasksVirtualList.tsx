@@ -1,5 +1,5 @@
-import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
-import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
+import type { OutlineNodeId, TaskBucket, WorkspaceTaskItem } from "@inkade/core";
+import { Button, cn, Input } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   CalendarIcon,
@@ -11,11 +11,13 @@ import {
   SunIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useRef } from "react";
-import { useMediaQuery } from "usehooks-ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { shiftDailyDate } from "../shell/dates.ts";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { TaskItemCard } from "./TaskItemCard.tsx";
+import { resolveScopedQuickAddOptions } from "./tasks-board-helpers.ts";
 import { buildTasksVirtualRows } from "./tasks-list-rows.ts";
 import type { TaskSectionIconKey, TasksFlatVirtualRow } from "./types.ts";
 import type { TasksWorkspaceState } from "./useTasksWorkspace.ts";
@@ -34,14 +36,126 @@ export interface TasksVirtualListProps {
   readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
 }
 
+function resolveGroupDefaultScheduleDate(
+  bucket: TaskBucket,
+  todayStr: string,
+  tomorrowStr: string,
+): string | null {
+  if (bucket === "tomorrow") return tomorrowStr;
+  if (bucket === "week") return shiftDailyDate(todayStr, 2);
+  if (bucket === "upcoming") return shiftDailyDate(todayStr, 8);
+  if (bucket === "anytime") return null;
+  return todayStr;
+}
+
+function GroupQuickAddRow({
+  row,
+  isOpen,
+  state,
+  onOpen,
+  onClose,
+}: {
+  readonly row: Extract<TasksFlatVirtualRow, { readonly kind: "group-add" }>;
+  readonly isOpen: boolean;
+  readonly state: TasksWorkspaceState;
+  readonly onOpen: (key: string) => void;
+  readonly onClose: () => void;
+}): React.ReactElement | null {
+  const [draft, setDraft] = useState("");
+  if (state.isReadOnly) return null;
+
+  if (!isOpen) {
+    return (
+      <button
+        className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        data-testid={`tasks-group-add-${row.bucket}`}
+        onClick={() => onOpen(row.key)}
+        type="button"
+      >
+        <PlusIcon className="size-3.5" />
+        <span>{state.t("tasks.groupAddTask")}</span>
+      </button>
+    );
+  }
+
+  const handleSubmit = (e: React.FormEvent): void => {
+    e.preventDefault();
+    const trimmed = draft.trim();
+    if (!trimmed || state.quickAddMutation.isPending) return;
+    const defaultScheduledDate = resolveGroupDefaultScheduleDate(
+      row.bucket,
+      state.todayStr,
+      state.tomorrowStr,
+    );
+    const opts = resolveScopedQuickAddOptions({
+      rawText: trimmed,
+      todayDate: state.todayStr,
+      defaultScheduledDate,
+      defaultScheduledSlot: row.scheduledSlot,
+    });
+    state.quickAddMutation.mutate(opts);
+    setDraft("");
+  };
+
+  return (
+    <form
+      className="flex items-center gap-1.5 rounded-md border border-border/75 bg-card/80 px-2 py-1"
+      data-testid={`tasks-group-add-form-${row.bucket}`}
+      onBlur={(e) => {
+        if (
+          !draft.trim() &&
+          e.relatedTarget instanceof Node &&
+          !e.currentTarget.contains(e.relatedTarget)
+        ) {
+          onClose();
+        }
+      }}
+      onSubmit={handleSubmit}
+    >
+      <Input
+        autoFocus
+        className="min-w-0 flex-1"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && isImeReactKeyEvent(e)) {
+            e.preventDefault();
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft("");
+            onClose();
+          }
+        }}
+        placeholder={state.t("tasks.boardQuickAddPlaceholder")}
+        size="xs"
+        value={draft}
+      />
+      <Button
+        onClick={() => {
+          setDraft("");
+          onClose();
+        }}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        {state.t("common.cancel")}
+      </Button>
+      <Button disabled={!draft.trim() || state.quickAddMutation.isPending} size="xs" type="submit">
+        {state.t("tasks.quickAddSubmit")}
+      </Button>
+    </form>
+  );
+}
+
 function TasksVirtualTaskCard({
   item,
   state,
-  isMdUp,
 }: {
   readonly item: WorkspaceTaskItem;
   readonly state: TasksWorkspaceState;
-  readonly isMdUp: boolean;
 }): React.ReactElement {
   return (
     <TaskItemCard
@@ -91,9 +205,11 @@ function TasksVirtualTaskCard({
         e.currentTarget.focus({ preventScroll: true });
         state.setSelectedNodeId(item.node.id);
         if (
-          !isMdUp &&
           !e.defaultPrevented &&
-          !(e.target instanceof Element && e.target.closest("button, a, input, [role='checkbox']"))
+          !(
+            e.target instanceof Element &&
+            e.target.closest("button, a, input, [role='checkbox'], [role='button'], [aria-haspopup]")
+          )
         ) {
           state.setDetailNodeId(item.node.id);
         }
@@ -129,12 +245,16 @@ function TasksVirtualRowContent({
   row,
   index,
   state,
-  isMdUp,
+  activeGroupAddKey,
+  onOpenGroupAdd,
+  onCloseGroupAdd,
 }: {
   readonly row: TasksFlatVirtualRow;
   readonly index: number;
   readonly state: TasksWorkspaceState;
-  readonly isMdUp: boolean;
+  readonly activeGroupAddKey: string | null;
+  readonly onOpenGroupAdd: (key: string) => void;
+  readonly onCloseGroupAdd: () => void;
 }): React.ReactElement | null {
   if (row.kind === "header") {
     return (
@@ -148,17 +268,14 @@ function TasksVirtualRowContent({
     );
   }
   if (row.kind === "group-add") {
-    if (state.isReadOnly) return null;
     return (
-      <button
-        className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        data-testid={`tasks-group-add-${row.bucket}`}
-        onClick={state.openQuickAdd}
-        type="button"
-      >
-        <PlusIcon className="size-3.5" />
-        <span>{state.t("tasks.groupAddTask")}</span>
-      </button>
+      <GroupQuickAddRow
+        isOpen={activeGroupAddKey === row.key}
+        onClose={onCloseGroupAdd}
+        onOpen={onOpenGroupAdd}
+        row={row}
+        state={state}
+      />
     );
   }
   if (row.kind === "completed-toggle") {
@@ -176,7 +293,7 @@ function TasksVirtualRowContent({
       </div>
     );
   }
-  return <TasksVirtualTaskCard isMdUp={isMdUp} item={row.item} state={state} />;
+  return <TasksVirtualTaskCard item={row.item} state={state} />;
 }
 
 export function TasksVirtualList({
@@ -184,7 +301,7 @@ export function TasksVirtualList({
   scrollToNodeIdRef,
 }: TasksVirtualListProps): React.ReactElement {
   const { t, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups, rowRefs } = state;
-  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
+  const [activeGroupAddKey, setActiveGroupAddKey] = useState<string | null>(null);
 
   const virtualRows = useMemo<readonly TasksFlatVirtualRow[]>(
     () => buildTasksVirtualRows({ filteredTasks, bucketedGroups, groupFilter, statusFilter, showCompletedInAll, t }),
@@ -241,7 +358,14 @@ export function TasksVirtualList({
               ref={virtualizer.measureElement}
               style={{ transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)` }}
             >
-              <TasksVirtualRowContent index={virtualRow.index} isMdUp={isMdUp} row={row} state={state} />
+              <TasksVirtualRowContent
+                activeGroupAddKey={activeGroupAddKey}
+                index={virtualRow.index}
+                onCloseGroupAdd={() => setActiveGroupAddKey(null)}
+                onOpenGroupAdd={(key) => setActiveGroupAddKey(key)}
+                row={row}
+                state={state}
+              />
             </div>
           );
         })}

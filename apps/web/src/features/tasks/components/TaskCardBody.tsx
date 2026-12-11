@@ -71,7 +71,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           aria-disabled={props.readonly ? "true" : undefined}
           aria-label={t("tasks.toggleTaskAria", { title: model.cleanTitle })}
           className={cn(
-            "group/ring inline-flex size-[18px] cursor-pointer items-center justify-center rounded-full border transition-[border-color,background-color,transform] duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-ring active:scale-95",
+            "group/ring inline-flex size-[18px] cursor-pointer items-center justify-center rounded-full border transition-[border-color,background-color,transform] duration-[var(--duration-micro)] [--inkade-touch-expand-block-pad:13px] [--inkade-touch-expand-inline-pad:13px] focus-visible:outline-2 focus-visible:outline-ring active:scale-95",
             model.isCompleted
               ? "border-primary bg-primary text-primary-foreground"
               : "border-muted-foreground/55 bg-background text-transparent hover:border-primary/80 hover:text-primary/50",
@@ -80,6 +80,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           data-slot="task-complete-toggle"
           data-state={model.isCompleted ? "checked" : "unchecked"}
           data-testid="task-complete-toggle"
+          data-touch-expand="true"
           disabled={props.readonly}
           onClick={() => props.onToggleComplete(item, !model.isCompleted)}
           role="checkbox"
@@ -122,6 +123,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
             schedulePopoverOpen={props.schedulePopoverOpen}
             selectionActive={props.selectionActive}
             showHoverActions={model.showHoverActions}
+            singleLine={isSingleLine}
             todayDate={props.todayDate}
           />
         </div>

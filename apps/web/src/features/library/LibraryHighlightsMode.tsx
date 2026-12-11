@@ -12,6 +12,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -23,6 +24,7 @@ import {
 import { BookmarkIcon, CopyIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { canResetEmptyKind, resolveEmptyKind } from "../shell/empty-state-resolver.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { HighlightFeedCard } from "./components/HighlightFeedCard.tsx";
@@ -72,6 +74,8 @@ function HighlightsFeedBody({
   isReadOnly,
   selectedIds,
   spaceById,
+  canResetFilters,
+  onResetFilters,
   onRetry,
   onOpenDocument,
   onQuoteToDaily,
@@ -86,6 +90,8 @@ function HighlightsFeedBody({
   readonly isReadOnly: boolean;
   readonly selectedIds: ReadonlySet<HighlightId>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly canResetFilters: boolean;
+  readonly onResetFilters: () => void;
   readonly onRetry: () => void;
   readonly onOpenDocument: LibraryHighlightsModeProps["onOpenDocument"];
   readonly onQuoteToDaily: (item: WorkspaceHighlightItem) => void;
@@ -118,6 +124,13 @@ function HighlightsFeedBody({
           <EmptyTitle>{t("library.highlightsEmptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("library.highlightsEmptyDesc")}</EmptyDescription>
         </EmptyHeader>
+        {canResetFilters ? (
+          <EmptyContent>
+            <Button onClick={onResetFilters} size="sm" type="button" variant="outline">
+              {t("library.clearFilters")}
+            </Button>
+          </EmptyContent>
+        ) : null}
       </Empty>
     );
   }
@@ -204,9 +217,20 @@ export function LibraryHighlightsMode({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<HighlightId>>(() => new Set());
 
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const { items, total, isPending, isError, refetch, resolveHighlight, reopenHighlight } =
+  const { items, total, colorCounts, isPending, isError, refetch, resolveHighlight, reopenHighlight } =
     useLibraryHighlightsFeed({ activeSpaceId, tagFilter, colorFilter, statusFilter, searchText });
   const quoteToDailyMutation = useQuoteHighlightToDailyMutation();
+  const emptyKind = resolveEmptyKind({
+    hasData: items.length > 0,
+    hasFilters: statusFilter !== "all" || colorFilter !== null,
+    hasQuery: searchText.trim().length > 0,
+  });
+  const canResetFilters = canResetEmptyKind(emptyKind);
+  const handleResetFilters = useCallback(() => {
+    setSearchText("");
+    setStatusFilter("all");
+    setColorFilter(null);
+  }, []);
 
   const selectedItems = useMemo(
     () => items.filter((item) => selectedIds.has(item.id)),
@@ -253,6 +277,7 @@ export function LibraryHighlightsMode({
       data-testid="library-highlights-feed"
     >
       <HighlightsToolbar
+        colorCounts={colorCounts}
         colorFilter={colorFilter}
         onColorFilterChange={setColorFilter}
         onSearchTextChange={setSearchText}
@@ -265,6 +290,7 @@ export function LibraryHighlightsMode({
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6">
           <HighlightsFeedBody
+            canResetFilters={canResetFilters}
             isError={isError}
             isPending={isPending}
             isReadOnly={isReadOnly}
@@ -272,6 +298,7 @@ export function LibraryHighlightsMode({
             onOpenDocument={onOpenDocument}
             onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)}
             onReopen={(highlightId, documentId) => reopenHighlight({ highlightId, documentId })}
+            onResetFilters={handleResetFilters}
             onResolve={(highlightId, documentId) => resolveHighlight({ highlightId, documentId })}
             onRetry={refetch}
             onToggleSelect={toggleSelect}

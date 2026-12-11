@@ -46,6 +46,7 @@ export function TasksSavedViewsControl({
             aria-label={t("tasks.savedViewsAria")}
             className="gap-1"
             data-testid="tasks-saved-views-trigger"
+            data-touch-expand="true"
             size="xs"
             title={t("tasks.savedViewsAria")}
             variant={activeSavedViewId ? "secondary" : "ghost"}

@@ -215,6 +215,96 @@
     ) {
     --cui-kbd-foreground: oklch(from var(--win98-white) l c h / 0.85);
   }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"]) {
+    --cui-badge-radius: 0px;
+    --cui-badge-border-width: 1px;
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="neutral"][data-variant="default"]) {
+    --cui-badge-background: var(--win98-light);
+    --cui-badge-foreground: var(--win98-dark);
+    --cui-badge-border-color: var(--win98-shadow);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="neutral"][data-variant="outline"]) {
+    --cui-badge-background: transparent;
+    --cui-badge-foreground: var(--win98-dark);
+    --cui-badge-border-color: var(--win98-shadow);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="neutral"][data-variant="ghost"]) {
+    --cui-badge-background: transparent;
+    --cui-badge-foreground: var(--win98-dark);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="primary"][data-variant="default"]) {
+    --cui-badge-background: var(--primary);
+    --cui-badge-foreground: var(--primary-foreground);
+    --cui-badge-border-color: var(--primary);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="primary"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--primary);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="red"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-red-500) 16%);
+    --cui-badge-foreground: var(--badge-red-foreground);
+    --cui-badge-border-color: var(--badge-red-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="red"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-red-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="orange"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-orange-500) 16%);
+    --cui-badge-foreground: var(--badge-orange-foreground);
+    --cui-badge-border-color: var(--badge-orange-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="orange"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-orange-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="yellow"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-yellow-500) 16%);
+    --cui-badge-foreground: var(--badge-yellow-foreground);
+    --cui-badge-border-color: var(--badge-yellow-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="yellow"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-yellow-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="green"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-green-500) 16%);
+    --cui-badge-foreground: var(--badge-green-foreground);
+    --cui-badge-border-color: var(--badge-green-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="green"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-green-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="blue"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-blue-500) 16%);
+    --cui-badge-foreground: var(--badge-blue-foreground);
+    --cui-badge-border-color: var(--badge-blue-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="blue"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-blue-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="purple"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-purple-500) 16%);
+    --cui-badge-foreground: var(--badge-purple-foreground);
+    --cui-badge-border-color: var(--badge-purple-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="purple"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-purple-foreground);
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="pink"][data-variant="default"]) {
+    --cui-badge-background: color-mix(in srgb, var(--background) 84%, var(--color-pink-500) 16%);
+    --cui-badge-foreground: var(--badge-pink-foreground);
+    --cui-badge-border-color: var(--badge-pink-border);
+  }
+  [data-skin="windows-98"]
+    :where([data-control-family="badge"][data-slot="root"][data-color="pink"]:is([data-variant="outline"], [data-variant="ghost"])) {
+    --cui-badge-foreground: var(--badge-pink-foreground);
+  }
   [data-skin="windows-98"]
     :where(
       [data-control-family="app-shell-corner"][data-slot="corner"]:is([data-placement="top-start"], [data-placement="top-end"])

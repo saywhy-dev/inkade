@@ -191,9 +191,8 @@ export function TagPill({
     size === "sm" ? "h-5 px-2 text-[11px]" : "h-6 px-2.5 text-xs",
     tone === "tinted"
       ? cn(
-          "inkade-tinted-tag",
+          "inkade-tinted-tag border-transparent",
           token.chipBg,
-          token.chipBorder,
           token.chipText,
           active && "border-current/40! brightness-95 dark:brightness-115",
           onClick && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",

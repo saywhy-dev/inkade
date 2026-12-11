@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
 import { ChevronDownIcon, ChevronRightIcon, GlobeIcon, HashtagIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useCallback, useState } from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { NestedTagTreeNode } from "../../features/shell/super-command-parser.ts";
 
@@ -96,6 +97,11 @@ function SidebarSavedViewsGroup({
   "savedViews" | "activeSavedViewId" | "viewsExpanded" | "onToggleViewsExpanded" | "onOpenSavedView" | "onOpenSavedViewDialog" | "onPublishSavedView" | "onDeleteSavedView"
 > & { readonly isReadOnly: boolean }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const [animateToggle, setAnimateToggle] = useState(false);
+  const handleToggle = useCallback(() => {
+    setAnimateToggle(true);
+    onToggleViewsExpanded();
+  }, [onToggleViewsExpanded]);
   if (savedViews.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
@@ -103,7 +109,7 @@ function SidebarSavedViewsGroup({
         <button
           aria-expanded={viewsExpanded}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-          onClick={onToggleViewsExpanded}
+          onClick={handleToggle}
           type="button"
         >
           <ChevronRightIcon className={cn("size-3 shrink-0 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]", viewsExpanded && "rotate-90")} />
@@ -116,7 +122,7 @@ function SidebarSavedViewsGroup({
         ) : null}
       </div>
       {savedViews.length > 0 ? (
-        <GridDisclosure open={viewsExpanded}>
+        <GridDisclosure className={animateToggle ? undefined : "transition-none"} open={viewsExpanded}>
           <GlideHighlight className="flex flex-col gap-0.5" highlightClassName="rounded-md bg-sidebar-accent/75" mode="pointer">
             {savedViews.map((view) => {
               const isActiveView = activeSavedViewId === view.id;
@@ -150,8 +156,59 @@ function SidebarSavedViewsGroup({
   );
 }
 
-export function SidebarViewsAndTagsSection(props: SidebarViewsAndTagsSectionProps): React.ReactElement {
+function SidebarTagsGroup({
+  nestedTagTree,
+  tagsExpanded,
+  expandedTagPaths,
+  activeLibraryTag,
+  onToggleTagsExpanded,
+  onToggleTagExpand,
+  onSelectTag,
+}: Pick<
+  SidebarViewsAndTagsSectionProps,
+  | "nestedTagTree"
+  | "tagsExpanded"
+  | "expandedTagPaths"
+  | "activeLibraryTag"
+  | "onToggleTagsExpanded"
+  | "onToggleTagExpand"
+  | "onSelectTag"
+>): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [animateToggle, setAnimateToggle] = useState(false);
+  const handleToggle = useCallback(() => {
+    setAnimateToggle(true);
+    onToggleTagsExpanded();
+  }, [onToggleTagsExpanded]);
+
+  return (
+    <div className="flex flex-col gap-1" data-testid="sidebar-tags-section">
+      <button
+        aria-expanded={tagsExpanded}
+        className="flex w-full cursor-pointer items-center justify-between px-2.5 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+        onClick={handleToggle}
+        type="button"
+      >
+        <span className="sr-only">{t("nav.toggleTagsAria")}</span>
+        <span className="flex items-center gap-1">
+          <ChevronRightIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]", tagsExpanded && "rotate-90")} />
+          <span>{t("nav.tags")}</span>
+        </span>
+        <span className="font-mono text-[10px] text-muted-foreground tabular-nums">{nestedTagTree.length}</span>
+      </button>
+      <GridDisclosure className={animateToggle ? undefined : "transition-none"} open={tagsExpanded}>
+        <div className="flex flex-col gap-0.5 pt-0.5">
+          <SidebarTagBranch
+            activeLibraryTag={activeLibraryTag} expandedTagPaths={expandedTagPaths}
+            nodes={nestedTagTree} onSelectTag={onSelectTag} onToggleTagExpand={onToggleTagExpand}
+          />
+        </div>
+      </GridDisclosure>
+    </div>
+  );
+}
+
+export function SidebarViewsAndTagsSection(props: SidebarViewsAndTagsSectionProps): React.ReactElement {
   const isReadOnly = useReadOnlyMode();
 
   return (
@@ -163,29 +220,15 @@ export function SidebarViewsAndTagsSection(props: SidebarViewsAndTagsSectionProp
         onToggleViewsExpanded={props.onToggleViewsExpanded} savedViews={props.savedViews} viewsExpanded={props.viewsExpanded}
       />
       {props.nestedTagTree.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <button
-            aria-expanded={props.tagsExpanded}
-            className="flex w-full cursor-pointer items-center justify-between px-2.5 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-            onClick={props.onToggleTagsExpanded}
-            type="button"
-          >
-            <span className="sr-only">{t("nav.toggleTagsAria")}</span>
-            <span className="flex items-center gap-1">
-              <ChevronRightIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]", props.tagsExpanded && "rotate-90")} />
-              <span>{t("nav.tags")}</span>
-            </span>
-            <span className="font-mono text-[10px] text-muted-foreground tabular-nums">{props.nestedTagTree.length}</span>
-          </button>
-          <GridDisclosure open={props.tagsExpanded}>
-            <div className="flex flex-col gap-0.5 pt-0.5">
-              <SidebarTagBranch
-                activeLibraryTag={props.activeLibraryTag} expandedTagPaths={props.expandedTagPaths}
-                nodes={props.nestedTagTree} onSelectTag={props.onSelectTag} onToggleTagExpand={props.onToggleTagExpand}
-              />
-            </div>
-          </GridDisclosure>
-        </div>
+        <SidebarTagsGroup
+          activeLibraryTag={props.activeLibraryTag}
+          expandedTagPaths={props.expandedTagPaths}
+          nestedTagTree={props.nestedTagTree}
+          onSelectTag={props.onSelectTag}
+          onToggleTagExpand={props.onToggleTagExpand}
+          onToggleTagsExpanded={props.onToggleTagsExpanded}
+          tagsExpanded={props.tagsExpanded}
+        />
       ) : null}
     </>
   );

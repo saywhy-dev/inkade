@@ -165,7 +165,7 @@ export function ContextPackList({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="truncate text-sm font-medium text-foreground">{pack.name}</span>
                 <code className="truncate font-mono text-[11px] text-muted-foreground">{uri}</code>
-                <Badge size="sm" variant={active ? "default" : "secondary"}>
+                <Badge size="sm" variant={active ? "info" : "secondary"}>
                   {t("connect.packTokensShort", { count: pack.maxTokens.toLocaleString() })}
                 </Badge>
               </div>

@@ -157,7 +157,7 @@ export function DailyFocusTasksSection({ state }: { readonly state: DailyWorkspa
       <div className="flex flex-col gap-2">
         <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 text-xs font-medium text-foreground">
           <span className="inline-flex items-center gap-1">
-            <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+            <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] group-data-[panel-open]:rotate-0" />
             <span>{t("daily.focusOpenTasksLabel")}</span>
           </span>
           <div className="flex items-center gap-1.5">
@@ -180,7 +180,7 @@ export function DailyFocusTasksSection({ state }: { readonly state: DailyWorkspa
               ))}
             </div>
           ) : focusRailTasks.length === 0 ? (
-            <p className="text-xs text-muted-foreground/80">{t("daily.focusOpenTasksEmpty")}</p>
+            <p className="text-xs text-muted-foreground">{t("daily.focusOpenTasksEmpty")}</p>
           ) : (
             <div className="flex flex-col gap-2">
               {visibleScheduleGroups.map((group) => (

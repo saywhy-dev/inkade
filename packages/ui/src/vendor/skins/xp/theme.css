@@ -52,6 +52,13 @@
   --duration-base: 0ms;
   --duration-slow: 0ms;
   --text-label: 0.6875rem;
+  --badge-red-foreground: oklch(from var(--color-red-800) 0.34 c h);
+  --badge-orange-foreground: oklch(from var(--color-orange-800) 0.34 c h);
+  --badge-yellow-foreground: oklch(from var(--color-yellow-800) 0.34 c h);
+  --badge-green-foreground: oklch(from var(--color-green-800) 0.34 c h);
+  --badge-blue-foreground: oklch(from var(--color-blue-800) 0.34 c h);
+  --badge-purple-foreground: oklch(from var(--color-purple-800) 0.34 c h);
+  --badge-pink-foreground: oklch(from var(--color-pink-800) 0.34 c h);
 }
 .dark[data-skin="xp"][data-skin],
 .dark [data-skin="xp"][data-skin] {
@@ -78,4 +85,11 @@
   --sidebar: oklch(0.28 0.02 266);
   --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
   --sidebar-border: var(--border);
+  --badge-red-foreground: oklch(from var(--color-red-300) 0.92 c h);
+  --badge-orange-foreground: oklch(from var(--color-orange-300) 0.92 c h);
+  --badge-yellow-foreground: oklch(from var(--color-yellow-300) 0.92 c h);
+  --badge-green-foreground: oklch(from var(--color-green-300) 0.92 c h);
+  --badge-blue-foreground: oklch(from var(--color-blue-300) 0.92 c h);
+  --badge-purple-foreground: oklch(from var(--color-purple-300) 0.92 c h);
+  --badge-pink-foreground: oklch(from var(--color-pink-300) 0.92 c h);
 }

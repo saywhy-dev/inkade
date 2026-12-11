@@ -131,7 +131,7 @@ export const INLINE_PREVIEW_RULES: readonly InlinePreviewRule[] = [
         to: e,
         attrs: {
           class:
-            "inline [box-decoration-break:clone] rounded-sm bg-brand-subtle/75 px-1 py-[1px] text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2 cursor-pointer",
+            "inline [box-decoration-break:clone] rounded-sm bg-transparent px-0.5 py-[1px] text-foreground underline decoration-primary/45 underline-offset-[3px] hover:bg-brand-subtle/40 hover:decoration-primary cursor-pointer",
           "data-wikilink": parsed?.target ?? "",
         },
         delimiterInnerRange: [s + 2, e - 2],

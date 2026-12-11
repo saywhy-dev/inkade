@@ -46,4 +46,27 @@ describe("DocumentHoverPreviewCard", () => {
     expect(html).toContain("Welcome to Inkade");
     expect(html).toContain("Bridging daily outliner thinking");
   });
+
+  it("caps tags at 3 and renders calm borderless excerpt typography without inner boxes", () => {
+    const html = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <DocumentHoverPreviewCard
+          doc={{
+            id: asDocumentId("doc_clean"),
+            kind: "article",
+            title: "Architecture Spec",
+            excerpt: "Clean calm typography summary without bordered grey boxes.",
+            tags: ["alpha", "beta", "gamma", "delta", "epsilon"],
+          }}
+          onOpenDocument={() => {}}
+        />
+      </InkadeI18nProvider>,
+    );
+
+    expect(html).toContain("line-clamp-3");
+    expect(html).not.toContain("bg-muted/30");
+    expect(html).toContain("alpha");
+    expect(html).toContain("gamma");
+    expect(html).not.toContain("delta");
+  });
 });

@@ -21,7 +21,7 @@ import type { LibraryDisplayOptions } from "../types.ts";
 
 const GRID_CARD_TONE_CLASSES: Readonly<Record<LibraryGridCardTone, string | false>> = {
   bulk: "border-primary/55 bg-surface-active",
-  cursor: "border-border bg-surface-active",
+  cursor: "border-primary/60 ring-1 ring-primary/30",
   unread: "border-primary/35 bg-brand-subtle/20",
   default: false,
 };
@@ -64,9 +64,9 @@ function LibraryGridCardHeader({
 
   return (
     <div className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
         <div
-          className="relative flex size-4 shrink-0 items-center justify-center"
+          className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center"
           onClick={(e) => e.stopPropagation()}
         >
           <span
@@ -92,7 +92,7 @@ function LibraryGridCardHeader({
             />
           </span>
         </div>
-        <h2 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+        <h2 className="line-clamp-2 min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground">
           {doc.title}
         </h2>
       </div>
@@ -244,7 +244,7 @@ export function LibraryGridCard({
     <EntityContextMenu items={contextMenuItems}>
     <Card
       className={cn(
-        "group cursor-pointer shadow-none transition-colors duration-[var(--duration-quick)] border-border bg-background hover:border-foreground/25 hover:bg-accent/35",
+        "group cursor-pointer p-0 bg-card transition-colors duration-[var(--duration-quick)] hover:border-foreground/25 hover:bg-accent/25",
         GRID_CARD_TONE_CLASSES[gridCardTone],
       )}
       onClick={(e) => onOpen(doc, e)}
@@ -267,7 +267,9 @@ export function LibraryGridCard({
             <ClipCoverThumbnail coverImageUrl={propsInfo.coverImageUrl} />
           )}
           {displayOptions.showExcerpt && excerpt && (
-            <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">{excerpt}</p>
+            <p className="line-clamp-3 break-words [overflow-wrap:anywhere] text-xs leading-relaxed text-muted-foreground">
+              {excerpt}
+            </p>
           )}
         </div>
 

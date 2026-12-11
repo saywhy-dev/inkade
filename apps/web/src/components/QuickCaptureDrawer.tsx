@@ -2,7 +2,7 @@ import type { Space } from "@inkade/core";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { QuickCaptureFormFields } from "./QuickCaptureFormFields.tsx";
 import { QuickCaptureProvider } from "./quick-capture/quick-capture-context.tsx";
@@ -32,7 +32,26 @@ export function QuickCaptureDrawer({
   const isMobile = useMediaQuery(INKADE_MEDIA_QUERIES.maxSm);
   const createMoreRef = useRef(false);
   const [createMore, setCreateMore] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const ingestRef = useRef<QuickCaptureContextValue | null>(null);
+
+  useEffect(() => {
+    if (!open) setExpanded(false);
+  }, [open]);
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) setExpanded(false);
+      onOpenChange(next);
+    },
+    [onOpenChange],
+  );
+
+  const effectiveExpanded = !isMobile && expanded;
+  const handleToggleExpanded = useCallback(() => {
+    if (isMobile) return;
+    setExpanded((prev) => !prev);
+  }, [isMobile]);
 
   const handleToggleCreateMore = (next: boolean): void => {
     createMoreRef.current = next;
@@ -43,11 +62,13 @@ export function QuickCaptureDrawer({
     open,
     spaces,
     prefill,
+    expanded: effectiveExpanded,
+    onToggleExpanded: handleToggleExpanded,
     createMore,
     onToggleCreateMore: handleToggleCreateMore,
     onClose: () => {
       if (ingestRef.current?.actions.consumeExpandInFlight()) {
-        onOpenChange(false);
+        handleOpenChange(false);
         return;
       }
       // `Create more` keeps the composer mounted, clears the draft, and restores focus.
@@ -55,7 +76,7 @@ export function QuickCaptureDrawer({
         ingestRef.current?.actions.resetAfterCreate();
         return;
       }
-      onOpenChange(false);
+      handleOpenChange(false);
     },
   });
 
@@ -63,10 +84,10 @@ export function QuickCaptureDrawer({
     ingestRef.current = ingest;
   }, [ingest]);
 
-  const guard = useDraftCloseGuard(ingest.draft.hasDraftContent, onOpenChange);
+  const guard = useDraftCloseGuard(ingest.draft.hasDraftContent, handleOpenChange);
 
   const handleNavigateDoc = (docId: string): void => {
-    onOpenChange(false);
+    handleOpenChange(false);
     void navigate({ to: "/docs/$docId", params: { docId } });
   };
 
@@ -81,7 +102,7 @@ export function QuickCaptureDrawer({
         guard={guard}
         isMobile={isMobile}
         onKeyDownCapture={handleKeyDownCapture}
-        onOpenChange={onOpenChange}
+        onOpenChange={handleOpenChange}
         open={open}
       />
     </QuickCaptureProvider>

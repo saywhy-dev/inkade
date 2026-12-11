@@ -244,7 +244,7 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
                   }}
                   value={field.value}
                 >
-                  <SelectTrigger aria-label={t("settings.aiProviderTitle")} className="w-52" size="sm">
+                  <SelectTrigger aria-label={t("settings.aiProviderTitle")} className="min-w-52 sm:min-w-60" size="sm">
                     <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>

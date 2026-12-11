@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../editor-formatters.ts";
 import {
   buildSandboxThemePayload,
+  isRemoteProxyLoopbackSandbox,
   resolveArtifactHeightPx,
   useArtifactPaperMode,
 } from "./artifact-sandbox-utils.ts";
@@ -46,6 +47,8 @@ type SandboxStatusState =
 interface FrameUiState {
   readonly refreshNonce: number;
   readonly showFallback: boolean;
+  readonly showSourcePreview: boolean;
+  readonly allowRemoteRetry: boolean;
   readonly sourcesOpen: boolean;
   readonly fullscreenOpen: boolean;
   readonly overrideHeightPx: number | null;
@@ -120,6 +123,8 @@ export function useArtifactSandboxFrame({
   const [ui, setUi] = useState<FrameUiState>({
     refreshNonce: 0,
     showFallback: false,
+    showSourcePreview: false,
+    allowRemoteRetry: false,
     sourcesOpen: false,
     fullscreenOpen: false,
     overrideHeightPx: null,
@@ -131,6 +136,9 @@ export function useArtifactSandboxFrame({
   const loadError = sandbox.phase === "error" ? sandbox.loadError : null;
   const handshakeReady = sandbox.phase === "ready" ? sandbox.handshakeReady : false;
   const handshakeTimedOut = sandbox.phase === "ready" ? sandbox.handshakeTimedOut : false;
+  const remoteSandboxUnreachable = Boolean(
+    ticket && !ui.allowRemoteRetry && isRemoteProxyLoopbackSandbox(ticket.sandboxOrigin),
+  );
 
   const inlineIframeRef = useRef<HTMLIFrameElement | null>(null);
   const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -178,14 +186,14 @@ export function useArtifactSandboxFrame({
   const readyTicket = sandbox.phase === "ready" ? sandbox.ticket : null;
 
   useEffect(() => {
-    if (sandbox.phase !== "ready" || ui.showFallback) return;
+    if (sandbox.phase !== "ready" || ui.showFallback || remoteSandboxUnreachable) return;
     const timer = setTimeout(() => {
       setSandbox((prev) =>
         prev.phase === "ready" ? { ...prev, handshakeTimedOut: true } : prev,
       );
     }, Math.max(10, handshakeTimeoutMs));
     return () => clearTimeout(timer);
-  }, [sandbox.phase, readyTicket, ui.showFallback, handshakeTimeoutMs]);
+  }, [sandbox.phase, readyTicket, ui.showFallback, remoteSandboxUnreachable, handshakeTimeoutMs]);
 
   const syncThemeToFrame = useCallback(
     (win: Window | null | undefined, activeTicket: ArtifactSandboxTicket | null) => {
@@ -258,7 +266,9 @@ export function useArtifactSandboxFrame({
     loadError,
     handshakeReady,
     handshakeTimedOut,
+    remoteSandboxUnreachable,
     showFallback: ui.showFallback,
+    showSourcePreview: ui.showSourcePreview,
     sourcesOpen: ui.sourcesOpen,
     fullscreenOpen: ui.fullscreenOpen,
     heightPx,
@@ -272,12 +282,30 @@ export function useArtifactSandboxFrame({
     },
     setShowFallback: (next: boolean | ((prev: boolean) => boolean)) =>
       setUi((prev) => ({ ...prev, showFallback: typeof next === "function" ? next(prev.showFallback) : next })),
+    setShowSourcePreview: (next: boolean | ((prev: boolean) => boolean)) =>
+      setUi((prev) => ({
+        ...prev,
+        showSourcePreview: typeof next === "function" ? next(prev.showSourcePreview) : next,
+      })),
     setSourcesOpen: (open: boolean) => setUi((prev) => ({ ...prev, sourcesOpen: open })),
     setFullscreenOpen: (open: boolean) => setUi((prev) => ({ ...prev, fullscreenOpen: open })),
-    triggerRefresh: () => setUi((prev) => ({ ...prev, showFallback: false, refreshNonce: prev.refreshNonce + 1 })),
+    triggerRefresh: () =>
+      setUi((prev) => ({
+        ...prev,
+        showFallback: false,
+        showSourcePreview: false,
+        allowRemoteRetry: false,
+        refreshNonce: prev.refreshNonce + 1,
+      })),
     triggerRetryHandshake: () => {
       setSandbox((prev) => (prev.phase === "ready" ? { ...prev, handshakeTimedOut: false } : prev));
-      setUi((prev) => ({ ...prev, refreshNonce: prev.refreshNonce + 1 }));
+      setUi((prev) => ({
+        ...prev,
+        showFallback: false,
+        showSourcePreview: false,
+        allowRemoteRetry: true,
+        refreshNonce: prev.refreshNonce + 1,
+      }));
     },
   };
 }

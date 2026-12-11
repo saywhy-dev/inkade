@@ -16,6 +16,7 @@ export interface TaskItemRowActionsProps {
   readonly checkedForBatch: boolean;
   readonly selectionActive: boolean;
   readonly showHoverActions: boolean;
+  readonly singleLine?: boolean | undefined;
   readonly schedulePopoverOpen?: boolean | undefined;
   readonly schedulePending: boolean;
   readonly onSchedulePopoverOpenChange?: ((open: boolean) => void) | undefined;
@@ -36,7 +37,8 @@ export function TaskItemRowActions({
   isCompleted,
   checkedForBatch,
   selectionActive,
-  showHoverActions,
+  showHoverActions: _showHoverActions,
+  singleLine = false,
   schedulePopoverOpen,
   schedulePending,
   onSchedulePopoverOpenChange,
@@ -45,13 +47,21 @@ export function TaskItemRowActions({
   onOpenDetail,
 }: TaskItemRowActionsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const listOverlayClass = !compact
+    ? cn(
+        "sm:absolute sm:right-1.5 sm:z-10 sm:rounded-md sm:border sm:border-border/60 sm:bg-popover/95 sm:px-1 sm:py-0.5 sm:shadow-xs sm:backdrop-blur-xs",
+        singleLine ? "sm:top-1/2 sm:-translate-y-1/2" : "sm:top-1.5",
+        schedulePopoverOpen
+          ? "sm:pointer-events-auto sm:opacity-100"
+          : "sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100",
+      )
+    : "";
 
   return (
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center justify-end gap-1 self-end sm:self-start",
-        showHoverActions &&
-          "sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:opacity-100 sm:group-focus-within:opacity-100",
+        listOverlayClass,
       )}
       onClick={(e) => e.stopPropagation()}
     >
@@ -59,7 +69,7 @@ export function TaskItemRowActions({
         <button
           aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
           aria-pressed={false}
-          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="hidden size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:inline-flex"
           data-slot="task-batch-select"
           data-testid="task-batch-select"
           onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
@@ -90,7 +100,15 @@ export function TaskItemRowActions({
         />
       )}
       {onOpenDetail && !compact && (
-        <Button aria-label={t("tasks.openDetailAria")} onClick={() => onOpenDetail(item)} size="xs" title={t("tasks.openDetailAria")} variant="ghost">
+        <Button
+          aria-label={t("tasks.openDetailAria")}
+          className="[--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:4px]"
+          data-touch-expand="true"
+          onClick={() => onOpenDetail(item)}
+          size="xs"
+          title={t("tasks.openDetailAria")}
+          variant="ghost"
+        >
           <PanelRightOpenIcon className="size-3.5" />
         </Button>
       )}

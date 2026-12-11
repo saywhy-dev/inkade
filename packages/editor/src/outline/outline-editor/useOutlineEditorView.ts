@@ -155,6 +155,8 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
         ).needsSlot,
       getHighlightedNodeId: () => latestRef.current.highlightedNodeId,
       getEmptyLineHint: () => (latestRef.current.readOnly ? null : latestRef.current.emptyLineHint),
+      trackFocus: true,
+      getIsReadOnly: () => latestRef.current.readOnly,
     });
 
     const nodeViewBridge: NodeViewActionBridge = {

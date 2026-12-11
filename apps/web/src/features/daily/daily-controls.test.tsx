@@ -34,6 +34,8 @@ import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
 import { TopHeaderBar } from "../../components/TopHeaderBar.tsx";
 import { DailyOutlineView } from "./DailyOutlineView.tsx";
+import { DailyFocusRail } from "./DailyFocusRail.tsx";
+import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-menu-entries.tsx";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { buildVisibleScheduleGroups, indexSpacesById } from "./selectors.ts";
@@ -413,6 +415,87 @@ describe("useThreadBindingControlMutations", () => {
       expect(bodyContainer?.querySelector('[data-slot="document-canvas"]')).toBeNull();
     } finally {
       await kanbanHandle.unmount();
+      if (prevScrollTo === undefined) {
+        delete (globalThis as Record<string, unknown>)["scrollTo"];
+      } else {
+        Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: prevScrollTo });
+      }
+    }
+  });
+
+  it("renders a single clean date in DailyHeaderBar h1 and uses full-contrast text-muted-foreground for empty states", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevScrollTo = globalThis.scrollTo;
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: () => {} });
+    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, value: () => {} });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = url.includes("/api/v1/daily/")
+        ? { document: makeTestDoc({ kind: "outline", dailyDate: "2026-12-11" }), nodes: [] }
+        : url.includes("/api/v1/workspaces/summary")
+          ? { docCount: 1, taskCount: 0, inboxCount: 0 }
+          : [];
+      return Promise.resolve(
+        new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const dailyRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => <DailyOutlineView date="2026-12-11" urlState={{ view: "tasks" }} />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([dailyRoute]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dailyHeading = harness.container.querySelector('[data-testid="daily-header"] h1');
+      expect(dailyHeading).not.toBeNull();
+      expect(dailyHeading?.textContent?.trim()).toBe("Friday, Dec 11, 2026");
+
+      const railState = {
+        t: ((key: string) => key) as unknown as DailyWorkspaceState["t"],
+        navigation: { openDocument: () => undefined, openInbox: () => undefined },
+        focusRailOpen: true,
+        allDocsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
+        dailyQuery: { isPending: false, isError: false },
+        allBindingsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
+        spaces: [],
+        createdTodayDocs: [],
+        focusRailTasks: [],
+        scheduleBuckets: { morning: [], afternoon: [], evening: [], today: [] },
+        totalPlannedMinutes: 0,
+        pendingAdeBindings: [],
+        unreadAgentDocsCount: 0,
+        serendipityPicks: [],
+        serendipitySectionRef: { current: null },
+        setSerendipitySeedOffset: () => undefined,
+        quotingDocId: null,
+        handleQuoteToToday: () => Promise.resolve(),
+      } as unknown as DailyWorkspaceState;
+
+      const railContainer = harness.document.createElement("div");
+      harness.document.body.appendChild(railContainer);
+      const railHandle = await renderWithApp(<DailyFocusRail state={railState} />, {
+        container: railContainer,
+        client,
+      });
+      try {
+        const focusRail = railContainer.querySelector('[data-testid="daily-focus-rail"]');
+        expect(focusRail).not.toBeNull();
+        expect(focusRail?.innerHTML).not.toContain("text-muted-foreground/80");
+        expect(focusRail?.innerHTML).toContain("text-muted-foreground");
+      } finally {
+        await railHandle.unmount();
+      }
+    } finally {
+      await handle.unmount();
       if (prevScrollTo === undefined) {
         delete (globalThis as Record<string, unknown>)["scrollTo"];
       } else {

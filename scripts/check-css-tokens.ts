@@ -515,7 +515,112 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
     }
   }
 
+  auditSkinCardBadgeAndTiming(repoRoot, errors);
+
   return { errors };
+}
+
+const REQUIRED_BODY_BADGE_COLORS = [
+  "neutral",
+  "primary",
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+] as const;
+
+function maskCssCommentsPreserveLines(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+}
+
+function auditSkinCardBadgeAndTiming(repoRoot: string, errors: string[]): void {
+  const skinFiles = [
+    ...listAssetFiles(repoRoot, "packages/ui/src/control-ui", true),
+    ...listAssetFiles(repoRoot, "packages/ui/src/vendor/skins", true),
+  ].filter((file) => file.endsWith(".css"));
+
+  const skinCssByGroup = new Map<string, string>();
+  for (const file of skinFiles) {
+    const masked = maskCssCommentsPreserveLines(fs.readFileSync(path.join(repoRoot, file), "utf8"));
+    const groupKey = file.startsWith("packages/ui/src/vendor/skins/")
+      ? (file.split("/")[4] ?? file)
+      : file;
+    skinCssByGroup.set(groupKey, `${skinCssByGroup.get(groupKey) ?? ""}\n${masked}`);
+
+    masked.split("\n").forEach((line, idx) => {
+      if (/--cui-card-border-width\s*:\s*0(?:px|rem|em)?\s*;/i.test(line)) {
+        errors.push(
+          `${file}:${idx + 1} sets --cui-card-border-width to 0; preserve visible card rim (>= 1px) so cards stay bounded with shadow-none`,
+        );
+      }
+    });
+
+    for (const ruleMatch of masked.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = ruleMatch[1] ?? "";
+      const body = ruleMatch[2] ?? "";
+      if (
+        selector.includes('[data-control-family="badge"]') &&
+        selector.includes('[data-variant="default"]') &&
+        !selector.includes("[data-color=") &&
+        !selector.includes('[data-control-family="app-shell-corner"]') &&
+        /--cui-badge-background\s*:/.test(body)
+      ) {
+        const lineNo = masked.slice(0, ruleMatch.index ?? 0).split("\n").length;
+        errors.push(
+          `${file}:${lineNo} overrides --cui-badge-background on [data-variant="default"] without [data-color=...], breaking primary/semantic badge contrast`,
+        );
+      }
+    }
+  }
+
+  for (const [skinKey, combinedCss] of skinCssByGroup) {
+    const overridesNeutralBg = /\[data-color="neutral"\]\[data-variant="default"\]\s*\)?\s*\{[^}]*--cui-badge-background\s*:/s.test(
+      combinedCss,
+    );
+    if (overridesNeutralBg) {
+      const hasPrimaryRule =
+        /\[data-control-family="badge"\][^{}]*\[data-color="primary"\]\[data-variant="default"\][^{}]*\{[^}]*--cui-badge-foreground\s*:/s.test(
+          combinedCss,
+        );
+      if (!hasPrimaryRule) {
+        errors.push(
+          `skin "${skinKey}" customizes [data-color="neutral"][data-variant="default"] badge background without pairing [data-color="primary"][data-variant="default"] foreground/background rules`,
+        );
+      }
+    }
+  }
+
+  for (const [skinName, relPath] of [
+    ["windows-98", "packages/ui/src/vendor/skins/windows-98/skin.css"],
+    ["xp", "packages/ui/src/vendor/skins/xp/skin.css"],
+  ] as const) {
+    const skinCss = readOptionalFile(path.join(repoRoot, relPath));
+    if (!skinCss) continue;
+    for (const color of REQUIRED_BODY_BADGE_COLORS) {
+      const expected = `[data-skin="${skinName}"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`;
+      if (!skinCss.includes(expected)) {
+        errors.push(
+          `${relPath} must lift [data-color="${color}"][data-variant="default"] badge styling to [data-skin="${skinName}"] root scope`,
+        );
+      }
+    }
+  }
+
+  const tokensBaseRel = "packages/ui/src/theme/tokens-base.css";
+  const tokensBaseCss = readOptionalFile(path.join(repoRoot, tokensBaseRel)) ?? "";
+  const fastMatch = /--duration-fast\s*:\s*([\d.]+)(ms|s)\s*;/i.exec(stripCssComments(tokensBaseCss));
+  let fastMs = Number.NaN;
+  if (fastMatch?.[1]) {
+    fastMs = fastMatch[2]?.toLowerCase() === "s" ? Number(fastMatch[1]) * 1000 : Number(fastMatch[1]);
+  }
+  if (!Number.isFinite(fastMs) || fastMs > 160) {
+    errors.push(
+      `${tokensBaseRel} must keep --duration-fast <= 160ms (found ${fastMatch?.[1] ?? "missing"}${fastMatch?.[2] ?? ""})`,
+    );
+  }
 }
 
 function main(): void {

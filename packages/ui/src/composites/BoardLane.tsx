@@ -94,7 +94,7 @@ export function BoardLane({
         data-slot="board-lane-body"
       >
         {isEmpty && emptyLabel ? (
-          <div className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground/70">
+          <div className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground">
             {emptyLabel}
           </div>
         ) : (

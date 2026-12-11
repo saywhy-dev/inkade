@@ -38,8 +38,9 @@
 
 @layer components {
   [data-skin="mastra"] :where([data-control-family="card"][data-slot="root"]) {
-    --cui-card-border-width: 0px;
-    --cui-card-shadow: var(--mastra-lip), inset 0 0 0 var(--control-rim-width) var(--control-rim), var(--mastra-raised-shadow);
+    --cui-card-border-width: var(--control-rim-width, 1px);
+    --cui-card-border-color: var(--border);
+    --cui-card-shadow: var(--mastra-lip), var(--mastra-raised-shadow);
     --cui-card-gap: 0px;
     --cui-card-padding-block: 0px;
     --cui-card-padding-inline: 0.75rem;

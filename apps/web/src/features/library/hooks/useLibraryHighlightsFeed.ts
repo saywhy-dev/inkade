@@ -5,6 +5,7 @@ import {
   useReopenHighlightMutation,
   useResolveHighlightMutation,
 } from "@inkade/sdk/react";
+import { useMemo } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDebouncedSearchText } from "./useDebouncedSearchText.ts";
 
@@ -34,6 +35,29 @@ export function useLibraryHighlightsFeed({
     limit: 100,
   });
 
+  // Shares the exact query key when `colorFilter === null`, keeping per-color badge counts accurate.
+  const allColorHighlightsQuery = useInkadeWorkspaceHighlights({
+    spaceId: activeSpaceId,
+    tag: tagFilter,
+    color: null,
+    status: statusFilter,
+    query: debouncedSearchText,
+    limit: 100,
+  });
+
+  const colorCounts = useMemo<Readonly<Record<HighlightColor, number>>>(() => {
+    const counts: Record<HighlightColor, number> = {
+      amber: 0,
+      emerald: 0,
+      blue: 0,
+      rose: 0,
+    };
+    for (const item of allColorHighlightsQuery.data?.highlights ?? []) {
+      if (item.color in counts) counts[item.color] += 1;
+    }
+    return counts;
+  }, [allColorHighlightsQuery.data?.highlights]);
+
   const resolveMutation = useResolveHighlightMutation({
     onSuccess: () => inkadeNotifier.success(t("document.threadResolved")),
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
@@ -47,6 +71,7 @@ export function useLibraryHighlightsFeed({
   return {
     items: highlightsQuery.data?.highlights ?? [],
     total: highlightsQuery.data?.total ?? 0,
+    colorCounts,
     isPending: highlightsQuery.isPending,
     isError: highlightsQuery.isError,
     refetch: () => void highlightsQuery.refetch(),

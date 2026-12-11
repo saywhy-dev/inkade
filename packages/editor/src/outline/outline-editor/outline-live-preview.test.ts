@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import type { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { EditorView, type Decoration, type DecorationSet } from "@tiptap/pm/view";
 import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 import { outlineSchema } from "../outline-schema.ts";
 import {
@@ -238,5 +238,48 @@ describe("outline-live-preview syntax hiding, cursor reveal, and incremental par
     const alphaPos = 2 + state.doc.child(0).child(0).textContent.indexOf("Alpha");
     state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, alphaPos + 1)));
     assertMatchesFull();
+  });
+
+  it("hides first-line **bold** delimiters on initial blurred mount even with selection at pos=2, reveals on focus, and re-hides on blur", () => {
+    const doc = makeDoc(["**Engineering Focus & Agent Dispatches**", "Follow-up task"]);
+    const metaSlots = new Map<string, HTMLElement>();
+    const plugin = createOutlineLivePreviewPlugin({
+      metaSlots,
+      needsMetaSlot: () => false,
+      getHighlightedNodeId: () => null,
+      getEmptyLineHint: () => null,
+      trackFocus: true,
+      getIsReadOnly: () => false,
+    });
+
+    const mount = domEnv!.container;
+    const state = EditorState.create({
+      doc,
+      schema: outlineSchema,
+      plugins: [plugin],
+    });
+    expect(state.selection.from).toBe(2);
+
+    const view = new EditorView(mount, { state });
+    try {
+      const initialDecos = outlineDecoPluginKey.getState(view.state)!.decoSet;
+      expect(findHiddenDelimiterRanges(initialDecos, view.state.doc.content.size)).toEqual([
+        [2, 4],
+        [40, 42],
+      ]);
+
+      view.dom.dispatchEvent(new window.FocusEvent("focus"));
+      const focusedDecos = outlineDecoPluginKey.getState(view.state)!.decoSet;
+      expect(findHiddenDelimiterRanges(focusedDecos, view.state.doc.content.size)).toEqual([]);
+
+      view.dom.dispatchEvent(new window.FocusEvent("blur"));
+      const blurredDecos = outlineDecoPluginKey.getState(view.state)!.decoSet;
+      expect(findHiddenDelimiterRanges(blurredDecos, view.state.doc.content.size)).toEqual([
+        [2, 4],
+        [40, 42],
+      ]);
+    } finally {
+      view.destroy();
+    }
   });
 });

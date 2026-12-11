@@ -138,4 +138,5 @@ bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 - Self-hosting & deployment runbook: `docs/DEPLOYMENT.md`
 - Open host integration guide: `docs/INTEGRATION-GUIDE.md`
 - Design system & architecture docs: `docs/UX-DESIGN-SYSTEM.md`, `docs/CLIPPER-ARCHITECTURE.md`, `docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`
+- Living UI/UX visual baseline & screen catalog: `docs/ui-baseline/INDEX.md` (`docs/ui-baseline/manifest.json`) — consult existing captures first before UI/UX audits, refresh impacted screen captures whenever changing UI features, and supplement missing states on demand (see `docs/ui-baseline/README.md`).
 - Update `docs/` whenever changing core data models, scope semantics, Web ↔ Mobile parity contracts, or ADE adapter contracts.

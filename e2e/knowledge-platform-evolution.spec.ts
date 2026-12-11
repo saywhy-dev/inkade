@@ -329,10 +329,11 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/tasks");
     await expect(page.getByRole("checkbox", { name: new RegExp(taskTitle) })).not.toBeChecked();
 
-    // Open TaskDetailDrawer to set Schedule x Deadline + duration
+    // Hover row to reveal floating action button, then open TaskDetailDrawer
     const taskCard = page
       .getByRole("checkbox", { name: new RegExp(taskTitle) })
       .locator('xpath=ancestor::div[@data-slot="task-item-card"][1]');
+    await taskCard.hover();
     await taskCard.getByRole("button", { name: "查看与编辑待办详情" }).click();
 
     const drawer = page.getByRole("dialog");
@@ -498,12 +499,25 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const docARow = page.locator("tr", { hasText: `SchemaDocA-${suffix}` });
     await expect(docARow).toBeVisible();
 
+    const getColumnIndexByHeader = async (headerLabel: string): Promise<number> => {
+      const idx = await page.locator("table thead th").evaluateAll(
+        (ths, target) => ths.findIndex((th) => (th.textContent ?? "").includes(target)),
+        headerLabel,
+      );
+      expect(idx, `Expected table column header "${headerLabel}"`).toBeGreaterThanOrEqual(0);
+      return idx;
+    };
+
+    const stageColIdx = await getColumnIndexByHeader("阶段");
+    const budgetColIdx = await getColumnIndexByHeader("预算");
+    const approvedColIdx = await getColumnIndexByHeader("通过");
+
     const selectPatch = page.waitForResponse(
       (res) =>
         res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
         res.request().method() === "PATCH",
     );
-    await docARow.locator("td").nth(5).getByRole("button").click();
+    await docARow.locator("td").nth(stageColIdx).getByRole("button").click();
     await page.getByRole("menuitem", { name: "完成" }).click();
     await selectPatch;
 
@@ -512,7 +526,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
         res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
         res.request().method() === "PATCH",
     );
-    await docARow.locator("td").nth(6).getByRole("button").click();
+    await docARow.locator("td").nth(budgetColIdx).getByRole("button").click();
     await docARow.locator('input[type="number"]').fill("4200");
     await docARow.locator('input[type="number"]').press("Enter");
     await numPatch;
@@ -522,7 +536,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
         res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
         res.request().method() === "PATCH",
     );
-    await docARow.locator("td").nth(8).getByRole("switch").click();
+    await docARow.locator("td").nth(approvedColIdx).getByRole("switch").click();
     await boolPatch;
 
     await page.reload();

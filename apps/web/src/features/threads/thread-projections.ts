@@ -1,5 +1,6 @@
 import type { AdeThreadBinding, DocumentSummary } from "@inkade/core";
 import { deriveBindingAttention } from "../inbox/inbox-engine.ts";
+import { type EmptyKind, resolveEmptyKind } from "../shell/empty-state-resolver.ts";
 
 export type ThreadsAskView = "all" | "needs_me" | "running" | "stalled" | "failed";
 
@@ -62,6 +63,24 @@ function matchesAskView(
   if (view === "stalled") return stalledIds.has(binding.id);
   if (view === "failed") return binding.status === "failed";
   return true;
+}
+
+export function resolveThreadsEmptyState(options: {
+  readonly totalBindingsCount: number;
+  readonly visibleBindingsCount: number;
+  readonly kindFilter: string;
+  readonly askView: ThreadsAskView;
+  readonly searchText: string;
+}): EmptyKind {
+  const { totalBindingsCount, visibleBindingsCount, kindFilter, askView, searchText } = options;
+  const hasAnyBindings = totalBindingsCount > 0;
+  const hasActiveFilters = kindFilter !== "all" || askView !== "all";
+  const hasQuery = Boolean(searchText.trim());
+  return resolveEmptyKind({
+    hasData: visibleBindingsCount > 0,
+    hasFilters: hasAnyBindings && hasActiveFilters,
+    hasQuery: hasAnyBindings && hasQuery,
+  });
 }
 
 export function buildDocumentTitleMap(

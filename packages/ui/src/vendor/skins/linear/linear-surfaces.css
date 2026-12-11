@@ -2,8 +2,9 @@
   [data-skin="linear"] :where([data-slot="root"][data-control-family="card"]) {
     --cui-card-radius: 0.625rem;
     --cui-card-background: var(--card);
-    --cui-card-border-width: 0px;
-    --cui-card-shadow: 0 0 0 var(--control-rim-width) var(--linear-rim), var(--linear-shadow-control);
+    --cui-card-border-width: var(--control-rim-width, 1px);
+    --cui-card-border-color: var(--linear-rim);
+    --cui-card-shadow: var(--linear-shadow-control);
     --cui-card-padding-block: 1rem;
     --cui-card-padding-inline: 1rem;
     --cui-card-gap: 0.75rem;
@@ -12,7 +13,8 @@
 
   .dark[data-skin="linear"] :where([data-slot="root"][data-control-family="card"]),
   .dark [data-skin="linear"] :where([data-slot="root"][data-control-family="card"]) {
-    --cui-card-shadow: 0 0 0 var(--control-rim-width) oklch(1 0 0 / 0.083), var(--linear-shadow-control);
+    --cui-card-border-color: oklch(1 0 0 / 0.083);
+    --cui-card-shadow: var(--linear-shadow-control);
   }
 
   [data-skin="linear"] :where([data-slot="root"][data-control-family="page-layout"]) {
@@ -191,13 +193,16 @@
     --cui-badge-font-size: var(--text-label);
   }
 
-  [data-skin="linear"] :where([data-slot="root"][data-control-family="badge"][data-variant="default"]) {
+  [data-skin="linear"] :where([data-slot="root"][data-control-family="badge"][data-color="neutral"][data-variant="default"]) {
     --cui-badge-background: var(--background);
+    --cui-badge-foreground: var(--muted-foreground);
     --cui-badge-border-color: var(--linear-chip-border);
   }
 
-  [data-skin="linear"] :where([data-slot="root"][data-control-family="badge"][data-color="neutral"][data-variant="default"]) {
-    --cui-badge-foreground: var(--muted-foreground);
+  [data-skin="linear"] :where([data-slot="root"][data-control-family="badge"][data-color="primary"][data-variant="default"]) {
+    --cui-badge-background: var(--primary);
+    --cui-badge-foreground: var(--primary-foreground);
+    --cui-badge-border-color: var(--primary);
   }
 
   [data-skin="linear"] :where([data-slot="root"][data-control-family="timeline"]) {

@@ -8,12 +8,6 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
   Menu,
   MenuItem,
   MenuPopup,
@@ -24,8 +18,6 @@ import {
 } from "@inkade/ui";
 import {
   ArrowLeftIcon,
-  CalendarIcon,
-  ChatCodeIcon,
   MoreHorizontalIcon,
   PlugIcon,
   RefreshIcon,
@@ -40,7 +32,9 @@ import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ThreadBindingCard } from "./ThreadBindingCard.tsx";
 import { ThreadBindingProperties } from "./ThreadBindingProperties.tsx";
+import { resolveThreadsEmptyState } from "./thread-projections.ts";
 import { ThreadsConflictList } from "./ThreadsConflictList.tsx";
+import { ThreadsEmptyState } from "./ThreadsEmptyState.tsx";
 import { ThreadsMasterPane } from "./ThreadsMasterPane.tsx";
 import type { ThreadsViewMode, ThreadsViewProps, ThreadsViewUrlState } from "./types.ts";
 import { type ThreadsWorkspaceState, useThreadsWorkspace } from "./useThreadsWorkspace.ts";
@@ -148,8 +142,27 @@ function ThreadsDetailPane({
   readonly state: ThreadsWorkspaceState;
   readonly onOpenBriefings: () => void;
 }): React.ReactElement {
-  const { t, selectedId, setSelectedId, selectedBinding, visibleBindings, bindingsQuery, navigation } = state;
-  const isZeroBindings = !bindingsQuery.isPending && visibleBindings.length === 0;
+  const {
+    t,
+    selectedId,
+    setSelectedId,
+    selectedBinding,
+    visibleBindings,
+    bindingsQuery,
+    kindFilter,
+    askView,
+    searchText,
+    docTitlesById,
+  } = state;
+  const emptyKind = bindingsQuery.isPending
+    ? "none"
+    : resolveThreadsEmptyState({
+        totalBindingsCount: bindingsQuery.data?.length ?? 0,
+        visibleBindingsCount: visibleBindings.length,
+        kindFilter,
+        askView,
+        searchText,
+      });
   return (
     <section
       className={cn(
@@ -169,34 +182,24 @@ function ThreadsDetailPane({
         <ScrollArea className="min-h-0 flex-1" scrollFade>
           <div className="mx-auto flex w-full max-w-[var(--inkade-measure-default)] flex-col gap-4 p-4 lg:p-6">
             <ThreadBindingCard binding={selectedBinding} key={selectedBinding.id} state={state} variant="detail" />
-            <ThreadBindingProperties binding={selectedBinding} />
+            <ThreadBindingProperties
+              binding={selectedBinding}
+              documentTitle={
+                docTitlesById.get(selectedBinding.documentId) ??
+                selectedBinding.documentTitle ??
+                undefined
+              }
+            />
           </div>
         </ScrollArea>
-      ) : isZeroBindings ? (
+      ) : emptyKind !== "none" ? (
         <div className="flex flex-1 items-center justify-center p-6">
-          <Empty className="max-w-md py-10" density="compact">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <ChatCodeIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t("threadsContext.emptyCleanTitle")}</EmptyTitle>
-              <EmptyDescription>{t("threadsContext.emptyCleanDesc")}</EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-              <Button onClick={() => navigation.openDaily()} size="sm" variant="default">
-                <CalendarIcon />
-                {t("threadsContext.startFromDailyCta")}
-              </Button>
-              <Button onClick={() => navigation.openConnect()} size="sm" variant="outline">
-                <PlugIcon />
-                {t("threadsContext.connectAiGuideCta")}
-              </Button>
-              <Button onClick={onOpenBriefings} size="sm" variant="ghost">
-                <SparklesIcon />
-                {t("threads.briefingsButton")}
-              </Button>
-            </EmptyContent>
-          </Empty>
+          <ThreadsEmptyState
+            emptyKind={emptyKind}
+            onOpenBriefings={onOpenBriefings}
+            state={state}
+            variant="detail"
+          />
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center p-6">

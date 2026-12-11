@@ -59,8 +59,8 @@ function useLibrarySelectionSync({
       }
       return;
     }
-    if (!activeCursorDocId || !filteredDocs.some((d) => d.id === activeCursorDocId)) {
-      setActiveCursorDocId(filteredDocs[0]?.id ?? null);
+    if (activeCursorDocId && !filteredDocs.some((d) => d.id === activeCursorDocId)) {
+      setActiveCursorDocId(null);
     }
     if (
       studioDocId &&

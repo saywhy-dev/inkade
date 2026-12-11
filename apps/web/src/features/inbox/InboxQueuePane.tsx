@@ -158,7 +158,7 @@ function InboxQueueSearch({
 
   if (!visible) {
     return (
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+      <div className="flex min-h-7 min-w-0 flex-1 items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1">
           {filterSlot}
           {onToggleUnreadOnly ? (
@@ -190,7 +190,7 @@ function InboxQueueSearch({
   }
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div className="flex min-h-7 min-w-0 flex-1 items-center gap-1">
       <Input
         aria-label={t("inbox.filterPlaceholder")}
         className="min-w-0 flex-1"
@@ -226,12 +226,14 @@ function InboxQueueSearch({
 function InboxQueueFooter({
   isLoading,
   filteredCount,
+  totalSummaryCount,
   hasMoreFeed,
   loadingMoreFeed,
   onLoadMoreFeed,
 }: {
   readonly isLoading: boolean;
   readonly filteredCount: number;
+  readonly totalSummaryCount: number;
   readonly hasMoreFeed: boolean;
   readonly loadingMoreFeed: boolean;
   readonly onLoadMoreFeed: (() => void) | undefined;
@@ -250,7 +252,7 @@ function InboxQueueFooter({
   if (filteredCount > 0) {
     return (
       <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
-        {t("inbox.queueEndSummary", { count: filteredCount })}
+        {t("inbox.queueEndSummary", { count: totalSummaryCount })}
       </p>
     );
   }
@@ -335,7 +337,14 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
           />
         </MasterListBody>
       )}
-      <InboxQueueFooter filteredCount={filteredItems.length} hasMoreFeed={hasMoreFeed} isLoading={isLoading} loadingMoreFeed={loadingMoreFeed} onLoadMoreFeed={onLoadMoreFeed} />
+      <InboxQueueFooter
+        filteredCount={filteredItems.length}
+        hasMoreFeed={hasMoreFeed}
+        isLoading={isLoading}
+        loadingMoreFeed={loadingMoreFeed}
+        onLoadMoreFeed={onLoadMoreFeed}
+        totalSummaryCount={activeTab === "snoozed" ? filteredItems.length : props.tabCounts.all}
+      />
     </ScrollArea>
   );
 }

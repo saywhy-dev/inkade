@@ -33,7 +33,7 @@ export function HighlightCommentThread({
   const MarkdownView = RichTextSlot ?? getMarginaliaSlots().RichText;
 
   return (
-    <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2" data-testid="highlight-comment-list">
+    <div className="mt-2 flex flex-col divide-y divide-border/50 border-t border-border/50 pt-1.5" data-testid="highlight-comment-list">
       {comments.map((comment) => {
         const authorLabel =
           comment.authorType === "agent"
@@ -44,12 +44,12 @@ export function HighlightCommentThread({
         return (
           <div
             className={cn(
-              "rounded-md px-2 py-1.5 text-[11px]",
+              "px-1.5 py-1.5 text-[11px]",
               comment.authorType === "agent"
-                ? "bg-primary/8 text-foreground"
+                ? "bg-primary/[0.04] text-foreground"
                 : comment.authorType === "collaborator"
-                  ? "bg-amber-500/10 text-foreground"
-                  : "bg-muted/50 text-foreground",
+                  ? "bg-amber-500/[0.06] text-foreground"
+                  : "bg-muted/25 text-foreground",
             )}
             key={comment.id}
           >
@@ -209,12 +209,13 @@ export function MarginaliaReplyComposer({
           placeholder={t("reader.commentReplyPlaceholder")}
           preset="inline"
           value={replyDraft}
+          variant="borderless"
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <div className="flex items-center gap-1">
           {canAddComment && (
-            <Button disabled={!replyDraft.trim() || isReplying} loading={isReplying} onClick={() => void onSubmitReply()} size="xs" type="button" variant="outline">
+            <Button disabled={!replyDraft.trim() || isReplying} loading={isReplying} onClick={() => void onSubmitReply()} size="xs" type="button" variant="ghost">
               {t("reader.addReply")}
             </Button>
           )}

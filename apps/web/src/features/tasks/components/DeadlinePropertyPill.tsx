@@ -73,8 +73,9 @@ export function DeadlinePropertyPill({
         render={
           <Button
             aria-label={t("tasks.deadlineSectionTitle")}
-            className={triggerClass}
+            className={cn("[--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:2px]", triggerClass)}
             data-slot="inkade-date-picker-trigger"
+            data-touch-expand="true"
             disabled={readonly}
             size="xs"
             title={t("tasks.deadlineSectionTitle")}

@@ -17,7 +17,7 @@ import {
   DrawerTitle,
   Form,
 } from "@inkade/ui";
-import { CloseIcon, FileSendIcon, MaximizeIcon } from "@inkade/ui/icons";
+import { CloseIcon, FileSendIcon, MaximizeIcon, MinimizeIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
 import { clearQuickCaptureDraft } from "../../features/capture/quick-capture-storage.ts";
@@ -31,7 +31,6 @@ import {
   QuickCaptureDisclosure,
   useQuickCaptureActions,
   useQuickCaptureDraft,
-  useQuickCaptureResetting,
 } from "./quick-capture-context.tsx";
 
 function hasExternalFiles(transfer: DataTransfer | null): boolean {
@@ -90,21 +89,34 @@ export function useDraftCloseGuard(
 
 type Guard = ReturnType<typeof useDraftCloseGuard>;
 
-function QuickCaptureTopBarActions({ guard }: { readonly guard: Guard }): React.ReactElement {
+function QuickCaptureTopBarActions({
+  guard,
+  showExpand,
+}: {
+  readonly guard: Guard;
+  readonly showExpand: boolean;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
+  const expandLabel = draft.expanded ? t("composer.collapseModal") : t("composer.expandModal");
+
   return (
     <div className="flex shrink-0 items-center gap-0.5">
-      <Button
-        aria-label={t("dialogs.expandToFullDraft")}
-        onClick={actions.handleExpandToFullDraft}
-        size="icon-xs"
-        title={t("dialogs.expandToFullDraft")}
-        type="button"
-        variant="ghost"
-      >
-        <MaximizeIcon />
-      </Button>
+      {showExpand ? (
+        <Button
+          aria-label={expandLabel}
+          data-expanded={draft.expanded ? "true" : "false"}
+          data-testid="quick-capture-expand-toggle"
+          onClick={actions.toggleExpanded}
+          size="icon-xs"
+          title={expandLabel}
+          type="button"
+          variant="ghost"
+        >
+          {draft.expanded ? <MinimizeIcon /> : <MaximizeIcon />}
+        </Button>
+      ) : null}
       <Button
         aria-label={t("common.close")}
         onClick={() => guard.requestClose("explicit")}
@@ -263,12 +275,8 @@ export function QuickCaptureSurface({
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
-  const resetting = useQuickCaptureResetting();
+  const expanded = !isMobile && draft.expanded;
   const dropAndPasteProps = useQuickCaptureDropAndPaste(actions);
-  const bodyTransitionClass = cn(
-    "flex flex-col gap-2.5 transition-[opacity,transform] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] motion-reduce:transition-none",
-    resetting ? "opacity-0 -translate-y-1" : "opacity-100 translate-y-0",
-  );
 
   const formProps = {
     ...dropAndPasteProps,
@@ -290,10 +298,10 @@ export function QuickCaptureSurface({
             <Form {...draft.form}>
               <div className="flex items-center justify-between gap-2 px-3.5 pt-1 pb-2">
                 <QuickCaptureModeTabs />
-                <QuickCaptureTopBarActions guard={guard} />
+                <QuickCaptureTopBarActions guard={guard} showExpand={false} />
               </div>
               <DrawerPanel className="flex flex-col pt-0">
-                <div className={bodyTransitionClass} data-resetting={resetting ? "true" : undefined} data-testid="quick-capture-composer-body">
+                <div className="flex flex-col gap-2.5" data-testid="quick-capture-composer-body">
                   {fields}
                 </div>
               </DrawerPanel>
@@ -309,8 +317,14 @@ export function QuickCaptureSurface({
   return (
     <Dialog onOpenChange={guard.handleOpenChange} open={open}>
       <DialogPopup
-        className="sm:top-[12vh] sm:translate-y-0 max-w-[640px] max-h-[80dvh] overflow-hidden p-0"
+        className={cn(
+          "sm:translate-y-0 overflow-hidden p-0 transition-[max-width,top,height] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)] motion-reduce:transition-none",
+          expanded
+            ? "sm:top-[6vh] max-w-[820px] h-[88dvh] max-h-[88dvh]"
+            : "sm:top-[12vh] max-w-[680px] max-h-[80dvh]",
+        )}
         data-dropzone-owned="true"
+        data-expanded={expanded ? "true" : "false"}
         data-testid="quick-capture-dialog"
         showCloseButton={false}
         style={{
@@ -325,10 +339,13 @@ export function QuickCaptureSurface({
           <Form {...draft.form}>
             <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
               <QuickCaptureModeTabs />
-              <QuickCaptureTopBarActions guard={guard} />
+              <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
             <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3">
-              <div className={bodyTransitionClass} data-resetting={resetting ? "true" : undefined} data-testid="quick-capture-composer-body">
+              <div
+                className={cn("flex flex-col gap-2.5", expanded && "min-h-0 flex-1")}
+                data-testid="quick-capture-composer-body"
+              >
                 {fields}
               </div>
             </DialogPanel>

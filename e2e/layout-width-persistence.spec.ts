@@ -79,7 +79,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     expect(Math.abs(d2HeadingBox!.x - d1HeadingBox!.x)).toBeLessThanOrEqual(1);
 
     // Opening Inspector closes Focus Rail (strict single-right-rail invariant)
-    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     await expect(page.locator('[data-slot="app-inspector"]')).toBeVisible();
     await expect(page.getByTestId("daily-focus-rail")).toHaveCount(0);
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);

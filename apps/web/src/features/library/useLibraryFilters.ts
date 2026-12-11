@@ -1,4 +1,5 @@
 import type {
+  CanonicalFilterRule,
   DocumentId,
   LegacyScalarFilterParams,
   SavedView,
@@ -32,6 +33,7 @@ import {
   encodeLibraryFilterParam,
   LIBRARY_PINNED_VALUE,
   LIBRARY_RULE_PINNED,
+  LIBRARY_RULE_SPACE,
   LIBRARY_RULE_UNREAD,
   LIBRARY_UNREAD_VALUE,
 } from "./library-filter-rules.ts";
@@ -90,18 +92,23 @@ function resolveHasExtraFilters(params: {
   });
 }
 
+function stripRouteSpaceRule(rules: readonly CanonicalFilterRule[]): CanonicalFilterRule[] {
+  return rules.filter((rule) => rule.dimId !== LIBRARY_RULE_SPACE);
+}
+
 function useLibraryRuleLayer(options: UseLibraryFiltersOptions) {
-  const { activeSavedView, isSavedViewSession, isUrlSearchControlled, onUrlStateChange } = options;
+  const { activeSavedView, isSavedViewSession, isUrlSearchControlled, onUrlStateChange, spaceId } = options;
   const seedValues = resolveLibraryFilterSeedValues(options);
   const seedKey = buildLibraryFilterSeedKey(options);
+  const isSpaceScopeLocked = Boolean(spaceId);
 
   const legacyScalars = useMemo<LegacyScalarFilterParams>(
     () => ({
-      spaceId: seedValues.spaceFilterId,
+      spaceId: isSpaceScopeLocked ? undefined : seedValues.spaceFilterId,
       kind: seedValues.kindFilter === "all" ? undefined : seedValues.kindFilter,
       tag: seedValues.tagFilter ?? undefined,
     }),
-    [seedValues.kindFilter, seedValues.spaceFilterId, seedValues.tagFilter],
+    [isSpaceScopeLocked, seedValues.kindFilter, seedValues.spaceFilterId, seedValues.tagFilter],
   );
 
   const extraSeedRules = useMemo<readonly FilterRuleInput[]>(() => {
@@ -121,10 +128,14 @@ function useLibraryRuleLayer(options: UseLibraryFiltersOptions) {
   const handleSyncUrl = useCallback(
     (commit: ViewFilterControllerCommit) => {
       if (isUrlSearchControlled) {
-        onUrlStateChange?.(buildLibraryRuleUrlPatch(toActiveFilterRules(commit.rules)));
+        onUrlStateChange?.(
+          buildLibraryRuleUrlPatch(toActiveFilterRules(commit.rules), {
+            omitSpaceId: isSpaceScopeLocked,
+          }),
+        );
       }
     },
-    [isUrlSearchControlled, onUrlStateChange],
+    [isSpaceScopeLocked, isUrlSearchControlled, onUrlStateChange],
   );
 
   const controller = useViewFilterController({
@@ -133,6 +144,7 @@ function useLibraryRuleLayer(options: UseLibraryFiltersOptions) {
     legacyScalars,
     extraSeedRules,
     seedKey,
+    normalize: isSpaceScopeLocked ? stripRouteSpaceRule : undefined,
     encodeParam: encodeLibraryFilterParam,
     onSyncUrl: handleSyncUrl,
   });
@@ -172,9 +184,13 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
     urlSearchText: options.urlState?.q ?? "",
   });
 
-  const spacesMeta = useLibrarySpacesMeta(singles.spaceFilterId, activeSavedView);
+  const effectiveSingles = useMemo(
+    () => (spaceId ? { ...singles, spaceFilterId: spaceId } : singles),
+    [singles, spaceId],
+  );
+  const spacesMeta = useLibrarySpacesMeta(effectiveSingles.spaceFilterId, activeSavedView);
   const { serverFilter, hasServerFilterActive } = useLibraryServerFilter({
-    singles,
+    singles: effectiveSingles,
     matchingSpaceIds: spacesMeta.matchingSpaceIds,
     debouncedSearchText: effectiveDebouncedSearchText,
   });
@@ -186,7 +202,7 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
     allDocs,
     matchingSpaceIds: spacesMeta.matchingSpaceIds,
     spaceNameById: spacesMeta.spaceNameById,
-    singles,
+    singles: effectiveSingles,
     searchText,
     showEmptyDailies: displayOptions.showEmptyDailies,
     sortBy,
@@ -206,7 +222,7 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
   });
 
   const hasExtraFilters = resolveHasExtraFilters({
-    singles,
+    singles: effectiveSingles,
     searchText,
     hasSavedView: Boolean(activeSavedView),
     spaceId,
@@ -214,19 +230,20 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
 
   return {
     navigation,
+    isSpaceScopeLocked: Boolean(spaceId),
     filterRules: rules,
     setFilterRules: controls.setFilterRules,
-    kindFilter: singles.kindFilter,
+    kindFilter: effectiveSingles.kindFilter,
     setKindFilter: controls.setKindFilter,
     searchText,
     setSearchText: controls.setSearchText,
     debouncedSearchText: effectiveDebouncedSearchText,
-    tagFilter: singles.tagFilter,
+    tagFilter: effectiveSingles.tagFilter,
     setTagFilter: controls.setTagFilter,
-    spaceFilterId: singles.spaceFilterId,
-    pinnedOnly: singles.pinnedOnly,
-    unreadOnly: singles.unreadOnly,
-    extraRuleCount: singles.extraRuleCount,
+    spaceFilterId: effectiveSingles.spaceFilterId,
+    pinnedOnly: effectiveSingles.pinnedOnly,
+    unreadOnly: effectiveSingles.unreadOnly,
+    extraRuleCount: effectiveSingles.extraRuleCount,
     handleResetFilters: controls.handleResetFilters,
     hasExtraFilters,
     docsQuery,

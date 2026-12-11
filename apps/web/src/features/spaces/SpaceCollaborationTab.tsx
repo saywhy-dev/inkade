@@ -18,7 +18,6 @@ import {
   cn,
   DocumentKindIcon,
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -27,7 +26,6 @@ import {
   Skeleton,
 } from "@inkade/ui";
 import {
-  AlertTriangleIcon,
   ArrowUpRightIcon,
   BotIcon,
   ChatIcon,
@@ -36,6 +34,7 @@ import {
 import type React from "react";
 import { useMemo } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { buildCollaborationGroups } from "./space-collaboration-groups.ts";
 import type { SpaceCollabDocumentGroup } from "./types.ts";
@@ -260,30 +259,15 @@ export function SpaceCollaborationTab({
 
   if ((bindingsQuery.isError || highlightsQuery.isError) && groups.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <Empty className="w-full max-w-md rounded-xl border border-destructive/30 bg-card py-12">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <AlertTriangleIcon className="text-destructive-text" />
-            </EmptyMedia>
-            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-            <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button
-              onClick={() => {
-                void bindingsQuery.refetch();
-                void highlightsQuery.refetch();
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </div>
+      <ViewLoadErrorCard
+        description={t("spaceHub.loadFailedDesc")}
+        onRetry={() => {
+          void bindingsQuery.refetch();
+          void highlightsQuery.refetch();
+        }}
+        testId="space-collab-error"
+        title={t("spaceHub.loadFailedTitle")}
+      />
     );
   }
 

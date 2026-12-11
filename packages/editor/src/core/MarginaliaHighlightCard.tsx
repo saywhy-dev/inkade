@@ -133,39 +133,64 @@ function HighlightCardHeader({
   const colorSpec = HIGHLIGHT_COLOR_SPEC_MAP[hl.color];
   const quoteLabel = hl.anchorKind === "document" && !hl.quote ? t("document.discussionsTitle") : hl.quote;
 
+  const floatingActionsVisible = isBodyExpanded || state.isActive || state.isHovered;
+  const hasActions =
+    !state.readOnly &&
+    Boolean(
+      (!isResolved && actions.onResolveHighlight) ||
+        (isResolved && actions.onReopenHighlight) ||
+        actions.onUpdateHighlight ||
+        actions.onAskFromHighlight ||
+        actions.onConvertToTask ||
+        actions.onDeleteHighlight,
+    );
+
   return (
-    <div className="mb-1 flex items-start justify-between gap-1.5">
+    <div className="mb-1 flex items-center justify-between gap-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         {state.selectable && !state.readOnly && !isResolved && (
           <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${hl.id}`} onCheckedChange={() => actions.onToggleSelected?.(hl.id)} />
         )}
         <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectHighlight?.(hl.id); actions.onToggleExpand?.(); }} title={hl.anchorKind === "document" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
           <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
-          <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{quoteLabel}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
         </button>
       </div>
-      <div className={cn("flex shrink-0 items-center gap-0.5 transition-opacity duration-150", isBodyExpanded || state.isActive || state.isHovered ? "opacity-100" : "opacity-100 md:opacity-0 md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:opacity-100")}>
-        {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
-        {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
-        {!state.readOnly && !isResolved && actions.onResolveHighlight && (
-          <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveHighlight?.(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-3" /></Button>
-        )}
-        {!state.readOnly && isResolved && actions.onReopenHighlight && (
-          <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenHighlight?.(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost"><RotateCcwIcon className="size-3" /></Button>
-        )}
-        {!state.readOnly && actions.onUpdateHighlight && (
-          <Button aria-label={t("reader.editNote")} onClick={actions.onToggleEdit} size="icon-xs" variant="ghost"><PencilIcon className="size-3" /></Button>
-        )}
-        {!state.readOnly && actions.onAskFromHighlight && (
-          <Button aria-label={t("reader.askAgent")} onClick={() => actions.onAskFromHighlight?.(hl)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3" /></Button>
-        )}
-        {!state.readOnly && actions.onConvertToTask && (
-          <Button aria-label={t("document.convertToTask")} data-testid={`marginalia-convert-task-${hl.id}`} onClick={() => void actions.onConvertToTask?.(hl)} size="icon-xs" title={t("document.convertToTask")} variant="ghost"><CheckSquareIcon className="size-3" /></Button>
-        )}
-        {!state.readOnly && actions.onDeleteHighlight && (
-          <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteHighlight?.(hl.id)} size="icon-xs" variant="ghost"><TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" /></Button>
-        )}
-      </div>
+      {(state.isDrifted || isResolved) && (
+        <div className="flex shrink-0 items-center gap-1">
+          {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
+          {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+        </div>
+      )}
+      {hasActions && (
+        <div
+          className={cn(
+            "absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md bg-card/95 px-0.5 shadow-xs backdrop-blur-xs transition-opacity duration-[var(--duration-quick)]",
+            floatingActionsVisible
+              ? "opacity-100"
+              : "opacity-100 md:pointer-events-none md:opacity-0 md:group-hover/mcard:pointer-events-auto md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:pointer-events-auto md:group-focus-within/mcard:opacity-100",
+          )}
+        >
+          {!isResolved && actions.onResolveHighlight && (
+            <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveHighlight?.(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-3" /></Button>
+          )}
+          {isResolved && actions.onReopenHighlight && (
+            <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenHighlight?.(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost"><RotateCcwIcon className="size-3" /></Button>
+          )}
+          {actions.onUpdateHighlight && (
+            <Button aria-label={t("reader.editNote")} onClick={actions.onToggleEdit} size="icon-xs" variant="ghost"><PencilIcon className="size-3" /></Button>
+          )}
+          {actions.onAskFromHighlight && (
+            <Button aria-label={t("reader.askAgent")} onClick={() => actions.onAskFromHighlight?.(hl)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3" /></Button>
+          )}
+          {actions.onConvertToTask && (
+            <Button aria-label={t("document.convertToTask")} data-testid={`marginalia-convert-task-${hl.id}`} onClick={() => void actions.onConvertToTask?.(hl)} size="icon-xs" title={t("document.convertToTask")} variant="ghost"><CheckSquareIcon className="size-3" /></Button>
+          )}
+          {actions.onDeleteHighlight && (
+            <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteHighlight?.(hl.id)} size="icon-xs" variant="ghost"><TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" /></Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -193,9 +218,9 @@ function HighlightCompactPreview({
       <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
         <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
           {comments.length > 0 ? <span>{t("reader.commentCountLabel", { count: comments.length })}</span> : null}
-          {boundThread ? <span className="max-w-36 truncate rounded bg-muted px-1 py-px text-[10px] text-foreground/80">{boundThread.title || boundThread.adeKind}</span> : null}
+          {boundThread ? <span className="max-w-[70%] truncate rounded bg-muted px-1 py-px text-[10px] text-foreground/80">{boundThread.title || boundThread.adeKind}</span> : null}
         </span>
-        <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/80" />
+        <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
       </div>
     </button>
   );
@@ -247,6 +272,7 @@ function HighlightNoteBody({
           placeholder={t("reader.notePlaceholder")}
           preset="inline"
           value={state.noteDraft}
+          variant="borderless"
         />
         <div className="flex justify-end gap-1">
           <Button onClick={actions.onCancelEdit} size="xs" variant="ghost"><CloseIcon className="size-3" />{t("common.cancel")}</Button>
@@ -315,11 +341,11 @@ export function MarginaliaHighlightCard({
   return (
     <div
       className={cn(
-        "group/mcard min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-[opacity,border-color,box-shadow] [overflow-wrap:anywhere]",
+        "group/mcard min-w-0 max-w-full rounded-lg border border-border/80 bg-card p-2.5 text-xs text-card-foreground transition-[opacity,border-color,box-shadow] [overflow-wrap:anywhere]",
         isResolved && "opacity-80",
         state.isDimmed && !state.isActive && !state.isHovered && "opacity-55",
         state.isHovered && !state.isActive && "border-primary/45",
-        state.isActive && "ring-2 ring-primary/40",
+        state.isActive && "border-primary/65 shadow-sm",
         style ? "absolute right-0 left-0" : "relative",
       )}
       data-highlight-status={hl.status}

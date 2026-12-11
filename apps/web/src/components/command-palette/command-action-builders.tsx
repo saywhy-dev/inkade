@@ -8,10 +8,13 @@ import {
   CheckSquareIcon,
   FileTextIcon,
   InboxIcon,
+  PanelLeftIcon,
+  SlidersHorizontalIcon,
+  TranslateIcon,
 } from "@inkade/ui/icons";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import type { WorkspaceNavId, WorkspaceNavItemSpec } from "../../features/shell/workspace-commands.ts";
-import { WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
+import { getWorkspaceShortcutChord, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 import type { CommandPaletteAction } from "./CommandPalette.tsx";
 import { commandKeywords, type CommandKeywordKey } from "./command-keywords.ts";
@@ -95,11 +98,12 @@ export function buildCommandNavAction(
 ): CommandPaletteAction {
   const descriptor = NAV_COMMAND_DESCRIPTORS[spec.id];
   const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
+  const shortcut = spec.id === "settings" ? undefined : spec.chord;
   return {
     id: `go-${spec.id}`,
     label: t(descriptor.labelKey),
     description: t(descriptor.descriptionKey),
-    shortcut: spec.chord,
+    ...(shortcut ? { shortcut } : {}),
     icon: <WorkspaceNavIcon className="size-4" iconKey={spec.iconKey} />,
     keywords: [
       ...descriptor.keywords,
@@ -107,6 +111,57 @@ export function buildCommandNavAction(
     ],
     onSelect: () => void navigate({ to }),
   };
+}
+
+export interface PersonalPreferenceCommandActionParams {
+  readonly t: CommandTranslateFn;
+  readonly onOpenPreferences: () => void;
+  readonly onSwitchLanguage: () => void;
+  readonly onCustomizeSidebar?: (() => void) | undefined;
+}
+
+export function buildPersonalPreferenceCommandActions(
+  params: PersonalPreferenceCommandActionParams,
+): CommandPaletteAction[] {
+  const { t, onOpenPreferences, onSwitchLanguage, onCustomizeSidebar } = params;
+  const items: CommandPaletteAction[] = [
+    {
+      id: "open-preferences",
+      label: t("command.openPreferencesLabel"),
+      description: t("command.openPreferencesDesc"),
+      shortcut: getWorkspaceShortcutChord("open-settings"),
+      icon: <SlidersHorizontalIcon className="size-4" />,
+      keywords: [
+        "preferences",
+        "personal",
+        "appearance",
+        "language",
+        "defaults",
+        "settings",
+        ...commandKeywords(t, "cmdk.keywordTheme"),
+      ],
+      onSelect: onOpenPreferences,
+    },
+    {
+      id: "switch-language",
+      label: t("command.switchLanguageLabel"),
+      description: t("command.switchLanguageDesc"),
+      icon: <TranslateIcon className="size-4" />,
+      keywords: ["language", "locale", "english", "chinese", "i18n", "translate"],
+      onSelect: onSwitchLanguage,
+    },
+  ];
+  if (onCustomizeSidebar) {
+    items.push({
+      id: "customize-sidebar",
+      label: t("sidebarAux.customize"),
+      description: t("settings.sectionBehaviorDesc"),
+      icon: <PanelLeftIcon className="size-4" />,
+      keywords: ["sidebar", "customize", "navigation", "badges", "hover"],
+      onSelect: onCustomizeSidebar,
+    });
+  }
+  return items;
 }
 
 export interface ContextualCommandActionParams {

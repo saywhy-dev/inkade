@@ -83,7 +83,7 @@ function PackBreakdownList({
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {t("connect.packTokensShort", { count: entry.tokens })}
               </span>
-              {isPinned ? <Badge size="sm" variant="default">{t("connect.previewPinnedBadge")}</Badge> : null}
+              {isPinned ? <Badge size="sm" variant="success">{t("connect.previewPinnedBadge")}</Badge> : null}
               {isSummaryOnly ? <Badge size="sm" variant="info">{t("connect.packStatusSummaryOnly")}</Badge> : null}
               {isTruncated ? <Badge size="sm" variant="outline">{t("connect.previewTruncatedDocBadge")}</Badge> : null}
               {isExcluded ? <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge> : null}

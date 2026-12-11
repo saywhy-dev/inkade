@@ -14,20 +14,13 @@ import type {
 } from "@inkade/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Button,
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@inkade/ui";
-import { AlertTriangleIcon, ArrowLeftIcon, DocumentTextIcon } from "@inkade/ui/icons";
+import { Button } from "@inkade/ui";
+import { ArrowLeftIcon, DocumentTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
 import { InboxClipDetailView } from "./InboxClipDetailView.tsx";
 import { InboxDigestDetailView } from "./InboxDigestDetailView.tsx";
@@ -161,22 +154,12 @@ function InboxDocumentBodySection({
   }
   if (props.detailError) {
     return (
-      <Empty className="rounded-xl border border-destructive/30 py-12" data-testid="inbox-detail-error-state" role="alert">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <AlertTriangleIcon className="text-destructive-text" />
-          </EmptyMedia>
-          <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-          <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
-        </EmptyHeader>
-        {props.onRetryDetail ? (
-          <EmptyContent>
-            <Button onClick={props.onRetryDetail} size="sm" variant="outline">
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
+      <ViewLoadErrorCard
+        description={t("document.loadFailedDesc")}
+        onRetry={props.onRetryDetail}
+        testId="inbox-detail-error-state"
+        title={t("document.loadFailedTitle")}
+      />
     );
   }
   return <TrackChangesSkeleton />;

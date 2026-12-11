@@ -11,8 +11,8 @@ export const enUSSync: typeof zhCNSync extends infer T
     statusBootstrapping: "Initializing offline library…",
     statusSyncing: "Syncing…",
     statusPending: "{{count}} pending",
-    statusConflict: "{{count}} conflict(s)",
-    statusDeadLetter: "{{count}} dead letter(s)",
+    statusConflict: "{{count}} conflicts",
+    statusDeadLetter: "{{count}} dead letters",
     statusSessionExpired: "Session expired",
     statusError: "Sync error, tap for details",
     statusRevoked: "Token revoked",
@@ -35,7 +35,7 @@ export const enUSSync: typeof zhCNSync extends infer T
     mergeBannerTitle: "Offline changes auto-merged",
     mergeVersionTransition: "v{{baseVersion}} → v{{mergedVersion}}",
     mergeMergedAt: "Merged {{time}}",
-    mergeOrphanedHighlightsBadge: "{{count}} orphaned highlight(s)",
+    mergeOrphanedHighlightsBadge: "{{count}} orphaned highlights",
     mergeOrphanedHighlightsHint:
       "Some highlight anchors could not match uniquely after merge. Check the highlights sidebar to review orphaned items.",
     mergeViewDiff: "View Diff",
@@ -109,7 +109,7 @@ export const enUSSync: typeof zhCNSync extends infer T
     domainMigrationIgnore: "Ignore",
     accountSwitchTitle: "Unsynced local changes detected",
     accountSwitchDesc:
-      "Resolve local outbox work before switching accounts or servers: {{pending}} pending · {{deadLetters}} dead letter(s) · {{blobs}} pending blob(s).",
+      "Resolve local outbox work before switching accounts or servers: {{pending}} pending · {{deadLetters}} dead letters · {{blobs}} pending blobs.",
     accountSwitchSyncFirst: "Sync first",
     accountSwitchExportEscape: "Export escape bundle",
     accountSwitchDiscard: "Discard & switch",

@@ -135,6 +135,11 @@ function seedValidCssTokensRepo(root: string): void {
   );
   writeRepoFile(
     root,
+    "packages/ui/src/theme/tokens-base.css",
+    ":root {\n  --duration-fast: 150ms;\n}\n",
+  );
+  writeRepoFile(
+    root,
     "packages/ui/src/theme/tokens.css",
     `:root {
   --inkade-header-h: 44px;
@@ -265,6 +270,32 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     const failed = auditCssTokens(repo);
     expect(failed.errors.some((e) => e.includes("--inkade-header-h"))).toBe(true);
     expect(failed.errors.some((e) => e.includes("border-l-4"))).toBe(true);
+  });
+
+  test("check-css-tokens blocks zero card border-width, unguarded default badge background, and --duration-fast > 160ms", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "packages/ui/src/vendor/skins/linear/skin.css",
+      `[data-skin="linear"] :where([data-control-family="card"][data-slot="root"]) {
+  --cui-card-border-width: 0px;
+}
+[data-skin="linear"] :where([data-control-family="badge"][data-slot="root"][data-variant="default"]) {
+  --cui-badge-background: var(--background);
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/theme/tokens-base.css",
+      ":root {\n  --duration-fast: 220ms;\n}\n",
+    );
+
+    const errors = auditCssTokens(repo).errors;
+    expect(errors.some((e) => e.includes("--cui-card-border-width"))).toBe(true);
+    expect(errors.some((e) => e.includes("--cui-badge-background"))).toBe(true);
+    expect(errors.some((e) => e.includes("--duration-fast <= 160ms"))).toBe(true);
   });
 
   test("check-css-tokens enforces skin-loader.ts dynamic coverage, all-skins.css @imports (ignoring comments), and blocks static vendor skin leaks in control-ui.css", () => {

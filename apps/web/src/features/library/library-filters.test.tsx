@@ -409,6 +409,7 @@ describe("document-presenters & useLibraryFilters", () => {
       expect(text).toContain("Layout & Preview");
       expect(text).toContain("Ordering");
       expect(text).toContain("Display Properties");
+      expect(text).not.toContain("Open Knowledge Graph");
 
       const dirBtn = harness.document.querySelector<HTMLButtonElement>(
         '[data-testid="library-sort-dir-toggle"]',

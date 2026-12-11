@@ -255,11 +255,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
         await page.getByRole("button", { name: "更多文档操作" }).click();
         const exportSubmenuTrigger = page.getByRole("menuitem", { name: "导出" });
         await expect(exportSubmenuTrigger).toBeVisible();
-        await exportSubmenuTrigger.hover();
+        await exportSubmenuTrigger.focus();
+        await page.keyboard.press("ArrowRight");
         const exportHtmlItem = page.getByRole("menuitem", { name: "导出独立网页 (.html)" });
-        if (!(await exportHtmlItem.isVisible())) {
-          await exportSubmenuTrigger.click();
-        }
         await expect(exportHtmlItem).toBeVisible();
         await exportHtmlItem.click();
       })(),
@@ -590,20 +588,34 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(page.getByText(emptyDailyDate)).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // Switch to Table view -> inline edit Priority + Tags Popover & verify persistence across reload
+    // Switch to Table view -> Priority is hidden by default; enable via Columns menu -> inline edit Priority + Tags Popover & verify persistence across reload
     await page.getByRole("button", { name: "属性表" }).click();
     const priorityTrigger = page.getByTestId(`library-inline-priority-${articleId}`);
+    await expect(priorityTrigger).toHaveCount(0);
+    await page.getByRole("button", { name: "显示列" }).click();
+    await page.locator('[data-control-ui="popover"][data-slot="content"][data-open] label', { hasText: "优先级" }).click();
+    await page.keyboard.press("Escape");
     await expect(priorityTrigger).toBeVisible();
     await priorityTrigger.click();
     await page.getByRole("button", { name: "P1", exact: true }).click();
     await expect(priorityTrigger).toContainText("P1");
 
-    // Enable Tags & Properties in Display Options (V8 defaults both to false)
+    // Enable Tags & Properties in Display Options (V8 defaults both to false) and wait for PATCH /api/v1/preferences before reload
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
     const displayPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
     await expect(displayPopover).toBeVisible();
-    await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
-    await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/preferences") &&
+          res.request().method() === "PATCH" &&
+          res.ok(),
+      ),
+      (async () => {
+        await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
+        await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
+      })(),
+    ]);
     await page.keyboard.press("Escape");
 
     const tagsTrigger = page.getByTestId(`library-inline-tags-${articleId}`);
@@ -615,6 +627,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     await page.reload();
     await page.getByRole("button", { name: "属性表" }).click();
+    await page.getByRole("button", { name: "显示列" }).click();
+    await page.locator('[data-control-ui="popover"][data-slot="content"][data-open] label', { hasText: "优先级" }).click();
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId(`library-inline-priority-${articleId}`)).toContainText("P1");
     await expect(page.getByTestId(`library-inline-tags-${articleId}`)).toContainText(
       `inline-tag-${suffix}`,

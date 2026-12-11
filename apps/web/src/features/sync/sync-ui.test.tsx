@@ -169,9 +169,12 @@ describe("Wave 3C Sync UI Components", () => {
     const trigger = () => container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
     expect(trigger()?.getAttribute("data-sync-quiet")).toBe("true");
     expect(trigger()?.getAttribute("data-sync-tone")).toBe("quiet");
+    expect(trigger()?.getAttribute("data-touch-expand")).toBe("true");
     expect(trigger()?.textContent).toBe("");
     expect(trigger()?.className).toContain("opacity-40");
     expect(trigger()?.querySelector(".bg-success")).toBeNull();
+    expect(trigger()?.querySelector("span.rounded-full")).toBeNull();
+    expect(trigger()?.querySelector("svg")).not.toBeNull();
 
     await mounted.rerender(
       <SyncStatusPill state={makeSyncState({ phase: "bootstrapping" })} />,
@@ -239,7 +242,7 @@ describe("Wave 3C Sync UI Components", () => {
       />,
     );
     expect(trigger()?.getAttribute("data-sync-tone")).toBe("destructive");
-    expect(trigger()?.textContent).toContain("2 conflict(s)");
+    expect(trigger()?.textContent).toContain("2 conflicts");
 
     await act(async () => {
       trigger()!.click();
@@ -311,7 +314,7 @@ describe("Wave 3C Sync UI Components", () => {
     const banner = container.querySelector<HTMLElement>('[data-testid="auto-merge-review-banner"]');
     expect(banner).not.toBeNull();
     expect(banner!.textContent).toContain("v4 → v5");
-    expect(banner!.textContent).toContain("2 orphaned highlight(s)");
+    expect(banner!.textContent).toContain("2 orphaned highlights");
     expect(
       container.querySelector('[data-testid="merge-orphaned-highlights-hint"]'),
     ).not.toBeNull();

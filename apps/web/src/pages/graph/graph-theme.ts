@@ -1,6 +1,7 @@
 export interface GraphThemePalette {
   readonly canvasBg: string;
   readonly labelColor: string;
+  readonly labelBg: string;
   readonly backdropBg: string;
   readonly backdropShadow: string;
   readonly explicitEdge: string;
@@ -41,6 +42,7 @@ const NODE_SERIES_TOKENS = [
 const GRAPH_FALLBACK_PALETTE: GraphThemePalette = {
   canvasBg: "#ffffff",
   labelColor: "#111111",
+  labelBg: "rgba(255, 255, 255, 0.86)",
   backdropBg: "#ffffff",
   backdropShadow: "rgba(0, 0, 0, 0.3)",
   explicitEdge: "#94a3b8",
@@ -100,6 +102,23 @@ function readThemeTokenColor(probe: HTMLElement | null, token: string): string |
   return normalizeCssColor(raw);
 }
 
+function withAlphaColor(color: string, alpha: number): string {
+  const safeAlpha = Math.max(0, Math.min(1, Number(alpha.toFixed(2))));
+  const hexMatch = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (hexMatch?.[1]) {
+    const num = Number.parseInt(hexMatch[1], 16);
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r}, ${g}, ${b}, ${safeAlpha})`;
+  }
+  const rgbMatch = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim());
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${safeAlpha})`;
+  }
+  return `rgba(255, 255, 255, ${safeAlpha})`;
+}
+
 export function resolveGraphThemePalette(
   surfaceTheme: string,
   paperMode: string,
@@ -117,9 +136,11 @@ export function resolveGraphThemePalette(
     ]),
   ) as Record<keyof typeof GRAPH_PALETTE_TOKENS, string | null>;
 
+  const canvasBg = resolved.canvasBg ?? GRAPH_FALLBACK_PALETTE.canvasBg;
   const palette: GraphThemePalette = {
-    canvasBg: resolved.canvasBg ?? GRAPH_FALLBACK_PALETTE.canvasBg,
+    canvasBg,
     labelColor: resolved.labelColor ?? GRAPH_FALLBACK_PALETTE.labelColor,
+    labelBg: withAlphaColor(canvasBg, 0.86),
     backdropBg: resolved.backdropBg ?? GRAPH_FALLBACK_PALETTE.backdropBg,
     backdropShadow: GRAPH_FALLBACK_PALETTE.backdropShadow,
     explicitEdge: resolved.explicitEdge ?? GRAPH_FALLBACK_PALETTE.explicitEdge,

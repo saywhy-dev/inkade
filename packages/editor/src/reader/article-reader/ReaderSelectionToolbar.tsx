@@ -5,7 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
-import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/MarginaliaOverlay.tsx";
+import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/marginalia-helpers.ts";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
 import {
   formatReaderBlockquoteExcerpt,

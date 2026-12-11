@@ -30,6 +30,7 @@ import {
 } from "@tanstack/react-table";
 import type React from "react";
 import { SortColumnHeader } from "../LibrarySharedControls.tsx";
+import { getTableStickyColumnClass } from "./column-registry.ts";
 import { sumNumericField } from "./numeric.ts";
 
 export function LibraryTableHeader({
@@ -40,10 +41,13 @@ export function LibraryTableHeader({
   return (
     <TableHeader className="sticky top-0 z-[var(--z-sticky)] bg-background/95 backdrop-blur-xs">
       {headerGroups.map((headerGroup) => (
-        <TableRow key={headerGroup.id}>
+        <TableRow className="h-9" key={headerGroup.id}>
           {headerGroup.headers.map((header) => (
             <TableHead
-              className="relative select-none"
+              className={cn(
+                "relative select-none",
+                getTableStickyColumnClass(header.column.id, { isHeader: true }),
+              )}
               key={header.id}
               style={{ width: header.getSize() }}
             >
@@ -174,7 +178,7 @@ export function LibraryGroupedTableRow({
 
   return (
     <TableRow
-      className="cursor-pointer bg-muted/40 hover:bg-muted/65"
+      className="h-9 cursor-pointer bg-muted/40 hover:bg-muted/65"
       data-index={virtualIndex}
       onClick={row.getToggleExpandedHandler()}
       ref={measureElement}

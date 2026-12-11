@@ -92,6 +92,7 @@ export function isLegacyArtifactBoilerplateNote(highlight: DocumentHighlight): b
 export interface EstimateMarginaliaHeightOptions {
   readonly hasReplyForm?: boolean | undefined;
   readonly hasReceipt?: boolean | undefined;
+  readonly hasBoundThread?: boolean | undefined;
   readonly ignoreBoilerplateNote?: boolean | undefined;
   readonly isExpanded?: boolean | undefined;
 }
@@ -101,7 +102,10 @@ export function estimateMarginaliaCardHeight(
   comments: readonly HighlightComment[] = [],
   options?: EstimateMarginaliaHeightOptions,
 ): number {
-  if (highlight.status === "resolved" && !options?.isExpanded) return 76;
+  const hasBoundThread = Boolean(options?.hasBoundThread ?? highlight.bindingId);
+  if (highlight.status === "resolved" && !options?.isExpanded) {
+    return hasBoundThread ? 96 : 76;
+  }
   if (!options) {
     return 124 + (highlight.noteMarkdown ? 44 : 24) + comments.length * 46;
   }
@@ -110,8 +114,9 @@ export function estimateMarginaliaCardHeight(
     !(options.ignoreBoilerplateNote && isLegacyArtifactBoilerplateNote(highlight));
 
   if (options.isExpanded === false) {
-    const previewHeight = hasVisibleNote ? 30 : 0;
-    const footerHeight = comments.length > 0 || options.hasReceipt ? 18 : 0;
+    const previewHeight = hasVisibleNote ? 34 : 0;
+    const hasFooter = comments.length > 0 || options.hasReceipt || hasBoundThread;
+    const footerHeight = hasFooter ? (hasBoundThread ? 22 : 18) : 0;
     return 52 + previewHeight + footerHeight;
   }
 
@@ -124,7 +129,14 @@ export function estimateMarginaliaCardHeight(
     (sum, c) => sum + Math.max(54, 34 + Math.ceil(c.bodyMarkdown.length / 22) * 18),
     0,
   );
-  return 72 + noteHeight + commentsHeight + (options.hasReplyForm ? 104 : 0) + (options.hasReceipt ? 28 : 0);
+  return (
+    72 +
+    noteHeight +
+    commentsHeight +
+    (hasBoundThread ? 22 : 0) +
+    (options.hasReplyForm ? 104 : 0) +
+    (options.hasReceipt ? 28 : 0)
+  );
 }
 
 export function formatThreadReceiptInfo(params: {
@@ -307,6 +319,7 @@ export function computeMarginaliaLayout(params: {
       continue;
     }
     const comments = params.commentsByHighlightId[hl.id] ?? [];
+    const boundThread = resolveHighlightBinding(hl, params.bindings);
     const receipt = formatThreadReceiptInfo({
       highlight: hl,
       comments,
@@ -322,14 +335,17 @@ export function computeMarginaliaLayout(params: {
     const baseEstimated = estimateMarginaliaCardHeight(hl, comments, {
       hasReplyForm: params.hasReplyForm && isExpanded,
       hasReceipt: Boolean(receipt),
+      hasBoundThread: Boolean(boundThread),
       ignoreBoilerplateNote: true,
       isExpanded,
     });
+    const measured = params.measuredHeights[cardKey];
+    const estimatedHeight = measured && measured > 0 ? measured : baseEstimated;
     rawItems.push({
       id: cardKey,
       kind: "highlight",
       idealTop: top,
-      estimatedHeight: isExpanded ? Math.max(baseEstimated, params.measuredHeights[cardKey] ?? 0) : baseEstimated,
+      estimatedHeight,
       highlight: hl,
     });
   }
@@ -359,4 +375,17 @@ export function computeMarginaliaLayout(params: {
     anchoredCards,
     orphanHighlights,
   };
+}
+
+export function resolveClickedHighlightMark(eventTarget: EventTarget | null): HTMLElement | null {
+  if (!(eventTarget instanceof Element)) return null;
+  if (eventTarget.closest('[data-inkade-ui-overlay="true"]')) return null;
+  if (typeof window !== "undefined") {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return null;
+  }
+  const mark = eventTarget.closest("mark[data-highlight-id]");
+  if (!(mark instanceof HTMLElement)) return null;
+  const hlId = mark.getAttribute("data-highlight-id")?.trim();
+  return hlId ? mark : null;
 }

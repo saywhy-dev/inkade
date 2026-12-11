@@ -75,13 +75,14 @@
   --background: oklch(0.17 0 0);
   --foreground: oklch(0.945 0 0);
   --card: oklch(0.205 0 0);
+  --popover: oklch(0.24 0 0);
   --primary: var(--inkade-accent-primary);
   --primary-foreground: var(--inkade-accent-primary-foreground);
   --primary-text: var(--inkade-accent-primary);
   --ring: var(--inkade-accent-ring);
   --scale-primary-seed: var(--inkade-accent-primary);
   --secondary: oklch(0.269 0 0);
-  --muted: oklch(0.24 0 0);
+  --muted: oklch(0.225 0 0);
   --muted-foreground: oklch(0.7 0 0);
   --accent: oklch(0.269 0 0);
   --destructive: oklch(0.704 0.191 22.216);
@@ -252,7 +253,8 @@
   }
 
   [data-skin="inkade"] :where([data-control-family="card"][data-slot="root"]) {
-    --cui-card-border-width: 0px;
+    --cui-card-border-width: var(--control-rim-width, 1px);
+    --cui-card-border-color: var(--border);
     --cui-card-shadow: var(--skin-surface-shadow);
   }
 

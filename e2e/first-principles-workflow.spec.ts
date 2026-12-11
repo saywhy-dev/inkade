@@ -341,10 +341,10 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect(inlinePopover).toHaveCount(0);
 
     // Open Inspector Tab 2 (annotations) and post whole-document discussion (anchorKind: "document")
-    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     const inspectorAside = page
       .locator("aside")
-      .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+      .filter({ has: page.getByRole("button", { name: "关闭检查器" }) });
     await expect(inspectorAside).toBeVisible();
     const annotationsTab = inspectorAside.locator('[data-inspector-tab="annotations"]');
     await annotationsTab.click();
@@ -405,6 +405,9 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${sourceDoc.id}`);
 
+    const hlCard = page.locator(`[data-marginalia-highlight-id="${hlId}"]`).first();
+    await expect(hlCard).toBeVisible();
+    await hlCard.hover();
     const convertBtn = page.getByTestId(`marginalia-convert-task-${hlId}`);
     await expect(convertBtn).toBeVisible();
     await convertBtn.click();

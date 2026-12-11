@@ -202,13 +202,11 @@ function PropertyGridRowView({
 }
 
 function DocumentPropertyAddForm({
-  doc,
   availablePresets,
   onSelectPreset,
   onSubmitNewProp,
   onCancel,
 }: {
-  readonly doc: DocumentRecord;
   readonly availablePresets: ReturnType<typeof getPropertyPresets>;
   readonly onSelectPreset: (key: string, suggested: string) => void;
   readonly onSubmitNewProp: (key: string, value: string) => void;
@@ -256,8 +254,8 @@ function DocumentPropertyAddForm({
           ))}
         </div>
       ) : null}
-      <div className="flex items-start gap-1.5">
-        <div className="flex w-28 flex-col gap-1">
+      <div className="flex flex-wrap items-start gap-1.5 sm:flex-nowrap">
+        <div className="flex w-1/3 min-w-36 max-w-56 flex-col gap-1">
           <Input
             aria-invalid={newPropKeyError ? true : undefined}
             autoFocus
@@ -279,10 +277,9 @@ function DocumentPropertyAddForm({
           size="sm"
           value={newPropValue}
         />
-        <Button size="xs" type="submit" variant="secondary">{t("common.add")}</Button>
+        <Button size="xs" type="submit" variant="default">{t("common.add")}</Button>
         <Button onClick={onCancel} size="xs" type="button" variant="ghost">{t("common.cancel")}</Button>
       </div>
-      {doc.properties === undefined ? null : null}
     </form>
   );
 }
@@ -351,7 +348,6 @@ export function DocumentPropertiesGrid({
       {!isReadOnly && addComposerOpen ? (
         <DocumentPropertyAddForm
           availablePresets={availablePresets}
-          doc={doc}
           onCancel={() => onAddComposerOpenChange(false)}
           onSelectPreset={(key, suggested) => {
             onUpdateProps({ ...(doc.properties ?? {}), [key]: suggested });
