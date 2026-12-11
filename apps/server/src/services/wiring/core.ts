@@ -117,7 +117,11 @@ function createCoreIndexing(deps: CreateInkadeServicesDeps) {
     deps.repos.document,
     deps.repos.space,
     deps.dataDir,
-    { searchFtsRepo: deps.repos.searchFts, onDocumentChanged: notifyDocumentChanged },
+    {
+      searchFtsRepo: deps.repos.searchFts,
+      sseHub: deps.sseHub,
+      onDocumentChanged: notifyDocumentChanged,
+    },
   );
   const document = new DocumentService(
     {

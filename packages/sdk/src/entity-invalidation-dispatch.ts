@@ -87,6 +87,9 @@ export const ENTITY_INVALIDATION_DISPATCH: Readonly<
   briefing_job: (sink) => {
     inkadeInvalidations.briefingChanged(sink);
   },
+  workspace_tag: (sink) => {
+    inkadeInvalidations.tagsChanged(sink);
+  },
   briefing_run: (sink, event) => {
     inkadeInvalidations.briefingChanged(sink);
     if (event.payload.action === "succeeded") {

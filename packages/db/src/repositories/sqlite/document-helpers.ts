@@ -33,6 +33,8 @@ export const DOCUMENT_SUMMARY_COLUMNS = {
   visibility: documents.visibility,
   trustTier: documents.trustTier,
   title: documents.title,
+  icon: documents.icon,
+  docStatus: documents.docStatus,
   slug: documents.slug,
   dailyDate: documents.dailyDate,
   excerpt: documents.excerpt,

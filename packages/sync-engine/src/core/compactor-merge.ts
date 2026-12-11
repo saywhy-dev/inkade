@@ -51,6 +51,8 @@ export function mergePatchMetaOp(
       : undefined;
 
   const nextTitle = p2.title ?? p1.title;
+  const nextIcon = p2.icon !== undefined ? p2.icon : p1.icon;
+  const nextDocStatus = p2.docStatus !== undefined ? p2.docStatus : p1.docStatus;
   const nextSpaceId = p2.spaceId ?? p1.spaceId;
   const nextPinned = p2.pinned ?? p1.pinned;
   const nextSyncBacklinks = p2.syncBacklinks ?? p1.syncBacklinks;
@@ -60,6 +62,8 @@ export function mergePatchMetaOp(
     entityId: existing.entityId,
     patch: {
       ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+      ...(nextIcon !== undefined ? { icon: nextIcon } : {}),
+      ...(nextDocStatus !== undefined ? { docStatus: nextDocStatus } : {}),
       ...(nextSpaceId !== undefined ? { spaceId: nextSpaceId } : {}),
       ...(nextPinned !== undefined ? { pinned: nextPinned } : {}),
       ...(addSet.size > 0 ? { addTags: [...addSet] } : {}),

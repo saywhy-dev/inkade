@@ -18,9 +18,9 @@
   --inkade-pad-row-x: 0.625rem;
   --inkade-pad-row-y: 0.5rem;
   --inkade-pad-block: 0.875rem;
-  --inkade-measure-narrow: 65ch;
-  --inkade-measure-default: 72ch;
-  --inkade-measure-wide: 88ch;
+  --inkade-measure-narrow: 42rem;
+  --inkade-measure-default: 48rem;
+  --inkade-measure-wide: 60rem;
   --inkade-board-lane-min: 18rem;
   /* Touch hit-box growth budget: containers may expand a `[data-touch-expand]` control by at most
      half of their own inter-control gap, so adjacent invisible hit boxes touch but never overlap. */

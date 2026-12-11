@@ -13,6 +13,7 @@ import {
   ATTACHMENT_EXTRACTION_STATUSES,
   CONTENT_TRUST_TIERS,
   DOCUMENT_KINDS,
+  DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
   EXECUTION_MODES,
   SAVED_VIEW_DISPLAY_MODES,
@@ -36,6 +37,8 @@ export const documents = sqliteTable(
       .references(() => spaces.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: DOCUMENT_KINDS }).notNull(),
     title: text("title").notNull(),
+    icon: text("icon"),
+    docStatus: text("doc_status", { enum: DOCUMENT_STATUSES }),
     slug: text("slug").notNull(),
     dailyDate: text("daily_date"),
     visibility: text("visibility", { enum: DOCUMENT_VISIBILITIES }).notNull().default("user"),
@@ -79,6 +82,7 @@ export const documents = sqliteTable(
     uniqueIndex("idx_documents_workspace_daily_date")
       .on(table.workspaceId, table.dailyDate)
       .where(sql`daily_date IS NOT NULL AND trashed_at IS NULL`),
+    index("idx_documents_ws_status").on(table.workspaceId, table.docStatus),
   ],
 );
 export const documentTriage = sqliteTable(
@@ -290,6 +294,8 @@ export const documentTasks = sqliteTable(
     durationMin: integer("duration_min"),
     dueDate: text("due_date"),
     recurrenceRule: text("recurrence_rule"),
+    sourceDocId: text("source_doc_id").references(() => documents.id, { onDelete: "set null" }),
+    sourceHighlightId: text("source_highlight_id"),
     spaceId: text("space_id")
       .notNull()
       .references(() => spaces.id, { onDelete: "cascade" }),
@@ -306,6 +312,8 @@ export const documentTasks = sqliteTable(
     index("idx_document_tasks_workspace_completed").on(table.workspaceId, table.completed),
     index("idx_document_tasks_doc_block").on(table.docId, table.blockKey),
     index("idx_document_tasks_workspace_space").on(table.workspaceId, table.spaceId),
+    index("idx_document_tasks_source_doc").on(table.workspaceId, table.sourceDocId),
+    index("idx_document_tasks_source_hl").on(table.workspaceId, table.sourceHighlightId),
   ],
 );
 export const outlineNodes = sqliteTable(
@@ -326,6 +334,8 @@ export const outlineNodes = sqliteTable(
     authorType: text("author_type", { enum: OUTLINE_NODE_AUTHOR_TYPES }).notNull().default("human"),
     authorId: text("author_id"),
     sourceBindingId: text("source_binding_id"),
+    sourceDocId: text("source_doc_id").references(() => documents.id, { onDelete: "set null" }),
+    sourceHighlightId: text("source_highlight_id"),
     mirrorOfNodeId: text("mirror_of_node_id"),
     rolledOverToDocId: text("rolled_over_to_doc_id"),
     taskPriority: text("task_priority", { enum: TASK_PRIORITIES }),
@@ -347,6 +357,8 @@ export const outlineNodes = sqliteTable(
     index("idx_outline_nodes_mirror").on(table.mirrorOfNodeId),
     index("idx_outline_nodes_rollover").on(table.rolledOverToDocId),
     index("idx_outline_nodes_task_sched").on(table.deletedAt, table.checked, table.taskScheduledDate),
+    index("idx_outline_nodes_source_doc").on(table.documentId, table.sourceDocId),
+    index("idx_outline_nodes_source_hl").on(table.documentId, table.sourceHighlightId),
   ],
 );
 export const adeThreadBindings = sqliteTable(

@@ -64,6 +64,7 @@ async function setupSyncPushHarness() {
     workspaceRepo: harness.instance.repos.workspace,
     preferencesRepo: harness.instance.repos.preferences,
     attachmentRepo: harness.instance.repos.attachment,
+    tagRepo: harness.instance.repos.tag,
     sseHub: harness.instance.sseHub,
     documentService: harness.instance.services.document,
     outlineService: harness.instance.services.outline,

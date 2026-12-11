@@ -76,6 +76,7 @@ export { useResolvedTheme, type ResolvedUiTheme } from "./lib/use-resolved-theme
 export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";
 export {
   getSemanticHueEntry,
+  isSemanticHue,
   SEMANTIC_HUES,
   SEMANTIC_PALETTE,
   type SemanticHue,
@@ -148,7 +149,11 @@ export {
   type GlideHighlightProps,
   type GlideRect,
 } from "./primitives/glide-highlight.tsx";
-export { GridDisclosure, type GridDisclosureProps } from "./primitives/grid-disclosure.tsx";
+export {
+  GridDisclosure,
+  type GridDisclosureDuration,
+  type GridDisclosureProps,
+} from "./primitives/grid-disclosure.tsx";
 export {
   ALMOST_READY_THRESHOLD,
   advanceHoldProgress,
@@ -489,6 +494,8 @@ export {
   type SelectOption,
   SettingRow,
   type SettingRowProps,
+  SettingsDisclosure,
+  type SettingsDisclosureProps,
   SettingsEmptyCard,
   type SettingsEmptyCardProps,
   SettingsGroup,

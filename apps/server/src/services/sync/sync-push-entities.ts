@@ -23,6 +23,10 @@ import {
   handlePdfAnnotationDelete,
   handlePdfAnnotationUpsert,
 } from "./sync-push-pdf-entities.ts";
+import {
+  handleAttachmentBindDocument,
+  handleTagUpsertMeta,
+} from "./sync-push-tag-attachment.ts";
 
 export type { SyncEntityHandlerDeps, SyncEntityOp } from "./sync-push-entity-types.ts";
 
@@ -68,5 +72,9 @@ export async function handleEntitySyncOp(
       return handlePdfAnnotationUpsert(deps, principal, op);
     case "pdf_annotation.delete":
       return handlePdfAnnotationDelete(deps, principal, op);
+    case "tag.upsert_meta":
+      return handleTagUpsertMeta(deps, principal, op);
+    case "attachment.bind_document":
+      return handleAttachmentBindDocument(deps, principal, op);
   }
 }

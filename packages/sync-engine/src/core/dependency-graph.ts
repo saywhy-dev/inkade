@@ -241,6 +241,10 @@ export function deriveMutationDependencies(
     case "saved_view.delete":
     case "daily.append":
     case "preferences.patch":
+    case "tag.upsert_meta":
+      break;
+    case "attachment.bind_document":
+      addDocumentCreateDeps(deps, op.documentId, candidates);
       break;
   }
 

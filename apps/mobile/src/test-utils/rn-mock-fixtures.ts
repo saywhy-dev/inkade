@@ -256,6 +256,7 @@ function buildDefaultNodesAndTasks(today: string): {
       id: asHighlightId("hl_mobile_1"),
       workspaceId: WS_MAIN,
       documentId: DOC_ARTICLE,
+      anchorKind: "quote",
       quote: "Offline-first sync preserves every user edit.",
       prefixContext: "",
       suffixContext: "",

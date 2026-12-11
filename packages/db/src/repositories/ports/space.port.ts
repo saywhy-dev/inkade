@@ -2,9 +2,11 @@ import type {
   CreateSpaceInput,
   Space,
   SpaceId,
+  SpaceSummaryResponse,
   UpdateSpaceInput,
   WorkspaceId,
 } from "@inkade/core";
+import type { DocumentScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
 
 export interface ListSpacesOptions {
   readonly includeArchived?: boolean | undefined;
@@ -25,4 +27,9 @@ export interface SpaceRepo {
    * so callers must delete or re-parent those first.
    */
   deleteSpaceIfEmpty(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<boolean>;
+  getSpaceSummary(
+    workspaceId: WorkspaceId,
+    spaceId: SpaceId,
+    scope?: DocumentScopePushdownFilter,
+  ): Promise<SpaceSummaryResponse>;
 }

@@ -3,6 +3,7 @@ import {
   InkadeError,
   type ActorType,
   type DocumentRecord,
+  type DocumentStatus,
   parseDocumentOnceCached,
   type ParsedMarkdownDocument,
   type UpdateDocumentInput,
@@ -32,6 +33,8 @@ export interface DocumentUpdatePlan {
   readonly current: DocumentRow;
   readonly nextSpaceId: string;
   readonly nextTitle: string;
+  readonly nextIcon: string | null;
+  readonly nextDocStatus: DocumentStatus | null;
   readonly nextSlug: string;
   readonly nextMarkdown: string;
   readonly nextText: string;
@@ -116,6 +119,8 @@ function resolveMetadataChanged(
   const { current } = plan;
   return (
     plan.nextTitle !== current.title ||
+    plan.nextIcon !== current.icon ||
+    plan.nextDocStatus !== current.docStatus ||
     plan.nextSlug !== current.slug ||
     plan.nextSpaceId !== current.spaceId ||
     plan.mdChanged ||
@@ -174,6 +179,8 @@ export function buildDocumentUpdatePlan(
     current,
     nextSpaceId,
     nextTitle,
+    nextIcon: input.icon !== undefined ? input.icon : current.icon,
+    nextDocStatus: input.docStatus !== undefined ? input.docStatus : current.docStatus,
     nextSlug,
     nextMarkdown,
     nextText: mdChanged && parsedNext ? parsedNext.plainText : current.contentText,
@@ -213,6 +220,8 @@ export function persistDocumentUpdateSync(
     .set({
       spaceId: plan.nextSpaceId,
       title: plan.nextTitle,
+      icon: plan.nextIcon,
+      docStatus: plan.nextDocStatus,
       slug: plan.nextSlug,
       contentMarkdown: plan.nextMarkdown,
       contentText: plan.nextText,

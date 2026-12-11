@@ -165,10 +165,13 @@ export class HighlightService {
       "append",
     );
 
+    const normalizedInput: CreateDocumentHighlightInput =
+      input.anchorKind === "document" ? { ...input, quote: "" } : input;
+
     const highlight = await this.revisionLinkRepo.createDocumentHighlight(
       principal.workspaceId,
       documentId,
-      input,
+      normalizedInput,
     );
 
     publishDocumentEntityChanged(this.sseHub, principal, doc, {
@@ -551,7 +554,9 @@ export class HighlightService {
       (c) => `- [${c.authorType}:${c.authorName}] ${c.bodyMarkdown}`,
     );
     const defaultMessageParts = [
-      `Highlight (${existing.id}) quote: "${existing.quote}"`,
+      existing.anchorKind === "document"
+        ? `Document discussion (${existing.id})`
+        : `Highlight (${existing.id}) quote: "${existing.quote}"`,
       ...(existing.noteMarkdown.trim() ? [`Highlight note: ${existing.noteMarkdown.trim()}`] : []),
       ...(threadLines.length > 0 ? ["Thread comments:", ...threadLines] : []),
     ];

@@ -59,7 +59,7 @@ export interface TagListProps {
 export function TagList({
   tags,
   maxFallbackVisible = 3,
-  tone = "neutral",
+  tone = "tinted",
   size = "sm",
   activeTag,
   onTagClick,

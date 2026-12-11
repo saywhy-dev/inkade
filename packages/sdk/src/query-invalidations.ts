@@ -83,6 +83,9 @@ export const inkadeInvalidations = {
     return invalidate(sink, [
       queryCollectionKey("workspace-summary"),
       queryCollectionKey("storage-buckets"),
+      inkadeQueryKeys.tags(),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.inboxFeedPrefix(),
     ]);
   },
 
@@ -121,6 +124,9 @@ export const inkadeInvalidations = {
       queryCollectionKey("workspace-graph"),
       queryCollectionKey("workspace-summary"),
       queryCollectionKey("storage-buckets"),
+      inkadeQueryKeys.tags(),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.inboxFeedPrefix(),
       ...(documentId
         ? [
             inkadeQueryKeys.document(documentId),
@@ -138,6 +144,7 @@ export const inkadeInvalidations = {
       queryCollectionKey("daily"),
       queryCollectionKey("tasks"),
       queryCollectionKey("view-query"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
       ...(documentId
         ? [inkadeQueryKeys.outlineNodes(documentId), inkadeQueryKeys.document(documentId)]
         : []),
@@ -150,7 +157,8 @@ export const inkadeInvalidations = {
       queryCollectionKey("view-query"),
       queryCollectionKey("workspace-graph"),
       queryCollectionKey("workspace-summary"),
-      ...(spaceId ? [inkadeQueryKeys.space(spaceId)] : []),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      ...(spaceId ? [inkadeQueryKeys.space(spaceId), inkadeQueryKeys.spaceSummary(spaceId)] : []),
     ]);
   },
 
@@ -167,6 +175,7 @@ export const inkadeInvalidations = {
       queryCollectionKey("tasks"),
       queryCollectionKey("view-query"),
       queryCollectionKey("workspace-summary"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
     ]);
   },
 
@@ -175,6 +184,8 @@ export const inkadeInvalidations = {
       queryCollectionKey("thread-bindings"),
       queryCollectionKey("thread-conflicts"),
       queryCollectionKey("bridge-sessions"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.inboxFeedPrefix(),
     ]);
   },
 
@@ -185,6 +196,8 @@ export const inkadeInvalidations = {
     const { documentId, highlightId } = scope;
     return invalidate(sink, [
       queryCollectionKey("workspace-highlights"),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.inboxFeedPrefix(),
       ...(documentId
         ? [inkadeQueryKeys.highlights(documentId), queryCollectionKey("comment-threads", documentId)]
         : [queryCollectionKey("highlights"), queryCollectionKey("comment-threads")]),
@@ -293,5 +306,33 @@ export const inkadeInvalidations = {
 
   wakeChanged(sink: InvalidationSink): readonly unknown[] {
     return invalidate(sink, [inkadeQueryKeys.wakeEvents(), inkadeQueryKeys.threadBindingsPrefix()]);
+  },
+
+  tagsChanged(sink: InvalidationSink): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.tags(),
+      inkadeQueryKeys.documentsPrefix(),
+      inkadeQueryKeys.viewQueryPrefix(),
+      inkadeQueryKeys.tasksPrefix(),
+      inkadeQueryKeys.searchPrefix(),
+      inkadeQueryKeys.unifiedSearchPrefix(),
+      inkadeQueryKeys.semanticSearchPrefix(),
+      inkadeQueryKeys.workspaceHighlightsPrefix(),
+      inkadeQueryKeys.workspaceGraphPrefix(),
+      inkadeQueryKeys.workspaceSummary(),
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      inkadeQueryKeys.inboxFeedPrefix(),
+    ]);
+  },
+
+  attachmentBound(sink: InvalidationSink, documentId?: DocumentId): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.attachmentsPrefix(),
+      ...(documentId ? [inkadeQueryKeys.document(documentId)] : []),
+    ]);
+  },
+
+  inboxFeedChanged(sink: InvalidationSink): readonly unknown[] {
+    return invalidate(sink, [inkadeQueryKeys.inboxFeedPrefix()]);
   },
 };

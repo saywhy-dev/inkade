@@ -65,6 +65,7 @@ export function toMobileCanvasHighlights(
     id: asHighlightId(item.id),
     workspaceId: CANVAS_WORKSPACE_ID,
     documentId,
+    anchorKind: "quote" as const,
     quote: item.quote,
     prefixContext: "",
     suffixContext: "",

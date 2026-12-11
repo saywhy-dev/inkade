@@ -99,12 +99,15 @@ export {
 } from "./ai-search.ts";
 export {
   useInkadeBootstrap,
+  useInkadeInboxFeed,
   useInkadePreferences,
   useInkadeSavedViews,
   useInkadeSpaceSchema,
   useInkadeSpaceSchemas,
   useInkadeSpaces,
+  useInkadeSpaceSummary,
   useInkadeStorageBuckets,
+  useInkadeTags,
   useInkadeTemplates,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { spaceIdSchema, type SpaceId, type UserId, type WorkspaceId } from "../ids.ts";
 import { documentKindSchema, type DocumentKind } from "./common.ts";
+import type { DocumentSummary } from "./document.ts";
 
 export interface Workspace {
   readonly id: WorkspaceId;
@@ -75,3 +76,14 @@ export const updateSpaceInputSchema = z.object({
   sortOrder: z.number().int().optional(),
 });
 export type UpdateSpaceInput = z.infer<typeof updateSpaceInputSchema>;
+
+export interface SpaceSummaryResponse {
+  readonly spaceId: SpaceId;
+  readonly documentCount: number;
+  readonly openTaskCount: number;
+  readonly completedTaskCount: number;
+  readonly activeThreadCount: number;
+  readonly waitingThreadCount: number;
+  readonly openHighlightCount: number;
+  readonly pinnedDocuments: readonly DocumentSummary[];
+}

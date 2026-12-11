@@ -31,6 +31,7 @@ function makeHighlight(index: number): DocumentHighlight {
     id: `hl_${index}` as HighlightId,
     documentId: "doc_highlight" as DocumentHighlight["documentId"],
     workspaceId: "ws_highlight" as DocumentHighlight["workspaceId"],
+    anchorKind: "quote",
     color: "amber",
     quote: `anchored clause ${index}`,
     prefixContext: "",

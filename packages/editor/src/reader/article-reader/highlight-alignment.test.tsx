@@ -34,6 +34,7 @@ function makeHighlight(partial: {
     id: asHighlightId(partial.id),
     workspaceId: asWorkspaceId("ws_default"),
     documentId: asDocumentId("doc_align"),
+    anchorKind: "quote",
     quote: partial.quote,
     prefixContext: partial.prefixContext ?? "",
     suffixContext: partial.suffixContext ?? "",

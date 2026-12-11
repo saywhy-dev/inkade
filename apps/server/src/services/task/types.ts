@@ -17,6 +17,7 @@ import type {
 import type {
   DocumentRepo,
   OutlineRepo,
+  RevisionLinkRepo,
   SpaceRepo,
   ThreadBindingRepo,
   TransactionRunner,
@@ -28,6 +29,7 @@ export interface TaskServiceRepos {
   readonly tx?: TransactionRunner | undefined;
   readonly outlineRepo: OutlineRepo;
   readonly documentRepo: DocumentRepo;
+  readonly revisionLinkRepo?: RevisionLinkRepo | undefined;
   readonly spaceRepo: SpaceRepo;
   readonly threadBindingRepo?: ThreadBindingRepo | undefined;
 }

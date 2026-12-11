@@ -37,6 +37,7 @@ import type {
   SpaceRepo,
   SyncClientIdAliasRecord,
   SyncRepo,
+  TagRepo,
   TransactionRunner,
   WorkspaceRepo,
 } from "@inkade/db";
@@ -65,6 +66,7 @@ export interface SyncPushServiceDeps {
   readonly workspaceRepo: WorkspaceRepo;
   readonly preferencesRepo: PreferencesRepo;
   readonly attachmentRepo: AttachmentRepo;
+  readonly tagRepo: TagRepo;
   readonly sseHub: SseHub;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
@@ -258,6 +260,13 @@ function rewriteOpWithAliases(op: SyncMutationOp, aliases: ClientAliasLookup): S
         ...op,
         documentId: aliases.doc(op.documentId),
       };
+    case "tag.upsert_meta":
+      return op;
+    case "attachment.bind_document":
+      return {
+        ...op,
+        documentId: aliases.doc(op.documentId),
+      };
   }
 }
 
@@ -374,6 +383,8 @@ const RESULT_ENTITY_TYPE_BY_OP_KIND = {
   "preferences.patch": "user_preferences",
   "pdf_annotation.upsert": "document_asset",
   "pdf_annotation.delete": "document_asset",
+  "tag.upsert_meta": "workspace_tag",
+  "attachment.bind_document": "attachment_meta",
 } as const satisfies Record<SyncMutationOp["kind"], SyncEntityType>;
 
 function buildScopedIdempotencyClientKey(principal: Principal, clientId: string): string {
@@ -624,6 +635,8 @@ export class SyncPushService {
       case "preferences.patch":
       case "pdf_annotation.upsert":
       case "pdf_annotation.delete":
+      case "tag.upsert_meta":
+      case "attachment.bind_document":
         return handleEntitySyncOp(this.deps, principal, op);
     }
   }

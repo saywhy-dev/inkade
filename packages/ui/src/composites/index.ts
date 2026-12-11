@@ -56,6 +56,8 @@ export {
   type DangerZoneProps,
   SettingRow,
   type SettingRowProps,
+  SettingsDisclosure,
+  type SettingsDisclosureProps,
   SettingsGroup,
   type SettingsGroupProps,
   SettingsSectionHeader,

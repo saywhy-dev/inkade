@@ -13,11 +13,14 @@ import {
   templateIdSchema,
 } from "../ids.ts";
 import { userPreferencesPatchSchema } from "../preferences.ts";
+import { normalizedTagSchema } from "../normalizers.ts";
 import { TASK_SCHEDULE_SLOTS } from "../schedule.ts";
 import { taskPrioritySchema, taskRecurrenceRuleSchema } from "../task-schemas.ts";
 import { dailyDateSchema } from "../types/common.ts";
 import {
   createDocumentInputSchema,
+  documentIconSchema,
+  documentStatusSchema,
   documentTriagePatchSchema,
 } from "../types/document.ts";
 import {
@@ -43,6 +46,7 @@ import {
   updateSavedViewInputSchema,
 } from "../types/saved-view.ts";
 import { createSpaceInputSchema, updateSpaceInputSchema } from "../types/space.ts";
+import { upsertWorkspaceTagInputSchema } from "../types/tag.ts";
 import {
   SYNC_CHECKSUM_BUCKET_COUNT,
   SYNC_ENTITY_TYPES,
@@ -118,6 +122,8 @@ export const syncMutationOpSchema = z.discriminatedUnion("kind", [
     entityId: documentIdSchema,
     patch: z.object({
       title: z.string().trim().max(300).optional(),
+      icon: documentIconSchema.nullable().optional(),
+      docStatus: documentStatusSchema.nullable().optional(),
       spaceId: spaceIdSchema.optional(),
       pinned: z.boolean().optional(),
       addTags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
@@ -245,6 +251,16 @@ export const syncMutationOpSchema = z.discriminatedUnion("kind", [
     kind: z.literal("pdf_annotation.delete"),
     entityId: pdfAnnotationIdSchema,
     assetId: documentAssetIdSchema,
+    documentId: documentIdSchema,
+  }),
+  z.object({
+    kind: z.literal("tag.upsert_meta"),
+    entityId: normalizedTagSchema,
+    input: upsertWorkspaceTagInputSchema,
+  }),
+  z.object({
+    kind: z.literal("attachment.bind_document"),
+    entityId: attachmentIdSchema,
     documentId: documentIdSchema,
   }),
 ]) as unknown as z.ZodType<SyncMutationOp>;

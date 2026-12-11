@@ -68,4 +68,106 @@ describe("@inkade/i18n", () => {
 
     setInkadeLocale("zh-CN");
   });
+
+  it("exposes unified Chinese navigation/settings terms and Wave 1-3 convergence keys symmetrically", () => {
+    initInkadeI18n("zh-CN");
+    expect(t("nav.inbox")).toBe("收件箱");
+    expect(t("nav.dailyToday")).toBe("今日");
+    expect(t("nav.library")).toBe("知识库");
+    expect(t("nav.threads")).toBe("AI 线程");
+    expect(t("nav.tasks")).toBe("待办");
+    expect(t("nav.newSpace")).toBe("新建空间");
+    expect(t("nav.spaceActions")).toBe("空间操作");
+    expect(t("dialogs.saveToInbox")).toBe("保存到收件箱");
+    expect(t("dialogs.saveToInboxBtn")).toBe("存入收件箱");
+    expect(t("dialogs.savedToInbox")).toBe("已保存到收件箱");
+    expect(t("settings.sectionSpacesLabel")).toBe("空间管理");
+    expect(t("settings.spacesTitle")).toBe("空间层级管理");
+    expect(t("settings.rulesTitle")).toBe("目录作用域规则");
+    expect(t("settings.noRules")).toBe("暂无目录作用域规则。");
+    expect(t("sync.settingsEngineTitle")).toBe("离线同步状态");
+    expect(t("settings.embConfigTitle")).toBe("语义向量与索引");
+    expect(t("settings.shellFlushLabel")).toBe("经典平铺");
+    expect(t("settings.shellInsetLabel")).toBe("悬浮纸卡");
+    expect(t("settings.measure65ch")).toBe("专注窄栏 (672px)");
+    expect(t("settings.measure72ch")).toBe("标准阅读 (768px)");
+    expect(t("settings.measure88ch")).toBe("宽幅文档 (960px)");
+    expect(t("settings.measureFull")).toBe("全宽画布");
+
+    const upcomingKeys = [
+      "inspector.tabOutline",
+      "inspector.tabAnnotations",
+      "inspector.tabRelations",
+      "inspector.tabActivity",
+      "document.discussionsTitle",
+      "document.addDiscussionPlaceholder",
+      "document.postDiscussionBtn",
+      "document.convertToTask",
+      "document.linkedTaskCreated",
+      "document.linkedTasksCount",
+      "document.linkedTasksTitle",
+      "document.attachmentsPillAria",
+      "document.attachmentsTrayTitle",
+      "document.showMoreProps",
+      "document.collapseProps",
+      "document.addIconBtn",
+      "document.addStatusBtn",
+      "document.statusDraft",
+      "document.statusActive",
+      "document.statusEvergreen",
+      "document.statusArchived",
+      "document.clearStatus",
+      "document.relatedNotesHint",
+      "document.openInSidePeek",
+      "document.orphanAnnotationsTitle",
+      "spaceHub.tabDocuments",
+      "spaceHub.tabTasks",
+      "spaceHub.tabCollaboration",
+      "spaceHub.overviewBtn",
+      "spaceHub.overviewTitle",
+      "spaceHub.statDocuments",
+      "spaceHub.statOpenTasks",
+      "spaceHub.statActiveThreads",
+      "spaceHub.statOpenAnnotations",
+      "spaceHub.pinnedDocsTitle",
+      "spaceHub.emptyTasksTitle",
+      "spaceHub.emptyTasksCta",
+      "spaceHub.emptyCollabTitle",
+      "spaceHub.emptyCollabDesc",
+      "composer.attachAnyFile",
+      "composer.dropFilesHint",
+      "composer.attachmentTrayTitle",
+      "composer.attachmentInsertInline",
+      "composer.attachmentRemoveAria",
+      "composer.importPdfStudyCta",
+      "composer.createdCheckmark",
+      "composer.uploadingAttachments",
+      "settings.techDiagnosticsTitle",
+      "settings.techDiagnosticsDesc",
+      "settings.sandboxDetailsTitle",
+      "settings.migrationDisclosureTitle",
+      "settings.localOwnerFallbackName",
+      "settings.sessionsRequireRelogin",
+      "settings.includeReadOnlyAudit",
+      "settings.tagColorLabel",
+      "settings.tagColorAuto",
+      "settings.tagSearchPlaceholder",
+      "settings.tagShowAll",
+      "settings.templatesGroupTitle",
+      "settings.syncHealthySummary",
+      "settings.syncPendingSummary",
+      "settings.openImportDialogBtn",
+      "settings.copyDiagnosticsBtn",
+    ] as const;
+
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      setInkadeLocale(locale);
+      for (const key of upcomingKeys) {
+        const value = t(key, { count: 3, time: "now" });
+        expect(value.trim().length).toBeGreaterThan(0);
+        expect(value).not.toBe(key);
+      }
+    }
+    setInkadeLocale("zh-CN");
+  });
 });

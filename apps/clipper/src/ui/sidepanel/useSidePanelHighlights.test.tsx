@@ -14,6 +14,7 @@ const HIGHLIGHT: DocumentHighlight = {
   id: asHighlightId("hl_note_flush"),
   workspaceId: asWorkspaceId("ws_1"),
   documentId: asDocumentId("doc_note_flush"),
+  anchorKind: "quote",
   quote: "Quoted sentence",
   prefixContext: "",
   suffixContext: "",

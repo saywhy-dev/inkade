@@ -188,6 +188,7 @@ export async function syncHighlightToInkade(
       id: highlightId,
       workspaceId: targetDoc.workspaceId,
       documentId: targetDoc.id,
+      anchorKind: "quote",
       quote: hlInput.quote,
       prefixContext: hlInput.prefixContext,
       suffixContext: hlInput.suffixContext,

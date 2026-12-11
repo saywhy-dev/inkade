@@ -2,14 +2,18 @@ import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-que
 import type {
   DocumentKind,
   DocumentTemplate,
+  InboxFeedQuery,
+  InboxFeedResponse,
   SavedView,
   Space,
   SpaceId,
   SpacePropertySchema,
+  SpaceSummaryResponse,
   StorageBucketsResponse,
   TemplateId,
   UserPreferencesRecord,
   WorkspaceSummary,
+  WorkspaceTagEntry,
 } from "@inkade/core";
 import type { BootstrapResponse, InkadeClient, WhoAmIScopeResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -26,7 +30,24 @@ import {
   readReplicaTemplates,
 } from "../replica/replica-readers.ts";
 import { readReplicaWorkspaceSummary } from "../replica/replica-summary.ts";
-import { applyBaseOptions, nullableStringKey, type BaseQueryOptions } from "./query-helpers.ts";
+import {
+  applyBaseOptions,
+  nullableIdQuery,
+  nullableStringKey,
+  pickDefinedFields,
+  type BaseQueryOptions,
+} from "./query-helpers.ts";
+
+const INBOX_FEED_QUERY_KEYS = [
+  "limit",
+  "cursor",
+  "includeRead",
+  "kind",
+] as const satisfies readonly (keyof InboxFeedQuery)[];
+
+function pickDefinedInboxFeedQuery(query: InboxFeedQuery = {}): InboxFeedQuery {
+  return pickDefinedFields(query, INBOX_FEED_QUERY_KEYS);
+}
 
 export const workspaceQueryOptions = {
   bootstrap: (client: InkadeClient) =>
@@ -51,6 +72,24 @@ export const workspaceQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.space(spaceId),
       queryFn: () => client.spaces.get(spaceId),
+    }),
+
+  spaceSummary: (client: InkadeClient, spaceId: SpaceId) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.spaceSummary(spaceId),
+      queryFn: () => client.spaces.getSummary(spaceId),
+    }),
+
+  tags: (client: InkadeClient) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.tags(),
+      queryFn: () => client.tags.list(),
+    }),
+
+  inboxFeed: (client: InkadeClient, query: InboxFeedQuery = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.inboxFeed(pickDefinedInboxFeedQuery(query)),
+      queryFn: () => client.inbox.feed(query),
     }),
 
   spaceSchemas: (client: InkadeClient) =>
@@ -278,4 +317,38 @@ export function useInkadePreferences(
 ): UseQueryResult<UserPreferencesRecord> {
   const client = useInkadeClient();
   return useQuery({ ...workspaceQueryOptions.preferences(client), ...applyBaseOptions(options) });
+}
+
+export function useInkadeTags(
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly WorkspaceTagEntry[]> {
+  const client = useInkadeClient();
+  return useQuery({ ...workspaceQueryOptions.tags(client), ...applyBaseOptions(options) });
+}
+
+export function useInkadeSpaceSummary(
+  spaceId: SpaceId | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<SpaceSummaryResponse> {
+  const client = useInkadeClient();
+  return useQuery<SpaceSummaryResponse>(
+    nullableIdQuery<SpaceSummaryResponse, SpaceId>(
+      spaceId,
+      inkadeQueryKeys.spaceSummaryPrefix(),
+      "spaceId is required",
+      (id) => workspaceQueryOptions.spaceSummary(client, id),
+      options,
+    ),
+  );
+}
+
+export function useInkadeInboxFeed(
+  query: InboxFeedQuery = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<InboxFeedResponse> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...workspaceQueryOptions.inboxFeed(client, query),
+    ...applyBaseOptions(options),
+  });
 }

@@ -29,6 +29,7 @@ import { registerClipRoutes } from "./v1/clips.ts";
 import { registerContextPackRoutes } from "./v1/context-packs.ts";
 import { registerDocumentRoutes } from "./v1/documents.ts";
 import { registerHighlightRoutes } from "./v1/highlights.ts";
+import { registerInboxRoutes } from "./v1/inbox.ts";
 import { registerImportHubRoutes } from "./v1/import-hub.ts";
 import {
   registerIngestFeedsAndWebhooksRoutes,
@@ -43,6 +44,7 @@ import { registerSearchRoutes } from "./v1/search.ts";
 import { registerShareLinkRoutes } from "./v1/share-links.ts";
 import { registerSpaceRoutes } from "./v1/spaces.ts";
 import { registerSyncRoutes } from "./v1/sync.ts";
+import { registerTagRoutes } from "./v1/tags.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
 import {
@@ -163,6 +165,8 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerHighlightRoutes(router, services, dispatcher);
   registerShareLinkRoutes(router, services);
   registerAttachmentRoutes(router, services);
+  registerTagRoutes(router, services);
+  registerInboxRoutes(router, services);
   registerTaskRoutes(router, services, dispatcher);
   registerOutlineRoutes(router, services, dispatcher);
   registerThreadRoutes(router, services, dispatcher);

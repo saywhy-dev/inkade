@@ -78,6 +78,7 @@ export function createOutlineTaskHandlers(
       const page = await services.task.listTasksPage(principal, {
         status: args.status,
         sourceEngine: args.sourceEngine,
+        docId: args.docId,
         spaceId: resolvedSpaceId,
         tag: args.tag,
         priority: args.priority,

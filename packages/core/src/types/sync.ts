@@ -14,7 +14,7 @@ import type {
 import type { UserPreferencesPatch } from "../preferences.ts";
 import type { TaskScheduleSlot } from "../schedule.ts";
 import type { TaskPriority, TaskRecurrenceRule } from "../task-schemas.ts";
-import type { CreateDocumentInput, DocumentTriagePatch } from "./document.ts";
+import type { CreateDocumentInput, DocumentStatus, DocumentTriagePatch } from "./document.ts";
 import type {
   CreateDocumentHighlightInput,
   UpdateDocumentHighlightInput,
@@ -24,6 +24,7 @@ import type { CreatePdfAnnotationInput, UpdatePdfAnnotationInput } from "./pdf.t
 import type { PropertyFieldDefinitionInput } from "./property-schema.ts";
 import type { CreateSavedViewInput, UpdateSavedViewInput } from "./saved-view.ts";
 import type { CreateSpaceInput, UpdateSpaceInput } from "./space.ts";
+import type { UpsertWorkspaceTagInput } from "./tag.ts";
 import type { CreateDocumentTemplateInput, UpdateDocumentTemplateInput } from "./template.ts";
 
 export const SYNC_MIN_PROTOCOL_VERSION = 1 as const;
@@ -44,6 +45,7 @@ export const SYNC_CLASS_A_ENTITY_TYPES = [
   "highlight_comment",
   "document_template",
   "saved_view",
+  "workspace_tag",
   "space_property_schema",
   "user_preferences",
 ] as const;
@@ -140,6 +142,8 @@ export type SyncMutationOp =
       readonly entityId: DocumentId;
       readonly patch: {
         readonly title?: string | undefined;
+        readonly icon?: string | null | undefined;
+        readonly docStatus?: DocumentStatus | null | undefined;
         readonly spaceId?: SpaceId | undefined;
         readonly pinned?: boolean | undefined;
         readonly addTags?: readonly string[] | undefined;
@@ -252,6 +256,16 @@ export type SyncMutationOp =
       readonly kind: "pdf_annotation.delete";
       readonly entityId: PdfAnnotationId;
       readonly assetId: DocumentAssetId;
+      readonly documentId: DocumentId;
+    }
+  | {
+      readonly kind: "tag.upsert_meta";
+      readonly entityId: string;
+      readonly input: UpsertWorkspaceTagInput;
+    }
+  | {
+      readonly kind: "attachment.bind_document";
+      readonly entityId: AttachmentId;
       readonly documentId: DocumentId;
     };
 

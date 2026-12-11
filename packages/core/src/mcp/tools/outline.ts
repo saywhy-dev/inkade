@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ID_PREFIXES,
   documentIdSchema,
+  highlightIdSchema,
   outlineNodeIdSchema,
   taskTargetIdSchema,
   threadBindingIdSchema,
@@ -154,6 +155,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
     inputShape: {
       status: z.enum(["open", "completed", "all"]).default("open").describe("'open' (default), 'completed', or 'all'."),
       sourceEngine: taskSourceEngineSchema.optional().describe(SOURCE_ENGINES_LABEL),
+      docId: documentIdSchema
+        .optional()
+        .describe(`Document ID (${ID_PREFIXES.document}_*) matching task doc or provenance source doc.`),
       spaceId: mcpSpaceRefSchema.optional(),
       tag: z.string().min(1).optional().describe("Parent doc tag (no '#')."),
       priority: taskPrioritySchema.optional().describe(PRIORITY_VALUES_LABEL),
@@ -193,6 +197,14 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
         ),
       documentId: documentIdSchema.optional().describe(`Target doc ID (${ID_PREFIXES.document}_*) on create.`),
       spaceId: mcpSpaceRefSchema.optional(),
+      sourceDocId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Optional source doc ID (${ID_PREFIXES.document}_*) when spawning a follow-up task from another doc.`),
+      sourceHighlightId: highlightIdSchema
+        .nullable()
+        .optional()
+        .describe(`Optional source highlight ID (${ID_PREFIXES.highlight}_*) for provenance.`),
       title: z.string().trim().min(1).max(4000).optional().describe("Task title Markdown (required on create)."),
       noteMarkdown: z.string().max(20000).optional().describe("Markdown notes."),
       checked: z.boolean().optional().describe("Completion state."),

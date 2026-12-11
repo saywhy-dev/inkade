@@ -686,11 +686,37 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/attachments/cleanup-orphans",
         actors: ALL_ACTORS,
       },
+      {
+        name: "PATCH /attachments/:id bind to secret article",
+        method: "PATCH",
+        path: `/api/v1/attachments/${orphanAtt.attachment.id}`,
+        body: { documentId: secretArticle.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /tags/:tag targeting out-of-scope secret tag",
+        method: "PATCH",
+        path: "/api/v1/tags/secret",
+        body: { displayName: "Tampered Secret Tag" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /tags/:tag targeting out-of-scope secret tag",
+        method: "DELETE",
+        path: "/api/v1/tags/secret",
+        actors: ALL_ACTORS,
+      },
       // Spaces & schemas
       {
         name: "GET secret space",
         method: "GET",
         path: `/api/v1/spaces/${spcSecret.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET secret space summary",
+        method: "GET",
+        path: `/api/v1/spaces/${spcSecret.id}/summary`,
         actors: ALL_ACTORS,
       },
       {
@@ -1752,6 +1778,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["GET /pdf-assets/:assetId for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["GET /pdf-assets/:assetId/file for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["GET secret briefing job", RESTRICTED_SCOPE_ACTORS],
+      ["GET secret space summary", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH /attachments/:id bind to secret article", RESTRICTED_SCOPE_ACTORS],
       ["PATCH /briefings/jobs/:id on secret briefing job", RESTRICTED_SCOPE_ACTORS],
       ["PATCH /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
       ["PATCH secret clip", RESTRICTED_SCOPE_ACTORS],
@@ -1910,6 +1938,25 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           if (actor === "wrongKind") {
             expect(raw).not.toContain(allowedAtt.attachment.id);
           }
+        },
+      },
+      {
+        name: "GET /tags leaks zero secret tags",
+        method: "GET",
+        path: "/api/v1/tags",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain('"secret"');
+        },
+      },
+      {
+        name: "GET /inbox/feed leaks zero secret items",
+        method: "GET",
+        path: "/api/v1/inbox/feed?includeRead=true",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
         },
       },
       {

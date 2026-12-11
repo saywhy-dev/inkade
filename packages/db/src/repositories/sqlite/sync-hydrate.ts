@@ -23,6 +23,7 @@ import {
   hydrateSpacePropertySchemaEntities,
   hydrateTemplateEntities,
   hydrateUserPreferencesEntity,
+  hydrateWorkspaceTagEntities,
 } from "./sync-hydrate-metadata.ts";
 import type { SyncHydrateContext } from "./sync-hydrate-core.ts";
 
@@ -44,6 +45,7 @@ const ENTITY_HYDRATORS: Readonly<Record<SyncEntityType, EntityHydrator | null>> 
   highlight_comment: hydrateHighlightCommentEntities,
   document_template: hydrateTemplateEntities,
   saved_view: hydrateSavedViewEntities,
+  workspace_tag: hydrateWorkspaceTagEntities,
   space_property_schema: hydrateSpacePropertySchemaEntities,
   user_preferences: hydrateUserPreferencesEntity,
   attachment_meta: hydrateAttachmentEntities,

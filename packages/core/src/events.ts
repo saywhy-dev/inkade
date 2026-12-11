@@ -46,6 +46,7 @@ export type InkadeEntityKind =
   | "share_link"
   | "saved_view"
   | "space"
+  | "workspace_tag"
   | "space_schema"
   | "calendar_subscription"
   | "token"

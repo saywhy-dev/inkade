@@ -2,9 +2,11 @@ import { z } from "zod";
 import { ID_PREFIXES, highlightIdSchema, threadBindingIdSchema } from "../../ids.ts";
 import {
   DOCUMENT_KINDS,
+  HIGHLIGHT_ANCHOR_KINDS,
   HIGHLIGHT_COLORS,
   HIGHLIGHT_STATUSES,
   documentKindSchema,
+  highlightAnchorKindSchema,
   highlightColorSchema,
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
@@ -63,16 +65,46 @@ export const HIGHLIGHTS_MCP_TOOL_DEFINITIONS = {
     openWorldHint: false,
     inputShape: {
       documentId: mcpDocumentRefSchema,
-      quote: z.string().min(1).max(4000).describe("Exact verbatim quote."),
+      anchorKind: highlightAnchorKindSchema
+        .default("quote")
+        .describe(
+          `Anchor kind (${HIGHLIGHT_ANCHOR_KINDS.map((k) => `'${k}'`).join("|")}); 'document' attaches a doc-level marginalia discussion without quoting.`,
+        ),
+      quote: z
+        .string()
+        .max(4000)
+        .default("")
+        .describe("Exact verbatim quote (required when anchorKind is 'quote')."),
       prefixContext: z.string().max(1000).default("").describe("Text before quote."),
       suffixContext: z.string().max(1000).default("").describe("Text after quote."),
       color: highlightColorSchema.default("amber").describe(`${HIGHLIGHT_COLORS_LABEL}.`),
-      noteMarkdown: z.string().max(10000).default("").describe("Marginalia Markdown note."),
+      noteMarkdown: z
+        .string()
+        .max(10000)
+        .default("")
+        .describe("Marginalia Markdown note (required when anchorKind is 'document')."),
       bindingId: threadBindingIdSchema
         .nullable()
         .optional()
         .describe(`Linked ADE binding ID (${ID_PREFIXES.threadBinding}_*).`),
     },
+    refineInput: (schema) =>
+      schema.superRefine((data, ctx) => {
+        if (data.anchorKind === "quote" && data.quote.trim().length < 1) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["quote"],
+            message: "Quote is required when anchorKind is 'quote'",
+          });
+        }
+        if (data.anchorKind === "document" && data.noteMarkdown.trim().length < 1) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["noteMarkdown"],
+            message: "noteMarkdown is required when anchorKind is 'document'",
+          });
+        }
+      }),
     outputShape: {
       highlight: mcpGenericRecordSchema,
     },

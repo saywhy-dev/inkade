@@ -12,6 +12,7 @@ import type {
   HighlightColor,
   HighlightId,
   HighlightStatus,
+  InboxFeedQuery,
   ListBridgeSessionsInput,
   ListCalendarEventsQuery,
   OutlineNodeId,
@@ -70,6 +71,7 @@ export interface TaskListFilter {
   readonly status?: "open" | "completed" | "all" | undefined;
   readonly sourceEngine?: TaskSourceEngine | undefined;
   readonly spaceId?: SpaceId | undefined;
+  readonly docId?: DocumentId | undefined;
   readonly tag?: string | undefined;
   readonly priority?: TaskPriority | undefined;
   readonly bucket?: TaskBucket | undefined;
@@ -115,6 +117,11 @@ export const inkadeQueryKeys = {
   spacesPrefix: () => queryCollectionKey("spaces"),
   spaces: (includeArchived = false) => queryCollectionKey("spaces", { includeArchived }),
   space: (spaceId: SpaceId) => queryCollectionKey("space", spaceId),
+  spaceSummaryPrefix: () => queryCollectionKey("space-summary"),
+  spaceSummary: (spaceId: SpaceId) => queryCollectionKey("space-summary", spaceId),
+  tags: () => queryCollectionKey("tags"),
+  inboxFeedPrefix: () => queryCollectionKey("inbox-feed"),
+  inboxFeed: (query: InboxFeedQuery = {}) => queryCollectionKey("inbox-feed", query),
   spaceSchemas: () => queryCollectionKey("space-schemas"),
   spaceSchemaPrefix: () => queryCollectionKey("space-schema"),
   spaceSchema: (spaceId: SpaceId, templateId?: TemplateId) =>

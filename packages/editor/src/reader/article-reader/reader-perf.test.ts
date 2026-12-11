@@ -113,6 +113,7 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
           id: asHighlightId("hl_1"),
           workspaceId: asWorkspaceId("ws_default"),
           documentId: asDocumentId("doc_1"),
+          anchorKind: "quote",
           quote: "highlighted phrase",
           prefixContext: "This is a ",
           suffixContext: " inside prose.",

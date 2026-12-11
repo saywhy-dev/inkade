@@ -113,6 +113,10 @@ export class OutlineTaskEngineAdapter implements TaskEngineAdapter {
         collapsed: false,
         authorType: principal.kind === "token" ? "agent" : "human",
         authorId: principal.actorId,
+        ...(rawInput.sourceDocId !== undefined ? { sourceDocId: rawInput.sourceDocId } : {}),
+        ...(rawInput.sourceHighlightId !== undefined
+          ? { sourceHighlightId: rawInput.sourceHighlightId }
+          : {}),
         priority: fields.priority,
         scheduledDate: fields.scheduledDate,
         scheduledSlot: fields.scheduledSlot,
@@ -123,7 +127,12 @@ export class OutlineTaskEngineAdapter implements TaskEngineAdapter {
       },
       ctx,
     );
-    return { node, document: targetDoc };
+    const createdTask = await this.outlineRepo.getDocumentTaskById(principal.workspaceId, node.id);
+    return {
+      node,
+      document: targetDoc,
+      ...(createdTask ? { task: createdTask.task } : {}),
+    };
   }
 
   async updateTask(params: Parameters<TaskEngineAdapter["updateTask"]>[0]): Promise<TaskMutationResult> {

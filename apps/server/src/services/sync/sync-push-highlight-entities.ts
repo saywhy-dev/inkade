@@ -63,10 +63,11 @@ function resolveIsOrphaned(
   doc: DocumentRecord,
   op: Extract<SyncEntityOp, { kind: "highlight.create" }>,
 ): boolean {
+  if (op.input.anchorKind === "document") return false;
   if (doc.version <= op.baseDocVersion) return false;
   const index = createNormalizedTextIndex(doc.contentText);
   return !isHighlightMatchedInText(index, {
-    quote: op.input.quote,
+    quote: op.input.quote ?? "",
     prefixContext: op.input.prefixContext ?? "",
     suffixContext: op.input.suffixContext ?? "",
   });

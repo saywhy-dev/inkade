@@ -62,7 +62,7 @@ function buildScopeWhereSql(
   if (scope.allowedSpaceIds !== "*") {
     if (scope.allowedSpaceIds.length === 0) {
       clauses.push(
-        `(${tableAlias}.entity_type IN ('workspace', 'document_template', 'saved_view', 'user_preferences', 'calendar_event', 'context_pack'))`,
+        `(${tableAlias}.entity_type IN ('workspace', 'document_template', 'saved_view', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack'))`,
       );
     } else {
       const ph = scope.allowedSpaceIds.map(() => "?").join(", ");
@@ -88,12 +88,20 @@ function buildScopeWhereSql(
     }
   }
 
-  // Tag allowlist pushdown via EXISTS on document_tags
+  // Tag allowlist pushdown via EXISTS on document_tags + workspace_tag prefix matching
   if (scope.tagAllowlist !== undefined) {
     if (scope.tagAllowlist.length === 0) {
-      clauses.push(`${tableAlias}.document_id IS NULL`);
+      clauses.push(
+        `(${tableAlias}.document_id IS NULL AND ${tableAlias}.entity_type != 'workspace_tag')`,
+      );
     } else {
       const ph = scope.tagAllowlist.map(() => "?").join(", ");
+      const likeConds = scope.tagAllowlist.map(() => `${tableAlias}.entity_id LIKE ? ESCAPE '\\'`);
+      const likeParams = scope.tagAllowlist.map((tag) => `${tag.replace(/[\\%_]/g, "\\$&")}/%`);
+      clauses.push(
+        `(${tableAlias}.entity_type != 'workspace_tag' OR ${tableAlias}.entity_id IN (${ph}) OR ${likeConds.join(" OR ")})`,
+      );
+      params.push(...scope.tagAllowlist, ...likeParams);
       clauses.push(
         `(${tableAlias}.document_id IS NULL OR EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${tableAlias}.document_id AND dt.tag IN (${ph})))`,
       );
@@ -850,6 +858,21 @@ export class SqliteSyncRepo implements SyncRepo {
       entries.push({
         entityType: "user_preferences",
         entityId: r.principal_key,
+        op: "put",
+        occurredAt: ts,
+      });
+    }
+
+    const tagChecksum = missingChecksumClause(workspaceId, "workspace_tag", "wt.tag_key");
+    for (const r of this.ctx.sqlite
+      .query<{ tag_key: string }, string[]>(
+        `SELECT wt.tag_key FROM workspace_tags wt
+         WHERE wt.workspace_id = ? AND ${tagChecksum.sql}`,
+      )
+      .all(workspaceId, ...tagChecksum.params)) {
+      entries.push({
+        entityType: "workspace_tag",
+        entityId: r.tag_key,
         op: "put",
         occurredAt: ts,
       });

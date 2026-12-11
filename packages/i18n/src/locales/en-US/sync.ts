@@ -156,4 +156,20 @@ export const enUSSync: typeof zhCNSync extends infer T
     phaseRevoked: "Revoked",
     phaseDegradedQuota: "Quota degraded",
   },
+  connectivity: {
+    reauthModalTitle: "Sign in to resume sync",
+    reauthModalDesc:
+      "Your local drafts and unsaved changes are safely preserved. Sign in again to resume sync and live updates.",
+    reauthSignInBtn: "Sign in",
+    offlineLocalBanner:
+      "Offline — viewing local replica. Will reconnect automatically when back online.",
+    serverUnreachableBanner: "Server unreachable — local changes are safely preserved.",
+    reconnectingBanner: "Realtime connection lost — reconnecting (attempt {{attempt}})…",
+    authExpiredBanner: "Session expired — local drafts are safely preserved.",
+    authRevokedBanner:
+      "Access revoked — workspace locked read-only. Export an escape bundle or switch accounts.",
+    retryNowBtn: "Retry",
+    reloginResumeBtn: "Sign in & resume",
+    exportEscapeBtn: "Export escape",
+  },
 };

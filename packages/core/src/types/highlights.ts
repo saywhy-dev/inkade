@@ -29,6 +29,10 @@ export const HIGHLIGHT_STATUSES = ["open", "resolved"] as const;
 export type HighlightStatus = (typeof HIGHLIGHT_STATUSES)[number];
 export const highlightStatusSchema = z.enum(HIGHLIGHT_STATUSES);
 
+export const HIGHLIGHT_ANCHOR_KINDS = ["quote", "document"] as const;
+export type HighlightAnchorKind = (typeof HIGHLIGHT_ANCHOR_KINDS)[number];
+export const highlightAnchorKindSchema = z.enum(HIGHLIGHT_ANCHOR_KINDS);
+
 export const HIGHLIGHT_ANCHOR_STATUSES = ["anchored", "orphaned"] as const;
 export type HighlightAnchorStatus = (typeof HIGHLIGHT_ANCHOR_STATUSES)[number];
 export const highlightAnchorStatusSchema = z.enum(HIGHLIGHT_ANCHOR_STATUSES);
@@ -41,6 +45,7 @@ export interface DocumentHighlight {
   readonly id: HighlightId;
   readonly workspaceId: WorkspaceId;
   readonly documentId: DocumentId;
+  readonly anchorKind: HighlightAnchorKind;
   readonly quote: string;
   readonly prefixContext: string;
   readonly suffixContext: string;
@@ -125,14 +130,32 @@ export interface BatchSendHighlightsResult {
   readonly updatedDocument?: DocumentRecord | undefined;
 }
 
-export const createDocumentHighlightInputSchema = z.object({
-  quote: z.string().min(1).max(4000),
-  prefixContext: z.string().max(1000).default(""),
-  suffixContext: z.string().max(1000).default(""),
-  color: highlightColorSchema.default("amber"),
-  noteMarkdown: z.string().max(10000).default(""),
-  bindingId: threadBindingIdSchema.nullable().optional(),
-});
+export const createDocumentHighlightInputSchema = z
+  .object({
+    anchorKind: highlightAnchorKindSchema.default("quote"),
+    quote: z.string().max(4000).default(""),
+    prefixContext: z.string().max(1000).default(""),
+    suffixContext: z.string().max(1000).default(""),
+    color: highlightColorSchema.default("amber"),
+    noteMarkdown: z.string().max(10000).default(""),
+    bindingId: threadBindingIdSchema.nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.anchorKind === "quote" && data.quote.trim().length < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quote"],
+        message: "Quote is required when anchorKind is 'quote'",
+      });
+    }
+    if (data.anchorKind === "document" && data.noteMarkdown.trim().length < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["noteMarkdown"],
+        message: "noteMarkdown is required when anchorKind is 'document'",
+      });
+    }
+  });
 export type CreateDocumentHighlightInput = z.input<typeof createDocumentHighlightInputSchema>;
 export type ParsedCreateDocumentHighlightInput = z.infer<typeof createDocumentHighlightInputSchema>;
 

@@ -110,8 +110,8 @@ describe("0002 audit hardening migration", () => {
             "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
           )
           .all();
-        // 0000..0007 plus the 0008 sync/idempotency hardening migration.
-        expect(applied).toHaveLength(9);
+        // 0000..0009 (including sync/idempotency + first-principles foundations).
+        expect(applied).toHaveLength(10);
 
         expect(
           upgraded.sqlite

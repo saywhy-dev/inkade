@@ -614,6 +614,7 @@ interface PaletteTextShade {
 }
 
 const PALETTE_TEXT_FIELDS = [
+  "chipText",
   "optionBadgeClass",
   "hostBadgeClass",
   "hostPillClass",

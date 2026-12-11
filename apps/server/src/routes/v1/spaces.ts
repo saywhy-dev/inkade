@@ -68,6 +68,16 @@ export function registerSpaceRoutes(
     }
   });
 
+  router.get("/spaces/:id/summary", zValidate("param", spaceIdParamSchema), async (c) => {
+    const spaceId = c.req.valid("param").id;
+    try {
+      const summary = await services.space.getSpaceSummary(c.get("principal"), spaceId);
+      return c.json(summary);
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
+    }
+  });
+
   router.get(
     "/spaces/:id/schema",
     zValidate("param", spaceIdParamSchema),

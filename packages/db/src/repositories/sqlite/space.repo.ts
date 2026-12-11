@@ -1,17 +1,33 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
 import {
+  asSpaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
   slugifyTitle,
   type CreateSpaceInput,
   type Space,
+  type SpaceId,
+  type SpaceSummaryResponse,
   type UpdateSpaceInput,
+  type WorkspaceId,
 } from "@inkade/core";
-import { documents, spaces } from "../../schema/sqlite.ts";
+import {
+  adeThreadBindings,
+  documentHighlights,
+  documents,
+  documentTasks,
+  spaces,
+} from "../../schema/sqlite.ts";
 import type { ListSpacesOptions, SpaceRepo } from "../ports/space.port.ts";
+import { DOCUMENT_SUMMARY_COLUMNS } from "./document-helpers.ts";
+import { hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapSpaceRow } from "./mappers/index.ts";
+import { mapDocumentSummaryRow, mapSpaceRow } from "./mappers/index.ts";
+import {
+  buildDrizzleDocumentScopeConditions,
+  type DocumentScopePushdownFilter,
+} from "./scope-pushdown.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteSpaceRepo implements SpaceRepo {
@@ -252,6 +268,112 @@ export class SqliteSpaceRepo implements SpaceRepo {
         { entityType: "space", entityId: spaceId, op: "del", spaceId },
       ]);
       return true;
+    });
+  }
+
+  getSpaceSummary(
+    workspaceId: WorkspaceId,
+    spaceId: SpaceId,
+    scope?: DocumentScopePushdownFilter,
+  ): Promise<SpaceSummaryResponse> {
+    return syncToPromise(() => {
+      const space = this.ctx.db
+        .select({ id: spaces.id })
+        .from(spaces)
+        .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
+        .get();
+      if (!space) {
+        throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
+      }
+
+      const conds = buildDrizzleDocumentScopeConditions(
+        workspaceId,
+        { ...scope, spaceId },
+        { allowedVisibilities: ["user"] },
+      );
+      if (!conds) {
+        return {
+          spaceId,
+          documentCount: 0,
+          openTaskCount: 0,
+          completedTaskCount: 0,
+          activeThreadCount: 0,
+          waitingThreadCount: 0,
+          openHighlightCount: 0,
+          pinnedDocuments: [],
+        };
+      }
+
+      const docRow = this.ctx.db
+        .select({ docCount: count(documents.id) })
+        .from(documents)
+        .where(and(...conds))
+        .get();
+
+      const taskRows = this.ctx.db
+        .select({
+          completed: documentTasks.completed,
+          taskCount: count(documentTasks.id),
+        })
+        .from(documentTasks)
+        .innerJoin(documents, eq(documentTasks.docId, documents.id))
+        .where(and(...conds))
+        .groupBy(documentTasks.completed)
+        .all();
+
+      let openTaskCount = 0;
+      let completedTaskCount = 0;
+      for (const row of taskRows) {
+        if (row.completed) completedTaskCount += Number(row.taskCount);
+        else openTaskCount += Number(row.taskCount);
+      }
+
+      const threadRows = this.ctx.db
+        .select({
+          status: adeThreadBindings.status,
+          threadCount: count(adeThreadBindings.id),
+        })
+        .from(adeThreadBindings)
+        .innerJoin(documents, eq(adeThreadBindings.documentId, documents.id))
+        .where(and(...conds))
+        .groupBy(adeThreadBindings.status)
+        .all();
+
+      let activeThreadCount = 0;
+      let waitingThreadCount = 0;
+      for (const row of threadRows) {
+        if (row.status === "queued" || row.status === "running") {
+          activeThreadCount += Number(row.threadCount);
+        } else if (row.status === "waiting_input") {
+          waitingThreadCount += Number(row.threadCount);
+        }
+      }
+
+      const hlRow = this.ctx.db
+        .select({ hlCount: count(documentHighlights.id) })
+        .from(documentHighlights)
+        .innerJoin(documents, eq(documentHighlights.documentId, documents.id))
+        .where(and(...conds, eq(documentHighlights.status, "open")))
+        .get();
+
+      const pinnedRows = this.ctx.db
+        .select(DOCUMENT_SUMMARY_COLUMNS)
+        .from(documents)
+        .where(and(...conds, eq(documents.pinned, true)))
+        .orderBy(desc(documents.updatedAt), asc(documents.id))
+        .limit(50)
+        .all();
+
+      return {
+        spaceId: asSpaceId(spaceId),
+        documentCount: Number(docRow?.docCount ?? 0),
+        openTaskCount,
+        completedTaskCount,
+        activeThreadCount,
+        waitingThreadCount,
+        openHighlightCount: Number(hlRow?.hlCount ?? 0),
+        pinnedDocuments: hydrateDocumentRowsSync(this.ctx, pinnedRows, mapDocumentSummaryRow),
+      };
     });
   }
 }

@@ -87,6 +87,7 @@ function makeHighlight(
     id: asHighlightId(id),
     workspaceId: asWorkspaceId("ws_default"),
     documentId: asDocumentId("doc_1"),
+    anchorKind: "quote",
     quote: "Quote",
     prefixContext: "",
     suffixContext: "",

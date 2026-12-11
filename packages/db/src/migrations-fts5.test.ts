@@ -17,14 +17,29 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      // 0000..0007 plus the 0008 sync/idempotency hardening migration.
-      expect(migrations1).toHaveLength(9);
+      // 0000..0009 (including sync/idempotency + first-principles foundations).
+      expect(migrations1).toHaveLength(10);
 
       const highlightColumns = bundle1.sqlite
         .query<{ name: string }, []>("PRAGMA table_info(document_highlights)")
         .all()
         .map((c) => c.name);
       expect(highlightColumns).toContain("anchor_status");
+      expect(highlightColumns).toContain("anchor_kind");
+
+      const documentColumns = bundle1.sqlite
+        .query<{ name: string }, []>("PRAGMA table_info(documents)")
+        .all()
+        .map((c) => c.name);
+      expect(documentColumns).toContain("icon");
+      expect(documentColumns).toContain("doc_status");
+
+      const taskColumns = bundle1.sqlite
+        .query<{ name: string }, []>("PRAGMA table_info(document_tasks)")
+        .all()
+        .map((c) => c.name);
+      expect(taskColumns).toContain("source_doc_id");
+      expect(taskColumns).toContain("source_highlight_id");
 
       const attachmentColumns = bundle1.sqlite
         .query<{ name: string }, []>("PRAGMA table_info(attachments)")

@@ -45,6 +45,7 @@ import {
 } from "./resources/context-packs.ts";
 import { type DocumentsResource, createDocumentsResource } from "./resources/documents.ts";
 import { type HighlightsResource, createHighlightsResource } from "./resources/highlights.ts";
+import { type InboxResource, createInboxResource } from "./resources/inbox.ts";
 import {
   type ImportResource,
   type IngestAudioResource,
@@ -69,6 +70,7 @@ import {
 import { type SearchResource, createSearchResource } from "./resources/search.ts";
 import { type SpacesResource, createSpacesResource } from "./resources/spaces.ts";
 import { type SyncResource, createSyncResource } from "./resources/sync.ts";
+import { type TagsResource, createTagsResource } from "./resources/tags.ts";
 import { type TasksResource, createTasksResource } from "./resources/tasks.ts";
 import { type ThreadBindingsResource, createThreadBindingsResource } from "./resources/threads.ts";
 import {
@@ -154,6 +156,7 @@ export type {
   UpdateViewerContextResponse,
 } from "./resources/documents.ts";
 export type { HighlightCommentsResponse, HighlightsResource } from "./resources/highlights.ts";
+export type { InboxResource } from "./resources/inbox.ts";
 export type {
   AudioTranscribeMultipartInput,
   ImportMultipartInput,
@@ -179,6 +182,11 @@ export type { RealtimeResource, SyncTicketResponse } from "./resources/realtime.
 export type { SearchResource } from "./resources/search.ts";
 export type { SpacesResource } from "./resources/spaces.ts";
 export type { SyncOversizeEntityResponse, SyncRequestOptions, SyncResource } from "./resources/sync.ts";
+export type {
+  DeleteWorkspaceTagResponse,
+  TagsResource,
+  UpdateWorkspaceTagResponse,
+} from "./resources/tags.ts";
 export type {
   BatchUpdateTasksResponse,
   CreateTaskResponse,
@@ -256,6 +264,8 @@ export class InkadeClient {
   readonly maintenance: MaintenanceResource;
   readonly realtime: RealtimeResource;
   readonly sync: SyncResource;
+  readonly tags: TagsResource;
+  readonly inbox: InboxResource;
 
   constructor(config: InkadeClientConfig) {
     this.transport = new InkadeHttpTransport(config);
@@ -297,6 +307,8 @@ export class InkadeClient {
     this.maintenance = createMaintenanceResource(this.transport);
     this.realtime = createRealtimeResource(this.transport);
     this.sync = createSyncResource(this.transport);
+    this.tags = createTagsResource(this.transport);
+    this.inbox = createInboxResource(this.transport);
   }
 
   /**

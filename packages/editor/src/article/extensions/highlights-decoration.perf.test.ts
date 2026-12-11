@@ -34,6 +34,7 @@ function buildHighlights(): DocumentHighlight[] {
     id: `hl_${index}` as HighlightId,
     documentId: "doc_perf" as DocumentHighlight["documentId"],
     workspaceId: "ws_perf" as DocumentHighlight["workspaceId"],
+    anchorKind: "quote",
     color: "amber",
     quote: markerFor(index),
     prefixContext: "",

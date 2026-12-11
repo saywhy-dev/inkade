@@ -1,5 +1,9 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
+  asDocumentId,
+  asHighlightCommentId,
+  asHighlightId,
+  asSpaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -9,12 +13,17 @@ import {
   type HighlightCommentId,
   type HighlightId,
   type HighlightStatus,
+  type InboxFeedHighlightReplyItem,
   type WakeEventId,
 } from "@inkade/core";
-import { documentHighlights, highlightComments } from "../../schema/sqlite.ts";
+import { documentHighlights, documents, highlightComments } from "../../schema/sqlite.ts";
 import type { CreateHighlightCommentRecordInput } from "../ports/revision-link.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers.ts";
 import { mapHighlightCommentRow, mapHighlightRow } from "./mappers/index.ts";
+import {
+  buildDrizzleDocumentScopeConditions,
+  type DocumentScopePushdownFilter,
+} from "./scope-pushdown.ts";
 import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export function countCommentsForHighlightSync(
@@ -251,4 +260,52 @@ export function deleteHighlightCommentSync(
       spaceId: docMeta?.spaceId ?? null,
     },
   ]);
+}
+
+export function listInboxHighlightRepliesSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  options?: DocumentScopePushdownFilter & { readonly limit?: number | undefined },
+): readonly InboxFeedHighlightReplyItem[] {
+  const conds = buildDrizzleDocumentScopeConditions(workspaceId, options, {
+    allowedVisibilities: ["user"],
+    extraConditions: [eq(highlightComments.workspaceId, workspaceId)],
+  });
+  if (!conds) return [];
+
+  const limit = Math.max(1, Math.min(options?.limit ?? 100, 400));
+  const rows = ctx.db
+    .select({
+      comment: highlightComments,
+      highlight: documentHighlights,
+      documentTitle: documents.title,
+      documentKind: documents.kind,
+      spaceId: documents.spaceId,
+    })
+    .from(highlightComments)
+    .innerJoin(documentHighlights, eq(highlightComments.highlightId, documentHighlights.id))
+    .innerJoin(documents, eq(documentHighlights.documentId, documents.id))
+    .where(and(...conds))
+    .orderBy(desc(highlightComments.createdAt), desc(highlightComments.id))
+    .limit(limit)
+    .all();
+
+  return rows.map((row) => ({
+    kind: "highlight_reply",
+    id: row.comment.id,
+    highlightId: asHighlightId(row.highlight.id),
+    commentId: asHighlightCommentId(row.comment.id),
+    documentId: asDocumentId(row.highlight.documentId),
+    spaceId: asSpaceId(row.spaceId),
+    documentTitle: row.documentTitle,
+    documentKind: row.documentKind,
+    anchorKind: row.highlight.anchorKind ?? "quote",
+    quote: row.highlight.quote,
+    authorType: row.comment.authorType,
+    authorName: row.comment.authorName,
+    bodyMarkdown: row.comment.bodyMarkdown,
+    highlightStatus: row.highlight.status,
+    updatedAt: row.comment.createdAt,
+    isRead: row.highlight.status === "resolved",
+  }));
 }

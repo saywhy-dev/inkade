@@ -9,6 +9,8 @@ import { GraphService } from "../graph-service.ts";
 import { PublicSiteService } from "../public-site-service.ts";
 import { ClipperService } from "../clipper-service.ts";
 import { PreferencesService } from "../preferences-service.ts";
+import { TagService } from "../tag-service.ts";
+import { InboxFeedService } from "../inbox-feed-service.ts";
 import { TaskService } from "../task-service.ts";
 import { CalendarService } from "../calendar-service.ts";
 import { ViewQueryService } from "../view-query-service.ts";
@@ -29,6 +31,8 @@ export interface FeatureServices {
   readonly publicSite: PublicSiteService;
   readonly clipper: ClipperService;
   readonly preferences: PreferencesService;
+  readonly tag: TagService;
+  readonly inboxFeed: InboxFeedService;
   readonly task: TaskService;
   readonly calendar: CalendarService;
   readonly viewQuery: ViewQueryService;
@@ -140,11 +144,25 @@ function createIntegrationFeatures(
     fetchFn: deps.clipperFetch,
   });
   const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
+  const tag = new TagService(
+    deps.repos.tag,
+    deps.repos.space,
+    deps.sseHub,
+    audit,
+    core.notifyDocumentChanged,
+  );
+  const inboxFeed = new InboxFeedService(
+    deps.repos.space,
+    deps.repos.document,
+    deps.repos.threadBinding,
+    deps.repos.revisionLink,
+  );
   const task = new TaskService(
     {
       tx: deps.repos.tx,
       outlineRepo: deps.repos.outline,
       documentRepo: deps.repos.document,
+      revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
       threadBindingRepo: deps.repos.threadBinding,
     },
@@ -193,7 +211,18 @@ function createIntegrationFeatures(
     audit,
   );
 
-  return { publicSite, clipper, preferences, task, calendar, viewQuery, ask, contextPack };
+  return {
+    publicSite,
+    clipper,
+    preferences,
+    tag,
+    inboxFeed,
+    task,
+    calendar,
+    viewQuery,
+    ask,
+    contextPack,
+  };
 }
 
 export function createFeatureServices(

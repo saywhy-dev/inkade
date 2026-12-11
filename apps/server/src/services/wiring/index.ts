@@ -38,6 +38,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     ask: features.ask,
     contextPack: features.contextPack,
     preferences: features.preferences,
+    tag: features.tag,
+    inboxFeed: features.inboxFeed,
     task: features.task,
     calendar: features.calendar,
     viewQuery: features.viewQuery,

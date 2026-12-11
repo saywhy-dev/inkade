@@ -32,6 +32,8 @@ import type { SearchService } from "../search-service.ts";
 import type { SemanticSearchService, EmbeddingFetchFn, EmbeddingProvider } from "../semantic-search-service.ts";
 import type { ShareService } from "../share-service.ts";
 import type { SpaceService } from "../space-service.ts";
+import type { TagService } from "../tag-service.ts";
+import type { InboxFeedService } from "../inbox-feed-service.ts";
 import type { SandboxRuntimeConfig } from "../artifact-service.ts";
 import type { SyncBlobStore, SyncChecksumsService, SyncPullService, SyncPushService } from "../sync/index.ts";
 import type { TaskService } from "../task-service.ts";
@@ -76,6 +78,8 @@ export interface InkadeServices {
   readonly ask: AskService;
   readonly contextPack: ContextPackService;
   readonly preferences: PreferencesService;
+  readonly tag: TagService;
+  readonly inboxFeed: InboxFeedService;
   readonly task: TaskService;
   readonly calendar: CalendarService;
   readonly viewQuery: ViewQueryService;

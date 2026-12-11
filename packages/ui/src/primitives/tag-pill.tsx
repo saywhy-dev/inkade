@@ -12,10 +12,10 @@ import {
   MicroscopeIcon,
   SparklesIcon,
 } from "../icons/index.ts";
-import type React from "react";
+import React from "react";
 import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
-import { SEMANTIC_PALETTE, type SemanticHue } from "../theme/semantic-palette.ts";
+import { isSemanticHue, SEMANTIC_PALETTE, type SemanticHue } from "../theme/semantic-palette.ts";
 
 const TAG_HUE_POOL: readonly SemanticHue[] = [
   "indigo",
@@ -135,49 +135,73 @@ export function getTagColor(tag: string): SemanticHue {
   return TAG_HUE_POOL[index] ?? "indigo";
 }
 
+function renderTagLabel(cleanLabel: string): React.ReactNode {
+  if (!cleanLabel.includes("/")) {
+    return cleanLabel;
+  }
+  const segments = cleanLabel.split("/").filter((seg) => seg.length > 0);
+  if (segments.length <= 1) {
+    return cleanLabel;
+  }
+  const lastIndex = segments.length - 1;
+  return segments.map((segment, index) => {
+    const isLeaf = index === lastIndex;
+    return (
+      <React.Fragment key={`${index}-${segment}`}>
+        {index > 0 ? <span className="px-[1px] opacity-45">/</span> : null}
+        <span className={isLeaf ? "font-medium" : "opacity-65"}>{segment}</span>
+      </React.Fragment>
+    );
+  });
+}
+
 export interface TagPillProps {
   readonly tag: string;
   readonly count?: number | undefined;
   readonly active?: boolean | undefined;
   readonly tone?: "neutral" | "tinted" | undefined;
+  readonly color?: SemanticHue | null | undefined;
   readonly onClick?: (() => void) | undefined;
   readonly size?: "sm" | "md" | undefined;
   readonly className?: string | undefined;
 }
 
 /**
- * Calm monochrome-by-default tag pill with optional Bear-style pastel tinting and semantic TagCon icon.
+ * Soft-tinted semantic tag pill with optional custom workspace color, monochrome fallback,
+ * hierarchical parent/child formatting, and Bear-style semantic TagCon icon.
  */
 export function TagPill({
   tag,
   count,
   active = false,
-  tone = "neutral",
+  tone = "tinted",
+  color,
   onClick,
   size = "sm",
   className,
 }: TagPillProps): React.ReactElement {
   const cleanLabel = stripTagPrefix(tag);
-  const colorName = getTagColor(tag);
+  const colorName = isSemanticHue(color) ? color : getTagColor(tag);
   const iconName = getTagIconName(tag);
   const token = SEMANTIC_PALETTE[colorName];
   const Icon = TAG_ICON_COMPONENTS[iconName];
 
   const classes = cn(
-    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-sm border border-transparent font-medium transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
-    size === "sm" ? "h-4.5 px-1.5 text-[11px]" : "h-5.5 px-2 text-xs",
+    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border font-medium transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
+    size === "sm" ? "h-5 px-2 text-[11px]" : "h-6 px-2.5 text-xs",
     tone === "tinted"
       ? cn(
           "inkade-tinted-tag",
           token.chipBg,
-          token.iconText,
+          token.chipBorder,
+          token.chipText,
           active && "border-current/40! brightness-95 dark:brightness-115",
           onClick && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",
         )
       : cn(
           active
             ? "border-border bg-foreground/8 text-foreground"
-            : "bg-muted/65 text-muted-foreground",
+            : "border-transparent bg-muted/65 text-muted-foreground",
           onClick && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
         ),
     onClick &&
@@ -192,11 +216,14 @@ export function TagPill({
 
   const inner = (
     <>
-      <Icon
+      <span
         aria-hidden="true"
-        className={cn("size-3 shrink-0", tone === "tinted" ? "opacity-85" : "opacity-65")}
-      />
-      <span className="min-w-0 truncate">{cleanLabel}</span>
+        className={cn("inline-flex shrink-0", tone === "tinted" ? "opacity-85" : "opacity-65")}
+        data-slot="tag-pill-icon"
+      >
+        <Icon aria-hidden="true" className="size-3 shrink-0" />
+      </span>
+      <span className="min-w-0 truncate">{renderTagLabel(cleanLabel)}</span>
       {typeof count === "number" ? (
         <span className="ml-0.5 tabular-nums opacity-70">{count}</span>
       ) : null}

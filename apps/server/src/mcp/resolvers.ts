@@ -226,6 +226,8 @@ export interface UpsertDocumentArgs {
   readonly spaceId?: string | undefined;
   readonly kind?: DocumentKind | undefined;
   readonly title?: string | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentRecord["docStatus"] | undefined;
   readonly slug?: string | undefined;
   readonly dailyDate?: string | null | undefined;
   readonly contentMarkdown?: string | undefined;
@@ -262,6 +264,8 @@ export async function executeUpsertDocument(
       {
         ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
         ...(args.title !== undefined ? { title: args.title } : {}),
+        ...(args.icon !== undefined ? { icon: args.icon } : {}),
+        ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
         ...(args.slug !== undefined ? { slug: args.slug } : {}),
         ...(args.contentMarkdown !== undefined ? { contentMarkdown: args.contentMarkdown } : {}),
         ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
@@ -301,6 +305,8 @@ export async function executeUpsertDocument(
         matched.id,
         {
           ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.icon !== undefined ? { icon: args.icon } : {}),
+          ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
           ...(args.contentMarkdown !== undefined ? { contentMarkdown: args.contentMarkdown } : {}),
           ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
           ...(args.sourceUrl !== undefined ? { sourceUrl: args.sourceUrl } : {}),
@@ -331,6 +337,8 @@ export async function executeUpsertDocument(
       spaceId: resolvedSpaceId,
       kind: effectiveKind,
       title: args.title ?? "",
+      ...(args.icon !== undefined ? { icon: args.icon } : {}),
+      ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
       ...(args.slug !== undefined ? { slug: args.slug } : {}),
       ...(args.dailyDate !== undefined ? { dailyDate: args.dailyDate } : {}),
       contentMarkdown: args.contentMarkdown ?? "",

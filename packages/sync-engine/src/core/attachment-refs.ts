@@ -96,6 +96,8 @@ export function collectReferencedIdsFromOp(
     case "preferences.patch":
     case "pdf_annotation.upsert":
     case "pdf_annotation.delete":
+    case "tag.upsert_meta":
+    case "attachment.bind_document":
       return;
   }
 }
@@ -117,6 +119,7 @@ function isOutboxMutationForDoc(m: OutboxMutationRecord, docId: DocumentId): boo
     case "highlight_comment.delete":
     case "pdf_annotation.upsert":
     case "pdf_annotation.delete":
+    case "attachment.bind_document":
       return m.op.documentId === docId;
     case "daily.append":
       return m.op.entityId === docId;

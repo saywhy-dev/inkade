@@ -70,6 +70,7 @@ export function createHighlightHandlers(
         ctx.auditSink.documentId = resolvedDocId;
       }
       const highlight = await services.highlight.createHighlight(principal, resolvedDocId, {
+        anchorKind: args.anchorKind,
         quote: args.quote,
         prefixContext: args.prefixContext,
         suffixContext: args.suffixContext,

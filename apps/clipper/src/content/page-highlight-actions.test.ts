@@ -10,6 +10,7 @@ const HIGHLIGHT: DocumentHighlight = {
   id: asHighlightId("hl_delete_regression"),
   workspaceId: asWorkspaceId("ws_1"),
   documentId: asDocumentId("doc_1"),
+  anchorKind: "quote",
   quote: "Quoted sentence",
   prefixContext: "",
   suffixContext: "",

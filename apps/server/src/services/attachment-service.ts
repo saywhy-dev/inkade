@@ -25,6 +25,8 @@ import {
   normalizeAttachmentFilename,
 } from "../lib/internal-asset-urls.ts";
 import type { Principal } from "../types.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
+import type { SseHub } from "../realtime/sse-hub.ts";
 import {
   assertAdminPrincipal,
   assertNonEmptyWritePrincipal,
@@ -91,6 +93,7 @@ export class AttachmentService {
     dataDir: string,
     private readonly extraDeps?: {
       readonly searchFtsRepo?: SearchFtsRepo | undefined;
+      readonly sseHub?: SseHub | undefined;
       readonly onDocumentChanged?: ((workspaceId: Principal["workspaceId"], docId: DocumentId) => void) | undefined;
     },
   ) {
@@ -407,6 +410,72 @@ export class AttachmentService {
     }
 
     return attachment;
+  }
+
+  async bindDocument(
+    principal: Principal,
+    attachmentId: AttachmentId,
+    documentId: DocumentId,
+  ): Promise<AttachmentRecord> {
+    const existing = await this.attachmentRepo.getAttachmentById(
+      principal.workspaceId,
+      attachmentId,
+    );
+    if (!existing) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+
+    const { doc } = await loadAuthorizedActiveDocument(
+      { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+      principal,
+      documentId,
+      "write",
+    );
+
+    if (existing.documentId === documentId) {
+      return existing;
+    }
+
+    if (existing.documentId !== null) {
+      try {
+        await loadAuthorizedActiveDocument(
+          { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+          principal,
+          existing.documentId,
+          "read",
+        );
+      } catch (err) {
+        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+          throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+        }
+        throw err;
+      }
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${attachmentId}" is already bound to another document`,
+      );
+    }
+
+    const bound = await this.attachmentRepo.bindDocumentId(
+      principal.workspaceId,
+      attachmentId,
+      documentId,
+    );
+    if (!bound) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    if (bound.extractedText) {
+      await this.indexAttachmentExtractedText(principal, bound, bound.extractedText);
+    }
+    this.extraDeps?.onDocumentChanged?.(principal.workspaceId, documentId);
+    if (this.extraDeps?.sseHub) {
+      publishDocumentEntityChanged(this.extraDeps.sseHub, principal, doc, {
+        entity: "document_asset",
+        action: "updated",
+        entityId: bound.id,
+      });
+    }
+    return bound;
   }
 
   private async isReferencedByRecentReadableDocument(

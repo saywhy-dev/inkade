@@ -35,6 +35,7 @@ import {
   type SpacePropertySchema,
   type Workspace,
   type WorkspaceInvitation,
+  type WorkspaceTagMeta,
 } from "@inkade/core";
 import type {
   calendarEventsCache,
@@ -50,6 +51,7 @@ import type {
   spaces,
   workspaceInvitations,
   workspaces,
+  workspaceTags,
 } from "../../../schema/sqlite.ts";
 
 const savedViewSortRulesArraySchema = savedViewSortRuleSchema.array();
@@ -284,5 +286,18 @@ export function mapIngestWebhookRow(row: typeof ingestWebhooks.$inferSelect): In
     enabled: Boolean(row.enabled),
     lastUsedAt: row.lastUsedAt,
     createdAt: row.createdAt,
+  };
+}
+
+export function mapWorkspaceTagRow(row: typeof workspaceTags.$inferSelect): WorkspaceTagMeta {
+  return {
+    workspaceId: asWorkspaceId(row.workspaceId),
+    tagKey: row.tagKey,
+    displayName: row.displayName,
+    color: row.color ?? null,
+    icon: row.icon ?? null,
+    description: row.description,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

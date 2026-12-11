@@ -172,6 +172,7 @@ function createInfrastructureServices(deps: CreateInkadeServicesDeps, core: Core
     workspaceRepo: deps.repos.workspace,
     preferencesRepo: deps.repos.preferences,
     attachmentRepo: deps.repos.attachment,
+    tagRepo: deps.repos.tag,
     sseHub: deps.sseHub,
     documentService: document,
     outlineService: outline,

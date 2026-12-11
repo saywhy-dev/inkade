@@ -15,10 +15,12 @@ import {
   type HighlightCommentId,
   type HighlightId,
   type HighlightStatus,
+  type InboxFeedHighlightReplyItem,
   type RevisionId,
   type UpdateDocumentHighlightInput,
   type WakeEventId,
   type WorkspaceHighlightsPageResponse,
+  type WorkspaceId,
 } from "@inkade/core";
 import { documentRevisions } from "../../schema/sqlite.ts";
 import {
@@ -39,9 +41,11 @@ import {
   deleteHighlightCommentSync,
   listDocumentHighlightCommentsSync,
   listHighlightCommentsSync,
+  listInboxHighlightRepliesSync,
   markHighlightCommentsSentToAgentSync,
   updateHighlightStatusSync,
 } from "./highlight-comments.ts";
+import type { DocumentScopePushdownFilter } from "./scope-pushdown.ts";
 import {
   createDocumentHighlightSync,
   deleteDocumentHighlightSync,
@@ -339,5 +343,12 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
 
   listWorkspaceDocumentLinks(workspaceId: string): Promise<readonly WorkspaceDocumentLinkEdge[]> {
     return syncToPromise(() => listWorkspaceDocumentLinksSync(this.ctx, workspaceId));
+  }
+
+  listInboxHighlightReplies(
+    workspaceId: WorkspaceId,
+    options?: DocumentScopePushdownFilter & { readonly limit?: number | undefined },
+  ): Promise<readonly InboxFeedHighlightReplyItem[]> {
+    return syncToPromise(() => listInboxHighlightRepliesSync(this.ctx, workspaceId, options));
   }
 }

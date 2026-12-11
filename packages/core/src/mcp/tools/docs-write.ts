@@ -2,9 +2,12 @@ import { z } from "zod";
 import { ID_PREFIXES, documentIdSchema, templateIdSchema, threadBindingIdSchema } from "../../ids.ts";
 import {
   DOCUMENT_KINDS,
+  DOCUMENT_STATUSES,
   PATCH_MODES,
   dailyDateSchema,
+  documentIconSchema,
   documentKindSchema,
+  documentStatusSchema,
   scaffoldSectionInputSchema,
   sectionPatchModeSchema,
   spacePropertySchemaFieldsArraySchema,
@@ -13,6 +16,7 @@ import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from 
 import { defineToolDefinition } from "../tool-builder.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.map((k) => `'${k}'`).join("|");
+const DOCUMENT_STATUSES_LABEL = DOCUMENT_STATUSES.map((s) => `'${s}'`).join("|");
 const PATCH_MODES_LABEL = PATCH_MODES.map((m) => `'${m}'`).join("|");
 
 export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
@@ -36,6 +40,11 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       spaceId: mcpSpaceRefSchema.optional(),
       kind: documentKindSchema.optional().describe(`Kind on create: ${DOCUMENT_KINDS_LABEL}.`),
       title: z.string().trim().max(300).optional().describe("Document title."),
+      icon: documentIconSchema.nullable().optional().describe("Optional emoji or short icon token (<= 32 chars)."),
+      docStatus: documentStatusSchema
+        .nullable()
+        .optional()
+        .describe(`Lifecycle status (${DOCUMENT_STATUSES_LABEL}) or null.`),
       slug: z
         .string()
         .trim()
