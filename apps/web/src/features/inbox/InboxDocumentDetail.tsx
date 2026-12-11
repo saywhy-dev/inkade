@@ -226,7 +226,7 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
       variant={inlineEditing ? "secondary" : "ghost"}
     >
       <DocumentTextIcon />
-      <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
+      <span className="hidden lg:inline">{t("inbox.quickEdit")}</span>
     </Button>
   ) : null;
   const moveToSpaceMenu = !isReadOnly ? (

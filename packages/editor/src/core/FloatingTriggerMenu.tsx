@@ -3,7 +3,7 @@
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { cn, EditorPopoverSurface } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export interface RectLike {
@@ -51,6 +51,12 @@ export interface FloatingTriggerMenuProps {
   readonly padding?: number | undefined;
   readonly offsetPx?: number | undefined;
   readonly selectedIndex: number;
+  /** Resets list scroll position only when the trigger query or filtered item ID sequence changes. */
+  readonly scrollResetKey?: string | undefined;
+  /** Set false during pointer hover so hovering never triggers a scrollIntoView jump. */
+  readonly autoScrollActive?: boolean | undefined;
+  /** Renders a subtle bottom gradient fade while additional rows sit below the scroll fold. */
+  readonly fadeBottom?: boolean | undefined;
   readonly isEmpty?: boolean | undefined;
   readonly emptyState?: React.ReactNode | undefined;
   readonly header?: React.ReactNode | undefined;
@@ -77,6 +83,9 @@ export function FloatingTriggerMenu({
   padding = 12,
   offsetPx = 6,
   selectedIndex,
+  scrollResetKey,
+  autoScrollActive = true,
+  fadeBottom = false,
   isEmpty = false,
   emptyState,
   header,
@@ -91,11 +100,32 @@ export function FloatingTriggerMenu({
   children,
 }: FloatingTriggerMenuProps): React.ReactElement | null {
   const floatingRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const anchorRectRef = useRef<DOMRect | null>(anchorRect);
+  const prevOpenRef = useRef(false);
+  const prevResetKeyRef = useRef<string | undefined>(scrollResetKey);
+  const prevSelectedIdxRef = useRef(selectedIndex);
+
   useLayoutEffect(() => {
     anchorRectRef.current = anchorRect;
   });
+
   const [coords, setCoords] = useState<{ readonly x: number; readonly y: number } | null>(null);
+  const [showBottomFade, setShowBottomFade] = useState(false);
+
+  const syncScrollFade = useCallback((): void => {
+    if (!fadeBottom) {
+      setShowBottomFade(false);
+      return;
+    }
+    const el = scrollRef.current;
+    if (!el) {
+      setShowBottomFade(false);
+      return;
+    }
+    const hasMoreBelow = el.scrollHeight - el.clientHeight > 2 && el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setShowBottomFade((prev) => (prev === hasMoreBelow ? prev : hasMoreBelow));
+  }, [fadeBottom]);
 
   const left = anchorRect?.left;
   const top = anchorRect?.top;
@@ -132,10 +162,39 @@ export function FloatingTriggerMenu({
   }, [contextElement, height, left, offsetPx, open, padding, placement, top, width]);
 
   useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    const resetKeyChanged =
+      scrollResetKey !== undefined && prevResetKeyRef.current !== scrollResetKey;
+    prevOpenRef.current = open;
+    prevResetKeyRef.current = scrollResetKey;
+
     if (!open) return;
+    if ((justOpened || resetKeyChanged) && scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+    syncScrollFade();
+  }, [open, scrollResetKey, syncScrollFade]);
+
+  useEffect(() => {
+    const indexChanged = prevSelectedIdxRef.current !== selectedIndex;
+    prevSelectedIdxRef.current = selectedIndex;
+    if (!open || !autoScrollActive) return;
+    if (!indexChanged && scrollResetKey !== undefined) return;
     const activeEl = floatingRef.current?.querySelector<HTMLElement>('[data-active="true"]');
     activeEl?.scrollIntoView({ block: "nearest" });
-  }, [open, selectedIndex]);
+    syncScrollFade();
+  }, [autoScrollActive, open, scrollResetKey, selectedIndex, syncScrollFade]);
+
+  useEffect(() => {
+    if (!open || !fadeBottom) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    syncScrollFade();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncScrollFade);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [children, fadeBottom, isEmpty, open, syncScrollFade]);
 
   if (!open) return null;
 
@@ -155,20 +214,30 @@ export function FloatingTriggerMenu({
       surfaceRef={floatingRef}
     >
       {header}
-      {preview ? (
-        <div className="grid min-w-0 md:grid-cols-[minmax(0,1fr)_16.5rem]">
-          <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
+      <div className={preview ? "grid min-w-0 md:grid-cols-[minmax(0,1fr)_16.5rem]" : "min-w-0"}>
+        <div className="relative min-w-0">
+          <div
+            className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}
+            data-slot="floating-trigger-scroll"
+            onScroll={syncScrollFade}
+            ref={scrollRef}
+          >
             {isEmpty && emptyState ? emptyState : children}
           </div>
+          {fadeBottom && showBottomFade ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-6 bg-gradient-to-t from-popover via-popover/75 to-transparent"
+              data-slot="floating-trigger-bottom-fade"
+            />
+          ) : null}
+        </div>
+        {preview ? (
           <div className="hidden max-h-60 overflow-y-auto border-l border-border/60 bg-muted/20 p-3 md:block">
             {preview}
           </div>
-        </div>
-      ) : (
-        <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
-          {isEmpty && emptyState ? emptyState : children}
-        </div>
-      )}
+        ) : null}
+      </div>
       {footer}
     </EditorPopoverSurface>
   );

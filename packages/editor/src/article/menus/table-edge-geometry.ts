@@ -1,3 +1,4 @@
+import { findClosestScrollAreaViewport } from "@inkade/ui";
 import type { EditorView } from "@tiptap/pm/view";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
@@ -12,7 +13,49 @@ export interface TableViewportRect {
   readonly height: number;
 }
 
-export const HANDLE_EDGE_PADDING = 8;
+/** Visible wrapper and scroll-container bounds used to prevent rail overlap on narrow/overflowing tables. */
+export interface TableEdgeContainerBounds {
+  readonly wrapperLeft: number;
+  readonly wrapperTop: number;
+  readonly wrapperRight: number;
+  readonly wrapperBottom: number;
+  readonly containerTop: number;
+  readonly containerRight: number;
+  readonly hasHorizontalOverflow: boolean;
+}
+
+export interface TableEdgeMeasurement {
+  readonly rect: TableViewportRect;
+  readonly bounds: TableEdgeContainerBounds;
+}
+
+export interface MobileTablePillLayout {
+  readonly left: number;
+  readonly top: number;
+  readonly maxWidth: number;
+  readonly placement: "above" | "below";
+}
+
+export interface DesktopTableRailLayout {
+  readonly bottomRailLeft: number;
+  readonly bottomRailTop: number;
+  readonly bottomRailWidth: number;
+  readonly showBottomRail: boolean;
+  readonly showRightRail: boolean;
+  readonly rightRailLeft: number;
+  readonly columnTop: number;
+  readonly columnHeight: number;
+  readonly topAnchorY: number;
+  readonly menuTriggerLeft: number;
+  readonly topDockRight: number;
+}
+
+const HANDLE_EDGE_PADDING = 8;
+const DESKTOP_RIGHT_RAIL_CLEARANCE = 22;
+const SCROLLBAR_CLEARANCE_PX = 14;
+const TOUCH_PILL_HEIGHT = 30;
+const TOUCH_PILL_GAP = 6;
+const MOBILE_BOTTOM_BAR_CLEARANCE = 64;
 const EDGE_CELL_SELECTOR = "td, th";
 
 /**
@@ -92,7 +135,7 @@ export function ensureSelectionInTable(editor: Editor, table: HTMLTableElement):
   return firstCell ? selectCellInTable(editor, firstCell) : false;
 }
 
-export function sameRect(prev: TableViewportRect | null, next: TableViewportRect): boolean {
+function sameRect(prev: TableViewportRect | null, next: TableViewportRect): boolean {
   if (!prev) return false;
   return (
     prev.left === next.left &&
@@ -101,6 +144,22 @@ export function sameRect(prev: TableViewportRect | null, next: TableViewportRect
     prev.bottom === next.bottom &&
     prev.width === next.width &&
     prev.height === next.height
+  );
+}
+
+export function sameTableEdgeMeasurement(
+  prev: TableEdgeMeasurement | null,
+  next: TableEdgeMeasurement,
+): boolean {
+  if (!prev || !sameRect(prev.rect, next.rect)) return false;
+  return (
+    prev.bounds.wrapperLeft === next.bounds.wrapperLeft &&
+    prev.bounds.wrapperTop === next.bounds.wrapperTop &&
+    prev.bounds.wrapperRight === next.bounds.wrapperRight &&
+    prev.bounds.wrapperBottom === next.bounds.wrapperBottom &&
+    prev.bounds.containerTop === next.bounds.containerTop &&
+    prev.bounds.containerRight === next.bounds.containerRight &&
+    prev.bounds.hasHorizontalOverflow === next.bounds.hasHorizontalOverflow
   );
 }
 
@@ -114,6 +173,142 @@ export function resolveViewportSize(): ViewportSize {
   return {
     width: window.visualViewport?.width ?? window.innerWidth,
     height: window.visualViewport?.height ?? window.innerHeight,
+  };
+}
+
+export function isTouchOrNarrowTableViewport(viewport?: ViewportSize): boolean {
+  const width = viewport?.width ?? resolveViewportSize().width;
+  if (width > 0 && width < 768) return true;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+/** Measures the table, its `.tableWrapper` scroll frame, and the enclosing scroll viewport. */
+export function measureTableEdgeGeometry(
+  tableEl: HTMLTableElement,
+  viewport: ViewportSize,
+): TableEdgeMeasurement {
+  const box = tableEl.getBoundingClientRect();
+  const wrapperEl = tableEl.closest<HTMLElement>(".tableWrapper") ?? tableEl.parentElement;
+  const wrapperBox = wrapperEl ? wrapperEl.getBoundingClientRect() : box;
+  const scrollViewport = findClosestScrollAreaViewport(tableEl);
+  const scrollBox = scrollViewport?.getBoundingClientRect();
+
+  const containerTop = scrollBox ? Math.max(0, scrollBox.top) : 0;
+  const containerRight = scrollBox
+    ? Math.min(scrollBox.right - SCROLLBAR_CLEARANCE_PX, viewport.width - HANDLE_EDGE_PADDING)
+    : viewport.width - SCROLLBAR_CLEARANCE_PX;
+  const hasHorizontalOverflow = Boolean(
+    wrapperEl &&
+      (wrapperEl.scrollWidth > wrapperEl.clientWidth + 2 ||
+        box.width > wrapperBox.width + 2 ||
+        box.right > wrapperBox.right + 2),
+  );
+
+  return {
+    rect: {
+      left: box.left,
+      top: box.top,
+      right: box.right,
+      bottom: box.bottom,
+      width: box.width,
+      height: box.height,
+    },
+    bounds: {
+      wrapperLeft: wrapperBox.left,
+      wrapperTop: wrapperBox.top,
+      wrapperRight: wrapperBox.right,
+      wrapperBottom: wrapperBox.bottom,
+      containerTop,
+      containerRight,
+      hasHorizontalOverflow,
+    },
+  };
+}
+
+/**
+ * Places the mobile/touch pill bar outside the table's top outer border (or below it when
+ * flush with the top bar), bounded to `.tableWrapper` visible edges so it never covers cells.
+ */
+export function resolveMobileTablePillLayout(
+  bounds: TableEdgeContainerBounds,
+  viewport: ViewportSize,
+): MobileTablePillLayout {
+  const visibleLeft = Math.max(bounds.wrapperLeft, HANDLE_EDGE_PADDING);
+  const visibleRight = Math.min(
+    bounds.wrapperRight,
+    bounds.containerRight,
+    viewport.width - HANDLE_EDGE_PADDING,
+  );
+  const maxWidth = Math.max(160, visibleRight - visibleLeft);
+  const minTop = Math.max(HANDLE_EDGE_PADDING, bounds.containerTop + 4);
+  const aboveTop = bounds.wrapperTop - TOUCH_PILL_HEIGHT - TOUCH_PILL_GAP;
+
+  if (aboveTop >= minTop) {
+    return { left: visibleLeft, top: aboveTop, maxWidth, placement: "above" };
+  }
+
+  const belowTop = bounds.wrapperBottom + TOUCH_PILL_GAP;
+  const maxTop = Math.max(minTop, viewport.height - MOBILE_BOTTOM_BAR_CLEARANCE - TOUCH_PILL_HEIGHT);
+  return {
+    left: visibleLeft,
+    top: Math.min(belowTop, maxTop),
+    maxWidth,
+    placement: "below",
+  };
+}
+
+/**
+ * Computes desktop edge rail geometry: only renders the vertical right rail when outer whitespace
+ * (`rect.right + 22 <= containerRight`) exists and the table does not overflow `.tableWrapper`;
+ * otherwise docks `[ + Col ]` and `[ ... ]` cleanly above the table's top-right outer corner.
+ */
+export function resolveDesktopTableRailLayout(
+  rect: TableViewportRect,
+  bounds: TableEdgeContainerBounds,
+  viewport: ViewportSize,
+): DesktopTableRailLayout {
+  const visibleLeft = Math.max(bounds.wrapperLeft, HANDLE_EDGE_PADDING);
+  const visibleRight = Math.min(
+    bounds.wrapperRight,
+    bounds.containerRight,
+    viewport.width - HANDLE_EDGE_PADDING,
+  );
+  const minTop = Math.max(HANDLE_EDGE_PADDING, bounds.containerTop + 4);
+
+  const bottomRailTop = Math.min(bounds.wrapperBottom, rect.bottom) + 2;
+  const showBottomRail = bottomRailTop + 20 <= viewport.height;
+  const bottomRailWidth = Math.max(48, visibleRight - visibleLeft);
+
+  const columnTop = Math.max(rect.top, minTop);
+  const columnBottom = Math.min(rect.bottom, viewport.height - HANDLE_EDGE_PADDING);
+  const columnHeight = Math.max(24, columnBottom - columnTop);
+  const hasRightWhitespace =
+    !bounds.hasHorizontalOverflow && rect.right + DESKTOP_RIGHT_RAIL_CLEARANCE <= bounds.containerRight;
+  const showRightRail = hasRightWhitespace && columnBottom - columnTop >= 24;
+
+  const topAnchorY =
+    bounds.wrapperTop - 26 >= minTop
+      ? bounds.wrapperTop - 26
+      : Math.min(bounds.wrapperBottom + 4, Math.max(minTop, viewport.height - 32));
+  const menuTriggerLeft = Math.max(
+    visibleLeft,
+    Math.min(rect.right, bounds.containerRight) - 24,
+  );
+  const topDockRight = Math.max(visibleLeft + 60, visibleRight);
+
+  return {
+    bottomRailLeft: visibleLeft,
+    bottomRailTop,
+    bottomRailWidth,
+    showBottomRail,
+    showRightRail,
+    rightRailLeft: rect.right + 4,
+    columnTop,
+    columnHeight,
+    topAnchorY,
+    menuTriggerLeft,
+    topDockRight,
   };
 }
 

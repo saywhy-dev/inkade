@@ -8,8 +8,8 @@ import type {
 } from "@inkade/core";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
-import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
 import { useUserPreferences } from "../../shell/preferences-store.ts";
+import type { ActiveFilterRule } from "../../shell/unified-filter-logic.ts";
 import {
   countActiveTaskFilters,
   DEFAULT_TASK_FILTER_STATE,
@@ -17,6 +17,7 @@ import {
   serializeTaskFilterToUrl,
   type TaskFilterState,
 } from "../task-filters.ts";
+import { serializeTaskFilterUrlParam } from "../tasks-filter-rules.ts";
 import type {
   QuickAddPreset,
   TaskGroupFilter,
@@ -26,7 +27,6 @@ import type {
   TasksViewUrlState,
   TasksWorkspaceMode,
 } from "../types.ts";
-import { useTasksSavedViewMutations } from "./useTasksSavedViewMutations.ts";
 
 function useTasksDisplayModeState(params: {
   readonly initialViewMode?: TasksWorkspaceMode | undefined;
@@ -179,14 +179,24 @@ function useTasksFilterFieldSetters(params: {
   );
 }
 
+function buildSavedViewNavigationPatch(
+  restored: ReturnType<typeof deserializeSavedViewTaskFilter>,
+): Partial<TasksViewUrlState> {
+  return {
+    view: restored.viewMode,
+    boardGroup: restored.boardGroup,
+    group: restored.group,
+    status: restored.resolvedStatus,
+    filter: serializeTaskFilterUrlParam(restored.filterRules),
+    ...serializeTaskFilterToUrl(restored.filterState),
+  };
+}
+
 export function useTasksFilterAndUrlState({
-  t,
   initialViewMode,
   urlState,
   onUrlStateChange,
-}: Pick<TasksViewProps, "initialViewMode" | "urlState" | "onUrlStateChange"> & {
-  readonly t: SharedI18nTranslateFn;
-}) {
+}: Pick<TasksViewProps, "initialViewMode" | "urlState" | "onUrlStateChange">) {
   const display = useTasksDisplayModeState({ initialViewMode, urlState, onUrlStateChange });
   const [activeSavedViewId, setActiveSavedViewId] = useState<SavedViewId | null>(null);
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
@@ -219,25 +229,24 @@ export function useTasksFilterAndUrlState({
 
   const currentTag = filterState.tag ?? "";
   const fieldSetters = useTasksFilterFieldSetters({ currentTag, setLocalFilters, onUrlStateChange });
-  const savedViews = useTasksSavedViewMutations({
-    t,
-    activeSavedViewId,
-    setActiveSavedViewId,
-    filterState,
-    viewMode: display.viewMode,
-    boardGroupBy: display.boardGroupBy,
-    groupFilter: display.groupFilter,
-    statusFilter: display.statusFilter,
-  });
 
   const applyTaskSavedView = useCallback(
-    (view: SavedView | null) => {
+    (view: SavedView | null): readonly ActiveFilterRule[] => {
       if (!view) {
         setActiveSavedViewId(null);
         setLocalFilters(DEFAULT_TASK_FILTER_STATE);
-        display.updatePreferences({ tasks: { viewMode: "list", boardGroupBy: "schedule", groupFilter: "today", statusFilter: "open" } });
-        onUrlStateChange?.({ view: "list", boardGroup: "schedule", group: "today", status: "open", ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE) });
-        return;
+        display.updatePreferences({
+          tasks: { viewMode: "list", boardGroupBy: "schedule", groupFilter: "today", statusFilter: "open" },
+        });
+        onUrlStateChange?.({
+          view: "list",
+          boardGroup: "schedule",
+          group: "today",
+          status: "open",
+          filter: undefined,
+          ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE),
+        });
+        return [];
       }
       const restored = deserializeSavedViewTaskFilter(view.filter.taskFilter ?? {});
       setActiveSavedViewId(view.id);
@@ -250,13 +259,8 @@ export function useTasksFilterAndUrlState({
           statusFilter: restored.resolvedStatus,
         },
       });
-      onUrlStateChange?.({
-        view: restored.viewMode,
-        boardGroup: restored.boardGroup,
-        group: restored.group,
-        status: restored.resolvedStatus,
-        ...serializeTaskFilterToUrl(restored.filterState),
-      });
+      onUrlStateChange?.(buildSavedViewNavigationPatch(restored));
+      return restored.filterRules;
     },
     [display, onUrlStateChange],
   );
@@ -265,7 +269,12 @@ export function useTasksFilterAndUrlState({
     setActiveSavedViewId(null);
     setLocalFilters(DEFAULT_TASK_FILTER_STATE);
     display.updatePreferences({ tasks: { groupFilter: "all", statusFilter: "open" } });
-    onUrlStateChange?.({ group: "all", status: "open", ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE) });
+    onUrlStateChange?.({
+      group: "all",
+      status: "open",
+      filter: undefined,
+      ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE),
+    });
   }, [display, onUrlStateChange]);
 
   return useMemo(
@@ -281,7 +290,7 @@ export function useTasksFilterAndUrlState({
       filterPopoverOpen,
       setFilterPopoverOpen,
       activeSavedViewId,
-      ...savedViews,
+      setActiveSavedViewId,
       applyTaskSavedView,
       clearAllTaskFilters,
     }),
@@ -292,7 +301,6 @@ export function useTasksFilterAndUrlState({
       fieldSetters,
       filterPopoverOpen,
       activeSavedViewId,
-      savedViews,
       applyTaskSavedView,
       clearAllTaskFilters,
     ],

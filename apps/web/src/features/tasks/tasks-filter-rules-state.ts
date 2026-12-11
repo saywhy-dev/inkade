@@ -13,10 +13,12 @@ import {
 import {
   buildTaskSeedRules,
   deriveTaskRuleScalars,
+  normalizeTaskRules,
+  parseTaskFilterUrlParam,
+  serializeTaskFilterUrlParam,
   TASK_RULE_ENGINE,
   TASK_RULE_PRIORITY,
   TASK_RULE_SPACE,
-  TASK_RULE_STATUS,
   TASK_RULE_TAG,
   type TaskRuleScalars,
 } from "./tasks-filter-rules.ts";
@@ -52,21 +54,6 @@ function replaceRule(
   return value ? [...without, { dimensionId, operator: "is", values: [value] }] : without;
 }
 
-/** `open` is the Tasks default status, so an explicit single `is open` rule is the same as no rule. */
-function normalizeTaskRules(
-  rules: readonly ActiveFilterRule[],
-): readonly ActiveFilterRule[] {
-  return rules.filter(
-    (rule) =>
-      !(
-        rule.dimensionId === TASK_RULE_STATUS &&
-        rule.operator === "is" &&
-        rule.values.length === 1 &&
-        rule.values[0] === "open"
-      ),
-  );
-}
-
 /** URL spelling is the persisted one (`done`), while the rule layer uses `completed`. */
 function toUrlStatus(status: TaskStatusFilter): TasksViewUrlState["status"] {
   if (status === "completed") return "done";
@@ -80,7 +67,7 @@ function fromUrlStatus(status: TasksViewUrlState["status"]): TaskStatusFilter {
   return "open";
 }
 
-function buildUrlPatch(rules: readonly ActiveFilterRule[]): Partial<TasksViewUrlState> {
+export function buildTaskRulesUrlPatch(rules: readonly ActiveFilterRule[]): Partial<TasksViewUrlState> {
   const scalars = deriveTaskRuleScalars(rules);
   return {
     status: toUrlStatus(scalars.statusFilter),
@@ -88,6 +75,7 @@ function buildUrlPatch(rules: readonly ActiveFilterRule[]): Partial<TasksViewUrl
     engine: scalars.sourceEngineFilter ?? undefined,
     space: scalars.spaceFilter ?? undefined,
     tag: scalars.tagFilter ? scalars.tagFilter : undefined,
+    filter: serializeTaskFilterUrlParam(rules),
   };
 }
 
@@ -115,68 +103,103 @@ function useAdoptExternalTaskRules(params: {
   readonly externalKey: string;
   readonly derivedKey: string;
   readonly pendingKeyRef: { current: boolean };
+  readonly skipNextExternalChangeRef: { current: boolean };
   readonly setOverride: (next: readonly ActiveFilterRule[] | null) => void;
 }): void {
-  const { derivedKey, externalKey, override, pendingKeyRef, setOverride } = params;
+  const {
+    derivedKey,
+    externalKey,
+    override,
+    pendingKeyRef,
+    skipNextExternalChangeRef,
+    setOverride,
+  } = params;
   const prevExternalKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (override === null) return;
+    if (override === null) {
+      prevExternalKeyRef.current = externalKey;
+      skipNextExternalChangeRef.current = false;
+      return;
+    }
     const changed = prevExternalKeyRef.current !== null && prevExternalKeyRef.current !== externalKey;
     prevExternalKeyRef.current = externalKey;
     if (derivedKey === externalKey) {
       pendingKeyRef.current = false;
+      skipNextExternalChangeRef.current = false;
       return;
     }
+    if (skipNextExternalChangeRef.current) return;
     if (pendingKeyRef.current && !changed) return;
     pendingKeyRef.current = false;
     setOverride(null);
-  }, [derivedKey, externalKey, override, pendingKeyRef, setOverride]);
+  }, [derivedKey, externalKey, override, pendingKeyRef, setOverride, skipNextExternalChangeRef]);
 }
 
-/**
- * Canonical Tasks filter-rule layer: multi-select (`is_any_of`) and exclusion (`is_not`) coexist
- * with the legacy scalar contract (server pushdown, saved views, URL params). Scalars keep working
- * for single selections; richer rules are enforced client-side and restored from the session.
- */
-export function useTaskFilterRules({
-  filterState,
-  activeSavedViewId,
-  isUrlControlled,
-  urlState,
-  onUrlStateChange,
-  scalarSetters,
-}: UseTaskFilterRulesOptions) {
-  const seedRules = useMemo(() => buildTaskSeedRules(filterState), [filterState]);
-  const pendingKeyRef = useRef<boolean>(false);
-  const [override, setOverride] = useState<readonly ActiveFilterRule[] | null>(() => {
-    const persisted = readPersistedTaskRules();
-    return persisted.length > 0 ? persisted : null;
-  });
-  const rules = override ?? seedRules;
-  const scalars: TaskRuleScalars = useMemo(() => deriveTaskRuleScalars(rules), [rules]);
+function useSyncTaskRulesWithUrl(params: {
+  readonly isUrlControlled: boolean;
+  readonly urlState: TasksViewUrlState | undefined;
+  readonly rules: readonly ActiveFilterRule[];
+  readonly override: readonly ActiveFilterRule[] | null;
+  readonly scalars: TaskRuleScalars;
+  readonly onUrlStateChange: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
+  readonly pendingKeyRef: { current: boolean };
+  readonly skipNextExternalChangeRef: { current: boolean };
+  readonly setOverride: (next: readonly ActiveFilterRule[] | null) => void;
+}): void {
+  const {
+    isUrlControlled,
+    onUrlStateChange,
+    override,
+    pendingKeyRef,
+    rules,
+    scalars,
+    setOverride,
+    skipNextExternalChangeRef,
+    urlState,
+  } = params;
+  const prevUrlFilterRef = useRef<string | undefined>(urlState?.filter);
 
-  const commit = useCallback((next: readonly ActiveFilterRule[]) => {
-    setOverride(next);
-    persistTaskRules(next);
-    pendingKeyRef.current = true;
-  }, []);
+  useEffect(() => {
+    if (!isUrlControlled) return;
+    if (urlState?.filter === prevUrlFilterRef.current) return;
+    prevUrlFilterRef.current = urlState?.filter;
+    const incoming = urlState?.filter ?? "";
+    const currentEncoded = serializeTaskFilterUrlParam(rules) ?? "";
+    if (incoming === currentEncoded) {
+      pendingKeyRef.current = false;
+      skipNextExternalChangeRef.current = false;
+      return;
+    }
+    if (pendingKeyRef.current) return;
+    const urlRules = parseTaskFilterUrlParam(urlState?.filter);
+    setOverride(urlRules.length > 0 ? urlRules : null);
+    persistTaskRules(urlRules);
+  }, [isUrlControlled, pendingKeyRef, rules, setOverride, skipNextExternalChangeRef, urlState?.filter]);
 
-  const resetTaskRules = useCallback(() => {
-    setOverride(null);
-    persistTaskRules([]);
-  }, []);
+  const urlRuleFilter = urlState?.filter ?? "";
+  const derivedFilterParam = serializeTaskFilterUrlParam(rules) ?? "";
+  const urlScalarKey = isUrlControlled
+    ? `${fromUrlStatus(urlState?.status)}|${urlState?.priority ?? ""}|${
+        urlState?.engine ?? ""
+      }|${urlState?.space ?? ""}|${urlState?.tag ?? ""}|${urlRuleFilter}`
+    : "";
+  const derivedUrlKey = `${scalars.statusFilter}|${scalars.priorityFilter ?? ""}|${
+    scalars.sourceEngineFilter ?? ""
+  }|${scalars.spaceFilter ?? ""}|${scalars.tagFilter}|${derivedFilterParam}`;
+  useEffect(() => {
+    if (!isUrlControlled || override === null) return;
+    if (derivedUrlKey === urlScalarKey) return;
+    onUrlStateChange?.(buildTaskRulesUrlPatch(rules));
+  }, [derivedUrlKey, isUrlControlled, onUrlStateChange, override, rules, urlScalarKey]);
+}
 
-  const setFilterRules = useCallback(
-    (next: readonly ActiveFilterRule[]) => {
-      const normalized = normalizeTaskRules(next);
-      commit(normalized);
-      const nextScalars = deriveTaskRuleScalars(normalized);
-      scalarSetters.setStatusFilter(nextScalars.statusFilter);
-      onUrlStateChange?.(buildUrlPatch(normalized));
-    },
-    [commit, onUrlStateChange, scalarSetters],
-  );
-
+function useTaskRuleScalarSetters(params: {
+  readonly rules: readonly ActiveFilterRule[];
+  readonly scalars: TaskRuleScalars;
+  readonly commit: (next: readonly ActiveFilterRule[]) => void;
+  readonly scalarSetters: UseTaskFilterRulesOptions["scalarSetters"];
+}) {
+  const { commit, rules, scalars, scalarSetters } = params;
   const setPriorityFilter = useCallback(
     (next: TaskPriority | null) => {
       scalarSetters.setPriorityFilter(next);
@@ -208,9 +231,79 @@ export function useTaskFilterRules({
     },
     [commit, rules, scalarSetters, scalars.tagFilter],
   );
+  return { setPriorityFilter, setSourceEngineFilter, setSpaceFilter, setTagFilter };
+}
 
-  // Adopt genuine external changes (deep links, sidebar nav, saved-view apply) instead of letting a
-  // stale session rule set mask them — but never undo a local change while the router catches up.
+/**
+ * Canonical Tasks filter-rule layer: multi-select (`is_any_of`) and exclusion (`is_not`) coexist
+ * with the legacy scalar contract (server pushdown, saved views, URL params `?filter=`).
+ */
+export function useTaskFilterRules({
+  filterState,
+  activeSavedViewId,
+  isUrlControlled,
+  urlState,
+  onUrlStateChange,
+  scalarSetters,
+}: UseTaskFilterRulesOptions) {
+  const seedRules = useMemo(() => buildTaskSeedRules(filterState), [filterState]);
+  const pendingKeyRef = useRef<boolean>(false);
+  const skipNextExternalChangeRef = useRef<boolean>(false);
+  const [override, setOverride] = useState<readonly ActiveFilterRule[] | null>(() => {
+    const urlRules = parseTaskFilterUrlParam(urlState?.filter);
+    if (urlRules.length > 0) {
+      persistTaskRules(urlRules);
+      return urlRules;
+    }
+    const persisted = readPersistedTaskRules();
+    return persisted.length > 0 ? persisted : null;
+  });
+  const rules = override ?? seedRules;
+  const scalars: TaskRuleScalars = useMemo(() => deriveTaskRuleScalars(rules), [rules]);
+
+  const commit = useCallback((next: readonly ActiveFilterRule[]) => {
+    setOverride(next);
+    persistTaskRules(next);
+    pendingKeyRef.current = true;
+  }, []);
+
+  const resetTaskRules = useCallback(() => {
+    skipNextExternalChangeRef.current = false;
+    pendingKeyRef.current = false;
+    setOverride(null);
+    persistTaskRules([]);
+  }, []);
+
+  const applySavedRuleSet = useCallback(
+    (next: readonly ActiveFilterRule[]) => {
+      const normalized = normalizeTaskRules(next);
+      skipNextExternalChangeRef.current = true;
+      if (normalized.length === 0) {
+        setOverride(null);
+        persistTaskRules([]);
+        pendingKeyRef.current = true;
+        return;
+      }
+      commit(normalized);
+    },
+    [commit],
+  );
+
+  const setFilterRules = useCallback(
+    (next: readonly ActiveFilterRule[]) => {
+      const normalized = normalizeTaskRules(next);
+      commit(normalized);
+      if (isUrlControlled && onUrlStateChange) {
+        onUrlStateChange(buildTaskRulesUrlPatch(normalized));
+        return;
+      }
+      scalarSetters.setStatusFilter(deriveTaskRuleScalars(normalized).statusFilter);
+    },
+    [commit, isUrlControlled, onUrlStateChange, scalarSetters],
+  );
+
+  const ruleScalarSetters = useTaskRuleScalarSetters({ rules, scalars, commit, scalarSetters });
+
   const externalKey = `${activeSavedViewId ?? ""}|${filterState.status}|${
     filterState.priority ?? ""
   }|${filterState.sourceEngine ?? ""}|${filterState.spaceId ?? ""}|${
@@ -226,32 +319,27 @@ export function useTaskFilterRules({
     externalKey,
     derivedKey,
     pendingKeyRef,
+    skipNextExternalChangeRef,
     setOverride,
   });
-
-  // Keep the URL truthful when the browser lands on a multi/exclude rule set restored from session.
-  const urlScalarKey = isUrlControlled
-    ? `${fromUrlStatus(urlState?.status)}|${urlState?.priority ?? ""}|${
-        urlState?.engine ?? ""
-      }|${urlState?.space ?? ""}|${urlState?.tag ?? ""}`
-    : "";
-  const derivedUrlKey = `${scalars.statusFilter}|${scalars.priorityFilter ?? ""}|${
-    scalars.sourceEngineFilter ?? ""
-  }|${scalars.spaceFilter ?? ""}|${scalars.tagFilter}`;
-  useEffect(() => {
-    if (!isUrlControlled || override === null) return;
-    if (derivedUrlKey === urlScalarKey) return;
-    onUrlStateChange?.(buildUrlPatch(rules));
-  }, [derivedUrlKey, isUrlControlled, onUrlStateChange, override, rules, urlScalarKey]);
+  useSyncTaskRulesWithUrl({
+    isUrlControlled,
+    urlState,
+    rules,
+    override,
+    scalars,
+    onUrlStateChange,
+    pendingKeyRef,
+    skipNextExternalChangeRef,
+    setOverride,
+  });
 
   return {
     filterRules: rules,
     setFilterRules,
+    applySavedRuleSet,
     resetTaskRules,
     scalars,
-    setPriorityFilter,
-    setSourceEngineFilter,
-    setSpaceFilter,
-    setTagFilter,
+    ...ruleScalarSetters,
   };
 }

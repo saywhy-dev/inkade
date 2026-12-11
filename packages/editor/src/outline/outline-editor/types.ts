@@ -31,6 +31,11 @@ export type OutlineDeferTarget = "tomorrow" | "next_monday";
 
 export interface ProseMirrorOutlineEditorHandle {
   readonly focusStart: () => void;
+  readonly toggleTodoById: (nodeId: string) => boolean;
+  readonly toggleCollapseById: (nodeId: string) => boolean;
+  readonly indentNodeById: (nodeId: string) => boolean;
+  readonly outdentNodeById: (nodeId: string) => boolean;
+  readonly deleteNodeById: (nodeId: string) => boolean;
 }
 
 export interface ProseMirrorOutlineEditorProps {

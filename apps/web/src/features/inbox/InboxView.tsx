@@ -1,7 +1,6 @@
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import {
   Button,
-  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -16,7 +15,7 @@ import {
 } from "@inkade/ui";
 import { AlertTriangleIcon, CalendarIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import {
@@ -25,10 +24,11 @@ import {
 } from "../shell/UnifiedFilterBuilder.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
 import { InboxQueueSection } from "./InboxQueueSection.tsx";
-import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams } from "./types.ts";
+import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams, UnifiedInboxItem } from "./types.ts";
 import { useInboxTriage } from "./useInboxTriage.ts";
 
 export type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams };
@@ -94,27 +94,14 @@ function InboxEmptyOrErrorState({
 function InboxHeaderActions({
   triage,
   hasEmptyQueueError,
-  filterSlot,
 }: {
   readonly triage: ReturnType<typeof useInboxTriage>;
   readonly hasEmptyQueueError: boolean;
-  readonly filterSlot?: React.ReactNode | undefined;
 }): React.ReactElement | null {
   const { t } = triage;
   if (triage.isReadOnly) return null;
   return (
     <div className="flex items-center gap-1">
-      {filterSlot}
-      <Button
-        aria-pressed={triage.unreadOnly}
-        className={cn(triage.unreadOnly && "text-foreground")}
-        onClick={() => triage.setUnreadOnly((prev) => !prev)}
-        size="xs"
-        title={t("inbox.unreadOnlyToggle")}
-        variant={triage.unreadOnly ? "secondary" : "ghost"}
-      >
-        <span>{t("inbox.unreadOnlyToggle")}</span>
-      </Button>
       <Menu>
         <MenuTrigger
           render={
@@ -139,6 +126,7 @@ function InboxHeaderActions({
 
 export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
+  const [customSnoozeItem, setCustomSnoozeItem] = useState<UnifiedInboxItem | null>(null);
   const triage = useInboxTriage({ ...props, scrollToIndexRef });
   const { t } = triage;
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
@@ -152,15 +140,6 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
     <ViewHeaderBar
       actions={
         <InboxHeaderActions
-          filterSlot={
-            <UnifiedFilterTrigger
-              compact
-              dimensions={filterDimensions}
-              onChangeRules={triage.setFilterRules}
-              rules={triage.filterRules}
-              testId="inbox-filter-trigger"
-            />
-          }
           hasEmptyQueueError={hasEmptyQueueError}
           triage={triage}
         />
@@ -196,7 +175,17 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
         ) : (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             <InboxQueueSection
+              filterSlot={
+                <UnifiedFilterTrigger
+                  compact
+                  dimensions={filterDimensions}
+                  onChangeRules={triage.setFilterRules}
+                  rules={triage.filterRules}
+                  testId="inbox-filter-trigger"
+                />
+              }
               hasFilteredOutItems={hasFilteredOutItems}
+              onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
               scrollToIndexRef={scrollToIndexRef}
               triage={triage}
             />
@@ -210,6 +199,13 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           </div>
         )}
         <DispatchAdeDialog onClose={() => triage.setDispatchTarget(null)} target={triage.dispatchTarget} />
+        <InboxCustomSnoozeDialog
+          item={customSnoozeItem}
+          onClose={() => setCustomSnoozeItem(null)}
+          onConfirmSnooze={(item, untilIso) => triage.snoozeItemMutation.mutate({ item, untilIso })}
+          pending={triage.snoozeItemMutation.isPending}
+          todayStr={triage.todayStr}
+        />
       </div>
     </WorkspaceLayout>
   );

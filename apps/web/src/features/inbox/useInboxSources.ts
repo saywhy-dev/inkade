@@ -28,7 +28,7 @@ import { buildDocLatestBatchMap } from "./useInboxAgentControl.ts";
 export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   const whoamiQuery = useInkadeWhoami();
   const isAdminPrincipal =
-    whoamiQuery.data?.scope.permission === "admin" && whoamiQuery.data?.scope.spaceIds === "*";
+    whoamiQuery.data?.scope?.permission === "admin" && whoamiQuery.data?.scope?.spaceIds === "*";
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const inboxSpaceId = useMemo(

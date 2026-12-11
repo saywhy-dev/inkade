@@ -84,6 +84,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
         label: t(SURFACE_THEME_LABEL_KEYS[theme]),
         icon: SURFACE_THEME_ICONS[theme],
         keywords: [theme],
+        active: theme === surfaceTheme,
         onSelect: () => setSurfaceTheme(theme),
       })),
     },
@@ -99,7 +100,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
         label: accentLabels[preset],
         icon: <PaletteIcon className="size-4" />,
         keywords: ["accent", preset],
-        ...(preset === accent ? { description: t("command.modeKeyword") } : {}),
+        active: preset === accent,
         onSelect: () => setAccent(preset),
       })),
     },
@@ -126,6 +127,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
           />
         ),
         keywords: [id],
+        active: id === skinId,
         onSelect: () => setSkinId(id),
       })),
     });
@@ -133,6 +135,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
 
   if (params.setIconPackPreference) {
     const setIconPackPreference = params.setIconPackPreference;
+    const iconPackPref = params.iconPackPreference ?? "auto";
     actions.push({
       id: "icon-pack-submenu",
       label: t("cmdk.switchIconPack"),
@@ -146,6 +149,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
           label: t("settings.iconPackAuto"),
           icon: <SparklesIcon className="size-4" />,
           keywords: ["auto", "match", ...commandKeywords(t, "cmdk.keywordIconPackAuto")],
+          active: iconPackPref === "auto",
           onSelect: () => setIconPackPreference("auto"),
         },
         ...INKADE_ICON_PACK_IDS.map((id: InkadeIconPackId) => ({
@@ -159,6 +163,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
             />
           ),
           keywords: [id],
+          active: id === iconPackPref,
           onSelect: () => setIconPackPreference(id),
         })),
       ],

@@ -375,6 +375,12 @@ describe("command palette shared surfaces", () => {
         { label: "sub panel bar" },
       );
       expect(subPanelBar.textContent).toContain("Change surface theme");
+      // Sub-panel hides parent search-mode toggle and split hint, updates placeholder, and focuses input.
+      const subInput = harness!.document.body.querySelector<HTMLInputElement>("[cmdk-input]");
+      expect(subInput?.getAttribute("placeholder")).toBe("Filter Change surface theme…");
+      expect(harness!.document.activeElement).toBe(subInput);
+      expect(harness!.document.body.textContent).not.toContain("⌘⇧K");
+      expect(harness!.document.body.textContent).not.toContain("⇧⏎");
       // The palette stays open and swaps the list instead of navigating away.
       expect(opened).toEqual([]);
       expect(harness!.document.body.textContent).toContain("Switch to Dark");
@@ -386,6 +392,60 @@ describe("command palette shared surfaces", () => {
       click(subItem);
       expect(applied).toEqual(["dark"]);
       expect(opened).toContain(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders active checkmarks in sub-panels and returns via ArrowLeft on empty query", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+
+    function Harness(): React.ReactElement {
+      const [query, setQuery] = useState("theme");
+      const submenuAction: CommandPaletteAction = {
+        id: "surface-theme-submenu",
+        label: "Change surface theme…",
+        alwaysShow: true,
+        onSelect: () => {},
+        submenu: [
+          { id: "surface-light", label: "Switch to Light", active: true, onSelect: () => {} },
+          { id: "surface-dark", label: "Switch to Dark", onSelect: () => {} },
+        ],
+      };
+      return (
+        <CommandPalette
+          actions={[submenuAction]}
+          onOpenChange={() => {}}
+          onQueryChange={setQuery}
+          open
+          query={query}
+        />
+      );
+    }
+
+    const handle = await renderWithApp(<Harness />, { container: harness!.container });
+    try {
+      await waitForCondition(() => harness!.document.body.querySelector('[role="dialog"]'), {
+        label: "command dialog",
+      });
+      const rootItem = [...harness!.document.body.querySelectorAll<HTMLElement>('[cmdk-item], [role="option"]')].find(
+        (item) => item.textContent?.includes("Change surface theme"),
+      );
+      click(rootItem);
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]'),
+        { label: "sub panel bar" },
+      );
+      const input = harness!.document.body.querySelector<HTMLInputElement>("[cmdk-input]");
+      expect(input?.value).toBe("");
+      expect(harness!.document.body.querySelector('[data-testid="command-entry-active-check"]')).not.toBeNull();
+
+      const target = harness!.document.body.querySelector("[cmdk-root]")!;
+      act(() => {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      });
+      expect(harness!.document.body.querySelector('[data-testid="command-subpanel-bar"]')).toBeNull();
     } finally {
       await handle.unmount();
     }

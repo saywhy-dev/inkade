@@ -2,7 +2,7 @@ import type { Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RssPanel } from "./backup/RssPanel.tsx";
 import { WebhookPanel } from "./backup/WebhookPanel.tsx";
 import { BackupIngestAudioPanel } from "./BackupIngestAudioPanel.tsx";
@@ -24,8 +24,12 @@ export function BackupIngestTab({ activeSpaces }: BackupIngestTabProps): React.R
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const [ingestTab, setIngestTab] = useState<IngestTabId>("rss");
-  // A search hit for a specific ingest source opens that source's tab before scrolling to it.
   const forcedTab = highlightedSettingId ? TAB_BY_SETTING_ID[highlightedSettingId] : undefined;
+
+  useEffect(() => {
+    if (forcedTab) setIngestTab(forcedTab);
+  }, [forcedTab]);
+
   const activeTab = forcedTab ?? ingestTab;
 
   return (
@@ -51,15 +55,21 @@ export function BackupIngestTab({ activeSpaces }: BackupIngestTabProps): React.R
         </SegmentedControl>
       </div>
 
-      <div data-setting-id="integrations-rss">
-        {activeTab === "rss" && <RssPanel activeSpaces={activeSpaces} />}
-      </div>
-      <div data-setting-id="integrations-webhook">
-        {activeTab === "webhooks" && <WebhookPanel />}
-      </div>
-      <div data-setting-id="integrations-audio">
-        {activeTab === "audio" && <BackupIngestAudioPanel />}
-      </div>
+      {activeTab === "rss" ? (
+        <div className="-m-2 rounded-lg p-2" data-setting-id="integrations-rss">
+          <RssPanel activeSpaces={activeSpaces} />
+        </div>
+      ) : null}
+      {activeTab === "webhooks" ? (
+        <div className="-m-2 rounded-lg p-2" data-setting-id="integrations-webhook">
+          <WebhookPanel />
+        </div>
+      ) : null}
+      {activeTab === "audio" ? (
+        <div className="-m-2 rounded-lg p-2" data-setting-id="integrations-audio">
+          <BackupIngestAudioPanel />
+        </div>
+      ) : null}
     </section>
   );
 }

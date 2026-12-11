@@ -84,6 +84,7 @@ export interface TaskMetaBadgesProps {
   readonly space?: Space | undefined;
   readonly compact?: boolean | undefined;
   readonly showDetails?: boolean | undefined;
+  readonly singleLine?: boolean | undefined;
   readonly isOverdue: boolean;
   readonly isToday: boolean;
   readonly isTomorrow: boolean;
@@ -226,7 +227,10 @@ function TaskContextBadgesGroup({
 
       {showDetails && (
         <button
-          className={cn("inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground", !compact && "sm:max-w-56")}
+          className={cn(
+            "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
+            compact ? "max-w-[240px]" : "sm:max-w-56",
+          )}
           onClick={(e) => {
             e.stopPropagation();
             onJumpToContext?.(item);
@@ -258,9 +262,18 @@ function TaskContextBadgesGroup({
 }
 
 export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
-  const { compact = false, showDetails = true, isOverdue, isToday, isTomorrow, timing, ...rest } = props;
+  const { compact = false, showDetails = true, singleLine = false, isOverdue, isToday, isTomorrow, timing, ...rest } = props;
   return (
-    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground", compact ? "mt-0.5" : "mt-1")}>
+    <div
+      className={cn(
+        "flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground",
+        singleLine
+          ? "mt-0 justify-end sm:flex-nowrap"
+          : compact
+            ? "mt-0.5"
+            : "mt-1",
+      )}
+    >
       <TaskTimingBadgesGroup isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow} item={rest.item} timing={timing} />
       <TaskContextBadgesGroup {...rest} compact={compact} showDetails={showDetails} />
     </div>

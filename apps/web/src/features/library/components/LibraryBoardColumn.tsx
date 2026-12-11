@@ -24,8 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
 import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
-import { getDocumentExcerpt } from "../../shell/typed-properties.ts";
-import { extractDocPriority } from "../document-presenters.ts";
+import { extractDocPriority, presentLibraryExcerpt } from "../document-presenters.ts";
 
 export interface BoardColumnSpec {
   readonly key: string;
@@ -79,7 +78,7 @@ function DraggableBoardCard({
   const [dragging, setDragging] = useState(false);
   const docPriority = extractDocPriority(doc);
   const priorityStyle = getTaskPriorityStyle(docPriority);
-  const cleanExcerpt = getDocumentExcerpt(doc, 140);
+  const cleanExcerpt = presentLibraryExcerpt(doc, 140);
   const hasSchemaPriority =
     cardSchemaFields.some((f) => f.key === "priority") &&
     doc.properties?.priority !== undefined &&

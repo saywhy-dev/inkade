@@ -21,7 +21,7 @@ export function TaskLeadingBatchToggle({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="mt-0.5 flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+    <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
       <button
         aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
         aria-pressed={checkedForBatch}

@@ -90,6 +90,81 @@ function TasksPaginationFooter({
   );
 }
 
+function TasksBoardContentSection({
+  state,
+  schedulePendingNodeId,
+}: {
+  readonly state: TasksWorkspaceState;
+  readonly schedulePendingNodeId: OutlineNodeId | null | undefined;
+}): React.ReactElement {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <TasksBoardView
+        activeTagFilter={state.tagFilter || undefined}
+        groupBy={state.boardGroupBy}
+        onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
+        onConvertToDoc={state.handleConvertTaskToDoc}
+        onDeleteTask={state.handleDeleteTask}
+        onDispatchAde={(item) =>
+          dispatchOrOpenThreadDialog(
+            {
+              documentId: item.document.id,
+              documentTitle: item.document.title,
+              nodeId: item.node.id,
+              excerpt: item.node.contentText || item.node.contentMarkdown,
+            },
+            state.setDispatchTarget,
+          )
+        }
+        onGroupByChange={state.setBoardGroupBy}
+        onJumpToContext={state.handleJumpToContext}
+        onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
+        onOpenBinding={(b) => openBindingInHostOrTab(b)}
+        onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
+        onPriorityPickerOpenChange={(nodeId, open) => {
+          if (open) {
+            state.setSelectedNodeId(nodeId);
+            state.setPriorityPickerNodeId(nodeId);
+          } else if (state.priorityPickerNodeId === nodeId) {
+            state.setPriorityPickerNodeId(null);
+          }
+        }}
+        onQuickAddToColumn={
+          state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })
+        }
+        onSchedulePopoverOpenChange={(nodeId, open) => {
+          if (open) {
+            state.setSelectedNodeId(nodeId);
+            state.setWhenOpenNodeId(nodeId);
+          } else if (state.whenOpenNodeId === nodeId) {
+            state.setWhenOpenNodeId(null);
+          }
+        }}
+        onSelectTask={(nodeId) => state.setSelectedNodeId(nodeId)}
+        onToggleComplete={(item, nextChecked) =>
+          state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+        }
+        onToggleSubtask={(subtaskId, nextChecked) =>
+          state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
+        }
+        onUpdateSchedule={(item, patch) =>
+          state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
+        }
+        priorityPickerNodeId={state.priorityPickerNodeId}
+        readonly={state.isReadOnly}
+        rowRefs={state.rowRefs}
+        schedulePendingNodeId={schedulePendingNodeId}
+        schedulePopoverNodeId={state.whenOpenNodeId}
+        selectedNodeId={state.selectedNodeId}
+        spacesById={state.spaceById}
+        tasks={state.filteredTasks}
+        todayDate={state.todayStr}
+      />
+      <TasksPaginationFooter className="shrink-0 py-2" state={state} />
+    </div>
+  );
+}
+
 export function TasksWorkspaceContent({
   state,
   scrollToNodeIdRef,
@@ -105,49 +180,7 @@ export function TasksWorkspaceContent({
     : null;
 
   if (state.viewMode === "board") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <TasksBoardView
-          activeTagFilter={state.tagFilter || undefined}
-          groupBy={state.boardGroupBy}
-          onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
-          onDispatchAde={(item) =>
-            dispatchOrOpenThreadDialog(
-              {
-                documentId: item.document.id,
-                documentTitle: item.document.title,
-                nodeId: item.node.id,
-                excerpt: item.node.contentText || item.node.contentMarkdown,
-              },
-              state.setDispatchTarget,
-            )
-          }
-          onConvertToDoc={state.handleConvertTaskToDoc}
-          onDeleteTask={state.handleDeleteTask}
-          onGroupByChange={state.setBoardGroupBy}
-          onJumpToContext={state.handleJumpToContext}
-          onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
-          onOpenBinding={(b) => openBindingInHostOrTab(b)}
-          onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
-          onQuickAddToColumn={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
-          onToggleComplete={(item, nextChecked) =>
-            state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
-          }
-          onToggleSubtask={(subtaskId, nextChecked) =>
-            state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
-          }
-          onUpdateSchedule={(item, patch) =>
-            state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
-          }
-          readonly={state.isReadOnly}
-          schedulePendingNodeId={schedulePendingNodeId}
-          spacesById={state.spaceById}
-          tasks={state.filteredTasks}
-          todayDate={state.todayStr}
-        />
-        <TasksPaginationFooter className="shrink-0 py-2" state={state} />
-      </div>
-    );
+    return <TasksBoardContentSection schedulePendingNodeId={schedulePendingNodeId} state={state} />;
   }
 
   if (state.viewMode === "agenda") {

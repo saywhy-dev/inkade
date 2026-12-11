@@ -23,6 +23,7 @@ interface DocumentPaletteContext {
   readonly documentUrl: string;
   readonly title: string;
   readonly pinned: boolean;
+  readonly currentSpaceId?: Space["id"] | undefined;
   readonly spaces: readonly Space[];
   readonly invalidate: () => Promise<void>;
   readonly copyText: (text: string) => Promise<void>;
@@ -40,10 +41,11 @@ function buildCopyText(t: CommandTranslateFn) {
 }
 
 function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentCommandActionHandlers {
-  const { client, documentId, documentUrl, title, pinned, spaces, invalidate, copyText, t } = ctx;
+  const { client, documentId, documentUrl, title, pinned, currentSpaceId, spaces, invalidate, copyText, t } = ctx;
   return {
     title,
     pinned,
+    currentSpaceId,
     spaces,
     groupLabel: t("cmdk.docGroup"),
     onMoveToSpace: (spaceId) => {
@@ -148,6 +150,7 @@ function buildDocumentPaletteActions(params: {
     documentUrl,
     title,
     pinned: Boolean(doc?.pinned),
+    currentSpaceId: doc?.spaceId,
     spaces: params.activeSpaces,
     invalidate,
     copyText: buildCopyText(params.t),

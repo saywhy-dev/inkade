@@ -7,6 +7,7 @@ import {
 } from "@inkade/sdk/react";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
+import type { ActiveFilterRule } from "../../shell/unified-filter-logic.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { serializeTaskFilterToSavedView, type TaskFilterState } from "../task-filters.ts";
 import type {
@@ -21,6 +22,7 @@ export function useTasksSavedViewMutations({
   activeSavedViewId,
   setActiveSavedViewId,
   filterState,
+  filterRules,
   viewMode,
   boardGroupBy,
   groupFilter,
@@ -30,6 +32,7 @@ export function useTasksSavedViewMutations({
   readonly activeSavedViewId: SavedViewId | null;
   readonly setActiveSavedViewId: (id: SavedViewId | null) => void;
   readonly filterState: TaskFilterState;
+  readonly filterRules?: readonly ActiveFilterRule[] | undefined;
   readonly viewMode: TasksWorkspaceMode;
   readonly boardGroupBy: TasksBoardGroupMode;
   readonly groupFilter: TaskGroupFilter;
@@ -53,6 +56,7 @@ export function useTasksSavedViewMutations({
               boardGroupBy,
               groupFilter,
               statusFilter,
+              filterRules,
             }),
           },
         }),

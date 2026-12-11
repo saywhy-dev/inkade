@@ -23,6 +23,9 @@ import {
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
+import { TopHeaderBar } from "../../components/TopHeaderBar.tsx";
+import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-menu-entries.tsx";
+import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { buildVisibleScheduleGroups, indexSpacesById } from "./selectors.ts";
 
 describe("ade-status-labels & daily selectors", () => {
@@ -188,6 +191,162 @@ describe("useThreadBindingControlMutations", () => {
       expect(afterCount).toBe(2);
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("strips leading seeded empty root nodes only when substantive root nodes exist", () => {
+    const docId = asDocumentId("doc_ghost_1");
+    const emptyRoot = makeTestNode({ id: asOutlineNodeId("n_ghost"), documentId: docId, orderKey: "a0", contentMarkdown: "", contentText: "", checked: null });
+    const tempEmptyRoot = makeTestNode({ id: asOutlineNodeId("temp_draft_1"), documentId: docId, orderKey: "a0", contentMarkdown: "", contentText: "", checked: null });
+    const realTask = makeTestNode({ id: asOutlineNodeId("n_real"), documentId: docId, orderKey: "a1", contentMarkdown: "Ship Loop 2B", contentText: "Ship Loop 2B", checked: false });
+    const child = makeTestNode({ id: asOutlineNodeId("n_child"), documentId: docId, parentNodeId: emptyRoot.id, orderKey: "a0", contentMarkdown: "Has child", contentText: "Has child", checked: null });
+
+    expect(omitLeadingGhostEmptyRootNodes([emptyRoot, realTask]).map((n) => n.id)).toEqual([realTask.id]);
+    expect(omitLeadingGhostEmptyRootNodes([emptyRoot]).map((n) => n.id)).toEqual([emptyRoot.id]);
+    expect(omitLeadingGhostEmptyRootNodes([tempEmptyRoot, realTask]).map((n) => n.id)).toEqual([tempEmptyRoot.id, realTask.id]);
+    expect(omitLeadingGhostEmptyRootNodes([emptyRoot, child, realTask]).map((n) => n.id)).toEqual([emptyRoot.id, child.id, realTask.id]);
+    expect(omitLeadingGhostEmptyRootNodes([emptyRoot, realTask], undefined, emptyRoot.id).map((n) => n.id)).toEqual([emptyRoot.id, realTask.id]);
+  });
+
+  it("builds full outline block context menu entries differentiated between plain nodes and todo nodes", () => {
+    const t = ((key: string) => key) as unknown as ReturnType<typeof useInkadeTranslation>["t"];
+    const docId = asDocumentId("doc_ctx_1");
+    const plainNode = makeTestNode({ id: asOutlineNodeId("n_plain"), documentId: docId, orderKey: "a0", contentMarkdown: "Plain outline note", checked: null });
+    const todoNode = makeTestNode({ id: asOutlineNodeId("n_todo"), documentId: docId, orderKey: "a1", contentMarkdown: "Task item", checked: false });
+    const todoChild = makeTestNode({ id: asOutlineNodeId("n_sub"), documentId: docId, parentNodeId: todoNode.id, orderKey: "a0", contentMarkdown: "Substep", checked: null });
+    const noop = () => undefined;
+
+    const plainEntries = buildDailyOutlineNodeContextMenuEntries(
+      {
+        node: plainNode,
+        activeNodes: [plainNode, todoNode, todoChild],
+        focusRootId: null,
+        isReadOnly: false,
+        onToggleComplete: noop,
+        onConvertToTodo: noop,
+        onOpenDetails: noop,
+        onZoomIn: noop,
+        onToggleCollapse: noop,
+        onIndent: noop,
+        onOutdent: noop,
+        onSchedulePreset: noop,
+        onSetPriority: noop,
+        onCopyBlockLink: noop,
+        onConvertToDoc: noop,
+        onDispatchAde: noop,
+        onDelete: noop,
+      },
+      t,
+    );
+    const plainIds = plainEntries.map((entry) => entry.id);
+    expect(plainIds).toContain("convert-todo");
+    expect(plainIds).toContain("zoom-in");
+    expect(plainIds).toContain("indent");
+    expect(plainIds).toContain("outdent");
+    expect(plainIds).toContain("copy-block-link");
+    expect(plainIds).toContain("convert-doc");
+    expect(plainIds).toContain("dispatch-ade");
+    expect(plainIds).toContain("delete");
+    expect(plainIds).not.toContain("schedule-sub");
+    expect(plainIds).not.toContain("toggle-collapse");
+
+    const todoEntries = buildDailyOutlineNodeContextMenuEntries(
+      {
+        node: todoNode,
+        activeNodes: [plainNode, todoNode, todoChild],
+        focusRootId: null,
+        isReadOnly: false,
+        onToggleComplete: noop,
+        onConvertToTodo: noop,
+        onOpenDetails: noop,
+        onZoomIn: noop,
+        onToggleCollapse: noop,
+        onIndent: noop,
+        onOutdent: noop,
+        onSchedulePreset: noop,
+        onSetPriority: noop,
+        onCopyBlockLink: noop,
+        onConvertToDoc: noop,
+        onDispatchAde: noop,
+        onDelete: noop,
+      },
+      t,
+    );
+    const todoIds = todoEntries.map((entry) => entry.id);
+    expect(todoIds).toContain("toggle-complete");
+    expect(todoIds).toContain("zoom-in");
+    expect(todoIds).toContain("open-details");
+    expect(todoIds).toContain("toggle-collapse");
+    expect(todoIds).toContain("indent");
+    expect(todoIds).toContain("outdent");
+    expect(todoIds).toContain("schedule-sub");
+    expect(todoIds).toContain("priority-sub");
+    expect(todoIds).toContain("copy-block-link");
+    expect(todoIds).toContain("convert-doc");
+    expect(todoIds).toContain("dispatch-ade");
+    expect(todoIds).toContain("delete");
+    expect(todoEntries.find((entry) => entry.id === "indent")?.kind === "item" && todoEntries.find((entry) => entry.id === "indent")).toMatchObject({ disabled: false });
+  });
+
+  it("suppresses duplicate mobile date switcher dropdown in TopHeaderBar when Daily owns a ViewHeaderBar", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    const dailyTop = await renderWithApp(
+      <TopHeaderBar
+        hasViewHeader
+        inspectorDoc={null}
+        inspectorOpen={false}
+        isSettingsRoute={false}
+        onBackToWorkspace={() => undefined}
+        onExpandSidebar={() => undefined}
+        onOpenCommandPalette={() => undefined}
+        onOpenMobileNav={() => undefined}
+        onOpenQuickCapture={() => undefined}
+        onToggleInspector={() => undefined}
+        pathname="/daily/2026-12-11"
+        realtimeState="connected"
+        reconnectAttempt={0}
+        searchStr=""
+        sidebarCollapsed={false}
+      />,
+      { container: harness.container, client },
+    );
+    try {
+      expect(
+        harness.container.querySelector('[data-slot="mobile-view-switcher-trigger"]'),
+      ).toBeNull();
+    } finally {
+      await dailyTop.unmount();
+    }
+
+    const inboxContainer = harness.document.createElement("div");
+    harness.document.body.appendChild(inboxContainer);
+    const inboxTop = await renderWithApp(
+      <TopHeaderBar
+        hasViewHeader
+        inspectorDoc={null}
+        inspectorOpen={false}
+        isSettingsRoute={false}
+        onBackToWorkspace={() => undefined}
+        onExpandSidebar={() => undefined}
+        onOpenCommandPalette={() => undefined}
+        onOpenMobileNav={() => undefined}
+        onOpenQuickCapture={() => undefined}
+        onToggleInspector={() => undefined}
+        pathname="/inbox"
+        realtimeState="connected"
+        reconnectAttempt={0}
+        searchStr=""
+        sidebarCollapsed={false}
+      />,
+      { container: inboxContainer, client },
+    );
+    try {
+      expect(
+        inboxContainer.querySelector('[data-slot="mobile-view-switcher-trigger"]'),
+      ).not.toBeNull();
+    } finally {
+      await inboxTop.unmount();
     }
   });
 });

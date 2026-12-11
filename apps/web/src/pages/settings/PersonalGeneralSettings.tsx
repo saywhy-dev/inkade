@@ -39,15 +39,17 @@ export function PersonalGeneralSettings(): React.ReactElement {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <SettingsSectionHeader
         description={t("settings.sectionGeneralDesc")}
         title={t("settings.sectionGeneralLabel")}
       />
 
-      <SettingsGroup>
+      <SettingsGroup title={t("settings.generalWorkspaceGroupTitle")}>
         <DescriptorSettingRows group="personal-general" />
+      </SettingsGroup>
 
+      <SettingsGroup title={t("settings.generalStartupGroupTitle")}>
         <SettingRow
           description={t("settings.generalDefaultHomeDesc")}
           highlighted={highlightedSettingId === "default-home"}

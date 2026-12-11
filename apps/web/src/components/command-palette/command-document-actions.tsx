@@ -16,6 +16,7 @@ import type { CommandTranslateFn } from "./command-translate-types.ts";
 export interface DocumentCommandActionHandlers {
   readonly title: string;
   readonly pinned: boolean;
+  readonly currentSpaceId?: Space["id"] | undefined;
   readonly spaces: readonly Space[];
   readonly groupLabel: string;
   readonly onMoveToSpace: (spaceId: Space["id"]) => void;
@@ -49,6 +50,7 @@ export function buildDocumentCommandActions(
         id: `move-doc-to-${space.id}`,
         label: space.name,
         icon: <SpaceIcon color={space.color} icon={space.icon} size="sm" />,
+        active: space.id === handlers.currentSpaceId,
         onSelect: () => handlers.onMoveToSpace(space.id),
       })),
     },

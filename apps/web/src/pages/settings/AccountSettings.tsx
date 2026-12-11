@@ -18,7 +18,7 @@ import {
 import { ChevronDownIcon, LogoutIcon, ShieldCheckIcon, UserCheckIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   getDocumentKindLabel,
   getPermissionLabel,
@@ -40,8 +40,12 @@ function AccountEffectivePermissionsGroup({
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(highlightedSettingId === "account-permission");
 
+  useEffect(() => {
+    if (highlightedSettingId === "account-permission") setOpen(true);
+  }, [highlightedSettingId]);
+
   return (
-    <Collapsible onOpenChange={setOpen} open={open || highlightedSettingId === "account-permission"}>
+    <Collapsible onOpenChange={setOpen} open={open}>
       <SettingsGroup>
         <CollapsibleTrigger
           render={
@@ -153,14 +157,14 @@ export function AccountSettings(): React.ReactElement {
   const data = whoamiQuery.data;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <SettingsSectionHeader
         description={t("settings.sectionAccountDesc")}
         title={t("settings.sectionAccountLabel")}
       />
 
       {whoamiQuery.isPending ? (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           <SettingsGroupSkeleton rows={1} showGroupHeader variant="account" />
           <SettingsGroupSkeleton rows={3} showGroupHeader variant="account" />
         </div>

@@ -11,6 +11,7 @@ import {
   filterCommandSearchHits,
   runCommandPaletteSearch,
 } from "./command-filters.ts";
+import { buildCommandPaletteGroups } from "./command-helpers.ts";
 
 const SPACE = makeTestSpace({ id: asSpaceId("spc_filter"), name: "Research Notes", slug: "research-notes" });
 const OTHER_SPACE = makeTestSpace({ id: asSpaceId("spc_other"), name: "Other", slug: "other" });
@@ -220,5 +221,64 @@ describe("command filters", () => {
     expect(keywordCalls).toBe(1);
     expect(success).toEqual(["hybrid", "keyword"]);
     expect(fallback).toEqual([]);
+  });
+
+  it("pins contextual document actions above recent docs and promotes matching commands in plain-text search", () => {
+    const labels = {
+      groupUrlClip: "URL Clip",
+      groupSearchResults: "Search Results",
+      groupRecentDocs: "Recent Documents",
+      groupQuickActions: "Quick Actions",
+    };
+    const actions = [
+      { id: "doc-pin", label: "Pin", group: "This document", onSelect: () => {} },
+      { id: "surface-theme", label: "Change surface theme…", keywords: ["theme", "主题"], onSelect: () => {} },
+      { id: "other", label: "Export Workspace ZIP", keywords: ["archive"], onSelect: () => {} },
+    ];
+
+    const browseGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "",
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [],
+      recentDocuments: [DOC],
+      bypassDocumentFilter: false,
+      actions,
+      untitledLabel: "Untitled",
+      labels,
+    });
+    expect(browseGroups[0]?.value).toBe("This document");
+    expect(browseGroups[1]?.value).toBe("Recent Documents");
+
+    const themeSearchGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "主题",
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [{ ...HIT, matchSource: "hybrid" }],
+      recentDocuments: [DOC],
+      bypassDocumentFilter: true,
+      actions,
+      untitledLabel: "Untitled",
+      labels,
+    });
+    expect(themeSearchGroups[0]?.value).toBe("Quick Actions");
+    expect(themeSearchGroups[0]?.items[0]?.id).toBe("action:surface-theme");
+    expect(themeSearchGroups[1]?.value).toBe("Search Results");
+
+    const singleAsciiGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "a",
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [{ ...HIT, matchSource: "hybrid" }],
+      recentDocuments: [DOC],
+      bypassDocumentFilter: true,
+      actions,
+      untitledLabel: "Untitled",
+      labels,
+    });
+    expect(singleAsciiGroups[0]?.value).toBe("Search Results");
   });
 });

@@ -9,7 +9,6 @@ import {
   Button,
   Input,
   SettingRow,
-  SettingsEmptyCard,
   SettingsGroup,
   Switch,
 } from "@inkade/ui";
@@ -171,10 +170,10 @@ export function AccountSessionsCard({
       title={t("settings.accountSessionsTitle")}
     >
       {sessions.length === 0 ? (
-        <SettingsEmptyCard
-          icon={<MonitorIcon className="size-4" />}
-          title={t("settings.accountSessionsEmpty")}
-        />
+        <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+          <MonitorIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          <span>{t("settings.accountSessionsEmpty")}</span>
+        </div>
       ) : (
         sessions.map((session, index) => (
           <SettingRow

@@ -217,10 +217,14 @@ export function QuickCaptureSurface({
   return (
     <Dialog onOpenChange={guard.handleOpenChange} open={open}>
       <DialogPopup
-        className="max-w-[660px] overflow-hidden p-0"
+        className="sm:top-[12vh] sm:translate-y-0 max-w-[640px] max-h-[80dvh] overflow-hidden p-0"
         data-dropzone-owned="true"
         data-testid="quick-capture-dialog"
         showCloseButton={false}
+        style={{
+          "--cui-popup-backdrop-background": "rgb(0 0 0 / 0.45)",
+          "--cui-popup-backdrop-blur": "2px",
+        }}
       >
         <DialogTitle className="sr-only">{t("dialogs.quickCaptureTitle")}</DialogTitle>
         <DialogDescription className="sr-only">{t("dialogs.quickCaptureDesc")}</DialogDescription>
@@ -232,13 +236,13 @@ export function QuickCaptureSurface({
           onSubmit={(e) => void ingest.handleCaptureSubmit(e)}
         >
           <Form {...ingest.form}>
-            <div className="flex items-center justify-between gap-2 px-3.5 pt-2.5 pb-1.5">
+            <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
               {modeTabs}
               {topBarActions}
             </div>
-            <DialogPanel className="flex flex-col gap-2.5 px-3.5 pt-0.5 pb-3">{fields}</DialogPanel>
+            <DialogPanel className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 pt-1 pb-3">{fields}</DialogPanel>
             {draftBar}
-            <DialogFooter className="gap-2 px-3.5 py-2.5">{footerActions}</DialogFooter>
+            <DialogFooter className="gap-2 px-4 py-2">{footerActions}</DialogFooter>
           </Form>
         </form>
       </DialogPopup>

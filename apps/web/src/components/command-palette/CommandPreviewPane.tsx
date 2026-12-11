@@ -156,9 +156,11 @@ export function CommandPreviewPane({
 export function CommandPaletteFooter({
   hintText,
   searchMode,
+  inSubPanel = false,
 }: {
   readonly hintText?: string | undefined;
   readonly searchMode: CommandSearchMode;
+  readonly inSubPanel?: boolean | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const fallbackTitle =
@@ -172,9 +174,12 @@ export function CommandPaletteFooter({
       </div>
       <div className="hidden shrink-0 flex-nowrap items-center gap-x-2.5 whitespace-nowrap sm:flex">
         <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd><span>{t("command.navigateHint")}</span></span>
-        <span className="flex items-center gap-1"><Kbd>↵</Kbd><span>{t("command.openHint")}</span></span>
-        <span className="hidden items-center gap-1 md:flex"><Kbd>⇧⏎</Kbd><span>{t("command.splitHint")}</span></span>
-        <span className="flex items-center gap-1"><Kbd>Esc</Kbd><span>{t("command.closeHint")}</span></span>
+        <span className="flex items-center gap-1"><Kbd>↵</Kbd><span>{inSubPanel ? t("cmdk.applyHint") : t("command.openHint")}</span></span>
+        {inSubPanel ? (
+          <span className="flex items-center gap-1"><Kbd>←</Kbd><span>{t("cmdk.backHint")}</span></span>
+        ) : (
+          <span className="flex items-center gap-1"><Kbd>Esc</Kbd><span>{t("command.closeHint")}</span></span>
+        )}
       </div>
     </CommandFooter>
   );

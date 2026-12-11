@@ -253,6 +253,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       page.waitForEvent("download"),
       (async () => {
         await page.getByRole("button", { name: "更多文档操作" }).click();
+        await page.getByRole("menuitem", { name: "导出" }).click();
         await page.getByRole("menuitem", { name: "导出独立网页 (.html)" }).click();
       })(),
     ]);

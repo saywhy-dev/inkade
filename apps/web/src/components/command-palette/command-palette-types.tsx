@@ -32,6 +32,7 @@ export interface CommandPaletteSubAction {
   readonly icon?: React.ReactNode | undefined;
   readonly shortcut?: string | undefined;
   readonly keywords?: readonly string[] | undefined;
+  readonly active?: boolean | undefined;
   readonly onSelect: () => void;
 }
 
@@ -42,6 +43,7 @@ export interface CommandPaletteAction {
   readonly shortcut?: string | undefined;
   readonly icon?: React.ReactNode | undefined;
   readonly keywords?: readonly string[] | undefined;
+  readonly active?: boolean | undefined;
   readonly alwaysShow?: boolean | undefined;
   /** Optional group heading; grouped actions are pinned above the generic quick-action list. */
   readonly group?: string | undefined;

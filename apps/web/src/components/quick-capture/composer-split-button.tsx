@@ -6,13 +6,13 @@ import {
   MenuItem,
   MenuPopup,
   MenuSeparator,
+  MenuShortcut,
   MenuTrigger,
 } from "@inkade/ui";
 import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   MaximizeIcon,
-  SendIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -44,17 +44,15 @@ export function ComposerSplitButton({
   const canDispatch = mode !== "daily";
   return (
     <div className="flex shrink-0 items-stretch" data-testid="quick-capture-split-button">
-      <Button className="rounded-r-none" disabled={disabled} loading={pending} size="sm" type="submit">
-        <SendIcon />
+      <Button className="rounded-r-none px-3" disabled={disabled} loading={pending} size="sm" type="submit">
         <ComposerSubmitLabel mode={mode} />
-        <Kbd className="hidden sm:inline-flex">⌘⏎</Kbd>
       </Button>
       <Menu>
         <MenuTrigger
           render={
             <Button
               aria-label={t("composer.moreActions")}
-              className="rounded-l-none border-l border-primary-foreground/25 px-1"
+              className="rounded-l-none border-l border-primary-foreground/20 px-1.5"
               disabled={disabled}
               size="sm"
               title={t("composer.moreActions")}
@@ -65,6 +63,11 @@ export function ComposerSplitButton({
           <ChevronDownIcon />
         </MenuTrigger>
         <MenuPopup align="end" side="top">
+          <MenuItem onClick={() => onSelectIntent("create")}>
+            <ComposerSubmitLabel mode={mode} />
+            <MenuShortcut><Kbd>⌘⏎</Kbd></MenuShortcut>
+          </MenuItem>
+          <MenuSeparator />
           <MenuItem onClick={() => onSelectIntent("open")}>
             <ArrowUpRightIcon />
             <span>{t("composer.createAndOpen")}</span>

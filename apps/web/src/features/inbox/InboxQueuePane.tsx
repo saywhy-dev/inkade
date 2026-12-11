@@ -1,3 +1,4 @@
+import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input, ScrollArea } from "@inkade/ui";
 import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
@@ -32,6 +33,9 @@ export interface InboxQueuePaneProps {
   readonly isError?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly unreadOnly?: boolean | undefined;
+  readonly onToggleUnreadOnly?: (() => void) | undefined;
+  readonly filterSlot?: React.ReactNode | undefined;
+  readonly targetSpaces?: readonly Space[] | undefined;
   readonly hasFilteredOutItems?: boolean | undefined;
   readonly onClearUnreadOnly?: (() => void) | undefined;
   readonly onDismissItem?: ((item: UnifiedInboxItem) => void) | undefined;
@@ -39,6 +43,11 @@ export interface InboxQueuePaneProps {
   readonly onSelectItem: (itemId: string) => void;
   readonly onToggleUnreadItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSnoozeItem?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
+  readonly onCustomSnoozeItem?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onWakeUpItem?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onConvertToArticleItem?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onMoveToSpaceItem?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
+  readonly onTrashItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
   readonly onApproveItem?:
@@ -110,9 +119,15 @@ function InboxQueuePillTabs({
 function InboxQueueSearch({
   value,
   onChange,
+  filterSlot,
+  unreadOnly,
+  onToggleUnreadOnly,
 }: {
   readonly value: string;
   readonly onChange: (next: string) => void;
+  readonly filterSlot?: React.ReactNode | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly onToggleUnreadOnly?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
@@ -134,9 +149,26 @@ function InboxQueueSearch({
 
   if (!visible) {
     return (
-      <div className="flex min-w-0 flex-1 justify-end">
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
+          {filterSlot}
+          {onToggleUnreadOnly ? (
+            <Button
+              aria-pressed={unreadOnly === true}
+              className={cn(unreadOnly && "text-foreground")}
+              data-testid="inbox-unread-only-toggle"
+              onClick={onToggleUnreadOnly}
+              size="xs"
+              title={t("inbox.unreadOnlyToggle")}
+              variant={unreadOnly ? "secondary" : "ghost"}
+            >
+              <span>{t("inbox.unreadOnlyToggle")}</span>
+            </Button>
+          ) : null}
+        </div>
         <Button
           aria-label={t("inbox.searchQueueAria")}
+          data-testid="inbox-search-toggle"
           onClick={() => setOpen(true)}
           size="icon-xs"
           title={t("inbox.searchQueueAria")}
@@ -303,7 +335,15 @@ export function InboxQueuePane(props: InboxQueuePaneProps): React.ReactElement {
           />
         ) : undefined
       }
-      header={<InboxQueueSearch onChange={props.onChangeFilterText} value={props.filterText} />}
+      header={
+        <InboxQueueSearch
+          filterSlot={props.filterSlot}
+          onChange={props.onChangeFilterText}
+          onToggleUnreadOnly={props.onToggleUnreadOnly}
+          unreadOnly={props.unreadOnly}
+          value={props.filterText}
+        />
+      }
       hideOnMobileWhenSelected={Boolean(props.selectedItemId)}
       maxWidth={480}
       minWidth={272}

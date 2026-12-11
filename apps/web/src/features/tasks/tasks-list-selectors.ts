@@ -10,10 +10,12 @@ import {
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
+import { buildTasksBoardColumns } from "./tasks-board-helpers.ts";
 import { matchesTaskFilterRules } from "./tasks-filter-rules.ts";
 import type {
   TaskGroupFilter,
   TaskKpiGroup,
+  TasksBoardGroupMode,
   TasksBucketedGroups,
   TasksStats,
   TaskStatusFilter,
@@ -173,13 +175,34 @@ export function groupTasksIntoBuckets(options: {
 
 export function buildVisibleOrderedTasks(options: {
   readonly viewMode: TasksWorkspaceMode;
+  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
+  readonly todayDate?: string | undefined;
+  readonly t?: SharedI18nTranslateFn | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
   readonly showCompletedInAll: boolean;
   readonly filteredTasks: readonly WorkspaceTaskItem[];
   readonly bucketedGroups: TasksBucketedGroups;
 }): readonly WorkspaceTaskItem[] {
-  const { viewMode, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups } = options;
+  const {
+    viewMode,
+    boardGroupBy,
+    todayDate,
+    t,
+    groupFilter,
+    statusFilter,
+    showCompletedInAll,
+    filteredTasks,
+    bucketedGroups,
+  } = options;
+  if (viewMode === "board" && todayDate && t) {
+    return buildTasksBoardColumns({
+      tasks: filteredTasks,
+      groupBy: boardGroupBy ?? "schedule",
+      todayDate,
+      t,
+    }).flatMap((column) => column.items);
+  }
   if (viewMode !== "list" || groupFilter !== "all" || statusFilter === "completed") {
     return filteredTasks;
   }

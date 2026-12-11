@@ -11,7 +11,7 @@ import {
 } from "@inkade/ui";
 import { ChevronDownIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AiGatewaySection } from "./AiGatewaySection.tsx";
 import { EmbeddingConfigSection } from "./EmbeddingConfigSection.tsx";
 import { RagIndexStatusSection } from "./RagIndexStatusSection.tsx";
@@ -23,6 +23,11 @@ export function IntelligenceSettings(): React.ReactElement {
   const highlightedSettingId = useHighlightedSettingId();
   const s = useIntelligenceSettings();
   const [diagOpen, setDiagOpen] = useState(highlightedSettingId === "rag-reindex");
+
+  useEffect(() => {
+    if (highlightedSettingId === "rag-reindex") setDiagOpen(true);
+  }, [highlightedSettingId]);
+
   const isDiagExpanded = diagOpen || highlightedSettingId === "rag-reindex";
 
   return (

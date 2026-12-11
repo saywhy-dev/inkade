@@ -14,6 +14,8 @@ export interface CommandSearchHeaderProps {
   readonly onQueryChange: (query: string) => void;
   readonly placeholder: string;
   readonly isCommandMode: boolean;
+  readonly inSubPanel?: boolean | undefined;
+  readonly headerRef?: React.Ref<HTMLDivElement> | undefined;
   readonly scopeLockChip: CommandPaletteScopeLockChip | null;
   readonly searchMode: CommandSearchMode;
   readonly onSearchModeChange?: ((mode: CommandSearchMode) => void) | undefined;
@@ -89,11 +91,53 @@ function CommandQuickFilterChips({
   );
 }
 
+function CommandSearchModeToggle({
+  isCommandMode,
+  searchMode,
+  onSearchModeChange,
+}: Pick<CommandSearchHeaderProps, "isCommandMode" | "searchMode" | "onSearchModeChange">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
+      {isCommandMode && (
+        <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
+          {t("command.slashModeBadge")}
+        </Badge>
+      )}
+      {(onSearchModeChange || searchMode === "hybrid") && (
+        <button
+          className={cn(
+            "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default",
+            searchMode === "hybrid"
+              ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
+              : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+          disabled={!onSearchModeChange}
+          onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
+          title={t("command.toggleSearchModeTitle")}
+          type="button"
+        >
+          {searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
+          <span className="truncate">{searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}</span>
+          <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
+          {onSearchModeChange && (
+            <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex">
+              ⌘⇧K
+            </Kbd>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function CommandSearchHeader({
   query,
   onQueryChange,
   placeholder,
   isCommandMode,
+  inSubPanel = false,
+  headerRef,
   scopeLockChip,
   searchMode,
   onSearchModeChange,
@@ -109,6 +153,7 @@ export function CommandSearchHeader({
   const { t } = useInkadeTranslation();
   const hasActiveQuickFilter = Boolean(selectedSpaceId || selectedTag);
   const hasQuickFilterBar =
+    !inSubPanel &&
     !isCommandMode &&
     hasActiveQuickFilter &&
     ((Boolean(onToggleSpace) && spaces.length > 0) ||
@@ -119,8 +164,9 @@ export function CommandSearchHeader({
       <div
         className="flex w-full min-w-0 max-w-full items-center gap-2 overflow-hidden border-b border-border/70 pr-3"
         data-testid="command-search-header"
+        ref={headerRef}
       >
-        {scopeLockChip && (
+        {!inSubPanel && scopeLockChip && (
           <span
             className="ml-3 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 py-0.5 pr-1 pl-2 text-xs font-medium text-primary"
             data-testid="command-scope-lock-pill"
@@ -142,37 +188,13 @@ export function CommandSearchHeader({
           <CommandInput onValueChange={onQueryChange} placeholder={placeholder} value={query} />
         </div>
 
-        <div className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
-          {isCommandMode && (
-            <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
-              {t("command.slashModeBadge")}
-            </Badge>
-          )}
-
-          {(onSearchModeChange || searchMode === "hybrid") && (
-            <button
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default",
-                searchMode === "hybrid"
-                  ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
-                  : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-              disabled={!onSearchModeChange}
-              onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
-              title={t("command.toggleSearchModeTitle")}
-              type="button"
-            >
-              {searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
-              <span className="truncate">{searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}</span>
-              <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
-              {onSearchModeChange && (
-                <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex">
-                  ⌘⇧K
-                </Kbd>
-              )}
-            </button>
-          )}
-        </div>
+        {!inSubPanel ? (
+          <CommandSearchModeToggle
+            isCommandMode={isCommandMode}
+            onSearchModeChange={onSearchModeChange}
+            searchMode={searchMode}
+          />
+        ) : null}
       </div>
 
       {hasQuickFilterBar && (
@@ -186,7 +208,7 @@ export function CommandSearchHeader({
         />
       )}
 
-      {activeFilters.length > 0 && (
+      {!inSubPanel && activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-1.5 pb-1">
           {activeFilters.map((chip) => (
             <Badge key={chip.key} size="sm" variant="info">{chip.label}</Badge>
@@ -194,7 +216,7 @@ export function CommandSearchHeader({
         </div>
       )}
 
-      {semanticFallbackError && !isCommandMode && (
+      {!inSubPanel && semanticFallbackError && !isCommandMode && (
         <div
           className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-3.5 py-1.5 text-xs text-warning-text"
           data-testid="command-semantic-fallback-warning"

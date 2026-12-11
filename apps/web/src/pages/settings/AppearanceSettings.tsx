@@ -163,7 +163,7 @@ export function AppearanceSettings(): React.ReactElement {
 
   return (
     <div
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-4"
       data-icon-pack-menu-open={iconPackMenuOpen ? "true" : undefined}
       data-skin-menu-open={skinMenuOpen ? "true" : undefined}
     >

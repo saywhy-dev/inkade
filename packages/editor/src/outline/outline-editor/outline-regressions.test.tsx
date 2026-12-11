@@ -21,7 +21,7 @@ import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
 import { createOutlineKeymapPlugin } from "./outline-commands.ts";
 import { handleOutlinePaste } from "./outline-dom-events.ts";
 import { buildOutlineSlashCommands } from "./outline-slash-registry.tsx";
-import type { OutlineLatestState } from "./types.ts";
+import type { OutlineLatestState, ProseMirrorOutlineEditorHandle } from "./types.ts";
 
 let activeEnv: EditorDomEnv | null = null;
 
@@ -660,6 +660,70 @@ describe("Outline editor regression guards", () => {
           (op) => op.op === "update" && op.nodeId === parentNode.id && op.collapsed === false,
         ),
       ).toBe(true);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("exposes toggleTodoById/indent/outdent/collapse handle actions and shows tree commands in node action menu", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const handleRef = React.createRef<ProseMirrorOutlineEditorHandle>();
+
+    const n1 = makeOutlineNode({ id: "nod_h_1", orderKey: "a0", contentMarkdown: "First line" });
+    const n2 = makeOutlineNode({ id: "nod_h_2", orderKey: "a1", contentMarkdown: "Second line" });
+    const child = makeOutlineNode({
+      id: "nod_h_child",
+      parentNodeId: n1.id,
+      orderKey: "a0",
+      contentMarkdown: "Child line",
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_handle_1")}
+            nodes={[n1, child, n2]}
+            ref={handleRef}
+            syncDebounceMs={60_000}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      expect(handleRef.current?.toggleTodoById(n2.id)).toBe(true);
+      expect(container.querySelector('[data-node-id="nod_h_2"]')?.getAttribute("data-checked")).toBe(
+        "false",
+      );
+
+      expect(handleRef.current?.indentNodeById(n2.id)).toBe(true);
+      expect(handleRef.current?.toggleCollapseById(n1.id)).toBe(true);
+      expect(container.querySelector('[data-node-id="nod_h_1"]')?.getAttribute("data-collapsed")).toBe(
+        "true",
+      );
+
+      const handleBtn = container.querySelector<HTMLButtonElement>(
+        '[data-node-id="nod_h_1"] button[data-outline-handle="true"]',
+      );
+      act(() => {
+        handleBtn!.dispatchEvent(
+          new env.window.MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+      });
+      const menu = await waitForCondition(
+        () => container.querySelector('[data-inkade-node-menu="true"]'),
+        { label: "node menu open with structural items" },
+      );
+      const labels = Array.from(menu.querySelectorAll('button[role="menuitem"]')).map(
+        (btn) => btn.textContent ?? "",
+      );
+      expect(labels[0]).toContain("Toggle todo");
+      expect(labels.some((text) => text.includes("Indent"))).toBe(true);
+      expect(labels.some((text) => text.includes("Outdent"))).toBe(true);
     } finally {
       act(() => {
         root.unmount();

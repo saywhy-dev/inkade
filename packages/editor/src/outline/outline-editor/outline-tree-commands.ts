@@ -3,7 +3,7 @@ import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/st
 import type { EditorView } from "@tiptap/pm/view";
 import { createClientTempNodeId, isNodeBindingProtected } from "../outline-diff-ops.ts";
 import { createOutlineItemNode } from "../outline-schema.ts";
-import { findEnclosingOutlineItem, findItemPosByNodeId, getParaBoundsInItem } from "./pm-helpers.ts";
+import { findEnclosingOutlineItem, findItemPosByNodeId, getParaBoundsInItem, type EnclosingItemInfo } from "./pm-helpers.ts";
 import type { PendingDeleteGuard } from "./types.ts";
 
 /**
@@ -66,18 +66,17 @@ export function moveOutlineItemOnDrop(
   return true;
 }
 
-/** Indents the enclosing outlineItem under its immediately preceding sibling. */
-export function indentOutlineSelection(
+function indentOutlineItem(
   state: EditorState,
+  info: EnclosingItemInfo,
+  cursorRelOffset: number,
   dispatch?: (tr: Transaction) => void,
 ): boolean {
-  const info = findEnclosingOutlineItem(state.selection.$from);
-  if (!info || info.indexInParent <= 0) return false;
+  if (info.indexInParent <= 0) return false;
   const prevSibling = info.parent.child(info.indexInParent - 1);
   if (prevSibling.type.name !== "outlineItem") return false;
   if (!dispatch) return true;
 
-  const cursorRelOffset = state.selection.$from.parentOffset;
   let siblingOffset = 0;
   for (let i = 0; i < info.indexInParent - 1; i++) {
     siblingOffset += info.parent.child(i).nodeSize;
@@ -102,18 +101,17 @@ export function indentOutlineSelection(
   return true;
 }
 
-/** Outdents the enclosing outlineItem so it becomes the next sibling after its parent. */
-export function outdentOutlineSelection(
+function outdentOutlineItem(
   state: EditorState,
+  info: EnclosingItemInfo,
+  cursorRelOffset: number,
   dispatch?: (tr: Transaction) => void,
 ): boolean {
-  const info = findEnclosingOutlineItem(state.selection.$from);
-  if (!info || info.itemDepth <= 1) return false;
+  if (info.itemDepth <= 1) return false;
   const parentItem = info.parent;
   if (parentItem.type.name !== "outlineItem") return false;
   if (!dispatch) return true;
 
-  const cursorRelOffset = state.selection.$from.parentOffset;
   let tr = state.tr.delete(info.itemPos, info.itemPos + info.item.nodeSize);
   const mappedParentPos = tr.mapping.map(info.parentPos);
   const mappedParent = tr.doc.nodeAt(mappedParentPos);
@@ -127,6 +125,59 @@ export function outdentOutlineSelection(
   );
   dispatch(tr);
   return true;
+}
+
+/** Indents the enclosing outlineItem under its immediately preceding sibling. */
+export function indentOutlineSelection(
+  state: EditorState,
+  dispatch?: (tr: Transaction) => void,
+): boolean {
+  const info = findEnclosingOutlineItem(state.selection.$from);
+  if (!info) return false;
+  return indentOutlineItem(state, info, state.selection.$from.parentOffset, dispatch);
+}
+
+/** Outdents the enclosing outlineItem so it becomes the next sibling after its parent. */
+export function outdentOutlineSelection(
+  state: EditorState,
+  dispatch?: (tr: Transaction) => void,
+): boolean {
+  const info = findEnclosingOutlineItem(state.selection.$from);
+  if (!info) return false;
+  return outdentOutlineItem(state, info, state.selection.$from.parentOffset, dispatch);
+}
+
+function resolveItemInfoAtPos(state: EditorState, itemPos: number): {
+  readonly info: EnclosingItemInfo;
+  readonly cursorOffset: number;
+} | null {
+  if (itemPos < 0 || itemPos + 2 > state.doc.content.size) return null;
+  const info = findEnclosingOutlineItem(state.doc.resolve(itemPos + 2));
+  if (!info || info.itemPos !== itemPos) return null;
+  const selInfo = findEnclosingOutlineItem(state.selection.$from);
+  const cursorOffset =
+    selInfo?.itemPos === itemPos ? state.selection.$from.parentOffset : 0;
+  return { info, cursorOffset };
+}
+
+/** Indents the outlineItem located at `itemPos` under its immediately preceding sibling. */
+export function indentOutlineItemAtPos(
+  state: EditorState,
+  itemPos: number,
+  dispatch?: (tr: Transaction) => void,
+): boolean {
+  const resolved = resolveItemInfoAtPos(state, itemPos);
+  return resolved ? indentOutlineItem(state, resolved.info, resolved.cursorOffset, dispatch) : false;
+}
+
+/** Outdents the outlineItem located at `itemPos` after its parent. */
+export function outdentOutlineItemAtPos(
+  state: EditorState,
+  itemPos: number,
+  dispatch?: (tr: Transaction) => void,
+): boolean {
+  const resolved = resolveItemInfoAtPos(state, itemPos);
+  return resolved ? outdentOutlineItem(state, resolved.info, resolved.cursorOffset, dispatch) : false;
 }
 
 /** Moves focus and caret selection to the start of the first outline item. */

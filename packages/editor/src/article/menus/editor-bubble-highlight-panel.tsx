@@ -2,7 +2,7 @@
 
 import { HIGHLIGHT_COLOR_SPECS, type HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, EditorPopoverSurface, Input, Separator } from "@inkade/ui";
+import { Button, cn, EditorPopoverSurface, Textarea } from "@inkade/ui";
 import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -23,8 +23,9 @@ export interface BubbleHighlightPanelProps {
 }
 
 /**
- * Combined highlight/note panel: five color swatches, a clear action, and an optional one-line
- * note submitted with Enter. The note draft is panel-local, so closing the drawer resets it.
+ * Spacious two-row Linear-style highlight & marginalia note card:
+ * top row holds color swatches and clear action; middle row gives the note textarea full width
+ * (`w-[min(21rem,calc(100vw-2rem))]`) so placeholder copy never clips; bottom row aligns Submit.
  */
 export function BubbleHighlightPanel({
   color,
@@ -39,29 +40,30 @@ export function BubbleHighlightPanel({
 
   return (
     <EditorPopoverSurface
-      className="w-[min(17rem,calc(100vw-3rem))] gap-1.5 p-2"
+      className="w-[min(21rem,calc(100vw-2rem))] gap-2 p-2.5"
       data-slot="editor-bubble-highlight-panel"
       density="panel"
     >
-      <div className="flex items-center gap-1.5">
-        {HIGHLIGHT_COLOR_SPECS.map((spec) => (
-          <button
-            aria-label={t(spec.i18nKey)}
-            aria-pressed={color === spec.color}
-            className={cn(
-              "size-4 cursor-pointer rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/15",
-              spec.swatchClass,
-              color === spec.color && "outline-2 outline-offset-1 outline-foreground/60",
-            )}
-            key={spec.color}
-            onClick={() => {
-              onColorChange(spec.color);
-              onApply(spec.color, note);
-            }}
-            type="button"
-          />
-        ))}
-        <Separator className="mx-0.5 h-3.5" orientation="vertical" />
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {HIGHLIGHT_COLOR_SPECS.map((spec) => (
+            <button
+              aria-label={t(spec.i18nKey)}
+              aria-pressed={color === spec.color}
+              className={cn(
+                "size-4 cursor-pointer rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/15",
+                spec.swatchClass,
+                color === spec.color && "outline-2 outline-offset-1 outline-foreground/60",
+              )}
+              key={spec.color}
+              onClick={() => {
+                onColorChange(spec.color);
+                onApply(spec.color, note);
+              }}
+              type="button"
+            />
+          ))}
+        </div>
         <Button
           aria-label={t("editor.bubbleHighlightClear")}
           onClick={onClear}
@@ -75,27 +77,40 @@ export function BubbleHighlightPanel({
       </div>
       {onCreateHighlight ? (
         <form
-          className="flex items-center gap-1"
+          className="flex flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             onApply(color, note);
           }}
         >
-          <Input
+          <Textarea
             aria-label={t("reader.addNote")}
-            className="h-7 flex-1 text-xs"
+            autoFocus
+            className="min-h-[3.25rem] max-h-28 w-full resize-none text-xs leading-relaxed"
             onChange={(event) => setNote(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
                 onClose();
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                onApply(color, note);
               }
             }}
             placeholder={t("reader.notePlaceholder")}
-            size="sm"
+            rows={2}
             value={note}
           />
-          <Button size="xs" type="submit">{t("reader.saveNote")}</Button>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground/80">
+              {t("editor.bubbleHighlightSubmitHint")}
+            </span>
+            <Button size="xs" type="submit">
+              {t("reader.saveNote")}
+            </Button>
+          </div>
         </form>
       ) : null}
     </EditorPopoverSurface>

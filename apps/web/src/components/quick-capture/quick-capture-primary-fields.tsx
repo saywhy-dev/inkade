@@ -17,6 +17,7 @@ export function QuickCaptureTitleField({ ingest }: { readonly ingest: QuickCaptu
             <Input
               {...field}
               aria-label={ingest.watchedMode === "task" ? t("composer.titleTaskPlaceholder") : t("composer.titleNotePlaceholder")}
+              autoFocus
               className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
               data-testid="quick-capture-title-input"
               onChange={(event) => field.onChange(event.target.value)}
@@ -31,7 +32,10 @@ export function QuickCaptureTitleField({ ingest }: { readonly ingest: QuickCaptu
                   ? t("composer.titleTaskPlaceholder")
                   : t("composer.titleNotePlaceholder")
               }
-              ref={field.ref}
+              ref={(el) => {
+                field.ref(el);
+                ingest.titleInputRef.current = el;
+              }}
               unstyled
               value={field.value}
             />
@@ -73,7 +77,7 @@ export function QuickCaptureBodyField({
                 ariaLabel={t("dialogs.thoughtLabel")}
                 autoFocus={!showTitle}
                 className={ingest.isDraggingImage ? "border-primary" : undefined}
-                minRows={showTitle ? 4 : 5}
+                minRows={ingest.watchedMode === "daily" ? 3 : 4}
                 onChange={(md) => field.onChange(md)}
                 onFetchUrlTitle={ingest.handleComposerFetchUrlTitle}
                 onIngestUrl={ingest.handleComposerIngestUrl}
@@ -81,7 +85,7 @@ export function QuickCaptureBodyField({
                 onUploadFile={ingest.handleComposerUploadFile}
                 placeholder={
                   ingest.watchedMode === "task"
-                    ? t("composer.titleTaskPlaceholder")
+                    ? t("composer.bodyTaskPlaceholder")
                     : ingest.watchedMode === "inbox"
                       ? t("desktop.contentPlaceholder")
                       : t("dialogs.thoughtPlaceholder")
@@ -89,6 +93,7 @@ export function QuickCaptureBodyField({
                 preset="composer"
                 ref={ingest.composerRef}
                 spaces={ingest.activeSpaces}
+                surfaceClassName="transition-[min-height] duration-150"
                 templates={ingest.composerTemplates}
                 testId="quick-capture-composer"
                 value={field.value}

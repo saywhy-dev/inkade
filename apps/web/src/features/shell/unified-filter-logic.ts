@@ -45,12 +45,15 @@ export function toggleFilterRuleValue(
   rules: readonly ActiveFilterRule[],
   dimension: FilterDimensionDefinition,
   value: string,
+  preferredOperator: "include" | "is_not" = "include",
 ): readonly ActiveFilterRule[] {
   const existing = findFilterRule(rules, dimension.id);
   const allowMulti = dimension.multiple !== false;
 
   if (!existing) {
-    return [...rules, { dimensionId: dimension.id, operator: "is", values: [value] }];
+    const initialOperator: FilterRuleOperator =
+      preferredOperator === "is_not" && dimension.allowExclude !== false ? "is_not" : "is";
+    return [...rules, { dimensionId: dimension.id, operator: initialOperator, values: [value] }];
   }
 
   let nextValues: string[];
@@ -92,10 +95,11 @@ export function setFilterRuleOperator(
   rules: readonly ActiveFilterRule[],
   dimensionId: string,
   operator: FilterRuleOperator,
+  allowMultiple = true,
 ): readonly ActiveFilterRule[] {
   return rules.map((rule) => {
     if (rule.dimensionId !== dimensionId) return rule;
-    const resolved = resolveRuleOperator(rule.values.length, operator, true);
+    const resolved = resolveRuleOperator(rule.values.length, operator, allowMultiple);
     return { ...rule, operator: resolved };
   });
 }

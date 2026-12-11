@@ -21,6 +21,7 @@ import { TasksQuickAddBar } from "./TasksQuickAddBar.tsx";
 import { TasksSaveViewDialog } from "./components/TasksSaveViewDialog.tsx";
 import { TasksWorkspaceContent } from "./components/TasksWorkspaceContent.tsx";
 import {
+  computeTaskFilterOptionCounts,
   TASK_ENGINE_MARKDOWN_VALUE,
   TASK_ENGINE_OUTLINE_VALUE,
   TASK_PRIORITY_NONE_VALUE,
@@ -53,6 +54,10 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
   readonly onChangeRules: (next: readonly ActiveFilterRule[]) => void;
 } {
   const { t } = useInkadeTranslation();
+  const optionCounts = useMemo(
+    () => computeTaskFilterOptionCounts(state.allTasks),
+    [state.allTasks],
+  );
 
   const dimensions = useMemo<readonly FilterDimensionDefinition[]>(
     () => [
@@ -63,9 +68,13 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
         multiple: true,
         allowExclude: true,
         options: [
-          { value: "open", label: t("tasks.statusOpen") },
-          { value: "completed", label: t("tasks.statusCompleted") },
-          { value: "all", label: t("tasks.statusAll") },
+          { value: "open", label: t("tasks.statusOpen"), count: optionCounts.status.open },
+          {
+            value: "completed",
+            label: t("tasks.statusCompleted"),
+            count: optionCounts.status.completed,
+          },
+          { value: "all", label: t("tasks.statusAll"), count: optionCounts.status.all },
         ],
       },
       {
@@ -75,11 +84,15 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
         multiple: true,
         allowExclude: true,
         options: [
-          { value: "p1", label: t("tasks.priorityP1") },
-          { value: "p2", label: t("tasks.priorityP2") },
-          { value: "p3", label: t("tasks.priorityP3") },
-          { value: "p4", label: t("tasks.priorityP4") },
-          { value: TASK_PRIORITY_NONE_VALUE, label: t("tasks.priorityNone") },
+          { value: "p1", label: t("tasks.priorityP1"), count: optionCounts.priority.p1 },
+          { value: "p2", label: t("tasks.priorityP2"), count: optionCounts.priority.p2 },
+          { value: "p3", label: t("tasks.priorityP3"), count: optionCounts.priority.p3 },
+          { value: "p4", label: t("tasks.priorityP4"), count: optionCounts.priority.p4 },
+          {
+            value: TASK_PRIORITY_NONE_VALUE,
+            label: t("tasks.priorityNone"),
+            count: optionCounts.priority[TASK_PRIORITY_NONE_VALUE],
+          },
         ],
       },
       {
@@ -93,6 +106,7 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
           .map((space) => ({
             value: space.id,
             label: space.name,
+            count: optionCounts.space[space.id] ?? 0,
             icon: <SpaceIcon color={space.color} icon={space.icon} size="xs" />,
           })),
       },
@@ -115,12 +129,20 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
         multiple: true,
         allowExclude: true,
         options: [
-          { value: TASK_ENGINE_OUTLINE_VALUE, label: t("tasks.sourceOutline") },
-          { value: TASK_ENGINE_MARKDOWN_VALUE, label: t("tasks.sourceMarkdown") },
+          {
+            value: TASK_ENGINE_OUTLINE_VALUE,
+            label: t("tasks.sourceOutline"),
+            count: optionCounts.engine.outline,
+          },
+          {
+            value: TASK_ENGINE_MARKDOWN_VALUE,
+            label: t("tasks.sourceMarkdown"),
+            count: optionCounts.engine.markdown,
+          },
         ],
       },
     ],
-    [state.availableTags, state.spaces, t],
+    [optionCounts, state.availableTags, state.spaces, t],
   );
 
   return {

@@ -181,7 +181,7 @@ export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [
   { id: "embedding-provider", sectionId: "ai", labelKey: "settings.embProviderLabel", descriptionKey: "settings.embProviderDesc", keywords: ["embedding", "vector", "向量"] },
   { id: "embedding-endpoint", sectionId: "ai", labelKey: "settings.embBaseUrlLabel", descriptionKey: "settings.embConfigDesc", keywords: ["embedding", "endpoint", "base url", "ollama", "openai", "向量地址"] },
   { id: "rag-reindex", sectionId: "ai", labelKey: "settings.ragDocCountTitle", descriptionKey: "settings.ragDocCountDesc", keywords: ["rag", "reindex", "search", "索引"] },
-  { id: "integrations-mcp", sectionId: "integrations", labelKey: "settings.sectionIntegrationsLabel", descriptionKey: "settings.sectionIntegrationsDesc", keywords: ["mcp", "claude", "codex", "cursor", "clipper", "rss", "webhook", "audio", "采集", "连接"] },
+  { id: "integrations-mcp", sectionId: "integrations", labelKey: "settings.itemsMcpTitle", descriptionKey: "settings.itemsMcpDesc", keywords: ["mcp", "claude", "codex", "cursor", "connect", "bridge", "context pack", "连接 ai", "宿主"] },
   { id: "integrations-clipper", sectionId: "integrations", labelKey: "settings.itemsClipperTitle", descriptionKey: "settings.itemsClipperDesc", keywords: ["clipper", "extension", "clip", "browser", "配对", "扩展", "剪藏"] },
   { id: "integrations-rss", sectionId: "integrations", labelKey: "settings.itemsRssTitle", descriptionKey: "settings.itemsRssDesc", keywords: ["rss", "feed", "subscribe", "订阅", "信息源"] },
   { id: "integrations-webhook", sectionId: "integrations", labelKey: "settings.itemsWebhookTitle", descriptionKey: "settings.itemsWebhookDesc", keywords: ["webhook", "push", "payload", "推送", "回调"] },

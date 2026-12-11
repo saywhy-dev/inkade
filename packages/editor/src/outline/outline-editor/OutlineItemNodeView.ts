@@ -96,8 +96,13 @@ export class OutlineItemNodeView implements NodeView {
       if (pos === undefined) return;
       e.preventDefault();
       e.stopPropagation();
+      const anchorRect = anchor.getBoundingClientRect();
+      const bulletRight = this.bulletBtn.getBoundingClientRect().right;
+      const rect = e.type === "contextmenu" && e.clientX > 0
+        ? new DOMRect(Math.max(e.clientX + 10, bulletRight + 8), e.clientY + 4, 1, 1)
+        : new DOMRect(Math.max(anchorRect.left, bulletRight + 4), anchorRect.top, anchorRect.width, anchorRect.height);
       const attrs = getOutlineItemAttrs(this.node.attrs);
-      this.bridge.onOpenNodeMenu(pos, attrs.nodeId, attrs.sourceBindingId, anchor.getBoundingClientRect());
+      this.bridge.onOpenNodeMenu(pos, attrs.nodeId, attrs.sourceBindingId, rect);
     };
     this.gripBtn.addEventListener("click", (e) => {
       if (!this.didDrag) openNodeMenuForTarget(this.gripBtn)(e);
@@ -126,6 +131,7 @@ export class OutlineItemNodeView implements NodeView {
     this.bulletBtn.className =
       "inkade-bullet-halo inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color,box-shadow,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-muted";
     this.bulletDot = document.createElement("span");
+    this.bulletDot.setAttribute("data-outline-bullet-dot", "true");
     this.bulletDot.className = "size-1.5 rounded-full bg-foreground/65 transition-colors";
     this.bulletBtn.appendChild(this.bulletDot);
     this.bulletBtn.addEventListener("mousedown", (e) => {
@@ -295,56 +301,71 @@ export class OutlineItemNodeView implements NodeView {
       this.collapsedPill.remove();
     }
 
-    if (attrs.checked === null) {
+    const todoAriaLabel = attrs.checked
+      ? translate("outline.todoMarkIncompleteAria")
+      : translate("outline.todoMarkCompleteAria");
+    this.syncTodoControl(attrs.checked, todoAriaLabel);
+    this.syncLayoutMetrics(
+      attrs.collapsed,
+      hasChildren,
+      isReadOnly,
+      isMobileCanvas,
+      attrs.checked !== null,
+      translate("outline.collapseGuideAria"),
+    );
+  }
+
+  private syncTodoControl(checked: boolean | null, todoAriaLabel: string): void {
+    if (checked === null) {
       this.todoBtn.classList.add("hidden");
       this.todoBtn.classList.remove("inline-flex");
-    } else {
-      this.todoBtn.classList.remove("hidden");
-      this.todoBtn.classList.add("inline-flex");
-      this.todoBtn.setAttribute("aria-checked", String(attrs.checked));
-      this.todoBtn.setAttribute(
-        "aria-label",
-        attrs.checked
-          ? translate("outline.todoMarkIncompleteAria")
-          : translate("outline.todoMarkCompleteAria"),
-      );
-      if (attrs.checked) {
-        this.todoBtn.className =
-          "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-primary bg-primary text-primary-foreground transition-colors";
-        this.todoBtn.innerHTML =
-          '<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19 6.5"/></svg>';
-      } else {
-        this.todoBtn.className =
-          "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-foreground/45 bg-background text-transparent transition-colors hover:border-primary";
-        this.todoBtn.innerHTML = "";
-      }
+      return;
     }
+    this.todoBtn.classList.remove("hidden");
+    this.todoBtn.classList.add("inline-flex");
+    this.todoBtn.setAttribute("aria-checked", String(checked));
+    this.todoBtn.setAttribute("aria-label", todoAriaLabel);
+    if (checked) {
+      this.todoBtn.className =
+        "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-primary bg-primary text-primary-foreground transition-colors";
+      this.todoBtn.innerHTML =
+        '<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19 6.5"/></svg>';
+    } else {
+      this.todoBtn.className =
+        "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-foreground/45 bg-background text-transparent transition-colors hover:border-primary";
+      this.todoBtn.innerHTML = "";
+    }
+  }
 
-    this.guideBtn.setAttribute("aria-label", translate("outline.collapseGuideAria"));
+  private syncLayoutMetrics(
+    collapsed: boolean,
+    hasChildren: boolean,
+    isReadOnly: boolean,
+    isMobileCanvas: boolean,
+    hasTodo: boolean,
+    guideAriaLabel: string,
+  ): void {
+    this.guideBtn.setAttribute("aria-label", guideAriaLabel);
     this.dom.setAttribute("data-readonly", String(isReadOnly));
     let guideLeft = "38px";
-    if (isMobileCanvas) {
-      guideLeft = "23px";
-    } else if (isReadOnly) {
-      guideLeft = "20px";
-    }
+    if (isMobileCanvas) guideLeft = "23px";
+    else if (isReadOnly) guideLeft = "20px";
     this.guideBtn.style.left = guideLeft;
-    if (hasChildren && !attrs.collapsed) {
+    if (hasChildren && !collapsed) {
       this.guideBtn.classList.remove("hidden");
       this.guideBtn.classList.add("flex");
     } else {
       this.guideBtn.classList.add("hidden");
       this.guideBtn.classList.remove("flex");
     }
-
-    let gutterBase = isReadOnly ? 34 : 52;
-    let todoExtra = attrs.checked !== null ? 22 : 0;
-    if (isMobileCanvas) {
-      gutterBase = 38;
-      todoExtra = attrs.checked !== null ? 27 : 0;
-    }
+    let gutterBase = 52;
+    if (isMobileCanvas) gutterBase = 38;
+    else if (isReadOnly) gutterBase = 34;
+    let todoExtra = 0;
+    if (hasTodo) todoExtra = isMobileCanvas ? 27 : 22;
     const contentPad = gutterBase + todoExtra + 10;
     this.dom.style.setProperty("--inkade-content-pad", `${contentPad}px`);
+    this.contentDOM.style.setProperty("--inkade-parent-content-pad", `${contentPad}px`);
     this.contentDOM.style.paddingLeft = `${contentPad}px`;
   }
 

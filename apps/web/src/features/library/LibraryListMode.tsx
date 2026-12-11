@@ -132,8 +132,8 @@ export function LibraryListMode({
     count: filteredDocs.length,
     getScrollElement: () => viewportRef.current,
     estimateSize: () => {
-      const base = isCompact ? 34 : 42;
-      return state.displayOptions.showExcerpt ? base + 18 : base;
+      const base = isCompact ? 30 : 40;
+      return state.displayOptions.showExcerpt ? base + (isCompact ? 16 : 18) : base;
     },
     overscan: 10,
     gap: 2,

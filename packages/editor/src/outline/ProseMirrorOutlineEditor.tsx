@@ -15,10 +15,14 @@ import "./outline-editor/outline-editor.css";
 import { resolveOutlineHoverPreview } from "./outline-editor/outline-dom-events.ts";
 import {
   focusOutlineStart,
+  indentOutlineItemAtPos,
   indentOutlineSelection,
   insertNewRootOutlineItem,
+  outdentOutlineItemAtPos,
   outdentOutlineSelection,
 } from "./outline-editor/outline-tree-commands.ts";
+import { findItemPosByNodeId } from "./outline-editor/pm-helpers.ts";
+import { getOutlineItemAttrs } from "./outline-schema.ts";
 import {
   buildOutlineLatestState,
   getCollapsedNodeIds,
@@ -167,8 +171,48 @@ export const ProseMirrorOutlineEditor = forwardRef<
 
   useImperativeHandle(
     ref,
-    () => ({ focusStart: () => focusOutlineStart(viewRef.current, latestRef.current.readOnly) }),
-    [],
+    () => ({
+      focusStart: () => focusOutlineStart(viewRef.current, latestRef.current.readOnly),
+      toggleTodoById: (nodeId: string) => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        const pos = findItemPosByNodeId(view.state.doc, nodeId);
+        if (pos === null) return false;
+        sync.executeToggleTodo(pos, nodeId);
+        return true;
+      },
+      toggleCollapseById: (nodeId: string) => {
+        const view = viewRef.current;
+        if (!view) return false;
+        const pos = findItemPosByNodeId(view.state.doc, nodeId);
+        if (pos === null) return false;
+        sync.executeToggleCollapse(pos, nodeId);
+        return true;
+      },
+      indentNodeById: (nodeId: string) => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        const pos = findItemPosByNodeId(view.state.doc, nodeId);
+        return pos !== null ? indentOutlineItemAtPos(view.state, pos, view.dispatch) : false;
+      },
+      outdentNodeById: (nodeId: string) => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        const pos = findItemPosByNodeId(view.state.doc, nodeId);
+        return pos !== null ? outdentOutlineItemAtPos(view.state, pos, view.dispatch) : false;
+      },
+      deleteNodeById: (nodeId: string) => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        const pos = findItemPosByNodeId(view.state.doc, nodeId);
+        const item = pos !== null ? view.state.doc.nodeAt(pos) : null;
+        if (pos === null || !item) return false;
+        const attrs = getOutlineItemAttrs(item.attrs);
+        sync.executeProtectedDelete(pos, nodeId, attrs.sourceBindingId);
+        return true;
+      },
+    }),
+    [sync],
   );
 
   useEventListener("mousedown", (event: MouseEvent) => {
@@ -261,6 +305,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
         executeAddOrFocusNote={sync.executeAddOrFocusNote}
         executeDeferNode={sync.executeDeferNode}
         executeProtectedDelete={sync.executeProtectedDelete}
+        executeToggleCollapse={sync.executeToggleCollapse}
         executeToggleTodo={sync.executeToggleTodo}
         filteredTriggerItems={triggers.filteredTriggerItems}
         focusRootId={focusRootId}

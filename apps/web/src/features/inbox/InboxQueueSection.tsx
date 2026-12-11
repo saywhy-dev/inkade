@@ -2,6 +2,7 @@ import type React from "react";
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
+import type { UnifiedInboxItem } from "./types.ts";
 import type { useInboxTriage } from "./useInboxTriage.ts";
 
 /** Snooze presets resolve to an absolute ISO instant at click time, never at render time. */
@@ -34,16 +35,21 @@ export function InboxQueueSection({
   triage,
   hasFilteredOutItems,
   scrollToIndexRef,
+  filterSlot,
+  onCustomSnoozeItem,
 }: {
   readonly triage: ReturnType<typeof useInboxTriage>;
   readonly hasFilteredOutItems: boolean;
   readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
+  readonly filterSlot?: React.ReactNode | undefined;
+  readonly onCustomSnoozeItem?: ((item: UnifiedInboxItem) => void) | undefined;
 }): React.ReactElement {
   return (
     <InboxQueuePane
       activeTab={triage.activeTab}
       approvePending={triage.approveBindingMutation.isPending}
       exitingItemIds={triage.exitingItemIds}
+      filterSlot={triage.isReadOnly ? undefined : filterSlot}
       filterText={triage.filterText}
       filteredItems={triage.filteredItems}
       hasFilteredOutItems={hasFilteredOutItems}
@@ -63,8 +69,19 @@ export function InboxQueueSection({
       onChangeFilterText={triage.setFilterText}
       onChangeTab={triage.setActiveTab}
       onClearUnreadOnly={() => triage.setUnreadOnly(false)}
+      onConvertToArticleItem={(item) => {
+        if (!triage.isReadOnly && item.kind === "clip") {
+          triage.convertToArticleMutation.mutate({ doc: item.doc, itemId: item.id });
+        }
+      }}
+      onCustomSnoozeItem={onCustomSnoozeItem}
       onDismissItem={triage.handleDismissItem}
       onDispatchAdeItem={triage.handleDispatchItem}
+      onMoveToSpaceItem={(item, spaceId) => {
+        if (!triage.isReadOnly && isDocBackedInboxItem(item)) {
+          triage.moveToSpaceMutation.mutate({ doc: item.doc, spaceId, itemId: item.id });
+        }
+      }}
       onOpenItemDocument={(item) => {
         if (isDocBackedInboxItem(item)) triage.navigation.openDocument(item.doc.id);
       }}
@@ -78,10 +95,24 @@ export function InboxQueueSection({
       onToggleUnreadItem={(item) => {
         if (!triage.isReadOnly) triage.toggleUnreadMutation.mutate(item);
       }}
+      onToggleUnreadOnly={
+        triage.isReadOnly ? undefined : () => triage.setUnreadOnly((prev) => !prev)
+      }
+      onTrashItem={(item) => {
+        if (!triage.isReadOnly && isDocBackedInboxItem(item)) {
+          triage.trashMutation.mutate(item.doc.id);
+        }
+      }}
+      onWakeUpItem={(item) => {
+        if (!triage.isReadOnly) {
+          triage.snoozeItemMutation.mutate({ item, untilIso: null });
+        }
+      }}
       scrollToIndexRef={scrollToIndexRef}
       selectedItemId={triage.selectedItemId}
       snoozedCount={triage.snoozedItems.length}
       tabCounts={triage.tabCounts}
+      targetSpaces={triage.targetSpaces}
       unreadOnly={triage.unreadOnly}
     />
   );

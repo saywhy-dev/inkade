@@ -8,6 +8,12 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Menu,
   MenuItem,
   MenuPopup,
@@ -16,7 +22,15 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { ArrowLeftIcon, MoreHorizontalIcon, SparklesIcon } from "@inkade/ui/icons";
+import {
+  ArrowLeftIcon,
+  CalendarIcon,
+  ChatCodeIcon,
+  MoreHorizontalIcon,
+  PlugIcon,
+  RefreshIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -80,6 +94,15 @@ function ThreadsViewHeader({
               }}
             />
           ) : null}
+          <Button
+            data-testid="threads-briefings-btn"
+            onClick={onOpenBriefings}
+            size="xs"
+            variant="ghost"
+          >
+            <SparklesIcon className="size-3.5" />
+            <span>{t("threads.briefingsButton")}</span>
+          </Button>
           <Menu>
             <MenuTrigger
               render={
@@ -92,6 +115,14 @@ function ThreadsViewHeader({
               <MenuItem onClick={onOpenBriefings}>
                 <SparklesIcon />
                 <span>{t("threads.briefingsButton")}</span>
+              </MenuItem>
+              <MenuItem onClick={() => void state.bindingsQuery.refetch()}>
+                <RefreshIcon />
+                <span>{t("threadsContext.refreshThreads")}</span>
+              </MenuItem>
+              <MenuItem onClick={() => state.navigation.openConnect()}>
+                <PlugIcon />
+                <span>{t("threadsContext.connectAiSettings")}</span>
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -110,8 +141,15 @@ function ThreadsViewHeader({
   );
 }
 
-function ThreadsDetailPane({ state }: { readonly state: ThreadsWorkspaceState }): React.ReactElement {
-  const { t, selectedId, setSelectedId, selectedBinding } = state;
+function ThreadsDetailPane({
+  state,
+  onOpenBriefings,
+}: {
+  readonly state: ThreadsWorkspaceState;
+  readonly onOpenBriefings: () => void;
+}): React.ReactElement {
+  const { t, selectedId, setSelectedId, selectedBinding, visibleBindings, bindingsQuery, navigation } = state;
+  const isZeroBindings = !bindingsQuery.isPending && visibleBindings.length === 0;
   return (
     <section
       className={cn(
@@ -134,6 +172,32 @@ function ThreadsDetailPane({ state }: { readonly state: ThreadsWorkspaceState })
             <ThreadBindingProperties binding={selectedBinding} />
           </div>
         </ScrollArea>
+      ) : isZeroBindings ? (
+        <div className="flex flex-1 items-center justify-center p-6">
+          <Empty className="max-w-md py-10" density="compact">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ChatCodeIcon />
+              </EmptyMedia>
+              <EmptyTitle>{t("threadsContext.emptyCleanTitle")}</EmptyTitle>
+              <EmptyDescription>{t("threadsContext.emptyCleanDesc")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => navigation.openDaily()} size="sm" variant="default">
+                <CalendarIcon />
+                {t("threadsContext.startFromDailyCta")}
+              </Button>
+              <Button onClick={() => navigation.openConnect()} size="sm" variant="outline">
+                <PlugIcon />
+                {t("threadsContext.connectAiGuideCta")}
+              </Button>
+              <Button onClick={onOpenBriefings} size="sm" variant="ghost">
+                <SparklesIcon />
+                {t("threads.briefingsButton")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
       ) : (
         <div className="flex flex-1 items-center justify-center p-6">
           <p className="max-w-xs text-center text-xs text-muted-foreground">
@@ -164,7 +228,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
         ) : (
           <div className="flex min-h-0 w-full flex-1 flex-col md:flex-row" data-testid="threads-body-container">
             <ThreadsMasterPane state={state} />
-            <ThreadsDetailPane state={state} />
+            <ThreadsDetailPane onOpenBriefings={() => setBriefingsOpen(true)} state={state} />
           </div>
         )}
 

@@ -14,6 +14,20 @@ import { SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
 import type { SettingsItemMeta, SettingsSectionId, SettingsTrack } from "./types.ts";
 
+const HIGHLIGHT_WAIT_TIMEOUT_MS = 2000;
+const HIGHLIGHT_VISIBLE_DURATION_MS = 2500;
+const CARD_HIGHLIGHT_CLASSES =
+  "[&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:rounded-xl [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:bg-primary/5 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-2 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-primary/40 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:transition-[box-shadow,background-color] [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:duration-[var(--duration-fast)]";
+const MODAL_COMPACT_CLASSES =
+  "[&_h1]:text-lg [&_h1]:sm:text-lg [&_h1]:leading-snug [&_.border-b.pb-5]:pb-3.5 [&_[data-setting-id]]:py-2.5 [&_[data-setting-id]]:sm:py-2.5 [&_[data-slot=item]]:py-2.5 [&_[data-slot=item]]:sm:py-2.5";
+
+function escapeCssAttrValue(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, "\\$&");
+}
+
 export function shouldSkipSettingsEscape(target: EventTarget | null): boolean {
   return isTextEditableEventTarget(target) || hasActiveOverlayInDom();
 }
@@ -57,10 +71,10 @@ function SettingsDesktopSidebarRail({
       aria-label={t("settings.settingsNavAria")}
       className={cn(
         "hidden shrink-0 flex-col border-r border-border bg-sidebar/60 md:flex",
-        isModal ? "h-full min-h-0 w-[204px]" : "w-[236px] md:sticky md:top-0 md:h-svh",
+        isModal ? "h-full min-h-0 w-[184px]" : "w-[236px] md:sticky md:top-0 md:h-svh",
       )}
     >
-      <div className="flex shrink-0 flex-col gap-3 px-2.5 py-3">
+      <div className={cn("flex shrink-0 flex-col px-2.5", isModal ? "gap-2.5 py-2.5" : "gap-3 py-3")}>
         {isModal ? (
           <div className="flex items-center px-1 pt-0.5">
             <span className="text-sm font-semibold tracking-tight text-foreground">
@@ -92,15 +106,21 @@ function SettingsDesktopSidebarRail({
           {searchVm.matchingItems.length > 0 ? (
             <div className="flex flex-col gap-0.5 border-b border-border/60 pb-2" data-testid="settings-matched-items">
               <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.matchedSettingsTitle")}</div>
-              {searchVm.matchingItems.slice(0, 8).map((item) => (
-                <button
-                  className={cn("flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent", highlightedSettingId === item.id && "bg-primary/10 text-primary")}
-                  data-testid={`settings-search-hit-${item.id}`} key={item.id} onClick={() => onSelectMatchedItem(item)} type="button"
-                >
-                  <span className="truncate text-xs font-medium text-foreground">{t(item.labelKey)}</span>
-                  <span className="truncate text-[10px] text-muted-foreground">{t(getSettingsSectionEntry(item.sectionId).labelKey)}</span>
-                </button>
-              ))}
+              {searchVm.matchingItems.slice(0, 8).map((item) => {
+                const itemLabel = t(item.labelKey);
+                const sectionLabel = t(getSettingsSectionEntry(item.sectionId).labelKey);
+                return (
+                  <button
+                    className={cn("flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent", highlightedSettingId === item.id && "bg-primary/10 text-primary")}
+                    data-testid={`settings-search-hit-${item.id}`} key={item.id} onClick={() => onSelectMatchedItem(item)} type="button"
+                  >
+                    <span className="truncate text-xs font-medium text-foreground">{itemLabel}</span>
+                    {sectionLabel !== itemLabel ? (
+                      <span className="truncate text-[10px] text-muted-foreground">{sectionLabel}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
           {searchVm.groupedSections.length === 0 ? (
@@ -142,31 +162,125 @@ function SettingsDesktopSidebarRail({
   );
 }
 
+interface HighlightRequest {
+  readonly id: string;
+  readonly nonce: number;
+}
+
+function useSettingsHighlightEffect({
+  highlightRequest,
+  activeSection,
+  contentViewportRef,
+  onClear,
+}: {
+  readonly highlightRequest: HighlightRequest | null;
+  readonly activeSection: SettingsSectionId;
+  readonly contentViewportRef: React.RefObject<HTMLDivElement | null>;
+  readonly onClear: () => void;
+}): void {
+  useEffect(() => {
+    if (!highlightRequest) return;
+    const selector = `[data-setting-id="${escapeCssAttrValue(highlightRequest.id)}"]`;
+    let cancelled = false;
+    let observer: MutationObserver | null = null;
+    let retryRafId = 0;
+    let waitTimeoutId = 0;
+    let clearTimeoutId = 0;
+    let appliedEl: HTMLElement | null = null;
+
+    const stopObserving = (): void => {
+      if (retryRafId) {
+        window.cancelAnimationFrame(retryRafId);
+        retryRafId = 0;
+      }
+      if (waitTimeoutId) {
+        window.clearTimeout(waitTimeoutId);
+        waitTimeoutId = 0;
+      }
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    };
+
+    const locateAndHighlight = (): boolean => {
+      if (cancelled) return true;
+      const root = contentViewportRef.current ?? document;
+      const targetEl = root.querySelector<HTMLElement>(selector);
+      if (!targetEl) return false;
+      stopObserving();
+      if (typeof targetEl.scrollIntoView === "function") {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (!targetEl.hasAttribute("data-highlighted")) {
+        targetEl.setAttribute("data-highlighted", "true");
+        appliedEl = targetEl;
+      }
+      clearTimeoutId = window.setTimeout(() => {
+        if (!cancelled) onClear();
+      }, HIGHLIGHT_VISIBLE_DURATION_MS);
+      return true;
+    };
+
+    const initialRafId = window.requestAnimationFrame(() => {
+      if (locateAndHighlight() || cancelled) return;
+      const observeRoot = contentViewportRef.current ?? document.body;
+      if (observeRoot && typeof MutationObserver !== "undefined") {
+        observer = new MutationObserver(() => {
+          if (retryRafId || cancelled) return;
+          retryRafId = window.requestAnimationFrame(() => {
+            retryRafId = 0;
+            locateAndHighlight();
+          });
+        });
+        observer.observe(observeRoot, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["data-setting-id"],
+        });
+      }
+      waitTimeoutId = window.setTimeout(() => {
+        stopObserving();
+        if (!cancelled) onClear();
+      }, HIGHLIGHT_WAIT_TIMEOUT_MS);
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(initialRafId);
+      stopObserving();
+      if (clearTimeoutId) window.clearTimeout(clearTimeoutId);
+      if (appliedEl) {
+        appliedEl.removeAttribute("data-highlighted");
+        appliedEl = null;
+      }
+    };
+  }, [activeSection, contentViewportRef, highlightRequest, onClear]);
+}
+
 export function SettingsLayout({
   activeSection, children, mode = "page", track, onSelectSection, onClose, onOpenWorkspaceSettings,
 }: SettingsLayoutProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
   const [filterQuery, setFilterQuery] = useState("");
-  const [highlightedSettingId, setHighlightedSettingId] = useState<string | null>(null);
+  const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null);
+  const highlightedSettingId = highlightRequest?.id ?? null;
   const isModal = mode === "modal";
   const resolvedTrack: SettingsTrack = track ?? (isModal ? "personal" : "workspace");
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollResetKeyRef = useRef("");
 
   useEffect(() => {
+    const nextKey = `${activeSection}:${isModal ? "modal" : "page"}`;
+    if (lastScrollResetKeyRef.current === nextKey) return;
+    lastScrollResetKeyRef.current = nextKey;
     if (contentViewportRef.current && !highlightedSettingId) contentViewportRef.current.scrollTop = 0;
   }, [activeSection, isModal, highlightedSettingId]);
 
-  useEffect(() => {
-    if (!highlightedSettingId) return;
-    const rafId = window.requestAnimationFrame(() => {
-      const root = contentViewportRef.current ?? document;
-      const targetEl = root.querySelector<HTMLElement>(`[data-setting-id="${highlightedSettingId}"]`);
-      if (targetEl && typeof targetEl.scrollIntoView === "function") targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    const timer = window.setTimeout(() => setHighlightedSettingId(null), 4500);
-    return () => { window.cancelAnimationFrame(rafId); window.clearTimeout(timer); };
-  }, [activeSection, highlightedSettingId]);
+  const clearHighlight = useCallback(() => setHighlightRequest(null), []);
+  useSettingsHighlightEffect({ highlightRequest, activeSection, contentViewportRef, onClear: clearHighlight });
 
   const onEscapeKeyDown = useCallback((event: KeyboardEvent): void => {
     if (isModal || event.key !== "Escape" || event.defaultPrevented || isImeEvent(event)) return;
@@ -188,7 +302,7 @@ export function SettingsLayout({
   );
 
   const handleSelectMatchedItem = useCallback((item: SettingsItemMeta) => {
-    setHighlightedSettingId(item.id);
+    setHighlightRequest((prev) => ({ id: item.id, nonce: (prev?.nonce ?? 0) + 1 }));
     if (item.sectionId !== activeSection) {
       if (isModal) onSelectSection?.(item.sectionId);
       else void navigate({ to: "/settings/$section", params: { section: item.sectionId } });
@@ -223,12 +337,12 @@ export function SettingsLayout({
               ) : null}
             </div>
             <ScrollArea className="min-h-0 flex-1" opticalFade scrollFade viewportRef={contentViewportRef}>
-              <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-7">{children}</div>
+              <div className={cn("mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 py-5", MODAL_COMPACT_CLASSES, CARD_HIGHLIGHT_CLASSES)}>{children}</div>
             </ScrollArea>
           </div>
         ) : (
           <div className="min-w-0 flex-1">
-            <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8">{children}</div>
+            <div className={cn("mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8", CARD_HIGHLIGHT_CLASSES)}>{children}</div>
           </div>
         )}
       </div>

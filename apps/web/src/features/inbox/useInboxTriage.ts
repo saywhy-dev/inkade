@@ -9,7 +9,7 @@ import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
-import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
+import { buildUnifiedInboxEntries, type UnifiedInboxCounts } from "./inbox-engine.ts";
 import {
   useInboxDismissItem,
   useInboxDispatchItem,
@@ -65,10 +65,61 @@ function useInboxDerivedQueue(params: {
     [inboxLocalState.snoozeMap, inboxLocalState.unreadMap, nowMs, params.recentApprovalIds, params.sources.allBindings, params.sources.allDocs, params.sources.briefingRunsQuery.data, params.sources.docLatestBatchMap, params.sources.inboxSpaceId],
   );
 
-  const tabCounts = useMemo(
-    () => adjustTabCountsWithServerDigest(rawTabCounts, snoozedItems, params.sources.summaryQuery.data?.unreadDigestDocsCount),
-    [params.sources.summaryQuery.data?.unreadDigestDocsCount, rawTabCounts, snoozedItems],
-  );
+  const hasActiveQueueFilters =
+    params.unreadOnly || params.filterRules.length > 0 || params.url.filterText.trim().length > 0;
+  const tabCounts = useMemo<UnifiedInboxCounts>(() => {
+    if (!hasActiveQueueFilters) {
+      return adjustTabCountsWithServerDigest(
+        rawTabCounts,
+        snoozedItems,
+        params.sources.summaryQuery.data?.unreadDigestDocsCount,
+      );
+    }
+    const filterOpts = { rules: params.filterRules, unreadOnly: params.unreadOnly };
+    const exceptions = filterInboxEntries(
+      "exceptions",
+      params.url.filterText,
+      unifiedItems,
+      snoozedItems,
+      params.t,
+      filterOpts,
+    ).length;
+    const digest = filterInboxEntries(
+      "digest",
+      params.url.filterText,
+      unifiedItems,
+      snoozedItems,
+      params.t,
+      filterOpts,
+    ).length;
+    const clips = filterInboxEntries(
+      "clips",
+      params.url.filterText,
+      unifiedItems,
+      snoozedItems,
+      params.t,
+      filterOpts,
+    ).length;
+    const snoozed = filterInboxEntries(
+      "snoozed",
+      params.url.filterText,
+      unifiedItems,
+      snoozedItems,
+      params.t,
+      filterOpts,
+    ).length;
+    return { exceptions, digest, clips, snoozed, all: exceptions + digest + clips };
+  }, [
+    hasActiveQueueFilters,
+    params.filterRules,
+    params.sources.summaryQuery.data?.unreadDigestDocsCount,
+    params.t,
+    params.unreadOnly,
+    params.url.filterText,
+    rawTabCounts,
+    snoozedItems,
+    unifiedItems,
+  ]);
   const activeTab: InboxFilterTab =
     params.url.explicitRequestedTab ??
     params.url.sessionSelectedTab ??

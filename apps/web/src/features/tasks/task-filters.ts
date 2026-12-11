@@ -6,6 +6,14 @@ import {
   type TasksStatusFilter,
   type TaskSourceEngine,
 } from "@inkade/core";
+import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
+import {
+  buildTaskSeedRules,
+  deriveTaskRuleScalars,
+  fromSavedViewFilterRules,
+  normalizeTaskRules,
+  toSavedViewFilterRules,
+} from "./tasks-filter-rules.ts";
 import type {
   TaskGroupFilter,
   TasksBoardGroupMode,
@@ -60,19 +68,28 @@ export function serializeTaskFilterToSavedView(
     readonly boardGroupBy: TasksBoardGroupMode;
     readonly groupFilter: TaskGroupFilter;
     readonly statusFilter: TaskStatusFilter;
+    readonly filterRules?: readonly ActiveFilterRule[] | undefined;
   },
 ): SavedViewTaskFilter {
   const cleanQuery = filters.query.trim();
+  const normalizedRules = options.filterRules
+    ? normalizeTaskRules(options.filterRules)
+    : normalizeTaskRules(buildTaskSeedRules({ ...filters, status: options.statusFilter }));
+  const scalars = deriveTaskRuleScalars(normalizedRules);
+  const savedRules = toSavedViewFilterRules(normalizedRules);
+  const resolvedStatus = options.filterRules ? scalars.statusFilter : options.statusFilter;
+
   return {
     viewMode: options.viewMode,
     boardGroup: options.boardGroupBy,
     group: options.groupFilter,
-    status: options.statusFilter,
-    ...(filters.priority !== null ? { priority: filters.priority } : {}),
-    ...(filters.sourceEngine !== null ? { sourceEngine: filters.sourceEngine } : {}),
-    ...(filters.spaceId !== null ? { spaceId: filters.spaceId } : {}),
-    ...(filters.tag !== null ? { tag: filters.tag } : {}),
+    status: resolvedStatus,
+    ...(scalars.priorityFilter !== null ? { priority: scalars.priorityFilter } : {}),
+    ...(scalars.sourceEngineFilter !== null ? { sourceEngine: scalars.sourceEngineFilter } : {}),
+    ...(scalars.spaceFilter !== null ? { spaceId: scalars.spaceFilter } : {}),
+    ...(scalars.tagFilter ? { tag: scalars.tagFilter } : {}),
     ...(cleanQuery ? { query: cleanQuery } : {}),
+    ...(savedRules.length > 0 ? { rules: savedRules } : {}),
   };
 }
 
@@ -82,23 +99,53 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
   readonly group: TaskGroupFilter;
   readonly resolvedStatus: TasksStatusFilter;
   readonly filterState: TaskFilterState;
+  readonly filterRules: readonly ActiveFilterRule[];
 } {
+  const hasExplicitRules = Boolean(tf.rules && tf.rules.length > 0);
+  if (hasExplicitRules) {
+    const filterRules = fromSavedViewFilterRules(tf.rules);
+    const scalars = deriveTaskRuleScalars(filterRules);
+    const hasStatusRule = filterRules.some((r) => r.dimensionId === "status" && r.values.length > 0);
+    const rawStatus: TaskStatusFilter = hasStatusRule
+      ? scalars.statusFilter
+      : (tf.status ?? "open");
+    const resolvedStatus: TasksStatusFilter =
+      rawStatus === "completed" ? "done" : rawStatus;
+
+    return {
+      viewMode: tf.viewMode ?? "list",
+      boardGroup: tf.boardGroup ?? "schedule",
+      group: tf.group ?? "all",
+      resolvedStatus,
+      filterState: {
+        status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+        priority: scalars.priorityFilter,
+        sourceEngine: scalars.sourceEngineFilter,
+        spaceId: scalars.spaceFilter,
+        tag: scalars.tagFilter ? scalars.tagFilter : null,
+        query: tf.query ?? "",
+      },
+      filterRules,
+    };
+  }
+
   const resolvedStatus: TasksStatusFilter =
     tf.status === "completed" ? "done" : (tf.status ?? "all");
+  const filterState: TaskFilterState = {
+    status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+    priority: tf.priority ?? null,
+    sourceEngine: tf.sourceEngine && tf.sourceEngine !== "all" ? tf.sourceEngine : null,
+    spaceId: tf.spaceId ?? null,
+    tag: tf.tag ?? null,
+    query: tf.query ?? "",
+  };
   return {
     viewMode: tf.viewMode ?? "list",
     boardGroup: tf.boardGroup ?? "schedule",
     group: tf.group ?? "all",
     resolvedStatus,
-    filterState: {
-      status: resolvedStatus === "done" ? "completed" : resolvedStatus,
-      priority: tf.priority ?? null,
-      sourceEngine:
-        tf.sourceEngine && tf.sourceEngine !== "all" ? tf.sourceEngine : null,
-      spaceId: tf.spaceId ?? null,
-      tag: tf.tag ?? null,
-      query: tf.query ?? "",
-    },
+    filterState,
+    filterRules: normalizeTaskRules(buildTaskSeedRules(filterState)),
   };
 }
 

@@ -8,6 +8,7 @@ export function useTasksWorkspaceSelectionState() {
   const [quickAddExpanded, setQuickAddExpanded] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<OutlineNodeId | null>(null);
   const [detailNodeId, setDetailNodeId] = useState<OutlineNodeId | null>(null);
+  const [priorityPickerNodeId, setPriorityPickerNodeId] = useState<OutlineNodeId | null>(null);
   const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(
     () => new Set(),
   );
@@ -23,6 +24,8 @@ export function useTasksWorkspaceSelectionState() {
     setSelectedNodeId,
     detailNodeId,
     setDetailNodeId,
+    priorityPickerNodeId,
+    setPriorityPickerNodeId,
     selectedBatchIds,
     setSelectedBatchIds,
     quickAddInputRef,

@@ -6,8 +6,6 @@ import {
   Button,
   Kbd,
   Menu,
-  MenuGroup,
-  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
@@ -41,6 +39,7 @@ import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { useAccentPreset } from "../../features/shell/preferences-store.ts";
+import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
 import { getAccentLabels } from "../shell/domain-labels.ts";
 import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
 
@@ -76,6 +75,27 @@ export interface SidebarWorkspaceMenuProps {
   readonly onSignOut: () => Promise<void>;
 }
 
+function resolveWorkspaceAccountSummary(
+  whoami: SidebarWorkspaceMenuProps["whoami"],
+  workspaceName: string,
+  permissionLabels: SidebarWorkspaceMenuProps["permissionLabels"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): { readonly title: string; readonly roleLabel: string } | null {
+  if (!whoami) return null;
+  if (whoami.principalKind === "user") {
+    const hasWorkspaces = (whoami.workspaces?.length ?? 0) > 0;
+    if (hasWorkspaces) return null;
+    const rawName = whoami.tokenName?.trim() ?? "";
+    const isInternalSession = /^(owner\s+session|session)$/i.test(rawName);
+    const title = !rawName || isInternalSession ? workspaceName : rawName;
+    const roleLabel = getWorkspaceRoleLabel(whoami.workspaceRole ?? "owner", t);
+    return { title, roleLabel };
+  }
+  const title = whoami.tokenName?.trim() || workspaceName;
+  const roleLabel = whoami.scope?.permission ? permissionLabels[whoami.scope.permission] : permissionLabels.read;
+  return { title, roleLabel };
+}
+
 function WorkspaceAccountMenuPopup({
   isDrawer, workspaceName, whoami, permissionLabels, effectiveTheme, workspaceSwitcherSlot,
   onToggleTheme, onOpenSettingsModal, onOpenWorkspaceSettings, onCloseDrawers, onExportZip, onSignOut,
@@ -91,6 +111,7 @@ function WorkspaceAccountMenuPopup({
   const { accent, setAccent } = useAccentPreset();
   const accentLabels = getAccentLabels(t, "short");
   const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const summary = resolveWorkspaceAccountSummary(whoami, workspaceName, permissionLabels, t);
   const handleCustomizeSidebar = (): void => {
     onCloseDrawers();
     if (onCustomizeSidebar) onCustomizeSidebar();
@@ -99,16 +120,12 @@ function WorkspaceAccountMenuPopup({
 
   return (
     <MenuPopup align="start" className="w-64">
-      {whoami ? (
+      {summary ? (
         <>
-          <MenuGroup>
-            <MenuGroupLabel className="flex items-center justify-between gap-2">
-              <span className="truncate">{t("nav.workspacePrincipal", { name: whoami.tokenName ?? workspaceName })}</span>
-              <Badge size="sm" variant="secondary">
-                {whoami.scope?.permission ? permissionLabels[whoami.scope.permission] : permissionLabels.admin}
-              </Badge>
-            </MenuGroupLabel>
-          </MenuGroup>
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+            <span className="min-w-0 truncate text-xs font-medium text-foreground">{summary.title}</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">{summary.roleLabel}</span>
+          </div>
           <MenuSeparator />
         </>
       ) : null}

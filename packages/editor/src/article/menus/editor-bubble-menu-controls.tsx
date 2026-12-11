@@ -31,6 +31,25 @@ import type { BubbleMenuEditorState } from "./use-bubble-menu-editor-state.ts";
 
 const PRIMARY_BUBBLE_MARKS = INLINE_MARK_ACTIONS.filter((action) => action.id !== "underline");
 
+function CrispStrikethroughGlyph(): React.ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.9"
+      viewBox="0 0 24 24"
+    >
+      <path d="M16 4H9a3 3 0 0 0-2.83 4" />
+      <path d="M14 12a4 4 0 0 1 0 8H6" />
+      <line x1="4" x2="20" y1="12" y2="12" />
+    </svg>
+  );
+}
+
 export interface BubbleMenuControlsProps {
   readonly editor: Editor;
   readonly drawerKind: BubbleDrawerState["kind"];
@@ -205,16 +224,16 @@ export function BubbleMenuControls({
       {PRIMARY_BUBBLE_MARKS.map((action) => {
         const Icon = action.icon;
         return (
-          <Button
-            aria-label={t(action.labelKey)}
-            key={action.id}
-            onClick={() => action.toggle(editor)}
-            size="icon-xs"
-            type="button"
-            variant={editorState[action.id] ? "secondary" : "ghost"}
-          >
-            <Icon />
-          </Button>
+            <Button
+              aria-label={t(action.labelKey)}
+              key={action.id}
+              onClick={() => action.toggle(editor)}
+              size="icon-xs"
+              type="button"
+              variant={editorState[action.id] ? "secondary" : "ghost"}
+            >
+              {action.id === "strike" ? <CrispStrikethroughGlyph /> : <Icon />}
+            </Button>
         );
       })}
 

@@ -29,6 +29,7 @@ import {
 } from "../tasks-list-selectors.ts";
 import type {
   TaskGroupFilter,
+  TasksBoardGroupMode,
   TaskStatusFilter,
   TasksWorkspaceMode,
 } from "../types.ts";
@@ -40,6 +41,7 @@ export interface UseTasksListModelOptions {
   readonly todayStr: string;
   readonly spaces: readonly Space[];
   readonly viewMode: TasksWorkspaceMode;
+  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
   readonly showCompletedInAll: boolean;
@@ -108,6 +110,7 @@ export function useTasksListModel({
   todayStr,
   spaces,
   viewMode,
+  boardGroupBy,
   groupFilter,
   statusFilter,
   showCompletedInAll,
@@ -164,13 +167,16 @@ export function useTasksListModel({
     () =>
       buildVisibleOrderedTasks({
         viewMode,
+        boardGroupBy,
+        todayDate: todayStr,
+        t,
         groupFilter,
         statusFilter,
         showCompletedInAll,
         filteredTasks,
         bucketedGroups,
       }),
-    [bucketedGroups, filteredTasks, groupFilter, showCompletedInAll, statusFilter, viewMode],
+    [boardGroupBy, bucketedGroups, filteredTasks, groupFilter, showCompletedInAll, statusFilter, t, todayStr, viewMode],
   );
 
   return {

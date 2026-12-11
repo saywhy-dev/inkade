@@ -43,13 +43,19 @@ export function InboxQueueVirtualRows({
             item={item}
             key={item.id}
             measureElement={measureElement}
+            onConvertToArticle={props.onConvertToArticleItem}
+            onCustomSnooze={props.onCustomSnoozeItem}
             onDismiss={props.onDismissItem}
             onDispatchAde={props.onDispatchAdeItem}
+            onMoveToSpace={props.onMoveToSpaceItem}
             onOpenDocument={props.onOpenItemDocument}
             onSelectItem={onSelectItem}
             onSnooze={props.onSnoozeItem}
             onToggleUnread={props.onToggleUnreadItem}
+            onTrash={props.onTrashItem}
+            onWakeUp={props.onWakeUpItem}
             start={virtualRow.start}
+            targetSpaces={props.targetSpaces}
           />
         );
       })}

@@ -40,6 +40,10 @@ function SecurityStatusGroup({
   highlightedSettingId,
 }: SecurityStatusGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const runtimeOrigin =
+    typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : status.appOrigin;
   return (
     <SettingsGroup>
       <SettingRow
@@ -65,7 +69,7 @@ function SecurityStatusGroup({
       >
         <KeyValueGrid
           rows={[
-            { label: t("settings.securityAppOriginLabel"), value: status.appOrigin, mono: true },
+            { label: t("settings.securityAppOriginLabel"), value: runtimeOrigin, mono: true },
             { label: t("settings.securitySandboxPatternLabel"), value: status.sandboxOriginPattern, mono: true },
             {
               label: t("settings.securityHostCookieLabel"),

@@ -27,7 +27,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
         title={t("settings.sectionSyncLabel")}
       />
       <OfflineSyncSettings embedded />
-      <div data-setting-id="sync-markdown-mirror">
+      <div className="rounded-xl" data-setting-id="sync-markdown-mirror">
       <MarkdownMirrorPanel
         initialEnabled={initialMirrorState.enabled}
         initialIntervalMinutes={initialMirrorState.intervalMinutes}

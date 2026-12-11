@@ -1,7 +1,7 @@
 import { resolveDocumentDisplayTitle, type DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, CommandItem, CommandShortcut, DocumentKindIcon, Kbd } from "@inkade/ui";
-import { Link2Icon, LoaderIcon, SparklesIcon } from "@inkade/ui/icons";
+import { CheckIcon, Link2Icon, LoaderIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getDocumentKindLabels } from "../../features/shell/document-kind-ui-registry.ts";
 import { HighlightedSnippet, type InternalCommandPaletteEntry } from "./command-palette-types.tsx";
@@ -102,7 +102,18 @@ const ENTRY_RENDERERS: EntryRendererMap = {
           )}
         </div>
       </div>
-      {entry.action.shortcut && <CommandShortcut>{entry.action.shortcut}</CommandShortcut>}
+      {entry.action.active || entry.action.shortcut ? (
+        <div className="flex shrink-0 items-center gap-2">
+          {entry.action.active ? (
+            <CheckIcon
+              aria-hidden="true"
+              className="size-3.5 text-primary"
+              data-testid="command-entry-active-check"
+            />
+          ) : null}
+          {entry.action.shortcut ? <CommandShortcut>{entry.action.shortcut}</CommandShortcut> : null}
+        </div>
+      ) : null}
     </div>
   ),
 };

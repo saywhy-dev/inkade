@@ -110,9 +110,15 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
     }
 
     expect(filterSettingsItems("webhook").map((item) => item.id)).toContain("integrations-webhook");
+    expect(filterSettingsItems("webhook")[0]?.id).toBe("integrations-webhook");
     expect(filterSettingsItems("clipper").map((item) => item.id)).toContain("integrations-clipper");
     expect(filterSettingsItems("mirror").map((item) => item.id)).toContain("sync-markdown-mirror");
     expect(filterSettingsItems("标签治理").map((item) => item.id)).toContain("tags-management");
+
+    for (const item of SETTINGS_ITEM_CATALOG) {
+      const section = getSettingsSectionEntry(item.sectionId);
+      expect(item.labelKey).not.toBe(section.labelKey);
+    }
   });
 
   test("filterSettingsItems matches gateway, endpoint, and sepia queries", () => {

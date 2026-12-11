@@ -4,6 +4,7 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useMemo } from "react";
+import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
 import {
   buildVisibleOrderedTasks,
@@ -37,6 +38,7 @@ export function shouldResetGroupForCreatedNode(
 }
 
 export interface TasksWorkspaceVisibleTasksParams {
+  readonly t: SharedI18nTranslateFn;
   readonly filterState: ReturnType<typeof useTasksFilterAndUrlState>;
   readonly filterRulesLayer: ReturnType<typeof useTaskFilterRules>;
   readonly listModel: ReturnType<typeof useTasksListModel>;
@@ -100,6 +102,9 @@ export function useTasksWorkspaceVisibleTasks(
       bucketedGroups: nextBucketed,
       visibleOrderedTasks: buildVisibleOrderedTasks({
         viewMode: filterState.viewMode,
+        boardGroupBy: filterState.boardGroupBy,
+        todayDate: todayStr,
+        t: params.t,
         groupFilter: filterState.groupFilter,
         statusFilter: effectiveStatusFilter,
         showCompletedInAll: filterState.showCompletedInAll,
@@ -112,6 +117,7 @@ export function useTasksWorkspaceVisibleTasks(
     filterRules,
     filterRulesLayer.scalars.priorityFilter,
     filterRulesLayer.scalars.sourceEngineFilter,
+    filterState.boardGroupBy,
     filterState.groupFilter,
     filterState.searchQuery,
     filterState.showCompletedInAll,
@@ -121,6 +127,7 @@ export function useTasksWorkspaceVisibleTasks(
     listModel.bucketedGroups,
     listModel.filteredTasks,
     listModel.visibleOrderedTasks,
+    params.t,
     recentlyCompletedIds,
     todayStr,
     effectiveStatusFilter,

@@ -9,7 +9,7 @@ import {
   type Space,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { act } from "react";
+import { act, useState } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
@@ -18,6 +18,13 @@ import {
   makeTestSpace,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
+import {
+  type ActiveFilterRule,
+  type FilterDimensionDefinition,
+  UnifiedFilterChipsBar,
+  UnifiedFilterTrigger,
+} from "../shell/UnifiedFilterBuilder.tsx";
+import { LibraryDisplayOptionsPopover } from "./components/LibraryDisplayOptionsPopover.tsx";
 import {
   formatDocumentPriorityLabel,
   presentLibraryCard,
@@ -260,6 +267,145 @@ describe("document-presenters & useLibraryFilters", () => {
       expect(latest.debouncedSearchText).toBe("");
     } finally {
       await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("toggles UnifiedFilterBuilder include/exclude operators deterministically before and after value selection", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dimensions: readonly FilterDimensionDefinition[] = [
+      {
+        id: "kind",
+        label: "Type",
+        multiple: true,
+        allowExclude: true,
+        options: [
+          { value: "article", label: "Article" },
+          { value: "clip", label: "Clip" },
+        ],
+      },
+    ];
+    let latestRules: readonly ActiveFilterRule[] = [];
+
+    function FilterHarness() {
+      const [rules, setRules] = useState<readonly ActiveFilterRule[]>([]);
+      const [open, setOpen] = useState(true);
+      latestRules = rules;
+      return (
+        <>
+          <UnifiedFilterTrigger
+            dimensions={dimensions}
+            onChangeRules={setRules}
+            onOpenChange={setOpen}
+            open={open}
+            rules={rules}
+          />
+          <UnifiedFilterChipsBar dimensions={dimensions} onChangeRules={setRules} rules={rules} />
+        </>
+      );
+    }
+
+    const handle = await renderWithApp(<FilterHarness />, { container: harness.container });
+    try {
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-dimension="kind"]')?.click();
+      });
+
+      // Clicking "is not" before picking any value flips aria-pressed immediately.
+      const excludeBtn = () =>
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-operator="is_not"]');
+      const includeBtn = () =>
+        harness!.document.querySelector<HTMLButtonElement>(
+          '[data-testid="unified-filter-operator-kind"] button:first-child',
+        );
+      expect(includeBtn()?.getAttribute("aria-pressed")).toBe("true");
+      expect(excludeBtn()?.getAttribute("aria-pressed")).toBe("false");
+
+      act(() => {
+        excludeBtn()?.click();
+      });
+      expect(excludeBtn()?.getAttribute("aria-pressed")).toBe("true");
+      expect(includeBtn()?.getAttribute("aria-pressed")).toBe("false");
+
+      // Selecting two values under exclude keeps both values with operator === "is_not".
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-value="article"]')?.click();
+      });
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-value="clip"]')?.click();
+      });
+      expect(latestRules).toEqual([
+        { dimensionId: "kind", operator: "is_not", values: ["article", "clip"] },
+      ]);
+
+      // Switching back to positive promotes immediately to "is any of" and preserves values.
+      expect(includeBtn()?.textContent).toBe("is any of");
+      act(() => {
+        includeBtn()?.click();
+      });
+      expect(includeBtn()?.getAttribute("aria-pressed")).toBe("true");
+      expect(excludeBtn()?.getAttribute("aria-pressed")).toBe("false");
+      expect(latestRules).toEqual([
+        { dimensionId: "kind", operator: "is_any_of", values: ["article", "clip"] },
+      ]);
+
+      // Reversible toggle on chip operator preserves values cleanly.
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-chip-op="kind"]')?.click();
+      });
+      expect(latestRules[0]?.operator).toBe("is_not");
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-filter-chip-op="kind"]')?.click();
+      });
+      expect(latestRules[0]?.operator).toBe("is_any_of");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders grouped sections and single direction toggle in LibraryDisplayOptionsPopover", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const sortDirs: string[] = [];
+
+    const handle = await renderWithApp(
+      <LibraryDisplayOptionsPopover
+        canvasWidth="fluid"
+        displayOptions={{
+          showSplitPreview: false,
+          showExcerpt: true,
+          showTags: true,
+          showAdeBadge: true,
+          showProperties: false,
+          showEmptyDailies: false,
+          density: "compact",
+        }}
+        onCanvasWidthChange={() => undefined}
+        onOpenChange={() => undefined}
+        onSortByChange={() => undefined}
+        onSortDirChange={(next) => sortDirs.push(next)}
+        onUpdateDisplayOptions={() => undefined}
+        open
+        sortBy="updatedAt"
+        sortDir="desc"
+        viewMode="list"
+      />,
+      { container: harness.container },
+    );
+    try {
+      const text = harness.document.body.textContent ?? "";
+      expect(text).toContain("Layout & Preview");
+      expect(text).toContain("Ordering");
+      expect(text).toContain("Display Properties");
+
+      const dirBtn = harness.document.querySelector<HTMLButtonElement>(
+        '[data-testid="library-sort-dir-toggle"]',
+      );
+      expect(dirBtn).not.toBeNull();
+      act(() => {
+        dirBtn?.click();
+      });
+      expect(sortDirs).toEqual(["asc"]);
+    } finally {
       await handle.unmount();
     }
   });

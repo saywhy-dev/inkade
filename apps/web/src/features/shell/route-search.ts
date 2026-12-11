@@ -59,6 +59,7 @@ export const tasksSearchSchema = z.object({
   space: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
   tag: optionalStringParam.optional(),
   q: optionalStringParam.optional(),
+  filter: optionalStringParam.optional(),
 });
 export type TasksSearchParams = z.infer<typeof tasksSearchSchema>;
 
@@ -76,6 +77,7 @@ export type InboxSearchParams = z.infer<typeof inboxSearchSchema>;
 
 export const librarySearchSchema = z.object({
   tag: optionalStringParam.optional(),
+  filter: optionalStringParam.optional(),
   spaceId: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
   kind: optionalEnumParam(documentKindSchema).optional(),
   pinnedOnly: optionalBooleanParam.optional(),

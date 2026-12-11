@@ -9,13 +9,13 @@ export interface UseTasksKeyboardExtrasOptions {
   readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
   readonly activeNodeId: OutlineNodeId | null;
   readonly onOpenDetail: (item: WorkspaceTaskItem) => void;
-  readonly onCyclePriority: (item: WorkspaceTaskItem) => void;
+  readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
+  readonly onOpenPriorityPicker: (item: WorkspaceTaskItem) => void;
 }
 
 /**
- * Capture-phase single-key extras for the Tasks list. Registered in the capture phase so it can
- * own `Enter` (→ detail drawer) and `P` (→ priority cycle) before the shared navigation handler
- * turns `Enter` into a context jump. Space / X / S / D / J / K stay in the shared handler.
+ * Capture-phase single-key extras for Tasks (list & board). Owns `Enter` (→ detail drawer),
+ * `Shift+Enter` (→ jump to source document context), and `P` (→ open priority picker popover).
  */
 export function useTasksKeyboardExtras({
   enabled,
@@ -24,12 +24,13 @@ export function useTasksKeyboardExtras({
   visibleOrderedTasks,
   activeNodeId,
   onOpenDetail,
-  onCyclePriority,
+  onJumpToContext,
+  onOpenPriorityPicker,
 }: UseTasksKeyboardExtrasOptions): void {
   useEventListener(
     "keydown",
     (event: KeyboardEvent) => {
-      if (!enabled || isReadOnly) return;
+      if (!enabled) return;
       if (
         event.defaultPrevented ||
         event.metaKey ||
@@ -43,19 +44,21 @@ export function useTasksKeyboardExtras({
         return;
       }
 
-      const activeItem = activeNodeId
-        ? visibleOrderedTasks.find((item) => item.node.id === activeNodeId)
-        : undefined;
+      const activeItem =
+        (activeNodeId
+          ? visibleOrderedTasks.find((item) => item.node.id === activeNodeId)
+          : undefined) ?? visibleOrderedTasks[0];
       if (!activeItem) return;
 
       if (event.key === "Enter") {
         event.preventDefault();
-        onOpenDetail(activeItem);
+        if (event.shiftKey) onJumpToContext(activeItem);
+        else onOpenDetail(activeItem);
         return;
       }
-      if (event.key.toLowerCase() === "p") {
+      if (!isReadOnly && !event.shiftKey && event.key.toLowerCase() === "p") {
         event.preventDefault();
-        onCyclePriority(activeItem);
+        onOpenPriorityPicker(activeItem);
       }
     },
     undefined,

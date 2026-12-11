@@ -410,6 +410,9 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     const triageCard = page.getByTestId("inbox-triage-note-card");
     await expect(triageCard).toBeVisible();
+    const triageExpandBtn = page.getByTestId("inbox-triage-note-expand");
+    await expect(triageExpandBtn).toBeVisible();
+    await triageExpandBtn.click();
     const triageSyncPromise = page.waitForResponse(
       (res) =>
         ((res.url().includes(`/api/v1/documents/${clipDoc.id}`) &&

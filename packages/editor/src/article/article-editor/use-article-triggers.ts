@@ -79,6 +79,7 @@ export function useArticleTriggers({
   setTriggerMatch,
   triggerMatchRef,
   triggerSelectedIdx,
+  setTriggerSelectedIdx,
   triggerStateRef,
   onOpenImageDialog,
   onOpenTemplatePicker,
@@ -155,6 +156,22 @@ export function useArticleTriggers({
       }),
     [docId, docTitle, docTocEntries, mentionCandidates, slashCommands, t, triggerMatch],
   );
+
+  const itemsIdentityKey = useMemo(
+    () =>
+      triggerMatch
+        ? `${triggerMatch.kind}:${triggerMatch.query}:${activeTriggerItems.map((entry) => entry.id).join(",")}`
+        : "",
+    [activeTriggerItems, triggerMatch],
+  );
+  const prevItemsIdentityRef = useRef(itemsIdentityKey);
+  useEffect(() => {
+    if (prevItemsIdentityRef.current === itemsIdentityKey) return;
+    prevItemsIdentityRef.current = itemsIdentityKey;
+    if (itemsIdentityKey.length > 0 && triggerSelectedIdx >= activeTriggerItems.length) {
+      setTriggerSelectedIdx(0);
+    }
+  }, [activeTriggerItems.length, itemsIdentityKey, setTriggerSelectedIdx, triggerSelectedIdx]);
 
   const handleSelectTriggerItem = useCallback(
     (index: number): void => {

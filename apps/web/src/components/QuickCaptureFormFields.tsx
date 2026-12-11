@@ -41,16 +41,6 @@ export function QuickCaptureFormFields({
 
       <QuickCaptureBodyField ingest={ingest} showTitle={showTitle} />
 
-      <QuickCaptureChipBar
-        attachInputRef={attachInputRef}
-        ingest={ingest}
-        onToggleVoice={() => setVoiceOpen((prev) => !prev)}
-        selectedSpaceId={selectedSpaceId}
-        tagsFieldVisible={tagsFieldVisible}
-        urlFieldVisible={urlFieldVisible}
-        voiceOpen={voiceOpen}
-      />
-
       <input
         accept="image/*"
         className="hidden"
@@ -63,6 +53,16 @@ export function QuickCaptureFormFields({
         }}
         ref={attachInputRef}
         type="file"
+      />
+
+      <QuickCaptureChipBar
+        attachInputRef={attachInputRef}
+        ingest={ingest}
+        onToggleVoice={() => setVoiceOpen((prev) => !prev)}
+        selectedSpaceId={selectedSpaceId}
+        tagsFieldVisible={tagsFieldVisible}
+        urlFieldVisible={urlFieldVisible}
+        voiceOpen={voiceOpen}
       />
 
       {voiceOpen ? (

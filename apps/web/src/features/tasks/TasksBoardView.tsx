@@ -29,7 +29,14 @@ export interface TasksBoardViewProps {
   readonly hideGroupControls?: boolean | undefined;
   readonly onGroupByChange?: ((next: TasksBoardGroupMode) => void) | undefined;
   readonly activeTagFilter?: string | undefined;
+  readonly selectedNodeId?: OutlineNodeId | null | undefined;
+  readonly priorityPickerNodeId?: OutlineNodeId | null | undefined;
+  readonly schedulePopoverNodeId?: OutlineNodeId | null | undefined;
+  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
   readonly schedulePendingNodeId?: OutlineNodeId | null | undefined;
+  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
+  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
+  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
   readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
   readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
   readonly onUpdateSchedule: (
@@ -53,6 +60,33 @@ export interface TasksBoardViewProps {
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
 }
 
+function computeBoardDropSchedulePatch(
+  item: WorkspaceTaskItem,
+  column: BoardColumnDef,
+  groupBy: TasksBoardGroupMode,
+  todayDate: string,
+): TaskSchedulePatch | null {
+  if (groupBy === "priority" && column.targetPriority) {
+    if ((item.node.priority ?? "none") === column.targetPriority) return null;
+    return { priority: column.targetPriority };
+  }
+  if (groupBy === "schedule" && column.targetScheduledDate !== undefined) {
+    const currentBucket = classifyTaskBucket(
+      {
+        checked: item.node.checked,
+        scheduledDate: item.node.scheduledDate ?? null,
+        dueDate: item.node.dueDate ?? null,
+      },
+      todayDate,
+    );
+    if (currentBucket === column.id.replace("schedule:", "")) return null;
+    return column.targetScheduledDate === null
+      ? { scheduledDate: null, scheduledSlot: null }
+      : { scheduledDate: column.targetScheduledDate };
+  }
+  return null;
+}
+
 export function TasksBoardView({
   tasks,
   todayDate,
@@ -62,7 +96,14 @@ export function TasksBoardView({
   hideGroupControls = false,
   onGroupByChange,
   activeTagFilter,
+  selectedNodeId,
+  priorityPickerNodeId,
+  schedulePopoverNodeId,
+  rowRefs,
   schedulePendingNodeId,
+  onSelectTask,
+  onPriorityPickerOpenChange,
+  onSchedulePopoverOpenChange,
   onToggleComplete,
   onToggleSubtask,
   onUpdateSchedule,
@@ -93,30 +134,8 @@ export function TasksBoardView({
     if (readonly || !column.droppable) return;
     const item = tasks.find((entry) => entry.node.id === nodeId);
     if (!item) return;
-
-    if (groupBy === "priority" && column.targetPriority) {
-      if ((item.node.priority ?? "none") === column.targetPriority) return;
-      void onUpdateSchedule(item, { priority: column.targetPriority });
-      return;
-    }
-
-    if (groupBy === "schedule" && column.targetScheduledDate !== undefined) {
-      const currentBucket = classifyTaskBucket(
-        {
-          checked: item.node.checked,
-          scheduledDate: item.node.scheduledDate ?? null,
-          dueDate: item.node.dueDate ?? null,
-        },
-        todayDate,
-      );
-      if (currentBucket === column.id.replace("schedule:", "")) return;
-      void onUpdateSchedule(
-        item,
-        column.targetScheduledDate === null
-          ? { scheduledDate: null, scheduledSlot: null }
-          : { scheduledDate: column.targetScheduledDate },
-      );
-    }
+    const patch = computeBoardDropSchedulePatch(item, column, groupBy, todayDate);
+    if (patch) void onUpdateSchedule(item, patch);
   };
 
   return (
@@ -152,16 +171,23 @@ export function TasksBoardView({
             onMarkBindingRead={onMarkBindingRead}
             onOpenBinding={onOpenBinding}
             onOpenDetail={onOpenDetail}
+            onPriorityPickerOpenChange={onPriorityPickerOpenChange}
             onQuickAdd={
               onQuickAddToColumn
                 ? (col, text) => onQuickAddToColumn(resolveQuickAddColumnOptions(col, text, todayDate))
                 : undefined
             }
+            onSchedulePopoverOpenChange={onSchedulePopoverOpenChange}
+            onSelectTask={onSelectTask}
             onToggleComplete={onToggleComplete}
             onToggleSubtask={onToggleSubtask}
             onUpdateSchedule={onUpdateSchedule}
+            priorityPickerNodeId={priorityPickerNodeId}
             readonly={readonly}
+            rowRefs={rowRefs}
             schedulePendingNodeId={schedulePendingNodeId}
+            schedulePopoverNodeId={schedulePopoverNodeId}
+            selectedNodeId={selectedNodeId}
             spacesById={spacesById}
             todayDate={todayDate}
           />

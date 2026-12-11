@@ -10,7 +10,7 @@ export function PersonalBehaviorSettings(): React.ReactElement {
   const { preferences, updatePreferences } = useUserPreferences();
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <SettingsSectionHeader
         description={t("settings.sectionBehaviorDesc")}
         title={t("settings.sectionBehaviorLabel")}
@@ -21,7 +21,7 @@ export function PersonalBehaviorSettings(): React.ReactElement {
       </SettingsGroup>
 
       <SettingsGroup title={t("nav.customizeSidebarTitle")}>
-        <div className="px-4 py-3.5 sm:px-5">
+        <div className="px-4 py-3 sm:px-5">
           <SidebarCustomizePanel
             onUpdatePreferences={updatePreferences}
             sidebarPrefs={preferences.sidebar}

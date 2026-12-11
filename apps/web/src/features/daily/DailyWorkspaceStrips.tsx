@@ -29,6 +29,7 @@ export function DailyTemplateOfferBanner({
             disabled={applyTemplateMutation.isPending}
             onClick={() => applyTemplateMutation.mutate(defaultDailyTemplate.id)}
             size="xs"
+            variant="secondary"
           >
             {t("daily.applyDefaultTemplate")}
           </Button>

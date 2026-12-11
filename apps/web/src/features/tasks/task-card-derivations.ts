@@ -108,7 +108,7 @@ const CARD_MODES: Readonly<Record<CardMode, Readonly<Record<CardState, string>>>
   compact: {
     recent: "border-border/60 bg-background opacity-55",
     batch: "border-primary/65 bg-primary/[0.04]",
-    selected: "border-primary/60 bg-surface-active",
+    selected: "border-primary/70 bg-surface-active ring-2 ring-primary/25",
     default: "border-border/65 bg-background hover:border-foreground/20",
   },
   list: {
@@ -142,6 +142,7 @@ function resolveTaskCardSurfaceClass(params: {
 /** Card shell geometry: compact cards are bordered tiles, list rows are flush dividers. */
 export function resolveTaskCardShellClass(params: {
   readonly compact: boolean;
+  readonly showDetails?: boolean | undefined;
   readonly recentlyCompleted: boolean;
   readonly checkedForBatch: boolean;
   readonly selected: boolean;
@@ -149,11 +150,16 @@ export function resolveTaskCardShellClass(params: {
   readonly readonly: boolean;
   readonly isDragging: boolean;
 }): string {
-  const base =
-    "group relative flex flex-col gap-1.5 transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none";
+  const isSingleLineList = !params.compact && !(params.showDetails ?? true);
+  const base = [
+    "group relative flex flex-col transition-[border-color,background-color,opacity,box-shadow] duration-[var(--duration-micro)] focus:outline-none",
+    isSingleLineList ? "gap-0" : "gap-1.5",
+  ].join(" ");
   const shape = params.compact
     ? "overflow-hidden rounded-lg border p-2.5"
-    : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2";
+    : isSingleLineList
+      ? "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-1.5"
+      : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2";
   return [
     base,
     shape,

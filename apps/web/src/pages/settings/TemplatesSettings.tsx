@@ -5,6 +5,7 @@ import { useInkadeMutation, useInkadeSpaces, useInkadeTemplates } from "@inkade/
 import {
   Badge,
   Button,
+  cn,
   ConfirmActionDialog,
   DangerZone,
   DocumentKindIcon,
@@ -58,7 +59,7 @@ function TemplatesListGroup({
               <Badge size="sm" variant="outline">
                 {tpl.kind}
               </Badge>
-              {tpl.isDefaultDaily ? (
+              {tpl.kind === "outline" && tpl.isDefaultDaily ? (
                 <Badge size="sm" variant="info">
                   <SparklesIcon className="size-3" />
                   {t("settings.defaultDailyBadge")}
@@ -67,14 +68,20 @@ function TemplatesListGroup({
             </div>
             {tpl.description ? <p className="text-xs text-muted-foreground">{tpl.description}</p> : null}
             {tpl.contentMarkdown ? (
-              <pre className="mt-1.5 line-clamp-2 max-w-full overflow-hidden rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+              <pre
+                className={cn(
+                  "mt-1.5 max-h-20 max-w-full overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground",
+                  (tpl.contentMarkdown.length > 120 || tpl.contentMarkdown.split("\n").length > 3) &&
+                    "[mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
+                )}
+              >
                 {tpl.contentMarkdown}
               </pre>
             ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {!tpl.isDefaultDaily ? (
+            {tpl.kind === "outline" && !tpl.isDefaultDaily ? (
               <Button loading={settingDefaultPending} onClick={() => onSetDefaultDaily(tpl)} size="xs" variant="ghost">
                 {t("settings.setDefaultDaily")}
               </Button>

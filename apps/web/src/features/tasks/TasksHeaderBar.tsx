@@ -205,6 +205,7 @@ function TasksHeaderActions({
       {!isReadOnly && (
         <Button
           aria-label={t("tasks.quickAddToggleAria")}
+          className="hidden md:inline-flex"
           data-testid="tasks-header-new-task"
           onClick={() => openQuickCapture({ target: "task" })}
           size="icon-sm"

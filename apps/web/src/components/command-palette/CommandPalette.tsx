@@ -14,7 +14,7 @@ import {
 } from "@inkade/ui";
 import { ChevronLeftIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandEntryRow } from "./CommandEntryRow.tsx";
 import { CommandPaletteFooter, CommandPreviewPane } from "./CommandPreviewPane.tsx";
 import { CommandSearchHeader } from "./CommandSearchHeader.tsx";
@@ -179,9 +179,58 @@ function toSubPanelEntries(
         ...(item.icon ? { icon: item.icon } : {}),
         ...(item.shortcut ? { shortcut: item.shortcut } : {}),
         ...(item.keywords ? { keywords: item.keywords } : {}),
+        ...(item.active ? { active: true } : {}),
         onSelect: item.onSelect,
       } satisfies CommandPaletteAction,
     }));
+}
+
+function focusCommandInputElement(headerEl: HTMLDivElement | null): void {
+  const findInput = () => headerEl?.querySelector<HTMLInputElement>("[cmdk-input], input");
+  const el = findInput();
+  if (el?.isConnected) el.focus();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      const nextEl = findInput();
+      if (nextEl?.isConnected) nextEl.focus();
+    });
+  }
+}
+
+function useCommandPaletteSubPanel(
+  open: boolean,
+  onQueryChange: (query: string) => void,
+  searchHeaderRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+  const [subPanel, setSubPanel] = useState<SubPanelState | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setHighlightedEntryId(null);
+      setSubPanel(null);
+    }
+  }, [open]);
+
+  const pushSubPanel = useCallback(
+    (action: CommandPaletteAction): void => {
+      if (!action.submenu || action.submenu.length === 0) return;
+      setSubPanel({ id: action.id, title: action.label, items: action.submenu });
+      setHighlightedEntryId(null);
+      onQueryChange("");
+      focusCommandInputElement(searchHeaderRef.current);
+    },
+    [onQueryChange, searchHeaderRef],
+  );
+
+  const popSubPanel = useCallback((): void => {
+    setSubPanel(null);
+    setHighlightedEntryId(null);
+    onQueryChange("");
+    focusCommandInputElement(searchHeaderRef.current);
+  }, [onQueryChange, searchHeaderRef]);
+
+  return { highlightedEntryId, setHighlightedEntryId, subPanel, pushSubPanel, popSubPanel };
 }
 
 export function CommandPalette({
@@ -193,14 +242,14 @@ export function CommandPalette({
   urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onDispatchAde, className,
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
-  const [subPanel, setSubPanel] = useState<SubPanelState | null>(null);
+  const searchHeaderRef = useRef<HTMLDivElement | null>(null);
+  const { highlightedEntryId, setHighlightedEntryId, subPanel, pushSubPanel, popSubPanel } =
+    useCommandPaletteSubPanel(open, onQueryChange, searchHeaderRef);
   const trimmedStart = query.trimStart();
   const isCommandMode = trimmedStart.startsWith("/");
   const normalizedFilter = isCommandMode ? trimmedStart.slice(1).trim().toLowerCase() : (filterText ?? query).trim().toLowerCase();
   const docById = useMemo(() => new Map(recentDocuments.map((d) => [d.id, d])), [recentDocuments]);
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  useEffect(() => { if (!open) { setHighlightedEntryId(null); setSubPanel(null); } }, [open]);
 
   const untitledLabel = t("common.untitled");
   const rootGroups = useMemo(
@@ -227,22 +276,6 @@ export function CommandPalette({
     return allEntries[0] ?? null;
   }, [allEntries, highlightedEntryId]);
 
-  const pushSubPanel = useCallback(
-    (action: CommandPaletteAction): void => {
-      if (!action.submenu || action.submenu.length === 0) return;
-      setSubPanel({ id: action.id, title: action.label, items: action.submenu });
-      setHighlightedEntryId(null);
-      onQueryChange("");
-    },
-    [onQueryChange],
-  );
-
-  const popSubPanel = useCallback((): void => {
-    setSubPanel(null);
-    setHighlightedEntryId(null);
-    onQueryChange("");
-  }, [onQueryChange]);
-
   const handleSelectEntry = useCallback(
     (entry: InternalCommandPaletteEntry): void =>
       activateEntry(entry, { onOpenChange, onSelectHit, onSelectDocument, pushSubPanel }),
@@ -254,6 +287,12 @@ export function CommandPalette({
     !isCommandMode &&
     normalizedFilter.length > 0 &&
     (activeEntry?.entryType === "document" || activeEntry?.entryType === "hit");
+  const resolvedPlaceholder = subPanel
+    ? t("cmdk.subPlaceholder", { title: subPanel.title.replace(/[….]+\s*$/u, "") })
+    : (placeholder ?? t("command.placeholder"));
+  const resolvedFooterHint = subPanel
+    ? t("cmdk.subHint")
+    : (!hintText || hintText === t("command.superSyntaxHint") ? t("cmdk.footerHint") : hintText);
 
   return (
     <CommandDialog
@@ -266,7 +305,7 @@ export function CommandPalette({
             hasSubPanel: subPanel !== null,
           }),
         shouldFilter: false,
-        value: highlightedEntryId ?? "",
+        value: activeEntry?.id ?? "",
         onValueChange: (value: string) => {
           const nextId = extractHighlightedEntryId(value);
           setHighlightedEntryId((prev) => (prev === nextId ? prev : nextId));
@@ -275,9 +314,10 @@ export function CommandPalette({
       description={t("command.dialogDescription")} onOpenChange={onOpenChange} open={open} title={t("command.dialogTitle")}
     >
       <CommandSearchHeader
-        activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags} isCommandMode={isCommandMode}
+        activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags} headerRef={searchHeaderRef}
+        inSubPanel={subPanel !== null} isCommandMode={isCommandMode}
         onQueryChange={onQueryChange} onSearchModeChange={onSearchModeChange} onToggleSpace={onToggleSpace}
-        onToggleTag={onToggleTag} placeholder={placeholder ?? t("command.placeholder")} query={query}
+        onToggleTag={onToggleTag} placeholder={resolvedPlaceholder} query={query}
         scopeLockChip={subPanel ? null : scopeLockChip} searchMode={searchMode} selectedSpaceId={subPanel ? null : selectedSpaceId}
         selectedTag={subPanel ? null : selectedTag} semanticFallbackError={semanticFallbackError} spaces={spaces}
       />
@@ -295,7 +335,7 @@ export function CommandPalette({
           ) : null}
         </div>
       </CommandPanel>
-      <CommandPaletteFooter hintText={subPanel ? t("cmdk.subHint") : hintText} searchMode={searchMode} />
+      <CommandPaletteFooter hintText={resolvedFooterHint} inSubPanel={subPanel !== null} searchMode={searchMode} />
     </CommandDialog>
   );
 }

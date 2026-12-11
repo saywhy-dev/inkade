@@ -118,7 +118,7 @@ export function reconcileExternalNodesIntoDoc(params: {
 
   // 2. Snapshot current PM doc
   const { pmById, pmChildrenByParent, emptyPlaceholderId, isEmptySinglePlaceholder } =
-    snapshotPmOutlineDoc(state.doc, scopedRootId, activeBase.length, baseById);
+    snapshotPmOutlineDoc(state.doc, scopedRootId, scopedBaseIds.size, baseById);
 
   // 3. Classify protection (locally dirty, locally created, or active focus/composition)
   const fieldsDirtySet = new Set<string>();

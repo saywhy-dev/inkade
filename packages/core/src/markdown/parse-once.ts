@@ -15,11 +15,31 @@ export interface ParsedMarkdownDocument {
   readonly sections: readonly TocEntry[];
 }
 
+function isComparisonPrefixBlockquote(node: Nodes, sourceMarkdown: string | undefined): boolean {
+  if (node.type !== "blockquote" || !sourceMarkdown) return false;
+  const startOffset = node.position?.start?.offset;
+  if (typeof startOffset !== "number") return false;
+  return sourceMarkdown.slice(startOffset, startOffset + 2) === ">=";
+}
+
 function collectPlainSegments(
   node: Nodes,
   out: string[],
   options?: { readonly skipCodeBlocks?: boolean | undefined },
+  sourceMarkdown?: string,
 ): void {
+  if (isComparisonPrefixBlockquote(node, sourceMarkdown)) {
+    const startIdx = out.length;
+    if ("children" in node && Array.isArray(node.children)) {
+      for (const child of node.children) {
+        collectPlainSegments(child, out, options, sourceMarkdown);
+      }
+    }
+    if (out.length > startIdx && out[startIdx] !== undefined) {
+      out[startIdx] = `>${out[startIdx]}`;
+    }
+    return;
+  }
   if (node.type === "code") {
     const fenceKind = classifyInkadeFenceLang(node.lang);
     if (options?.skipCodeBlocks || fenceKind === "view" || fenceKind === "pending") {
@@ -48,7 +68,7 @@ function collectPlainSegments(
   }
   if ("children" in node && Array.isArray(node.children)) {
     for (const child of node.children) {
-      collectPlainSegments(child, out, options);
+      collectPlainSegments(child, out, options, sourceMarkdown);
     }
   }
 }
@@ -145,7 +165,7 @@ export function markdownToPlainText(
   if (!safeMarkdown.trim()) return "";
   const tree = parseAst(safeMarkdown);
   const segments: string[] = [];
-  collectPlainSegments(tree, segments, options);
+  collectPlainSegments(tree, segments, options, safeMarkdown);
 
   return finalizePlainTextSegments(segments);
 }
@@ -158,7 +178,7 @@ export function extractExcerpt(markdown: string, maxLength = 200): string {
   if (!safeMarkdown.trim()) return "";
   const tree = parseAst(safeMarkdown);
   const segments: string[] = [];
-  collectPlainSegments(tree, segments, { skipCodeBlocks: true });
+  collectPlainSegments(tree, segments, { skipCodeBlocks: true }, safeMarkdown);
   return finalizeExcerptSegments(segments, maxLength);
 }
 
@@ -174,7 +194,27 @@ function walkNodeForDocumentSignals(
   buffers: DocumentSignalBuffers,
   inPlainBlock: boolean,
   inLinkOrDef: boolean,
+  sourceMarkdown?: string,
 ): void {
+  if (isComparisonPrefixBlockquote(node, sourceMarkdown)) {
+    const plainStart = buffers.plainSegments.length;
+    const excerptStart = buffers.excerptSegments.length;
+    if ("children" in node && Array.isArray(node.children)) {
+      for (const child of node.children) {
+        walkNodeForDocumentSignals(child, buffers, inPlainBlock, inLinkOrDef, sourceMarkdown);
+      }
+    }
+    if (!inPlainBlock) {
+      if (buffers.plainSegments.length > plainStart && buffers.plainSegments[plainStart] !== undefined) {
+        buffers.plainSegments[plainStart] = `>${buffers.plainSegments[plainStart]}`;
+      }
+      if (buffers.excerptSegments.length > excerptStart && buffers.excerptSegments[excerptStart] !== undefined) {
+        buffers.excerptSegments[excerptStart] = `>${buffers.excerptSegments[excerptStart]}`;
+      }
+    }
+    return;
+  }
+
   if (node.type === "code") {
     if (!inPlainBlock) {
       const fenceKind = classifyInkadeFenceLang(node.lang);
@@ -233,7 +273,7 @@ function walkNodeForDocumentSignals(
     }
     if ("children" in node && Array.isArray(node.children)) {
       for (const child of node.children) {
-        walkNodeForDocumentSignals(child, buffers, true, inLinkOrDef);
+        walkNodeForDocumentSignals(child, buffers, true, inLinkOrDef, sourceMarkdown);
       }
     }
     return;
@@ -242,7 +282,7 @@ function walkNodeForDocumentSignals(
   const nextInLinkOrDef = inLinkOrDef || node.type === "link" || node.type === "definition";
   if ("children" in node && Array.isArray(node.children)) {
     for (const child of node.children) {
-      walkNodeForDocumentSignals(child, buffers, inPlainBlock, nextInLinkOrDef);
+      walkNodeForDocumentSignals(child, buffers, inPlainBlock, nextInLinkOrDef, sourceMarkdown);
     }
   }
 }
@@ -289,7 +329,7 @@ export function parseDocumentOnce(
     seenTags: new Set<string>(),
   };
 
-  walkNodeForDocumentSignals(tree, buffers, false, false);
+  walkNodeForDocumentSignals(tree, buffers, false, false, safeMarkdown);
 
   return {
     plainText: finalizePlainTextSegments(buffers.plainSegments),

@@ -24,8 +24,15 @@ function BoardTaskCardWrapper({
   todayDate,
   space,
   readonly,
+  selected,
+  priorityPickerOpen,
+  schedulePopoverOpen,
   activeTagFilter,
   schedulePending,
+  rowRefs,
+  onSelectTask,
+  onPriorityPickerOpenChange,
+  onSchedulePopoverOpenChange,
   onToggleComplete,
   onToggleSubtask,
   onUpdateSchedule,
@@ -42,8 +49,15 @@ function BoardTaskCardWrapper({
   readonly todayDate: string;
   readonly space?: Space | undefined;
   readonly readonly: boolean;
+  readonly selected: boolean;
+  readonly priorityPickerOpen: boolean;
+  readonly schedulePopoverOpen: boolean;
   readonly activeTagFilter?: string | undefined;
   readonly schedulePending: boolean;
+  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
+  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
+  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
+  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
   readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
   readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
   readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
@@ -75,6 +89,10 @@ function BoardTaskCardWrapper({
       activeTagFilter={activeTagFilter}
       cardRef={(el) => {
         cardRef.current = el;
+        if (rowRefs) {
+          if (el) rowRefs.current.set(item.node.id, el);
+          else rowRefs.current.delete(item.node.id);
+        }
       }}
       compact
       draggable={!readonly}
@@ -88,15 +106,61 @@ function BoardTaskCardWrapper({
       onMarkBindingRead={onMarkBindingRead}
       onOpenBinding={onOpenBinding}
       onOpenDetail={onOpenDetail}
+      onPriorityPickerOpenChange={
+        onPriorityPickerOpenChange
+          ? (open) => onPriorityPickerOpenChange(item.node.id, open)
+          : undefined
+      }
+      onRestoreCardFocus={() => cardRef.current?.focus({ preventScroll: true })}
+      onSchedulePopoverOpenChange={
+        onSchedulePopoverOpenChange
+          ? (open) => onSchedulePopoverOpenChange(item.node.id, open)
+          : undefined
+      }
+      onSelectCard={(e) => {
+        e.currentTarget.focus({ preventScroll: true });
+        onSelectTask?.(item.node.id);
+      }}
       onToggleComplete={onToggleComplete}
       onToggleSubtask={onToggleSubtask}
       onUpdateSchedule={onUpdateSchedule}
+      priorityPickerOpen={priorityPickerOpen}
       readonly={readonly}
       schedulePending={schedulePending}
+      schedulePopoverOpen={schedulePopoverOpen}
+      selected={selected}
       space={space}
       todayDate={todayDate}
     />
   );
+}
+
+function useBoardColumnDropTarget(params: {
+  readonly colRef: React.RefObject<HTMLElement | null>;
+  readonly readonly: boolean;
+  readonly column: BoardColumnDef;
+  readonly onDropTask: (nodeId: OutlineNodeId, column: BoardColumnDef) => void;
+}): boolean {
+  const { colRef, column, onDropTask, readonly } = params;
+  const [isOver, setIsOver] = useState(false);
+  useEffect(() => {
+    const el = colRef.current;
+    if (!el || readonly || !column.droppable) return;
+    return bindPragmaticDropTarget({
+      element: el,
+      canDrop: ({ sourceData }) => sourceData["type"] === "inkade-tasks-board-card",
+      onDragEnter: () => setIsOver(true),
+      onDragLeave: () => setIsOver(false),
+      onDrop: ({ sourceData }) => {
+        setIsOver(false);
+        const nodeId = sourceData["nodeId"];
+        if (typeof nodeId === "string" && nodeId.trim().length > 0) {
+          onDropTask(asOutlineNodeId(nodeId), column);
+        }
+      },
+    });
+  }, [colRef, column, onDropTask, readonly]);
+  return isOver;
 }
 
 export function TasksBoardColumn({
@@ -105,7 +169,14 @@ export function TasksBoardColumn({
   spacesById,
   readonly,
   activeTagFilter,
+  selectedNodeId,
+  priorityPickerNodeId,
+  schedulePopoverNodeId,
+  rowRefs,
   schedulePendingNodeId,
+  onSelectTask,
+  onPriorityPickerOpenChange,
+  onSchedulePopoverOpenChange,
   onDropTask,
   onToggleComplete,
   onToggleSubtask,
@@ -125,7 +196,14 @@ export function TasksBoardColumn({
   readonly spacesById: ReadonlyMap<SpaceId, Space>;
   readonly readonly: boolean;
   readonly activeTagFilter?: string | undefined;
+  readonly selectedNodeId?: OutlineNodeId | null | undefined;
+  readonly priorityPickerNodeId?: OutlineNodeId | null | undefined;
+  readonly schedulePopoverNodeId?: OutlineNodeId | null | undefined;
+  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
   readonly schedulePendingNodeId?: OutlineNodeId | null | undefined;
+  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
+  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
+  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
   readonly onDropTask: (nodeId: OutlineNodeId, column: BoardColumnDef) => void;
   readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
   readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
@@ -142,29 +220,12 @@ export function TasksBoardColumn({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const colRef = useRef<HTMLElement>(null);
-  const [isOver, setIsOver] = useState(false);
-
-  useEffect(() => {
-    const el = colRef.current;
-    if (!el || readonly || !column.droppable) return;
-    return bindPragmaticDropTarget({
-      element: el,
-      canDrop: ({ sourceData }) => sourceData["type"] === "inkade-tasks-board-card",
-      onDragEnter: () => setIsOver(true),
-      onDragLeave: () => setIsOver(false),
-      onDrop: ({ sourceData }) => {
-        setIsOver(false);
-        const nodeId = sourceData["nodeId"];
-        if (typeof nodeId === "string" && nodeId.trim().length > 0) {
-          onDropTask(asOutlineNodeId(nodeId), column);
-        }
-      },
-    });
-  }, [column, onDropTask, readonly]);
+  const isOver = useBoardColumnDropTarget({ colRef, readonly, column, onDropTask });
 
   return (
     <BoardLane
       bodyClassName="gap-1.5"
+      className="min-w-[296px] shrink-0"
       count={column.items.length}
       data-board-column={column.id}
       emptyLabel={t("tasks.boardEmptyColumn")}
@@ -203,11 +264,18 @@ export function TasksBoardColumn({
           onMarkBindingRead={onMarkBindingRead}
           onOpenBinding={onOpenBinding}
           onOpenDetail={onOpenDetail}
+          onPriorityPickerOpenChange={onPriorityPickerOpenChange}
+          onSchedulePopoverOpenChange={onSchedulePopoverOpenChange}
+          onSelectTask={onSelectTask}
           onToggleComplete={onToggleComplete}
           onToggleSubtask={onToggleSubtask}
           onUpdateSchedule={onUpdateSchedule}
+          priorityPickerOpen={priorityPickerNodeId === item.node.id}
           readonly={readonly}
+          rowRefs={rowRefs}
           schedulePending={schedulePendingNodeId === item.node.id}
+          schedulePopoverOpen={schedulePopoverNodeId === item.node.id}
+          selected={selectedNodeId === item.node.id}
           space={spacesById.get(item.document.spaceId)}
           todayDate={todayDate}
         />

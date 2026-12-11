@@ -276,16 +276,43 @@ export function buildTaskContextMenuEntries(
   return entries;
 }
 
+function formatSnoozePresetTimeHint(preset: InboxSnoozePreset, now = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  if (preset === "1h") {
+    const t1h = new Date(now.getTime() + 3_600_000);
+    return `${pad(t1h.getHours())}:${pad(t1h.getMinutes())}`;
+  }
+  if (preset === "later_today") return `${pad(Math.max(now.getHours() + 3, 18))}:00`;
+  const target = new Date(now);
+  const delta = preset === "tomorrow" ? 1 : (8 - target.getDay()) % 7 || 7;
+  target.setDate(target.getDate() + delta);
+  return `${pad(target.getMonth() + 1)}-${pad(target.getDate())} 09:00`;
+}
+
 export type InboxSnoozePreset = "1h" | "later_today" | "tomorrow" | "next_week";
 
 export interface InboxContextMenuHandlers {
   readonly isReadOnly?: boolean | undefined;
+  readonly isSnoozed?: boolean | undefined;
+  readonly targetSpaces?: readonly Space[] | undefined;
   readonly onToggleUnread?: (() => void) | undefined;
   readonly onSnooze?: ((preset: InboxSnoozePreset) => void) | undefined;
+  readonly onCustomSnooze?: (() => void) | undefined;
+  readonly onWakeUp?: (() => void) | undefined;
+  readonly onMoveToSpace?: ((spaceId: SpaceId) => void) | undefined;
+  readonly onConvertToArticle?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
   readonly onOpenDocument?: (() => void) | undefined;
   readonly onDispatchAde?: (() => void) | undefined;
+  readonly onTrash?: (() => void) | undefined;
 }
+
+const INBOX_SNOOZE_PRESET_OPTIONS = [
+  { id: "snooze-1h", preset: "1h", key: "common.contextSnooze1h" },
+  { id: "snooze-today", preset: "later_today", key: "common.contextSnoozeLaterToday" },
+  { id: "snooze-tomorrow", preset: "tomorrow", key: "common.contextSnoozeTomorrow" },
+  { id: "snooze-next-week", preset: "next_week", key: "common.contextSnoozeNextWeek" },
+] as const;
 
 export function buildInboxContextMenuEntries(
   handlers: InboxContextMenuHandlers,
@@ -293,36 +320,40 @@ export function buildInboxContextMenuEntries(
 ): EntityContextMenuEntry[] {
   const { isReadOnly = false } = handlers;
   const entries: EntityContextMenuEntry[] = [];
-
-  if (!isReadOnly && handlers.onToggleUnread) {
-    entries.push({ kind: "item", id: "toggle-unread", label: t("nav.shortcutInboxUnread"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "U", onSelect: handlers.onToggleUnread });
+  if (!isReadOnly && handlers.onToggleUnread) entries.push({ kind: "item", id: "toggle-unread", label: t("nav.shortcutInboxUnread"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "U", onSelect: handlers.onToggleUnread });
+  if (!isReadOnly && handlers.isSnoozed && handlers.onWakeUp) entries.push({ kind: "item", id: "wake-up", label: t("inbox.wakeUp"), icon: <ClockIcon className="size-3.5" />, onSelect: handlers.onWakeUp });
+  if (!isReadOnly && (handlers.onSnooze || handlers.onCustomSnooze)) {
+    const snoozeItems: EntityContextMenuEntry[] = handlers.onSnooze
+      ? INBOX_SNOOZE_PRESET_OPTIONS.map((opt) => ({
+          kind: "item",
+          id: opt.id,
+          label: t("inbox.snoozePreviewLabel", { label: t(opt.key), time: formatSnoozePresetTimeHint(opt.preset) }),
+          onSelect: () => handlers.onSnooze?.(opt.preset),
+        }))
+      : [];
+    if (handlers.onCustomSnooze) {
+      if (snoozeItems.length > 0) snoozeItems.push({ kind: "separator", id: "snooze-sep" });
+      snoozeItems.push({ kind: "item", id: "snooze-custom", label: t("inbox.snoozeCustomDateMenu"), icon: <CalendarIcon className="size-3.5" />, onSelect: handlers.onCustomSnooze });
+    }
+    entries.push({ kind: "sub", id: "snooze-sub", label: t("common.contextSnooze"), icon: <ClockIcon className="size-3.5" />, items: snoozeItems });
   }
-  if (!isReadOnly && handlers.onSnooze) {
+  if (!isReadOnly && handlers.onMoveToSpace && handlers.targetSpaces?.length) {
     entries.push({
       kind: "sub",
-      id: "snooze-sub",
-      label: t("common.contextSnooze"),
-      icon: <ClockIcon className="size-3.5" />,
-      items: [
-        { kind: "item", id: "snooze-1h", label: t("common.contextSnooze1h"), onSelect: () => handlers.onSnooze?.("1h") },
-        { kind: "item", id: "snooze-today", label: t("common.contextSnoozeLaterToday"), onSelect: () => handlers.onSnooze?.("later_today") },
-        { kind: "item", id: "snooze-tomorrow", label: t("common.contextSnoozeTomorrow"), onSelect: () => handlers.onSnooze?.("tomorrow") },
-        { kind: "item", id: "snooze-next-week", label: t("common.contextSnoozeNextWeek"), onSelect: () => handlers.onSnooze?.("next_week") },
-      ],
+      id: "move-space-sub",
+      label: t("inbox.moveToSpace"),
+      icon: <FolderMoveIcon className="size-3.5" />,
+      items: handlers.targetSpaces.map((s) => ({ kind: "item" as const, id: `move-${s.id}`, label: s.name, icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />, onSelect: () => handlers.onMoveToSpace?.(s.id) })),
     });
   }
-  if (!isReadOnly && handlers.onDismiss) {
-    entries.push({ kind: "item", id: "dismiss", label: t("nav.shortcutInboxDismiss"), icon: <CheckCircleIcon className="size-3.5" />, shortcut: "E", onSelect: handlers.onDismiss });
-  }
+  if (!isReadOnly && handlers.onConvertToArticle) entries.push({ kind: "item", id: "convert-article", label: t("inbox.convertToArticle"), icon: <FileTextIcon className="size-3.5" />, shortcut: "A", onSelect: handlers.onConvertToArticle });
+  if (!isReadOnly && handlers.onDismiss) entries.push({ kind: "item", id: "dismiss", label: t("nav.shortcutInboxDismiss"), icon: <ArchiveIcon className="size-3.5" />, shortcut: "E", onSelect: handlers.onDismiss });
   if (handlers.onOpenDocument || (!isReadOnly && handlers.onDispatchAde)) {
     entries.push({ kind: "separator", id: "sep-nav" });
-    if (handlers.onOpenDocument) {
-      entries.push({ kind: "item", id: "open-doc", label: t("common.contextOpen"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenDocument });
-    }
-    if (!isReadOnly && handlers.onDispatchAde) {
-      entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, onSelect: handlers.onDispatchAde });
-    }
+    if (handlers.onOpenDocument) entries.push({ kind: "item", id: "open-doc", label: t("common.contextOpen"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenDocument });
+    if (!isReadOnly && handlers.onDispatchAde) entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, onSelect: handlers.onDispatchAde });
   }
+  if (!isReadOnly && handlers.onTrash) entries.push({ kind: "separator", id: "sep-inbox-danger" }, { kind: "item", id: "trash", label: t("inbox.trashAria"), icon: <TrashIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onTrash });
   return entries;
 }
 
@@ -336,34 +367,18 @@ export interface SpaceContextMenuHandlers {
   readonly onArchiveSpace?: (() => void) | undefined;
 }
 
-/**
- * Sidebar `Space` node context menu — mirrors the Linear space row verbs so secondary space
- * mutations stop living in hover-only `•••` affordances.
- */
+/** Sidebar Space node context menu — mirrors Linear space row verbs. */
 export function buildSpaceContextMenuEntries(
   handlers: SpaceContextMenuHandlers,
   t: ContextMenuTranslateFn,
 ): EntityContextMenuEntry[] {
-  const { isReadOnly = false } = handlers;
-  if (isReadOnly) return [];
+  if (handlers.isReadOnly) return [];
   const entries: EntityContextMenuEntry[] = [];
-  if (handlers.onCreateDoc) {
-    entries.push({ kind: "item", id: "space-new-doc", label: t("nav.newDocHere"), icon: <FilePlusIcon className="size-3.5" />, shortcut: "C", onSelect: handlers.onCreateDoc });
-  }
-  if (handlers.onEditSpace) {
-    entries.push({ kind: "item", id: "space-edit", label: t("nav.renameOrEdit"), icon: <PencilIcon className="size-3.5" />, onSelect: handlers.onEditSpace });
-  }
-  if (handlers.onOpenFieldSchema) {
-    entries.push({ kind: "item", id: "space-schema", label: t("common.contextFieldSchema"), icon: <Columns3Icon className="size-3.5" />, onSelect: handlers.onOpenFieldSchema });
-  }
-  if (handlers.onPublishGarden || handlers.onArchiveSpace) {
-    entries.push({ kind: "separator", id: "sep-space-secondary" });
-  }
-  if (handlers.onPublishGarden) {
-    entries.push({ kind: "item", id: "space-publish", label: t("garden.publishAction"), icon: <GlobeIcon className="size-3.5" />, onSelect: handlers.onPublishGarden });
-  }
-  if (handlers.onArchiveSpace) {
-    entries.push({ kind: "item", id: "space-archive", label: t("nav.archiveSpace"), icon: <ArchiveIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onArchiveSpace });
-  }
+  if (handlers.onCreateDoc) entries.push({ kind: "item", id: "space-new-doc", label: t("nav.newDocHere"), icon: <FilePlusIcon className="size-3.5" />, shortcut: "C", onSelect: handlers.onCreateDoc });
+  if (handlers.onEditSpace) entries.push({ kind: "item", id: "space-edit", label: t("nav.renameOrEdit"), icon: <PencilIcon className="size-3.5" />, onSelect: handlers.onEditSpace });
+  if (handlers.onOpenFieldSchema) entries.push({ kind: "item", id: "space-schema", label: t("common.contextFieldSchema"), icon: <Columns3Icon className="size-3.5" />, onSelect: handlers.onOpenFieldSchema });
+  if (handlers.onPublishGarden || handlers.onArchiveSpace) entries.push({ kind: "separator", id: "sep-space-secondary" });
+  if (handlers.onPublishGarden) entries.push({ kind: "item", id: "space-publish", label: t("garden.publishAction"), icon: <GlobeIcon className="size-3.5" />, onSelect: handlers.onPublishGarden });
+  if (handlers.onArchiveSpace) entries.push({ kind: "item", id: "space-archive", label: t("nav.archiveSpace"), icon: <ArchiveIcon className="size-3.5" />, variant: "destructive", onSelect: handlers.onArchiveSpace });
   return entries;
 }

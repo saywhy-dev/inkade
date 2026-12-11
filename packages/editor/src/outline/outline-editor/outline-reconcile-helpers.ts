@@ -223,13 +223,13 @@ export function snapshotPmOutlineDoc(
 
   let emptyPlaceholderId: string | null = null;
   let isEmptySinglePlaceholder = false;
-  if (activeBaseCount === 0 && doc.childCount === 1) {
+  if (doc.childCount === 1) {
     const onlyItem = doc.child(0);
     if (onlyItem.type.name === "outlineItem") {
       const attrs = getOutlineItemAttrs(onlyItem.attrs);
       const isKnownBase = attrs.nodeId ? baseById.has(asOutlineNodeId(attrs.nodeId)) : false;
       if (
-        !isKnownBase &&
+        (activeBaseCount === 0 || !isKnownBase) &&
         onlyItem.child(0).textContent === "" &&
         !findNoteInItem(onlyItem, 0) &&
         attrs.checked === null &&

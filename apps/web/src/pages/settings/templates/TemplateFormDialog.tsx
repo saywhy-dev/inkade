@@ -80,7 +80,16 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
             <FormItem>
               <FormLabel>{t("settings.templateKindLabel")}</FormLabel>
               <FormControl>
-                <Select onValueChange={(val) => field.onChange(val ?? "article")} value={field.value}>
+                <Select
+                  onValueChange={(val) => {
+                    const nextKind = val ?? "article";
+                    field.onChange(nextKind);
+                    if (nextKind !== "outline") {
+                      form.setValue("isDefaultDaily", false);
+                    }
+                  }}
+                  value={field.value}
+                >
                   <SelectTrigger>
                     <SelectValue>{getDocumentKindLabel(watchedKind, t, "detailed")}</SelectValue>
                   </SelectTrigger>
@@ -113,23 +122,25 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
         )}
       />
 
-      <FormField
-        control={form.control}
-        name="isDefaultDaily"
-        render={({ field }) => (
-          <FormItem>
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-              <div className="space-y-0.5">
-                <div className="text-xs font-medium text-foreground">{t("settings.templateIsDefaultDailyLabel")}</div>
-                <div className="text-[11px] text-muted-foreground">{t("settings.templateIsDefaultDailyDesc")}</div>
+      {watchedKind === "outline" ? (
+        <FormField
+          control={form.control}
+          name="isDefaultDaily"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-medium text-foreground">{t("settings.templateIsDefaultDailyLabel")}</div>
+                  <div className="text-[11px] text-muted-foreground">{t("settings.templateIsDefaultDailyDesc")}</div>
+                </div>
+                <FormControl>
+                  <Switch aria-label={t("settings.templateIsDefaultDailyLabel")} checked={field.value} onCheckedChange={field.onChange} />
+                </FormControl>
               </div>
-              <FormControl>
-                <Switch aria-label={t("settings.templateIsDefaultDailyLabel")} checked={field.value} onCheckedChange={field.onChange} />
-              </FormControl>
-            </div>
-          </FormItem>
-        )}
-      />
+            </FormItem>
+          )}
+        />
+      ) : null}
     </>
   );
 }
@@ -197,7 +208,7 @@ export function TemplateFormDialog({
       kind: values.kind,
       description: values.description.trim(),
       contentMarkdown: values.contentMarkdown,
-      isDefaultDaily: values.isDefaultDaily,
+      isDefaultDaily: values.kind === "outline" ? values.isDefaultDaily : false,
     }),
   );
 

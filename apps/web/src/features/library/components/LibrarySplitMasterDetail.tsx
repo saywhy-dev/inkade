@@ -86,11 +86,11 @@ export function LibrarySplitMasterDetail({
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       {!listPaneHidden && (
         <MasterListPane
-          defaultWidth={288}
+          defaultWidth={340}
           desktopBreakpoint="md"
           hideOnMobileWhenSelected={Boolean(selectedDocId)}
-          maxWidth={420}
-          minWidth={248}
+          maxWidth={460}
+          minWidth={260}
           pane="libraryList"
           resizeAriaLabel={t("library.resizeListAria")}
           testId="library-list-pane"

@@ -3,8 +3,10 @@ import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
+  Button,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -16,7 +18,7 @@ import {
   SegmentedControlItem,
   Skeleton,
 } from "@inkade/ui";
-import { ChatCodeIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
+import { CalendarIcon, ChatCodeIcon, ExternalLinkIcon, PlugIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
@@ -133,6 +135,59 @@ function ThreadsMasterListRow({
   );
 }
 
+function ThreadsMasterEmptyState({ state }: { readonly state: ThreadsWorkspaceState }): React.ReactElement {
+  const { t } = state;
+  const isFiltered =
+    state.kindFilter !== "all" || state.searchText.trim().length > 0 || state.askView !== "all";
+  if (isFiltered) {
+    return (
+      <Empty className="mx-3 my-4 py-6" density="compact">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ChatCodeIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("threadsContext.filteredEmptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("threadsContext.filteredEmptyDesc")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button
+            onClick={() => {
+              state.setKindFilter("all");
+              state.setSearchText("");
+              state.setAskView("all");
+            }}
+            size="xs"
+            variant="outline"
+          >
+            {t("threadsContext.resetFiltersCta")}
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
+  return (
+    <Empty className="mx-3 my-4 py-6" density="compact">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ChatCodeIcon />
+        </EmptyMedia>
+        <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
+        <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent className="flex-row flex-wrap justify-center gap-1.5">
+        <Button onClick={() => state.navigation.openDaily()} size="xs" variant="outline">
+          <CalendarIcon />
+          {t("threadsContext.startFromDailyCta")}
+        </Button>
+        <Button onClick={() => state.navigation.openConnect()} size="xs" variant="ghost">
+          <PlugIcon />
+          {t("threadsContext.connectAiGuideCta")}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+
 function ThreadsMasterListBody({
   state,
   listViewportRef,
@@ -165,17 +220,7 @@ function ThreadsMasterListBody({
     );
   }
   if (visibleBindings.length === 0) {
-    return (
-      <Empty className="mx-3 my-4 py-6" density="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ChatCodeIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+    return <ThreadsMasterEmptyState state={state} />;
   }
 
   return (

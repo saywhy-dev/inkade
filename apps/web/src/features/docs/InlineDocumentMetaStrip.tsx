@@ -128,7 +128,7 @@ export function InlineDocumentMetaStrip({
     <Collapsible onOpenChange={setSchemaOpen} open={schemaOpen}>
       <div
         aria-label={t("document.metaStripLabel")}
-        className="group/meta-strip relative flex min-h-7 flex-nowrap items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="group/meta-strip relative flex min-h-7 flex-wrap items-center gap-1.5 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         data-quiet={isQuiet ? "true" : undefined}
         data-testid="inline-document-meta-strip"
       >
@@ -136,7 +136,7 @@ export function InlineDocumentMetaStrip({
           <button
             aria-expanded={quietRevealed || schemaOpen}
             className={cn(
-              "absolute top-1/2 left-0 z-10 inline-flex h-6 shrink-0 -translate-y-1/2 cursor-pointer items-center gap-1 rounded-[var(--radius-menu-item)] px-2 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-normal)] hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground focus-visible:outline-none group-hover/meta-strip:opacity-0",
+              "absolute top-0.5 left-0 z-10 inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-menu-item)] px-2 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-normal)] hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground focus-visible:outline-none group-hover/meta-strip:opacity-0",
               (quietRevealed || schemaOpen) && "pointer-events-none opacity-0",
             )}
             data-testid="doc-meta-quiet-hint"
@@ -149,7 +149,7 @@ export function InlineDocumentMetaStrip({
         ) : null}
         <div
           className={cn(
-            "flex flex-nowrap items-center gap-1.5",
+            "flex min-w-0 max-w-full flex-wrap items-center gap-1.5 gap-y-1.5 md:flex-nowrap max-md:[&_[data-testid='doc-meta-tags']]:max-w-full max-md:[&_[data-testid='doc-meta-tags']]:shrink max-md:[&_[data-testid='doc-meta-tags']]:flex-wrap",
             isQuiet &&
               "pointer-events-none bg-background opacity-0 transition-opacity duration-[var(--duration-normal)] group-hover/meta-strip:pointer-events-auto group-hover/meta-strip:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
             isQuiet && (quietRevealed || schemaOpen) && "pointer-events-auto opacity-100",

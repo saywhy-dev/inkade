@@ -13,6 +13,7 @@ import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
   extractSelectionAnchorWithContext,
+  resolveEditorDomAnchor,
   shouldShowSelectionBubble,
 } from "./floating-menu-helpers.ts";
 
@@ -32,14 +33,68 @@ export type BubbleDrawerState =
 
 export const CLOSED_BUBBLE_DRAWER: BubbleDrawerState = { kind: "closed" };
 
+export interface SelectionBubbleFlipOptions {
+  readonly fallbackPlacements: ("bottom" | "top-start" | "bottom-start")[];
+  readonly boundary?: Element[];
+  readonly crossAxis?: boolean;
+  readonly padding: number;
+}
+
+/**
+ * Keeps the floating bubble menu inside `.ProseMirror`'s top edge (below `InlineDocumentMetaStrip`)
+ * and the active scroll viewport, flipping below the first paragraph when space above is tight.
+ */
+export function resolveSelectionBubbleFlipOptions(
+  editorDom: Element | null,
+  scrollTarget: HTMLElement | Window | undefined,
+): SelectionBubbleFlipOptions {
+  const boundary: Element[] = [];
+  if (editorDom) boundary.push(editorDom);
+  if (typeof Element !== "undefined" && scrollTarget instanceof Element) {
+    boundary.push(scrollTarget);
+  }
+  return {
+    fallbackPlacements: ["bottom", "top-start", "bottom-start"],
+    ...(boundary.length > 0
+      ? { boundary, crossAxis: false, padding: 8 }
+      : { padding: 12 }),
+  };
+}
+
 export function useSelectionBubbleController(
   editor: Editor,
   disabled: boolean,
   scrollTarget: HTMLElement | Window | undefined,
 ) {
   const [drawer, setDrawer] = useState<BubbleDrawerState>(CLOSED_BUBBLE_DRAWER);
+  const [editorDom, setEditorDom] = useState<Element | null>(() => resolveEditorDomAnchor(editor));
   const drawerKind = drawer.kind;
   const prevDisabledRef = useRef(disabled);
+
+  useEffect(() => {
+    let rafId: number | undefined;
+    const syncEditorDom = (): void => {
+      rafId = undefined;
+      const next = resolveEditorDomAnchor(editor);
+      setEditorDom((prev) => (prev === next ? prev : next));
+    };
+    const scheduleSync = (): void => {
+      if (typeof requestAnimationFrame !== "function") {
+        syncEditorDom();
+        return;
+      }
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(syncEditorDom);
+    };
+    scheduleSync();
+    editor.on("mount", scheduleSync);
+    return () => {
+      if (rafId !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      editor.off("mount", scheduleSync);
+    };
+  }, [editor]);
 
   useEffect(() => {
     if (typeof requestAnimationFrame === "undefined") return;
@@ -75,19 +130,13 @@ export function useSelectionBubbleController(
       strategy: "fixed" as const,
       placement: "top" as const,
       offset: typeof window !== "undefined" && window.innerWidth < 640 ? 12 : 10,
-      flip: {
-        fallbackPlacements: ["bottom", "top-start", "bottom-start"] as (
-          | "bottom"
-          | "top-start"
-          | "bottom-start"
-        )[],
-      },
+      flip: resolveSelectionBubbleFlipOptions(editorDom, scrollTarget),
       shift: { padding: 14 },
       hide: true,
       ...(scrollTarget ? { scrollTarget } : {}),
       onHide: handleBubbleHide,
     }),
-    [handleBubbleHide, scrollTarget],
+    [editorDom, handleBubbleHide, scrollTarget],
   );
 
   const shouldShowBubble = useCallback(

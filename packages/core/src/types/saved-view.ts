@@ -12,6 +12,16 @@ export const SAVED_VIEW_TARGETS = ["documents", "tasks"] as const;
 export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS)[number];
 export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS);
 
+export const savedViewFilterRuleOperatorSchema = z.enum(["is", "is_any_of", "is_not"]);
+export type SavedViewFilterRuleOperator = z.infer<typeof savedViewFilterRuleOperatorSchema>;
+
+export const savedViewFilterRuleSchema = z.object({
+  dimId: z.string().min(1).max(64),
+  operator: savedViewFilterRuleOperatorSchema,
+  values: z.array(z.string().min(1).max(200)).min(1).max(50),
+});
+export type SavedViewFilterRule = z.infer<typeof savedViewFilterRuleSchema>;
+
 export const savedViewTaskFilterSchema = z.object({
   viewMode: z.enum(["list", "board", "agenda"]).optional(),
   boardGroup: z.enum(["schedule", "priority"]).optional(),
@@ -22,6 +32,7 @@ export const savedViewTaskFilterSchema = z.object({
   spaceId: spaceIdSchema.optional(),
   tag: z.string().min(1).optional(),
   query: z.string().optional(),
+  rules: z.array(savedViewFilterRuleSchema).max(20).optional(),
 });
 export type SavedViewTaskFilter = z.infer<typeof savedViewTaskFilterSchema>;
 
@@ -47,6 +58,7 @@ export const savedViewFilterSchema = z.object({
   sortBy: librarySortFieldSchema.optional(),
   sortDir: sortDirectionSchema.optional(),
   propertyFilter: z.record(z.string(), z.unknown()).optional(),
+  rules: z.array(savedViewFilterRuleSchema).max(20).optional(),
   taskFilter: savedViewTaskFilterSchema.optional(),
 });
 export type SavedViewFilter = z.infer<typeof savedViewFilterSchema>;

@@ -36,7 +36,7 @@ export interface ReconcileDeltaPlan {
 export function applyReconcileDeltasToDoc(plan: ReconcileDeltaPlan): Transaction | null {
   const tr = plan.state.tr;
 
-  applyDeletedDeltas(tr, plan.schema, plan.deletedIds);
+  const syntheticPlaceholderId = applyDeletedDeltas(tr, plan.schema, plan.deletedIds);
   applyUpdatedDeltas(tr, plan.schema, plan.serverById, plan.updatedIds);
   const insertedAny = applyInsertedDeltas(
     tr,
@@ -47,8 +47,8 @@ export function applyReconcileDeltasToDoc(plan: ReconcileDeltaPlan): Transaction
   );
   removeEmptyPlaceholderIfInserted(
     tr,
-    plan.isEmptySinglePlaceholder,
-    plan.emptyPlaceholderId,
+    plan.isEmptySinglePlaceholder || syntheticPlaceholderId !== null,
+    syntheticPlaceholderId ?? plan.emptyPlaceholderId,
     insertedAny,
   );
   applyMovedDeltas(tr, plan.scopedRootId, plan.movedNodes, plan.serverChildrenMap);

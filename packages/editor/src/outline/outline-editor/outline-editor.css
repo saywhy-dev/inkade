@@ -18,22 +18,24 @@
   opacity: 1;
 }
 
-.inkade-pm-outliner [data-outline-item][data-focused="true"] > div > [data-outline-handle="true"] {
+.inkade-pm-outliner .ProseMirror:focus [data-outline-item][data-focused="true"] > div > [data-outline-handle="true"] {
   opacity: 0.65;
 }
 
 .inkade-pm-outliner [data-outline-item][data-collapsed="true"] > div > .inkade-bullet-halo {
-  background-color: color-mix(in srgb, var(--foreground) 7%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--foreground) 12%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 
 .dark .inkade-pm-outliner [data-outline-item][data-collapsed="true"] > div > .inkade-bullet-halo {
-  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--foreground) 18%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 13%, transparent);
 }
 
-.inkade-pm-outliner [data-outline-item][data-focused="true"]:not([data-readonly="true"]) > div > .inkade-bullet-halo {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+.inkade-pm-outliner .ProseMirror:focus [data-outline-item][data-focused="true"]:not([data-readonly="true"]) > div > .inkade-bullet-halo {
+  background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.inkade-pm-outliner .ProseMirror:focus [data-outline-item][data-focused="true"]:not([data-readonly="true"]) > div > .inkade-bullet-halo > [data-outline-bullet-dot="true"] {
+  background-color: var(--primary);
 }
 
 .inkade-pm-outliner [data-outline-item][data-has-collapsed-pill="true"] {
@@ -133,5 +135,5 @@
 
 .inkade-pm-outliner .inkade-pm-content > [data-outline-item] {
   margin-top: 0.125rem;
-  margin-left: calc(var(--inkade-outline-indent, 28px) - var(--inkade-content-pad, 62px));
+  margin-left: calc(var(--inkade-outline-indent, 28px) - var(--inkade-parent-content-pad, var(--inkade-content-pad, 62px)));
 }

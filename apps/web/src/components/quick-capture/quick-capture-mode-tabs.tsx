@@ -24,7 +24,7 @@ export function QuickCaptureModeTabs({
   const { t } = useInkadeTranslation();
   return (
     <div
-      className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-muted/40 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-muted/45 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       data-testid="quick-capture-mode-tabs"
       role="tablist"
     >
@@ -35,8 +35,8 @@ export function QuickCaptureModeTabs({
             aria-selected={active}
             className={
               active
-                ? "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-background px-2.5 py-1 text-xs font-semibold text-foreground shadow-[var(--shadow-hairline)] transition-colors"
-                : "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                ? "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-muted/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+                : "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-normal text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
             }
             data-mode={mode}
             key={mode}
@@ -61,16 +61,16 @@ export function ComposerCreateMoreToggle({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <label className="flex min-w-0 cursor-pointer items-center gap-2" htmlFor="quick-capture-create-more">
+    <label className="flex min-w-0 cursor-pointer items-center gap-1.5" htmlFor="quick-capture-create-more">
       <Switch
         aria-label={t("composer.createMore")}
         checked={enabled}
+        className="origin-left scale-[0.85]"
         id="quick-capture-create-more"
         onCheckedChange={onToggle}
       />
-      <span className="min-w-0 leading-tight">
-        <span className="block truncate text-xs font-medium text-foreground">{t("composer.createMore")}</span>
-        <span className="hidden truncate text-[11px] text-muted-foreground sm:block">{t("composer.createMoreHint")}</span>
+      <span className="truncate text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
+        {t("composer.createMore")}
       </span>
     </label>
   );

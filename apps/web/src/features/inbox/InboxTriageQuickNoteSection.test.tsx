@@ -1,10 +1,13 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, type DocumentSummary } from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { act } from "react";
 import { createRoot, installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
-import { useInboxTriageNoteDraft } from "./InboxTriageQuickNoteSection.tsx";
+import {
+  InboxTriageQuickNoteSection,
+  useInboxTriageNoteDraft,
+} from "./InboxTriageQuickNoteSection.tsx";
 
 const doc = {
   id: asDocumentId("doc_triage_note"),
@@ -73,5 +76,70 @@ describe("useInboxTriageNoteDraft unmount flush", () => {
     });
 
     expect(saved).toEqual(["last few keystrokes"]);
+  });
+
+  test("collapses empty triage notes by default and expands on click, while auto-opening existing notes", async () => {
+    const container = harness.window.document.createElement("div");
+    harness.window.document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const noopSave = () => Promise.resolve();
+    await act(async () => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <InboxTriageQuickNoteSection
+            allDocs={[]}
+            doc={doc}
+            fullDoc={null}
+            onSaveTriageNote={noopSave}
+            pending={false}
+            spaces={[]}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const expandBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="inbox-triage-note-expand"]',
+    );
+    expect(expandBtn).not.toBeNull();
+    expect(expandBtn?.textContent).toContain("Add private triage note");
+    expect(container.querySelector('[data-testid="inbox-triage-note-composer"]')).toBeNull();
+
+    await act(async () => {
+      expandBtn?.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-testid="inbox-triage-note-composer"]')).not.toBeNull();
+
+    const docWithNote: DocumentSummary = {
+      ...(doc as DocumentSummary),
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: "Keep for sprint" },
+    };
+    await act(async () => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <InboxTriageQuickNoteSection
+            allDocs={[]}
+            doc={docWithNote}
+            fullDoc={null}
+            key="doc_with_note"
+            onSaveTriageNote={noopSave}
+            pending={false}
+            spaces={[]}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-testid="inbox-triage-note-expand"]')).toBeNull();
+    expect(container.querySelector('[data-testid="inbox-triage-note-composer"]')).not.toBeNull();
+    await act(() => {
+      root.unmount();
+      return Promise.resolve();
+    });
   });
 });

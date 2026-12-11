@@ -1,6 +1,7 @@
 import { type OutlineNodeId, type WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Checkbox } from "@inkade/ui";
+import { cn } from "@inkade/ui";
+import { CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { TaskCardDerivations } from "../task-card-derivations.ts";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
@@ -15,6 +16,7 @@ export interface TaskCardBodyProps {
   readonly todayDate: string;
   readonly readonly: boolean;
   readonly compact: boolean;
+  readonly showDetails?: boolean | undefined;
   readonly checkedForBatch: boolean;
   readonly selectionActive: boolean;
   readonly schedulePopoverOpen: boolean | undefined;
@@ -26,43 +28,57 @@ export interface TaskCardBodyProps {
   readonly onOpenDetail: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
-/** Read-only cards dim the checkbox instead of hiding it, so completion stays visually legible. */
-function resolveCheckboxProps(readonly: boolean): { readonly className?: string } {
-  return readonly ? { className: "cursor-not-allowed opacity-45" } : {};
-}
-
 /**
- * One row of a task card: optional batch toggle, completion checkbox, title block (with the detail
- * slots in list mode), and the hover action cluster.
+ * One row of a task card: optional batch toggle, Linear-style circular completion ring,
+ * single-line or detail title block, and hover action cluster.
  */
 export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { checkedForBatch, compact, details, item, model } = props;
+  const isSingleLine = !compact && !(props.showDetails ?? true);
 
   return (
-    <div className="relative flex items-start gap-2">
+    <div className={cn("relative flex gap-2", isSingleLine ? "items-center" : "items-start")}>
       {model.showLeadingBatch && props.onToggleBatchSelect ? (
-        <TaskLeadingBatchToggle
-          checkedForBatch={checkedForBatch}
-          cleanTitle={model.cleanTitle}
-          nodeId={item.node.id}
-          onToggleBatchSelect={props.onToggleBatchSelect}
-        />
+        <div className={isSingleLine ? "flex shrink-0 items-center" : "mt-0.5 flex shrink-0 items-center"}>
+          <TaskLeadingBatchToggle
+            checkedForBatch={checkedForBatch}
+            cleanTitle={model.cleanTitle}
+            nodeId={item.node.id}
+            onToggleBatchSelect={props.onToggleBatchSelect}
+          />
+        </div>
       ) : null}
-      <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-        <Checkbox
+      <div className={cn("shrink-0", !isSingleLine && "mt-0.5")} onClick={(e) => e.stopPropagation()}>
+        <button
+          aria-checked={model.isCompleted}
+          aria-disabled={props.readonly ? "true" : undefined}
           aria-label={t("tasks.toggleTaskAria", { title: model.cleanTitle })}
-          checked={model.isCompleted}
-          {...resolveCheckboxProps(props.readonly)}
+          className={cn(
+            "group/ring inline-flex size-[18px] cursor-pointer items-center justify-center rounded-full border transition-[border-color,background-color,transform] duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-ring active:scale-95",
+            model.isCompleted
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-muted-foreground/55 bg-background text-transparent hover:border-primary/80 hover:text-primary/50",
+            props.readonly && "cursor-not-allowed opacity-45",
+          )}
+          data-slot="task-complete-toggle"
+          data-state={model.isCompleted ? "checked" : "unchecked"}
+          data-testid="task-complete-toggle"
           disabled={props.readonly}
-          onCheckedChange={(checked) => props.onToggleComplete(item, Boolean(checked))}
-        />
+          onClick={() => props.onToggleComplete(item, !model.isCompleted)}
+          role="checkbox"
+          type="button"
+        >
+          <CheckIcon className={cn("size-2.5 stroke-[2.75]", !model.isCompleted && "opacity-0 group-hover/ring:opacity-45")} />
+        </button>
       </div>
       <div
         className={
           compact
             ? "flex min-w-0 flex-1 items-start justify-between gap-1.5"
-            : "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+            : isSingleLine
+              ? "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:flex-nowrap"
+              : "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
         }
       >
         <div className="min-w-0 flex-1">
@@ -71,26 +87,30 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
             cleanTitle={model.cleanTitle}
             isCompleted={model.isCompleted}
             noteMarkdown={item.node.noteMarkdown}
+            singleLine={isSingleLine}
           />
-          {compact ? null : details}
+          {!compact && !isSingleLine ? details : null}
         </div>
-        <TaskItemRowActions
-          checkedForBatch={checkedForBatch}
-          cleanTitle={model.cleanTitle}
-          compact={compact}
-          isCompleted={model.isCompleted}
-          item={item}
-          onOpenDetail={props.onOpenDetail}
-          onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange}
-          onToggleBatchSelect={props.onToggleBatchSelect}
-          onUpdateSchedule={props.onUpdateSchedule}
-          readonly={props.readonly}
-          schedulePending={props.schedulePending}
-          schedulePopoverOpen={props.schedulePopoverOpen}
-          selectionActive={props.selectionActive}
-          showHoverActions={model.showHoverActions}
-          todayDate={props.todayDate}
-        />
+        <div className={cn("flex shrink-0 items-center", isSingleLine ? "gap-2 self-end sm:self-center" : "")}>
+          {isSingleLine ? details : null}
+          <TaskItemRowActions
+            checkedForBatch={checkedForBatch}
+            cleanTitle={model.cleanTitle}
+            compact={compact}
+            isCompleted={model.isCompleted}
+            item={item}
+            onOpenDetail={props.onOpenDetail}
+            onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange}
+            onToggleBatchSelect={props.onToggleBatchSelect}
+            onUpdateSchedule={props.onUpdateSchedule}
+            readonly={props.readonly}
+            schedulePending={props.schedulePending}
+            schedulePopoverOpen={props.schedulePopoverOpen}
+            selectionActive={props.selectionActive}
+            showHoverActions={model.showHoverActions}
+            todayDate={props.todayDate}
+          />
+        </div>
       </div>
     </div>
   );

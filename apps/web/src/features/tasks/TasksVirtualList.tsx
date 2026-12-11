@@ -70,6 +70,15 @@ function TasksVirtualTaskCard({
       onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
       onOpenBinding={(b) => openBindingInHostOrTab(b)}
       onOpenDetail={(targetItem) => state.setDetailNodeId(targetItem.node.id)}
+      onPriorityPickerOpenChange={(open) => {
+        if (open) {
+          state.setSelectedNodeId(item.node.id);
+          state.setPriorityPickerNodeId(item.node.id);
+        } else if (state.priorityPickerNodeId === item.node.id) {
+          state.setPriorityPickerNodeId(null);
+        }
+      }}
+      onRestoreCardFocus={() => state.rowRefs.current.get(item.node.id)?.focus({ preventScroll: true })}
       onSchedulePopoverOpenChange={(open) => {
         if (open) {
           state.setSelectedNodeId(item.node.id);
@@ -99,6 +108,7 @@ function TasksVirtualTaskCard({
       onUpdateSchedule={(targetItem, patch) =>
         state.updateScheduleMutation.mutate({ item: targetItem, patch })
       }
+      priorityPickerOpen={state.priorityPickerNodeId === item.node.id}
       readonly={state.isReadOnly}
       recentlyCompleted={state.recentlyCompletedIds.has(item.node.id)}
       schedulePending={
@@ -192,16 +202,17 @@ export function TasksVirtualList({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const { scrollElement, scrollMargin } = useAncestorScrollMetrics(
     wrapperRef,
-    `${groupFilter}:${statusFilter}:${filteredTasks.length}:${showCompletedInAll}`,
+    `${groupFilter}:${statusFilter}:${filteredTasks.length}:${showCompletedInAll}:${state.showCardDetails}`,
   );
 
   const virtualizer = useListVirtualizer<HTMLElement, HTMLDivElement>({
     count: virtualRows.length,
     getScrollElement: () => scrollElement,
-    estimateSize: (index) => (virtualRows[index]?.kind === "task" ? 96 : 36),
+    estimateSize: (index) =>
+      virtualRows[index]?.kind === "task" ? (state.showCardDetails ? 96 : 44) : 34,
     scrollMargin,
     overscan: 8,
-    gap: 8,
+    gap: state.showCardDetails ? 8 : 2,
     getItemKey: (index) => virtualRows[index]?.key ?? index,
   });
 

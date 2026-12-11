@@ -2,11 +2,11 @@
 
 import type { DocumentKind, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn, DocumentKindIcon, GlideHighlight, Kbd } from "@inkade/ui";
+import { Badge, cn, DocumentKindIcon, GlideHighlight } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { CalendarIcon, HashtagIcon, PlusIcon, RestartIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
 import {
   useEditorSurface,
@@ -31,6 +31,8 @@ export interface TriggerCommandMenuProps {
 
 const ITEM_BUTTON_BASE =
   "relative z-10 flex cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors";
+const SLASH_ITEM_BUTTON_BASE =
+  "relative z-10 flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1 text-left text-xs transition-colors";
 
 function itemStateClass(active: boolean): string {
   return active
@@ -54,6 +56,7 @@ export function TriggerCommandMenu({
   const surface = useEditorSurface();
   const workspaceDocs = explicitWorkspaceDocs ?? surface.workspaceDocs;
   const spaces = explicitSpaces ?? surface.spaces;
+  const [pointerHoveredIdx, setPointerHoveredIdx] = useState<number | null>(null);
 
   const resolveKindLabel = (kind: DocumentKind): string =>
     kindLabels?.[kind] ?? formatDocumentKindLabel(kind, t);
@@ -67,6 +70,26 @@ export function TriggerCommandMenu({
       return toDomRect({ left: 120, top: 120, width: 1, height: 18 });
     }
   }, [editor, triggerMatch.rangeTo]);
+
+  const scrollResetKey = useMemo(
+    () => `${triggerMatch.kind}:${triggerMatch.query}:${items.map((entry) => entry.id).join(",")}`,
+    [items, triggerMatch.kind, triggerMatch.query],
+  );
+
+  useEffect(() => {
+    setPointerHoveredIdx(null);
+  }, [scrollResetKey]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        setPointerHoveredIdx(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
+  }, []);
 
   const categoryLabels: Readonly<Record<SlashCommandCategory, string>> = {
     basic: t("editor.slashGroupBasic"),
@@ -91,6 +114,7 @@ export function TriggerCommandMenu({
   );
 
   const indexedItems = items.map((item, idx) => ({ item, idx }));
+  const isSlashMode = triggerMatch.kind === "slash";
   const isMentionMode = triggerMatch.kind === "mention";
   const scrollableEntries = isMentionMode
     ? indexedItems.filter(
@@ -110,6 +134,11 @@ export function TriggerCommandMenu({
           entry.item.triggerKind === "mention-bind-ade",
       )
     : [];
+
+  const handleRowHover = (idx: number): void => {
+    setPointerHoveredIdx(idx);
+    onHoverIndex(idx);
+  };
 
   const renderMentionActionRow = (
     mentionItem: Extract<
@@ -144,7 +173,7 @@ export function TriggerCommandMenu({
         disabled={creatingMentionDoc}
         key={mentionItem.id}
         onClick={() => onSelectIndex(idx)}
-        onMouseEnter={() => onHoverIndex(idx)}
+        onMouseEnter={() => handleRowHover(idx)}
         type="button"
       >
         <span className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-background">
@@ -169,78 +198,65 @@ export function TriggerCommandMenu({
   return (
     <FloatingTriggerMenu
       anchorRect={anchorRect}
+      autoScrollActive={pointerHoveredIdx !== clampedSelected}
       className={previewDoc ? undefined : "w-80"}
       contextElement={editor.isDestroyed ? null : editor.view.dom}
       dataSlot="trigger-command-menu"
       emptyState={
         <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">
-          {triggerMatch.kind === "slash"
+          {isSlashMode
             ? t("editor.slashNoResults")
-            : triggerMatch.kind === "wikilink" || triggerMatch.kind === "mention"
+            : triggerMatch.kind === "wikilink" || isMentionMode
               ? t("editor.noMatchingDocs")
               : t("editor.noMatchingBlockRefs")}
         </div>
       }
+      fadeBottom={isSlashMode}
       footer={
-        <>
-          {isMentionMode && stickyMentionActions.length > 0 && (
-            <div
-              className="flex shrink-0 flex-col gap-0.5 border-t border-border/60 bg-popover p-1"
-              data-slot="mention-quick-actions"
-            >
-              <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {t("editor.mentionQuickActionsLabel")}
-              </div>
-              {stickyMentionActions.map(({ item, idx }) => renderMentionActionRow(item, idx))}
+        isMentionMode && stickyMentionActions.length > 0 ? (
+          <div
+            className="flex shrink-0 flex-col gap-0.5 border-t border-border/60 bg-popover p-1"
+            data-slot="mention-quick-actions"
+          >
+            <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("editor.mentionQuickActionsLabel")}
             </div>
-          )}
-
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-muted/35 px-3 py-1.5 text-[10px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Kbd className="text-[10px]">↑↓</Kbd>
-              <span>{t("editor.slashLegendNavigate")}</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Kbd className="text-[10px]">↵</Kbd>
-              <span>{t("editor.slashLegendSelect")}</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Kbd className="text-[10px]">Esc</Kbd>
-              <span>{t("editor.slashLegendClose")}</span>
-            </span>
+            {stickyMentionActions.map(({ item, idx }) => renderMentionActionRow(item, idx))}
           </div>
-        </>
+        ) : undefined
       }
       header={
-        <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/85">
           <span>
-            {triggerMatch.kind === "slash"
+            {isSlashMode
               ? t("editor.slashMenuTitle")
               : triggerMatch.kind === "wikilink"
                 ? t("editor.insertWikilink")
-                : triggerMatch.kind === "mention"
+                : isMentionMode
                   ? t("editor.mentionMenuTitle")
                   : t("editor.blockRefTitle")}
           </span>
-          {triggerMatch.query && (
+          {triggerMatch.query ? (
             <span className="max-w-28 truncate rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[10px] normal-case text-foreground">
               {triggerMatch.query}
             </span>
-          )}
+          ) : null}
         </div>
       }
       isEmpty={scrollableEntries.length === 0}
+      listClassName={isSlashMode ? "max-h-[min(380px,56vh)]" : undefined}
       portal
       preview={
         previewDoc ? (
           <DocumentHoverPreviewCard compact doc={previewDoc} space={previewSpace} />
         ) : undefined
       }
-      selectedIndex={selectedIdx}
+      scrollResetKey={scrollResetKey}
+      selectedIndex={clampedSelected}
       testId="editor-trigger-menu"
     >
       <GlideHighlight
-        className="flex flex-col gap-0.5"
+        className={cn("flex flex-col", isSlashMode ? "gap-0" : "gap-0.5")}
         highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
         mode="highlighted"
       >
@@ -252,35 +268,36 @@ export function TriggerCommandMenu({
               const prevCategory = prev?.triggerKind === "slash" ? prev.category : null;
               const showCategory = prevCategory !== item.category;
               return (
-                <div className="flex flex-col gap-0.5" key={item.id}>
-                  {showCategory && (
+                <div className="flex flex-col" key={item.id}>
+                  {showCategory ? (
                     <div
                       className={cn(
-                        "px-2 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/85",
-                        listPos > 0 && "mt-1 border-t border-border/50 pt-2",
+                        "px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75",
+                        listPos > 0 && "mt-1 border-t border-border/45 pt-1.5",
                       )}
                     >
                       {categoryLabels[item.category]}
                     </div>
-                  )}
+                  ) : null}
                   <button
-                    className={cn(ITEM_BUTTON_BASE, "gap-2.5", itemStateClass(active))}
+                    className={cn(SLASH_ITEM_BUTTON_BASE, itemStateClass(active))}
                     data-active={active ? "true" : undefined}
                     data-highlighted={active ? "" : undefined}
                     onClick={() => onSelectIndex(idx)}
-                    onMouseEnter={() => onHoverIndex(idx)}
+                    onMouseEnter={() => handleRowHover(idx)}
                     type="button"
                   >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-background text-foreground/85">
+                    <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
                       {item.icon}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-foreground">{item.label}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {item.description}
-                      </p>
-                    </div>
-                    {item.shortcut && <Kbd className="shrink-0 text-[10px]">{item.shortcut}</Kbd>}
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                      {item.label}
+                    </span>
+                    {item.shortcut ? (
+                      <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground/55">
+                        {item.shortcut}
+                      </span>
+                    ) : null}
                   </button>
                 </div>
               );
@@ -294,7 +311,7 @@ export function TriggerCommandMenu({
                   data-highlighted={active ? "" : undefined}
                   key={item.id}
                   onClick={() => onSelectIndex(idx)}
-                  onMouseEnter={() => onHoverIndex(idx)}
+                  onMouseEnter={() => handleRowHover(idx)}
                   type="button"
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -315,7 +332,7 @@ export function TriggerCommandMenu({
                   data-highlighted={active ? "" : undefined}
                   key={`mention-date-${item.id}`}
                   onClick={() => onSelectIndex(idx)}
-                  onMouseEnter={() => onHoverIndex(idx)}
+                  onMouseEnter={() => handleRowHover(idx)}
                   type="button"
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -336,7 +353,7 @@ export function TriggerCommandMenu({
                   data-highlighted={active ? "" : undefined}
                   key={`mention-doc-${item.id}`}
                   onClick={() => onSelectIndex(idx)}
-                  onMouseEnter={() => onHoverIndex(idx)}
+                  onMouseEnter={() => handleRowHover(idx)}
                   type="button"
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -357,7 +374,7 @@ export function TriggerCommandMenu({
                   data-highlighted={active ? "" : undefined}
                   key={item.id}
                   onClick={() => onSelectIndex(idx)}
-                  onMouseEnter={() => onHoverIndex(idx)}
+                  onMouseEnter={() => handleRowHover(idx)}
                   type="button"
                 >
                   <HashtagIcon className="size-3.5 shrink-0 text-muted-foreground" />

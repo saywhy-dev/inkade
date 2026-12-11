@@ -5,6 +5,7 @@ import { useCallback, useMemo } from "react";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
 import { useTasksListModel } from "./hooks/useTasksListModel.ts";
+import { useTasksSavedViewMutations } from "./hooks/useTasksSavedViewMutations.ts";
 import { shouldResetGroupForCreatedNode, useTasksWorkspaceVisibleTasks } from "./tasks-workspace-derived.ts";
 import { TASK_RULE_STATUS } from "./tasks-filter-rules.ts";
 import { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
@@ -50,31 +51,10 @@ function useTaskRuleSeedState(filterState: ReturnType<typeof useTasksFilterAndUr
  * quick-add row must not inherit a now-invalid status/group filter.
  */
 export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
-  const {
-    clearBatchSelection,
-    isReadOnly,
-    navigation,
-    onUrlStateChange,
-    t,
-    todayStr,
-    tomorrowStr,
-    urlState,
-  } = options;
+  const { clearBatchSelection, isReadOnly, navigation, onUrlStateChange, t, todayStr, tomorrowStr, urlState } = options;
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const filterState = useTasksFilterAndUrlState({
-    t,
-    initialViewMode: options.initialViewMode,
-    urlState,
-    onUrlStateChange,
-  });
-  const {
-    setPriorityFilter,
-    setSourceEngineFilter,
-    setSpaceFilter,
-    setStatusFilter,
-    setTagFilter,
-  } = filterState;
+  const filterState = useTasksFilterAndUrlState({ initialViewMode: options.initialViewMode, urlState, onUrlStateChange });
   const ruleSeedState = useTaskRuleSeedState(filterState);
   const filterRulesLayer = useTaskFilterRules({
     filterState: ruleSeedState,
@@ -83,22 +63,27 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     ...(urlState ? { urlState } : {}),
     ...(onUrlStateChange ? { onUrlStateChange } : {}),
     scalarSetters: {
-      setStatusFilter,
-      setPriorityFilter,
-      setSourceEngineFilter,
-      setSpaceFilter,
-      setTagFilter,
+      setStatusFilter: filterState.setStatusFilter,
+      setPriorityFilter: filterState.setPriorityFilter,
+      setSourceEngineFilter: filterState.setSourceEngineFilter,
+      setSpaceFilter: filterState.setSpaceFilter,
+      setTagFilter: filterState.setTagFilter,
     },
   });
   const { filterRules } = filterRulesLayer;
-
-  // The rule layer owns the status axis: a single `is` rule maps 1:1 to the server scalar, while
-  // multi-select / exclusion widens to `all` so the server returns both open and completed rows
-  // before the client applies the exact rule.
   const effectiveStatusFilter: TaskStatusFilter = filterRulesLayer.scalars.statusFilter;
-  const hasStatusRule = filterRules.some(
-    (rule) => rule.dimensionId === TASK_RULE_STATUS && rule.values.length > 0,
-  );
+  const hasStatusRule = filterRules.some((r) => r.dimensionId === TASK_RULE_STATUS && r.values.length > 0);
+  const savedViews = useTasksSavedViewMutations({
+    t,
+    activeSavedViewId: filterState.activeSavedViewId,
+    setActiveSavedViewId: filterState.setActiveSavedViewId,
+    filterState: ruleSeedState,
+    filterRules,
+    viewMode: filterState.viewMode,
+    boardGroupBy: filterState.boardGroupBy,
+    groupFilter: filterState.groupFilter,
+    statusFilter: effectiveStatusFilter,
+  });
 
   const handleCreatedNode = useCallback(
     (createdNode: OutlineNode): void => {
@@ -122,12 +107,12 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     onCreatedNode: handleCreatedNode,
     onClearBatchSelection: clearBatchSelection,
   });
-
   const listModel = useTasksListModel({
     t,
     todayStr,
     spaces,
     viewMode: filterState.viewMode,
+    boardGroupBy: filterState.boardGroupBy,
     groupFilter: filterState.groupFilter,
     statusFilter: effectiveStatusFilter,
     showCompletedInAll: filterState.showCompletedInAll,
@@ -138,8 +123,8 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     searchQuery: filterState.searchQuery,
     recentlyCompletedIds: mutations.recentlyCompletedIds,
   });
-
   const visible = useTasksWorkspaceVisibleTasks({
+    t,
     filterState,
     filterRulesLayer,
     listModel,
@@ -149,19 +134,6 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     todayStr,
   });
 
-  return {
-    t,
-    spaces,
-    filterState,
-    filterRulesLayer,
-    filterRules,
-    hasStatusRule,
-    effectiveStatusFilter,
-    mutations,
-    listModel,
-    filteredTasks: visible.filteredTasks,
-    bucketedGroups: visible.bucketedGroups,
-    visibleOrderedTasks: visible.visibleOrderedTasks,
-  };
+  return { t, spaces, filterState, savedViews, filterRulesLayer, filterRules, hasStatusRule, effectiveStatusFilter, mutations, listModel, ...visible };
 }
 

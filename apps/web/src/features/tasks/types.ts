@@ -25,6 +25,7 @@ export interface TasksViewUrlState {
   readonly space?: SpaceId | undefined;
   readonly tag?: string | undefined;
   readonly q?: string | undefined;
+  readonly filter?: string | undefined;
 }
 
 export interface TasksViewProps {

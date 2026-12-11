@@ -211,11 +211,19 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             ))}
           </MenuSubPopup>
         </MenuSub>
-        {exportActions.map((item) => (
-          <MenuItem data-testid={item.testId} key={item.id} onClick={item.onSelect}>
-            {item.icon}<span>{t(item.labelKey)}</span>
-          </MenuItem>
-        ))}
+        <MenuSub>
+          <MenuSubTrigger>
+            <DownloadIcon />
+            <span>{t("common.contextExport")}</span>
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            {exportActions.map((item) => (
+              <MenuItem data-testid={item.testId} key={item.id} onClick={item.onSelect}>
+                {item.icon}<span>{t(item.labelKey)}</span>
+              </MenuItem>
+            ))}
+          </MenuSubPopup>
+        </MenuSub>
         <MenuSeparator />
         <MenuItem onClick={props.onTrash} variant="destructive"><TrashIcon /><span>{t("document.trashAria")}</span></MenuItem>
         {supportsDirectMarkdown ? <DocumentMenuReadingMeta readingStats={readingStats} version={doc.version} /> : null}

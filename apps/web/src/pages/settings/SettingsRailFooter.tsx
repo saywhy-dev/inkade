@@ -13,7 +13,7 @@ export function SettingsRailFooter(): React.ReactElement {
       data-slot="settings-workspace-status"
     >
       <div className="flex items-center gap-1.5 font-semibold text-foreground">
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/45" />
         <span className="truncate">{t("settings.railStatusTitle")}</span>
       </div>
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">

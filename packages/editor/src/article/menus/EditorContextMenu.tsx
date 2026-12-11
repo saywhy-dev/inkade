@@ -6,7 +6,7 @@ import { EditorPopoverSurface, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { CheckSquareIcon, ExportIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
 import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-utils.ts";
@@ -39,18 +39,76 @@ interface ContextMenuPlacement {
   readonly maxHeight: number | undefined;
 }
 
-/** Viewport-safe anchor for the menu, estimated from the table/selection row count. */
-function resolveContextMenuPlacement(menuState: EditorContextMenuState): ContextMenuPlacement {
-  const menuHeightEstimate = menuState.inTable ? 560 : 160;
-  if (typeof window === "undefined") {
+const SAFE_TOP_MARGIN = 12;
+const SAFE_BOTTOM_MARGIN = 16;
+const SAFE_SIDE_MARGIN = 12;
+const DEFAULT_MENU_WIDTH = 224;
+
+/** Detects narrow/coarse-pointer viewports that render the context menu as a bottom sheet. */
+function isMobileContextMenuViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  const isNarrow = window.innerWidth < 768;
+  const isCoarse =
+    typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  return isNarrow || isCoarse;
+}
+
+function useIsMobileContextMenu(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() => isMobileContextMenuViewport());
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sync = (): void => setIsMobile(isMobileContextMenuViewport());
+    sync();
+    window.addEventListener("resize", sync);
+    const mql =
+      typeof window.matchMedia === "function" ? window.matchMedia("(pointer: coarse)") : null;
+    mql?.addEventListener?.("change", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      mql?.removeEventListener?.("change", sync);
+    };
+  }, []);
+
+  return isMobile;
+}
+
+/**
+ * Viewport-safe anchor for the desktop menu: applies top/bottom safe margins and flips upward
+ * when there is insufficient room below the pointer so bottom delete items stay visible.
+ */
+export function resolveContextMenuPlacement(
+  menuState: EditorContextMenuState,
+  viewport?: { readonly width: number; readonly height: number },
+  measured?: { readonly width: number; readonly height: number } | null,
+): ContextMenuPlacement {
+  const winWidth = viewport?.width ?? (typeof window === "undefined" ? 0 : window.innerWidth);
+  const winHeight = viewport?.height ?? (typeof window === "undefined" ? 0 : window.innerHeight);
+  if (winWidth <= 0 || winHeight <= 0) {
     return { left: menuState.x, top: menuState.y, maxHeight: undefined };
   }
-  const clampedLeft = Math.min(menuState.x, window.innerWidth - 228);
-  const clampedTop = Math.min(menuState.y, Math.max(8, window.innerHeight - menuHeightEstimate));
+
+  const width = measured?.width && measured.width > 0 ? measured.width : DEFAULT_MENU_WIDTH;
+  const estHeight =
+    measured?.height && measured.height > 0 ? measured.height : menuState.inTable ? 350 : 150;
+
+  const left = Math.max(SAFE_SIDE_MARGIN, Math.min(menuState.x, winWidth - width - SAFE_SIDE_MARGIN));
+  const spaceBelow = winHeight - SAFE_BOTTOM_MARGIN - menuState.y;
+  const spaceAbove = menuState.y - SAFE_TOP_MARGIN;
+
+  let top: number;
+  if (estHeight <= spaceBelow) {
+    top = Math.max(SAFE_TOP_MARGIN, menuState.y);
+  } else if (spaceAbove > spaceBelow) {
+    top = Math.max(SAFE_TOP_MARGIN, menuState.y - estHeight);
+  } else {
+    top = Math.max(SAFE_TOP_MARGIN, winHeight - SAFE_BOTTOM_MARGIN - estHeight);
+  }
+
   return {
-    left: Math.max(8, clampedLeft),
-    top: Math.max(8, clampedTop),
-    maxHeight: Math.max(200, window.innerHeight - Math.max(8, clampedTop) - 12),
+    left,
+    top,
+    maxHeight: Math.max(180, winHeight - top - SAFE_BOTTOM_MARGIN),
   };
 }
 
@@ -83,68 +141,36 @@ function activateContextMenuLink(
   onClose();
 }
 
-const CONTEXT_ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent";
-
-/**
- * Lightweight contextual action menu opened on right-clicking table cells, links, wikilinks, or
- * active text selections — replaces the giant floating table toolbar hovering over cells.
- */
-export function EditorContextMenu({
+function EditorContextNonTableItems({
   editor,
   menuState,
+  isMobile,
+  hasLinkTarget,
   onClose,
   onOpenDocument,
   onOpenWikilink,
   onExtractBlockToDocument,
-}: EditorContextMenuProps): React.ReactElement | null {
+}: {
+  readonly editor: Editor;
+  readonly menuState: EditorContextMenuState;
+  readonly isMobile: boolean;
+  readonly hasLinkTarget: boolean;
+  readonly onClose: () => void;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onExtractBlockToDocument?: EditorContextMenuProps["onExtractBlockToDocument"];
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEventListener("mousedown", (event) => {
-    if (!menuState) return;
-    if (menuRef.current && event.target instanceof Node && !menuRef.current.contains(event.target)) {
-      onClose();
-    }
-  });
-
-  useEventListener("keydown", (event) => {
-    if (!menuState || event.key !== "Escape") return;
-    event.preventDefault();
-    onClose();
-  });
-
-  if (!menuState) return null;
-
   const { from, to, empty } = editor.state.selection;
-  const placement = resolveContextMenuPlacement(menuState);
-  const hasLinkTarget = Boolean(menuState.href || menuState.wikilinkTarget);
-  const hasExtractTarget = Boolean(onExtractBlockToDocument) && !empty;
+  const itemClass = isMobile
+    ? "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-menu-item)] px-2.5 py-1.5 text-left text-[13px] text-foreground transition-colors active:bg-accent"
+    : "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent";
 
   return (
-    <EditorPopoverSurface
-      className="fixed z-[var(--z-popup)] max-h-[80vh] w-56 overflow-y-auto"
-      data-slot="editor-context-menu"
-      density="menu"
-      role="menu"
-      style={{
-        left: `${placement.left}px`,
-        top: `${placement.top}px`,
-        ...(placement.maxHeight ? { maxHeight: `${placement.maxHeight}px` } : {}),
-      }}
-      surfaceRef={menuRef}
-    >
-      {menuState.inTable ? (
-        <EditorTableContextItems editor={editor} onClose={onClose} />
-      ) : null}
-
-      {menuState.inTable && (hasLinkTarget || hasExtractTarget) ? (
-        <Separator className="my-1" />
-      ) : null}
-
+    <>
       {hasLinkTarget && (
         <button
-          className={CONTEXT_ITEM_CLASS}
+          className={itemClass}
           onClick={(event) =>
             activateContextMenuLink(menuState, { onClose, onOpenDocument, onOpenWikilink }, event)
           }
@@ -158,7 +184,7 @@ export function EditorContextMenu({
 
       {!menuState.inTable ? (
         <button
-          className={CONTEXT_ITEM_CLASS}
+          className={itemClass}
           onClick={() => {
             editor.chain().focus().toggleTaskList().run();
             onClose();
@@ -173,7 +199,7 @@ export function EditorContextMenu({
 
       {onExtractBlockToDocument && !empty && (
         <button
-          className={CONTEXT_ITEM_CLASS}
+          className={itemClass}
           onClick={() => {
             const quote = editor.state.doc.textBetween(from, to, "\n").trim();
             if (quote) {
@@ -192,6 +218,133 @@ export function EditorContextMenu({
           <span>{t("editor.contextExtractSelection")}</span>
         </button>
       )}
+    </>
+  );
+}
+
+/**
+ * Contextual action menu for table cells, links, wikilinks, and active text selections:
+ * renders as a viewport-safe popover with nested submenus on desktop, and as a touch-friendly
+ * bottom sheet (`max-h-[68dvh]` + mobile bottom-bar clearance) on mobile/coarse viewports.
+ */
+export function EditorContextMenu({
+  editor,
+  menuState,
+  onClose,
+  onOpenDocument,
+  onOpenWikilink,
+  onExtractBlockToDocument,
+}: EditorContextMenuProps): React.ReactElement | null {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const isMobile = useIsMobileContextMenu();
+  const [measured, setMeasured] = useState<{
+    readonly key: string;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+
+  const menuKey = menuState ? `${menuState.x}:${menuState.y}:${menuState.inTable ? 1 : 0}` : "";
+
+  useLayoutEffect(() => {
+    if (!menuState || isMobile || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    setMeasured((prev) =>
+      prev && prev.key === menuKey && prev.width === rect.width && prev.height === rect.height
+        ? prev
+        : { key: menuKey, width: rect.width, height: rect.height },
+    );
+  }, [isMobile, menuKey, menuState]);
+
+  useEventListener("mousedown", (event) => {
+    if (!menuState) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('[data-slot="editor-context-menu-submenu"]')) {
+      return;
+    }
+    if (menuRef.current && target instanceof Node && !menuRef.current.contains(target)) {
+      onClose();
+    }
+  });
+
+  useEventListener("keydown", (event) => {
+    if (!menuState || event.key !== "Escape") return;
+    event.preventDefault();
+    onClose();
+  });
+
+  if (!menuState) return null;
+
+  const { empty } = editor.state.selection;
+  const hasLinkTarget = Boolean(menuState.href || menuState.wikilinkTarget);
+  const hasExtractTarget = Boolean(onExtractBlockToDocument) && !empty;
+
+  const menuContent = (
+    <>
+      {menuState.inTable ? (
+        <EditorTableContextItems editor={editor} isMobile={isMobile} onClose={onClose} />
+      ) : null}
+
+      {menuState.inTable && (hasLinkTarget || hasExtractTarget) ? (
+        <Separator className="my-1" />
+      ) : null}
+
+      <EditorContextNonTableItems
+        editor={editor}
+        hasLinkTarget={hasLinkTarget}
+        isMobile={isMobile}
+        menuState={menuState}
+        onClose={onClose}
+        onExtractBlockToDocument={onExtractBlockToDocument}
+        onOpenDocument={onOpenDocument}
+        onOpenWikilink={onOpenWikilink}
+      />
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <div className="fixed inset-0 z-[var(--z-popup)]" data-inkade-ui-overlay="true">
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
+          data-testid="editor-context-menu-scrim"
+          onClick={onClose}
+          onMouseDown={(event) => event.preventDefault()}
+        />
+        <EditorPopoverSurface
+          className="fixed inset-x-0 bottom-0 z-[calc(var(--z-popup)+1)] max-h-[68dvh] w-full max-w-none overflow-y-auto rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-popover/98 px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
+          data-layout="bottom-sheet"
+          data-slot="editor-context-menu"
+          density="menu"
+          role="menu"
+          surfaceRef={menuRef}
+        >
+          <div aria-hidden="true" className="mx-auto mb-2 h-1 w-9 shrink-0 rounded-full bg-muted-foreground/30" />
+          {menuContent}
+        </EditorPopoverSurface>
+      </div>
+    );
+  }
+
+  const activeMeasured = measured && measured.key === menuKey ? measured : null;
+  const placement = resolveContextMenuPlacement(menuState, undefined, activeMeasured);
+
+  return (
+    <EditorPopoverSurface
+      className="fixed z-[var(--z-popup)] w-56 overflow-y-auto"
+      data-layout="desktop-popover"
+      data-slot="editor-context-menu"
+      density="menu"
+      role="menu"
+      style={{
+        left: `${placement.left}px`,
+        top: `${placement.top}px`,
+        ...(placement.maxHeight ? { maxHeight: `${placement.maxHeight}px` } : {}),
+      }}
+      surfaceRef={menuRef}
+    >
+      {menuContent}
     </EditorPopoverSurface>
   );
 }

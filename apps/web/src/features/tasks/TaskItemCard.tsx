@@ -16,6 +16,7 @@ import {
 } from "./task-card-derivations.ts";
 import { TaskCardBody } from "./components/TaskCardBody.tsx";
 import { TaskMetaBadges } from "./components/TaskMetaBadges.tsx";
+import { TaskPriorityPickerPopover } from "./components/TaskPriorityPickerPopover.tsx";
 import { TaskSubtasksList } from "./components/TaskSubtasksList.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 
@@ -31,6 +32,9 @@ export interface TaskItemCardProps {
   readonly activeTagFilter?: string | undefined;
   readonly schedulePopoverOpen?: boolean | undefined;
   readonly onSchedulePopoverOpenChange?: ((open: boolean) => void) | undefined;
+  readonly priorityPickerOpen?: boolean | undefined;
+  readonly onPriorityPickerOpenChange?: ((open: boolean) => void) | undefined;
+  readonly onRestoreCardFocus?: (() => void) | undefined;
   readonly schedulePending?: boolean | undefined;
   readonly compact?: boolean | undefined;
   readonly showDetails?: boolean | undefined;
@@ -71,6 +75,7 @@ function TaskCardDetails({
   compact,
   readonly,
   showDetails,
+  singleLine,
   space,
   activeTagFilter,
   subtasksExpanded,
@@ -86,6 +91,7 @@ function TaskCardDetails({
   readonly compact: boolean;
   readonly readonly: boolean;
   readonly showDetails: boolean;
+  readonly singleLine: boolean;
   readonly space: Space | undefined;
   readonly activeTagFilter: string | undefined;
   readonly subtasksExpanded: boolean;
@@ -112,6 +118,7 @@ function TaskCardDetails({
         onOpenBinding={onOpenBinding}
         onToggleSubtasks={onToggleSubtasks}
         showDetails={showDetails}
+        singleLine={singleLine}
         space={space}
         subtasksCount={model.subtasks.length}
         subtasksDone={model.subtasksDone}
@@ -171,6 +178,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
     t,
   );
 
+  const isSingleLineList = !compact && !showDetails;
   const details = (
     <TaskCardDetails
       activeTagFilter={props.activeTagFilter}
@@ -185,6 +193,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)}
       readonly={readonly}
       showDetails={showDetails}
+      singleLine={isSingleLineList}
       space={space}
       subtasksExpanded={subtasksExpanded}
     />
@@ -195,6 +204,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       <div
         className={resolveTaskCardShellClass({
           compact,
+          showDetails,
           recentlyCompleted,
           checkedForBatch,
           selected,
@@ -210,6 +220,15 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
         ref={props.cardRef}
         tabIndex={props.onSelectCard ? -1 : undefined}
       >
+        {!readonly && props.priorityPickerOpen && props.onPriorityPickerOpenChange ? (
+          <TaskPriorityPickerPopover
+            currentPriority={item.node.priority ?? "none"}
+            onOpenChange={props.onPriorityPickerOpenChange}
+            onRestoreFocus={props.onRestoreCardFocus}
+            onSelectPriority={(priority) => void props.onUpdateSchedule(item, { priority })}
+            open={props.priorityPickerOpen}
+          />
+        ) : null}
         <TaskCardBody
           checkedForBatch={checkedForBatch}
           compact={compact}
@@ -225,6 +244,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
           schedulePending={schedulePending}
           schedulePopoverOpen={props.schedulePopoverOpen}
           selectionActive={selectionActive}
+          showDetails={showDetails}
           todayDate={todayDate}
         />
         {compact ? details : null}

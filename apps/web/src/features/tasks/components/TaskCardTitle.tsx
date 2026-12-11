@@ -7,19 +7,25 @@ export function TaskCardTitle({
   cleanMarkdownTitle,
   noteMarkdown,
   isCompleted,
+  singleLine = false,
 }: {
   readonly cleanTitle: string;
   readonly cleanMarkdownTitle: string;
   readonly noteMarkdown: string | null | undefined;
   readonly isCompleted: boolean;
+  readonly singleLine?: boolean | undefined;
 }): React.ReactElement {
   return (
     <>
       <p
         className={
           isCompleted
-            ? "break-words text-sm leading-snug text-muted-foreground line-through"
-            : "break-words text-sm leading-snug font-medium text-foreground"
+            ? singleLine
+              ? "truncate text-sm leading-snug text-muted-foreground line-through"
+              : "break-words text-sm leading-snug text-muted-foreground line-through"
+            : singleLine
+              ? "truncate text-sm leading-snug font-medium text-foreground"
+              : "break-words text-sm leading-snug font-medium text-foreground"
         }
       >
         {cleanMarkdownTitle ? (
@@ -28,7 +34,7 @@ export function TaskCardTitle({
           cleanTitle
         )}
       </p>
-      {noteMarkdown ? (
+      {!singleLine && noteMarkdown ? (
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
           <InkadeInlineMarkdown text={noteMarkdown} />
         </p>

@@ -20,25 +20,28 @@ function locateItem(tr: Transaction, nodeId: OutlineNodeId): { pos: number; node
   return pos !== null && isOutlineItem(node) ? { pos, node } : null;
 }
 
-/** Phase 1 — deletions. Deletes the last remaining item's content instead of the item itself. */
+/** Phase 1 — deletions. Deletes the last remaining item's content instead of the item itself, returning the synthetic placeholder ID if one was created. */
 export function applyDeletedDeltas(
   tr: Transaction,
   schema: Schema,
   deletedIds: readonly OutlineNodeId[],
-): void {
+): string | null {
+  let syntheticPlaceholderId: string | null = null;
   for (const delId of deletedIds) {
     const target = locateItem(tr, delId);
     if (!target) continue;
     if (tr.doc.childCount === 1 && target.pos === 0) {
+      syntheticPlaceholderId = createClientTempNodeId();
       tr.replaceWith(
         0,
         target.node.nodeSize,
-        createOutlineItemNode({ nodeId: createClientTempNodeId() }, undefined, schema),
+        createOutlineItemNode({ nodeId: syntheticPlaceholderId }, undefined, schema),
       );
     } else {
       tr.delete(target.pos, target.pos + target.node.nodeSize);
     }
   }
+  return syntheticPlaceholderId;
 }
 
 /** Field-level deltas that live on the `outlineItem` attrs (checked/collapsed/bindings). */

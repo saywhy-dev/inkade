@@ -60,7 +60,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
       <div
         className={cn(
           "flex min-h-0 w-full flex-1 flex-col overflow-hidden",
-          isCompact ? "gap-2.5 px-3 pt-2.5 pb-0" : "gap-3 px-4 pt-3 pb-0 lg:px-6",
+          isCompact ? "gap-2 px-3 pt-2 pb-0" : "gap-2.5 px-4 pt-2 pb-0 lg:px-6",
           resolveWidthContainerClass(
             viewMode === "kanban"
               ? { kind: "board-or-agenda" }

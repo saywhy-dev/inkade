@@ -8,17 +8,21 @@ import {
   ensureSelectionInTable,
   findEdgeCell,
   getMountedEditorView,
+  isTouchOrNarrowTableViewport,
+  measureTableEdgeGeometry,
   resolveActiveTableElement,
-  sameRect,
+  resolveViewportSize,
+  sameTableEdgeMeasurement,
   selectCellInTable,
-  type TableViewportRect,
+  type TableEdgeMeasurement,
 } from "./table-edge-geometry.ts";
 
 const HOVER_CLEAR_DELAY_MS = 120;
 
 /**
- * Tracks which table should own the edge rails: the caret's table while it is active, with a
- * short mouse-hover grace period so the rails stay reachable while the pointer travels to them.
+ * Tracks which table should own the edge rails: the caret's table while active, with a short
+ * desktop mouse-hover grace period. Touch/narrow viewports activate strictly via table focus
+ * or caret placement so synthetic touch mouseover events never leave stale overlays behind.
  */
 export function useTableEdgeTarget(editor: Editor) {
   const [tableEl, setTableEl] = useState<HTMLTableElement | null>(null);
@@ -31,7 +35,8 @@ export function useTableEdgeTarget(editor: Editor) {
     if (typeof requestAnimationFrame === "undefined" || frameRef.current !== null) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = null;
-      const next = resolveActiveTableElement(editor) ?? hoveredTableRef.current;
+      const touchOnly = isTouchOrNarrowTableViewport();
+      const next = resolveActiveTableElement(editor) ?? (touchOnly ? null : hoveredTableRef.current);
       setTableEl((prev) => (prev === next ? prev : next));
     });
   }, [editor]);
@@ -41,6 +46,7 @@ export function useTableEdgeTarget(editor: Editor) {
     let dom: HTMLElement | null = null;
 
     const handleMouseOver = (event: MouseEvent): void => {
+      if (isTouchOrNarrowTableViewport()) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       const table = target.closest("table");
@@ -135,36 +141,28 @@ export function useTableEdgeTarget(editor: Editor) {
   return { tableEl, refreshTarget, handleHandlesEnter, handleHandlesLeave, resolveTargetTable };
 }
 
-/** Measures the target table in viewport coordinates, staying in sync with scroll and resize. */
+/** Measures the target table, its `.tableWrapper`, and scroll viewport in sync with scroll/resize. */
 export function useTableEdgeViewportRect(
   tableEl: HTMLTableElement | null,
   refreshTarget: () => void,
-): TableViewportRect | null {
-  const [rect, setRect] = useState<TableViewportRect | null>(null);
+): TableEdgeMeasurement | null {
+  const [measurement, setMeasurement] = useState<TableEdgeMeasurement | null>(null);
 
   useEffect(() => {
     if (!tableEl) {
-      setRect(null);
+      setMeasurement(null);
       return;
     }
     let frame: number | null = null;
     const measure = (): void => {
       frame = null;
       if (!tableEl.isConnected) {
-        setRect(null);
+        setMeasurement(null);
         refreshTarget();
         return;
       }
-      const box = tableEl.getBoundingClientRect();
-      const next: TableViewportRect = {
-        left: box.left,
-        top: box.top,
-        right: box.right,
-        bottom: box.bottom,
-        width: box.width,
-        height: box.height,
-      };
-      setRect((prev) => (sameRect(prev, next) ? prev : next));
+      const next = measureTableEdgeGeometry(tableEl, resolveViewportSize());
+      setMeasurement((prev) => (sameTableEdgeMeasurement(prev, next) ? prev : next));
     };
     const schedule = (): void => {
       if (frame !== null || typeof requestAnimationFrame === "undefined") return;
@@ -172,8 +170,10 @@ export function useTableEdgeViewportRect(
     };
 
     measure();
+    const wrapperEl = tableEl.closest<HTMLElement>(".tableWrapper");
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     observer?.observe(tableEl);
+    if (wrapperEl) observer?.observe(wrapperEl);
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("resize", schedule);
@@ -186,7 +186,7 @@ export function useTableEdgeViewportRect(
     };
   }, [refreshTarget, tableEl]);
 
-  return rect;
+  return measurement;
 }
 
 export interface TableEdgeActionDeps {

@@ -45,7 +45,7 @@ export function OutlineRolloverBanner({
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
         {onRolloverAll && (
-          <Button onClick={onRolloverAll} size="xs" variant="default">
+          <Button onClick={onRolloverAll} size="xs" variant="secondary">
             {t("outline.rolloverAll")}
           </Button>
         )}

@@ -102,58 +102,56 @@ function InvitationCreateRow({
       settingId="workspace-invitations"
       title={t("settings.workspaceInviteCreateAction")}
     >
-      <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-          <div className="sm:col-span-6">
-            <Input
-              aria-label={t("settings.workspaceInviteEmailLabel")}
-              onChange={(e) => onEmailChange(e.target.value)}
-              placeholder={t("settings.workspaceInviteEmailPlaceholder")}
-              size="sm"
-              type="email"
-              value={email}
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <Select
-              onValueChange={(val) => {
-                if (val) onRoleChange(val);
-              }}
-              value={role}
-            >
-              <SelectTrigger aria-label={t("settings.workspaceInviteRoleLabel")} className="h-8 w-full text-xs">
-                <SelectValue>{getWorkspaceRoleLabel(role, t)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {selectableRoles.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {getWorkspaceRoleLabel(item, t)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-          <div className="sm:col-span-3">
-            <Select
-              onValueChange={(val) => {
-                if (val) onExpiryChange(Number(val));
-              }}
-              value={String(expiresInDays)}
-            >
-              <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="h-8 w-full text-xs">
-                <SelectValue>{`${expiresInDays}d`}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {EXPIRY_DAY_OPTIONS.map((days) => (
-                  <SelectItem key={days} value={String(days)}>
-                    {`${days}d`}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
+      <form className="grid grid-cols-1 gap-2.5 sm:grid-cols-12" onSubmit={onSubmit}>
+        <div className="sm:col-span-12">
+          <Input
+            aria-label={t("settings.workspaceInviteEmailLabel")}
+            onChange={(e) => onEmailChange(e.target.value)}
+            placeholder={t("settings.workspaceInviteEmailPlaceholder")}
+            size="sm"
+            type="email"
+            value={email}
+          />
         </div>
-        <div className="flex justify-end">
+        <div className="sm:col-span-4">
+          <Select
+            onValueChange={(val) => {
+              if (val) onRoleChange(val);
+            }}
+            value={role}
+          >
+            <SelectTrigger aria-label={t("settings.workspaceInviteRoleLabel")} className="h-8 w-full text-xs">
+              <SelectValue>{getWorkspaceRoleLabel(role, t)}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {selectableRoles.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {getWorkspaceRoleLabel(item, t)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <div className="sm:col-span-3">
+          <Select
+            onValueChange={(val) => {
+              if (val) onExpiryChange(Number(val));
+            }}
+            value={String(expiresInDays)}
+          >
+            <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="h-8 w-full text-xs">
+              <SelectValue>{`${expiresInDays}d`}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {EXPIRY_DAY_OPTIONS.map((days) => (
+                <SelectItem key={days} value={String(days)}>
+                  {`${days}d`}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <div className="flex justify-end sm:col-span-5">
           <Button loading={isPending} size="sm" type="submit">
             <Link2Icon className="size-3.5" />
             <span>{t("settings.workspaceInviteCreateAction")}</span>

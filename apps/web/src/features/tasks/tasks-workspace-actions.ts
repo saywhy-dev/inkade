@@ -88,8 +88,7 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
 
   const applyTaskSavedView = useCallback(
     (view: Parameters<typeof filterState.applyTaskSavedView>[0]) => {
-      filterRulesLayer.resetTaskRules();
-      filterState.applyTaskSavedView(view);
+      filterRulesLayer.applySavedRuleSet(filterState.applyTaskSavedView(view));
     },
     [filterRulesLayer, filterState],
   );

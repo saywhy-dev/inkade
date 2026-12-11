@@ -39,6 +39,7 @@ export interface BuildQuickCaptureIngestApiParams {
   readonly documentCreate: DocumentCreate;
   readonly commit: Commit;
   readonly audioInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
   readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
 }
 
@@ -87,7 +88,7 @@ export function buildQuickCaptureIngestApi(params: BuildQuickCaptureIngestApiPar
     setIngestedResult: (ingestedResult: { readonly document: DocumentRecord; readonly mirroredImages: number } | null) =>
       setUi((p) => ({ ...p, ingestedResult })),
     detectedUrl, detectedDomain: extractUrlHostname(detectedUrl),
-    audioInputRef: params.audioInputRef, composerRef: params.composerRef,
+    audioInputRef: params.audioInputRef, titleInputRef: params.titleInputRef, composerRef: params.composerRef,
     ingestUrlPending: mutations.ingestUrlMutation.isPending,
     submitPending: mutations.submitPending || taskCreate.createTaskMutation.isPending,
     hasDraftContent, createTaskPending: taskCreate.createTaskMutation.isPending,

@@ -26,6 +26,7 @@ export interface UseTasksBatchAndKeyboardOptions {
   readonly setWhenOpenNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
   readonly onToggleTodo: (node: OutlineNode, nextChecked: boolean, item?: WorkspaceTaskItem) => void;
   readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
+  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
 function computeNextBatchSelection(
@@ -72,6 +73,7 @@ function handleTasksKeydownShortcut(
     readonly setWhenOpenNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
     readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
     readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
+    readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
   },
 ): void {
   if (
@@ -109,9 +111,16 @@ function handleTasksKeydownShortcut(
 
   if (lower === "j" || event.key === "ArrowDown" || lower === "k" || event.key === "ArrowUp") {
     event.preventDefault();
-    const delta = lower === "j" || event.key === "ArrowDown" ? 1 : -1;
-    const baseIndex = currentIndex < 0 ? 0 : currentIndex + delta;
-    const nextIdx = Math.max(0, Math.min(ctx.visibleOrderedTasks.length - 1, baseIndex));
+    const isForward = lower === "j" || event.key === "ArrowDown";
+    const nextIdx =
+      ctx.effectiveSelectedNodeId === null
+        ? isForward
+          ? 0
+          : ctx.visibleOrderedTasks.length - 1
+        : Math.max(
+            0,
+            Math.min(ctx.visibleOrderedTasks.length - 1, (currentIndex < 0 ? 0 : currentIndex) + (isForward ? 1 : -1)),
+          );
     const nextItem = ctx.visibleOrderedTasks[nextIdx];
     if (nextItem) {
       ctx.setSelectedNodeId(nextItem.node.id);
@@ -144,7 +153,8 @@ function handleTasksKeydownShortcut(
     );
   } else if (event.key === "Enter" && ctx.whenOpenNodeId === null) {
     event.preventDefault();
-    ctx.onJumpToContext(activeItem);
+    if (event.shiftKey || !ctx.onOpenDetail) ctx.onJumpToContext(activeItem);
+    else ctx.onOpenDetail(activeItem);
   }
 }
 
@@ -168,6 +178,7 @@ export function useTasksBatchAndKeyboard({
   setWhenOpenNodeId,
   onToggleTodo,
   onJumpToContext,
+  onOpenDetail,
 }: UseTasksBatchAndKeyboardOptions) {
   const lastBatchAnchorRef = useRef<OutlineNodeId | null>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -231,6 +242,7 @@ export function useTasksBatchAndKeyboard({
       setWhenOpenNodeId,
       setDispatchTarget,
       onJumpToContext,
+      onOpenDetail,
     }),
   );
 

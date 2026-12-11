@@ -40,15 +40,16 @@ function handleSubPanelEscape(event: KeydownEvent, ctx: CommandPaletteKeyDownCon
   return true;
 }
 
-/** Empty-query Backspace closes the sub-panel first, then delegates to the host shortcut. */
+/** Empty-query Backspace or ArrowLeft closes the sub-panel first, then delegates to host. */
 function handleEmptyQueryBackspace(event: KeydownEvent, ctx: CommandPaletteKeyDownContext): boolean {
-  if (event.key !== "Backspace" || ctx.query.length > 0 || !hasNoModifier(event)) return false;
+  const isBackKey = event.key === "Backspace" || event.key === "ArrowLeft";
+  if (!isBackKey || ctx.query.length > 0 || !hasNoModifier(event)) return false;
   if (ctx.hasSubPanel && ctx.onSubPanelBack) {
     consume(event);
     ctx.onSubPanelBack();
     return true;
   }
-  if (ctx.onBackspaceEmpty?.()) {
+  if (event.key === "Backspace" && ctx.onBackspaceEmpty?.()) {
     consume(event);
     return true;
   }

@@ -50,6 +50,7 @@ export function useQuickCaptureIngest({ open, spaces, prefill, onClose }: UseQui
   const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
   const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const expandInFlightRef = useRef(false);
 
@@ -118,7 +119,18 @@ export function useQuickCaptureIngest({ open, spaces, prefill, onClose }: UseQui
     composerRef.current?.setContent("");
     form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
     setUi((prev) => ({ ...prev, ingestedResult: null, showUrlField: false }));
-    composerRef.current?.focus();
+    const isTitleMode = values.mode === "note" || values.mode === "task";
+    if (isTitleMode) titleInputRef.current?.focus();
+    else composerRef.current?.focus();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (isTitleMode) {
+          if (titleInputRef.current?.isConnected) titleInputRef.current.focus();
+        } else {
+          composerRef.current?.focus();
+        }
+      });
+    }
     inkadeNotifier.success(t("composer.createMoreDone"));
   }, [form, getValues, t]);
 
@@ -143,7 +155,7 @@ export function useQuickCaptureIngest({ open, spaces, prefill, onClose }: UseQui
   return buildQuickCaptureIngestApi({
     ui, setUi, formState, activeSpaces, defaultInboxSpaceId, defaultWritableSpaceId,
     composerDocs: docsQuery.activeDocs, composerTemplates, mutations, composer,
-    taskCreate, documentCreate, commit, audioInputRef, composerRef,
+    taskCreate, documentCreate, commit, audioInputRef, titleInputRef, composerRef,
   });
 }
 

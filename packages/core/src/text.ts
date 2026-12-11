@@ -95,8 +95,8 @@ export function stripMarkdownToExcerpt(markdown: string, maxLength = 200): strin
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/`?inkade:\/\/[^\s)\]`"'<>]+`?/gi, "")
     .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gi, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/^[ \t]*(?:#{1,6}\s+|>\s*|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/gm, "")
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*?)?\/?>/g, " ")
+    .replace(/^[ \t]*(?:#{1,6}\s+|>(?!=)\s*|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/gm, "")
     .replace(/[*_~`]+/g, "")
     .replace(/\s+/g, " ")
     .trim();

@@ -151,7 +151,7 @@ function DocumentDetailBodyContent({
   readonly onOpenSecuritySettings: () => void;
 }): React.ReactElement {
   const { t, navigation, draft, stage, review, dialogs } = state;
-  const measureClass = stage.pdfAsset ? "max-w-none" : cn(resolveWidthContainerClass({ kind: "reader", measure: stage.readerMeasure }), stage.readerMeasure === "full" && stage.toc.length >= 2 && "xl:pr-16");
+  const measureClass = stage.pdfAsset ? "max-w-none" : cn(resolveWidthContainerClass({ kind: "reader", measure: stage.readerMeasure }), stage.readerMeasure === "full" && stage.toc.length >= 2 && "xl:pr-20");
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
@@ -189,7 +189,7 @@ function DocumentDetailBodyContent({
             </div>
           </ScrollArea>
           {supportsDirectMarkdown && stage.toc.length >= 2 && (
-            <div className="pointer-events-auto absolute top-14 right-3 z-10 hidden xl:block">
+            <div className="pointer-events-auto absolute top-14 right-6 z-10 hidden xl:right-8 xl:block">
               <OutlineTickScrubber ariaLabel={t("reader.tickScrubberAria")} isSplitOpen={state.isSplitOpen} onScrollToHeading={stage.scrollToHeading} outlineTitle={t("reader.sidebarOutlineTitle")} store={stage.activeHeadingStore} toc={stage.toc} />
             </div>
           )}

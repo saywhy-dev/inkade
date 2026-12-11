@@ -232,7 +232,7 @@ describe("workspace sidebar sections", () => {
           workspaceId: asWorkspaceId("ws_default"),
           principalKind: "user",
           tokenId: null,
-          tokenName: "Alice",
+          tokenName: "OWNER SESSION",
           userId: asUserId("usr_alice"),
           scope: {
             permission: "admin",
@@ -258,6 +258,9 @@ describe("workspace sidebar sections", () => {
     try {
       expect(harness.container.textContent).toContain("Alice Workspace");
       click(harness.container.querySelector("button[aria-label*='Workspace menu']"));
+      expect(harness.document.body.textContent).not.toContain("Principal:");
+      expect(harness.document.body.textContent).not.toContain("OWNER SESSION");
+      expect(harness.document.body.textContent).toContain("Owner");
       const prefs = [...harness.document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
         (item) => item.textContent?.includes("Preferences"),
       );

@@ -17,6 +17,7 @@ import { OutlineMirrorDialog, type OutlineMirrorDialogState } from "./OutlineMir
 import { OutlineNodeActionMenu } from "./OutlineNodeActionMenu.tsx";
 import { OutlineRolloverAndDeleteDialogs } from "./OutlineRolloverBannerAndDialogs.tsx";
 import { OutlineTriggerPopover } from "./OutlineTriggerPopover.tsx";
+import { indentOutlineItemAtPos, outdentOutlineItemAtPos } from "./outline-tree-commands.ts";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import { isClientTempNodeId } from "../outline-diff-ops.ts";
 import type {
@@ -76,6 +77,7 @@ export interface OutlineOverlaysProps {
   readonly executeAddOrFocusNote: (itemPos: number, nodeId?: string | null) => void;
   readonly executeDeferNode: (itemPos: number, target: OutlineDeferTarget, knownNodeId?: string | null) => Promise<void>;
   readonly executeProtectedDelete: (itemPos: number, nodeId: string | null, sourceBindingId: string | null, force?: boolean) => void;
+  readonly executeToggleCollapse?: ((itemPos: number, nodeId?: string | null) => void) | undefined;
   readonly executeToggleTodo: (itemPos: number, nodeId?: string | null) => void;
   readonly hasDeferHandler: boolean;
   readonly hasMirrorHandler: boolean;
@@ -146,6 +148,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
     executeAddOrFocusNote,
     executeDeferNode,
     executeProtectedDelete,
+    executeToggleCollapse,
     executeToggleTodo,
     hasDeferHandler,
     hasMirrorHandler,
@@ -175,16 +178,46 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
         onUnbindBinding={onUnbindBinding}
         rolloverDocDatesById={rolloverDocDatesById}
       />
-      {nodeMenu && (
+      {nodeMenu && (() => {
+        const menuLivePos = resolveLiveItemPos(nodeMenu.itemPos, nodeMenu.nodeId);
+        const menuItem = menuLivePos !== null ? viewRef.current?.state.doc.nodeAt(menuLivePos) : null;
+        let hasChildren = false;
+        if (menuItem) {
+          for (let i = 0; i < menuItem.childCount; i += 1) {
+            if (menuItem.child(i).type.name === "outlineItem") {
+              hasChildren = true;
+              break;
+            }
+          }
+        }
+        const collapsed = menuItem ? getOutlineItemAttrs(menuItem.attrs).collapsed : false;
+        return (
         <OutlineNodeActionMenu
+          collapsed={collapsed}
           coords={nodeMenuCoords}
           floatingRef={nodeMenuFloatingRef}
+          hasChildren={hasChildren}
           hasDeferHandler={hasDeferHandler}
           hasMirrorHandler={hasMirrorHandler}
           nextMondayPreviewDate={nextMondayPreviewDate}
           nodeMenu={nodeMenu}
           onAddOrFocusNote={executeAddOrFocusNote}
           onClose={() => setNodeMenu(null)}
+          onIndentNode={(itemPos, nodeId) => {
+            const view = viewRef.current;
+            const pos = resolveLiveItemPos(itemPos, nodeId);
+            if (view && !latestRef.current.readOnly && pos !== null) {
+              indentOutlineItemAtPos(view.state, pos, view.dispatch);
+            }
+          }}
+          onOutdentNode={(itemPos, nodeId) => {
+            const view = viewRef.current;
+            const pos = resolveLiveItemPos(itemPos, nodeId);
+            if (view && !latestRef.current.readOnly && pos !== null) {
+              outdentOutlineItemAtPos(view.state, pos, view.dispatch);
+            }
+          }}
+          onToggleCollapse={executeToggleCollapse}
           onCopyBlockLink={(itemPos, nodeId) => {
             void ensurePersistedNode(itemPos, nodeId)
               .then((nodeObj) => {
@@ -244,7 +277,8 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
           }}
           tomorrowPreviewDate={tomorrowPreviewDate}
         />
-      )}
+        );
+      })()}
       {activeTrigger && (
         <OutlineTriggerPopover
           activeTrigger={activeTrigger}

@@ -39,7 +39,9 @@ export function IntegrationsSettings(): React.ReactElement {
         </Button>
       </div>
 
-      <ConnectAiPage embedded />
+      <div className="rounded-xl" data-setting-id="integrations-mcp">
+        <ConnectAiPage embedded />
+      </div>
 
       <BackupIngestTab activeSpaces={activeSpaces} />
     </div>

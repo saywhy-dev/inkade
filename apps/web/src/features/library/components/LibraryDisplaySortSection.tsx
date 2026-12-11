@@ -1,8 +1,7 @@
 import type { SortDirection } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  SegmentedControl,
-  SegmentedControlItem,
+  Button,
   Select,
   SelectItem,
   SelectPopup,
@@ -46,23 +45,25 @@ export function LibraryDisplaySortSection({
     kind: t("library.sortKind"),
     space: t("library.sortSpace"),
   };
+  const nextDir: SortDirection = sortDir === "asc" ? "desc" : "asc";
+  const dirLabel = sortDir === "asc" ? t("library.sortDirAsc") : t("library.sortDirDesc");
 
   return (
     <div
-      className="flex items-center justify-between gap-2 border-t border-[var(--inkade-divider)] pt-2.5"
+      className="flex flex-col gap-2 border-t border-[var(--inkade-divider)] pt-2.5"
       data-testid="library-display-sort"
     >
-      <span className="text-[11px] font-medium text-muted-foreground">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {t("library.sortSection")}
       </span>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <Select<DocumentSortField>
           onValueChange={(value) => {
             if (value) onSortByChange(value);
           }}
           value={sortBy}
         >
-          <SelectTrigger aria-label={t("library.sortLabel")} className="w-24 text-xs" size="sm">
+          <SelectTrigger aria-label={t("library.sortLabel")} className="min-w-0 flex-1 text-xs" size="sm">
             <SelectValue>{sortLabels[sortBy]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -73,26 +74,18 @@ export function LibraryDisplaySortSection({
             ))}
           </SelectPopup>
         </Select>
-        <SegmentedControl aria-label={t("library.sortDirectionAria")} size="sm">
-          <SegmentedControlItem
-            aria-label={t("library.sortDirAsc")}
-            data-value="asc"
-            onClick={() => onSortDirChange("asc")}
-            pressed={sortDir === "asc"}
-            title={t("library.sortDirAsc")}
-          >
-            <ArrowUpIcon className="size-3.5" />
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            aria-label={t("library.sortDirDesc")}
-            data-value="desc"
-            onClick={() => onSortDirChange("desc")}
-            pressed={sortDir === "desc"}
-            title={t("library.sortDirDesc")}
-          >
-            <ArrowDownIcon className="size-3.5" />
-          </SegmentedControlItem>
-        </SegmentedControl>
+        <Button
+          aria-label={`${t("library.sortDirectionAria")}: ${dirLabel}`}
+          data-testid="library-sort-dir-toggle"
+          data-value={sortDir}
+          onClick={() => onSortDirChange(nextDir)}
+          size="icon-sm"
+          title={dirLabel}
+          type="button"
+          variant="outline"
+        >
+          {sortDir === "asc" ? <ArrowUpIcon className="size-3.5" /> : <ArrowDownIcon className="size-3.5" />}
+        </Button>
       </div>
     </div>
   );

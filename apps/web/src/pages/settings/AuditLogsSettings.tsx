@@ -346,7 +346,7 @@ export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps =
 
   if (embedded) {
     return (
-      <div className="flex flex-col gap-4" data-setting-id="security-audit-logs">
+      <div className="flex flex-col gap-4 rounded-xl p-1.5 -m-1.5" data-setting-id="security-audit-logs">
         <div className="flex justify-end">{headerActions}</div>
         {content}
       </div>
@@ -354,7 +354,7 @@ export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps =
   }
 
   return (
-    <div className="flex flex-col gap-6" data-setting-id="security-audit-logs">
+    <div className="flex flex-col gap-6 rounded-xl p-1.5 -m-1.5" data-setting-id="security-audit-logs">
       <SettingsSectionHeader
         actions={headerActions}
         description={t("settings.auditLogsDesc")}

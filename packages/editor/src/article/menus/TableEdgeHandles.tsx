@@ -8,7 +8,11 @@ import { createPortal } from "react-dom";
 import { EditorContextMenu, type EditorContextMenuState } from "./EditorContextMenu.tsx";
 import { getActiveInkadeSkin, resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
 import { TableEdgeRailButtons } from "./TableEdgeRailButtons.tsx";
-import { isTableRectVisible, resolveViewportSize } from "./table-edge-geometry.ts";
+import {
+  isTableRectVisible,
+  isTouchOrNarrowTableViewport,
+  resolveViewportSize,
+} from "./table-edge-geometry.ts";
 import {
   useTableEdgeActions,
   useTableEdgeTarget,
@@ -29,9 +33,8 @@ export interface TableEdgeHandlesProps {
 }
 
 /**
- * Linear-craft edge affordances for the active table: one hairline row rail below the table,
- * one hairline column rail on its right edge, and a tiny `⋯` action button. Replaces the removed
- * 16-button floating table toolbar while keeping tables fully operable on touch/mobile WebViews.
+ * Linear-craft edge affordances for the active table: desktop hairline row/column rails (or a
+ * top-right outer dock when overflowing horizontally), and a compact outer touch pill bar on mobile.
  */
 export function TableEdgeHandles({
   editor,
@@ -41,7 +44,7 @@ export function TableEdgeHandles({
 }: TableEdgeHandlesProps): React.ReactElement | null {
   const { tableEl, refreshTarget, handleHandlesEnter, handleHandlesLeave, resolveTargetTable } =
     useTableEdgeTarget(editor);
-  const rect = useTableEdgeViewportRect(tableEl, refreshTarget);
+  const measurement = useTableEdgeViewportRect(tableEl, refreshTarget);
   const [menuState, setMenuState] = useState<EditorContextMenuState | null>(null);
   const { handleAddRow, handleAddColumn, handleOpenMenu } = useTableEdgeActions({
     editor,
@@ -51,7 +54,9 @@ export function TableEdgeHandles({
   });
 
   const viewport = resolveViewportSize();
+  const rect = measurement?.rect ?? null;
   const rectVisible = isTableRectVisible(rect, viewport);
+  const isTouchOrNarrow = isTouchOrNarrowTableViewport(viewport);
 
   if (typeof document === "undefined") return null;
 
@@ -60,7 +65,7 @@ export function TableEdgeHandles({
       className="contents"
       data-skin={getActiveInkadeSkin(resolveEditorDomAnchor(editor))}
     >
-      {rect && rectVisible ? (
+      {measurement && rectVisible ? (
         <div
           className="pointer-events-none fixed inset-0 z-[var(--z-popup)]"
           data-testid="table-edge-handles"
@@ -68,10 +73,12 @@ export function TableEdgeHandles({
           onMouseLeave={handleHandlesLeave}
         >
           <TableEdgeRailButtons
+            bounds={measurement.bounds}
+            isTouchOrNarrow={isTouchOrNarrow}
             onAddColumn={handleAddColumn}
             onAddRow={handleAddRow}
             onOpenMenu={handleOpenMenu}
-            rect={rect}
+            rect={measurement.rect}
             viewport={viewport}
           />
         </div>

@@ -31,8 +31,8 @@ export function InboxMoveToSpaceMenu({
         }
       >
         <FolderMoveIcon />
-        <span className="hidden 2xl:inline">{t("inbox.moveToSpace")}</span>
-        <Kbd className="hidden 2xl:inline-flex">M</Kbd>
+        <span className="hidden lg:inline">{t("inbox.moveToSpace")}</span>
+        <Kbd className="hidden lg:inline-flex">M</Kbd>
       </MenuTrigger>
       <MenuPopup align="start">
         {targetSpaces.map((s, idx) => (

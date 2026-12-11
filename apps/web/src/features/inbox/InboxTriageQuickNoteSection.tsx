@@ -1,6 +1,7 @@
 import type { DocumentRecord, DocumentSummary, Space } from "@inkade/core";
 import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -107,13 +108,34 @@ export function InboxTriageQuickNoteSection({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const savedNote = fullDoc?.triage?.noteMarkdown ?? doc.triage?.noteMarkdown ?? "";
+  const [expanded, setExpanded] = useState(false);
   const { composerRef, draft, justSaved, flushNote, handleChange } = useInboxTriageNoteDraft(
     doc,
     savedNote,
     onSaveTriageNote,
   );
+  const hasContent = savedNote.trim().length > 0 || draft.trim().length > 0;
 
   if (!onSaveTriageNote && !savedNote.trim()) return null;
+
+  if (!hasContent && !expanded) {
+    return (
+      <div data-testid="inbox-triage-note-card">
+        <button
+          className="inline-flex w-full cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/30 hover:text-foreground"
+          data-testid="inbox-triage-note-expand"
+          onClick={() => {
+            setExpanded(true);
+            window.requestAnimationFrame(() => composerRef.current?.focus());
+          }}
+          type="button"
+        >
+          <PlusIcon className="size-3.5 shrink-0" />
+          <span>{t("inbox.addTriageNote")}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <section
@@ -124,13 +146,24 @@ export function InboxTriageQuickNoteSection({
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {t("inbox.triageNoteTitle")}
         </span>
-        {onSaveTriageNote ? (
-          pending ? (
-            <span className="text-[11px] text-muted-foreground">{t("tasks.detailAutoSaving")}</span>
-          ) : justSaved ? (
-            <span className="text-[11px] text-success-text">{t("tasks.detailAutoSaved")}</span>
-          ) : null
-        ) : null}
+        <div className="flex items-center gap-2">
+          {onSaveTriageNote ? (
+            pending ? (
+              <span className="text-[11px] text-muted-foreground">{t("tasks.detailAutoSaving")}</span>
+            ) : justSaved ? (
+              <span className="text-[11px] text-success-text">{t("tasks.detailAutoSaved")}</span>
+            ) : null
+          ) : null}
+          {!hasContent ? (
+            <button
+              className="cursor-pointer text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              onClick={() => setExpanded(false)}
+              type="button"
+            >
+              {t("inbox.collapseTriageNote")}
+            </button>
+          ) : null}
+        </div>
       </div>
       <RichMarkdownComposer
         ariaLabel={t("inbox.triageNoteTitle")}

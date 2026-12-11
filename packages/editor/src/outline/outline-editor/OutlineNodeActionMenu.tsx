@@ -5,8 +5,12 @@ import {
   CalendarAddIcon,
   ChatPlusIcon,
   CheckSquareIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   ExportIcon,
   Link2Icon,
+  ListIndentDecreaseIcon,
+  ListIndentIncreaseIcon,
   RepeatIcon,
   SendIcon,
   TargetIcon,
@@ -23,10 +27,15 @@ export interface OutlineNodeActionMenuProps {
   readonly coords: { readonly x: number; readonly y: number } | null;
   readonly hasDeferHandler: boolean;
   readonly hasMirrorHandler?: boolean | undefined;
+  readonly hasChildren?: boolean | undefined;
+  readonly collapsed?: boolean | undefined;
   readonly tomorrowPreviewDate: string;
   readonly nextMondayPreviewDate: string;
   readonly onToggleTodo: (itemPos: number, nodeId?: string | null) => void;
   readonly onAddOrFocusNote: (itemPos: number, nodeId?: string | null) => void;
+  readonly onToggleCollapse?: ((itemPos: number, nodeId?: string | null) => void) | undefined;
+  readonly onIndentNode?: ((itemPos: number, nodeId?: string | null) => void) | undefined;
+  readonly onOutdentNode?: ((itemPos: number, nodeId?: string | null) => void) | undefined;
   readonly onDefer: (
     itemPos: number,
     target: OutlineDeferTarget,
@@ -66,10 +75,15 @@ export function OutlineNodeActionMenu({
   coords,
   hasDeferHandler,
   hasMirrorHandler = false,
+  hasChildren = false,
+  collapsed = false,
   tomorrowPreviewDate,
   nextMondayPreviewDate,
   onToggleTodo,
   onAddOrFocusNote,
+  onToggleCollapse,
+  onIndentNode,
+  onOutdentNode,
   onDefer,
   onDispatchToAde,
   onPromoteToArticle,
@@ -103,6 +117,39 @@ export function OutlineNodeActionMenu({
       shortcut: "⇧↵",
       visible: true,
       execute: (target) => onAddOrFocusNote(target.itemPos, target.nodeId),
+    },
+    {
+      id: "toggle-collapse",
+      group: "edit",
+      label: collapsed ? t("outline.expandSubtree") : t("outline.collapseSubtree"),
+      keywords: "collapse expand 折叠 展开",
+      icon: collapsed ? (
+        <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+      ) : (
+        <ChevronsDownUpIcon className="size-3.5 text-muted-foreground" />
+      ),
+      visible: Boolean(hasChildren && onToggleCollapse),
+      execute: (target) => onToggleCollapse?.(target.itemPos, target.nodeId),
+    },
+    {
+      id: "indent",
+      group: "edit",
+      label: t("outline.indent"),
+      keywords: "indent tab 缩进",
+      icon: <ListIndentIncreaseIcon className="size-3.5 text-muted-foreground" />,
+      shortcut: "⇥",
+      visible: Boolean(onIndentNode),
+      execute: (target) => onIndentNode?.(target.itemPos, target.nodeId),
+    },
+    {
+      id: "outdent",
+      group: "edit",
+      label: t("outline.outdent"),
+      keywords: "outdent dedent 减少缩进 取消缩进",
+      icon: <ListIndentDecreaseIcon className="size-3.5 text-muted-foreground" />,
+      shortcut: "⇧⇥",
+      visible: Boolean(onOutdentNode),
+      execute: (target) => onOutdentNode?.(target.itemPos, target.nodeId),
     },
     {
       id: "defer-tomorrow",

@@ -150,6 +150,8 @@ describe("Wave 3C Sync UI Components", () => {
     expect(trigger()?.getAttribute("data-sync-quiet")).toBe("true");
     expect(trigger()?.getAttribute("data-sync-tone")).toBe("quiet");
     expect(trigger()?.textContent).toBe("");
+    expect(trigger()?.className).toContain("opacity-40");
+    expect(trigger()?.querySelector(".bg-success")).toBeNull();
 
     await mounted.rerender(
       <SyncStatusPill state={makeSyncState({ phase: "bootstrapping" })} />,

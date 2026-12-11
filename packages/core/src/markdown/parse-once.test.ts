@@ -94,4 +94,32 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       "Designing for Clarity & Deference · Great mobile interfaces stay calm and focused.",
     );
   });
+
+  test("preserves comparison > operators (>= 85%, a -> b, x > y, < 2s) while still stripping blockquotes", () => {
+    const tableMd = [
+      "目标",
+      "",
+      "把“收集 → 理解 → 输出”收敛成一条路径。",
+      "",
+      "| 维度 | 现状 | 目标 |",
+      "| --- | --- | --- |",
+      "| 采集延迟 | 1.8s | < 2s |",
+      "| 变异击杀率 | 72% | >= 85% |",
+    ].join("\n");
+
+    const parsedTable = parseDocumentOnce(tableMd);
+    expect(parsedTable.excerpt).toContain("< 2s · 变异击杀率 · 72% · >= 85%");
+    expect(extractExcerpt(tableMd)).toBe(parsedTable.excerpt);
+
+    const inlineOps = "目标 >= 85%，路径 a -> b，比较 x > y，同时延迟 < 2s。";
+    expect(extractExcerpt(inlineOps)).toBe(inlineOps);
+    expect(parseDocumentOnce(inlineOps).excerpt).toBe(inlineOps);
+
+    const lineStartComparison = ">= 85% coverage\n\n- >= 90% target";
+    expect(extractExcerpt(lineStartComparison)).toBe(">= 85% coverage · >= 90% target");
+    expect(parseDocumentOnce(lineStartComparison).excerpt).toBe(">= 85% coverage · >= 90% target");
+
+    const realQuote = "> [!NOTE]\n> 引用正文保留 >= 85% 与 a -> b。";
+    expect(extractExcerpt(realQuote)).toBe("引用正文保留 >= 85% 与 a -> b。");
+  });
 });

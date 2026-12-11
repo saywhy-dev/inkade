@@ -1,10 +1,19 @@
 import type { SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+} from "@inkade/ui";
+import {
+  CheckIcon,
   CheckSquareIcon,
   HashtagIcon,
   Link2Icon,
   MicrophoneAltIcon,
+  MoreHorizontalIcon,
   PaperclipIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
@@ -82,28 +91,55 @@ export function QuickCaptureChipBar({
         label={t("dialogs.addLinkToggle")}
         onClick={() => ingest.setShowUrlField((prev) => !prev)}
       />
-      <ComposerChip
-        active={voiceOpen}
-        ariaPressed={voiceOpen}
-        icon={<MicrophoneAltIcon />}
-        label={t("voice.quickCaptureVoiceBtn")}
-        onClick={onToggleVoice}
-        testId="quick-capture-voice-toggle"
-      />
-      <ComposerChip
-        icon={<PaperclipIcon />}
-        label={t("composer.attachFiles")}
-        onClick={() => attachInputRef.current?.click()}
-        testId="quick-capture-attach-btn"
-      />
-      <ComposerChip
-        active={ingest.watchedMarkForAde}
-        ariaPressed={ingest.watchedMarkForAde}
-        icon={<SparklesIcon />}
-        label={t("composer.adeChip")}
-        onClick={() => ingest.form.setValue("markForAde", !ingest.watchedMarkForAde, { shouldDirty: true })}
-        title={t("dialogs.markForAdeDesc")}
-      />
+      <div className="ml-0.5 flex items-center gap-0.5">
+        <Button
+          aria-label={t("voice.quickCaptureVoiceBtn")}
+          aria-pressed={voiceOpen}
+          data-testid="quick-capture-voice-toggle"
+          onClick={onToggleVoice}
+          size="icon-xs"
+          title={t("voice.quickCaptureVoiceBtn")}
+          type="button"
+          variant={voiceOpen ? "secondary" : "ghost"}
+        >
+          <MicrophoneAltIcon />
+        </Button>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.moreActions")}
+                data-testid="quick-capture-more-actions"
+                size="icon-xs"
+                title={t("common.moreActions")}
+                type="button"
+                variant={ingest.watchedMarkForAde ? "secondary" : "ghost"}
+              />
+            }
+          >
+            <MoreHorizontalIcon />
+          </MenuTrigger>
+          <MenuPopup align="start" side="top">
+            <MenuItem
+              data-testid="quick-capture-attach-btn"
+              onClick={() => attachInputRef.current?.click()}
+            >
+              <PaperclipIcon />
+              <span>{t("composer.attachFiles")}</span>
+            </MenuItem>
+            <MenuItem
+              aria-checked={ingest.watchedMarkForAde}
+              onClick={() =>
+                ingest.form.setValue("markForAde", !ingest.watchedMarkForAde, { shouldDirty: true })
+              }
+            >
+              <SparklesIcon />
+              <span className="flex-1">{t("composer.adeChip")}</span>
+              {ingest.watchedMarkForAde ? <CheckIcon className="size-3.5 text-primary" /> : null}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
     </div>
   );
 }

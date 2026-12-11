@@ -220,6 +220,7 @@ export function TopHeaderBar({
   const realtimeIndicator = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
   const resolvedScrollOpacity = scrollProgress !== undefined ? Math.min(1, Math.max(0, scrollProgress)) : undefined;
   const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
+  const isDailyRoute = pathname === "/daily" || pathname.startsWith("/daily/");
 
   return (
     <TooltipProvider closeDelay={0} delay={80}>
@@ -239,24 +240,30 @@ export function TopHeaderBar({
           />
           <nav
             aria-label={t("nav.breadcrumbAria")}
-            className={cn("min-w-0 shrink-0 overflow-hidden pl-0.5", hasViewHeader ? "max-w-[75%] md:w-0 md:flex-none md:p-0" : "max-w-[60%] md:max-w-[38%]")}
+            className={cn(
+              "min-w-0 shrink-0 overflow-hidden pl-0.5",
+              hasViewHeader ? "max-w-[75%] md:w-0 md:flex-none md:p-0" : "max-w-[60%] md:max-w-[38%]",
+              hasViewHeader && isDailyRoute && "hidden",
+            )}
           >
             {!hasViewHeader ? (
               <div className="hidden min-w-0 items-center md:flex">
                 <TopHeaderBreadcrumb docs={docs} inspectorDoc={inspectorDoc} isSettingsRoute={isSettingsRoute} pathname={pathname} searchStr={searchStr} spaces={spaces} />
               </div>
             ) : null}
-            <button
-              className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent sm:gap-1.5 sm:px-2 md:hidden"
-              data-slot="mobile-view-switcher-trigger" data-touch-expand="true" onClick={() => setMobileSwitcherOpen(true)} type="button"
-            >
-              <span className="sr-only">{t("nav.mobileViewSwitcherAria")}</span>
-              {mobileCurrentRoute.icon}
-              <span className="min-w-0 truncate">{mobileCurrentRoute.label}</span>
-              {mobileCurrentRoute.meta ? <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{mobileCurrentRoute.meta}</span> : null}
-              {activeAgentTools.length > 0 && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />}
-              <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
-            </button>
+            {!(hasViewHeader && isDailyRoute) ? (
+              <button
+                className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent sm:gap-1.5 sm:px-2 md:hidden"
+                data-slot="mobile-view-switcher-trigger" data-touch-expand="true" onClick={() => setMobileSwitcherOpen(true)} type="button"
+              >
+                <span className="sr-only">{t("nav.mobileViewSwitcherAria")}</span>
+                {mobileCurrentRoute.icon}
+                <span className="min-w-0 truncate">{mobileCurrentRoute.label}</span>
+                {mobileCurrentRoute.meta ? <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{mobileCurrentRoute.meta}</span> : null}
+                {activeAgentTools.length > 0 && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />}
+                <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
+              </button>
+            ) : null}
           </nav>
           {!isSettingsRoute ? (
             <div className="hidden min-w-0 flex-1 items-center justify-between gap-2 md:flex" data-slot="topbar-page-slot">{viewHeader}</div>

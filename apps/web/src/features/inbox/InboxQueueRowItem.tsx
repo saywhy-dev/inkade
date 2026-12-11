@@ -1,4 +1,9 @@
-import { formatRelativeTime, type AgentPendingApproval } from "@inkade/core";
+import {
+  formatRelativeTime,
+  type AgentPendingApproval,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -196,49 +201,66 @@ export function InboxQueueEmptyState({
   );
 }
 
-export function InboxQueueRowItem({
-  item,
-  index,
-  start,
-  isSelected,
-  isExiting,
-  measureElement,
-  onSelectItem,
-  onToggleUnread,
-  onSnooze,
-  onOpenDocument,
-  onDismiss,
-  onDispatchAde,
-}: {
+interface InboxQueueRowItemProps {
   readonly item: UnifiedInboxItem;
   readonly index: number;
   readonly start: number;
   readonly isSelected: boolean;
   readonly isExiting: boolean;
   readonly measureElement: (el: HTMLElement | null) => void;
+  readonly targetSpaces?: readonly Space[] | undefined;
   readonly onSelectItem: (itemId: string) => void;
   readonly onToggleUnread?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSnooze?: ((item: UnifiedInboxItem, preset: InboxSnoozePreset) => void) | undefined;
+  readonly onCustomSnooze?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onWakeUp?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onMoveToSpace?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
+  readonly onConvertToArticle?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenDocument?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDismiss?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDispatchAde?: ((item: UnifiedInboxItem) => void) | undefined;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { locale } = useInkadeLocale();
-  const vm = toInboxQueueRowViewModel(item, t);
-  // Non-document inbox rows (thread/briefing exceptions) must not offer a dead "Open" entry.
-  const canOpenDocument = isDocBackedInboxItem(item) && Boolean(onOpenDocument);
+  readonly onTrash?: ((item: UnifiedInboxItem) => void) | undefined;
+}
 
-  const contextMenuItems = buildInboxContextMenuEntries(
+function createInboxRowContextEntries(
+  props: InboxQueueRowItemProps,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+) {
+  const { item } = props;
+  const isDocBacked = isDocBackedInboxItem(item);
+  // Non-document inbox rows (thread/briefing exceptions) must not offer a dead "Open" entry.
+  const canOpenDocument = isDocBacked && Boolean(props.onOpenDocument);
+  return buildInboxContextMenuEntries(
     {
-      onToggleUnread: onToggleUnread ? () => onToggleUnread(item) : undefined,
-      onSnooze: onSnooze ? (preset) => onSnooze(item, preset) : undefined,
-      onOpenDocument: canOpenDocument ? () => onOpenDocument?.(item) : undefined,
-      onDismiss: onDismiss ? () => onDismiss(item) : undefined,
-      onDispatchAde: onDispatchAde ? () => onDispatchAde(item) : undefined,
+      isSnoozed: Boolean(item.snoozedUntil),
+      targetSpaces: isDocBacked ? props.targetSpaces : undefined,
+      onToggleUnread: props.onToggleUnread ? () => props.onToggleUnread?.(item) : undefined,
+      onSnooze: props.onSnooze ? (preset) => props.onSnooze?.(item, preset) : undefined,
+      onCustomSnooze: props.onCustomSnooze ? () => props.onCustomSnooze?.(item) : undefined,
+      onWakeUp: item.snoozedUntil && props.onWakeUp ? () => props.onWakeUp?.(item) : undefined,
+      onMoveToSpace:
+        isDocBacked && props.onMoveToSpace
+          ? (spaceId) => props.onMoveToSpace?.(item, spaceId)
+          : undefined,
+      onConvertToArticle:
+        item.kind === "clip" && props.onConvertToArticle
+          ? () => props.onConvertToArticle?.(item)
+          : undefined,
+      onOpenDocument: canOpenDocument ? () => props.onOpenDocument?.(item) : undefined,
+      onDismiss: props.onDismiss ? () => props.onDismiss?.(item) : undefined,
+      onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,
+      onTrash: isDocBacked && props.onTrash ? () => props.onTrash?.(item) : undefined,
     },
     t,
   );
+}
+
+export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactElement {
+  const { item, index, start, isSelected, isExiting, measureElement, onSelectItem } = props;
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const vm = toInboxQueueRowViewModel(item, t);
+  const contextMenuItems = createInboxRowContextEntries(props, t);
 
   return (
     <EntityContextMenu items={contextMenuItems}>

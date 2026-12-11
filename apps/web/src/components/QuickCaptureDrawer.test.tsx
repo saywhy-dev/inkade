@@ -14,7 +14,12 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
-import { makeTestSpace } from "../test-utils/factories.ts";
+import {
+  createTestInkadeClient,
+  makeTestDoc,
+  makeTestNode,
+  makeTestSpace,
+} from "../test-utils/factories.ts";
 import { renderWithApp } from "../test-utils/render-with-app.tsx";
 import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
 
@@ -167,6 +172,92 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       const cancel = findButton(dialog, "Cancel");
       click(cancel);
       expect(changes).toContain(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("hides space picker in inbox mode, omits raw URL duplication, and restores title focus on create-more", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const createdTasks: string[] = [];
+    const client = createTestInkadeClient();
+    client.tasks.create = (input) => {
+      createdTasks.push(input.title ?? "");
+      return Promise.resolve({
+        node: makeTestNode({ contentMarkdown: input.title ?? "", checked: false }),
+        document: makeTestDoc(),
+      });
+    };
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "task", sourceUrl: "https://example.com/craft/article" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+
+      // URL banner keeps domain badge without repeating the raw URL text outside the input.
+      expect(dialog.textContent).toContain("example.com");
+      expect(dialog.textContent).not.toContain("https://example.com/craft/article");
+      expect(dialog.querySelector('[data-testid="quick-capture-more-actions"]')).not.toBeNull();
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+      expect(submitBtn?.textContent).not.toContain("⌘⏎");
+
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')];
+      click(tabs[3]);
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).toBeNull();
+
+      click(tabs[1]);
+      const createMoreSwitch = dialog.querySelector<HTMLElement>("#quick-capture-create-more");
+      click(createMoreSwitch);
+
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "Task one");
+      click(submitBtn);
+
+      await waitForCondition(() => (createdTasks.length === 1 ? true : null), { label: "task created" });
+      await waitForCondition(
+        () => (harness!.document.activeElement === titleInput && titleInput?.value === "" ? true : null),
+        { label: "title input refocused after create-more" },
+      );
+      expect(createdTasks).toEqual(["Task one"]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("uses distinct title vs body placeholders in task mode and deepens dialog backdrop scrim", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { target: "task" } });
+    try {
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput?.getAttribute("placeholder")).toBe("What needs to be done?");
+
+      const composer = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer"]');
+      expect(composer).not.toBeNull();
+      const placeholderHolder = composer!.querySelector<HTMLElement>("[data-placeholder]");
+      expect(placeholderHolder?.getAttribute("data-placeholder")).toBe("Add details, context, or sub-steps…");
+      expect(placeholderHolder?.getAttribute("data-placeholder")).not.toBe(
+        titleInput?.getAttribute("placeholder"),
+      );
+
+      const backdrop = harness!.document.body.querySelector<HTMLElement>('[data-slot="dialog-backdrop"]');
+      expect(dialog.getAttribute("style") ?? backdrop?.getAttribute("style") ?? "").toContain(
+        "rgb(0 0 0 / 0.45)",
+      );
     } finally {
       await handle.unmount();
     }

@@ -28,6 +28,7 @@ export interface TasksWorkspaceBatchOptions extends BatchHooks {
   readonly setWhenOpenNodeId: UseTasksBatchAndKeyboardOptions["setWhenOpenNodeId"];
   readonly onToggleTodo: (node: OutlineNode, nextChecked: boolean, item?: WorkspaceTaskItem) => void;
   readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
+  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
 /** Bind the generic batch/keyboard primitive to the workspace's own selection state. */
@@ -52,5 +53,6 @@ export function useTasksWorkspaceBatch(options: TasksWorkspaceBatchOptions) {
     setWhenOpenNodeId: options.setWhenOpenNodeId,
     onToggleTodo: options.onToggleTodo,
     onJumpToContext: options.onJumpToContext,
+    onOpenDetail: options.onOpenDetail,
   });
 }

@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
-import { presentLibraryCard } from "../document-presenters.ts";
+import { formatLibraryCompactDate, presentLibraryCard } from "../document-presenters.ts";
 import type { LibraryDisplayOptions } from "../types.ts";
 import { LibraryListRowItem } from "./LibraryListRowItem.tsx";
 
@@ -104,7 +104,88 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     expect(container.querySelector("p")?.textContent).toContain("Row excerpt");
     // Hover-revealed bulk checkbox remains the one leading affordance.
     expect(container.querySelector('[aria-label^="Select "]')).not.toBeNull();
-    // Tags + relative timestamp still surface as trailing high-signal meta.
+    // Tags + short timestamp surface cleanly, and kind icon is muted neutral.
     expect(container.textContent).toContain("architecture");
+    const kindIcon = container.querySelector('[data-slot="document-kind-icon"]');
+    expect(kindIcon?.getAttribute("class")).toContain("text-muted-foreground");
+  });
+
+  it("renders PinIcon for pinned docs, preserves >= / > / -> in excerpts, and formats compact dates", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const pinnedDoc: DocumentSummary = {
+      ...DOC,
+      pinned: true,
+      excerpt: "目标 · 采集延迟 · 1.8s · < 2s · >= 85% · a -> b · x > y",
+    };
+    const card = presentLibraryCard({
+      doc: pinnedDoc,
+      space: SPACE,
+      ade: null,
+      priorityField: null,
+    });
+    expect(card.excerpt).toBe("目标 · 采集延迟 · 1.8s · < 2s · >= 85% · a -> b · x > y");
+
+    rendered = await renderWithApp(
+      <LibraryListRowItem
+        card={card}
+        contextMenuItems={[...CONTEXT_ITEMS]}
+        displayOptions={DISPLAY_OPTIONS}
+        hasAnyBulkSelected={false}
+        isBulkSelected={false}
+        isCompact
+        onSelectRow={() => undefined}
+        onToggleSelection={() => undefined}
+        rowRef={() => undefined}
+        virtualIndex={0}
+        virtualStart={0}
+      />,
+    );
+
+    const container = rendered.container;
+    expect(container.querySelector('[aria-label="Pinned"]')).not.toBeNull();
+    expect(container.querySelector("p")?.textContent).toContain(">= 85%");
+    expect(container.querySelector("p")?.textContent).toContain("a -> b");
+    expect(container.querySelector("p")?.textContent).toContain("x > y");
+
+    const now = new Date(2026, 11, 11, 18, 30).getTime();
+    const sameDayIso = new Date(2026, 11, 11, 9, 5).toISOString();
+    const earlierSameYearIso = new Date(2026, 10, 4, 15, 20).toISOString();
+    expect(formatLibraryCompactDate(sameDayIso, now, "en-US")).toBe("09:05");
+    expect(formatLibraryCompactDate(earlierSameYearIso, now, "en-US")).toBe("11/04");
+
+    const checkboxEl = container.querySelector<HTMLElement>('[aria-label^="Select "]');
+    const checkboxWrapper = checkboxEl?.parentElement;
+    expect(checkboxWrapper?.className).toContain("opacity-0");
+    expect(checkboxWrapper?.className).toContain("group-hover/row:opacity-100");
+    expect(checkboxWrapper?.className).toContain("focus-within:opacity-100");
+    expect(checkboxWrapper?.className).not.toContain("[@media(hover:none)]:opacity-100");
+  });
+
+  it("reveals row checkbox persistently when bulk selection is active", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const card = presentLibraryCard({
+      doc: DOC,
+      space: SPACE,
+      ade: null,
+      priorityField: null,
+    });
+    rendered = await renderWithApp(
+      <LibraryListRowItem
+        card={card}
+        contextMenuItems={[...CONTEXT_ITEMS]}
+        displayOptions={DISPLAY_OPTIONS}
+        hasAnyBulkSelected
+        isBulkSelected
+        isCompact={false}
+        onSelectRow={() => undefined}
+        onToggleSelection={() => undefined}
+        rowRef={() => undefined}
+        virtualIndex={0}
+        virtualStart={0}
+      />,
+    );
+
+    const checkboxWrapper = rendered.container.querySelector<HTMLElement>('[aria-label^="Select "]')?.parentElement;
+    expect(checkboxWrapper?.className).toContain("opacity-100");
   });
 });

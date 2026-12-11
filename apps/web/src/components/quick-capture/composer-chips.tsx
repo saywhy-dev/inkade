@@ -89,12 +89,14 @@ export function SpaceChip({ ingest, selectedSpaceId }: { readonly ingest: QuickC
   if (ingest.activeSpaces.length === 0) return null;
   return (
     <EntityPickerPopover<SpaceId>
+      align="start"
       onChange={(val) => ingest.form.setValue("spaceId", val, { shouldDirty: true })}
       options={ingest.activeSpaces.map((s) => ({
         value: s.id,
         label: s.name,
         icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
       }))}
+      side="top"
       trigger={
         <Button
           aria-label={t("dialogs.ingestTargetSpaceLabel")}
@@ -134,6 +136,7 @@ export function ScheduleChip({ ingest }: { readonly ingest: QuickCaptureIngest }
 
   return (
     <EntityPickerPopover<ComposerSchedulePresetId>
+      align="start"
       onChange={(preset) => {
         const resolved = resolveSchedulePreset(preset);
         ingest.form.setValue("scheduledDate", resolved.scheduledDate, { shouldDirty: true });
@@ -144,6 +147,7 @@ export function ScheduleChip({ ingest }: { readonly ingest: QuickCaptureIngest }
         label: t(SCHEDULE_PRESET_LABEL_KEYS[preset]),
         description: resolveSchedulePreset(preset).scheduledDate || undefined,
       }))}
+      side="top"
       trigger={
         <Button aria-label={t("composer.scheduleChip")} size="xs" type="button" variant={activePreset ? "secondary" : "outline"}>
           <CalendarIcon className="size-3" />
@@ -160,11 +164,13 @@ export function PriorityChip({ ingest }: { readonly ingest: QuickCaptureIngest }
   const active = ingest.watchedPriority !== "none";
   return (
     <EntityPickerPopover<TaskPriority>
+      align="start"
       onChange={(priority) => ingest.form.setValue("priority", priority, { shouldDirty: true })}
       options={TASK_PRIORITIES.map((priority) => ({
         value: priority,
         label: t(PRIORITY_LABEL_KEYS[priority]),
       }))}
+      side="top"
       trigger={
         <Button aria-label={t("composer.priorityChip")} size="xs" type="button" variant={active ? "secondary" : "outline"}>
           <FlagIcon className="size-3" />
@@ -186,7 +192,6 @@ export function DocKindChip({ ingest }: { readonly ingest: QuickCaptureIngest })
       aria-label={t("composer.docKindChip")}
       onClick={() => ingest.form.setValue("docKind", isOutline ? "article" : "outline", { shouldDirty: true })}
       size="xs"
-      title={t("composer.docKindChip")}
       type="button"
       variant={isOutline ? "secondary" : "outline"}
     >
@@ -200,7 +205,7 @@ export function TemplateChip({ ingest }: { readonly ingest: QuickCaptureIngest }
   const { t } = useInkadeTranslation();
   if (ingest.composerTemplates.length === 0) {
     return (
-      <ComposerChip icon={<FileTextIcon />} label={t("composer.templateChip")} title={t("composer.templateEmpty")} />
+      <ComposerChip icon={<FileTextIcon />} label={t("composer.templateChip")} />
     );
   }
   return (
@@ -234,12 +239,14 @@ export function TagsPickerChip({ ingest, tagOptions }: { readonly ingest: QuickC
   const selectedTags = useMemo(() => parseCaptureTags(ingest.watchedTagsText), [ingest.watchedTagsText]);
   return (
     <EntityPickerPopover<string>
+      align="start"
       multiple
       onChange={(values) => ingest.form.setValue("tagsText", values.join(", "), { shouldDirty: true })}
       onCreateOption={(query) => {
         ingest.form.setValue("tagsText", mergeTagText(ingest.watchedTagsText, query), { shouldDirty: true });
       }}
       options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
+      side="top"
       trigger={
         <Button aria-label={t("composer.tagPickerChip")} size="xs" type="button" variant={selectedTags.length > 0 ? "secondary" : "outline"}>
           <HashtagIcon className="size-3" />

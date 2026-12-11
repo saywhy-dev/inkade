@@ -4,6 +4,7 @@ import type {
   DocumentId,
   OutlineBatchOperation,
   OutlineNode,
+  OutlineNodeId,
   ThreadBindingId,
 } from "@inkade/core";
 import {
@@ -25,7 +26,7 @@ import { Badge, Button } from "@inkade/ui";
 import { ArrowRightIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
@@ -39,6 +40,7 @@ import {
 } from "../shell/unload-draft-persistence.ts";
 import type { PromoteOutlineNodeTarget } from "../shell/useDocumentSplitAndPromote.tsx";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
+import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 
 export interface StreamDayCardProps {
   readonly dayDate: string;
@@ -161,9 +163,20 @@ export function StreamDayCard({
   const { locale } = useInkadeLocale();
   const dayQuery = useInkadeDailyOutline(dayDate);
   const doc = dayQuery.data?.document ?? null;
-  const nodes = dayQuery.data?.nodes ?? [];
+  const rawNodes = dayQuery.data?.nodes;
+  const nodes = useMemo(() => rawNodes ?? [], [rawNodes]);
   const mirrorActions = useOutlineMirrorActions({ documentId: doc?.id });
   const bindingsQuery = useInkadeThreadBindings(doc?.id ? { documentId: doc.id } : {}, { enabled: Boolean(doc?.id) });
+  const displayNodes = useMemo(() => {
+    const map = new Map<OutlineNodeId, AdeThreadBinding[]>();
+    for (const binding of bindingsQuery.data ?? []) {
+      if (!binding.nodeId) continue;
+      const list = map.get(binding.nodeId);
+      if (list) list.push(binding);
+      else map.set(binding.nodeId, [binding]);
+    }
+    return omitLeadingGhostEmptyRootNodes(nodes, map);
+  }, [bindingsQuery.data, nodes]);
   const handleBatchMutate = useStreamDayBatchHandler({
     dayDate,
     docId: doc?.id,
@@ -194,7 +207,7 @@ export function StreamDayCard({
           bindings={bindingsQuery.data ?? []}
           deferBaseDate={dayDate}
           documentId={doc.id}
-          nodes={nodes}
+          nodes={displayNodes}
           onBatchMutate={handleBatchMutate}
           onClickTag={onClickTag}
           onCopyBlockLink={mirrorActions.handleCopyBlockLink}

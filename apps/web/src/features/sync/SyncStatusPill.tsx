@@ -24,7 +24,7 @@ import type { SyncStatusPillProps, SyncStatusPillTone } from "./types.ts";
 
 const PILL_TONE_CLASS: Readonly<Record<SyncStatusPillTone, string>> = {
   quiet:
-    "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+    "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground opacity-40 transition-opacity hover:bg-muted/60 hover:text-foreground hover:opacity-100",
   syncing:
     "size-7 justify-center border-info/35 bg-info/10 px-0 text-info-text hover:bg-info/15",
   warning:
@@ -42,7 +42,7 @@ function renderStatusIcon(
     return (
       <span
         aria-hidden="true"
-        className="size-2 shrink-0 rounded-full bg-success/75 transition-colors duration-[var(--duration-fast)]"
+        className="size-1.5 shrink-0 rounded-full bg-muted-foreground/65 transition-colors duration-[var(--duration-fast)]"
       />
     );
   }

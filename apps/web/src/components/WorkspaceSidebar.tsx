@@ -36,6 +36,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { Suspense, useCallback, useMemo, useState } from "react";
+import { version as webAppVersion } from "../../package.json";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
 import { useExportWorkspaceZip } from "../features/shell/export-workspace.ts";
 import type { NewDocumentNavigationOptions } from "../features/shell/navigation.ts";
@@ -156,9 +157,13 @@ function SidebarFooterBar({
 
 function resolveAppVersion(): string {
   const env = import.meta.env as unknown as Record<string, string | boolean | undefined> | undefined;
-  const explicit = env?.VITE_INKADE_VERSION;
-  if (typeof explicit === "string" && explicit.trim()) return explicit.trim();
-  return env?.PROD ? "stable" : "dev";
+  const raw = env?.VITE_APP_VERSION ?? env?.VITE_INKADE_VERSION;
+  if (typeof raw === "string" && raw.trim()) {
+    const trimmed = raw.trim();
+    return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
+  }
+  const pkgVer = typeof webAppVersion === "string" && webAppVersion.trim() ? webAppVersion.trim() : "0.1.0";
+  return pkgVer.startsWith("v") ? pkgVer : `v${pkgVer}`;
 }
 
 function AboutInkadeDialog({
@@ -172,7 +177,7 @@ function AboutInkadeDialog({
   const env = import.meta.env as unknown as Record<string, string | boolean | undefined> | undefined;
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-2xl overflow-hidden p-0">
+      <DialogPopup className="max-w-lg overflow-hidden p-0">
         <div className="flex items-start gap-3 border-b border-border/70 px-4 py-3">
           <span
             aria-hidden="true"
@@ -187,7 +192,7 @@ function AboutInkadeDialog({
             </DialogDescription>
           </div>
         </div>
-        <ScrollArea className="max-h-[min(58vh,520px)]">
+        <ScrollArea className="max-h-[52vh]" overscrollContain scrollFade viewportClassName="max-h-[52vh]">
           <div className="px-4 py-3">
             <OpenSourceAttributions />
           </div>

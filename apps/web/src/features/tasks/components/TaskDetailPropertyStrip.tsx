@@ -8,7 +8,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
-  DatePicker,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -23,6 +22,7 @@ import {
   getTaskRecurrenceLabelKey,
 } from "../../shared/task-presenters.ts";
 import { findPresetRecurrenceRule } from "../task-filters.ts";
+import { DeadlinePropertyPill } from "./DeadlinePropertyPill.tsx";
 import { TaskPriorityButtonsList, TaskRecurrenceSelector } from "./TaskAttributeFields.tsx";
 import { TaskDeadlineBadge } from "./TaskMetaBadges.tsx";
 import {
@@ -234,7 +234,6 @@ export function TaskDetailPropertyStrip({
   onDeadlineChange,
   onRecurrenceSelect,
 }: TaskDetailPropertyStripProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const timing = analyzeTaskTiming(
     { checked: item.node.checked, scheduledDate: scheduledDateDraft || null, dueDate: dueDateDraft || null },
     todayDate,
@@ -253,14 +252,11 @@ export function TaskDetailPropertyStrip({
         scheduledDateDraft={scheduledDateDraft}
         startTimeDraft={startTimeDraft}
       />
-      <DatePicker
-        ariaLabel={t("tasks.deadlineSectionTitle")}
-        className="w-auto"
-        disabled={readonly}
-        onChange={onDeadlineChange}
-        placeholder={t("tasks.deadlineSectionTitle")}
-        size="xs"
-        value={dueDateDraft}
+      <DeadlinePropertyPill
+        deadlineStatus={timing.deadlineStatus}
+        dueDateDraft={dueDateDraft}
+        onDeadlineChange={onDeadlineChange}
+        readonly={readonly}
       />
       <TaskDeadlineBadge dueDate={dueDateDraft} timing={timing} />
       <RecurrencePropertyPill

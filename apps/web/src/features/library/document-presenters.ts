@@ -1,5 +1,8 @@
 import {
+  extractExcerpt,
   formatPropertyScalar,
+  stripLeadingDuplicateExcerptTitle,
+  trimReadableExcerpt,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type DocumentRecord,
@@ -9,7 +12,7 @@ import {
   type TaskPriority,
 } from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
-import { t as translateInkade } from "@inkade/i18n";
+import { getInkadeLocale, t as translateInkade, type InkadeLocale } from "@inkade/i18n";
 import {
   getTaskPriorityLabelKey,
   getTaskPriorityStyle,
@@ -17,10 +20,94 @@ import {
 } from "../shared/task-presenters.ts";
 import {
   extractDisplayProperties,
-  getDocumentExcerpt,
   type ExtractedDocumentProperties,
   type ExtractedPropertyEntry,
 } from "../shell/typed-properties.ts";
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Compact timestamp for dense Library rows: `HH:mm` when updated today, `MM/DD` within the
+ * current year, or `YYYY/MM/DD` for older documents — avoiding repetitive `24分钟前` noise.
+ */
+export function formatLibraryCompactDate(
+  iso: string,
+  nowMs: number = Date.now(),
+  _locale: InkadeLocale = getInkadeLocale(),
+): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const now = new Date(nowMs);
+  if (
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate()
+  ) {
+    return `${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}`;
+  }
+  if (parsed.getFullYear() === now.getFullYear()) {
+    return `${pad2(parsed.getMonth() + 1)}/${pad2(parsed.getDate())}`;
+  }
+  return `${parsed.getFullYear()}/${pad2(parsed.getMonth() + 1)}/${pad2(parsed.getDate())}`;
+}
+
+function sanitizeExcerptTextPreservingOperators(raw: string): string {
+  return raw
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/```[^\n]*\n[\s\S]*?```/g, " ")
+    .replace(/```[\s\S]*$/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\[\[ade:[^|\]]+\|([^\]]+)\]\]/g, "$1")
+    .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/(?:^|\n)[ \t]*>[ \t]*(?=\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\])/gi, "\n")
+    .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gi, "")
+    .replace(/^#{1,6}[ \t]+/gm, "")
+    // Strip only genuine Markdown blockquotes (`> text` or bare `>`), never `>= 85%` or `->`.
+    .replace(/^[ \t]*>(?:[ \t]+|$)/gm, "")
+    .replace(/^[\t ]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, "")
+    .replace(/^[\t ]*\d+\.[ \t]+/gm, "")
+    .replace(/^[-*_]{3,}$/gm, " ")
+    // Match real HTML tags only (`<b>`, `</span>`), never `< 2s · >= 85%`.
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?\/?>/g, " ")
+    .replace(/(\*\*|~~|==|\*)/g, "")
+    .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Derives a clean, `>`-preserving Library excerpt: prefers AST-derived `extractExcerpt` for raw
+ * Markdown and safe operator-preserving cleanup for precomputed `excerpt`/`contentText`.
+ */
+export function presentLibraryExcerpt(
+  doc: Partial<Pick<DocumentRecord, "title" | "contentText" | "contentMarkdown">> &
+    Pick<DocumentRecord, "excerpt">,
+  maxLen = 160,
+): string {
+  const title = doc.title ?? "";
+  const precomputed = [doc.excerpt, doc.contentText];
+  for (const candidate of precomputed) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const cleaned = sanitizeExcerptTextPreservingOperators(candidate);
+    if (!cleaned) continue;
+    const deduped = stripLeadingDuplicateExcerptTitle(cleaned, title);
+    const chosen = deduped || cleaned;
+    return trimReadableExcerpt(chosen, maxLen);
+  }
+  if (typeof doc.contentMarkdown === "string" && doc.contentMarkdown.trim()) {
+    const astExcerpt = extractExcerpt(doc.contentMarkdown, Math.max(maxLen * 2, 320));
+    if (!astExcerpt) return "";
+    const deduped = stripLeadingDuplicateExcerptTitle(astExcerpt, title);
+    return trimReadableExcerpt(deduped || astExcerpt, maxLen);
+  }
+  return "";
+}
 
 type TranslateFn = typeof translateInkade;
 
@@ -178,7 +265,7 @@ export function presentLibraryCard({
     propsInfo,
     cardProperties,
     firstListProperty,
-    excerpt: getDocumentExcerpt(doc, excerptMaxLength),
+    excerpt: presentLibraryExcerpt(doc, excerptMaxLength),
     listRowTone: resolveListRowTone({
       isBulkSelected,
       isSplitActive,

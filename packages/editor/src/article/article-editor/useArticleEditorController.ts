@@ -317,6 +317,10 @@ export function useArticleEditorController(
       .slice(0, 8);
   }, [mentionCandidates, wikilinkFilter, doc.id]);
 
+  const handleOpenImageDialog = useCallback(() => setImageDialogOpen(true), []);
+  const handleOpenTemplatePicker = useCallback(() => setTemplatePickerOpen(true), []);
+  const handleOpenChipPicker = useCallback(() => setChipPopoverOpen(true), []);
+
   const triggers = useArticleTriggers({
     editor,
     docId: doc.id,
@@ -332,9 +336,9 @@ export function useArticleEditorController(
     triggerSelectedIdx: navigation.triggerSelectedIdx,
     setTriggerSelectedIdx: navigation.setTriggerSelectedIdx,
     triggerStateRef: navigation.triggerStateRef,
-    onOpenImageDialog: () => setImageDialogOpen(true),
-    onOpenTemplatePicker: () => setTemplatePickerOpen(true),
-    onOpenChipPicker: () => setChipPopoverOpen(true),
+    onOpenImageDialog: handleOpenImageDialog,
+    onOpenTemplatePicker: handleOpenTemplatePicker,
+    onOpenChipPicker: handleOpenChipPicker,
     onInsertBindingChip: handleInsertBindingChip,
     onBindAdeThread,
     onDispatchAde,

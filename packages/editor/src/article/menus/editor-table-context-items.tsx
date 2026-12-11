@@ -1,7 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Separator } from "@inkade/ui";
+import { cn, EditorPopoverSurface, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import {
   AlignCenterIcon,
@@ -16,13 +16,19 @@ import {
   ArrowUpIcon,
   ArrowUpToLineIcon,
   CheckSquareIcon,
+  ChevronRightIcon,
   CopyIcon,
   FileSpreadsheetIcon,
+  MoveIcon,
+  SlidersHorizontalIcon,
   SortAscIcon,
   SortDescIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { getActiveInkadeSkin } from "./floating-menu-helpers.ts";
 import {
   alignActiveTableColumn,
   computeActiveTableColumnStats,
@@ -34,76 +40,68 @@ import {
   sortTableByActiveColumn,
 } from "./table-actions.ts";
 
-const ITEM_CLASS =
+const ITEM_CLASS_DESKTOP =
   "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent";
-const DANGER_ITEM_CLASS = `${ITEM_CLASS} text-destructive-text`;
-const ICON_CLASS = "size-3.5 text-muted-foreground";
+const ITEM_CLASS_MOBILE =
+  "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-menu-item)] px-2.5 py-1.5 text-left text-[13px] text-foreground transition-colors active:bg-accent";
+const ICON_CLASS = "size-3.5 shrink-0 text-muted-foreground";
+const SUBMENU_WIDTH = 176;
+const SUBMENU_CLOSE_DELAY_MS = 110;
 
-/** Runs a table command and dismisses the context menu in one gesture. */
+type TableSubmenuId = "move" | "format" | "copy" | null;
 type TableRun = (action: () => void) => void;
 
-interface TableGroupProps {
-  readonly editor: Editor;
-  readonly run: TableRun;
+interface SubmenuPlacement {
+  readonly left: number;
+  readonly top: number;
 }
 
-function EditorTableGroupLabel({
-  children,
+/** Computes viewport-safe fixed coordinates for desktop table submenus (flips left/up near edges). */
+export function resolveTableSubmenuPlacement(
+  triggerRect: Pick<DOMRect, "left" | "right" | "top">,
+  viewport: { readonly width: number; readonly height: number },
+  itemCount: number,
+): SubmenuPlacement {
+  const estimatedHeight = itemCount * 30 + 20;
+  const fitsRight = triggerRect.right + 4 + SUBMENU_WIDTH <= viewport.width - 12;
+  const left = fitsRight
+    ? triggerRect.right + 4
+    : Math.max(12, triggerRect.left - SUBMENU_WIDTH - 4);
+  const top = Math.max(12, Math.min(triggerRect.top - 4, viewport.height - estimatedHeight - 16));
+  return { left, top };
+}
+
+function itemClass(isMobile: boolean, variant: "default" | "danger" = "default"): string {
+  const base = isMobile ? ITEM_CLASS_MOBILE : ITEM_CLASS_DESKTOP;
+  return variant === "danger" ? `${base} text-destructive-text` : base;
+}
+
+function EditorTableMoveSubItems({
+  editor,
+  isMobile,
+  run,
 }: {
-  readonly children: React.ReactNode;
+  readonly editor: Editor;
+  readonly isMobile: boolean;
+  readonly run: TableRun;
 }): React.ReactElement {
-  return (
-    <div
-      aria-hidden="true"
-      className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground/70 uppercase"
-      role="presentation"
-    >
-      {children}
-    </div>
-  );
-}
-
-function EditorTableInsertItems({ editor, run }: TableGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const cls = itemClass(isMobile);
   return (
     <>
-      <button className={ITEM_CLASS} onClick={() => run(() => editor.chain().focus().addRowBefore().run())} role="menuitem" type="button">
-        <ArrowUpToLineIcon className={ICON_CLASS} />
-        <span>{t("editor.tableAddRowBefore")}</span>
-      </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => editor.chain().focus().addRowAfter().run())} role="menuitem" type="button">
-        <ArrowDownToLineIcon className={ICON_CLASS} />
-        <span>{t("editor.tableAddRowAfter")}</span>
-      </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => editor.chain().focus().addColumnBefore().run())} role="menuitem" type="button">
-        <ArrowLeftToLineIcon className={ICON_CLASS} />
-        <span>{t("editor.tableAddColBefore")}</span>
-      </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => editor.chain().focus().addColumnAfter().run())} role="menuitem" type="button">
-        <ArrowRightToLineIcon className={ICON_CLASS} />
-        <span>{t("editor.tableAddColAfter")}</span>
-      </button>
-    </>
-  );
-}
-
-function EditorTableMoveItems({ editor, run }: TableGroupProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <>
-      <button className={ITEM_CLASS} onClick={() => run(() => moveActiveTableRow(editor, "up"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => moveActiveTableRow(editor, "up"))} role="menuitem" type="button">
         <ArrowUpIcon className={ICON_CLASS} />
         <span>{t("editor.tableMoveRowUp")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => moveActiveTableRow(editor, "down"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => moveActiveTableRow(editor, "down"))} role="menuitem" type="button">
         <ArrowDownIcon className={ICON_CLASS} />
         <span>{t("editor.tableMoveRowDown")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => moveActiveTableColumn(editor, "left"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => moveActiveTableColumn(editor, "left"))} role="menuitem" type="button">
         <ArrowLeftIcon className={ICON_CLASS} />
         <span>{t("editor.tableMoveColLeft")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => moveActiveTableColumn(editor, "right"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => moveActiveTableColumn(editor, "right"))} role="menuitem" type="button">
         <ArrowRightIcon className={ICON_CLASS} />
         <span>{t("editor.tableMoveColRight")}</span>
       </button>
@@ -111,54 +109,321 @@ function EditorTableMoveItems({ editor, run }: TableGroupProps): React.ReactElem
   );
 }
 
-function EditorTableFormatItems({ editor, run }: TableGroupProps): React.ReactElement {
+function EditorTableFormatSubItems({
+  editor,
+  isMobile,
+  run,
+}: {
+  readonly editor: Editor;
+  readonly isMobile: boolean;
+  readonly run: TableRun;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const cls = itemClass(isMobile);
   return (
     <>
-      <button className={ITEM_CLASS} onClick={() => run(() => alignActiveTableColumn(editor, "left"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => alignActiveTableColumn(editor, "left"))} role="menuitem" type="button">
         <AlignLeftIcon className={ICON_CLASS} />
         <span>{t("editor.tableAlignLeft")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => alignActiveTableColumn(editor, "center"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => alignActiveTableColumn(editor, "center"))} role="menuitem" type="button">
         <AlignCenterIcon className={ICON_CLASS} />
         <span>{t("editor.tableAlignCenter")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => alignActiveTableColumn(editor, "right"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => alignActiveTableColumn(editor, "right"))} role="menuitem" type="button">
         <AlignRightIcon className={ICON_CLASS} />
         <span>{t("editor.tableAlignRight")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => sortTableByActiveColumn(editor, "asc"))} role="menuitem" type="button">
+      <Separator className="my-1" />
+      <button className={cls} onClick={() => run(() => editor.chain().focus().toggleHeaderRow().run())} role="menuitem" type="button">
+        <CheckSquareIcon className={ICON_CLASS} />
+        <span>{t("editor.tableToggleHeader")}</span>
+      </button>
+      <Separator className="my-1" />
+      <button className={cls} onClick={() => run(() => sortTableByActiveColumn(editor, "asc"))} role="menuitem" type="button">
         <SortAscIcon className={ICON_CLASS} />
         <span>{t("editor.tableSortAsc")}</span>
       </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => sortTableByActiveColumn(editor, "desc"))} role="menuitem" type="button">
+      <button className={cls} onClick={() => run(() => sortTableByActiveColumn(editor, "desc"))} role="menuitem" type="button">
         <SortDescIcon className={ICON_CLASS} />
         <span>{t("editor.tableSortDesc")}</span>
-      </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => editor.chain().focus().toggleHeaderRow().run())} role="menuitem" type="button">
-        <CheckSquareIcon className={ICON_CLASS} />
-        <span>{t("editor.tableToggleHeader")}</span>
       </button>
     </>
   );
 }
 
-function EditorTableCopyItems({ editor, run }: TableGroupProps): React.ReactElement {
+function EditorTableCopySubItems({
+  editor,
+  isMobile,
+  run,
+}: {
+  readonly editor: Editor;
+  readonly isMobile: boolean;
+  readonly run: TableRun;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const cls = itemClass(isMobile);
   const copyTable = (format: "markdown" | "csv"): void => {
     const matrix = extractActiveTableMatrix(editor);
     if (matrix.length === 0) return;
     const text = format === "markdown" ? formatMatrixAsGfmMarkdown(matrix) : formatMatrixAsCsv(matrix);
     void navigator.clipboard?.writeText(text);
   };
+  return (
+    <>
+      <button className={cls} onClick={() => run(() => copyTable("markdown"))} role="menuitem" type="button">
+        <CopyIcon className={ICON_CLASS} />
+        <span>{t("editor.tableCopyMarkdown")}</span>
+      </button>
+      <button className={cls} onClick={() => run(() => copyTable("csv"))} role="menuitem" type="button">
+        <FileSpreadsheetIcon className={ICON_CLASS} />
+        <span>{t("editor.tableCopyCsv")}</span>
+      </button>
+    </>
+  );
+}
+
+interface TableSubmenuRowProps {
+  readonly id: Exclude<TableSubmenuId, null>;
+  readonly itemCount: number;
+  readonly label: string;
+  readonly icon: React.ReactNode;
+  readonly openSubmenu: TableSubmenuId;
+  readonly isMobile: boolean;
+  readonly onHoverOpen: (id: Exclude<TableSubmenuId, null>) => void;
+  readonly onScheduleClose: () => void;
+  readonly onCancelClose: () => void;
+  readonly onToggleSubmenu: (id: Exclude<TableSubmenuId, null>) => void;
+  readonly children: React.ReactNode;
+}
+
+function TableSubmenuRow({
+  id,
+  itemCount,
+  label,
+  icon,
+  openSubmenu,
+  isMobile,
+  onHoverOpen,
+  onScheduleClose,
+  onCancelClose,
+  onToggleSubmenu,
+  children,
+}: TableSubmenuRowProps): React.ReactElement {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [placement, setPlacement] = useState<SubmenuPlacement>({ left: 0, top: 0 });
+  const isOpen = openSubmenu === id;
+
+  const updatePlacement = useCallback((): void => {
+    if (isMobile || !triggerRef.current || typeof window === "undefined") return;
+    setPlacement(
+      resolveTableSubmenuPlacement(
+        triggerRef.current.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        itemCount,
+      ),
+    );
+  }, [isMobile, itemCount]);
+
+  useEffect(() => {
+    if (!isOpen || isMobile) return;
+    updatePlacement();
+  }, [isMobile, isOpen, updatePlacement]);
+
+  return (
+    <div>
+      <button
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        className={cn(itemClass(isMobile), isOpen && "bg-accent")}
+        data-testid={`table-submenu-${id}`}
+        onClick={() => {
+          updatePlacement();
+          onToggleSubmenu(id);
+        }}
+        onMouseEnter={() => {
+          if (isMobile) return;
+          onCancelClose();
+          updatePlacement();
+          onHoverOpen(id);
+        }}
+        onMouseLeave={() => {
+          if (!isMobile) onScheduleClose();
+        }}
+        ref={triggerRef}
+        role="menuitem"
+        type="button"
+      >
+        {icon}
+        <span className="flex-1 truncate">{label}</span>
+        <ChevronRightIcon
+          className={cn(
+            "ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-fast)]",
+            isMobile && isOpen && "rotate-90",
+          )}
+        />
+      </button>
+
+      {isOpen && isMobile ? (
+        <div
+          className="my-0.5 ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-2"
+          data-slot="editor-context-menu-submenu"
+          role="menu"
+        >
+          {children}
+        </div>
+      ) : null}
+
+      {isOpen && !isMobile && typeof document !== "undefined"
+        ? createPortal(
+            <div className="contents" data-skin={getActiveInkadeSkin(triggerRef.current)}>
+              <EditorPopoverSurface
+                className="fixed z-[calc(var(--z-popup)+1)] w-44"
+                data-slot="editor-context-menu-submenu"
+                density="menu"
+                onMouseEnter={onCancelClose}
+                onMouseLeave={onScheduleClose}
+                role="menu"
+                style={{ left: `${placement.left}px`, top: `${placement.top}px` }}
+              >
+                {children}
+              </EditorPopoverSurface>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
+
+/**
+ * Linear-density table command surface (`<= 10` Level-1 items):
+ * 4 insert actions, 3 submenu triggers (`Move`, `Format & sort`, `Copy`), compact column stats,
+ * and 3 immediate danger actions (`Delete row / column / table`).
+ */
+export function EditorTableContextItems({
+  editor,
+  isMobile = false,
+  onClose,
+}: {
+  readonly editor: Editor;
+  readonly isMobile?: boolean | undefined;
+  readonly onClose: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [openSubmenu, setOpenSubmenu] = useState<TableSubmenuId>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const cancelClose = useCallback((): void => {
+    if (closeTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback((): void => {
+    cancelClose();
+    if (typeof window === "undefined") return;
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setOpenSubmenu(null);
+    }, SUBMENU_CLOSE_DELAY_MS);
+  }, [cancelClose]);
+
+  useEffect(() => cancelClose, [cancelClose]);
+
+  const closeImmediately = useCallback((): void => {
+    cancelClose();
+    setOpenSubmenu(null);
+  }, [cancelClose]);
+
+  const toggleSubmenu = useCallback(
+    (id: Exclude<TableSubmenuId, null>): void => {
+      cancelClose();
+      setOpenSubmenu((prev) => (prev === id ? null : id));
+    },
+    [cancelClose],
+  );
+
+  const run: TableRun = (action) => {
+    action();
+    onClose();
+  };
   const stats = computeActiveTableColumnStats(editor);
+  const primaryCls = itemClass(isMobile);
+  const dangerCls = itemClass(isMobile, "danger");
 
   return (
     <>
+      <button className={primaryCls} onClick={() => run(() => editor.chain().focus().addRowBefore().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <ArrowUpToLineIcon className={ICON_CLASS} />
+        <span>{t("editor.tableAddRowBefore")}</span>
+      </button>
+      <button className={primaryCls} onClick={() => run(() => editor.chain().focus().addRowAfter().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <ArrowDownToLineIcon className={ICON_CLASS} />
+        <span>{t("editor.tableAddRowAfter")}</span>
+      </button>
+      <button className={primaryCls} onClick={() => run(() => editor.chain().focus().addColumnBefore().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <ArrowLeftToLineIcon className={ICON_CLASS} />
+        <span>{t("editor.tableAddColBefore")}</span>
+      </button>
+      <button className={primaryCls} onClick={() => run(() => editor.chain().focus().addColumnAfter().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <ArrowRightToLineIcon className={ICON_CLASS} />
+        <span>{t("editor.tableAddColAfter")}</span>
+      </button>
+
+      <Separator className="my-1" />
+
+      <TableSubmenuRow
+        icon={<MoveIcon className={ICON_CLASS} />}
+        id="move"
+        isMobile={isMobile}
+        itemCount={4}
+        label={t("editor.tableGroupMove")}
+        onCancelClose={cancelClose}
+        onHoverOpen={setOpenSubmenu}
+        onScheduleClose={scheduleClose}
+        onToggleSubmenu={toggleSubmenu}
+        openSubmenu={openSubmenu}
+      >
+        <EditorTableMoveSubItems editor={editor} isMobile={isMobile} run={run} />
+      </TableSubmenuRow>
+
+      <TableSubmenuRow
+        icon={<SlidersHorizontalIcon className={ICON_CLASS} />}
+        id="format"
+        isMobile={isMobile}
+        itemCount={6}
+        label={t("editor.tableGroupFormat")}
+        onCancelClose={cancelClose}
+        onHoverOpen={setOpenSubmenu}
+        onScheduleClose={scheduleClose}
+        onToggleSubmenu={toggleSubmenu}
+        openSubmenu={openSubmenu}
+      >
+        <EditorTableFormatSubItems editor={editor} isMobile={isMobile} run={run} />
+      </TableSubmenuRow>
+
+      <TableSubmenuRow
+        icon={<CopyIcon className={ICON_CLASS} />}
+        id="copy"
+        isMobile={isMobile}
+        itemCount={2}
+        label={t("editor.tableGroupCopy")}
+        onCancelClose={cancelClose}
+        onHoverOpen={setOpenSubmenu}
+        onScheduleClose={scheduleClose}
+        onToggleSubmenu={toggleSubmenu}
+        openSubmenu={openSubmenu}
+      >
+        <EditorTableCopySubItems editor={editor} isMobile={isMobile} run={run} />
+      </TableSubmenuRow>
+
       {stats ? (
         <div
-          className="mx-1 flex items-center gap-1.5 rounded-[var(--radius-menu-item)] bg-muted/40 px-2 py-1 text-[11px] tabular-nums text-muted-foreground"
+          className="mx-1 mt-1 flex items-center gap-1.5 rounded-[var(--radius-menu-item)] bg-muted/40 px-2 py-1 text-[11px] tabular-nums text-muted-foreground"
           data-testid="table-column-stats"
+          onMouseEnter={closeImmediately}
           role="presentation"
         >
           <span>{t("editor.tableStatsFilled", { count: stats.filledCount })}</span>
@@ -172,67 +437,21 @@ function EditorTableCopyItems({ editor, run }: TableGroupProps): React.ReactElem
           ) : null}
         </div>
       ) : null}
-      <button className={ITEM_CLASS} onClick={() => run(() => copyTable("markdown"))} role="menuitem" type="button">
-        <CopyIcon className={ICON_CLASS} />
-        <span>{t("editor.tableCopyMarkdown")}</span>
-      </button>
-      <button className={ITEM_CLASS} onClick={() => run(() => copyTable("csv"))} role="menuitem" type="button">
-        <FileSpreadsheetIcon className={ICON_CLASS} />
-        <span>{t("editor.tableCopyCsv")}</span>
-      </button>
-    </>
-  );
-}
 
-function EditorTableDangerItems({ editor, run }: TableGroupProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <>
-      <button className={DANGER_ITEM_CLASS} onClick={() => run(() => editor.chain().focus().deleteRow().run())} role="menuitem" type="button">
-        <TrashIcon className="size-3.5" />
+      <Separator className="my-1" />
+
+      <button className={dangerCls} onClick={() => run(() => editor.chain().focus().deleteRow().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <TrashIcon className="size-3.5 shrink-0" />
         <span>{t("editor.tableDeleteRow")}</span>
       </button>
-      <button className={DANGER_ITEM_CLASS} onClick={() => run(() => editor.chain().focus().deleteColumn().run())} role="menuitem" type="button">
-        <TrashIcon className="size-3.5" />
+      <button className={dangerCls} onClick={() => run(() => editor.chain().focus().deleteColumn().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <TrashIcon className="size-3.5 shrink-0" />
         <span>{t("editor.tableDeleteCol")}</span>
       </button>
-      <button className={DANGER_ITEM_CLASS} onClick={() => run(() => editor.chain().focus().deleteTable().run())} role="menuitem" type="button">
-        <TrashIcon className="size-3.5" />
+      <button className={dangerCls} onClick={() => run(() => editor.chain().focus().deleteTable().run())} onMouseEnter={closeImmediately} role="menuitem" type="button">
+        <TrashIcon className="size-3.5 shrink-0" />
         <span>{t("editor.tableDelete")}</span>
       </button>
-    </>
-  );
-}
-
-/** Full table command surface rendered inside the editor context menu when a cell is targeted. */
-export function EditorTableContextItems({
-  editor,
-  onClose,
-}: {
-  readonly editor: Editor;
-  readonly onClose: () => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const run: TableRun = (action) => {
-    action();
-    onClose();
-  };
-  return (
-    <>
-      <EditorTableGroupLabel>{t("editor.tableGroupInsert")}</EditorTableGroupLabel>
-      <EditorTableInsertItems editor={editor} run={run} />
-      <Separator className="my-1" />
-      <EditorTableGroupLabel>{t("editor.tableGroupMove")}</EditorTableGroupLabel>
-      <EditorTableMoveItems editor={editor} run={run} />
-      <Separator className="my-1" />
-      <EditorTableGroupLabel>{t("editor.tableGroupFormat")}</EditorTableGroupLabel>
-      <EditorTableFormatItems editor={editor} run={run} />
-      <Separator className="my-1" />
-      <EditorTableGroupLabel>{t("editor.tableGroupCopy")}</EditorTableGroupLabel>
-      <EditorTableCopyItems editor={editor} run={run} />
-      <Separator className="my-1" />
-      <EditorTableGroupLabel>{t("editor.tableGroupDanger")}</EditorTableGroupLabel>
-      <EditorTableDangerItems editor={editor} run={run} />
     </>
   );
 }

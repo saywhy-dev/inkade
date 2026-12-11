@@ -146,22 +146,22 @@ export function GlobalShortcutsDrawer({
               {t("nav.shortcutsEmpty")}
             </p>
           ) : (
-            <div className="flex flex-col gap-4 pb-4">
+            <div className="flex flex-col gap-5 pb-4">
               {filteredGroups.map((group) => (
-                <section className="flex flex-col gap-1.5" key={group.id}>
-                  <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <section className="flex flex-col gap-1" key={group.id}>
+                  <h3 className="px-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground">
                     {group.title}
                   </h3>
-                  <div className="flex flex-col divide-y divide-border/60 rounded-lg border border-border/80 bg-background">
+                  <div className="flex flex-col">
                     {group.items.map((item) => (
                       <div
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                        className="flex h-7 items-center justify-between gap-2 rounded-md px-2 text-xs transition-colors hover:bg-muted/50"
                         key={item.id}
                       >
-                        <span className="min-w-0 flex-1 truncate text-foreground">
+                        <span className="min-w-0 flex-1 truncate text-foreground/90">
                           {item.label}
                         </span>
-                        <KbdChordGroup className="shrink-0" chord={item.chord} />
+                        <KbdChordGroup className="shrink-0 gap-0.5" chord={item.chord} separator={null} size="sm" />
                       </div>
                     ))}
                   </div>

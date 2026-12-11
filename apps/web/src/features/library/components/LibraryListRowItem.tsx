@@ -1,4 +1,4 @@
-import { formatRelativeTime, type DocumentId } from "@inkade/core";
+import type { DocumentId } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Checkbox,
@@ -10,10 +10,11 @@ import {
 import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
+import { formatTimestamp } from "../../shell/dates.ts";
 import { EntityContextMenu } from "../../shell/EntityContextMenu.tsx";
 import type { EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";
-import type { LibraryCardViewModel } from "../document-presenters.ts";
+import { formatLibraryCompactDate, type LibraryCardViewModel } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";
 
@@ -54,20 +55,14 @@ function LibraryListRowTrailingMeta({
           <ClipFavicon className="size-3" domain={propsInfo.sourceDomain} faviconUrl={propsInfo.faviconUrl} />
         </span>
       ) : null}
-      {displayOptions.showTags && doc.tags.length > 0 ? (
-        <TagList
-          className="hidden min-w-0 max-w-40 md:flex"
-          formatOverflow={(count) => t("library.moreTagsCount", { count })}
-          maxFallbackVisible={2}
-          size="sm"
-          tags={doc.tags}
-        />
-      ) : null}
       <span title={space?.name ?? undefined}>
         <SpaceColorBadge color={space?.color} size="sm" />
       </span>
-      <span className="shrink-0 font-mono tabular-nums">
-        {formatRelativeTime(doc.updatedAt, { locale })}
+      <span
+        className="shrink-0 font-mono tabular-nums"
+        title={formatTimestamp(doc.updatedAt, { variant: "local-full", locale })}
+      >
+        {formatLibraryCompactDate(doc.updatedAt, Date.now(), locale)}
       </span>
     </div>
   );
@@ -75,7 +70,7 @@ function LibraryListRowTrailingMeta({
 
 /**
  * Linear-grade high-signal document row: one primary axis
- * `[hover checkbox] [kind icon] [title] … [ADE] [tags] [space dot] [updated]`
+ * `[hover checkbox] [muted kind icon] [title + pin + tags] … [ADE] [space dot] [short date]`
  * plus an optional single excerpt line. Row-level property actions live exclusively in the
  * right-click menu, never as a floating button strip.
  */
@@ -100,7 +95,7 @@ export function LibraryListRowItem({
     <EntityContextMenu items={contextMenuItems}>
       <MasterListRow
         as="div"
-        className="absolute top-0 left-0"
+        className={cn("group/row absolute top-0 left-0 @container/row", isCompact && "gap-0.5 py-1")}
         data-index={virtualIndex}
         density={isCompact ? "compact" : "default"}
         elementRef={rowRef}
@@ -113,17 +108,17 @@ export function LibraryListRowItem({
             <span
               className={cn(
                 "flex items-center justify-center transition-opacity",
-                showCheckbox ? "opacity-0" : "opacity-100 group-hover:opacity-0 group-focus-within:opacity-0",
+                showCheckbox ? "opacity-0" : "opacity-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0",
               )}
             >
-              <DocumentKindIcon kind={doc.kind} size="xs" />
+              <DocumentKindIcon className="text-muted-foreground" kind={doc.kind} size="xs" />
             </span>
             <span
               className={cn(
-                "absolute inset-0 flex items-center justify-center",
+                "absolute inset-0 flex items-center justify-center transition-opacity",
                 showCheckbox
                   ? "opacity-100"
-                  : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                  : "pointer-events-none opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100",
               )}
             >
               <Checkbox
@@ -134,30 +129,51 @@ export function LibraryListRowItem({
             </span>
           </span>
 
-          <button
-            className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:underline"
-            onClick={onSelectRow}
-            title={doc.title}
-            type="button"
-          >
-            {doc.unreadAgentUpdate && (
-              <span
-                aria-hidden="true"
-                className="mr-1.5 inline-block size-1.5 shrink-0 rounded-full bg-primary align-middle"
-                title={t("library.unreadAgentUpdate")}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <button
+              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:underline"
+              onClick={onSelectRow}
+              title={doc.title}
+              type="button"
+            >
+              {doc.unreadAgentUpdate && (
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full bg-primary"
+                  title={t("library.unreadAgentUpdate")}
+                />
+              )}
+              <span className="min-w-0 truncate">{doc.title}</span>
+              {doc.pinned && (
+                <PinIcon
+                  aria-label={t("library.pinnedFilterBadge")}
+                  className="size-3 shrink-0 text-muted-foreground"
+                />
+              )}
+            </button>
+            {displayOptions.showTags && doc.tags.length > 0 ? (
+              <TagList
+                className="hidden min-w-0 max-w-48 shrink-0 @[440px]/row:flex"
+                formatOverflow={(count) => t("library.moreTagsCount", { count })}
+                maxFallbackVisible={2}
+                size="sm"
+                tags={doc.tags}
               />
-            )}
-            {doc.pinned && (
-              <PinIcon className="mr-1 inline size-3 align-[-2px] text-amber-500 dark:text-warning" />
-            )}
-            {doc.title}
-          </button>
+            ) : null}
+          </div>
 
           <LibraryListRowTrailingMeta card={card} displayOptions={displayOptions} />
         </div>
 
         {displayOptions.showExcerpt && excerpt ? (
-          <p className="line-clamp-1 pl-6 text-xs leading-relaxed text-muted-foreground">{excerpt}</p>
+          <p
+            className={cn(
+              "line-clamp-1 pl-6 text-muted-foreground",
+              isCompact ? "text-[11px] leading-snug" : "text-xs leading-relaxed",
+            )}
+          >
+            {excerpt}
+          </p>
         ) : null}
       </MasterListRow>
     </EntityContextMenu>

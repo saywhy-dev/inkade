@@ -55,9 +55,15 @@ function ActiveFilterChipItem({
       {dimension.allowExclude !== false ? (
         <button
           aria-label={t("common.filterToggleOperatorAria")}
-          className="h-full cursor-pointer border-x border-border/60 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          aria-pressed={rule.operator === "is_not"}
+          className={`h-full cursor-pointer border-x border-border/60 px-1.5 text-[11px] font-medium transition-colors ${
+            rule.operator === "is_not"
+              ? "bg-destructive/10 text-destructive-text hover:bg-destructive/15"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground"
+          }`}
           data-filter-chip-op={rule.dimensionId}
           onClick={onToggleOperator}
+          title={t("common.filterToggleOperatorAria")}
           type="button"
         >
           {opLabel}

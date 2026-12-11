@@ -50,18 +50,21 @@ export function OutlineToolbarHeader({
 }: OutlineToolbarHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
+  const showBreadcrumbs = !(hideRootBreadcrumbTitle && breadcrumbs.length <= 1);
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-      <nav
-        aria-label={t("outline.breadcrumbLabel")}
-        className="flex flex-wrap items-center gap-1 text-sm"
-      >
-        {hideRootBreadcrumbTitle && breadcrumbs.length <= 1 ? (
-          <span className="px-1 text-xs font-medium text-muted-foreground">
-            {t("common.kindOutline")}
-          </span>
-        ) : (
-          breadcrumbs.map((crumb, idx) => {
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2 border-b border-border/50",
+        showBreadcrumbs ? "justify-between pb-2" : "justify-end pb-1",
+      )}
+    >
+      {showBreadcrumbs ? (
+        <nav
+          aria-label={t("outline.breadcrumbLabel")}
+          className="flex flex-wrap items-center gap-1 text-sm"
+        >
+          {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
             return (
               <span className="inline-flex items-center gap-1" key={crumb.id}>
@@ -78,11 +81,11 @@ export function OutlineToolbarHeader({
                 </button>
               </span>
             );
-          })
-        )}
-      </nav>
+          })}
+        </nav>
+      ) : null}
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-0.5">
         {!readOnly && (
           <>
             <Button

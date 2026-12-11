@@ -1,6 +1,5 @@
 import {
   Badge,
-  Button,
   DatePicker,
   Popover,
   PopoverPopup,
@@ -47,7 +46,7 @@ export function DailyDateNavPopover({
           }
         >
           <span className="sr-only">{t("daily.openCalendarAria")}</span>
-          <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
+          <h1 className="min-w-0 truncate whitespace-nowrap text-sm font-semibold tracking-tight text-foreground sm:text-base">
             <span className="@[39rem]/header:hidden">
               {formatDailyCompactHeading(activeDate, locale)}
             </span>
@@ -86,10 +85,10 @@ export function DailyDateNavPopover({
             />
           </div>
 
-          <div className="flex items-center gap-1.5 border-t border-border/60 pt-3">
+          <div className="border-t border-border/60 pt-3">
             <DatePicker
               ariaLabel={t("daily.openDayOutline")}
-              className="flex-1"
+              className="w-full"
               clearable={false}
               onChange={(nextDate) => {
                 if (!nextDate) return;
@@ -100,17 +99,6 @@ export function DailyDateNavPopover({
               size="sm"
               value={dateDraft}
             />
-            <Button
-              className="shrink-0"
-              onClick={() => {
-                setDatePickerOpen(false);
-                if (dateDraft) goDate(dateDraft);
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              {t("daily.openDayOutline")}
-            </Button>
           </div>
         </PopoverPopup>
       </Popover>

@@ -48,6 +48,15 @@ export function useTasksWorkspace({
   });
   const { filterState, mutations, listModel, visibleOrderedTasks } = data;
 
+  const actions = useTasksWorkspaceActions({
+    filterState,
+    filterRulesLayer: data.filterRulesLayer,
+    mutations,
+    setDetailNodeId: selection.setDetailNodeId,
+    setQuickAddExpanded: selection.setQuickAddExpanded,
+    quickAddInputRef: selection.quickAddInputRef,
+  });
+
   const batch = useTasksWorkspaceBatch({
     ...selection,
     isReadOnly,
@@ -58,27 +67,23 @@ export function useTasksWorkspace({
     whenOpenNodeId: mutations.whenOpenNodeId,
     setWhenOpenNodeId: mutations.setWhenOpenNodeId,
     onJumpToContext: handleJumpToContext,
+    onOpenDetail: actions.handleOpenDetail,
     onToggleTodo: (node, nextChecked, item) =>
       mutations.toggleTodoMutation.mutate({ node, item, nextChecked }),
   });
 
-  const actions = useTasksWorkspaceActions({
-    filterState,
-    filterRulesLayer: data.filterRulesLayer,
-    mutations,
-    setDetailNodeId: selection.setDetailNodeId,
-    setQuickAddExpanded: selection.setQuickAddExpanded,
-    quickAddInputRef: selection.quickAddInputRef,
-  });
-
   useTasksKeyboardExtras({
-    enabled: filterState.viewMode === "list",
+    enabled: filterState.viewMode === "list" || filterState.viewMode === "board",
     isReadOnly,
     dispatchOpen: selection.dispatchTarget !== null,
     visibleOrderedTasks,
     activeNodeId: batch.selectedNodeId,
     onOpenDetail: actions.handleOpenDetail,
-    onCyclePriority: actions.handleCyclePriority,
+    onJumpToContext: handleJumpToContext,
+    onOpenPriorityPicker: (item) => {
+      selection.setSelectedNodeId(item.node.id);
+      selection.setPriorityPickerNodeId((prev) => (prev === item.node.id ? null : item.node.id));
+    },
   });
 
   return {
@@ -88,6 +93,7 @@ export function useTasksWorkspace({
     todayStr,
     tomorrowStr,
     ...filterState,
+    ...data.savedViews,
     ...data.filterRulesLayer,
     ...data.filterRulesLayer.scalars,
     filterRules: data.filterRules,
@@ -105,6 +111,8 @@ export function useTasksWorkspace({
     setSelectedNodeId: selection.setSelectedNodeId,
     detailNodeId: selection.detailNodeId,
     setDetailNodeId: selection.setDetailNodeId,
+    priorityPickerNodeId: selection.priorityPickerNodeId,
+    setPriorityPickerNodeId: selection.setPriorityPickerNodeId,
     detailItem: batch.detailItem,
     selectedBatchIds: selection.selectedBatchIds,
     setSelectedBatchIds: selection.setSelectedBatchIds,

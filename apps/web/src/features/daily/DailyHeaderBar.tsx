@@ -131,6 +131,7 @@ export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState 
           <DailyHeaderMenu dailyToggleActions={dailyToggleActions} state={state} />
         </div>
       }
+      className="flex-nowrap gap-1.5 sm:gap-2"
       testId="daily-header"
       title={<DailyDateNavPopover state={state} />}
     />
