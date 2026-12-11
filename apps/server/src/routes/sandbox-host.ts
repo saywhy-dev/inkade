@@ -208,6 +208,7 @@ export function createSandboxIsolationMiddleware(
     if (runtimeConfig.sameSite) {
       applySameSiteSecurityHeaders(c);
     }
+    return;
   };
 }
 

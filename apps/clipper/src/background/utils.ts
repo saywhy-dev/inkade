@@ -247,6 +247,7 @@ export async function runBackgroundSyncAction(options: {
             return notifyTabToast(delivery.tabId, "info", message);
           }
           delivery.sendResponse({ ok: true, queued: true, message });
+          return;
         },
         t("clipper.clipQueuedOffline", { title: offlineAction.label }),
       );

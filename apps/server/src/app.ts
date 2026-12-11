@@ -667,6 +667,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       );
     }
     await next();
+    return;
   });
 
   // Mount Better Auth handler.
