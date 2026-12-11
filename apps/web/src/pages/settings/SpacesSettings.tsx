@@ -8,22 +8,18 @@ import {
 import {
   Badge,
   Button,
-  cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   Menu,
   MenuItem,
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
+  SettingsDisclosure,
   SettingsGroup,
   SettingsSectionHeader,
   SpaceIcon,
 } from "@inkade/ui";
 import {
   ArchiveRestoreIcon,
-  ChevronDownIcon,
   DatabaseIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -31,13 +27,16 @@ import {
   ArchiveIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
 import { SpaceSchemaDialog } from "../../features/shell/SpaceSchemaEditor.tsx";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
+import { useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+
+const ARCHIVED_SPACE_SETTING_IDS = ["archive-space", "archived-spaces"] as const;
 
 type FlattenedSpaceRow = ReturnType<typeof flattenSpaceHierarchy>[number];
 
@@ -63,28 +62,17 @@ function ActiveSpacesGroup({
         const docCount = countBySpaceId.get(space.id);
         return (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
+            className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
             key={space.id}
-            style={{ paddingLeft: `${16 + depth * 20}px` }}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div
+              className="flex min-w-0 flex-1 items-center gap-3"
+              style={depth > 0 ? { paddingLeft: `${depth * 20}px` } : undefined}
+            >
               <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-sm font-medium text-foreground">{space.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">/{space.slug}</span>
-                  {typeof docCount === "number" ? (
-                    <Badge size="sm" variant="secondary">
-                      {t("settings.spacesCountBadge", { count: docCount })}
-                    </Badge>
-                  ) : null}
-                  {space.defaultKind ? (
-                    <Badge size="sm" variant="outline">
-                      {t("settings.defaultKindBadge", {
-                        kind: getDocumentKindLabel(space.defaultKind, t),
-                      })}
-                    </Badge>
-                  ) : null}
                   {space.parentId ? (
                     <Badge size="sm" variant="outline">
                       {t("settings.parentBadge", {
@@ -93,8 +81,42 @@ function ActiveSpacesGroup({
                     </Badge>
                   ) : null}
                 </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:hidden">
+                  <span className="font-mono">/{space.slug}</span>
+                  {space.defaultKind ? (
+                    <span>{getDocumentKindLabel(space.defaultKind, t)}</span>
+                  ) : null}
+                  {typeof docCount === "number" ? (
+                    <span className="tabular-nums">
+                      {t("settings.spacesCountBadge", { count: docCount })}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             </div>
+
+            <div className="hidden shrink-0 items-center gap-3 sm:flex">
+              <span className="w-28 truncate font-mono text-xs text-muted-foreground">
+                /{space.slug}
+              </span>
+              <div className="flex w-28 items-center">
+                {space.defaultKind ? (
+                  <Badge size="sm" variant="outline">
+                    {t("settings.defaultKindBadge", {
+                      kind: getDocumentKindLabel(space.defaultKind, t),
+                    })}
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="flex w-20 justify-end">
+                {typeof docCount === "number" ? (
+                  <Badge className="tabular-nums" size="sm" variant="secondary">
+                    {t("settings.spacesCountBadge", { count: docCount })}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
             <Menu>
               <MenuTrigger
                 render={
@@ -142,73 +164,72 @@ function ArchivedSpacesGroup({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
+  const handleAutoExpand = useCallback(() => setOpen(true), []);
+
+  useSettingsDisclosureAutoExpand(ARCHIVED_SPACE_SETTING_IDS, handleAutoExpand);
+
   if (archivedSpaces.length === 0) return null;
   return (
-    <Collapsible onOpenChange={setOpen} open={open}>
-      <SettingsGroup>
-        <CollapsibleTrigger
-          render={
-            <button
-              className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5"
-              data-testid="archived-spaces-toggle"
-              type="button"
-            />
-          }
+    <SettingsDisclosure
+      badge={
+        <Badge className="tabular-nums" size="sm" variant="secondary">
+          {archivedSpaces.length}
+        </Badge>
+      }
+      onOpenChange={setOpen}
+      open={open}
+      settingId="archive-space"
+      title={t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}
+    >
+      {archivedSpaces.map((space) => (
+        <div
+          className="flex items-center justify-between gap-3 px-4 py-2.5 opacity-75 sm:px-5"
+          data-archived-space={space.id}
+          key={space.id}
         >
-          <span className="inline-flex items-center gap-2">
-            <ArchiveIcon className="size-4 text-muted-foreground" />
-            <span>{t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}</span>
-          </span>
-          <ChevronDownIcon
-            className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="divide-y divide-border/70 border-t border-border/60">
-          {archivedSpaces.map((space) => (
-            <div
-              className="flex items-center justify-between gap-3 px-4 py-2.5 opacity-75 sm:px-5"
-              data-archived-space={space.id}
-              key={space.id}
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
-                <span className="truncate text-sm font-medium">{space.name}</span>
-                <span className="font-mono text-xs text-muted-foreground">/{space.slug}</span>
-                <Badge size="sm" variant="secondary">
-                  {t("common.archived")}
-                </Badge>
-              </div>
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      aria-label={t("nav.spaceActions")}
-                      size="icon-xs"
-                      title={t("nav.spaceActions")}
-                      variant="ghost"
-                    />
-                  }
-                >
-                  <MoreHorizontalIcon />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuItem
-                    data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
-                    onClick={() => {
-                      if (unarchivePendingSpaceId === space.id) return;
-                      onUnarchive(space);
-                    }}
-                  >
-                    <ArchiveRestoreIcon />
-                    <span>{t("settings.unarchiveSpace")}</span>
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
+            <span className="truncate text-sm font-medium">{space.name}</span>
+          </div>
+          <div className="hidden shrink-0 items-center gap-3 sm:flex">
+            <span className="w-28 truncate font-mono text-xs text-muted-foreground">
+              /{space.slug}
+            </span>
+            <div className="flex w-28 items-center">
+              <Badge size="sm" variant="secondary">
+                {t("common.archived")}
+              </Badge>
             </div>
-          ))}
-        </CollapsibleContent>
-      </SettingsGroup>
-    </Collapsible>
+          </div>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("nav.spaceActions")}
+                  size="icon-xs"
+                  title={t("nav.spaceActions")}
+                  variant="ghost"
+                />
+              }
+            >
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem
+                data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
+                onClick={() => {
+                  if (unarchivePendingSpaceId === space.id) return;
+                  onUnarchive(space);
+                }}
+              >
+                <ArchiveRestoreIcon />
+                <span>{t("settings.unarchiveSpace")}</span>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </div>
+      ))}
+    </SettingsDisclosure>
   );
 }
 
@@ -289,7 +310,10 @@ export function SpacesSettings(): React.ReactElement {
   );
 
   return (
-    <div className="flex flex-col gap-6" data-setting-id="archive-space">
+    <div
+      className="flex flex-col gap-6"
+      data-setting-id={archivedSpaces.length === 0 ? "archive-space" : undefined}
+    >
       <SettingsSectionHeader
         actions={
           <Button

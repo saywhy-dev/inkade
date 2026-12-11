@@ -17,37 +17,33 @@ export function ConnectHostSelector({
   selectedHost,
   onSelectHost,
 }: ConnectHostSelectorProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
   return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="text-sm font-semibold text-foreground">{t("connect.step1HostTitle")}</h2>
-      <div className="flex flex-wrap gap-1.5">
-        {hostKinds.map((host) => {
-          const active = selectedHost === host;
-          return (
-            <button
-              aria-pressed={active}
-              className={cn(
-                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
-                active
-                  ? "border-foreground bg-foreground text-background shadow-2xs"
-                  : "border-border/80 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
-              )}
-              key={host}
-              onClick={() => onSelectHost(host)}
-              type="button"
-            >
-              <HostBrandIcon
-                className="size-3.5 shrink-0"
-                kind={host}
-                variant={active ? "mono" : "color"}
-              />
-              <span>{hostLabelMap[host]}</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    <div className="flex flex-wrap gap-1.5">
+      {hostKinds.map((host) => {
+        const active = selectedHost === host;
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
+              active
+                ? "border-foreground bg-foreground text-background shadow-2xs"
+                : "border-border/80 bg-background/70 text-muted-foreground hover:border-foreground/25 hover:text-foreground",
+            )}
+            key={host}
+            onClick={() => onSelectHost(host)}
+            type="button"
+          >
+            <HostBrandIcon
+              className="size-3.5 shrink-0"
+              kind={host}
+              variant={active ? "mono" : "color"}
+            />
+            <span>{hostLabelMap[host]}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -1,11 +1,7 @@
 import {
   type ApiTokenId,
-  type ApiTokenRecord,
-  AUDIT_DECISIONS,
-  AUDIT_TRANSPORTS,
   type AuditDecision,
   type AuditLogId,
-  type AuditLogRecord,
   type AuditTransport,
   computeLedgerCascade,
 } from "@inkade/core";
@@ -20,204 +16,25 @@ import {
 import {
   Button,
   CopyButton,
-  FilterSelect,
-  Input,
-  SegmentedControl,
-  SegmentedControlItem,
-  SettingsEmptyCard,
+  SettingsGroup,
   SettingsSectionHeader,
+  cn,
 } from "@inkade/ui";
-import { RefreshIcon, SearchIcon } from "@inkade/ui/icons";
+import { RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
-import {
-  type AgentLedgerCascadeStatus,
-  AgentLedgerRow,
-} from "../../features/agents/AgentLedgerRow.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
-import { AuditLogsTable } from "./audit-logs/AuditLogsTable.tsx";
 import {
-  SettingsTableSkeleton,
-  SettingsTimelineSkeleton,
-} from "./SettingsSkeletons.tsx";
+  formatAuditLedgerSummary,
+  isReadOnlyAuditPollingEntry,
+} from "./audit-logs/audit-log-helpers.ts";
+import {
+  AuditLogsFilterToolbar,
+  AuditLogsListBody,
+} from "./audit-logs/AuditLogsToolbar.tsx";
+import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
-interface AuditLogsFilterBarProps {
-  readonly viewMode: "timeline" | "table";
-  readonly onViewModeChange: (mode: "timeline" | "table") => void;
-  readonly decisionFilter: AuditDecision | null;
-  readonly onDecisionChange: (next: AuditDecision | null) => void;
-  readonly transportFilter: AuditTransport | null;
-  readonly onTransportChange: (next: AuditTransport | null) => void;
-  readonly tokenFilter: ApiTokenId | null;
-  readonly onTokenChange: (next: ApiTokenId | null) => void;
-  readonly actionFilter: string;
-  readonly onActionChange: (next: string) => void;
-  readonly decisionLabels: Readonly<Record<AuditDecision, string>>;
-  readonly tokens: readonly ApiTokenRecord[];
-}
-
-function AuditLogsFilterBar({
-  viewMode,
-  onViewModeChange,
-  decisionFilter,
-  onDecisionChange,
-  transportFilter,
-  onTransportChange,
-  tokenFilter,
-  onTokenChange,
-  actionFilter,
-  onActionChange,
-  decisionLabels,
-  tokens,
-}: AuditLogsFilterBarProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const decisionOptions = useMemo(
-    () => AUDIT_DECISIONS.map((d) => ({ value: d, label: decisionLabels[d] })),
-    [decisionLabels],
-  );
-  const transportOptions = useMemo(
-    () => AUDIT_TRANSPORTS.map((tr) => ({ value: tr, label: tr.toUpperCase() })),
-    [],
-  );
-  const tokenOptions = useMemo(
-    () => tokens.map((tok) => ({ value: tok.id, label: tok.name })),
-    [tokens],
-  );
-
-  return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl size="sm">
-          <SegmentedControlItem
-            data-audit-view="timeline"
-            onClick={() => onViewModeChange("timeline")}
-            pressed={viewMode === "timeline"}
-          >
-            {t("settings.auditViewTimeline")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            data-audit-view="table"
-            onClick={() => onViewModeChange("table")}
-            pressed={viewMode === "table"}
-          >
-            {t("settings.auditViewTable")}
-          </SegmentedControlItem>
-        </SegmentedControl>
-        {viewMode === "timeline" ? (
-          <p className="text-xs text-muted-foreground">{t("settings.auditLedgerHint")}</p>
-        ) : null}
-      </div>
-
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.55fr]">
-        <FilterSelect<AuditDecision>
-          allLabel={`${t("settings.filterDecision")}: ${t("common.all")}`}
-          onValueChange={onDecisionChange}
-          options={decisionOptions}
-          size="sm"
-          value={decisionFilter}
-        />
-        <FilterSelect<AuditTransport>
-          allLabel={`${t("settings.filterTransport")}: ${t("common.all")}`}
-          onValueChange={onTransportChange}
-          options={transportOptions}
-          size="sm"
-          value={transportFilter}
-        />
-        <FilterSelect<ApiTokenId>
-          allLabel={`${t("settings.filterToken")}: ${t("common.all")}`}
-          onValueChange={onTokenChange}
-          options={tokenOptions}
-          size="sm"
-          value={tokenFilter}
-        />
-        <Input
-          aria-label={t("settings.filterActionPlaceholder")}
-          onChange={(e) => onActionChange(e.target.value)}
-          placeholder={t("settings.filterActionPlaceholder")}
-          size="sm"
-          startAddon={<SearchIcon />}
-          value={actionFilter}
-        />
-      </div>
-    </>
-  );
-}
-
-interface AuditLogsListBodyProps {
-  readonly isPending: boolean;
-  readonly viewMode: "timeline" | "table";
-  readonly logs: readonly AuditLogRecord[];
-  readonly decisionLabels: Readonly<Record<AuditDecision, string>>;
-  readonly docTitleById: ReadonlyMap<string, string>;
-  readonly hoveredAuditId: AuditLogId | null;
-  readonly affectedCascadeIdSet: ReadonlySet<string>;
-  readonly rollingBackId: AuditLogId | null;
-  readonly onHoverRollback: (id: AuditLogId | null) => void;
-  readonly onRollback: (id: AuditLogId) => void;
-}
-
-function resolveCascadeStatus(
-  entryId: AuditLogId,
-  hoveredAuditId: AuditLogId | null,
-  affectedCascadeIdSet: ReadonlySet<string>,
-): AgentLedgerCascadeStatus {
-  if (hoveredAuditId === entryId) return "target";
-  if (affectedCascadeIdSet.has(entryId)) return "downstream_review";
-  return "none";
-}
-
-function AuditLogsListBody({
-  isPending,
-  viewMode,
-  logs,
-  decisionLabels,
-  docTitleById,
-  hoveredAuditId,
-  affectedCascadeIdSet,
-  rollingBackId,
-  onHoverRollback,
-  onRollback,
-}: AuditLogsListBodyProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  if (isPending) {
-    return viewMode === "timeline" ? (
-      <SettingsTimelineSkeleton rows={4} />
-    ) : (
-      <SettingsTableSkeleton columns={5} rows={5} />
-    );
-  }
-  if (logs.length === 0) {
-    return <SettingsEmptyCard title={t("settings.noAuditLogs")} />;
-  }
-  if (viewMode === "table") {
-    return <AuditLogsTable decisionLabels={decisionLabels} logs={logs} />;
-  }
-  return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card" data-slot="audit-ledger-timeline">
-      {logs.map((entry: AuditLogRecord) => (
-        <AgentLedgerRow
-          cascadeStatus={resolveCascadeStatus(entry.id, hoveredAuditId, affectedCascadeIdSet)}
-          documentLabel={entry.documentId ? docTitleById.get(entry.documentId) : undefined}
-          entry={entry}
-          key={entry.id}
-          onHoverRollback={onHoverRollback}
-          onRollback={(targetEntry) => onRollback(targetEntry.id)}
-          rollingBack={rollingBackId === entry.id}
-        />
-      ))}
-    </div>
-  );
-}
-
-function formatAuditLedgerSummary(logs: readonly AuditLogRecord[]): string {
-  return logs
-    .slice(0, 20)
-    .map(
-      (entry) =>
-        `${entry.createdAt} | ${entry.tokenName ?? entry.principalKind} | ${entry.action} | ${entry.resource} | ${entry.decision}`,
-    )
-    .join("\n");
-}
+export { isReadOnlyAuditPollingEntry } from "./audit-logs/audit-log-helpers.ts";
 
 function useAuditRollbackMutation(onSettledHoverReset: () => void) {
   const { t } = useInkadeTranslation();
@@ -242,13 +59,48 @@ function useAuditRollbackMutation(onSettledHoverReset: () => void) {
   );
 }
 
-export interface AuditLogsSettingsProps {
-  /** Rendered inside a merged settings page that already owns the single page header. */
-  readonly embedded?: boolean | undefined;
+function AuditLogsGroupAction({
+  hasLogs,
+  ledgerSummaryText,
+  isFetching,
+  onRefresh,
+}: {
+  readonly hasLogs: boolean;
+  readonly ledgerSummaryText: string;
+  readonly isFetching: boolean;
+  readonly onRefresh: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex items-center gap-1.5">
+      {hasLogs ? (
+        <CopyButton
+          copiedLabel={t("settings.diagnosticsCopied")}
+          label={t("settings.auditCopyLedger")}
+          showLabel
+          size="xs"
+          value={ledgerSummaryText}
+          variant="outline"
+        />
+      ) : null}
+      <Button
+        aria-label={t("common.refresh")}
+        loading={isFetching}
+        onClick={onRefresh}
+        size="icon-xs"
+        title={t("common.refresh")}
+        variant="ghost"
+      >
+        <RefreshIcon className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+      </Button>
+    </div>
+  );
 }
 
-export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps = {}): React.ReactElement {
+export function AuditLogsSection(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  const registry = useSettingsSearchRegistry();
 
   const [viewMode, setViewMode] = useState<"timeline" | "table">("timeline");
   const [hoveredAuditId, setHoveredAuditId] = useState<AuditLogId | null>(null);
@@ -256,6 +108,7 @@ export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps =
   const [decisionFilter, setDecisionFilter] = useState<AuditDecision | null>(null);
   const [tokenFilter, setTokenFilter] = useState<ApiTokenId | null>(null);
   const [actionFilter, setActionFilter] = useState("");
+  const [includeReadOnly, setIncludeReadOnly] = useState(false);
 
   const tokensQuery = useInkadeTokens();
   const docsQuery = useInkadeDocuments({ limit: 300 });
@@ -270,97 +123,105 @@ export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps =
     [actionFilter, decisionFilter, tokenFilter, transportFilter],
   );
   const logsQuery = useInkadeAuditLogs(filterParams);
-
   const rollbackMutation = useAuditRollbackMutation(() => setHoveredAuditId(null));
 
   const tokens = useMemo(() => tokensQuery.data ?? [], [tokensQuery.data]);
-  const logs = useMemo(() => logsQuery.data ?? [], [logsQuery.data]);
+  const rawLogs = useMemo(() => logsQuery.data ?? [], [logsQuery.data]);
+  const visibleLogs = useMemo(
+    () => (includeReadOnly ? rawLogs : rawLogs.filter((entry) => !isReadOnlyAuditPollingEntry(entry))),
+    [includeReadOnly, rawLogs],
+  );
   const docTitleById = useMemo(
     () => new Map((docsQuery.data ?? []).map((doc) => [doc.id, doc.title])),
     [docsQuery.data],
   );
   const cascadePreview = useMemo(
-    () => (hoveredAuditId ? computeLedgerCascade(logs, hoveredAuditId) : null),
-    [hoveredAuditId, logs],
+    () => (hoveredAuditId ? computeLedgerCascade(visibleLogs, hoveredAuditId) : null),
+    [hoveredAuditId, visibleLogs],
   );
   const affectedCascadeIdSet = useMemo(
     () => new Set(cascadePreview?.affectedAuditIds ?? []),
     [cascadePreview],
   );
-  const ledgerSummaryText = useMemo(() => formatAuditLedgerSummary(logs), [logs]);
+  const ledgerSummaryText = useMemo(() => formatAuditLedgerSummary(visibleLogs), [visibleLogs]);
   const decisionLabels: Readonly<Record<AuditDecision, string>> = useMemo(
     () => ({ allowed: t("settings.decisionAllowed"), denied: t("settings.decisionDenied") }),
     [t],
   );
 
-  const headerActions = (
-    <div className="flex flex-wrap items-center gap-2">
-      {logs.length > 0 ? (
-        <CopyButton
-          copiedLabel={t("settings.diagnosticsCopied")}
-          label={t("settings.auditCopyLedger")}
-          showLabel
-          size="sm"
-          value={ledgerSummaryText}
-          variant="outline"
+  return (
+    <div
+      className={cn(
+        "rounded-[var(--radius-panel)]",
+        highlightedSettingId === "security-audit-logs" && "ring-2 ring-primary/40",
+      )}
+      data-setting-id="security-audit-logs"
+      ref={(el) => registry?.registerSettingAnchor("security-audit-logs", el)}
+    >
+      <SettingsGroup
+        action={
+          <AuditLogsGroupAction
+            hasLogs={visibleLogs.length > 0}
+            isFetching={logsQuery.isFetching}
+            ledgerSummaryText={ledgerSummaryText}
+            onRefresh={() => void logsQuery.refetch()}
+          />
+        }
+        description={t("settings.auditLogsDesc")}
+        title={t("settings.auditLogsTitle")}
+      >
+        <AuditLogsFilterToolbar
+          actionFilter={actionFilter}
+          decisionFilter={decisionFilter}
+          decisionLabels={decisionLabels}
+          includeReadOnly={includeReadOnly}
+          onActionChange={setActionFilter}
+          onDecisionChange={setDecisionFilter}
+          onIncludeReadOnlyChange={setIncludeReadOnly}
+          onTokenChange={setTokenFilter}
+          onTransportChange={setTransportFilter}
+          onViewModeChange={setViewMode}
+          tokenFilter={tokenFilter}
+          tokens={tokens}
+          transportFilter={transportFilter}
+          viewMode={viewMode}
         />
-      ) : null}
-      <Button loading={logsQuery.isFetching} onClick={() => void logsQuery.refetch()} size="sm" variant="outline">
-        <RefreshIcon />
-        {t("common.refresh")}
-      </Button>
+        <AuditLogsListBody
+          affectedCascadeIdSet={affectedCascadeIdSet}
+          decisionLabels={decisionLabels}
+          docTitleById={docTitleById}
+          hoveredAuditId={hoveredAuditId}
+          isPending={logsQuery.isPending}
+          logs={visibleLogs}
+          onHoverRollback={setHoveredAuditId}
+          onRollback={(id) => rollbackMutation.mutate(id)}
+          rollingBackId={rollbackMutation.isPending ? (rollbackMutation.variables ?? null) : null}
+          viewMode={viewMode}
+        />
+      </SettingsGroup>
     </div>
   );
+}
 
-  const content = (
-    <>
-      <AuditLogsFilterBar
-        actionFilter={actionFilter}
-        decisionFilter={decisionFilter}
-        decisionLabels={decisionLabels}
-        onActionChange={setActionFilter}
-        onDecisionChange={setDecisionFilter}
-        onTokenChange={setTokenFilter}
-        onTransportChange={setTransportFilter}
-        onViewModeChange={setViewMode}
-        tokenFilter={tokenFilter}
-        tokens={tokens}
-        transportFilter={transportFilter}
-        viewMode={viewMode}
-      />
+export interface AuditLogsSettingsProps {
+  /** Rendered inside a merged settings page that already owns the single page header. */
+  readonly embedded?: boolean | undefined;
+}
 
-      <AuditLogsListBody
-        affectedCascadeIdSet={affectedCascadeIdSet}
-        decisionLabels={decisionLabels}
-        docTitleById={docTitleById}
-        hoveredAuditId={hoveredAuditId}
-        isPending={logsQuery.isPending}
-        logs={logs}
-        onHoverRollback={setHoveredAuditId}
-        onRollback={(id) => rollbackMutation.mutate(id)}
-        rollingBackId={rollbackMutation.isPending ? (rollbackMutation.variables ?? null) : null}
-        viewMode={viewMode}
-      />
-    </>
-  );
+export function AuditLogsSettings({ embedded = false }: AuditLogsSettingsProps = {}): React.ReactElement {
+  const { t } = useInkadeTranslation();
 
   if (embedded) {
-    return (
-      <div className="flex flex-col gap-4 rounded-xl p-1.5 -m-1.5" data-setting-id="security-audit-logs">
-        <div className="flex justify-end">{headerActions}</div>
-        {content}
-      </div>
-    );
+    return <AuditLogsSection />;
   }
 
   return (
-    <div className="flex flex-col gap-6 rounded-xl p-1.5 -m-1.5" data-setting-id="security-audit-logs">
+    <div className="flex flex-col gap-6">
       <SettingsSectionHeader
-        actions={headerActions}
         description={t("settings.auditLogsDesc")}
         title={t("settings.auditLogsTitle")}
       />
-      {content}
+      <AuditLogsSection />
     </div>
   );
 }

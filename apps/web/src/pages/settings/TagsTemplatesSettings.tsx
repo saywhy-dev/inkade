@@ -1,21 +1,163 @@
+import type { WorkspaceTagEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWorkspaceSummary } from "@inkade/sdk/react";
-import { SettingsGroup, SettingsSectionHeader, Skeleton, TagPill } from "@inkade/ui";
-import { MoreHorizontalIcon } from "@inkade/ui/icons";
-import { Link } from "@tanstack/react-router";
+import { useInkadeTags } from "@inkade/sdk/react";
+import {
+  Button,
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+  Input,
+  SettingsGroup,
+  SettingsSectionHeader,
+  Skeleton,
+  TagPill,
+  isSemanticHue,
+} from "@inkade/ui";
+import { CloseIcon, ExternalLinkIcon, PencilIcon, SearchIcon } from "@inkade/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { TagGovernanceDialog } from "./tags/TagGovernanceDialog.tsx";
 import { TemplatesSettings } from "./TemplatesSettings.tsx";
 
 const TAG_SKELETON_WIDTHS = ["w-14", "w-20", "w-16", "w-24", "w-12", "w-18"] as const;
-const MAX_VISIBLE_TAGS = 60;
+const INITIAL_VISIBLE_TAGS = 40;
+
+function TagDirectoryChip({
+  entry,
+  onManage,
+  onOpenLibrary,
+}: {
+  readonly entry: WorkspaceTagEntry;
+  readonly onManage: (tagKey: string) => void;
+  readonly onOpenLibrary: (tagKey: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const displayLabel = entry.displayName || entry.tagKey;
+  const resolvedColor = isSemanticHue(entry.color) ? entry.color : undefined;
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<span className="inline-flex" />}>
+        <TagPill
+          color={resolvedColor}
+          count={entry.count}
+          onClick={() => onManage(entry.tagKey)}
+          size="md"
+          tag={displayLabel}
+          tone="tinted"
+        />
+      </ContextMenuTrigger>
+      <ContextMenuPopup>
+        <ContextMenuItem onClick={() => onManage(entry.tagKey)}>
+          <PencilIcon />
+          <span>{t("settings.tagsManageTitle")}</span>
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem onClick={() => onOpenLibrary(entry.tagKey)}>
+          <ExternalLinkIcon />
+          <span>{t("nav.library")}</span>
+        </ContextMenuItem>
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}
+
+function TagDirectoryBody({
+  isPending,
+  totalCount,
+  filteredTags,
+  visibleTags,
+  hasMoreTags,
+  onShowAll,
+  onManage,
+  onOpenLibrary,
+}: {
+  readonly isPending: boolean;
+  readonly totalCount: number;
+  readonly filteredTags: readonly WorkspaceTagEntry[];
+  readonly visibleTags: readonly WorkspaceTagEntry[];
+  readonly hasMoreTags: boolean;
+  readonly onShowAll: () => void;
+  readonly onManage: (tagKey: string) => void;
+  readonly onOpenLibrary: (tagKey: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  if (isPending) {
+    return (
+      <div aria-busy="true" className="flex flex-wrap gap-1.5">
+        {TAG_SKELETON_WIDTHS.map((wClass, idx) => (
+          <Skeleton className={`h-6 rounded-full ${wClass}`} key={idx} />
+        ))}
+      </div>
+    );
+  }
+  if (totalCount === 0) {
+    return <p className="text-xs text-muted-foreground">{t("settings.tagsOverviewEmpty")}</p>;
+  }
+  if (filteredTags.length === 0) {
+    return <p className="text-xs text-muted-foreground">{t("settings.noMatchingSections")}</p>;
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {visibleTags.map((entry) => (
+          <TagDirectoryChip
+            entry={entry}
+            key={entry.tagKey}
+            onManage={onManage}
+            onOpenLibrary={onOpenLibrary}
+          />
+        ))}
+      </div>
+      {hasMoreTags ? (
+        <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2.5">
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {`${visibleTags.length} / ${filteredTags.length}`}
+          </span>
+          <Button
+            data-testid="tags-show-all-btn"
+            onClick={onShowAll}
+            size="xs"
+            variant="ghost"
+          >
+            {`${t("settings.tagShowAll")} (${filteredTags.length})`}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 export function TagsTemplatesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const summaryQuery = useInkadeWorkspaceSummary();
-  const tags = summaryQuery.data?.tags ?? [];
-  const [governedTag, setGovernedTag] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const tagsQuery = useInkadeTags();
+  const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
+  const [tagQuery, setTagQuery] = useState("");
+  const [showAllTags, setShowAllTags] = useState(false);
+  const [governedTagKey, setGovernedTagKey] = useState<string | null>(null);
+
+  const normalizedQuery = tagQuery.trim().toLowerCase();
+  const filteredTags = useMemo(() => {
+    if (!normalizedQuery) return tags;
+    return tags.filter(
+      (entry) =>
+        entry.displayName.toLowerCase().includes(normalizedQuery) ||
+        entry.tagKey.toLowerCase().includes(normalizedQuery),
+    );
+  }, [normalizedQuery, tags]);
+
+  const visibleTags = showAllTags ? filteredTags : filteredTags.slice(0, INITIAL_VISIBLE_TAGS);
+  const hasMoreTags = !showAllTags && filteredTags.length > INITIAL_VISIBLE_TAGS;
+  const governedEntry = useMemo(
+    () => (governedTagKey ? tags.find((entry) => entry.tagKey === governedTagKey) ?? null : null),
+    [governedTagKey, tags],
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -26,39 +168,48 @@ export function TagsTemplatesSettings(): React.ReactElement {
 
       <div data-setting-id="tags-management">
         <SettingsGroup
-          description={t("settings.tagsOverviewDesc")}
+          action={
+            tags.length > 0 ? (
+              <Input
+                aria-label={t("settings.tagSearchPlaceholder")}
+                className="w-44"
+                endAddon={
+                  tagQuery ? (
+                    <button
+                      aria-label={t("settings.clearFilter")}
+                      className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                      onClick={() => setTagQuery("")}
+                      type="button"
+                    >
+                      <CloseIcon className="size-3" />
+                    </button>
+                  ) : undefined
+                }
+                onChange={(e) => {
+                  setTagQuery(e.target.value);
+                  setShowAllTags(false);
+                }}
+                placeholder={t("settings.tagSearchPlaceholder")}
+                size="sm"
+                startAddon={<SearchIcon />}
+                value={tagQuery}
+              />
+            ) : undefined
+          }
+          description={t("settings.itemsTagsDesc")}
           title={t("settings.tagsOverviewTitle", { count: tags.length })}
         >
           <div className="px-4 py-3.5 sm:px-5">
-            {summaryQuery.isPending ? (
-              <div aria-busy="true" className="flex flex-wrap gap-1.5">
-                {TAG_SKELETON_WIDTHS.map((wClass, idx) => (
-                  <Skeleton className={`h-5 rounded-full ${wClass}`} key={idx} />
-                ))}
-              </div>
-            ) : tags.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t("settings.tagsOverviewEmpty")}</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {tags.slice(0, MAX_VISIBLE_TAGS).map((entry) => (
-                  <span className="inline-flex items-center gap-0.5" key={entry.tag}>
-                    <Link search={{ tag: entry.tag }} to="/library">
-                      <TagPill count={entry.count} tag={entry.tag} />
-                    </Link>
-                    <button
-                      aria-label={t("settings.tagsManageAria", { tag: entry.tag })}
-                      className="inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
-                      data-tag-manage={entry.tag}
-                      onClick={() => setGovernedTag(entry.tag)}
-                      title={t("settings.tagsManageTitle")}
-                      type="button"
-                    >
-                      <MoreHorizontalIcon className="size-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+            <TagDirectoryBody
+              filteredTags={filteredTags}
+              hasMoreTags={hasMoreTags}
+              isPending={tagsQuery.isPending}
+              onManage={setGovernedTagKey}
+              onOpenLibrary={(key) => void navigate({ search: { tag: key }, to: "/library" })}
+              onShowAll={() => setShowAllTags(true)}
+              totalCount={tags.length}
+              visibleTags={visibleTags}
+            />
           </div>
         </SettingsGroup>
       </div>
@@ -66,12 +217,14 @@ export function TagsTemplatesSettings(): React.ReactElement {
       <TemplatesSettings embedded />
 
       <TagGovernanceDialog
-        availableTags={tags.map((entry) => entry.tag)}
+        availableTags={tags.map((entry) => entry.tagKey)}
         onOpenChange={(open) => {
-          if (!open) setGovernedTag(null);
+          if (!open) setGovernedTagKey(null);
         }}
-        open={governedTag !== null}
-        sourceTag={governedTag ?? ""}
+        open={governedEntry !== null}
+        sourceColor={governedEntry?.color}
+        sourceCount={governedEntry?.count}
+        sourceTag={governedEntry?.tagKey ?? ""}
       />
     </div>
   );

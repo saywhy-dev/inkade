@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { InkadeApiError } from "@inkade/sdk";
 import {
   useChangePasswordMutation,
   useInkadeAccountSessions,
@@ -17,7 +18,37 @@ import type React from "react";
 import { useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { useSessionConnectivity } from "../../lib/session-connectivity-store.ts";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+
+const CJK_CHAR_RE = /[\u3040-\u30FF\u3400-\u9FFF]/;
+
+function getIdentityInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "I";
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const firstWordChar = Array.from(words[0] ?? "")[0] ?? "";
+    const secondWordChar = Array.from(words[1] ?? "")[0] ?? "";
+    return `${firstWordChar}${secondWordChar}`.toUpperCase();
+  }
+  const chars = Array.from(trimmed);
+  const first = chars[0] ?? "I";
+  if (CJK_CHAR_RE.test(first)) return first;
+  return chars.slice(0, 2).join("").toUpperCase();
+}
+
+export function IdentityAvatar({ name }: { readonly name: string }): React.ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/80 bg-muted text-[11px] font-semibold text-foreground"
+      data-slot="identity-avatar"
+    >
+      {getIdentityInitials(name)}
+    </span>
+  );
+}
 
 export interface AccountChangePasswordCardProps {
   readonly highlighted?: boolean | undefined;
@@ -148,6 +179,7 @@ export function AccountSessionsCard({
   highlighted = false,
 }: AccountSessionsCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const connectivity = useSessionConnectivity();
   const sessionsQuery = useInkadeAccountSessions();
   const revokeMutation = useRevokeAccountSessionMutation({
     onSuccess: () => {
@@ -158,7 +190,15 @@ export function AccountSessionsCard({
     },
   });
 
-  if (sessionsQuery.isPending) {
+  const isAuthUnavailable =
+    connectivity.phase === "auth_expired" ||
+    connectivity.phase === "auth_revoked" ||
+    connectivity.phase === "offline_local";
+  const isSessionsUnauthorized =
+    sessionsQuery.error instanceof InkadeApiError && sessionsQuery.error.status === 401;
+  const requireRelogin = isAuthUnavailable || isSessionsUnauthorized;
+
+  if (sessionsQuery.isPending && !requireRelogin) {
     return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
   }
 
@@ -169,7 +209,15 @@ export function AccountSessionsCard({
       description={t("settings.accountSessionsDesc")}
       title={t("settings.accountSessionsTitle")}
     >
-      {sessions.length === 0 ? (
+      {requireRelogin ? (
+        <div
+          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+          data-testid="account-sessions-relogin-hint"
+        >
+          <MonitorIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          <span>{t("settings.sessionsRequireRelogin")}</span>
+        </div>
+      ) : sessions.length === 0 ? (
         <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
           <MonitorIcon className="size-4 shrink-0 text-muted-foreground/70" />
           <span>{t("settings.accountSessionsEmpty")}</span>

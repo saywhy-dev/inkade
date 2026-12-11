@@ -65,13 +65,14 @@ export function resolveLegacyMirrorRedirect(
 
 /**
  * Track B — Full-Page Workspace Settings (`/settings/$section`).
- * If navigated directly to a personal slug via bookmark, gracefully renders its track.
+ * If navigated directly to a personal slug via bookmark, renders all settings groups
+ * (Personal + Workspace) so the user never gets trapped in a 4-item island.
  */
 export function SettingsPage({ section }: SettingsPageProps): React.ReactElement {
   const navigate = useNavigate();
   const legacyMirrorRedirect = resolveLegacyMirrorRedirect(section);
   const activeSection = legacyMirrorRedirect ?? resolveSettingsSection(section);
-  const track = isPersonalSettingsSection(activeSection) ? "personal" : "workspace";
+  const track = isPersonalSettingsSection(activeSection) ? undefined : "workspace";
 
   if (legacyMirrorRedirect) {
     return <Navigate params={{ section: legacyMirrorRedirect }} replace to="/settings/$section" />;

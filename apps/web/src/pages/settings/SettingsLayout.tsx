@@ -167,7 +167,7 @@ export function SettingsLayout({
   const [highlightRequest, setHighlightRequest] = useState<SettingsHighlightRequest | null>(null);
   const highlightedSettingId = highlightRequest?.id ?? null;
   const isModal = mode === "modal";
-  const resolvedTrack: SettingsTrack = track ?? (isModal ? "personal" : "workspace");
+  const resolvedTrack: SettingsTrack | undefined = isModal ? (track ?? "personal") : track;
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
   const lastScrollResetKeyRef = useRef("");
 
@@ -214,8 +214,6 @@ export function SettingsLayout({
     }
   }, [activeSection, expandDisclosureForSetting, isModal, navigate, onSelectSection]);
 
-  const activeMeta = getSettingsSectionEntry(activeSection);
-
   return (
     <SettingsHighlightContext.Provider value={highlightedSettingId}>
       <SettingsSearchRegistryContext.Provider value={registryValue}>
@@ -233,22 +231,19 @@ export function SettingsLayout({
           />
           {isModal ? (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-              <div className="hidden h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-6 md:flex">
-                <span className="truncate text-xs font-medium text-muted-foreground">{t(activeMeta.labelKey)}</span>
-                {onClose ? (
-                  <div className="flex items-center gap-1">
-                    <Kbd className="text-[10px]">Esc</Kbd>
-                    <Button aria-label={t("settings.closeSettingsModalAria")} onClick={onClose} size="icon-xs" variant="ghost"><CloseIcon /></Button>
-                  </div>
-                ) : null}
-              </div>
+              {onClose ? (
+                <div className="hidden shrink-0 items-center justify-end gap-1 px-4 pt-2.5 md:flex">
+                  <Kbd className="text-[10px]">Esc</Kbd>
+                  <Button aria-label={t("settings.closeSettingsModalAria")} onClick={onClose} size="icon-xs" variant="ghost"><CloseIcon /></Button>
+                </div>
+              ) : null}
               <ScrollArea className="min-h-0 flex-1" opticalFade scrollFade viewportRef={contentViewportRef}>
-                <div className={cn("mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 py-5", MODAL_COMPACT_CLASSES, CARD_HIGHLIGHT_CLASSES)}>{children}</div>
+                <div className={cn("mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 pb-5", onClose ? "pt-1" : "pt-5", MODAL_COMPACT_CLASSES, CARD_HIGHLIGHT_CLASSES)}>{children}</div>
               </ScrollArea>
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <div className={cn("mx-auto flex w-full max-w-[680px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8", CARD_HIGHLIGHT_CLASSES)}>{children}</div>
+              <div className={cn("mx-auto flex w-full max-w-[700px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8", CARD_HIGHLIGHT_CLASSES)}>{children}</div>
             </div>
           )}
         </div>

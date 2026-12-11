@@ -13,6 +13,7 @@ import {
   FormField,
   FormItem,
   FormMessage,
+  GridDisclosure,
   Input,
   Select,
   SelectItem,
@@ -35,6 +36,7 @@ export interface EmbeddingConfigSectionProps {
   readonly embProvider: EmbeddingProviderPreset;
   readonly embClearKey: boolean;
   readonly aiSettings: AiSettingsRecord | undefined;
+  readonly saveAiPending: boolean;
   readonly testEmbPending: boolean;
   readonly lastEmbTest: TestEmbeddingResult | null;
   readonly onEmbeddingProviderChange: (next: EmbeddingProviderPreset) => void;
@@ -95,6 +97,70 @@ function EmbeddingEndpointInputs({
   );
 }
 
+function EmbeddingFooterBar({
+  canReindex,
+  isDirty,
+  testEmbPending,
+  saveAiPending,
+  lastEmbTest,
+  onTestEmbedding,
+  onDiscard,
+}: {
+  readonly canReindex: boolean;
+  readonly isDirty: boolean;
+  readonly testEmbPending: boolean;
+  readonly saveAiPending: boolean;
+  readonly lastEmbTest: TestEmbeddingResult | null;
+  readonly onTestEmbedding: () => void;
+  readonly onDiscard: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          disabled={!canReindex}
+          loading={testEmbPending}
+          onClick={onTestEmbedding}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <PlugIcon className="size-3.5" />
+          <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
+        </Button>
+        {lastEmbTest ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
+            <CheckCircleIcon className="size-3.5" />
+            {t("settings.embTestSuccess", {
+              dimensions: lastEmbTest.dimensions,
+              latencyMs: lastEmbTest.latencyMs,
+              model: lastEmbTest.model,
+            })}
+          </span>
+        ) : null}
+      </div>
+
+      {isDirty ? (
+        <div className="flex items-center gap-1.5">
+          <Button
+            disabled={!canReindex || testEmbPending || saveAiPending}
+            onClick={onDiscard}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("settings.aiDiscardChangesAction")}
+          </Button>
+          <Button disabled={!canReindex} loading={saveAiPending} size="sm" type="submit">
+            {t("common.save")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
@@ -104,12 +170,14 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
     embProvider,
     embClearKey,
     aiSettings,
+    saveAiPending,
     testEmbPending,
     lastEmbTest,
     onEmbeddingProviderChange,
     onTestEmbedding,
   } = props;
 
+  const isExternalProvider = embProvider !== "local";
   const embeddingProviderLabels: Readonly<Record<EmbeddingProviderPreset, string>> = {
     local: t("settings.embProviderLocal"),
     ollama: t("settings.embProviderOllama"),
@@ -153,56 +221,44 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
         />
       </SettingRow>
 
-      <SettingRow
-        description={embProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
-        highlighted={highlightedSettingId === "embedding-endpoint"}
-        layout="vertical"
-        settingId="embedding-endpoint"
-        title={t("settings.aiEndpointTitle")}
-      >
-        <EmbeddingEndpointInputs canReindex={canReindex} embProvider={embProvider} form={form} />
+      <GridDisclosure duration="quick" open={isExternalProvider}>
+        <div className="divide-y divide-border/70 border-t border-border/70">
+          <SettingRow
+            description={embProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
+            highlighted={highlightedSettingId === "embedding-endpoint"}
+            layout="vertical"
+            settingId="embedding-endpoint"
+            title={t("settings.aiEndpointTitle")}
+          >
+            <EmbeddingEndpointInputs canReindex={canReindex} embProvider={embProvider} form={form} />
 
-        {embProvider !== "local" ? (
-          <MaskedSecretField
-            ariaLabel={t("settings.embApiKeyLabel")}
-            clearActionLabel={t("settings.embClearKeyAction")}
-            clearFieldName="clearEmbeddingApiKey"
-            clearPendingNotice={t("settings.embKeyWillBeCleared")}
-            disabled={!canReindex}
-            draftFieldName="embeddingApiKeyDraft"
-            fieldLabel={t("settings.embApiKeyLabel")}
-            form={form}
-            hasStoredKey={Boolean(aiSettings?.hasEmbeddingApiKey)}
-            isClearingKey={embClearKey}
-            itemClassName="gap-1 pt-2"
-            maskedKey={aiSettings?.embeddingApiKeyMasked}
-          />
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <div className="flex items-center gap-1.5">
-            <Button disabled={!canReindex} loading={testEmbPending} onClick={onTestEmbedding} size="sm" type="button" variant="outline">
-              <PlugIcon className="size-3.5" />
-              <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
-            </Button>
-            {form.formState.isDirty ? (
-              <Button disabled={!canReindex || testEmbPending} onClick={() => form.reset()} size="sm" type="button" variant="ghost">
-                {t("settings.aiDiscardChangesAction")}
-              </Button>
-            ) : null}
-          </div>
-          {lastEmbTest ? (
-            <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
-              <CheckCircleIcon className="size-3.5" />
-              {t("settings.embTestSuccess", {
-                dimensions: lastEmbTest.dimensions,
-                latencyMs: lastEmbTest.latencyMs,
-                model: lastEmbTest.model,
-              })}
-            </span>
-          ) : null}
+            <MaskedSecretField
+              ariaLabel={t("settings.embApiKeyLabel")}
+              clearActionLabel={t("settings.embClearKeyAction")}
+              clearFieldName="clearEmbeddingApiKey"
+              clearPendingNotice={t("settings.embKeyWillBeCleared")}
+              disabled={!canReindex}
+              draftFieldName="embeddingApiKeyDraft"
+              fieldLabel={t("settings.embApiKeyLabel")}
+              form={form}
+              hasStoredKey={Boolean(aiSettings?.hasEmbeddingApiKey)}
+              isClearingKey={embClearKey}
+              itemClassName="gap-1 pt-2"
+              maskedKey={aiSettings?.embeddingApiKeyMasked}
+            />
+          </SettingRow>
         </div>
-      </SettingRow>
+      </GridDisclosure>
+
+      <EmbeddingFooterBar
+        canReindex={canReindex}
+        isDirty={form.formState.isDirty}
+        lastEmbTest={lastEmbTest}
+        onDiscard={() => form.reset()}
+        onTestEmbedding={onTestEmbedding}
+        saveAiPending={saveAiPending}
+        testEmbPending={testEmbPending}
+      />
     </SettingsGroup>
   );
 }

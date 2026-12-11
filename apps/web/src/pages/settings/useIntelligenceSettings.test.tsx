@@ -281,4 +281,70 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     ).toBe("https://saved.example.com/v1");
     expect(findDiscard()).toBeUndefined();
   });
+
+  it("collapses AI gateway when disabled, reveals external embedding inputs only for non-local providers, and folds tech diagnostics in SettingsDisclosure", async () => {
+    const requests: RecordedFetch[] = [];
+    const container = await mountSettings(requests, {
+      aiSettings: () => makeAiSettings({ enabled: false, embeddingProvider: "local" }),
+    });
+
+    const disclosures = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="grid-disclosure"]'));
+    // First GridDisclosure is AI Gateway (collapsed when enabled=false)
+    expect(disclosures[0]?.getAttribute("data-open")).toBe("false");
+    // Second GridDisclosure is External Embedding endpoint (collapsed when embeddingProvider="local")
+    expect(disclosures[1]?.getAttribute("data-open")).toBe("false");
+
+    // Index Health group + Rebuild Semantic Index button stay visible at rest
+    expect(findSwitch(container).getAttribute("aria-checked")).toBe("false");
+    const reindexBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+      btn.textContent?.includes("Reindex Now"),
+    );
+    expect(reindexBtn).toBeDefined();
+
+    // Technical diagnostics disclosure starts collapsed and opens on click
+    const techDisclosure = container.querySelector<HTMLElement>(
+      '[data-setting-id="rag-tech-diagnostics"][data-slot="settings-disclosure"]',
+    );
+    expect(techDisclosure).not.toBeNull();
+    expect(techDisclosure!.getAttribute("data-open")).toBe("false");
+
+    const techToggle = techDisclosure!.querySelector<HTMLButtonElement>("button");
+    await act(async () => {
+      techToggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(techDisclosure!.getAttribute("data-open")).toBe("true");
+    expect(techDisclosure!.textContent).toContain("Orama Hybrid Search Engine");
+    expect(techDisclosure!.textContent).toContain("Copy Diagnostics");
+
+    // Switching embedding provider to non-local opens the external endpoint GridDisclosure & exposes Save
+    const embSelect = container.querySelector<HTMLButtonElement>(
+      'button[role="combobox"][aria-label="Embedding Provider"]',
+    );
+    expect(embSelect).not.toBeNull();
+    await act(async () => {
+      embSelect!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const openaiOption = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (node) => node.textContent?.includes("OpenAI Embeddings"),
+    );
+    expect(openaiOption).toBeDefined();
+    await act(async () => {
+      openaiOption!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    const updatedDisclosures = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-slot="grid-disclosure"]'),
+    );
+    expect(updatedDisclosures[1]?.getAttribute("data-open")).toBe("true");
+    const embSaveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.trim() === "Save",
+    );
+    expect(embSaveBtn).toBeDefined();
+  });
 });

@@ -9,7 +9,16 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCreateTokenMutation } from "@inkade/sdk/react";
-import { Button, CopyButton, HostBrandIcon, MonoPreviewBlock, cn } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  CopyButton,
+  HostBrandIcon,
+  MonoPreviewBlock,
+  SettingRow,
+  SettingsGroup,
+  cn,
+} from "@inkade/ui";
 import { CheckCircleIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -55,15 +64,13 @@ function buildPresetTokenInput(
   };
 }
 
-interface TokenPresetGridProps {
-  readonly selectedPresetId: ConnectPresetId;
-  readonly onSelectPreset: (presetId: ConnectPresetId) => void;
-}
-
 function TokenPresetGrid({
   selectedPresetId,
   onSelectPreset,
-}: TokenPresetGridProps): React.ReactElement {
+}: {
+  readonly selectedPresetId: ConnectPresetId;
+  readonly onSelectPreset: (presetId: ConnectPresetId) => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const presetCopyMap: Readonly<
     Record<ConnectPresetId, { readonly title: string; readonly desc: string; readonly badge: string }>
@@ -91,7 +98,7 @@ function TokenPresetGrid({
   };
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="connect-preset-grid">
       {CONNECT_PRESET_TEMPLATES.map((preset) => {
         const active = selectedPresetId === preset.id;
         return (
@@ -146,7 +153,7 @@ function TokenPresetSnippetOutput({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <>
+    <div className="flex flex-col gap-3">
       {issuedSecret ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/35 bg-success/10 px-3.5 py-2.5 text-xs">
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -181,7 +188,41 @@ function TokenPresetSnippetOutput({
         <ShieldCheckIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
         <span>{t("connect.quietGuardrailFooter")}</span>
       </p>
-    </>
+    </div>
+  );
+}
+
+function TokenPresetActionControl({
+  isAdmin,
+  selectedPreset,
+  issuedSecret,
+  isPending,
+  onGenerate,
+}: {
+  readonly isAdmin: boolean;
+  readonly selectedPreset: (typeof CONNECT_PRESET_TEMPLATES)[number] | undefined;
+  readonly issuedSecret: string;
+  readonly isPending: boolean;
+  readonly onGenerate: (preset: (typeof CONNECT_PRESET_TEMPLATES)[number]) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (!isAdmin) {
+    return <span className="text-xs text-warning-text">{t("connect.adminRequiredNote")}</span>;
+  }
+  let label = t("connect.generatePresetAction");
+  if (isPending) label = t("connect.generatingAction");
+  else if (issuedSecret) label = t("connect.regeneratePresetAction");
+  return (
+    <Button
+      disabled={!selectedPreset}
+      loading={isPending}
+      onClick={() => {
+        if (selectedPreset) onGenerate(selectedPreset);
+      }}
+      size="sm"
+    >
+      <span>{label}</span>
+    </Button>
   );
 }
 
@@ -208,7 +249,7 @@ export function TokenPresetSection({
   const selectedPreset = useMemo(
     () =>
       CONNECT_PRESET_TEMPLATES.find((p) => p.id === selectedPresetId) ??
-      CONNECT_PRESET_TEMPLATES[0]!,
+      CONNECT_PRESET_TEMPLATES[0],
     [selectedPresetId],
   );
 
@@ -238,43 +279,41 @@ export function TokenPresetSection({
     serverAlias.trim() !== "inkade" ||
     (manualToken.trim() !== "" && manualToken !== issuedSecret);
 
-  let generateButtonLabel = t("connect.generatePresetAction");
-  if (generateTokenMutation.isPending) generateButtonLabel = t("connect.generatingAction");
-  else if (issuedSecret) generateButtonLabel = t("connect.regeneratePresetAction");
-
   return (
-    <div className="flex flex-col gap-6">
-      <ConnectHostSelector
-        hostKinds={hostKinds}
-        hostLabelMap={hostLabelMap}
-        onSelectHost={onSelectHost}
-        selectedHost={selectedHost}
-      />
+    <SettingsGroup
+      action={
+        <TokenPresetActionControl
+          isAdmin={isAdmin}
+          isPending={generateTokenMutation.isPending}
+          issuedSecret={issuedSecret}
+          onGenerate={(preset) =>
+            generateTokenMutation.mutate(buildPresetTokenInput(preset, presetSpaceIds))
+          }
+          selectedPreset={selectedPreset}
+        />
+      }
+      description={t("settings.itemsMcpDesc")}
+      title={t("settings.itemsMcpTitle")}
+    >
+      <SettingRow
+        badge={<Badge size="sm" variant="secondary">{t("connect.tabs.quickConnect")}</Badge>}
+        layout="vertical"
+        title={t("connect.step1HostTitle")}
+      >
+        <ConnectHostSelector
+          hostKinds={hostKinds}
+          hostLabelMap={hostLabelMap}
+          onSelectHost={onSelectHost}
+          selectedHost={selectedHost}
+        />
+      </SettingRow>
 
-      <section className="flex flex-col gap-5 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-sm font-semibold text-foreground">{t("connect.step2AccessTitle")}</h2>
-            <p className="text-xs text-muted-foreground">
-              {t("connect.step2AccessDesc", { host: hostLabelMap[selectedHost] })}
-            </p>
-          </div>
-
-          {isAdmin ? (
-            <Button
-              loading={generateTokenMutation.isPending}
-              onClick={() => generateTokenMutation.mutate(buildPresetTokenInput(selectedPreset, presetSpaceIds))}
-              size="sm"
-            >
-              <span>{generateButtonLabel}</span>
-            </Button>
-          ) : (
-            <p className="text-xs text-warning-text">{t("connect.adminRequiredNote")}</p>
-          )}
-        </div>
-
+      <SettingRow
+        description={t("connect.step2AccessDesc", { host: hostLabelMap[selectedHost] })}
+        layout="vertical"
+        title={t("connect.step2AccessTitle")}
+      >
         <TokenPresetGrid onSelectPreset={handleSelectPreset} selectedPresetId={selectedPresetId} />
-
         <TokenPresetCustomizePanel
           hasCustomOverrides={hasCustomOverrides}
           manualToken={manualToken}
@@ -292,14 +331,13 @@ export function TokenPresetSection({
           serverAlias={serverAlias}
           spaces={spaces}
         />
-
         <TokenPresetSnippetOutput
           hostLabel={hostLabelMap[selectedHost]}
           issuedSecret={issuedSecret}
           selectedHost={selectedHost}
           snippetText={snippetText}
         />
-      </section>
-    </div>
+      </SettingRow>
+    </SettingsGroup>
   );
 }

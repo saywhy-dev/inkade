@@ -743,8 +743,39 @@ describe("Wave 3C Sync UI Components", () => {
     await act(async () => {
       allButtons.find((b) => b.textContent?.includes("Request persistence"))?.click();
       allButtons.find((b) => b.textContent?.includes("Sync now"))?.click();
-      allButtons.find((b) => b.textContent?.includes("Verify & repair replica"))?.click();
-      allButtons.find((b) => b.textContent?.includes("Export escape bundle"))?.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    // Secondary sync actions live inside the unified row overflow menu (`More actions`).
+    const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    expect(moreActionsBtn).not.toBeNull();
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const verifyMenuItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent?.includes("Verify & repair replica"));
+    expect(verifyMenuItem).toBeDefined();
+    await act(async () => {
+      verifyMenuItem!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const exportMenuItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent?.includes("Export escape bundle"));
+    expect(exportMenuItem).toBeDefined();
+    await act(async () => {
+      exportMenuItem!.click();
       await Promise.resolve();
     });
     await flushUi(4);
@@ -754,24 +785,7 @@ describe("Wave 3C Sync UI Components", () => {
     expect(verifiedReplica).toBe(1);
     expect(exportedEscape).toBe(1);
 
-    // Dead letters ship collapsed by spec: the retry/discard affordances must not exist until the
-    // section is really opened, so a hidden-but-present button cannot make this test vacuous.
-    const deadLetterToggle = container.querySelector<HTMLElement>(
-      '[data-testid="sync-dead-letters-toggle"]',
-    );
-    expect(deadLetterToggle).not.toBeNull();
-    expect(deadLetterToggle!.closest('[data-slot="root"]')?.getAttribute("data-state")).toBe(
-      "closed",
-    );
-    expect(findButton(container, (label) => label === "Retry")).toBeUndefined();
-    expect(findButton(container, (label) => label === "Discard")).toBeUndefined();
-
-    await act(async () => {
-      deadLetterToggle!.click();
-      await Promise.resolve();
-    });
-    await flushUi(6);
-
+    // When dead letters exist, the warning group surfaces them immediately with Retry / Discard actions.
     const retryBtn = findButton(container, (label) => label === "Retry");
     const discardBtn = findButton(container, (label) => label === "Discard");
     expect(retryBtn).toBeDefined();
@@ -854,8 +868,15 @@ describe("Wave 3C Sync UI Components", () => {
     expect(pill?.textContent).not.toContain("Synced");
     expect(pill?.textContent).not.toContain("已同步");
 
-    const verifyBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
-      b.textContent?.includes("Verify & repair replica"),
+    const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    expect(moreActionsBtn).not.toBeNull();
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const verifyBtn = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (item) => item.textContent?.includes("Verify & repair replica"),
     );
     expect(verifyBtn).toBeDefined();
     await act(async () => {

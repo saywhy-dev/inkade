@@ -185,6 +185,7 @@ export function useIntelligenceSettings() {
   const aiSchema = useMemo(() => createIntelligenceFormSchema(t), [t]);
   const aiForm = useForm<AiFormValues>({ resolver: zodResolver(aiSchema), defaultValues: AI_FORM_DEFAULTS });
 
+  const aiEnabled = useWatch({ control: aiForm.control, name: "enabled" });
   const aiProvider = useWatch({ control: aiForm.control, name: "provider" });
   const aiClearKey = useWatch({ control: aiForm.control, name: "clearApiKey" });
   const embProvider = useWatch({ control: aiForm.control, name: "embeddingProvider" });
@@ -232,6 +233,7 @@ export function useIntelligenceSettings() {
     ...derived,
     aiForm,
     aiSettings: aiSettingsQuery.data,
+    aiEnabled,
     aiProvider,
     aiClearKey,
     embProvider,

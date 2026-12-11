@@ -83,13 +83,13 @@ function PackBreakdownList({
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {t("connect.packTokensShort", { count: entry.tokens })}
               </span>
-              {isPinned && <Badge size="sm" variant="default">{t("connect.previewPinnedBadge")}</Badge>}
-              {isSummaryOnly && <Badge size="sm" variant="info">{t("connect.packStatusSummaryOnly")}</Badge>}
-              {isTruncated && <Badge size="sm" variant="outline">{t("connect.previewTruncatedDocBadge")}</Badge>}
-              {isExcluded && <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge>}
+              {isPinned ? <Badge size="sm" variant="default">{t("connect.previewPinnedBadge")}</Badge> : null}
+              {isSummaryOnly ? <Badge size="sm" variant="info">{t("connect.packStatusSummaryOnly")}</Badge> : null}
+              {isTruncated ? <Badge size="sm" variant="outline">{t("connect.previewTruncatedDocBadge")}</Badge> : null}
+              {isExcluded ? <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge> : null}
             </div>
 
-            {isAdmin && (
+            {isAdmin ? (
               <div className="flex shrink-0 items-center gap-1">
                 {!isExcluded ? (
                   <>
@@ -125,7 +125,7 @@ function PackBreakdownList({
                   </button>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
         );
       })}
@@ -152,7 +152,7 @@ export function ContextPackPreviewPanel({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-xl border border-border/80 bg-background/70 p-4 lg:col-span-3"
+      className="flex flex-col gap-3 rounded-lg border border-border/70 bg-background/70 p-3.5"
       data-testid="context-pack-preview"
     >
       {isFetching ? <p className="text-xs text-muted-foreground">{t("connect.previewLoading")}</p> : null}
@@ -206,7 +206,7 @@ export function ContextPackPreviewPanel({
               />
               <pre
                 aria-label={t("connect.packsTitle")}
-                className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-muted/35 px-3.5 py-3 font-mono text-[11px] leading-relaxed text-foreground"
+                className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-muted/35 px-3 py-2.5 font-mono text-[11px] leading-relaxed text-foreground"
               >
                 {data.renderedMarkdown}
               </pre>

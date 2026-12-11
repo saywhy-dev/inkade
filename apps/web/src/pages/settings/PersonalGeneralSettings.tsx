@@ -62,7 +62,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
             }}
             value={preferences.layout.defaultHomeView}
           >
-            <SelectTrigger aria-label={t("settings.generalDefaultHomeTitle")} className="w-40" size="sm">
+            <SelectTrigger aria-label={t("settings.generalDefaultHomeTitle")} className="min-w-52 max-w-56" size="sm">
               <SelectValue>{homeLabels[preferences.layout.defaultHomeView]}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -87,7 +87,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
             }}
             value={preferences.layout.weekStartDay}
           >
-            <SelectTrigger aria-label={t("settings.generalWeekStartTitle")} className="w-40" size="sm">
+            <SelectTrigger aria-label={t("settings.generalWeekStartTitle")} className="min-w-52 max-w-56" size="sm">
               <SelectValue>{weekStartLabels[preferences.layout.weekStartDay]}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -109,7 +109,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
             }}
             value={preferences.layout.sendMessageKey}
           >
-            <SelectTrigger aria-label={t("settings.generalSendKeyTitle")} className="w-40" size="sm">
+            <SelectTrigger aria-label={t("settings.generalSendKeyTitle")} className="min-w-52 max-w-56" size="sm">
               <SelectValue>{sendKeyLabels[preferences.layout.sendMessageKey]}</SelectValue>
             </SelectTrigger>
             <SelectPopup>

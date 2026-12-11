@@ -35,6 +35,8 @@ export type ImportWorkflowState =
 
 export interface BackupImportTabProps {
   readonly activeSpaces: readonly Space[];
+  /** Rendered inside a DialogPanel that already owns the header and outer frame. */
+  readonly embedded?: boolean | undefined;
 }
 
 interface ImportFormFieldsState {
@@ -128,7 +130,10 @@ function useBackupImportMutations(
   return { previewMutation, commitMutation, rollbackMutation };
 }
 
-export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.ReactElement {
+export function BackupImportTab({
+  activeSpaces,
+  embedded = false,
+}: BackupImportTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [workflow, setWorkflow] = useState<ImportWorkflowState>({ step: "select" });
   const [fields, setFields] = useState<ImportFormFieldsState>({
@@ -153,34 +158,48 @@ export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.R
     ["result", t("importHub.stepResult")],
   ] as const;
 
-  return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <FolderMoveIcon className="size-4 text-primary" />
-            <span>{t("importHub.sectionTitle")}</span>
-          </h3>
-          <p className="text-xs text-muted-foreground">{t("importHub.sectionDesc")}</p>
-        </div>
-        <div className="flex items-center gap-1.5 text-[11px]">
-          {stepLabels.map(([stepId, label]) => (
-            <Badge
-              className={
-                workflow.step === stepId
-                  ? "border-primary/40 bg-primary/10 font-semibold text-foreground"
-                  : "text-muted-foreground"
-              }
-              key={stepId}
-              variant="outline"
-            >
-              {label}
-            </Badge>
-          ))}
-        </div>
-      </div>
+  const stepBadges = (
+    <div className="flex items-center gap-1.5 text-[11px]">
+      {stepLabels.map(([stepId, label]) => (
+        <Badge
+          className={
+            workflow.step === stepId
+              ? "border-primary/40 bg-primary/10 font-semibold text-foreground"
+              : "text-muted-foreground"
+          }
+          key={stepId}
+          variant="outline"
+        >
+          {label}
+        </Badge>
+      ))}
+    </div>
+  );
 
-      {workflow.step === "select" && (
+  return (
+    <section
+      className={
+        embedded
+          ? "flex flex-col gap-4"
+          : "flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      }
+    >
+      {embedded ? (
+        stepBadges
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-col gap-0.5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <FolderMoveIcon className="size-4 text-primary" />
+              <span>{t("importHub.sectionTitle")}</span>
+            </h3>
+            <p className="text-xs text-muted-foreground">{t("importHub.sectionDesc")}</p>
+          </div>
+          {stepBadges}
+        </div>
+      )}
+
+      {workflow.step === "select" ? (
         <ImportSourceForm
           activeSpaces={activeSpaces}
           conflictPolicy={fields.conflictPolicy}
@@ -198,18 +217,18 @@ export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.R
           selectedImportFile={fields.selectedImportFile}
           textPayload={fields.textPayload}
         />
-      )}
+      ) : null}
 
-      {workflow.step === "preview" && (
+      {workflow.step === "preview" ? (
         <BackupImportPreviewPanel
           commitLoading={commitMutation.isPending}
           onBack={() => setWorkflow({ step: "select" })}
           onCommit={() => commitMutation.mutate(undefined)}
           previewResult={workflow.preview}
         />
-      )}
+      ) : null}
 
-      {workflow.step === "result" && (
+      {workflow.step === "result" ? (
         <BackupImportResultPanel
           commitResult={workflow.commit}
           onReset={() => {
@@ -220,7 +239,7 @@ export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.R
           rollbackLoading={rollbackMutation.isPending}
           rolledBack={workflow.rolledBack}
         />
-      )}
+      ) : null}
     </section>
   );
 }

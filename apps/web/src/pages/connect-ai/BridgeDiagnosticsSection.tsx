@@ -5,7 +5,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBridgeSessions, useInkadeClient, useInkadeConnectStatus } from "@inkade/sdk/react";
-import { Badge, Button, saveBlob } from "@inkade/ui";
+import { Badge, Button, SettingRow, saveBlob } from "@inkade/ui";
 import { PulseIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -19,63 +19,68 @@ export interface BridgeDiagnosticsSectionProps {
   readonly hostLabelMap: Readonly<Record<ConnectHostKind, string>>;
 }
 
-interface BridgeTelemetryCardProps {
-  readonly isLoopbackOrigin: boolean;
-  readonly isFetching: boolean;
-  readonly status: ReturnType<typeof useInkadeConnectStatus>["data"];
-  readonly onPing: () => void;
-}
-
-function BridgeTelemetryCard({
+function BridgeTelemetryRows({
   isLoopbackOrigin,
   isFetching,
   status,
   onPing,
-}: BridgeTelemetryCardProps): React.ReactElement {
+}: {
+  readonly isLoopbackOrigin: boolean;
+  readonly isFetching: boolean;
+  readonly status: ReturnType<typeof useInkadeConnectStatus>["data"];
+  readonly onPing: () => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  return (
-    <section className="flex flex-col gap-3.5 rounded-2xl border bg-card px-5 py-4 shadow-[var(--shadow-card)] sm:px-6 sm:py-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <PulseIcon className="size-4 text-muted-foreground" />
-          <h2 className="text-sm font-semibold text-foreground">{t("connect.telemetryTitle")}</h2>
-          <Badge size="sm" variant={isLoopbackOrigin ? "secondary" : "warning"}>
-            {isLoopbackOrigin ? t("connect.sandboxPostureLoopback") : t("connect.sandboxPostureRemote")}
-          </Badge>
-        </div>
-        <Button loading={isFetching} onClick={onPing} size="sm" variant="outline">
-          <RefreshIcon className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
-          <span>{isFetching ? t("connect.pingingAction") : t("connect.pingAction")}</span>
-        </Button>
-      </div>
+  const recentCalls = status?.recentMcpCalls ?? [];
 
-      {status ? (
-        <div className="grid divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/70 sm:grid-cols-6 sm:divide-x sm:divide-y-0">
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-3">
+  return (
+    <SettingRow
+      badge={
+        <Badge size="sm" variant={isLoopbackOrigin ? "secondary" : "warning"}>
+          {isLoopbackOrigin ? t("connect.sandboxPostureLoopback") : t("connect.sandboxPostureRemote")}
+        </Badge>
+      }
+      layout="vertical"
+      title={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <PulseIcon className="size-4 text-muted-foreground" />
+            <span>{t("connect.telemetryTitle")}</span>
+          </span>
+          <Button loading={isFetching} onClick={onPing} size="xs" variant="outline">
+            <RefreshIcon className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+            <span>{isFetching ? t("connect.pingingAction") : t("connect.pingAction")}</span>
+          </Button>
+        </div>
+      }
+    >
+      {status?.mcpEndpoint ? (
+        <div className="grid divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-background/70 sm:grid-cols-6 sm:divide-x sm:divide-y-0">
+          <div className="flex flex-col gap-0.5 px-3 py-2 sm:col-span-3">
             <div className="text-[11px] text-muted-foreground">{t("connect.statEndpoint")}</div>
             <div className="truncate font-mono text-xs font-medium text-foreground">{status.mcpEndpoint}</div>
           </div>
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
+          <div className="flex flex-col gap-0.5 px-3 py-2 sm:col-span-1">
             <div className="text-[11px] text-muted-foreground">{t("connect.statTools")}</div>
-            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.totalTools}</div>
+            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.totalTools ?? 0}</div>
           </div>
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
+          <div className="flex flex-col gap-0.5 px-3 py-2 sm:col-span-1">
             <div className="text-[11px] text-muted-foreground">{t("connect.statTokens")}</div>
-            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.activeTokensCount}</div>
+            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.activeTokensCount ?? 0}</div>
           </div>
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
+          <div className="flex flex-col gap-0.5 px-3 py-2 sm:col-span-1">
             <div className="text-[11px] text-muted-foreground">{t("connect.statPacks")}</div>
-            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.contextPacksCount}</div>
+            <div className="font-heading text-sm font-semibold tabular-nums text-foreground">{status.contextPacksCount ?? 0}</div>
           </div>
         </div>
       ) : null}
 
-      {status && status.recentMcpCalls.length > 0 ? (
-        <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-          <h3 className="text-xs font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
-          <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-background/70">
-            {status.recentMcpCalls.map((call) => (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs" key={call.id}>
+      {recentCalls.length > 0 ? (
+        <div className="flex flex-col gap-2 pt-1">
+          <span className="text-xs font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</span>
+          <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-background/70">
+            {recentCalls.map((call) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={call.id}>
                 <div className="flex min-w-0 items-center gap-2">
                   <Badge size="sm" variant={call.decision === "allowed" ? "success" : "destructive"}>
                     {call.decision}
@@ -92,12 +97,11 @@ function BridgeTelemetryCard({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
-          <h3 className="font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
-          <p className="text-muted-foreground">{t("connect.recentCallsEmpty")}</p>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          {t("connect.recentCallsTitle")}: {t("connect.recentCallsEmpty")}
+        </p>
       )}
-    </section>
+    </SettingRow>
   );
 }
 
@@ -167,8 +171,8 @@ export function BridgeDiagnosticsSection({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <BridgeTelemetryCard
+    <>
+      <BridgeTelemetryRows
         isFetching={statusQuery.isFetching}
         isLoopbackOrigin={isLoopbackOrigin}
         onPing={() => void pingEndpoint()}
@@ -188,6 +192,6 @@ export function BridgeDiagnosticsSection({
         onDownloadBundle={() => void handleDownloadBundle()}
         selectedHost={selectedHost}
       />
-    </div>
+    </>
   );
 }

@@ -5,25 +5,29 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   ConfirmActionDialog,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  SettingRow,
+  SettingsDisclosure,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { ChevronDownIcon, PlusIcon, SearchIcon } from "@inkade/ui/icons";
+import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useCallback } from "react";
 import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
 import { MatchTester } from "./scope-rules/MatchTester.tsx";
 import { ScopeRuleFormDialog } from "./scope-rules/ScopeRuleFormDialog.tsx";
 import { ScopeRuleRowList } from "./scope-rules/ScopeRuleRowList.tsx";
+import {
+  useHighlightedSettingId,
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
 import { CreateTokenDialog } from "./tokens/CreateTokenDialog.tsx";
 import { EditScopeDialog } from "./tokens/EditScopeDialog.tsx";
 import { toMutableTokenScope } from "./tokens/token-scope-utils.ts";
@@ -100,31 +104,47 @@ function TokensAndScopeDialogs({
   );
 }
 
+const SCOPE_MATCHER_SETTING_IDS = ["scope-matcher"] as const;
+
 export function TokensAndScopeSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const s = useTokensAndScopeState();
+  const highlightedSettingId = useHighlightedSettingId();
+  const registry = useSettingsSearchRegistry();
+  const expandScopeMatcher = useCallback(() => s.patchUi({ matcherOpen: true }), [s]);
+
+  useSettingsDisclosureAutoExpand(SCOPE_MATCHER_SETTING_IDS, expandScopeMatcher);
 
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
-        actions={
+        description={t("settings.sectionTokensScopeDesc")}
+        title={t("settings.sectionTokensScopeLabel")}
+      />
+
+      <TokenListGroup
+        action={
           <Button onClick={() => s.patchUi({ createTokenOpen: true })} size="sm">
             <PlusIcon />
             {t("settings.createToken")}
           </Button>
         }
-        description={t("settings.sectionTokensScopeDesc")}
-        title={t("settings.sectionTokensScopeLabel")}
+        description={t("settings.sectionTokensDesc")}
+        isPending={s.tokensPending}
+        onEditScope={(tok) => s.patchUi({ editingToken: tok })}
+        onRequestRevoke={(tok) => s.patchUi({ confirmRevokeToken: tok })}
+        spaces={s.spaces}
+        title={t("settings.tokensTitle")}
+        tokens={s.tokens}
       />
 
       {s.quickTargetToken && s.quickTargetSummary ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:p-5" data-setting-id="scope-autonomy">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-foreground">{t("settings.tokensAutonomySectionTitle")}</h2>
-              <p className="text-xs text-muted-foreground">{t("settings.tokensAutonomySectionDesc")}</p>
-            </div>
-            <Select onValueChange={(val) => s.patchUi({ quickTokenId: val ?? "" })} value={s.quickTargetToken.id}>
+        <SettingsGroup
+          action={
+            <Select
+              onValueChange={(val) => s.patchUi({ quickTokenId: val ?? "" })}
+              value={s.quickTargetToken.id}
+            >
               <SelectTrigger aria-label={t("settings.tokensAutonomyTargetLabel")} className="w-48" size="sm">
                 <SelectValue>{s.quickTargetToken.name}</SelectValue>
               </SelectTrigger>
@@ -134,69 +154,72 @@ export function TokensAndScopeSettings(): React.ReactElement {
                 ))}
               </SelectPopup>
             </Select>
+          }
+          description={t("settings.tokensAutonomySectionDesc")}
+          title={t("settings.tokensAutonomySectionTitle")}
+        >
+          <div ref={(el) => registry?.registerSettingAnchor("scope-autonomy", el)}>
+            <SettingRow
+              highlighted={highlightedSettingId === "scope-autonomy"}
+              layout="vertical"
+              settingId="scope-autonomy"
+              title={s.quickTargetToken.name}
+            >
+              <AutonomyDial
+                disabled={s.updateTokenMutation.isPending}
+                onChange={(mode: ExecutionMode) =>
+                  s.quickTargetToken &&
+                  s.updateTokenMutation.mutate({
+                    id: s.quickTargetToken.id,
+                    scope: { ...s.quickTargetToken.scope, ...quietModeToScopePatch(mode) },
+                  })
+                }
+                summary={s.quickTargetSummary}
+                value={s.quickTargetSummary.mode}
+                variant="embedded"
+              />
+            </SettingRow>
           </div>
-          <AutonomyDial
-            disabled={s.updateTokenMutation.isPending}
-            onChange={(mode: ExecutionMode) =>
-              s.quickTargetToken &&
-              s.updateTokenMutation.mutate({
-                id: s.quickTargetToken.id,
-                scope: { ...s.quickTargetToken.scope, ...quietModeToScopePatch(mode) },
-              })
-            }
-            summary={s.quickTargetSummary}
-            value={s.quickTargetSummary.mode}
-            variant="embedded"
-          />
-        </div>
+        </SettingsGroup>
       ) : null}
 
-      <TokenListGroup
-        isPending={s.tokensPending}
-        onEditScope={(tok) => s.patchUi({ editingToken: tok })}
-        onRequestRevoke={(tok) => s.patchUi({ confirmRevokeToken: tok })}
-        spaces={s.spaces}
-        tokens={s.tokens}
-      />
-
-      <div className="flex items-center justify-between gap-3 pt-2">
-        <div className="space-y-0.5">
-          <h2 className="text-sm font-semibold text-foreground">{t("settings.rulesTitle")}</h2>
-          <p className="text-xs text-muted-foreground">{t("settings.rulesDesc")}</p>
-        </div>
-        <Button onClick={() => s.patchUi({ editingRule: null, ruleDialogOpen: true })} size="sm" variant="outline">
-          <PlusIcon />
-          {t("settings.createRule")}
-        </Button>
-      </div>
-
       <ScopeRuleRowList
+        action={
+          <Button
+            onClick={() => s.patchUi({ editingRule: null, ruleDialogOpen: true })}
+            size="sm"
+            variant="outline"
+          >
+            <PlusIcon />
+            {t("settings.createRule")}
+          </Button>
+        }
+        description={t("settings.rulesDesc")}
         isPending={s.rulesPending}
         matchedRuleIds={s.matchedRuleIds}
         onEdit={(rule) => s.patchUi({ editingRule: rule, ruleDialogOpen: true })}
         onRequestDelete={(rule) => s.patchUi({ confirmDeleteRule: rule })}
         rules={s.rules}
         spaceById={s.spaceById}
+        title={t("settings.rulesTitle")}
       />
 
-      <Collapsible onOpenChange={(open) => s.patchUi({ matcherOpen: open })} open={s.ui.matcherOpen}>
-        <SettingsGroup>
-          <CollapsibleTrigger
-            render={
-              <button className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5" type="button" />
-            }
-          >
-            <span className="inline-flex items-center gap-2">
-              <SearchIcon className="size-4 text-muted-foreground" />
-              <span>{t("settings.scopeMatcherToggle")}</span>
-            </span>
-            <ChevronDownIcon className={cn("size-4 text-muted-foreground transition-transform", s.ui.matcherOpen && "rotate-180")} />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="border-t border-border/60">
-            <MatchTester matchedRules={s.matchedRules} onTestInputChange={(testInput) => s.patchUi({ testInput })} spaceById={s.spaceById} testInput={s.ui.testInput} />
-          </CollapsibleContent>
-        </SettingsGroup>
-      </Collapsible>
+      <SettingsDisclosure
+        description={t("settings.liveMatcherDesc")}
+        onOpenChange={(open) => s.patchUi({ matcherOpen: open })}
+        open={s.ui.matcherOpen}
+        settingId="scope-matcher"
+        title={t("settings.scopeMatcherToggle")}
+      >
+        {s.ui.matcherOpen ? (
+          <MatchTester
+            matchedRules={s.matchedRules}
+            onTestInputChange={(testInput) => s.patchUi({ testInput })}
+            spaceById={s.spaceById}
+            testInput={s.ui.testInput}
+          />
+        ) : null}
+      </SettingsDisclosure>
 
       <TokensAndScopeDialogs s={s} />
     </div>

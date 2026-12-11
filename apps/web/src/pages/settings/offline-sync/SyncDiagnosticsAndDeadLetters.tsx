@@ -1,54 +1,53 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { DeadLetterRecord, SyncDiagnosticEntry } from "@inkade/sync-engine";
+import type { DeadLetterRecord, SyncDiagnosticEntry, SyncEngineState } from "@inkade/sync-engine";
 import {
   Badge,
   Button,
-  cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   CopyButton,
+  InlineCallout,
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { AlertTriangleIcon, ChevronDownIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
-import { runSyncCallback, type OfflineSyncControlProps } from "../../../features/sync/index.ts";
+import {
+  formatSyncPhaseLabel,
+  runSyncCallback,
+  type OfflineSyncControlProps,
+} from "../../../features/sync/index.ts";
 
 export function SyncDeadLettersCard({
   deadLetters,
+  conflictCount = 0,
   syncProps,
 }: {
   readonly deadLetters: readonly DeadLetterRecord[];
+  readonly conflictCount?: number | undefined;
   readonly syncProps: OfflineSyncControlProps | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const [open, setOpen] = useState(false);
-  if (deadLetters.length === 0) return null;
+  if (deadLetters.length === 0 && conflictCount === 0) return null;
 
   return (
-    <Collapsible onOpenChange={setOpen} open={open}>
-      <SettingsGroup description={t("sync.settingsDeadLettersDesc")}>
-        <CollapsibleTrigger
-          render={
-            <button
-              className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/40 sm:px-5"
-              data-testid="sync-dead-letters-toggle"
-              type="button"
-            />
-          }
-        >
-          <span className="inline-flex items-center gap-2">
-            <AlertTriangleIcon className="size-4 text-destructive-text" />
-            <span>{t("sync.settingsDeadLettersTitle", { count: deadLetters.length })}</span>
-          </span>
-          <ChevronDownIcon
-            className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+    <SettingsGroup
+      description={deadLetters.length > 0 ? t("sync.settingsDeadLettersDesc") : undefined}
+      title={
+        deadLetters.length > 0
+          ? t("sync.settingsDeadLettersTitle", { count: deadLetters.length })
+          : t("sync.statusConflict", { count: conflictCount })
+      }
+    >
+      {conflictCount > 0 ? (
+        <div className="px-4 py-3 sm:px-5">
+          <InlineCallout
+            icon={<AlertTriangleIcon />}
+            title={t("sync.statusConflict", { count: conflictCount })}
+            tone="warning"
           />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="divide-y divide-border/70 border-t border-border/60">
+        </div>
+      ) : null}
+
       {deadLetters.map((item) => {
         const itemBusy = syncProps?.busyDeadLetterId === item.mutationId;
         return (
@@ -75,43 +74,103 @@ export function SyncDeadLettersCard({
                 <Button
                   disabled={itemBusy}
                   loading={itemBusy}
-                  onClick={() => runSyncCallback(() => syncProps.onRetryDeadLetter?.(item.mutationId), t("common.unknownError"))}
-                  size="xs" variant="outline"
+                  onClick={() =>
+                    runSyncCallback(() => syncProps.onRetryDeadLetter?.(item.mutationId), t("common.unknownError"))
+                  }
+                  size="xs"
+                  variant="outline"
                 >
-                  <RotateCcwIcon className="size-3.5" /><span>{t("sync.settingsDeadLetterRetry")}</span>
+                  <RotateCcwIcon className="size-3.5" />
+                  <span>{t("sync.settingsDeadLetterRetry")}</span>
                 </Button>
               ) : null}
               {syncProps?.onDiscardDeadLetter ? (
                 <Button
                   disabled={itemBusy}
-                  onClick={() => runSyncCallback(() => syncProps.onDiscardDeadLetter?.(item.mutationId), t("common.unknownError"))}
-                  size="xs" variant="ghost"
+                  onClick={() =>
+                    runSyncCallback(() => syncProps.onDiscardDeadLetter?.(item.mutationId), t("common.unknownError"))
+                  }
+                  size="xs"
+                  variant="ghost"
                 >
-                  <TrashIcon className="size-3.5" /><span>{t("sync.settingsDeadLetterDiscard")}</span>
+                  <TrashIcon className="size-3.5" />
+                  <span>{t("sync.settingsDeadLetterDiscard")}</span>
                 </Button>
               ) : null}
             </div>
           </SettingRow>
         );
       })}
-        </CollapsibleContent>
-      </SettingsGroup>
-    </Collapsible>
+    </SettingsGroup>
   );
 }
 
 export function SyncDiagnosticsCard({
+  engineState,
   latestDiagnostics,
   diagnosticsPlainText,
   syncDiagnosticsJson,
 }: {
+  readonly engineState: SyncEngineState;
   readonly latestDiagnostics: readonly SyncDiagnosticEntry[];
   readonly diagnosticsPlainText: string;
   readonly syncDiagnosticsJson: string;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const epochSeqSummary = t("sync.settingsEpochSeqValue", {
+    epoch: engineState.syncEpoch ?? "—",
+    seq: engineState.lastSeq,
+  });
+
   return (
-    <SettingsGroup title={t("sync.settingsDiagnosticsTitle")}>
+    <>
+      <SettingRow layout="vertical" title={t("sync.settingsPhaseLabel")}>
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/70 bg-background/60 p-3 text-xs sm:grid-cols-4">
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.settingsPhaseLabel")}</div>
+            <div className="truncate font-medium text-foreground" data-testid="sync-engine-phase">
+              {formatSyncPhaseLabel(engineState.phase, t)}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.settingsNamespaceLabel")}</div>
+            <div className="truncate font-mono text-foreground" data-testid="sync-engine-namespace">
+              {engineState.namespace}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.settingsEpochSeqLabel")}</div>
+            <div className="truncate font-mono text-foreground" data-testid="sync-engine-seq">
+              {epochSeqSummary}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.metricLastSync")}</div>
+            <div className="truncate text-foreground">
+              {engineState.lastSyncAt
+                ? formatTimestamp(engineState.lastSyncAt, { variant: "short" })
+                : t("sync.neverSynced")}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.metricPendingOutbox")}</div>
+            <div className="font-medium tabular-nums text-foreground">{engineState.pendingCount}</div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.metricConflicts")}</div>
+            <div className="font-medium tabular-nums text-foreground">{engineState.conflictCount}</div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.metricDeadLetters")}</div>
+            <div className="font-medium tabular-nums text-foreground">{engineState.deadLetterCount}</div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-muted-foreground">{t("sync.metricPendingBlobs")}</div>
+            <div className="font-medium tabular-nums text-foreground">{engineState.pendingBlobCount}</div>
+          </div>
+        </div>
+      </SettingRow>
+
       <SettingRow
         description={t("sync.settingsDiagnosticsDesc")}
         layout="vertical"
@@ -120,8 +179,11 @@ export function SyncDiagnosticsCard({
             <span>{t("sync.settingsDiagnosticsTitle")}</span>
             <CopyButton
               copiedLabel={t("settings.diagnosticsCopied")}
-              label={t("settings.syncCopyDiagnostics")}
-              showLabel size="xs" value={syncDiagnosticsJson} variant="outline"
+              label={t("settings.copyDiagnosticsBtn")}
+              showLabel
+              size="xs"
+              value={syncDiagnosticsJson}
+              variant="outline"
             />
           </div>
         }
@@ -139,6 +201,6 @@ export function SyncDiagnosticsCard({
           </pre>
         )}
       </SettingRow>
-    </SettingsGroup>
+    </>
   );
 }

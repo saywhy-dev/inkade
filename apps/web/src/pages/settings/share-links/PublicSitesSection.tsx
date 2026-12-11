@@ -5,13 +5,26 @@ import {
   useInkadeMutation,
   useInkadePublicSites,
 } from "@inkade/sdk/react";
-import { Badge, Button, CopyButton, SettingsGroup } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  CopyButton,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  SettingRow,
+  SettingsGroup,
+} from "@inkade/ui";
 import {
   DownloadIcon,
   ExternalLinkIcon,
   GlobeIcon,
+  MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  RssIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -21,7 +34,10 @@ import {
   buildGardenRssUrl,
   DigitalGardenDialog,
 } from "../../../components/DigitalGardenDialog.tsx";
-import { openExternalUrlWithHostFallback } from "../../../features/shell/embed-host-bridge.ts";
+import {
+  copyTextWithHostFallback,
+  openExternalUrlWithHostFallback,
+} from "../../../features/shell/embed-host-bridge.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { downloadBinaryFile } from "../../../lib/download.ts";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
@@ -44,12 +60,26 @@ function PublicSiteRow({
   onDelete,
 }: PublicSiteRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const publicUrl = buildGardenPublicUrl(site.slug);
+  const rssUrl = buildGardenRssUrl(site.slug);
+
+  const handleCopyRss = async (): Promise<void> => {
+    try {
+      const ok = await copyTextWithHostFallback(rssUrl);
+      if (ok) {
+        inkadeNotifier.success(t("garden.copiedRssToast"));
+      } else {
+        inkadeNotifier.error(t("controlUi.copyFailed"), t("common.pleaseRetry"));
+      }
+    } catch (err) {
+      inkadeNotifier.error(t("controlUi.copyFailed"), err);
+    }
+  };
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <GlobeIcon className="size-3.5 text-primary" />
-          <span className="truncate text-sm font-medium text-foreground">{site.title}</span>
+    <SettingRow
+      badge={
+        <div className="flex flex-wrap items-center gap-1.5">
           <Badge size="sm" variant={site.enabled ? "default" : "outline"}>
             {site.enabled ? t("garden.statusLive") : t("garden.statusPaused")}
           </Badge>
@@ -57,35 +87,63 @@ function PublicSiteRow({
             {site.sourceType === "space" ? t("garden.sourceSpace") : t("garden.sourceSavedView")}
           </Badge>
         </div>
-        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+      }
+      description={
+        <span className="font-mono text-[11px]">
           {`/site/${site.slug}`}
           {site.subtitle ? ` · ${site.subtitle}` : ""}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <CopyButton label={t("garden.copyUrlButton")} showLabel size="xs" value={buildGardenPublicUrl(site.slug)} variant="outline" />
-        {site.enableRss ? (
-          <CopyButton label={t("garden.copyRssButton")} showLabel size="xs" value={buildGardenRssUrl(site.slug)} variant="outline" />
-        ) : null}
-        <Button onClick={() => openExternalUrlWithHostFallback(buildGardenPublicUrl(site.slug))} size="xs" variant="ghost">
-          <ExternalLinkIcon />
-          <span>{t("garden.openPublicButton")}</span>
-        </Button>
-        <Button loading={exporting} onClick={() => onExportZip(site)} size="xs" variant="secondary">
-          <DownloadIcon />
-          <span>{t("garden.exportZipButton")}</span>
-        </Button>
-        <Button onClick={() => onEdit(site)} size="xs" variant="ghost">
+        </span>
+      }
+      title={
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <GlobeIcon className="size-3.5 shrink-0 text-primary" />
+          <span className="truncate">{site.title}</span>
+        </span>
+      }
+    >
+      <div className="flex shrink-0 items-center gap-1.5">
+        <CopyButton label={t("garden.copyUrlButton")} showLabel size="xs" value={publicUrl} variant="outline" />
+        <Button onClick={() => onEdit(site)} size="xs" variant="outline">
           <PencilIcon />
           <span>{t("garden.editButton")}</span>
         </Button>
-        <Button loading={deleting} onClick={() => onDelete(site)} size="xs" variant="destructive-outline">
-          <TrashIcon />
-          <span>{t("garden.deleteButton")}</span>
-        </Button>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.moreActions")}
+                size="icon-xs"
+                title={t("common.moreActions")}
+                variant="ghost"
+              />
+            }
+          >
+            <MoreHorizontalIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => openExternalUrlWithHostFallback(publicUrl)}>
+              <ExternalLinkIcon />
+              <span>{t("garden.openPublicButton")}</span>
+            </MenuItem>
+            {site.enableRss ? (
+              <MenuItem onClick={() => void handleCopyRss()}>
+                <RssIcon />
+                <span>{t("garden.copyRssButton")}</span>
+              </MenuItem>
+            ) : null}
+            <MenuItem disabled={exporting} onClick={() => onExportZip(site)}>
+              <DownloadIcon />
+              <span>{t("garden.exportZipButton")}</span>
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem disabled={deleting} onClick={() => onDelete(site)} variant="destructive">
+              <TrashIcon />
+              <span>{t("garden.deleteButton")}</span>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </div>
-    </div>
+    </SettingRow>
   );
 }
 
@@ -117,14 +175,8 @@ export function PublicSitesSection(): React.ReactElement {
 
   return (
     <>
-      <section className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <div className="space-y-0.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {t("garden.sectionTitle")}
-            </h2>
-            <p className="text-xs text-muted-foreground">{t("garden.sectionDesc")}</p>
-          </div>
+      <SettingsGroup
+        action={
           <Button
             onClick={() => {
               setEditingSite(null);
@@ -136,31 +188,34 @@ export function PublicSitesSection(): React.ReactElement {
             <PlusIcon />
             <span>{t("garden.createButton")}</span>
           </Button>
-        </div>
-
-        <SettingsGroup>
-          {publicSitesQuery.isPending ? <SettingsGroupSkeleton rows={2} variant="share" /> : null}
-          {!publicSitesQuery.isPending && publicSites.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-muted-foreground">{t("garden.emptyList")}</div>
-          ) : null}
-          {!publicSitesQuery.isPending && publicSites.length > 0
-            ? publicSites.map((site) => (
-                <PublicSiteRow
-                  deleting={deleteSiteMutation.isPending}
-                  exporting={exportZipMutation.isPending && exportZipMutation.variables?.id === site.id}
-                  key={site.id}
-                  onDelete={(target) => deleteSiteMutation.mutate(target.id)}
-                  onEdit={(target) => {
-                    setEditingSite(target);
-                    setGardenDialogOpen(true);
-                  }}
-                  onExportZip={(target) => exportZipMutation.mutate(target)}
-                  site={site}
-                />
-              ))
-            : null}
-        </SettingsGroup>
-      </section>
+        }
+        description={t("garden.sectionDesc")}
+        title={t("garden.sectionTitle")}
+      >
+        {publicSitesQuery.isPending ? <SettingsGroupSkeleton rows={2} variant="share" /> : null}
+        {!publicSitesQuery.isPending && publicSites.length === 0 ? (
+          <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+            <GlobeIcon className="size-4 shrink-0 text-muted-foreground/70" />
+            <span>{t("garden.emptyList")}</span>
+          </div>
+        ) : null}
+        {!publicSitesQuery.isPending && publicSites.length > 0
+          ? publicSites.map((site) => (
+              <PublicSiteRow
+                deleting={deleteSiteMutation.isPending}
+                exporting={exportZipMutation.isPending && exportZipMutation.variables?.id === site.id}
+                key={site.id}
+                onDelete={(target) => deleteSiteMutation.mutate(target.id)}
+                onEdit={(target) => {
+                  setEditingSite(target);
+                  setGardenDialogOpen(true);
+                }}
+                onExportZip={(target) => exportZipMutation.mutate(target)}
+                site={site}
+              />
+            ))
+          : null}
+      </SettingsGroup>
 
       <DigitalGardenDialog initialSite={editingSite} onOpenChange={setGardenDialogOpen} open={gardenDialogOpen} />
     </>
