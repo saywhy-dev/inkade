@@ -1,164 +1,263 @@
 import { asSpaceId, type Space } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeTemplates, useLocalFirstCreateDocument } from "@inkade/sdk/react";
+import {
+  useInkadeClient,
+  useInkadeDocuments,
+  useInkadeTemplates,
+  useLocalFirstCreateDocument,
+} from "@inkade/sdk/react";
 import { useRouterState } from "@tanstack/react-router";
+import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { DrawerCaptureSubmission } from "../features/capture/quick-capture-core.ts";
-import { resolveDefaultInboxSpaceId } from "../features/capture/quick-capture-core.ts";
-import { resolveDefaultWritableSpaceId } from "../features/shell/new-doc-draft.ts";
-import { inkadeNotifier } from "../features/shell/notifier.ts";
-import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import {
+  type DrawerCaptureSubmission,
+  extractUrlHostname,
+  lookupCaptureUrlTitle,
+  resolveDefaultInboxSpaceId,
+} from "../features/capture/quick-capture-core.ts";
 import { useAppNavigation } from "../features/shell/navigation.ts";
-import { useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
+import { resolveDefaultWritableSpaceId } from "../features/shell/new-doc-draft.ts";
+import { extractDetectedUrl } from "../features/shell/super-command-parser.ts";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import { isImeEvent } from "../lib/shortcuts.ts";
 import { useQuickCaptureMutations } from "./useQuickCaptureMutations.ts";
-import { buildQuickCaptureIngestApi } from "./quick-capture/quick-capture-ingest-api.ts";
 import {
   CAPTURE_TARGET_BY_MODE,
+  type CaptureUiState,
   INITIAL_CAPTURE_UI,
+  type QuickCaptureContextValue,
+  type QuickCaptureFormValues,
   type QuickCaptureMode,
   type QuickCapturePrefill,
   type QuickCaptureTemplateOption,
   resolveRoutePresetMode,
 } from "./quick-capture/quick-capture-types.ts";
+import { useQuickCaptureAttachments } from "./quick-capture/use-quick-capture-attachments.ts";
 import { useQuickCaptureCommit } from "./quick-capture/use-quick-capture-commit.ts";
-import { useQuickCaptureComposer } from "./quick-capture/use-quick-capture-composer.ts";
-import { useQuickCaptureDocumentCreate } from "./quick-capture/use-quick-capture-document-create.ts";
 import { useQuickCaptureFormState } from "./quick-capture/use-quick-capture-form-state.ts";
-import { useQuickCaptureTaskCreate } from "./quick-capture/use-quick-capture-task-create.ts";
 
 export interface UseQuickCaptureIngestParams {
   readonly open: boolean;
   readonly spaces: readonly Space[];
   readonly prefill: QuickCapturePrefill | null;
+  readonly createMore: boolean;
+  readonly onToggleCreateMore: (next: boolean) => void;
   readonly onClose: () => void;
 }
 
-/**
- * Composition root for the unified creation composer. Each commit surface (task / document /
- * daily capture), the composer handle, the draft guards, and the flat drawer contract live in
- * their own cohesive module; this hook only wires them together.
- */
-export function useQuickCaptureIngest({ open, spaces, prefill, onClose }: UseQuickCaptureIngestParams) {
-  const { t } = useInkadeTranslation();
-  const navigation = useAppNavigation();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const routePresetMode = useMemo(() => resolveRoutePresetMode(pathname), [pathname]);
-  const docsQuery = useActiveWorkspaceDocuments({ enabled: open });
-  const templatesQuery = useInkadeTemplates(undefined, { enabled: open });
-  const localFirstCreateDoc = useLocalFirstCreateDocument();
-  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
-  const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
-  const audioInputRef = useRef<HTMLInputElement | null>(null);
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
-  const expandInFlightRef = useRef(false);
+const BOUNDED_COMPOSER_DOCS_LIMIT = 30;
 
-  const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
-  const defaultInboxSpaceId = useMemo(
-    () => resolveDefaultInboxSpaceId(activeSpaces) ?? asSpaceId("spc_inbox"),
-    [activeSpaces],
+function assembleQuickCaptureContext(params: {
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly formState: ReturnType<typeof useQuickCaptureFormState>;
+  readonly ui: CaptureUiState;
+  readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
+  readonly activeSpaces: readonly Space[];
+  readonly defaultInboxSpaceId: NonNullable<ReturnType<typeof resolveDefaultInboxSpaceId>>;
+  readonly defaultWritableSpaceId: ReturnType<typeof resolveDefaultWritableSpaceId>;
+  readonly composerDocs: NonNullable<ReturnType<typeof useInkadeDocuments>["data"]>;
+  readonly composerTemplates: readonly QuickCaptureTemplateOption[];
+  readonly createMore: boolean;
+  readonly onToggleCreateMore: (next: boolean) => void;
+  readonly attachments: ReturnType<typeof useQuickCaptureAttachments>;
+  readonly mutations: ReturnType<typeof useQuickCaptureMutations>;
+  readonly commit: ReturnType<typeof useQuickCaptureCommit>;
+  readonly selectMode: (mode: QuickCaptureMode) => void;
+  readonly handleFormKeyDown: (event: React.KeyboardEvent<HTMLFormElement>) => void;
+  readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
+  readonly attachInputRef: React.RefObject<HTMLInputElement | null>;
+}): QuickCaptureContextValue {
+  const { formState, ui, setUi, attachments, mutations, commit } = params;
+  const values: QuickCaptureFormValues = formState.watchedValues;
+  const detectedUrl = extractDetectedUrl(values.sourceUrl, values.text);
+  const hasDraftContent = Boolean(
+    values.title.trim() || values.text.trim() || values.sourceUrl.trim() || values.tagsText.trim() || attachments.items.length > 0,
   );
-  const defaultWritableSpaceId = useMemo(
-    () => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId),
-    [activeSpaces, prefill?.spaceId],
-  );
-  const composerTemplates = useMemo<QuickCaptureTemplateOption[]>(
-    () => (templatesQuery.data ?? []).map((tpl) => ({
-      id: tpl.id,
-      name: tpl.name,
-      description: tpl.description,
-      contentMarkdown: tpl.contentMarkdown,
-    })),
-    [templatesQuery.data],
-  );
-  const formState = useQuickCaptureFormState({
-    open, prefill, defaultInboxSpaceId, defaultWritableSpaceId, setUi, routePresetMode,
-  });
-  const { form, getValues, setValue } = formState;
 
-  const composer = useQuickCaptureComposer({
-    t, getValues, setValue, composerRef, setUi, composerTemplates,
-  });
-  const { insertMarkdownAtCursor, readLiveMarkdown } = composer;
-
-  const toSubmission = useCallback((): DrawerCaptureSubmission => {
-    const values = getValues();
-    const liveMarkdown = readLiveMarkdown();
-    return {
+  return {
+    draft: {
+      form: formState.form,
+      mode: values.mode,
       target: CAPTURE_TARGET_BY_MODE[values.mode],
       spaceId: values.spaceId,
-      text: liveMarkdown.trim() ? liveMarkdown : values.text,
+      title: values.title,
+      text: values.text,
       sourceUrl: values.sourceUrl,
       tagsText: values.tagsText,
       captureAsTodo: values.captureAsTodo,
       markForAde: values.markForAde,
-    };
-  }, [getValues, readLiveMarkdown]);
-
-  const mutations = useQuickCaptureMutations({
-    defaultInboxSpaceId, defaultWritableSpaceId, ingestSpaceId: ui.ingestSpaceId,
-    getValues: toSubmission,
-    onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })),
-    onAudioTranscribed: insertMarkdownAtCursor, onClose,
-  });
-
-  const confirmEmptyDraft = useCallback(() => {
-    form.setError("text", { type: "required", message: t("dialogs.quickCaptureEmptyError") });
-    inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
-  }, [form, t]);
-
-  const consumeExpandInFlight = useCallback((): boolean => {
-    const pending = expandInFlightRef.current;
-    expandInFlightRef.current = false;
-    return pending;
-  }, []);
-
-  const resetComposer = useCallback(() => {
-    const values = getValues();
-    composerRef.current?.setContent("");
-    form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
-    setUi((prev) => ({ ...prev, ingestedResult: null, showUrlField: false }));
-    const isTitleMode = values.mode === "note" || values.mode === "task";
-    if (isTitleMode) titleInputRef.current?.focus();
-    else composerRef.current?.focus();
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => {
-        if (isTitleMode) {
-          if (titleInputRef.current?.isConnected) titleInputRef.current.focus();
-        } else {
-          composerRef.current?.focus();
-        }
-      });
-    }
-    inkadeNotifier.success(t("composer.createMoreDone"));
-  }, [form, getValues, t]);
-
-  const taskCreate = useQuickCaptureTaskCreate({
-    t, getValues, readLiveMarkdown, defaultWritableSpaceId, flagEmptyDraft: confirmEmptyDraft,
-    navigation, onClose, openDispatchAdeDialog,
-  });
-  const documentCreate = useQuickCaptureDocumentCreate({
-    t, getValues, readLiveMarkdown, defaultInboxSpaceId, defaultWritableSpaceId,
-    localFirstCreateDoc, navigation, onClose, openDispatchAdeDialog, expandInFlightRef,
-  });
-  const commit = useQuickCaptureCommit({
-    form, getValues, readLiveMarkdown, toSubmission, mutations, navigation,
-    resetComposer, confirmEmptyDraft, consumeExpandInFlight,
-    taskPending: taskCreate.createTaskMutation.isPending,
-    uploadingImage: ui.uploadingImage,
-    runTaskCreate: taskCreate.runTaskCreate,
-    createDocumentInline: documentCreate.createDocumentInline,
-    handleExpandToFullDraft: documentCreate.handleExpandToFullDraft,
-  });
-
-  return buildQuickCaptureIngestApi({
-    ui, setUi, formState, activeSpaces, defaultInboxSpaceId, defaultWritableSpaceId,
-    composerDocs: docsQuery.activeDocs, composerTemplates, mutations, composer,
-    taskCreate, documentCreate, commit, audioInputRef, titleInputRef, composerRef,
-  });
+      priority: values.priority,
+      scheduledDate: values.scheduledDate,
+      scheduledSlot: values.scheduledSlot,
+      docKind: values.docKind,
+      templateId: values.templateId,
+      activeSpaces: params.activeSpaces,
+      defaultInboxSpaceId: params.defaultInboxSpaceId,
+      defaultWritableSpaceId: params.defaultWritableSpaceId,
+      composerDocs: params.composerDocs,
+      composerTemplates: params.composerTemplates,
+      showUrlField: ui.showUrlField,
+      showTagsField: ui.showTagsField,
+      ingestSpaceId: ui.ingestSpaceId,
+      ingestedResult: ui.ingestedResult,
+      detectedUrl,
+      detectedDomain: extractUrlHostname(detectedUrl),
+      hasDraftContent,
+      isDraggingFiles: ui.isDraggingFiles,
+      createMore: params.createMore,
+      createdFeedback: commit.createdFeedback,
+      submitPending: mutations.submitPending || commit.taskPending,
+      ingestUrlPending: mutations.ingestUrlMutation.isPending,
+      transcribingAudio: mutations.transcribeAudioMutation.isPending,
+    },
+    attachments: {
+      items: attachments.items,
+      uploading: attachments.uploading,
+      singlePdfCandidate: attachments.singlePdfCandidate,
+      importingPdf: attachments.importingPdf,
+    },
+    actions: {
+      setShowUrlField: (val) => setUi((p) => ({ ...p, showUrlField: typeof val === "function" ? val(p.showUrlField) : val })),
+      setShowTagsField: (val) => setUi((p) => ({ ...p, showTagsField: typeof val === "function" ? val(p.showTagsField) : val })),
+      setIngestSpaceId: (ingestSpaceId) => setUi((p) => ({ ...p, ingestSpaceId })),
+      setIngestedResult: (ingestedResult) => setUi((p) => ({ ...p, ingestedResult })),
+      setIsDraggingFiles: (isDraggingFiles) => setUi((p) => ({ ...p, isDraggingFiles })),
+      selectMode: params.selectMode,
+      toggleCreateMore: params.onToggleCreateMore,
+      applyTemplate: commit.applyTemplate,
+      uploadFiles: attachments.uploadFiles,
+      removeAttachment: attachments.removeAttachment,
+      insertAttachmentInline: attachments.insertAttachmentInline,
+      importSinglePdfAsStudy: attachments.importSinglePdfAsStudy,
+      clearAttachments: attachments.clearAttachments,
+      handleComposerUploadFile: attachments.handleComposerUploadFile,
+      handleComposerIngestUrl: async (url) => {
+        const res = await mutations.ingestUrlMutation.mutateAsync(url);
+        return { title: res.document.title, docId: res.document.id };
+      },
+      handleComposerFetchUrlTitle: (url) => lookupCaptureUrlTitle(params.client, url),
+      onIngestUrl: (url) => mutations.ingestUrlMutation.mutate(url),
+      onTranscribeAudio: (file) => mutations.transcribeAudioMutation.mutate({ file, target: values.mode === "daily" ? "daily" : "clip" }),
+      handleCreateIntent: commit.handleCreateIntent,
+      handleCaptureSubmit: commit.handleCaptureSubmit,
+      handleExpandToFullDraft: commit.handleExpandToFullDraft,
+      resetAfterCreate: commit.resetAfterCreate,
+      consumeExpandInFlight: commit.consumeExpandInFlight,
+      handleFormKeyDown: params.handleFormKeyDown,
+      titleInputRef: params.titleInputRef,
+      composerRef: params.composerRef,
+      attachInputRef: params.attachInputRef,
+    },
+  };
 }
 
-export type QuickCaptureIngest = ReturnType<typeof useQuickCaptureIngest>;
-export type { QuickCaptureMode, QuickCapturePrefill };
+function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: QuickCapturePrefill | null) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const routePresetMode = useMemo(() => resolveRoutePresetMode(pathname), [pathname]);
+  const docsQuery = useInkadeDocuments({ limit: BOUNDED_COMPOSER_DOCS_LIMIT }, { enabled: open });
+  const templatesQuery = useInkadeTemplates(undefined, { enabled: open });
+  const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
+  const composerDocs = useMemo(() => (docsQuery.data ?? []).filter((doc) => doc.trashedAt === null), [docsQuery.data]);
+  const defaultInboxSpaceId = useMemo(() => resolveDefaultInboxSpaceId(activeSpaces) ?? asSpaceId("spc_inbox"), [activeSpaces]);
+  const defaultWritableSpaceId = useMemo(() => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId), [activeSpaces, prefill?.spaceId]);
+  const composerTemplates = useMemo<QuickCaptureTemplateOption[]>(
+    () => (templatesQuery.data ?? []).map((tpl) => ({ id: tpl.id, name: tpl.name, description: tpl.description, contentMarkdown: tpl.contentMarkdown })),
+    [templatesQuery.data],
+  );
+  return { routePresetMode, activeSpaces, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
+}
+
+/**
+ * Composition root for the unified creation composer. Projects state into the 3-slice
+ * `QuickCaptureContextValue` (`draft`, `attachments`, `actions`) while keeping workspace
+ * document querying bounded (`limit: 30`) so opening QuickCapture stays instant at scale.
+ */
+export function useQuickCaptureIngest({
+  open,
+  spaces,
+  prefill,
+  createMore,
+  onToggleCreateMore,
+  onClose,
+}: UseQuickCaptureIngestParams): QuickCaptureContextValue {
+  const client = useInkadeClient();
+  const navigation = useAppNavigation();
+  const localFirstCreateDoc = useLocalFirstCreateDocument();
+  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
+  const catalogs = useComposerCatalogs(open, spaces, prefill);
+
+  const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+  const expandInFlightRef = useRef(false);
+
+  const formState = useQuickCaptureFormState({
+    open, prefill, defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId, setUi, routePresetMode: catalogs.routePresetMode,
+  });
+  const { form, getValues, setValue } = formState;
+
+  const insertMarkdownAtCursor = useCallback((snippet: string) => {
+    if (composerRef.current) {
+      composerRef.current.insertText(snippet);
+      setValue("text", composerRef.current.flushMarkdown(), { shouldDirty: true, shouldValidate: true });
+      return;
+    }
+    const prev = getValues("text");
+    setValue("text", prev ? `${prev}\n${snippet}` : snippet, { shouldDirty: true, shouldValidate: true });
+  }, [getValues, setValue]);
+
+  const attachments = useQuickCaptureAttachments({
+    getValues, insertMarkdownAtCursor, defaultInboxSpaceId: catalogs.defaultInboxSpaceId,
+    defaultWritableSpaceId: catalogs.defaultWritableSpaceId, expandInFlightRef, navigation, onClose,
+  });
+
+  const toSubmission = useCallback((liveMarkdown?: string): DrawerCaptureSubmission => {
+    const values = getValues();
+    const resolvedMarkdown = liveMarkdown ?? composerRef.current?.flushMarkdown() ?? values.text;
+    return {
+      target: CAPTURE_TARGET_BY_MODE[values.mode], spaceId: values.spaceId, title: values.title,
+      text: resolvedMarkdown.trim() ? resolvedMarkdown : values.text, sourceUrl: values.sourceUrl,
+      tagsText: values.tagsText, captureAsTodo: values.captureAsTodo, markForAde: values.markForAde,
+    };
+  }, [getValues]);
+
+  const mutations = useQuickCaptureMutations({
+    defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    ingestSpaceId: ui.ingestSpaceId, getValues: () => toSubmission(),
+    getReadyAttachments: attachments.getReadyAttachments, onClearAttachments: attachments.clearAttachments,
+    onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onAudioTranscribed: insertMarkdownAtCursor, onClose,
+  });
+
+  const resetUiAfterCreate = useCallback(() => { setUi((prev) => ({ ...prev, ingestedResult: null, showUrlField: false })); }, []);
+
+  const commit = useQuickCaptureCommit({
+    form, getValues, setValue, composerRef, titleInputRef, composerTemplates: catalogs.composerTemplates,
+    defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    localFirstCreateDoc, navigation, openDispatchAdeDialog, expandInFlightRef, onResetUiAfterCreate: resetUiAfterCreate,
+    onClose, getReadyAttachments: attachments.getReadyAttachments, bindReadyAttachments: attachments.bindReadyAttachments,
+    clearAttachments: attachments.clearAttachments, attachmentsUploading: attachments.uploading,
+    importingPdf: attachments.importingPdf, submitPending: mutations.submitPending, submitCapture: mutations.submitCapture, toSubmission,
+  });
+
+  const selectMode = useCallback((mode: QuickCaptureMode) => { form.setValue("mode", mode, { shouldDirty: true }); }, [form]);
+  const handleFormKeyDown = useCallback((event: React.KeyboardEvent<HTMLFormElement>) => {
+    if (!isImeEvent(event.nativeEvent) && (event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void commit.handleCreateIntent("create");
+    }
+  }, [commit]);
+
+  return useMemo<QuickCaptureContextValue>(
+    () =>
+      assembleQuickCaptureContext({
+        client, formState, ui, setUi, ...catalogs, createMore, onToggleCreateMore,
+        attachments, mutations, commit, selectMode, handleFormKeyDown, titleInputRef, composerRef, attachInputRef,
+      }),
+    [attachments, catalogs, client, commit, createMore, formState, handleFormKeyDown, mutations, onToggleCreateMore, selectMode, ui],
+  );
+}
+
+export type { QuickCapturePrefill };
 export { useQuickCaptureFormState } from "./quick-capture/use-quick-capture-form-state.ts";

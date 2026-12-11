@@ -2,6 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
 import { asDocumentId, asHighlightId, sha256Hex } from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import type {
   AutoMergeReviewRecord,
   DeadLetterRecord,
@@ -10,11 +11,25 @@ import type {
   SyncEngineState,
 } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
-import { act } from "react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, useState } from "react";
+import { AppShell } from "../../components/AppShell.tsx";
+import { AuthGate } from "../../components/AuthGate.tsx";
+import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
+import { resetInkadeClient } from "../../lib/api.ts";
+import { resetPwaUpdateStateForTesting } from "../../lib/pwa-update.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import { clearCachedSessionSnapshot, clearSessionHintCookie } from "../../lib/session-snapshot.ts";
 import { OfflineSyncSettings } from "../../pages/settings/OfflineSyncSettings.tsx";
-import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories.ts";
-import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import {
   AccountSwitchGuardDialog,
   AuthSyncBanner,
@@ -134,6 +149,11 @@ describe("Wave 3C Sync UI Components", () => {
     if (prevStorageDesc) {
       Object.defineProperty(globalThis.navigator, "storage", prevStorageDesc);
     }
+    sessionConnectivityStore.resetForTests();
+    resetPwaUpdateStateForTesting();
+    clearCachedSessionSnapshot();
+    clearSessionHintCookie();
+    resetInkadeClient();
     harness?.cleanup();
     harness = null;
   });
@@ -892,5 +912,403 @@ describe("Wave 3C Sync UI Components", () => {
     expect(engineStateRefsMatch).toBe(true);
     expect(renderCount).toBeLessThan(10);
     expect(container.querySelector('[data-testid="web-sync-probe"]')?.textContent).toBeTruthy();
+  });
+
+  it("WebSyncProvider bridges BOTH session_expired and token_revoked into sessionConnectivityStore without invalidating whoami on session_expired", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    let whoamiCalls = 0;
+    let syncAuthFailure: "none" | "session_expired" | "token_revoked" = "session_expired";
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        whoamiCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_sync_1",
+              scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+              visibleSpaces: [],
+              effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/sync/") && syncAuthFailure !== "none") {
+        const code = syncAuthFailure === "token_revoked" ? "TOKEN_REVOKED" : "SESSION_EXPIRED";
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code, message: `${code} from sync` } }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_sync_1",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+    });
+    const whoamiQuery = queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() });
+    expect(whoamiQuery).toBeDefined();
+
+    let capturedCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+    function Probe() {
+      capturedCtx = useOptionalWebSyncContext();
+      return <div data-testid="sync-bridge-probe">{capturedCtx?.snapshot.syncState.phase ?? "none"}</div>;
+    }
+
+    mounted = await renderWithApp(
+      <WebSyncProvider client={client} queryClient={queryClient}>
+        <Probe />
+      </WebSyncProvider>,
+      { container, client, queryClient },
+    );
+
+    await waitForCondition(
+      () => sessionConnectivityStore.getState().syncAuthAction?.kind === "session_expired",
+      { label: "session_expired synced into sessionConnectivityStore" },
+    );
+    expect(sessionConnectivityStore.getState().phase).toBe("auth_expired");
+    expect(whoamiQuery!.state.isInvalidated).toBe(false);
+    expect(whoamiCalls).toBe(0);
+
+    // Recover sync, then verify token_revoked DOES propagate AND invalidates whoami
+    syncAuthFailure = "none";
+    await act(async () => {
+      await capturedCtx!.runtime.resumeAfterRelogin();
+    });
+    await waitForCondition(() => sessionConnectivityStore.getState().syncAuthAction === null, {
+      label: "syncAuthAction cleared after resumeAfterRelogin",
+    });
+
+    syncAuthFailure = "token_revoked";
+    await act(async () => {
+      await capturedCtx!.triggerSyncNow().catch(() => undefined);
+    });
+    await waitForCondition(
+      () => sessionConnectivityStore.getState().syncAuthAction?.kind === "token_revoked",
+      { label: "token_revoked synced into sessionConnectivityStore" },
+    );
+    expect(sessionConnectivityStore.getState().phase).toBe("auth_revoked");
+    expect(whoamiQuery!.state.isInvalidated).toBe(true);
+  });
+
+  it("Triple-Banner Prevention Regression: simultaneous authOfflineFallback + realtimeState=fatal + session_expired renders ONLY ONE auth_expired banner and supports in-place relogin", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const origScrollTo = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    window.scrollTo = () => {};
+
+    let sessionExpired = false;
+    let sseMode: "open" | "fatal" = "fatal";
+    let sseOpenCount = 0;
+    let signInCalls = 0;
+    let whoamiCallsAfterRelogin = 0;
+    let reloginCompleted = false;
+
+    const whoamiPayload = {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_triple_1",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedKinds: null, denyHardDelete: false },
+    };
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ initialized: true, authMode: "better-auth", allowSignup: false }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/auth/sign-in/email")) {
+        signInCalls += 1;
+        sessionExpired = false;
+        sseMode = "open";
+        reloginCompleted = true;
+        return Promise.resolve(
+          new Response(JSON.stringify({ user: { id: "usr_triple_1" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/whoami")) {
+        if (reloginCompleted) whoamiCallsAfterRelogin += 1;
+        if (sessionExpired) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "SESSION_EXPIRED", message: "Expired" } }), {
+              status: 401,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(whoamiPayload), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/events")) {
+        sseOpenCount += 1;
+        if (sseMode === "fatal") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "SSE fatal" } }), {
+              status: 403,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(new ReadableStream(), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/")) {
+        if (sessionExpired) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "SESSION_EXPIRED", message: "Sync 401" } }), {
+              status: 401,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.includes("/api/v1/sync/pull")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                mode: "delta",
+                syncEpoch: "ep_1",
+                nextSeq: 1,
+                hasMore: false,
+                entities: [],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ applied: [], conflicts: [], rejected: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ spaces: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+        );
+      }
+      if (url.includes("/api/v1/saved-views")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ savedViews: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const queryClient = createTestQueryClient();
+    let capturedSyncCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+
+    function DraftDocumentPage() {
+      const [draft, setDraft] = useState("Keep my unsaved draft!");
+      capturedSyncCtx = useOptionalWebSyncContext();
+      return (
+        <div data-testid="doc-editor-page">
+          <input
+            aria-label="Draft content"
+            data-testid="unsaved-draft-input"
+            onChange={(e) => setDraft(e.target.value)}
+            value={draft}
+          />
+        </div>
+      );
+    }
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <AuthGate>
+          <WebSyncProvider client={client} queryClient={queryClient}>
+            <AppShell />
+          </WebSyncProvider>
+        </AuthGate>
+      ),
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: DraftDocumentPage,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([docRoute]),
+      history: createMemoryHistory({ initialEntries: ["/docs/doc_unsaved"] }),
+    });
+
+    try {
+      mounted = await renderWithApp(<RouterProvider router={router} />, {
+        container,
+        client,
+        queryClient,
+      });
+
+      await waitForCondition(
+        () =>
+          container.querySelector('[data-testid="doc-editor-page"]') !== null &&
+          capturedSyncCtx !== null &&
+          sessionConnectivityStore.getState().realtimeState === "fatal",
+        { label: "shell mounted on /docs/doc_unsaved with SSE fatal" },
+      );
+
+      // Enqueue a local outbox mutation so we prove 100% outbox preservation across relogin
+      await act(async () => {
+        await capturedSyncCtx!.runtime.outboxStore.enqueue({
+          mutationId: "mut_keep_1",
+          clientId: "cli_1",
+          clientSeq: 1,
+          partitionKey: "doc:doc_unsaved",
+          dependsOn: [],
+          op: {
+            kind: "document.patch_meta",
+            entityId: asDocumentId("doc_unsaved"),
+            patch: { title: "Unsaved Local Title" },
+          },
+          status: "pending",
+          retryCount: 0,
+          nextRetryAt: 0,
+          createdAt: WEB_TEST_ISO,
+          updatedAt: WEB_TEST_ISO,
+        });
+      });
+
+      // Trigger all 3 failure signals simultaneously:
+      // 1) realtimeState = "fatal" (already fatal from SSE)
+      // 2) SyncEngine 401 SESSION_EXPIRED -> syncAuthAction = { kind: "session_expired" }
+      // 3) authOfflineFallback = true
+      sessionExpired = true;
+      await act(async () => {
+        await capturedSyncCtx!.triggerSyncNow().catch(() => undefined);
+      });
+      act(() => {
+        setAuthOfflineFallbackActive(true);
+      });
+
+      await waitForCondition(
+        () => {
+          const state = sessionConnectivityStore.getState();
+          return (
+            state.authOfflineFallback &&
+            state.syncAuthAction?.kind === "session_expired" &&
+            container.querySelectorAll('[data-testid="global-status-banner"]').length === 1
+          );
+        },
+        { label: "all 3 simultaneous failure signals active and collapsed to 1 global banner" },
+      );
+
+      // Assert Budget = 1: EXACTLY ONE banner, kind="auth_expired", zero legacy stacked banners
+      const banners = container.querySelectorAll('[data-testid="global-status-banner"]');
+      expect(banners.length).toBe(1);
+      expect(banners[0]?.getAttribute("data-banner-kind")).toBe("auth_expired");
+      expect(container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      expect(container.querySelector('[data-testid="auth-sync-expired-banner"]')).toBeNull();
+
+      // Current route & unsaved draft & outbox stay 100% preserved
+      expect(router.state.location.pathname).toBe("/docs/doc_unsaved");
+      const draftInput = container.querySelector<HTMLInputElement>('[data-testid="unsaved-draft-input"]');
+      expect(draftInput?.value).toBe("Keep my unsaved draft!");
+      expect((await capturedSyncCtx!.runtime.outboxStore.listMutations({ status: "pending" })).length).toBe(1);
+
+      const sseCountBeforeRelogin = sseOpenCount;
+
+      // Click relogin action -> opens reauth-modal-dialog IN PLACE
+      const reloginBtn = Array.from(banners[0]!.querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent?.includes("Sign in & resume"),
+      );
+      expect(reloginBtn).toBeDefined();
+      await act(async () => {
+        reloginBtn!.click();
+        await Promise.resolve();
+      });
+
+      const modal = await waitForCondition(
+        () => document.body.querySelector<HTMLElement>('[data-testid="reauth-modal-dialog"]'),
+        { label: "reauth-modal-dialog opened in place" },
+      );
+      const emailInput = await waitForCondition(
+        () => modal.querySelector<HTMLInputElement>('input[type="email"]'),
+        { label: "compact SignInView email input rendered inside reauth modal" },
+      );
+      const passwordInput = modal.querySelector<HTMLInputElement>('input[type="password"]')!;
+
+      await act(async () => {
+        const win = emailInput.ownerDocument.defaultView ?? window;
+        const descriptor = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
+        descriptor?.set?.call(emailInput, "alice@inkade.test");
+        emailInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+        emailInput.dispatchEvent(new win.Event("change", { bubbles: true }));
+        descriptor?.set?.call(passwordInput, "correct-horse-battery-staple");
+        passwordInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+        passwordInput.dispatchEvent(new win.Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+
+      const submitBtn = modal.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => {
+        submitBtn.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () =>
+          document.body.querySelector('[data-testid="reauth-modal-dialog"]') === null &&
+          container.querySelectorAll('[data-testid="global-status-banner"]').length === 0 &&
+          sessionConnectivityStore.getState().phase === "online",
+        { label: "in-place relogin succeeded, closed modal, cleared banner, and restored online phase" },
+      );
+
+      expect(signInCalls).toBe(1);
+      expect(whoamiCallsAfterRelogin).toBeGreaterThanOrEqual(1);
+      expect(sseOpenCount).toBeGreaterThan(sseCountBeforeRelogin);
+      expect(router.state.location.pathname).toBe("/docs/doc_unsaved");
+      expect(
+        container.querySelector<HTMLInputElement>('[data-testid="unsaved-draft-input"]')?.value,
+      ).toBe("Keep my unsaved draft!");
+      // Outbox was preserved through 401 and resumed cleanly after relogin
+      expect(capturedSyncCtx!.snapshot.authAction).toBeNull();
+    } finally {
+      if (origScrollTo) Object.defineProperty(globalThis, "scrollTo", origScrollTo);
+      else delete (globalThis as Record<string, unknown>).scrollTo;
+    }
   });
 });

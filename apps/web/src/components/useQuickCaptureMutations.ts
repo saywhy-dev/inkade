@@ -32,11 +32,19 @@ import { clearQuickCaptureDraft } from "../features/capture/quick-capture-storag
 import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 
+import {
+  bindQuickCaptureAttachments,
+  formatUninsertedAttachmentLinks,
+  type ReadyComposerAttachment,
+} from "./quick-capture/quick-capture-types.ts";
+
 export interface UseQuickCaptureMutationsParams {
   readonly defaultInboxSpaceId: SpaceId;
   readonly defaultWritableSpaceId: SpaceId;
   readonly ingestSpaceId: SpaceId | "";
   readonly getValues: () => DrawerCaptureSubmission;
+  readonly getReadyAttachments?: (() => readonly ReadyComposerAttachment[]) | undefined;
+  readonly onClearAttachments?: (() => void) | undefined;
   readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
   readonly onAudioTranscribed: (text: string) => void;
   readonly onClose: () => void;
@@ -122,6 +130,7 @@ async function executeLocalFirstDrawerCapture(ctx: {
   readonly defaultInboxSpaceId: SpaceId;
   readonly defaultWritableSpaceId: SpaceId;
   readonly defaultTitle: string;
+  readonly readyAttachments: readonly ReadyComposerAttachment[];
   readonly client: ReturnType<typeof useInkadeClient>;
   readonly queryClient: QueryClient;
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
@@ -129,11 +138,17 @@ async function executeLocalFirstDrawerCapture(ctx: {
   readonly localFirstDailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
   readonly localFirstOutlineBatch: ReturnType<typeof useLocalFirstOutlineBatch>;
 }): Promise<{ readonly mode: "daily" | "doc"; readonly docId: DocumentId | null; readonly nodeId: OutlineNodeId | null; readonly title: string }> {
-  const { values, trimmed, todayDate, isOffline, client, queryClient, syncCtx } = ctx;
+  const { values, trimmed, todayDate, isOffline, client, queryClient, syncCtx, readyAttachments } = ctx;
+  const attachmentLinks = formatUninsertedAttachmentLinks(readyAttachments);
   if (values.target === "daily") {
+    const dailyText = attachmentLinks
+      ? trimmed
+        ? `${trimmed}${trimmed.includes("\n") ? "\n" : " "}${attachmentLinks}`
+        : attachmentLinks
+      : trimmed;
     const isTodo = values.captureAsTodo || values.markForAde;
     const prepared = prepareDailyCapture({
-      markdown: trimmed,
+      markdown: dailyText,
       suffixMarkdown: resolveDailyCaptureSuffix(values),
       isTodo,
       tempIdPrefix: "qc_",
@@ -150,7 +165,7 @@ async function executeLocalFirstDrawerCapture(ctx: {
           mode: "daily",
           docId: res.documentId,
           nodeId: prepared.firstTempId ? (res.tempIdMap[prepared.firstTempId] ?? null) : null,
-          title: truncateText(trimmed, 80),
+          title: truncateText(dailyText, 80),
         };
       }
     }
@@ -158,11 +173,12 @@ async function executeLocalFirstDrawerCapture(ctx: {
       date: todayDate,
       input: { contentMarkdown: prepared.singleLineMarkdown, checked: isTodo ? false : null },
     });
-    return { mode: "daily", docId: appended.documentId, nodeId: appended.node.id, title: truncateText(trimmed, 80) };
+    return { mode: "daily", docId: appended.documentId, nodeId: appended.node.id, title: truncateText(dailyText, 80) };
   }
 
   const targetSpaceId = resolveDrawerTargetSpaceId(values, ctx.defaultInboxSpaceId, ctx.defaultWritableSpaceId);
-  const title = inferCaptureTitle(trimmed, undefined, ctx.defaultTitle, 72);
+  const titleFallback = readyAttachments[0]?.filename ?? ctx.defaultTitle;
+  const title = inferCaptureTitle(trimmed, values.title, titleFallback, 72);
   const created = await ctx.localFirstCreateDoc.mutateAsync({
     spaceId: targetSpaceId,
     kind: values.target === "space" ? "article" : "clip",
@@ -241,7 +257,8 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
   const submitCapture = useCallback(
     async (values: DrawerCaptureSubmission) => {
       const trimmed = values.text.trim();
-      if (!trimmed) {
+      const readyAttachments = params.getReadyAttachments?.() ?? [];
+      if (!trimmed && readyAttachments.length === 0) {
         inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
         return;
       }
@@ -250,9 +267,14 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         const result = await executeLocalFirstDrawerCapture({
           values, trimmed, todayDate: getTodayDailyDate(), isOffline,
           defaultInboxSpaceId: params.defaultInboxSpaceId, defaultWritableSpaceId: params.defaultWritableSpaceId,
-          defaultTitle: t("dialogs.defaultCaptureTitle"), client, queryClient, syncCtx,
+          defaultTitle: t("dialogs.defaultCaptureTitle"), readyAttachments, client, queryClient, syncCtx,
           localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
         });
+        if (result.docId && !isOffline && readyAttachments.length > 0) {
+          const bindFailures = await bindQuickCaptureAttachments(client, result.docId, readyAttachments);
+          if (bindFailures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
+          await Promise.all(inkadeInvalidations.documentChanged(queryClient, { documentId: result.docId }));
+        }
         const desc = values.markForAde ? t("dialogs.queuedForAdeHint") : undefined;
         let successTitle = t("dialogs.savedToInbox");
         if (isOffline) successTitle = t("desktop.offlineQueuedStatus");
@@ -261,6 +283,7 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         // The document is committed at this point: close the drawer and drop the draft before the
         // secondary ADE binding, so a failed binding can never look like a failed capture.
         clearQuickCaptureDraft();
+        params.onClearAttachments?.();
         params.onClose();
         if (values.markForAde && result.docId && !isOffline) {
           const bound = await attachCaptureAdeBinding({
@@ -270,7 +293,7 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
               docId: result.docId,
               nodeId: result.nodeId,
               title: result.title,
-              excerpt: truncateText(trimmed, 240),
+              excerpt: truncateText(trimmed || result.title, 240),
             },
           });
           if (!bound) inkadeNotifier.error(t("quickCapture.adeBindingFailed"));

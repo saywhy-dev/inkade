@@ -128,6 +128,13 @@ export function InspectorDocumentInfoSection({
         {t("inspector.infoTitle")}
       </p>
       <div className="flex items-center justify-between gap-2">
+        <span className="text-muted-foreground">{t("inspector.kindLabel")}</span>
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <DocumentKindIcon kind={doc.kind} size="xs" />
+          <span>{getDocumentKindLabel(doc.kind, t)}</span>
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-2">
         <span className="text-muted-foreground">{t("inspector.infoUpdated")}</span>
         <span className="font-mono text-[11px] tabular-nums text-foreground">
           {formatInspectorTimestamp(doc.updatedAt)}

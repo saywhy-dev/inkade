@@ -1,17 +1,17 @@
 import type {
+  AttachmentRecord,
   DocumentId,
   DocumentRecord,
+  DocumentStatus,
   DocumentSummary,
   PropertyFieldDefinition,
   Space,
   SpaceId,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
-import { useInkadeTranslation } from "@inkade/i18n";
 import { Popover, PopoverPopup } from "@inkade/ui";
-import { AlertTriangleIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import {
   InlineDocumentTitle,
@@ -19,10 +19,12 @@ import {
   type InlineDocumentTitleHandle,
 } from "../shell/InlineDocumentTitle.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
+import { DocumentHeroAttachmentsTray } from "./DocumentAttachmentsStrip.tsx";
 import { DocumentHeaderActionRow } from "./DocumentHeaderActionRow.tsx";
 import { DocumentHeaderTitle } from "./DocumentHeaderTitle.tsx";
+import { DocumentHeroIdentityControls } from "./DocumentHeroIdentityControls.tsx";
+import { DocumentPropertiesGrid } from "./DocumentPropertiesGrid.tsx";
 import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
-import { getMissingRequiredSchemaFields } from "./inspector/helpers.ts";
 import type { SplitMode } from "./types.ts";
 
 export interface DocumentHeaderBarProps {
@@ -35,6 +37,11 @@ export interface DocumentHeaderBarProps {
     readonly schemaFields: readonly PropertyFieldDefinition[];
     readonly workspaceDocs: readonly DocumentSummary[];
   };
+  readonly attachments?: {
+    readonly items: readonly AttachmentRecord[];
+    readonly baseUrl: string;
+    readonly onDownload?: ((event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord) => void) | undefined;
+  } | undefined;
   readonly draft: {
     readonly sessionKey?: string | undefined;
     readonly isUnmaterialized?: boolean | undefined;
@@ -55,6 +62,7 @@ export interface DocumentHeaderBarProps {
     readonly splitMode: SplitMode;
     readonly tocCount: number;
     readonly shareViewerContext: boolean;
+    readonly annotationsCount?: number | undefined;
   };
   readonly save: {
     readonly isDirty: boolean;
@@ -71,12 +79,14 @@ export interface DocumentHeaderBarProps {
   };
   readonly navActions: {
     readonly onNavigateLibrary: () => void;
+    readonly onNavigateTag?: ((tag: string) => void) | undefined;
     readonly onBackToList?: (() => void) | undefined;
     readonly onNavigateSpace: (spaceId: SpaceId) => void;
     readonly onNavigateDocument: (docId: DocumentId) => void;
     readonly onToggleListPane?: (() => void) | undefined;
     readonly onOpenMobileToc: () => void;
     readonly onOpenInspectorProperties: () => void;
+    readonly onOpenAnnotations?: (() => void) | undefined;
     readonly onFocusEditorStart?: (() => void) | undefined;
   };
   readonly docActions: {
@@ -97,6 +107,9 @@ export interface DocumentHeaderBarProps {
     readonly onMoveSpace: (spaceId: SpaceId) => void;
     readonly onUpdateTags: (nextTags: readonly string[]) => void;
     readonly onUpdateProps: (next: Record<string, unknown> | null) => void;
+    readonly onUpdateIdentity?:
+      | ((patch: { readonly icon?: string | null | undefined; readonly docStatus?: DocumentStatus | null | undefined }) => void)
+      | undefined;
     readonly onExportMd: () => void;
     readonly onExportHtml: () => void;
     readonly onExportDocx: () => void;
@@ -109,6 +122,7 @@ export function DocumentHeaderBar({
   part = "all",
   doc,
   space,
+  attachments,
   draft,
   view,
   save,
@@ -116,11 +130,11 @@ export function DocumentHeaderBar({
   navActions,
   docActions,
 }: DocumentHeaderBarProps): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
   const actionsAnchorRef = useRef<HTMLDivElement | null>(null);
+  const [attachmentsTrayOpen, setAttachmentsTrayOpen] = useState(false);
+  const [propsComposerOpen, setPropsComposerOpen] = useState(false);
   if (!doc) return null;
 
-  const missingRequiredFields = getMissingRequiredSchemaFields(doc, space.schemaFields);
   const headerTitle = <DocumentHeaderTitle doc={doc} navActions={navActions} save={save} space={space} view={view} />;
   const headerActions = !view.hideHeaderActions ? (
     <DocumentHeaderActionRow
@@ -157,9 +171,15 @@ export function DocumentHeaderBar({
 
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
   const effectiveHeroReadOnly = view.isReadOnly || (supportsDirectMarkdown && !view.editing);
+  const attachmentItems = attachments?.items ?? [];
 
   const heroSection = (
-    <header className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
+    <header className="group/hero flex flex-col gap-1.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
+      <DocumentHeroIdentityControls
+        doc={doc}
+        isReadOnly={effectiveHeroReadOnly}
+        onUpdateIdentity={docActions.onUpdateIdentity}
+      />
       <InlineDocumentTitle
         allowEmpty={!doc.dailyDate}
         documentId={doc.id}
@@ -173,27 +193,38 @@ export function DocumentHeaderBar({
       />
       <InlineDocumentMetaStrip
         activeSpaces={space.activeSpaces}
+        attachmentsCount={attachmentItems.length}
+        attachmentsOpen={attachmentsTrayOpen}
         doc={doc}
         isReadOnly={effectiveHeroReadOnly}
         onChangeSpace={docActions.onMoveSpace}
+        onNavigateTag={navActions.onNavigateTag}
+        onToggleAttachments={() => setAttachmentsTrayOpen((prev) => !prev)}
+        onTogglePropsComposer={() => setPropsComposerOpen((prev) => !prev)}
+        onUpdateTags={docActions.onUpdateTags}
+        propsComposerOpen={propsComposerOpen}
+        spaceSchemaFields={space.schemaFields}
+      />
+      {attachmentItems.length > 0 && attachments ? (
+        <DocumentHeroAttachmentsTray
+          attachmentBaseUrl={attachments.baseUrl}
+          attachments={attachmentItems}
+          documentId={draft.isUnmaterialized ? undefined : doc.id}
+          isReadOnly={effectiveHeroReadOnly}
+          onDownloadAttachment={attachments.onDownload}
+          open={attachmentsTrayOpen}
+        />
+      ) : null}
+      <DocumentPropertiesGrid
+        addComposerOpen={propsComposerOpen}
+        doc={doc}
+        isReadOnly={effectiveHeroReadOnly}
+        onAddComposerOpenChange={setPropsComposerOpen}
         onOpenDocument={navActions.onNavigateDocument}
         onUpdateProps={docActions.onUpdateProps}
-        onUpdateTags={docActions.onUpdateTags}
-        spaceSchemaFields={space.schemaFields}
+        schemaFields={space.schemaFields}
         workspaceDocs={space.workspaceDocs}
       />
-      {missingRequiredFields.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text" data-testid="hero-required-props-banner">
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <AlertTriangleIcon className="size-3.5 shrink-0" />
-            <span className="truncate">{t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}</span>
-            <span className="hidden truncate opacity-80 sm:inline">{missingRequiredFields.map((f) => f.label).join(", ")}</span>
-          </span>
-          <button className="shrink-0 cursor-pointer font-medium underline underline-offset-2 transition-colors hover:text-foreground" onClick={navActions.onOpenInspectorProperties} type="button">
-            {t("inspector.fillInProperties")}
-          </button>
-        </div>
-      )}
     </header>
   );
   if (part === "hero") return heroSection;

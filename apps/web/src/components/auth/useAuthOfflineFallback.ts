@@ -9,43 +9,26 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { setActiveWorkspaceId } from "../../lib/api.ts";
 import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import {
   clearCachedSessionSnapshot,
   readCachedSessionSnapshot,
   writeCachedSessionSnapshot,
   type CachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
-import { removeStorageKeysByPrefix } from "../../lib/storage.ts";
 import { invokeRegisteredWebSyncSessionPurge } from "../../lib/sync-session-purge.ts";
 import { isAuthRejection, isUnreachableServerError } from "./AuthGateSupport.tsx";
+import {
+  extractAuthReason,
+  isInPlaceSessionExpiredError,
+  isTokenRevokedError,
+  purgeRevokedWorkspaceLocalState,
+  purgeWebSyncSessionsLazy,
+  useNavigatorOnlineConnectivitySync,
+} from "./auth-offline-helpers.ts";
 import { useEventDrivenWhoamiRevalidation } from "./useAuthWhoamiRevalidation.ts";
 
-function purgeWebSyncSessionsLazy(): void {
-  void import("../../lib/sync-runtime.ts")
-    .then((mod) => mod.purgeActiveWebSyncSessions())
-    .catch(() => undefined);
-}
-
-const REVOKED_WORKSPACE_LOCAL_STORAGE_PREFIXES = [
-  "inkade:new-doc-draft:v1:",
-  "inkade:doc-emergency-draft:v1:",
-  "inkade:outline-emergency-ops:v1:",
-  "inkade:offline-create-queue:v1:",
-  "inkade:inbox:binding-",
-  "inkade:qc-offline-queue",
-  "inkade:qc-cached-spaces",
-  "inkade:quick-capture-draft",
-] as const;
-
-function purgeRevokedWorkspaceLocalState(snapshotOrigin: string | undefined, queryClient: QueryClient): void {
-  clearCachedSessionSnapshot(snapshotOrigin);
-  clearCachedSessionSnapshot();
-  queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
-  queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
-  if (typeof window !== "undefined") {
-    removeStorageKeysByPrefix(window.localStorage, [...REVOKED_WORKSPACE_LOCAL_STORAGE_PREFIXES]);
-  }
-}
+export { isInPlaceSessionExpiredError };
 
 export interface UseAuthOfflineFallbackParams {
   readonly client: InkadeClient;
@@ -71,6 +54,7 @@ function useOnlineReverifyProbe(
     const probeIfVisible = (): void => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (sessionConnectivityStore.getState().syncAuthAction !== null) return;
       void reverifyOnlineSession();
     };
     const onOnline = (): void => {
@@ -179,12 +163,26 @@ async function runOnlineSessionReverify(options: {
     queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
     queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
     setOfflineSnapshot(null);
+    sessionConnectivityStore.resetAfterRelogin();
   } catch (err) {
     if (!mountedRef.current) return;
+    if (isInPlaceSessionExpiredError(err) && queryClient.getQueryData(inkadeQueryKeys.whoami()) !== undefined) {
+      seededOfflineRef.current = false;
+      clearCachedSessionSnapshot(snapshotOrigin);
+      setOfflineSnapshot(null);
+      sessionConnectivityStore.setSyncAuthAction({ kind: "session_expired", ...extractAuthReason(err) });
+      refetchRef.current();
+      return;
+    }
     if (isAuthRejection(err) || !isUnreachableServerError(err)) {
       seededOfflineRef.current = false;
       clearCachedSessionSnapshot(snapshotOrigin);
-      if (isAuthRejection(err)) purgeWebSyncSessionsLazy();
+      if (isAuthRejection(err)) {
+        purgeWebSyncSessionsLazy();
+        if (isTokenRevokedError(err)) {
+          sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(err) });
+        }
+      }
       queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
       queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
       setOfflineSnapshot(null);
@@ -229,6 +227,7 @@ function useSyncAuthSnapshotEffect(options: {
     if (!seededOfflineRef.current && bootstrapData && whoamiData) {
       writeCachedSessionSnapshot(bootstrapData, whoamiData, snapshotOrigin);
       setOfflineSnapshot(null);
+      sessionConnectivityStore.setServerUnreachable(false);
     }
     if (bootstrapIsError && bootstrapError && !isUnreachableServerError(bootstrapError)) {
       seededOfflineRef.current = false;
@@ -244,12 +243,20 @@ function useSyncAuthSnapshotEffect(options: {
         void invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
         purgeWebSyncSessionsLazy();
         setActiveWorkspaceId(null);
+        sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(whoamiError) });
         return;
       }
       seededOfflineRef.current = false;
       clearCachedSessionSnapshot(snapshotOrigin);
       setOfflineSnapshot(null);
-      purgeWebSyncSessionsLazy();
+      if (isInPlaceSessionExpiredError(whoamiError) && whoamiData !== undefined) {
+        sessionConnectivityStore.setSyncAuthAction({ kind: "session_expired", ...extractAuthReason(whoamiError) });
+        return;
+      }
+      if (isTokenRevokedError(whoamiError)) {
+        sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(whoamiError) });
+        purgeWebSyncSessionsLazy();
+      }
     }
   }, [
     activeWorkspaceId,
@@ -287,6 +294,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     onRefetchQueries,
   } = params;
 
+  useNavigatorOnlineConnectivitySync();
   useEventDrivenWhoamiRevalidation(queryClient, activeWorkspaceId, embed);
 
   const [offlineSnapshot, setOfflineSnapshot] = useState<CachedSessionSnapshot | null>(null);

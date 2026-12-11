@@ -4,6 +4,12 @@ export {
   formatAdeKindLabel,
   type AdeThreadChipProps,
 } from "./AdeThreadChip.tsx";
+export {
+  DOCUMENT_CANVAS_RAIL_MIN_WIDTH,
+  DocumentCanvasFrame,
+  useIsMdUp,
+  type DocumentCanvasFrameProps,
+} from "./DocumentCanvasFrame.tsx";
 export { DocumentFindBar, type DocumentFindBarProps } from "./DocumentFindBar.tsx";
 export {
   FloatingTriggerMenu,
@@ -12,12 +18,14 @@ export {
   type RectLike,
 } from "./FloatingTriggerMenu.tsx";
 export {
+  computeMarginaliaLayout,
   estimateMarginaliaCardHeight,
   filterMarginaliaHighlights,
   formatThreadReceiptInfo,
   HIGHLIGHT_COLOR_SWATCHES,
   MarginaliaOverlay,
   matchHighlightAnchor,
+  partitionMarginaliaHighlights,
   resolveHighlightBinding,
   resolveMarginaliaCollisions,
   type AnchorMatchResult,
@@ -30,7 +38,29 @@ export {
   type MarginaliaPositionedItem,
   type MarginaliaReceiptSummary,
   type MarginaliaStatusFilter,
+  type ResolveMarginaliaCollisionOptions,
 } from "./MarginaliaOverlay.tsx";
+export {
+  MarginaliaBatchBar,
+  type MarginaliaBatchBarProps,
+} from "./MarginaliaBatchBar.tsx";
+export {
+  MarginaliaBatchHeaderToggle,
+  MarginaliaFilterBar,
+} from "./MarginaliaStatusFilterBar.tsx";
+export { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
+export {
+  useMarginaliaSelection,
+  type MarginaliaSelectionOptions,
+} from "./useMarginaliaSelection.ts";
+export {
+  MarginaliaHighlightCard,
+  type MarginaliaHighlightCardActions,
+  type MarginaliaHighlightCardItem,
+  type MarginaliaHighlightCardProps,
+  type MarginaliaHighlightCardSlots,
+  type MarginaliaHighlightCardState,
+} from "./MarginaliaHighlightCard.tsx";
 export {
   exportMermaidPng,
   exportMermaidSvg,

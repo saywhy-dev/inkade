@@ -44,22 +44,15 @@ export function toSubPanelEntries(
     }));
 }
 
-function focusCommandInputElement(headerEl: HTMLDivElement | null): void {
-  const findInput = () => headerEl?.querySelector<HTMLInputElement>("[cmdk-input], input");
-  const el = findInput();
-  if (el?.isConnected) el.focus();
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => {
-      const nextEl = findInput();
-      if (nextEl?.isConnected) nextEl.focus();
-    });
-  }
+function focusCommandInputElement(inputRef: React.RefObject<HTMLInputElement | null>): void {
+  const inputEl = inputRef.current;
+  if (inputEl?.isConnected) inputEl.focus();
 }
 
 export function useCommandPaletteSubPanel(
   open: boolean,
   onQueryChange: (query: string) => void,
-  searchHeaderRef: React.RefObject<HTMLDivElement | null>,
+  searchInputRef: React.RefObject<HTMLInputElement | null>,
 ) {
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
   const [subPanel, setSubPanel] = useState<SubPanelState | null>(null);
@@ -140,9 +133,9 @@ export function useCommandPaletteSubPanel(
       setSubPanel({ id: action.id, title: action.label, items: action.submenu });
       setHighlightedEntryId(targetId);
       onQueryChange("");
-      focusCommandInputElement(searchHeaderRef.current);
+      focusCommandInputElement(searchInputRef);
     },
-    [onQueryChange, searchHeaderRef],
+    [onQueryChange, searchInputRef],
   );
 
   const popSubPanel = useCallback((): void => {
@@ -153,8 +146,8 @@ export function useCommandPaletteSubPanel(
     setSubPanel(null);
     setHighlightedEntryId(null);
     onQueryChange("");
-    focusCommandInputElement(searchHeaderRef.current);
-  }, [onQueryChange, searchHeaderRef]);
+    focusCommandInputElement(searchInputRef);
+  }, [onQueryChange, searchInputRef]);
 
   return {
     highlightedEntryId,

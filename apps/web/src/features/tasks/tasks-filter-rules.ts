@@ -1,7 +1,8 @@
 import {
   extractInlineTags,
-  safeDecodeUriComponent,
+  normalizeFilterRules,
   tagMatchesHierarchyFilter,
+  type CanonicalFilterRule,
   type SavedViewFilterRule,
   type TaskPriority,
   type TaskSourceEngine,
@@ -10,9 +11,13 @@ import {
 import {
   type ActiveFilterRule,
   matchesFilterValueRule,
-  parseFilterRules,
   serializeFilterRules,
 } from "../shell/unified-filter-logic.ts";
+import {
+  decodeViewFilterParam,
+  toActiveFilterRules,
+  toCanonicalFilterRules,
+} from "../shell/use-view-filter-controller.ts";
 import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
 import type { TaskFilterState } from "./task-filters.ts";
 import type { TaskStatusFilter } from "./types.ts";
@@ -77,13 +82,13 @@ function deriveStatusFilter(rules: readonly ActiveFilterRule[]): TaskStatusFilte
   return value === "open" || value === "completed" || value === "all" ? value : "all";
 }
 
-/** `open` is the Tasks default status, so an explicit single `is open` rule is the same as no rule. */
-export function normalizeTaskRules(rules: readonly ActiveFilterRule[]): readonly ActiveFilterRule[] {
-  return rules.filter(
+export function normalizeCanonicalTaskRules(
+  rules: readonly CanonicalFilterRule[],
+): CanonicalFilterRule[] {
+  return normalizeFilterRules(rules).filter(
     (rule) =>
-      rule.values.length > 0 &&
       !(
-        rule.dimensionId === TASK_RULE_STATUS &&
+        rule.dimId === TASK_RULE_STATUS &&
         rule.operator === "is" &&
         rule.values.length === 1 &&
         rule.values[0] === "open"
@@ -91,29 +96,20 @@ export function normalizeTaskRules(rules: readonly ActiveFilterRule[]): readonly
   );
 }
 
+/** `open` is the Tasks default status, so an explicit single `is open` rule is the same as no rule. */
+export function normalizeTaskRules(rules: readonly ActiveFilterRule[]): readonly ActiveFilterRule[] {
+  return toActiveFilterRules(normalizeCanonicalTaskRules(toCanonicalFilterRules(rules)));
+}
+
 export function toSavedViewFilterRules(rules: readonly ActiveFilterRule[]): SavedViewFilterRule[] {
-  return normalizeTaskRules(rules).map((rule) => ({
-    dimId: rule.dimensionId,
-    operator: rule.operator,
-    values: [...rule.values],
-  }));
+  return normalizeCanonicalTaskRules(toCanonicalFilterRules(rules));
 }
 
 export function fromSavedViewFilterRules(
   rules: readonly SavedViewFilterRule[] | undefined,
 ): readonly ActiveFilterRule[] {
   if (!rules || rules.length === 0) return [];
-  return normalizeTaskRules(
-    rules.map((rule) => ({
-      dimensionId: rule.dimId,
-      operator: rule.operator,
-      values: [...rule.values],
-    })),
-  );
-}
-
-function safeDecodeRuleValue(raw: string): string {
-  return safeDecodeUriComponent(raw) ?? raw;
+  return toActiveFilterRules(normalizeCanonicalTaskRules(rules));
 }
 
 export function serializeTaskFilterUrlParam(
@@ -133,47 +129,7 @@ export function serializeTaskFilterUrlParam(
 export function parseTaskFilterUrlParam(
   raw: string | null | undefined,
 ): readonly ActiveFilterRule[] {
-  if (!raw) return [];
-  const trimmed = raw.trim();
-  if (!trimmed) return [];
-  if (trimmed.startsWith("[")) {
-    try {
-      const json: unknown = JSON.parse(trimmed);
-      if (Array.isArray(json)) {
-        const mapped: ActiveFilterRule[] = [];
-        for (const entry of json) {
-          if (!entry || typeof entry !== "object") continue;
-          const record = entry as Record<string, unknown>;
-          const dimensionId =
-            typeof record.dimensionId === "string"
-              ? record.dimensionId
-              : typeof record.dimId === "string"
-                ? record.dimId
-                : "";
-          const operator = record.operator;
-          const rawValues = Array.isArray(record.values) ? record.values : [];
-          const values = rawValues.filter((v): v is string => typeof v === "string" && v.length > 0);
-          if (
-            dimensionId &&
-            (operator === "is" || operator === "is_any_of" || operator === "is_not") &&
-            values.length > 0
-          ) {
-            mapped.push({ dimensionId, operator, values });
-          }
-        }
-        return normalizeTaskRules(mapped);
-      }
-    } catch {
-      return [];
-    }
-  }
-  const parsed = parseFilterRules(trimmed);
-  return normalizeTaskRules(
-    parsed.map((rule) => ({
-      ...rule,
-      values: rule.values.map(safeDecodeRuleValue),
-    })),
-  );
+  return toActiveFilterRules(normalizeCanonicalTaskRules(decodeViewFilterParam(raw)));
 }
 
 /**

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { asSpaceId, asTemplateId, asWorkspaceId, type DocumentTemplate } from "@inkade/core";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import type React from "react";
+import { SettingsDisclosure } from "@inkade/ui";
 import { act, useEffect, useState } from "react";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
@@ -14,6 +15,10 @@ import { SecuritySettings } from "./SecuritySettings.tsx";
 import { SettingsLayout } from "./SettingsLayout.tsx";
 import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
+import {
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
 import { TemplatesSettings } from "./TemplatesSettings.tsx";
 import type { SettingsSectionId } from "./types.ts";
 import { WorkspaceInvitationsCard } from "./WorkspaceInvitationsCard.tsx";
@@ -61,9 +66,51 @@ describe("Loop 2A D4 settings polish regressions", () => {
     harness = null;
   });
 
-  it("scrolls and highlights asynchronously mounted setting anchors via MutationObserver and deduplicates search hits", async () => {
+  it("scrolls and highlights asynchronously mounted setting anchors via declarative anchor registry and deduplicates search hits", async () => {
     const client = createTestInkadeClient(() => Promise.resolve(jsonResponse({})));
     const scrolledTargets: string[] = [];
+
+    function AsyncWebhookAnchor(): React.ReactElement {
+      const registry = useSettingsSearchRegistry();
+      return (
+        <div
+          data-setting-id="integrations-webhook"
+          ref={(el) => {
+            if (el) {
+              el.scrollIntoView = () => {
+                scrolledTargets.push("integrations-webhook");
+              };
+            }
+            registry?.registerSettingAnchor("integrations-webhook", el);
+          }}
+        >
+          Async webhook panel
+        </div>
+      );
+    }
+
+    function CollapsedDisclosureSection(): React.ReactElement {
+      const [open, setOpen] = useState(false);
+      const registry = useSettingsSearchRegistry();
+      useSettingsDisclosureAutoExpand(["integrations-rss"], () => setOpen(true));
+      return (
+        <SettingsDisclosure onOpenChange={setOpen} open={open} title="External Ingest">
+          <div
+            data-setting-id="integrations-rss"
+            ref={(el) => {
+              if (el) {
+                el.scrollIntoView = () => {
+                  scrolledTargets.push("integrations-rss");
+                };
+              }
+              registry?.registerSettingAnchor("integrations-rss", el);
+            }}
+          >
+            RSS Feed Settings
+          </div>
+        </SettingsDisclosure>
+      );
+    }
 
     function WorkspaceSearchHost(): React.ReactElement {
       const [section, setSection] = useState<SettingsSectionId>("spaces");
@@ -77,19 +124,9 @@ describe("Loop 2A D4 settings polish regressions", () => {
 
       return (
         <SettingsLayout activeSection={section} mode="modal" onSelectSection={setSection} track="workspace">
+          <CollapsedDisclosureSection />
           {section === "integrations" && lazyReady ? (
-            <div
-              data-setting-id="integrations-webhook"
-              ref={(el) => {
-                if (el) {
-                  el.scrollIntoView = () => {
-                    scrolledTargets.push("integrations-webhook");
-                  };
-                }
-              }}
-            >
-              Async webhook panel
-            </div>
+            <AsyncWebhookAnchor />
           ) : (
             <div data-testid="async-skeleton">Loading</div>
           )}
@@ -126,6 +163,30 @@ describe("Loop 2A D4 settings polish regressions", () => {
     expect(target).not.toBeNull();
     expect(target?.getAttribute("data-highlighted")).toBe("true");
     expect(scrolledTargets).toContain("integrations-webhook");
+
+    // Verify collapsed SettingsDisclosure auto-expands when search selects an inner settingId
+    const disclosureBefore = container.querySelector<HTMLElement>('[data-slot="settings-disclosure"]');
+    expect(disclosureBefore?.getAttribute("data-open")).toBe("false");
+
+    await act(async () => {
+      valueDescriptor?.set?.call(searchInput, "RSS");
+      searchInput!.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    const rssHit = container.querySelector<HTMLButtonElement>('[data-testid="settings-search-hit-integrations-rss"]');
+    expect(rssHit).not.toBeNull();
+    await act(async () => {
+      rssHit!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    expect(disclosureBefore?.getAttribute("data-open")).toBe("true");
+    const rssTarget = container.querySelector<HTMLElement>('[data-setting-id="integrations-rss"]');
+    expect(rssTarget?.getAttribute("data-highlighted")).toBe("true");
+    expect(scrolledTargets).toContain("integrations-rss");
   });
 
   it("SecuritySettings displays runtime window.location.origin instead of stale server localhost fallback", async () => {

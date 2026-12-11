@@ -15,7 +15,7 @@ export interface CommandSearchHeaderProps {
   readonly placeholder: string;
   readonly isCommandMode: boolean;
   readonly inSubPanel?: boolean | undefined;
-  readonly headerRef?: React.Ref<HTMLDivElement> | undefined;
+  readonly inputRef?: React.RefObject<HTMLInputElement | null> | undefined;
   readonly scopeLockChip: CommandPaletteScopeLockChip | null;
   readonly searchMode: CommandSearchMode;
   readonly onSearchModeChange?: ((mode: CommandSearchMode) => void) | undefined;
@@ -137,7 +137,7 @@ export function CommandSearchHeader({
   placeholder,
   isCommandMode,
   inSubPanel = false,
-  headerRef,
+  inputRef,
   scopeLockChip,
   searchMode,
   onSearchModeChange,
@@ -164,7 +164,6 @@ export function CommandSearchHeader({
       <div
         className="flex w-full min-w-0 max-w-full items-center gap-2 overflow-hidden border-b border-border/70 pr-3"
         data-testid="command-search-header"
-        ref={headerRef}
       >
         {!inSubPanel && scopeLockChip && (
           <span
@@ -185,7 +184,7 @@ export function CommandSearchHeader({
         )}
 
         <div className="min-w-0 flex-1 overflow-hidden">
-          <CommandInput onValueChange={onQueryChange} placeholder={placeholder} value={query} />
+          <CommandInput onValueChange={onQueryChange} placeholder={placeholder} ref={inputRef} value={query} />
         </div>
 
         {!inSubPanel ? (

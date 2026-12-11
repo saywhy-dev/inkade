@@ -1,6 +1,6 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { InkadeApiError } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { InkadeSdkProvider, useInkadeWhoami } from "@inkade/sdk/react";
 import { act, useEffect, useState, useSyncExternalStore } from "react";
 import {
@@ -41,7 +41,11 @@ import {
   writeCachedSessionSnapshot,
 } from "../lib/session-snapshot.ts";
 import { AuthGate } from "./AuthGate.tsx";
+import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
 import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
+import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
+import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
+import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 
 function makeValidCachedWhoami(overrides?: Record<string, unknown>) {
   return {
@@ -96,6 +100,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     clearCachedSessionSnapshot();
     clearSessionHintCookie();
     resetInkadeClient();
+    sessionConnectivityStore.resetForTests();
     harness?.cleanup();
     harness = null;
   });
@@ -308,19 +313,35 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       cachedWhoami as never,
     );
 
+    function OfflineWorkspaceWithBanner() {
+      const retryOnline = useOptionalAuthRetryOnline();
+      return (
+        <>
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <div data-testid="app-body">Offline App Ready</div>
+        </>
+      );
+    }
+
     const handle = await renderWithApp(
       <AuthGate>
-        <div data-testid="app-body">Offline App Ready</div>
+        <OfflineWorkspaceWithBanner />
       </AuthGate>,
       { container: harness.container, client, queryClient: createTestQueryClient() },
     );
 
     try {
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        () =>
+          harness!.container.querySelector('[data-testid="app-body"]') !== null &&
+          harness!.container.querySelector('[data-testid="global-status-banner"]') !== null,
         { label: "offline workspace rendered from cached session snapshot" },
       );
-      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      const banner = harness.container.querySelector('[data-testid="global-status-banner"]');
+      expect(banner?.getAttribute("data-banner-kind")).toBe("offline_local");
+      expect(isAuthOfflineFallbackActive()).toBe(true);
+      expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
       expect(harness.container.textContent).not.toContain("Unable to connect to Inkade server");
     } finally {
       await handle.unmount();
@@ -397,10 +418,14 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
     function ChildProbe() {
       const whoami = useInkadeWhoami();
+      const retryOnline = useOptionalAuthRetryOnline();
       return (
-        <div data-testid="app-body">
-          {whoami.data ? `user:${whoami.data.userId}` : "no-whoami"}
-        </div>
+        <>
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <div data-testid="app-body">
+            {whoami.data ? `user:${whoami.data.userId}` : "no-whoami"}
+          </div>
+        </>
       );
     }
 
@@ -414,7 +439,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     try {
       await waitForCondition(
         () =>
-          harness!.container.querySelector('[data-testid="auth-offline-banner"]') !== null &&
+          harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null &&
           harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_cached",
         { label: "offline snapshot hydrated whoami query data" },
       );
@@ -432,7 +457,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       });
       await waitForCondition(
         () =>
-          harness!.container.querySelector('[data-testid="auth-offline-banner"]') === null &&
+          harness!.container.querySelector('[data-testid="global-status-banner"]') === null &&
           harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_online",
         { label: "reconnected online clears offline banner" },
       );
@@ -449,7 +474,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       );
       try {
         await waitForCondition(
-          () => container2.querySelector('[data-testid="auth-offline-banner"]') !== null,
+          () => container2.querySelector('[data-banner-kind="offline_local"]') !== null,
           { label: "second mount enters offline snapshot mode" },
         );
         await act(async () => {
@@ -881,6 +906,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
     function StatefulWorkspaceChild() {
       const [draftToken, setDraftToken] = useState("initial");
+      const retryOnline = useOptionalAuthRetryOnline();
       useEffect(() => {
         mountCount += 1;
         return () => {
@@ -889,6 +915,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       }, []);
       return (
         <div data-testid="stateful-child">
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
           <span data-testid="draft-token">{draftToken}</span>
           <button
             data-testid="mutate-draft-token"
@@ -937,9 +964,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="auth-offline-banner"]') !== null,
+        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
         { label: "entered offline fallback banner" },
       );
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
       expect(mountCount).toBe(1);
       expect(unmountCount).toBe(0);
       expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
@@ -954,7 +982,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="auth-offline-banner"]') === null,
+        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
         { label: "recovered back online and dismissed offline banner" },
       );
 
@@ -1024,5 +1052,121 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
     setStoredBearerToken("ink_bob_token");
     expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+  });
+
+  it("syncs navigator online/offline events, wires retry via AuthOnlineRetryContext, and keeps workspace mounted on in-session 401 expiry", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_keep", locale: "en-US" });
+    let serverMode: "ok" | "offline" | "expired" = "ok";
+    let mountCount = 0;
+    let unmountCount = 0;
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (serverMode === "expired") {
+        return Promise.reject(new InkadeApiError(401, "SESSION_EXPIRED", "Session expired"));
+      }
+      const okWhoami = makeValidCachedWhoami({ userId: "usr_live" });
+      setSessionHintForWhoami(okWhoami);
+      return Promise.resolve(okWhoami as never);
+    };
+
+    function ChildEditor() {
+      const retryOnline = useOptionalAuthRetryOnline();
+      const [draft, setDraft] = useState("clean");
+      useEffect(() => {
+        mountCount += 1;
+        return () => {
+          unmountCount += 1;
+        };
+      }, []);
+      return (
+        <div data-testid="live-child">
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <span data-testid="live-draft">{draft}</span>
+          <button data-testid="edit-live-draft" onClick={() => setDraft("unsaved-edit")} type="button">
+            Edit
+          </button>
+        </div>
+      );
+    }
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <AuthGate>
+        <ChildEditor />
+      </AuthGate>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(() => harness!.container.querySelector('[data-testid="live-child"]') !== null, {
+        label: "live child mounted",
+      });
+      await act(async () => {
+        harness!.container.querySelector<HTMLButtonElement>('[data-testid="edit-live-draft"]')?.click();
+        await Promise.resolve();
+      });
+
+      // Browser offline/online events update sessionConnectivityStore.navigatorOnline
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("offline"));
+        await Promise.resolve();
+      });
+      expect(sessionConnectivityStore.getState().navigatorOnline).toBe(false);
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await Promise.resolve();
+      });
+      expect(sessionConnectivityStore.getState().navigatorOnline).toBe(true);
+
+      // Offline fallback -> Retry button via context reverifies and calls resetAfterRelogin()
+      serverMode = "offline";
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
+        { label: "offline_local banner shown" },
+      );
+      serverMode = "ok";
+      const retryBtn = Array.from(
+        harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="global-status-banner"] button'),
+      ).find((b) => b.textContent?.includes("Retry"));
+      expect(retryBtn).toBeDefined();
+      await act(async () => {
+        retryBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
+        { label: "retry recovered session and cleared offline banner" },
+      );
+
+      // In-session 401 SESSION_EXPIRED keeps child mounted + preserves unsaved draft
+      serverMode = "expired";
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-banner-kind="auth_expired"]') !== null,
+        { label: "auth_expired banner rendered on in-session 401" },
+      );
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="live-draft"]')?.textContent).toBe("unsaved-edit");
+    } finally {
+      await handle.unmount();
+    }
   });
 });

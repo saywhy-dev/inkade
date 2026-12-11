@@ -1,9 +1,17 @@
-import { tagMatchesHierarchyFilter, type DocumentId, type DocumentKind, type DocumentSummary, type SpaceId } from "@inkade/core";
+import {
+  tagMatchesHierarchyFilter,
+  type CanonicalFilterRule,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentSummary,
+  type SpaceId,
+} from "@inkade/core";
 import {
   type ActiveFilterRule,
   matchesFilterValueRule,
-  parseFilterRules,
+  serializeFilterRules,
 } from "../shell/unified-filter-logic.ts";
+import { toActiveFilterRules } from "../shell/use-view-filter-controller.ts";
 
 export const LIBRARY_RULE_KIND = "kind";
 export const LIBRARY_RULE_SPACE = "space";
@@ -26,35 +34,6 @@ export interface LibraryFilterSingles {
   readonly unreadOnly: boolean;
   /** Count of rules that legacy single-value params/saved views cannot express (multi/exclude). */
   readonly extraRuleCount: number;
-}
-
-export interface LibraryFilterSeedInput {
-  readonly kindFilter: "all" | DocumentKind;
-  readonly tagFilter: string | null;
-  readonly spaceFilterId: SpaceId | undefined;
-  readonly pinnedOnly: boolean;
-  readonly unreadOnly: boolean;
-}
-
-/** Builds the canonical rule list from URL props / saved-view / sidebar seed values. */
-export function buildLibrarySeedRules(seed: LibraryFilterSeedInput): readonly ActiveFilterRule[] {
-  const rules: ActiveFilterRule[] = [];
-  if (seed.kindFilter !== "all") {
-    rules.push({ dimensionId: LIBRARY_RULE_KIND, operator: "is", values: [seed.kindFilter] });
-  }
-  if (seed.spaceFilterId) {
-    rules.push({ dimensionId: LIBRARY_RULE_SPACE, operator: "is", values: [seed.spaceFilterId] });
-  }
-  if (seed.tagFilter) {
-    rules.push({ dimensionId: LIBRARY_RULE_TAG, operator: "is", values: [seed.tagFilter] });
-  }
-  if (seed.pinnedOnly) {
-    rules.push({ dimensionId: LIBRARY_RULE_PINNED, operator: "is", values: [LIBRARY_PINNED_VALUE] });
-  }
-  if (seed.unreadOnly) {
-    rules.push({ dimensionId: LIBRARY_RULE_UNREAD, operator: "is", values: [LIBRARY_UNREAD_VALUE] });
-  }
-  return rules;
 }
 
 function resolveSingle(rules: readonly ActiveFilterRule[], dimensionId: string): string | null {
@@ -175,6 +154,6 @@ export function applyLibraryFilterRules<TDoc extends DocumentSummary>(
   });
 }
 
-export function decodeLibraryFilterRules(raw: string | null | undefined): readonly ActiveFilterRule[] {
-  return parseFilterRules(raw);
+export function encodeLibraryFilterParam(rules: readonly CanonicalFilterRule[]): string {
+  return serializeFilterRules(toActiveFilterRules(rules));
 }

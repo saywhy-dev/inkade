@@ -227,6 +227,8 @@ export function useDocumentDetailState(
     doc: secondary.doc, docQuery: secondary.docQuery, spaces: secondary.spaces, activeSpaces: secondary.activeSpaces,
     secondaryDocs: secondary.secondaryDocs, workspaceDocs: secondary.workspaceDocs, spaceObj: secondary.spaceObj,
     spaceName: secondary.spaceName, spaceSchemaFields: secondary.spaceSchemaFields, isReadOnly, hideHeaderActions,
+    attachments: secondary.attachments,
+    attachmentsBaseUrl: environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "",
     embeddedInList: Boolean(embeddedInList), listPaneHidden: Boolean(listPaneHidden), suppressEmbeddedDailyHeader,
     onToggleListPane, onBackToList, isLgUp, isXlUp, anyRightRailOpen: activeRightRail !== null,
     inspectorOpen: activeRightRail === "inspector", isSplitOpen: isLgUp && wf.mirrorAndLinks.splitMode !== "closed",

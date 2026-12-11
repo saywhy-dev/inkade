@@ -1,63 +1,356 @@
 import { asSpaceId, type SpaceId } from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Badge,
+  Button,
+  FormControl,
+  FormField,
+  FormItem,
+  FormMessage,
+  Input,
+  SpaceIcon,
+  Spinner,
+} from "@inkade/ui";
+import {
+  ArrowRightIcon,
+  CheckCircleIcon,
+  CloseIcon,
+  GlobeIcon,
+  HashtagIcon,
+  Link2Icon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { parseCaptureTags } from "../features/capture/quick-capture-core.ts";
+import { EntityPickerPopover } from "../features/shell/EntityPickerPopover.tsx";
 import { aggregateTagCounts } from "./shell/workspace-documents.ts";
 import { VoiceCaptureBar } from "./VoiceCaptureBar.tsx";
-import { QuickCaptureChipBar } from "./quick-capture/composer-chip-bar.tsx";
-import { QuickCaptureBodyField, QuickCaptureTitleField } from "./quick-capture/quick-capture-primary-fields.tsx";
-import { QuickCaptureOptionalFields } from "./quick-capture/quick-capture-optional-fields.tsx";
-import { QuickCaptureUrlBanner } from "./quick-capture/quick-capture-url-banner.tsx";
-import type { QuickCaptureIngest } from "./useQuickCaptureIngest.ts";
+import { ComposerAttachmentTray } from "./quick-capture/composer-attachment-tray.tsx";
+import { TagsPickerChip } from "./quick-capture/composer-chips.tsx";
+import { QuickCaptureChipBar } from "./quick-capture/composer-controls.tsx";
+import {
+  QuickCaptureDisclosure,
+  useQuickCaptureActions,
+  useQuickCaptureAttachments,
+  useQuickCaptureDraft,
+} from "./quick-capture/quick-capture-context.tsx";
+import { isImageAttachment, removeTagText } from "./quick-capture/quick-capture-types.ts";
 
-/**
- * Progressive-disclosure body of the unified creation composer: a title (note/task only), the
- * borderless rich canvas, one chip row for every inline affordance, and collapsible URL/tag rows.
- */
+function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  const titlePlaceholder =
+    draft.mode === "task" ? t("composer.titleTaskPlaceholder") : t("composer.titleNotePlaceholder");
+
+  return (
+    <QuickCaptureDisclosure open={showTitle}>
+      <FormField
+        control={draft.form.control}
+        name="title"
+        render={({ field }) => (
+          <FormItem className="w-full gap-0">
+            <FormControl>
+              <Input
+                {...field}
+                aria-label={titlePlaceholder}
+                autoFocus
+                className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
+                data-testid="quick-capture-title-input"
+                onChange={(event) => field.onChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    actions.composerRef.current?.focus();
+                  }
+                }}
+                placeholder={titlePlaceholder}
+                ref={(el) => {
+                  field.ref(el);
+                  actions.titleInputRef.current = el;
+                }}
+                unstyled
+                value={field.value}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </QuickCaptureDisclosure>
+  );
+}
+
+function resolveBodyPlaceholder(
+  mode: ReturnType<typeof useQuickCaptureDraft>["mode"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (mode === "task") return t("composer.bodyTaskPlaceholder");
+  if (mode === "inbox") return t("desktop.contentPlaceholder");
+  return t("dialogs.thoughtPlaceholder");
+}
+
+function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  const attachments = useQuickCaptureAttachments();
+  const actions = useQuickCaptureActions();
+
+  const uploadingItems = attachments.items.filter((item) => item.status === "uploading");
+  const uploadingOnlyImages =
+    uploadingItems.length > 0 && uploadingItems.every((item) => isImageAttachment(item.mimeType, item.filename));
+
+  return (
+    <FormField
+      control={draft.form.control}
+      name="text"
+      render={({ field }) => (
+        <FormItem className="w-full gap-1.5">
+          <div className={`w-full rounded-md transition-colors duration-[var(--duration-quick)] ${draft.isDraggingFiles ? "bg-primary/5" : ""}`}>
+            <FormControl>
+              <RichMarkdownComposer
+                ariaLabel={t("dialogs.thoughtLabel")}
+                autoFocus={!showTitle}
+                className={draft.isDraggingFiles ? "border-primary" : undefined}
+                minRows={draft.mode === "daily" ? 3 : 4}
+                onChange={(md) => field.onChange(md)}
+                onFetchUrlTitle={actions.handleComposerFetchUrlTitle}
+                onIngestUrl={actions.handleComposerIngestUrl}
+                onSubmit={() => void actions.handleCreateIntent("create")}
+                onUploadFile={actions.handleComposerUploadFile}
+                placeholder={resolveBodyPlaceholder(draft.mode, t)}
+                preset="composer"
+                ref={actions.composerRef}
+                spaces={draft.activeSpaces}
+                surfaceClassName="transition-[min-height] duration-[var(--duration-quick)]"
+                templates={draft.composerTemplates}
+                testId="quick-capture-composer"
+                value={field.value}
+                variant="borderless"
+                workspaceDocs={draft.composerDocs}
+              />
+            </FormControl>
+          </div>
+          {attachments.uploading ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-primary">
+              <Spinner className="size-3" size="xs" />
+              <span>{uploadingOnlyImages ? t("dialogs.uploadingImage") : t("composer.uploadingAttachments")}</span>
+            </span>
+          ) : null}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+function QuickCaptureOptionalFields({
+  tagsFieldVisible,
+  urlFieldVisible,
+  tagOptions,
+}: {
+  readonly tagsFieldVisible: boolean;
+  readonly urlFieldVisible: boolean;
+  readonly tagOptions: readonly string[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  const selectedTags = parseCaptureTags(draft.tagsText);
+
+  return (
+    <>
+      <QuickCaptureDisclosure open={tagsFieldVisible}>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {selectedTags.map((tag) => (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/45 py-0.5 pr-1 pl-2 text-[11px] font-medium text-foreground"
+                key={tag}
+              >
+                <span className="max-w-32 truncate">#{tag}</span>
+                <button
+                  aria-label={t("common.remove")}
+                  className="inline-flex size-3.5 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  onClick={() => draft.form.setValue("tagsText", removeTagText(draft.tagsText, tag), { shouldDirty: true })}
+                  type="button"
+                >
+                  <CloseIcon className="size-2.5" />
+                </button>
+              </span>
+            ))}
+            <TagsPickerChip tagOptions={tagOptions} />
+          </div>
+          <FormField
+            control={draft.form.control}
+            name="tagsText"
+            render={({ field }) => (
+              <FormItem className="w-full gap-1">
+                <FormControl>
+                  <Input {...field} aria-label={t("dialogs.tagsOptionalLabel")} className="w-full" placeholder={t("dialogs.quickCaptureTagsPlaceholder")} size="sm" startAddon={<HashtagIcon />} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+      </QuickCaptureDisclosure>
+
+      <QuickCaptureDisclosure open={urlFieldVisible}>
+        <FormField
+          control={draft.form.control}
+          name="sourceUrl"
+          render={({ field }) => (
+            <FormItem className="w-full gap-1">
+              <FormControl>
+                <Input
+                  {...field}
+                  aria-label={t("dialogs.sourceUrlOptional")}
+                  className="w-full"
+                  onChange={(e) => {
+                    field.onChange(e);
+                    actions.setIngestedResult(null);
+                  }}
+                  placeholder="https://..."
+                  size="sm"
+                  startAddon={<Link2Icon />}
+                  type="url"
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </QuickCaptureDisclosure>
+    </>
+  );
+}
+
+function QuickCaptureUrlBanner({ onNavigateDoc }: { readonly onNavigateDoc: (docId: string) => void }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  const selectedIngestSpace = draft.activeSpaces.find((s) => s.id === draft.ingestSpaceId) ?? null;
+  const ingestedResult = draft.ingestedResult;
+
+  return (
+    <QuickCaptureDisclosure open={Boolean(draft.detectedUrl)}>
+      <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/35 px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
+            <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="font-medium text-foreground">{t("dialogs.detectedUrlLabel")}</span>
+            {draft.detectedDomain ? <Badge size="sm" variant="outline">{draft.detectedDomain}</Badge> : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {draft.mode !== "inbox" ? (
+              <EntityPickerPopover<SpaceId>
+                align="end"
+                onChange={(val) => actions.setIngestSpaceId(val)}
+                options={draft.activeSpaces.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                  icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
+                }))}
+                side="top"
+                trigger={
+                  <Button aria-label={t("dialogs.ingestTargetSpaceLabel")} size="xs" type="button" variant="outline">
+                    {selectedIngestSpace ? (
+                      <>
+                        <SpaceIcon color={selectedIngestSpace.color} icon={selectedIngestSpace.icon} size="xs" />
+                        <span className="max-w-24 truncate">{selectedIngestSpace.name}</span>
+                      </>
+                    ) : (
+                      <span>{t("dialogs.ingestTargetSpaceLabel")}</span>
+                    )}
+                  </Button>
+                }
+                value={draft.ingestSpaceId || draft.defaultInboxSpaceId}
+              />
+            ) : null}
+            <Button
+              disabled={draft.ingestUrlPending}
+              loading={draft.ingestUrlPending}
+              onClick={() => draft.detectedUrl && actions.onIngestUrl(draft.detectedUrl)}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <SparklesIcon />
+              {draft.ingestUrlPending ? t("dialogs.ingestingUrlBtn") : t("dialogs.ingestUrlBtn")}
+            </Button>
+          </div>
+        </div>
+        {ingestedResult ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/15 pt-2 text-xs">
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-foreground">{ingestedResult.document.title}</p>
+                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                  {t("dialogs.ingestSuccessMeta", {
+                    images: ingestedResult.mirroredImages,
+                    space: draft.activeSpaces.find((s) => s.id === ingestedResult.document.spaceId)?.name ?? ingestedResult.document.spaceId,
+                  })}
+                </p>
+              </div>
+            </div>
+            <Button onClick={() => onNavigateDoc(ingestedResult.document.id)} size="xs" type="button" variant="outline">
+              {t("dialogs.openIngestedDoc")}
+              <ArrowRightIcon />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </QuickCaptureDisclosure>
+  );
+}
+
+/** Progressive-disclosure body of the unified creation composer. */
 export function QuickCaptureFormFields({
-  ingest,
   onNavigateDoc,
 }: {
-  readonly ingest: QuickCaptureIngest;
   readonly onNavigateDoc: (docId: string) => void;
 }): React.ReactElement {
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const attachInputRef = useRef<HTMLInputElement | null>(null);
-  const urlFieldVisible = ingest.showUrlField || Boolean(ingest.watchedSourceUrl.trim());
-  const tagsFieldVisible = ingest.showTagsField || Boolean(ingest.watchedTagsText.trim());
-  const selectedSpaceId = (ingest.watchedSpaceId || ingest.defaultWritableSpaceId) as SpaceId;
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  const urlFieldVisible = draft.showUrlField || Boolean(draft.sourceUrl.trim());
+  const tagsFieldVisible = draft.showTagsField || Boolean(draft.tagsText.trim());
+  const selectedSpaceId = (draft.spaceId || draft.defaultWritableSpaceId) as SpaceId;
   const voiceTargetSpaceId =
-    (ingest.watchedMode === "note" || ingest.watchedMode === "task") && ingest.watchedSpaceId
-      ? asSpaceId(ingest.watchedSpaceId)
-      : ingest.defaultInboxSpaceId;
-  const showTitle = ingest.watchedMode === "note" || ingest.watchedMode === "task";
+    (draft.mode === "note" || draft.mode === "task") && draft.spaceId
+      ? asSpaceId(draft.spaceId)
+      : draft.defaultInboxSpaceId;
+  const showTitle = draft.mode === "note" || draft.mode === "task";
   const tagOptions = useMemo(
-    () => aggregateTagCounts(ingest.composerDocs).slice(0, 24).map((item) => item.tag),
-    [ingest.composerDocs],
+    () => aggregateTagCounts(draft.composerDocs).slice(0, 24).map((item) => item.tag),
+    [draft.composerDocs],
   );
 
   return (
     <>
-      {showTitle ? <QuickCaptureTitleField ingest={ingest} /> : null}
-
-      <QuickCaptureBodyField ingest={ingest} showTitle={showTitle} />
+      <QuickCaptureTitleField showTitle={showTitle} />
+      <QuickCaptureBodyField showTitle={showTitle} />
 
       <input
-        accept="image/*"
         className="hidden"
         data-testid="quick-capture-attach-input"
         multiple
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
           event.target.value = "";
-          if (files.length > 0) void ingest.uploadAttachmentFiles(files);
+          if (files.length > 0) void actions.uploadFiles(files);
         }}
-        ref={attachInputRef}
+        ref={actions.attachInputRef}
         type="file"
       />
 
+      <ComposerAttachmentTray />
+
       <QuickCaptureChipBar
-        attachInputRef={attachInputRef}
-        ingest={ingest}
         onToggleVoice={() => setVoiceOpen((prev) => !prev)}
         selectedSpaceId={selectedSpaceId}
         tagsFieldVisible={tagsFieldVisible}
@@ -65,29 +358,28 @@ export function QuickCaptureFormFields({
         voiceOpen={voiceOpen}
       />
 
-      {voiceOpen ? (
+      <QuickCaptureDisclosure open={voiceOpen}>
         <VoiceCaptureBar
           onClose={() => setVoiceOpen(false)}
           onTranscribed={(res) => {
-            if (res.document && ingest.watchedMode !== "daily") onNavigateDoc(res.document.id);
+            if (res.document && draft.mode !== "daily") onNavigateDoc(res.document.id);
             else if (res.text) {
-              const prev = ingest.form.getValues("text");
-              ingest.form.setValue("text", prev ? `${prev}\n\n${res.text}` : res.text, { shouldDirty: true });
+              const prev = draft.form.getValues("text");
+              draft.form.setValue("text", prev ? `${prev}\n\n${res.text}` : res.text, { shouldDirty: true });
             }
           }}
           spaceId={voiceTargetSpaceId}
-          target={ingest.watchedMode === "daily" ? "daily" : "clip"}
-          userNotesMarkdown={ingest.watchedText}
+          target={draft.mode === "daily" ? "daily" : "clip"}
+          userNotesMarkdown={draft.text}
         />
-      ) : null}
+      </QuickCaptureDisclosure>
 
       <QuickCaptureOptionalFields
-        ingest={ingest}
         tagOptions={tagOptions}
         tagsFieldVisible={tagsFieldVisible}
         urlFieldVisible={urlFieldVisible}
       />
-      <QuickCaptureUrlBanner ingest={ingest} onNavigateDoc={onNavigateDoc} />
+      <QuickCaptureUrlBanner onNavigateDoc={onNavigateDoc} />
     </>
   );
 }

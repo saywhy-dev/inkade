@@ -5,6 +5,7 @@ import type {
   DocumentHighlight,
   DocumentId,
   DocumentRecord,
+  HighlightAnchorKind,
   HighlightColor,
   HighlightComment,
   HighlightId,
@@ -40,6 +41,7 @@ export interface UseDocumentHighlightMutationsOptions {
 }
 
 interface CreateHighlightPayload {
+  readonly anchorKind?: HighlightAnchorKind | undefined;
   readonly quote: string;
   readonly prefixContext: string;
   readonly suffixContext: string;

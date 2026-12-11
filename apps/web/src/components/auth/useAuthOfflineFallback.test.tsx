@@ -7,6 +7,11 @@ import { createTestInkadeClient } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { ACTIVE_WORKSPACE_ID_KEY } from "../../lib/api.ts";
 import {
+  isAuthOfflineFallbackActive,
+  setAuthOfflineFallbackActive,
+} from "../../lib/auth-reachability.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import {
   clearCachedSessionSnapshot,
   readCachedSessionSnapshot,
   writeCachedSessionSnapshot,
@@ -35,6 +40,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
 
   afterEach(() => {
     registerWebSyncSessionPurger(() => Promise.resolve());
+    sessionConnectivityStore.resetForTests();
     harness?.cleanup();
     harness = null;
   });
@@ -155,6 +161,58 @@ describe("useAuthOfflineFallback workspace revocation", () => {
           queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined,
         { label: "403 revocation with no active workspace still purges local state" },
       );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("syncs auth-reachability <-> sessionConnectivityStore and preserves outbox on in-session 401 SESSION_EXPIRED", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_live", locale: "en-US" });
+    setAuthOfflineFallbackActive(true);
+    expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
+    expect(sessionConnectivityStore.getState().phase).toBe("offline_local");
+
+    sessionConnectivityStore.resetAfterRelogin();
+    expect(isAuthOfflineFallbackActive()).toBe(false);
+
+    let purged = false;
+    registerWebSyncSessionPurger(() => {
+      purged = true;
+      return Promise.resolve();
+    });
+
+    const client = createTestInkadeClient();
+    const queryClient = createTestQueryClient();
+    function Probe() {
+      useAuthOfflineFallback({
+        activeWorkspaceId: "ws_active",
+        bootstrapData: { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        bootstrapError: undefined,
+        bootstrapIsError: false,
+        client,
+        embed: false,
+        onRefetchQueries: () => undefined,
+        queryClient,
+        snapshotOrigin: undefined,
+        whoamiData: { userId: "usr_active", workspaceId: "ws_active" } as never,
+        whoamiError: new InkadeApiError(401, "SESSION_EXPIRED", "Session expired"),
+        whoamiIsError: true,
+      });
+      return createElement("div", { "data-testid": "expired-probe" });
+    }
+
+    const handle = await renderWithApp(createElement(Probe), {
+      client,
+      container: harness.container,
+      queryClient,
+    });
+    try {
+      await waitForCondition(
+        () => sessionConnectivityStore.getState().syncAuthAction?.kind === "session_expired",
+        { label: "in-session 401 propagates session_expired without purging outbox" },
+      );
+      expect(purged).toBe(false);
+      expect(sessionConnectivityStore.getState().phase).toBe("auth_expired");
     } finally {
       await handle.unmount();
     }

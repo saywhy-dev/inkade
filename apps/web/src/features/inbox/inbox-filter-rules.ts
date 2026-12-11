@@ -1,5 +1,14 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
+import { useCallback, useMemo } from "react";
 import { matchesFilterValueRule, type ActiveFilterRule } from "../shell/unified-filter-logic.ts";
+import {
+  toActiveFilterRules,
+  toCanonicalFilterRule,
+  toCanonicalFilterRules,
+  useViewFilterController,
+  type FilterRuleInput,
+  type ViewFilterControllerCommit,
+} from "../shell/use-view-filter-controller.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 
 export const INBOX_RULE_UNREAD = "unread";
@@ -36,10 +45,11 @@ function resolveEntryKind(item: UnifiedInboxEntry): DocumentKind | null {
  */
 export function matchesInboxFilterRules(
   item: UnifiedInboxEntry,
-  rules: readonly ActiveFilterRule[],
+  rules: readonly FilterRuleInput[],
 ): boolean {
   if (rules.length === 0) return true;
-  const ruleById = new Map(rules.map((rule) => [rule.dimensionId, rule]));
+  const canonicalRules = rules.map(toCanonicalFilterRule);
+  const ruleById = new Map(canonicalRules.map((rule) => [rule.dimId, rule]));
 
   const unreadRule = ruleById.get(INBOX_RULE_UNREAD);
   if (unreadRule && unreadRule.values.length > 0) {
@@ -53,9 +63,14 @@ export function matchesInboxFilterRules(
     }
   }
 
-  if (!matchesFilterValueRule(ruleById.get(INBOX_RULE_SPACE), resolveEntrySpaceId(item))) return false;
-  if (!matchesFilterValueRule(ruleById.get(INBOX_RULE_KIND), resolveEntryKind(item))) return false;
-  if (!matchesFilterValueRule(ruleById.get(INBOX_RULE_CATEGORY), item.kind)) return false;
+  const toActive = (dimId: string): ActiveFilterRule | undefined => {
+    const rule = ruleById.get(dimId);
+    return rule ? { dimensionId: rule.dimId, operator: rule.operator, values: rule.values } : undefined;
+  };
+
+  if (!matchesFilterValueRule(toActive(INBOX_RULE_SPACE), resolveEntrySpaceId(item))) return false;
+  if (!matchesFilterValueRule(toActive(INBOX_RULE_KIND), resolveEntryKind(item))) return false;
+  if (!matchesFilterValueRule(toActive(INBOX_RULE_CATEGORY), item.kind)) return false;
   return true;
 }
 
@@ -65,4 +80,48 @@ export function filterInboxUnreadOnly(
   unreadOnly: boolean,
 ): readonly UnifiedInboxEntry[] {
   return unreadOnly ? items.filter((item) => item.unread) : items;
+}
+
+/**
+ * Single-source Inbox filter controller backed by `@inkade/core` `CanonicalFilterRule` codec
+ * via `useViewFilterController`.
+ */
+export function useInboxFilterController(options: {
+  readonly isUrlControlled: boolean;
+  readonly filterParam?: string | null | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly kind?: DocumentKind | undefined;
+  readonly onUrlPatch?: ((patch: { readonly filter: string | undefined }) => void) | undefined;
+}) {
+  const { filterParam, isUrlControlled, kind, onUrlPatch, spaceId } = options;
+  const legacyScalars = useMemo(() => ({ spaceId, kind }), [kind, spaceId]);
+  const handleSyncUrl = useCallback(
+    (commit: ViewFilterControllerCommit) => {
+      if (isUrlControlled) {
+        onUrlPatch?.({ filter: commit.encodedFilterParam || undefined });
+      }
+    },
+    [isUrlControlled, onUrlPatch],
+  );
+
+  const controller = useViewFilterController({
+    isUrlControlled,
+    filterParam,
+    legacyScalars,
+    onSyncUrl: handleSyncUrl,
+  });
+
+  const filterRules = useMemo(() => toActiveFilterRules(controller.rules), [controller.rules]);
+  const setFilterRules = useCallback(
+    (next: readonly ActiveFilterRule[]) => {
+      controller.replaceRules(toCanonicalFilterRules(next));
+    },
+    [controller],
+  );
+
+  return {
+    ...controller,
+    filterRules,
+    setFilterRules,
+  };
 }

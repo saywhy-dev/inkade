@@ -4,8 +4,6 @@ import {
   deduplicateTags,
   DEFAULT_SPACE_SLUGS,
   type DocumentId,
-  type DocumentKind,
-  type DocumentRecord,
   extractInlineTags,
   normalizeBaseUrl,
   type OutlineNodeId,
@@ -174,27 +172,6 @@ export async function appendDailyOutlineCapture(
   };
 }
 
-export async function createCapturedDocument(
-  client: QuickCaptureGateway,
-  params: {
-    readonly spaceId: SpaceId;
-    readonly kind: Extract<DocumentKind, "article" | "clip">;
-    readonly title: string;
-    readonly contentMarkdown: string;
-    readonly tags: readonly string[];
-    readonly sourceUrl?: string | undefined;
-  },
-): Promise<DocumentRecord> {
-  return client.documents.create({
-    spaceId: params.spaceId,
-    kind: params.kind,
-    title: params.title,
-    contentMarkdown: params.contentMarkdown,
-    tags: [...params.tags],
-    ...(params.sourceUrl?.trim() ? { sourceUrl: params.sourceUrl.trim() } : {}),
-  });
-}
-
 export async function lookupCaptureUrlTitle(
   client: Pick<InkadeClient, "clips">,
   url: string,
@@ -215,7 +192,7 @@ export interface DropIngestContext {
   readonly noTargetSpaceError: string;
 }
 
-export interface DropIngestStrategy {
+interface DropIngestStrategy {
   readonly id: string;
   readonly matches: (file: File, lowerName: string, lowerMime: string) => boolean;
   readonly ingest: (ctx: DropIngestContext) => Promise<DocumentId | null>;
@@ -319,6 +296,7 @@ export async function ingestDroppedFileWithHandlers(
 export interface DrawerCaptureSubmission {
   readonly target: "daily" | "inbox" | "space";
   readonly spaceId: string;
+  readonly title?: string | undefined;
   readonly text: string;
   readonly sourceUrl: string;
   readonly tagsText: string;
@@ -351,8 +329,9 @@ export async function uploadQuickCaptureAttachment(
   file: File,
 ) {
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const defaultExt = file.type.startsWith("image/") ? "png" : "bin";
   return client.attachments.upload({
-    filename: file.name || `capture-${Date.now().toString(36)}.png`,
+    filename: file.name || `capture-${Date.now().toString(36)}.${defaultExt}`,
     mimeType: file.type || "application/octet-stream",
     data: bytes,
   });

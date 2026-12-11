@@ -2,8 +2,10 @@
 
 import type { AdeThreadBinding, DocumentHighlight } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn } from "@inkade/ui";
+import { Badge, cn, GridDisclosure } from "@inkade/ui";
+import { ChevronDownIcon, ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { MarginaliaBindingCard } from "./MarginaliaBindingCard.tsx";
 import { MarginaliaFilterBar } from "./MarginaliaStatusFilterBar.tsx";
 import type { computeMarginaliaLayout, MarginaliaStatusFilter } from "./marginalia-helpers.ts";
@@ -31,9 +33,43 @@ export interface MarginaliaSurfaceProps {
   readonly className?: string | undefined;
 }
 
+function OrphanMarginaliaDisclosure({
+  orphanHighlights,
+  renderCard,
+}: {
+  readonly orphanHighlights: readonly DocumentHighlight[];
+  readonly renderCard: MarginaliaSurfaceProps["renderCard"];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="mb-2 rounded-lg border border-warning/30 bg-warning/5 px-2.5 py-1.5" data-testid="marginalia-orphans-disclosure">
+      <button
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-medium text-foreground"
+        onClick={() => setOpen((prev) => !prev)}
+        title={t("reader.orphanedMarginalia")}
+        type="button"
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          {open ? <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+          <span className="truncate">{t("document.orphanAnnotationsTitle")}</span>
+        </span>
+        <Badge size="sm" variant="warning">{orphanHighlights.length}</Badge>
+      </button>
+      <GridDisclosure duration="quick" open={open}>
+        <div className="mt-2 flex flex-col gap-2">
+          {orphanHighlights.map((hl) => renderCard(hl, undefined, true))}
+        </div>
+      </GridDisclosure>
+    </div>
+  );
+}
+
 /**
- * Two presentations of the same marginalia model: the desktop right rail, where cards are placed
- * at their anchored offsets, and the inline column used on mobile and inside narrow split panes.
+ * Two presentations of the same marginalia model: the outer desktop rail placed
+ * at anchored offsets and the collapsible inline column used only on mobile.
  */
 export function MarginaliaSurface({
   mode,
@@ -77,7 +113,7 @@ export function MarginaliaSurface({
 
   const maxRailHeight = anchoredCards.reduce((max, card) => Math.max(max, card.top + card.estimatedHeight + 24), 160);
   return (
-    <aside aria-label={t("reader.marginaliaTitle")} className={cn("relative w-68 min-w-0 shrink-0", className)}>
+    <aside aria-label={t("reader.marginaliaTitle")} className={cn("relative w-full min-w-0 shrink-0", className)}>
       <div className="mb-2 flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-1.5">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -87,6 +123,9 @@ export function MarginaliaSurface({
         </div>
         <MarginaliaFilterBar highlights={highlights} onChange={onStatusFilterChange} statusFilter={statusFilter} />
       </div>
+      {orphanHighlights.length > 0 && (
+        <OrphanMarginaliaDisclosure orphanHighlights={orphanHighlights} renderCard={renderCard} />
+      )}
       <div className="relative" style={{ minHeight: `${maxRailHeight}px` }}>
         {anchoredCards.map(({ top, item }) => {
           if (item.kind === "highlight" && item.highlight) return renderCard(item.highlight, { top: `${top}px` });
@@ -96,12 +135,6 @@ export function MarginaliaSurface({
           return null;
         })}
       </div>
-      {orphanHighlights.length > 0 && (
-        <div className="mt-4 flex flex-col gap-2 border-t pt-3">
-          <div className="flex items-center gap-1.5"><Badge size="sm" variant="outline">{t("reader.orphanedMarginalia")}</Badge></div>
-          {orphanHighlights.map((hl) => renderCard(hl, undefined, true))}
-        </div>
-      )}
       {batchBar}
     </aside>
   );

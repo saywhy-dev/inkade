@@ -4,6 +4,26 @@ import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
 import type { InspectorFocusSubTarget, InspectorPrimaryTab } from "../../shell/route-meta.ts";
 import type { InspectorActivityFilter } from "./InspectorActivityThreadsTab.tsx";
 
+export type CanonicalInspectorTab = "outline" | "annotations" | "relations" | "activity";
+
+function normalizeInspectorTab(
+  tab: InspectorPrimaryTab | undefined,
+  focusSubTarget: InspectorFocusSubTarget | null,
+): CanonicalInspectorTab {
+  if (tab === "outline" || tab === "annotations" || tab === "relations" || tab === "activity") {
+    return tab;
+  }
+  if (
+    focusSubTarget === "share" ||
+    focusSubTarget === "threads" ||
+    focusSubTarget === "revisions" ||
+    focusSubTarget === "all"
+  ) {
+    return "activity";
+  }
+  return "outline";
+}
+
 export function useInspectorTabAndFocusState({
   documentId,
   controlledTab,
@@ -19,11 +39,17 @@ export function useInspectorTabAndFocusState({
   readonly focusSeq: number;
   readonly onOpenShare: () => void;
 }) {
-  const [internalTab, setInternalTab] = useState<InspectorPrimaryTab>("properties");
-  const activeTab = controlledTab ?? internalTab;
+  const [internalTab, setInternalTab] = useState<CanonicalInspectorTab>(() =>
+    normalizeInspectorTab(controlledTab, focusSubTarget),
+  );
+  const isControlled = controlledTab !== undefined && onActiveTabChange !== undefined;
+  const activeTab = isControlled
+    ? normalizeInspectorTab(controlledTab, focusSubTarget)
+    : internalTab;
   const setActiveTab = (next: InspectorPrimaryTab): void => {
-    setInternalTab(next);
-    onActiveTabChange?.(next);
+    const normalized = normalizeInspectorTab(next, focusSubTarget);
+    setInternalTab(normalized);
+    onActiveTabChange?.(normalized);
   };
 
   const [activityFilter, setActivityFilter] = useState<InspectorActivityFilter>("all");

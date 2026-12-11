@@ -25,6 +25,7 @@ export interface UseQuickCaptureFormStateOptions {
   readonly defaultWritableSpaceId: SpaceId;
   readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
   readonly routePresetMode?: QuickCaptureMode | undefined;
+  readonly onPrefillHydrate?: (() => void) | undefined;
 }
 
 function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
@@ -56,6 +57,7 @@ export function useQuickCaptureFormState({
   defaultWritableSpaceId,
   setUi,
   routePresetMode = "daily",
+  onPrefillHydrate,
 }: UseQuickCaptureFormStateOptions) {
   const { t } = useInkadeTranslation();
   const schema = useMemo(() => buildQuickCaptureSchema(t), [t]);
@@ -107,24 +109,30 @@ export function useQuickCaptureFormState({
   );
 
   const routePresetRef = useRef(routePresetMode);
+  const prefillHydrateRef = useRef(onPrefillHydrate);
   useLayoutEffect(() => {
     routePresetRef.current = routePresetMode;
-  }, [routePresetMode]);
+    prefillHydrateRef.current = onPrefillHydrate;
+  }, [onPrefillHydrate, routePresetMode]);
 
   useEffect(() => {
     if (!open) return;
-    // An explicit prefill wins over a stored draft; otherwise the last draft resumes.
-    const restored = hasPrefillContent(prefill) ? null : readQuickCaptureDraft();
+    const withPrefill = hasPrefillContent(prefill);
+    if (withPrefill) prefillHydrateRef.current?.();
+    const restored = withPrefill ? null : readQuickCaptureDraft();
     const init = resolveInitialQuickCaptureDraft(prefill, defaultWritableSpaceId, routePresetRef.current, restored);
     reset(init.formValues);
-    setUi({ ...INITIAL_CAPTURE_UI, showUrlField: Boolean(init.nextUrl), showTagsField: init.hasTags, ingestSpaceId: defaultInboxSpaceId });
+    setUi({
+      ...INITIAL_CAPTURE_UI,
+      showUrlField: Boolean(init.nextUrl),
+      showTagsField: init.hasTags,
+      ingestSpaceId: defaultInboxSpaceId,
+    });
   }, [open, prefill, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset]);
 
   const persistDraft = useCallback((values: QuickCaptureFormValues): void => {
     writeQuickCaptureDraft(toStoredDraft(values));
   }, []);
-  // `useWatch` changes on every keystroke; a synchronous stringify + localStorage write per
-  // character is a multi-millisecond main-thread block for a pasted long capture.
   const persistDraftDebounced = useDebounceCallback(persistDraft, QUICK_CAPTURE_DRAFT_DEBOUNCE_MS);
 
   useEffect(() => {
@@ -134,7 +142,6 @@ export function useQuickCaptureFormState({
 
   useEffect(() => {
     if (open) return;
-    // Closing the drawer must not drop the last few keystrokes.
     persistDraftDebounced.flush();
   }, [open, persistDraftDebounced]);
 

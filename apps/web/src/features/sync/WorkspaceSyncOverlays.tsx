@@ -4,16 +4,9 @@ import { useInkadeSpaces, useSyncConflicts } from "@inkade/sdk/react";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
-import { isAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDrawer } from "./ConflictResolutionDrawer.tsx";
-import {
-  AuthSyncBanner,
-  DomainMigrationBanner,
-  PwaUpdatePromptBanner,
-  QuotaDegradedBanner,
-  SafariItpNoticeBanner,
-} from "./SyncGuardBanners.tsx";
 import { SyncStatusPill } from "./SyncStatusPill.tsx";
 import { useOptionalWebSyncContext, type WebSyncContextValue } from "./WebSyncProvider.tsx";
 
@@ -116,96 +109,41 @@ function useConflictResolutionHandlers(
   };
 }
 
-interface SyncGuardBannerStackProps {
-  readonly webSync: WebSyncContextValue;
-  readonly pwaDismissed: boolean;
-  readonly domainMigrationIgnored: boolean;
-  readonly onDismissPwa: () => void;
-  readonly onIgnoreDomainMigration: () => void;
-  readonly onOpenRelogin?: (() => void) | undefined;
-  readonly onOpenSyncSettings?: (() => void) | undefined;
+export interface WorkspaceSyncBannerActions {
+  readonly exportEscapeZip: () => Promise<void>;
+  readonly applyPwaUpdateSafely: () => Promise<void>;
+  readonly dismissPwaUpdate: () => void;
+  readonly dismissSafariItp: () => void;
+  readonly migrateFromPreviousNamespace: () => Promise<void>;
+  readonly ignoreDomainMigration: () => void;
+  readonly resumeAfterRelogin: () => Promise<void>;
+  readonly triggerSyncNow: () => Promise<void>;
 }
 
-function SyncGuardBannerStack({
-  webSync,
-  pwaDismissed,
-  domainMigrationIgnored,
-  onDismissPwa,
-  onIgnoreDomainMigration,
-  onOpenRelogin,
-  onOpenSyncSettings,
-}: SyncGuardBannerStackProps): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
-  const { snapshot, pwaUpdate } = webSync;
-  const runOverlayAction = (action: () => Promise<unknown>): void => {
-    void action().catch((err) => {
-      inkadeNotifier.error(t("common.unknownError"), err);
-    });
-  };
-
-  const hasPendingOrDirty =
-    snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
-  const showSafariNotice =
-    snapshot.safariItpRisk && !webSync.safariItpDismissed && !webSync.runtime.embed;
-  const showPwaUpdate =
-    snapshot.syncState.online &&
-    !isAuthOfflineFallbackActive() &&
-    (pwaUpdate.updateAvailable || pwaUpdate.preloadErrorDetected) &&
-    !pwaDismissed;
-  const domainMigrationResult =
-    snapshot.domainMigration !== null && !domainMigrationIgnored
-      ? {
-          migrated: true as const,
-          previousOrigin: snapshot.domainMigration.previousOrigin,
-          nextOrigin: snapshot.domainMigration.nextOrigin,
-        }
-      : null;
-
-  if (
-    snapshot.authAction === null &&
-    snapshot.quotaDegradedLevel <= 0 &&
-    !showPwaUpdate &&
-    !showSafariNotice &&
-    domainMigrationResult === null
-  ) {
-    return null;
-  }
-
-  return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/60 bg-background/95 px-3 py-2">
-      <AuthSyncBanner
-        action={snapshot.authAction}
-        onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
-        onSignInToResume={() => {
-          if (onOpenRelogin) onOpenRelogin();
-          else runOverlayAction(() => webSync.runtime.resumeAfterRelogin());
-        }}
-      />
-      <QuotaDegradedBanner
-        onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
-        onOpenSyncSettings={onOpenSyncSettings}
-        quotaDegradedLevel={snapshot.quotaDegradedLevel}
-      />
-      <PwaUpdatePromptBanner
-        hasPendingOrDirty={hasPendingOrDirty}
-        onDismissLater={onDismissPwa}
-        onUpdateSafely={() => runOverlayAction(() => webSync.applyPwaUpdateSafely())}
-        updateAvailable={showPwaUpdate}
-        updating={pwaUpdate.updating}
-      />
-      <SafariItpNoticeBanner
-        hasPendingOutbox={hasPendingOrDirty}
-        onDismiss={webSync.dismissSafariItp}
-        onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
-        showSafariItpNotice={showSafariNotice}
-      />
-      <DomainMigrationBanner
-        domainMigration={domainMigrationResult}
-        onIgnore={onIgnoreDomainMigration}
-        onMigrateQueue={() => runOverlayAction(() => webSync.runtime.migrateFromPreviousNamespace())}
-      />
-    </div>
-  );
+/**
+ * Exposes sync recovery/advisory actions wired to the active `WebSyncProvider` for
+ * `<GlobalStatusBannerHost />`, keeping top-bar banner rendering strictly single-channel.
+ */
+export function useWorkspaceSyncBannerActions(): WorkspaceSyncBannerActions | null {
+  const webSync = useOptionalWebSyncContext();
+  return useMemo<WorkspaceSyncBannerActions | null>(() => {
+    if (!webSync) return null;
+    return {
+      exportEscapeZip: () => webSync.exportEscapeZip(),
+      applyPwaUpdateSafely: () => webSync.applyPwaUpdateSafely(),
+      dismissPwaUpdate: () => sessionConnectivityStore.setPwaUpdate({ dismissed: true }),
+      dismissSafariItp: () => webSync.dismissSafariItp(),
+      migrateFromPreviousNamespace: async () => {
+        await webSync.runtime.migrateFromPreviousNamespace();
+      },
+      ignoreDomainMigration: () => {
+        const current = sessionConnectivityStore.getState().domainMigration;
+        if (current) sessionConnectivityStore.setDomainMigration({ ...current, ignored: true });
+      },
+      resumeAfterRelogin: () => webSync.runtime.resumeAfterRelogin(),
+      triggerSyncNow: () => webSync.triggerSyncNow(),
+    };
+  }, [webSync]);
 }
 
 export interface WorkspaceSyncOverlaysProps {
@@ -213,15 +151,12 @@ export interface WorkspaceSyncOverlaysProps {
   readonly onOpenSyncSettings?: (() => void) | undefined;
 }
 
-export function WorkspaceSyncOverlays({
-  onOpenRelogin,
-  onOpenSyncSettings,
-}: WorkspaceSyncOverlaysProps): React.ReactElement | null {
+export function WorkspaceSyncOverlays(
+  _props: WorkspaceSyncOverlaysProps = {},
+): React.ReactElement | null {
   const webSync = useOptionalWebSyncContext();
   const { conflicts } = useSyncConflicts();
   const spacesQuery = useInkadeSpaces();
-  const [pwaDismissed, setPwaDismissed] = useState(false);
-  const [domainMigrationIgnored, setDomainMigrationIgnored] = useState(false);
 
   const defaultSpaceId = useMemo<SpaceId>(
     () => spacesQuery.data?.[0]?.id ?? asSpaceId("spc_default"),
@@ -232,26 +167,15 @@ export function WorkspaceSyncOverlays({
   if (!webSync) return null;
 
   return (
-    <>
-      <SyncGuardBannerStack
-        domainMigrationIgnored={domainMigrationIgnored}
-        onDismissPwa={() => setPwaDismissed(true)}
-        onIgnoreDomainMigration={() => setDomainMigrationIgnored(true)}
-        onOpenRelogin={onOpenRelogin}
-        onOpenSyncSettings={onOpenSyncSettings}
-        pwaDismissed={pwaDismissed}
-        webSync={webSync}
-      />
-      <ConflictResolutionDrawer
-        busyMutationId={conflictHandlers.busyMutationId}
-        conflicts={conflicts}
-        onAcceptServer={conflictHandlers.handleAcceptServer}
-        onDuplicateAsNew={conflictHandlers.handleDuplicateAsNew}
-        onKeepLocal={conflictHandlers.handleKeepLocal}
-        onManualMerge={conflictHandlers.handleManualMerge}
-        onOpenChange={webSync.setConflictDrawerOpen}
-        open={webSync.conflictDrawerOpen}
-      />
-    </>
+    <ConflictResolutionDrawer
+      busyMutationId={conflictHandlers.busyMutationId}
+      conflicts={conflicts}
+      onAcceptServer={conflictHandlers.handleAcceptServer}
+      onDuplicateAsNew={conflictHandlers.handleDuplicateAsNew}
+      onKeepLocal={conflictHandlers.handleKeepLocal}
+      onManualMerge={conflictHandlers.handleManualMerge}
+      onOpenChange={webSync.setConflictDrawerOpen}
+      open={webSync.conflictDrawerOpen}
+    />
   );
 }

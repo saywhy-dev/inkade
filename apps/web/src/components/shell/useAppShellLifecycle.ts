@@ -1,6 +1,10 @@
 import type { InkadeEventPayloadMap } from "@inkade/core";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
-import { useInkadeRealtimeSync, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
+import {
+  useInkadeRealtimeSync,
+  useInkadeWorkspaceSummary,
+  type RealtimeConnectionState,
+} from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -12,8 +16,17 @@ import {
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
+import {
+  sessionConnectivityStore,
+  useSessionConnectivity,
+  type RealtimeConnectivityState,
+} from "../../lib/session-connectivity-store.ts";
 import { useAppShellEmbedSync } from "./useAppShellEmbedSync.ts";
 import { useAppShellPlatformSync } from "./useAppShellPlatformSync.ts";
+
+function toConnectivityRealtimeState(state: RealtimeConnectionState): RealtimeConnectivityState {
+  return state === "idle" ? "disconnected" : state;
+}
 
 function scheduleClearBypassFlag(flagRef: React.MutableRefObject<boolean>): void {
   const clear = (): void => { flagRef.current = false; };
@@ -92,12 +105,37 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     if (embedConfig.themeOverride) setThemePreference(embedConfig.themeOverride);
   }, [embedConfig.themeOverride, setThemePreference]);
 
+  const connectivity = useSessionConnectivity();
+  const sseSyncAuthBlocked = connectivity.syncAuthAction !== null;
+  const [sseRestarting, setSseRestarting] = useState(false);
+
   const shellEventHandlerRef = useRef<((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null>(null);
   const realtime = useInkadeRealtimeSync(queryClient, {
+    enabled: !sseSyncAuthBlocked && !sseRestarting,
     onEvent: (event) => {
       if (event.type === "embed.shell_event") shellEventHandlerRef.current?.(event.payload);
     },
   });
+
+  const prevStoreRealtimeRef = useRef<RealtimeConnectivityState>(connectivity.realtimeState);
+  useEffect(() => {
+    const prevStoreRealtime = prevStoreRealtimeRef.current;
+    prevStoreRealtimeRef.current = connectivity.realtimeState;
+    if (sseRestarting) {
+      setSseRestarting(false);
+      return;
+    }
+    const storeResetFromFailure =
+      (prevStoreRealtime === "fatal" || prevStoreRealtime === "reconnecting") &&
+      connectivity.realtimeState === "connecting";
+    if (
+      storeResetFromFailure &&
+      (realtime.state === "fatal" || realtime.state === "reconnecting") &&
+      !sseSyncAuthBlocked
+    ) {
+      setSseRestarting(true);
+    }
+  }, [connectivity.realtimeState, realtime.state, sseRestarting, sseSyncAuthBlocked]);
 
   const setRealtimeSnapshot = useWorkspaceShellStore((s) => s.setRealtimeSnapshot);
   useEffect(() => {
@@ -106,7 +144,24 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
       reconnectAttempt: realtime.reconnectAttempt,
       activeTools: realtime.activeTools,
     });
-  }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state, setRealtimeSnapshot]);
+    if (!sseRestarting) {
+      sessionConnectivityStore.setRealtimeState(
+        toConnectivityRealtimeState(realtime.state),
+        realtime.reconnectAttempt,
+      );
+    }
+  }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state, setRealtimeSnapshot, sseRestarting]);
+
+  useEffect(
+    () => () => {
+      sessionConnectivityStore.setRealtimeState("disconnected", 0);
+    },
+    [],
+  );
+
+  const retryRealtime = useCallback(() => {
+    setSseRestarting(true);
+  }, []);
 
   const shellSummaryQuery = useInkadeWorkspaceSummary({ enabled: embedConfig.embed || tauriRuntime !== null });
   const unreadDocsCount = shellSummaryQuery.data?.unreadDigestDocsCount ?? 0;
@@ -120,5 +175,5 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   useLayoutEffect(() => { shellEventHandlerRef.current = handleServerShellEvent; });
   useAppShellPlatformSync({ embedConfig, router, tauriRuntime, waitingCount });
 
-  return { routeMeta, realtime, embedBridgeConnected: connected, ...unsaved };
+  return { routeMeta, realtime, retryRealtime, embedBridgeConnected: connected, ...unsaved };
 }

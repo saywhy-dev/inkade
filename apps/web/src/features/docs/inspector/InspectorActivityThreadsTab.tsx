@@ -46,6 +46,8 @@ export interface InspectorActivityThreadsTabProps {
   readonly auditLogs: readonly AuditLogRecord[];
   readonly auditPending: boolean;
   readonly onRetryTimeline: () => void;
+  readonly headerSlot?: React.ReactNode | undefined;
+  readonly footerSlot?: React.ReactNode | undefined;
 }
 
 function InspectorThreadBindingCard({
@@ -127,11 +129,14 @@ export function InspectorActivityThreadsTab({
   auditLogs,
   auditPending,
   onRetryTimeline,
+  headerSlot,
+  footerSlot,
 }: InspectorActivityThreadsTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   return (
     <TabsPanel className="flex flex-col gap-3.5" value="activity">
+      {headerSlot}
       <section className="flex flex-col gap-2" data-inspector-section="threads">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -192,6 +197,7 @@ export function InspectorActivityThreadsTab({
         revisionsPending={revisionsPending}
         selectedRevision={selectedRevision}
       />
+      {footerSlot}
     </TabsPanel>
   );
 }

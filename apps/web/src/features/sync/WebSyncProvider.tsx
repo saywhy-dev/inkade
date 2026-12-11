@@ -11,33 +11,17 @@ import {
 } from "@inkade/sdk/react";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createInkadeAttachmentResolver } from "../../lib/attachment-resolver.ts";
-import {
-  isAuthOfflineFallbackActive,
-  subscribeAuthOfflineFallback,
-} from "../../lib/auth-reachability.ts";
+import { isAuthOfflineFallbackActive, subscribeAuthOfflineFallback } from "../../lib/auth-reachability.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
-import {
-  applySafePwaUpdate,
-  getPwaUpdateSnapshot,
-  subscribePwaUpdate,
-} from "../../lib/pwa-update.ts";
-import { createWebSyncRuntime, type WebSyncRuntime } from "../../lib/sync-runtime.ts";
+import { applySafePwaUpdate, getPwaUpdateSnapshot, subscribePwaUpdate, type PwaUpdateSnapshot } from "../../lib/pwa-update.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import { createWebSyncRuntime, type WebSyncRuntime, type WebSyncRuntimeSnapshot } from "../../lib/sync-runtime.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
 import { useSyncPermissionRevocationSignal } from "./useSyncPermissionRevocation.ts";
-import {
-  useOptionalWebSyncContext,
-  WebSyncContext,
-  type WebSyncContextValue,
-} from "./web-sync-context.ts";
+import { useOptionalWebSyncContext, WebSyncContext, type WebSyncContextValue } from "./web-sync-context.ts";
 
 export { useOptionalWebSyncContext, type WebSyncContextValue };
 
@@ -109,6 +93,10 @@ function useWebSyncRuntimeLifecycle(
         ...(serverInstanceId !== null ? { serverInstanceId } : {}),
         rebaseBridge: rebaseRegistry.bridge,
         onAuthAction: (action) => {
+          sessionConnectivityStore.setSyncAuthAction({
+            kind: action.kind,
+            ...(action.message ? { reason: action.message } : {}),
+          });
           if (action.kind === "token_revoked") {
             void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
           }
@@ -202,6 +190,82 @@ function SyncPermissionRevocationWatcher({ queryClient }: { readonly queryClient
   return null;
 }
 
+interface ConnectivitySyncState {
+  authAction: WebSyncRuntimeSnapshot["authAction"];
+  quota: 0 | 1 | 2 | 3;
+  pwa: { available: boolean; hasPendingOrDirty: boolean; updating: boolean };
+  safari: { risk: boolean; hasPendingOutbox: boolean; dismissed: boolean };
+  migration: { previousOrigin: string; nextOrigin: string } | null;
+}
+
+function syncConnectivitySignals(
+  prev: ConnectivitySyncState,
+  snapshot: WebSyncRuntimeSnapshot,
+  pwaUpdate: PwaUpdateSnapshot,
+  safariItpDismissed: boolean,
+  embed: boolean,
+): void {
+  if (snapshot.authAction !== null) {
+    sessionConnectivityStore.setSyncAuthAction({
+      kind: snapshot.authAction.kind,
+      ...(snapshot.authAction.message ? { reason: snapshot.authAction.message } : {}),
+    });
+  } else if (prev.authAction !== null) {
+    sessionConnectivityStore.setSyncAuthAction(null);
+  }
+  prev.authAction = snapshot.authAction;
+
+  if (prev.quota !== snapshot.quotaDegradedLevel) {
+    prev.quota = snapshot.quotaDegradedLevel;
+    sessionConnectivityStore.setQuotaDegradedLevel(snapshot.quotaDegradedLevel);
+  }
+
+  const hasPending = snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
+  const pwaAvail = !embed && (pwaUpdate.updateAvailable || pwaUpdate.preloadErrorDetected);
+  const nextPwa = { available: pwaAvail, hasPendingOrDirty: pwaAvail && hasPending, updating: !embed && pwaUpdate.updating };
+  if (prev.pwa.available !== nextPwa.available || prev.pwa.hasPendingOrDirty !== nextPwa.hasPendingOrDirty || prev.pwa.updating !== nextPwa.updating) {
+    prev.pwa = nextPwa;
+    sessionConnectivityStore.setPwaUpdate(nextPwa);
+  }
+
+  const safariRisk = snapshot.safariItpRisk && !embed;
+  const safariOutbox = safariRisk && hasPending;
+  if (prev.safari.risk !== safariRisk || prev.safari.hasPendingOutbox !== safariOutbox || (safariItpDismissed && !prev.safari.dismissed)) {
+    prev.safari = { risk: safariRisk, hasPendingOutbox: safariOutbox, dismissed: safariItpDismissed || prev.safari.dismissed };
+    sessionConnectivityStore.setSafariItp({ risk: safariRisk, hasPendingOutbox: safariOutbox, ...(safariItpDismissed ? { dismissed: true } : {}) });
+  }
+
+  const mig = snapshot.domainMigration;
+  if (mig && (prev.migration?.previousOrigin !== mig.previousOrigin || prev.migration?.nextOrigin !== mig.nextOrigin)) {
+    const cur = sessionConnectivityStore.getState().domainMigration;
+    const ignored = Boolean(cur && cur.previousOrigin === mig.previousOrigin && cur.nextOrigin === mig.nextOrigin && cur.ignored);
+    prev.migration = { previousOrigin: mig.previousOrigin, nextOrigin: mig.nextOrigin };
+    sessionConnectivityStore.setDomainMigration({ previousOrigin: mig.previousOrigin, nextOrigin: mig.nextOrigin, ignored });
+  } else if (!mig && prev.migration) {
+    prev.migration = null;
+    sessionConnectivityStore.setDomainMigration(null);
+  }
+}
+
+function useConnectivityStoreSync(
+  snapshot: WebSyncRuntimeSnapshot,
+  pwaUpdate: PwaUpdateSnapshot,
+  safariItpDismissed: boolean,
+  embed: boolean,
+): void {
+  const prevRef = useRef<ConnectivitySyncState>({
+    authAction: null,
+    quota: 0,
+    pwa: { available: false, hasPendingOrDirty: false, updating: false },
+    safari: { risk: false, hasPendingOutbox: false, dismissed: false },
+    migration: null,
+  });
+
+  useEffect(() => {
+    syncConnectivitySignals(prevRef.current, snapshot, pwaUpdate, safariItpDismissed, embed);
+  }, [embed, pwaUpdate, safariItpDismissed, snapshot]);
+}
+
 export function WebSyncProvider({
   client,
   queryClient,
@@ -234,8 +298,13 @@ export function WebSyncProvider({
 
   const [conflictDrawerOpen, setConflictDrawerOpen] = useState(false);
   const [safariItpDismissed, setSafariItpDismissed] = useState(false);
-  const dismissSafariItp = useCallback(() => setSafariItpDismissed(true), []);
+  const dismissSafariItp = useCallback(() => {
+    setSafariItpDismissed(true);
+    sessionConnectivityStore.setSafariItp({ dismissed: true });
+  }, []);
   const actions = useWebSyncActions(runtime, queryClient);
+
+  useConnectivityStoreSync(snapshot, pwaUpdate, safariItpDismissed, embedConfig.embed);
 
   const contextValue = useMemo<WebSyncContextValue>(
     () => ({

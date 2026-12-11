@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeSpaces } from "@inkade/sdk/react";
 import {
   cn,
@@ -8,13 +9,16 @@ import {
   DrawerTitle,
   INKADE_MEDIA_QUERIES,
   ResizeHandle,
+  Spinner,
 } from "@inkade/ui";
-import { WifiOffIcon } from "@inkade/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { Suspense, useCallback, useMemo } from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
 import { useAppNavigation } from "../features/shell/navigation.ts";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
 import {
   PreferencesServerSyncBridge,
   useShellStyle,
@@ -26,8 +30,11 @@ import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-widt
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { useOptionalWebSyncContext, WorkspaceSyncOverlays } from "../features/sync/index.ts";
-import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
+import { useWorkspaceSyncBannerActions } from "../features/sync/WorkspaceSyncOverlays.tsx";
 import { useEmbedConfig } from "../lib/embed-config.ts";
+import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
+import { lazyNamed } from "../router/lazy-named.ts";
+import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { navigateWorkspacePath } from "./shell/route-meta-resolver.ts";
 import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
@@ -40,49 +47,79 @@ import { MobileNavChrome } from "./TopHeaderBar.tsx";
 import { SidebarHoverPeek, WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip.tsx";
 
+const LazySignInView = lazyNamed(() => import("./auth/SignInView.tsx"), "SignInView");
+
 export function AppShell(): React.ReactElement {
   return <AppShellInner />;
 }
 
-function RealtimeStatusBanners({
-  realtimeState,
-  reconnectAttempt,
-  syncOnline,
+function AppShellGlobalBanner({
+  embed,
+  onRetryRealtime,
 }: {
-  readonly realtimeState: string;
-  readonly reconnectAttempt: number;
-  readonly syncOnline: boolean | undefined;
+  readonly embed: boolean;
+  readonly onRetryRealtime: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const showReconnecting =
-    realtimeState === "reconnecting" &&
-    syncOnline !== false &&
-    !isAuthOfflineFallbackActive() &&
-    (typeof navigator === "undefined" || navigator.onLine !== false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const syncActions = useWorkspaceSyncBannerActions();
+  const retryAuthOnline = useOptionalAuthRetryOnline();
+
+  const handleRetryConnection = useCallback(async () => {
+    await retryAuthOnline?.();
+    const { phase } = sessionConnectivityStore.getState();
+    if (phase === "reconnecting" || phase === "server_unreachable") {
+      onRetryRealtime();
+    }
+    if (syncActions && phase !== "offline_local") {
+      await syncActions.triggerSyncNow();
+    }
+  }, [onRetryRealtime, retryAuthOnline, syncActions]);
+
+  const handleOpenSyncSettings = useCallback(() => {
+    void navigate({ to: "/settings/$section", params: { section: "sync" } });
+  }, [navigate]);
+
+  const handleInPlaceReloginSuccess = useCallback(
+    async (close: () => void) => {
+      sessionConnectivityStore.resetAfterRelogin();
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      try {
+        await syncActions?.resumeAfterRelogin();
+      } catch (err) {
+        inkadeNotifier.error(t("common.unknownError"), err);
+      } finally {
+        close();
+      }
+    },
+    [queryClient, syncActions, t],
+  );
+
+  if (embed) return null;
 
   return (
-    <>
-      {realtimeState === "fatal" ? (
-        <div
-          className="flex items-center justify-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-xs text-destructive-text"
-          role="alert"
-        >
-          <WifiOffIcon className="size-3.5 shrink-0" />
-          <span>{t("nav.realtimeFatalBanner")}</span>
-        </div>
-      ) : null}
-      {showReconnecting ? (
-        <div
-          className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
-          role="status"
-        >
-          <WifiOffIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">
-            {t("nav.realtimeBanner", { attempt: reconnectAttempt })}
-          </span>
-        </div>
-      ) : null}
-    </>
+    <GlobalStatusBannerHost
+      onApplyPwaUpdate={syncActions?.applyPwaUpdateSafely}
+      onDismissPwa={syncActions?.dismissPwaUpdate}
+      onDismissSafariItp={syncActions?.dismissSafariItp}
+      onExportEscapeZip={syncActions?.exportEscapeZip}
+      onIgnoreDomainMigration={syncActions?.ignoreDomainMigration}
+      onMigrateDomain={syncActions?.migrateFromPreviousNamespace}
+      onOpenSyncSettings={handleOpenSyncSettings}
+      onRetryConnection={handleRetryConnection}
+      renderReauthContent={({ close }) => (
+        <Suspense fallback={<div className="flex items-center justify-center py-8"><Spinner className="size-5" /></div>}>
+          <LazySignInView
+            allowSignup={false}
+            compact
+            embedded
+            onAuthenticated={() => handleInPlaceReloginSuccess(close)}
+            preserveSessionOnRelogin
+          />
+        </Suspense>
+      )}
+    />
   );
 }
 
@@ -302,17 +339,11 @@ function AppShellInner(): React.ReactElement {
           setPeekOpen={setPeekOpen} sidebarCollapsed={sidebarCollapsed} sidebarPane={sidebarPane}
         />
         <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background")}>
-          <RealtimeStatusBanners
-            realtimeState={lifecycle.realtime.state} reconnectAttempt={lifecycle.realtime.reconnectAttempt}
-            syncOnline={webSync?.snapshot.syncState.online}
-          />
+          <AppShellGlobalBanner embed={embedConfig.embed} onRetryRealtime={lifecycle.retryRealtime} />
           {!embedConfig.hideTopbar && !isSettingsRoute ? (
             <WorkspaceTabStrip enabled={enableWorkspaceTabs} isDesktop={isDesktop} onNavigatePath={navigateToRawPath} onOpenCommandPalette={() => setCommandOpen(true)} pathname={pathname} searchStr={searchStr} />
           ) : null}
-          <WorkspaceSyncOverlays
-            onOpenRelogin={() => void router.navigate({ to: "/settings", search: { section: "account" } })}
-            onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
-          />
+          <WorkspaceSyncOverlays />
           {lifecycle.routeMeta.hasViewHeader ? outletContent : <WorkspaceLayout paneManaged={lifecycle.routeMeta.paneManaged}>{outletContent}</WorkspaceLayout>}
         </div>
         {!embedConfig.hideMobileNav && !isSettingsRoute ? (

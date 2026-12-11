@@ -19,8 +19,9 @@ import {
 } from "@inkade/core";
 import { cn, useResolvedTheme } from "@inkade/ui";
 import type React from "react";
+import { DocumentCanvasFrame, useIsMdUp } from "../core/DocumentCanvasFrame.tsx";
 import {
-  MarginaliaOverlay,
+  partitionMarginaliaHighlights,
   type MarginaliaDeliveryReceipt,
   type MarginaliaStatusFilter,
 } from "../core/MarginaliaOverlay.tsx";
@@ -34,9 +35,13 @@ import type {
 import type { ReaderWorkspaceDoc } from "./article-reader/reader-dom-helpers.ts";
 import { closestHtmlElement } from "./article-reader/reader-utils.ts";
 import { ReaderAgentUpdateBanner, ReaderHeader } from "./article-reader/ReaderHeader.tsx";
+import {
+  MobileCollapsibleMarginalia,
+  ReaderMarginaliaSlot,
+  type ReaderMarginaliaSlotProps,
+} from "./article-reader/ReaderMarginaliaSlot.tsx";
 import { ReaderSelectionToolbar } from "./article-reader/ReaderSelectionToolbar.tsx";
 import { ReaderTocRail } from "./article-reader/ReaderTocRail.tsx";
-import type { useReaderInteractions } from "./article-reader/use-reader-interactions.ts";
 import { useArticleReaderController } from "./article-reader/useArticleReaderController.ts";
 
 export type {
@@ -61,6 +66,8 @@ export interface ArticleReaderProps {
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly activeHighlightId?: HighlightId | null | undefined;
+  readonly hoveredHighlightId?: HighlightId | null | undefined;
+  readonly onHoverHighlight?: ((highlightId: HighlightId | null) => void) | undefined;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
   readonly sendingHighlightId?: HighlightId | null | undefined;
   readonly replyingHighlightId?: HighlightId | null | undefined;
@@ -68,6 +75,8 @@ export interface ArticleReaderProps {
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly readOnly?: boolean | undefined;
   readonly showMarginaliaRail?: boolean | undefined;
+  /** When true, parent canvas owns outer `DocumentCanvasFrame` & col 3 rail (`DocumentDetailView`). */
+  readonly embeddedInCanvas?: boolean | undefined;
   readonly enableKeyboardNav?: boolean | undefined;
   readonly showToc?: boolean | undefined;
   readonly typographyPrefs?: ReaderTypographyPrefs | undefined;
@@ -86,84 +95,6 @@ export interface ArticleReaderProps {
   readonly artifactActions?: ArticleReaderArtifactActions | undefined;
 }
 
-function ReaderMarginaliaSlot({
-  mode,
-  docTitle,
-  docMarkdown,
-  highlights,
-  bindings,
-  commentsByHighlightId,
-  bridgeSessions,
-  anchorPositions,
-  activeHighlightId,
-  hoveredHighlightId,
-  onHoverHighlight,
-  statusFilter,
-  sendingHighlightId,
-  replyingHighlightId,
-  deliveryReceipts,
-  readOnly,
-  highlightActions,
-  agentActions,
-  onJumpToHighlight,
-}: {
-  readonly mode: "inline" | "rail";
-  readonly docTitle: string;
-  readonly docMarkdown: string;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly bindings: readonly AdeThreadBinding[];
-  readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
-  readonly bridgeSessions: readonly BridgeSessionRecord[] | undefined;
-  readonly anchorPositions: ReturnType<typeof useReaderInteractions>["anchorPositions"];
-  readonly activeHighlightId: HighlightId | null;
-  readonly hoveredHighlightId: HighlightId | null;
-  readonly onHoverHighlight: (hlId: HighlightId | null) => void;
-  readonly statusFilter: MarginaliaStatusFilter | undefined;
-  readonly sendingHighlightId: HighlightId | null | undefined;
-  readonly replyingHighlightId: HighlightId | null | undefined;
-  readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
-  readonly readOnly: boolean;
-  readonly highlightActions: ArticleReaderHighlightActions | undefined;
-  readonly agentActions: ArticleReaderAgentActions | undefined;
-  readonly onJumpToHighlight: (hlId: HighlightId) => void;
-}): React.ReactElement {
-  return (
-    <MarginaliaOverlay
-      activeHighlightId={activeHighlightId}
-      anchorPositions={anchorPositions}
-      batchSending={agentActions?.batchSendingHighlights}
-      bindings={bindings}
-      bridgeSessions={bridgeSessions}
-      commentsByHighlightId={commentsByHighlightId}
-      deliveryReceipts={deliveryReceipts}
-      docMarkdown={docMarkdown}
-      docTitle={docTitle}
-      highlights={highlights}
-      hoveredHighlightId={hoveredHighlightId}
-      mode={mode}
-      onAddComment={highlightActions?.onAddComment}
-      onAskFromHighlight={agentActions?.onAskAgent ? (hl) => agentActions.onAskAgent?.({ quote: hl.quote }) : undefined}
-      onBatchSendHighlights={agentActions?.onBatchSendHighlights}
-      onHoverHighlight={onHoverHighlight}
-      onDeleteHighlight={highlightActions?.onDelete}
-      onOpenBinding={agentActions?.onOpenBinding}
-      onReopenHighlight={highlightActions?.onReopen}
-      onResolveHighlight={highlightActions?.onResolve}
-      onSelectHighlight={(hlId) => {
-        onJumpToHighlight(hlId);
-        highlightActions?.onSelect?.(hlId);
-      }}
-      onSendToAgent={agentActions?.onSendToAgent}
-      onStatusFilterChange={highlightActions?.onStatusFilterChange}
-      onUpdateHighlight={highlightActions?.onUpdate}
-      readOnly={readOnly}
-      replyingHighlightId={replyingHighlightId}
-      sendingHighlightId={sendingHighlightId}
-      statusFilter={statusFilter}
-    />
-  );
-}
-
 export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const {
     document: doc,
@@ -180,6 +111,7 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     embeddedViewSnapshots,
     readOnly = false,
     showMarginaliaRail = false,
+    embeddedInCanvas = false,
     showToc = true,
     hideTitleHeader = false,
     hideTypographyControl = false,
@@ -194,9 +126,23 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const theme = useResolvedTheme(explicitTheme);
   const ctrl = useArticleReaderController(props);
   const { interactions } = ctrl;
+  const isMdUp = useIsMdUp();
   const paperMode = ctrl.prefs.paper;
-  const hasMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
-  const marginaliaProps = {
+
+  const { anchoredHighlights } = partitionMarginaliaHighlights(highlights);
+  const hasAnchoredMarginalia =
+    anchoredHighlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
+  const hasAnyMarginalia =
+    highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
+
+  const effectiveHoveredHighlightId =
+    props.hoveredHighlightId !== undefined ? props.hoveredHighlightId : interactions.hoveredHighlightId;
+  const handleHoverHighlight = (next: HighlightId | null): void => {
+    interactions.setHoveredHighlightId(next);
+    props.onHoverHighlight?.(next);
+  };
+
+  const marginaliaSlotBase: Omit<ReaderMarginaliaSlotProps, "mode"> = {
     docTitle: doc.title,
     docMarkdown: doc.contentMarkdown,
     highlights,
@@ -205,8 +151,8 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     bridgeSessions,
     anchorPositions: interactions.anchorPositions,
     activeHighlightId: interactions.activeHighlightId,
-    hoveredHighlightId: interactions.hoveredHighlightId,
-    onHoverHighlight: interactions.setHoveredHighlightId,
+    hoveredHighlightId: effectiveHoveredHighlightId,
+    onHoverHighlight: handleHoverHighlight,
     statusFilter,
     sendingHighlightId,
     replyingHighlightId,
@@ -217,90 +163,179 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     onJumpToHighlight: interactions.handleJumpToHighlight,
   };
 
-  return (
-    <div className={cn("relative flex w-full flex-col gap-5", className)} ref={ctrl.rootRef}>
+  const progressBar = (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none sticky top-0 z-20 -mb-3 h-[2px] w-full overflow-hidden bg-transparent"
+    >
       <div
-        aria-hidden="true"
-        className="pointer-events-none sticky top-0 z-20 -mb-5 h-[2px] w-full overflow-hidden bg-transparent"
-      >
-        <div
-          className="h-full w-full origin-left bg-primary opacity-0 transition-opacity duration-[var(--duration-quick)] will-change-transform"
-          ref={ctrl.progressBarRef}
-          style={{ transform: "scaleX(0)", opacity: 0 }}
-        />
-      </div>
-      {doc.unreadAgentUpdate && (
-        <ReaderAgentUpdateBanner onMarkAgentUpdateRead={agentActions?.onMarkAgentUpdateRead} onViewDiff={agentActions?.onViewDiff} version={doc.version} />
+        className="h-full w-full origin-left bg-primary opacity-0 transition-opacity duration-[var(--duration-quick)] will-change-transform"
+        ref={ctrl.progressBarRef}
+        style={{ transform: "scaleX(0)", opacity: 0 }}
+      />
+    </div>
+  );
+
+  const readerHeader = (
+    <ReaderHeader
+      activeFontFamily={ctrl.activeFontFamily}
+      activeMeasure={ctrl.activeMeasure}
+      document={doc}
+      hideTitleHeader={hideTitleHeader}
+      hideTypographyControl={hideTypographyControl}
+      onEdit={navigationActions?.onEdit}
+      onUpdatePrefs={ctrl.updatePrefs}
+      paperMode={paperMode}
+      prefs={ctrl.prefs}
+      readingStats={ctrl.readingStats}
+    />
+  );
+
+  const articleBody = (
+    <article
+      className={cn(
+        "min-w-0 max-w-full rounded-xl transition-colors",
+        paperMode === "sepia" && !suppressInnerSepiaBox && "inkade-paper-sepia border px-6 py-5 sm:px-8",
       )}
-      <div className="flex min-w-0 max-w-full items-start gap-8">
-        <article className={cn("min-w-0 max-w-full flex-1 rounded-xl transition-colors", paperMode === "sepia" && !suppressInnerSepiaBox && "inkade-paper-sepia border px-6 py-5 sm:px-8")}>
-          <ReaderHeader activeFontFamily={ctrl.activeFontFamily} activeMeasure={ctrl.activeMeasure} document={doc} hideTitleHeader={hideTitleHeader} hideTypographyControl={hideTypographyControl} onEdit={navigationActions?.onEdit} onUpdatePrefs={ctrl.updatePrefs} paperMode={paperMode} prefs={ctrl.prefs} readingStats={ctrl.readingStats} />
-          <div
-            className="relative min-w-0 max-w-full"
-            onClick={(e) => {
-              const targetEl = closestHtmlElement(
-                e.target,
-                "mark[data-highlight-id], mark[data-binding-id]",
-              );
-              if (!targetEl) return;
-              const hlId = targetEl.getAttribute("data-highlight-id");
-              if (hlId?.trim()) {
-                const parsedId = asHighlightId(hlId);
-                interactions.setActiveHighlightId(parsedId);
-                highlightActions?.onSelect?.(parsedId);
-                return;
-              }
-              const bId = targetEl.getAttribute("data-binding-id");
-              if (bId?.trim()) {
-                const binding = ctrl.bindingById.get(asThreadBindingId(bId));
-                if (binding) agentActions?.onOpenBinding?.(binding);
-              }
-            }}
-            onKeyUp={interactions.updateSelectionToolbar}
-            onMouseLeave={() => interactions.setHoveredHighlightId(null)}
-            onMouseOver={(e) => {
-              const targetEl = closestHtmlElement(e.target, "mark[data-highlight-id]");
-              const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
-              const nextId = hlId ? asHighlightId(hlId) : null;
-              interactions.setHoveredHighlightId((prev) => (prev === nextId ? prev : nextId));
-            }}
-            onMouseUp={interactions.updateSelectionToolbar}
-            ref={ctrl.proseRef}
-          >
-            {interactions.overlayState &&
-              (highlightActions?.onCreate ||
-                agentActions?.onAskAgent ||
-                navigationActions?.onExcerptToDaily ||
-                navigationActions?.onCopyQuoteLink) && (
-                <ReaderSelectionToolbar
-                  docTitle={doc.title}
-                  onAskAgent={agentActions?.onAskAgent}
-                  onClose={interactions.closeOverlay}
-                  onCopyQuote={interactions.handleCopyQuote}
-                  onCreateHighlight={highlightActions?.onCreate}
-                  onExcerptToDaily={navigationActions?.onExcerptToDaily}
-                  onNoteColorChange={interactions.setNoteColor}
-                  onNoteInputChange={interactions.setNoteInput}
-                  onToggleComposer={interactions.toggleComposer}
-                  overlayState={interactions.overlayState}
-                />
-              )}
-            <div className="inkade-prose min-w-0 max-w-full" data-font={ctrl.activeFontFamily} data-measure={ctrl.activeMeasure} data-paper={paperMode === "sepia" ? "sepia" : undefined} data-size={ctrl.activeFontSize}>
-              <MemoizedMarkdownProse bindings={bindings} docsByKey={ctrl.docsByKey} embeddedViewSnapshots={embeddedViewSnapshots} onCreateMissingDoc={navigationActions?.onCreateMissingDoc} onIssueArtifactTicket={artifactActions?.onIssueArtifactTicket} onOpenBinding={agentActions?.onOpenBinding} onOpenBindingById={ctrl.handleOpenBindingById} onOpenDocument={navigationActions?.onOpenDocument} onOpenSecuritySettings={navigationActions?.onOpenSecuritySettings} onOpenWikilink={navigationActions?.onOpenWikilink} onQueryInkadeView={artifactActions?.onQueryInkadeView} onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment} paperMode={paperMode} renderedMarkdown={ctrl.renderedMarkdown} spaceById={ctrl.spaceById} spaces={spaces} theme={theme} workspaceDocs={workspaceDocs} />
-            </div>
-          </div>
-          {hasMarginalia && (
-            <div className={showMarginaliaRail ? "xl:hidden" : undefined}>
-              <ReaderMarginaliaSlot mode="inline" {...marginaliaProps} />
-            </div>
+    >
+      <div
+        className="relative min-w-0 max-w-full"
+        onClick={(e) => {
+          const targetEl = closestHtmlElement(e.target, "mark[data-highlight-id], mark[data-binding-id]");
+          if (!targetEl) return;
+          const hlId = targetEl.getAttribute("data-highlight-id");
+          if (hlId?.trim()) {
+            const parsedId = asHighlightId(hlId);
+            interactions.setActiveHighlightId(parsedId);
+            highlightActions?.onSelect?.(parsedId);
+            return;
+          }
+          const bId = targetEl.getAttribute("data-binding-id");
+          if (bId?.trim()) {
+            const binding = ctrl.bindingById.get(asThreadBindingId(bId));
+            if (binding) agentActions?.onOpenBinding?.(binding);
+          }
+        }}
+        onKeyUp={interactions.updateSelectionToolbar}
+        onMouseLeave={() => handleHoverHighlight(null)}
+        onMouseOver={(e) => {
+          const targetEl = closestHtmlElement(e.target, "mark[data-highlight-id]");
+          const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
+          const nextId = hlId ? asHighlightId(hlId) : null;
+          if (nextId !== effectiveHoveredHighlightId) handleHoverHighlight(nextId);
+        }}
+        onMouseUp={interactions.updateSelectionToolbar}
+        ref={ctrl.proseRef}
+      >
+        {interactions.overlayState &&
+          (highlightActions?.onCreate ||
+            agentActions?.onAskAgent ||
+            navigationActions?.onExcerptToDaily ||
+            navigationActions?.onCopyQuoteLink) && (
+            <ReaderSelectionToolbar
+              docTitle={doc.title}
+              onAskAgent={agentActions?.onAskAgent}
+              onClose={interactions.closeOverlay}
+              onCopyQuote={interactions.handleCopyQuote}
+              onCreateHighlight={highlightActions?.onCreate}
+              onExcerptToDaily={navigationActions?.onExcerptToDaily}
+              onNoteColorChange={interactions.setNoteColor}
+              onNoteInputChange={interactions.setNoteInput}
+              onToggleComposer={interactions.toggleComposer}
+              overlayState={interactions.overlayState}
+            />
           )}
-        </article>
-        {showMarginaliaRail && hasMarginalia ? (
-          <div className="hidden flex-col gap-6 xl:flex"><ReaderMarginaliaSlot mode="rail" {...marginaliaProps} /></div>
-        ) : (
-          showToc && ctrl.toc.length > 0 && <ReaderTocRail activeSlug={interactions.activeSlug} onSelectSlug={interactions.handleSelectTocSlug} toc={ctrl.toc} />
-        )}
+        <div
+          className="inkade-prose min-w-0 max-w-full"
+          data-font={ctrl.activeFontFamily}
+          data-measure={ctrl.activeMeasure}
+          data-paper={paperMode === "sepia" ? "sepia" : undefined}
+          data-size={ctrl.activeFontSize}
+        >
+          <MemoizedMarkdownProse
+            bindings={bindings}
+            docsByKey={ctrl.docsByKey}
+            embeddedViewSnapshots={embeddedViewSnapshots}
+            onCreateMissingDoc={navigationActions?.onCreateMissingDoc}
+            onIssueArtifactTicket={artifactActions?.onIssueArtifactTicket}
+            onOpenBinding={agentActions?.onOpenBinding}
+            onOpenBindingById={ctrl.handleOpenBindingById}
+            onOpenDocument={navigationActions?.onOpenDocument}
+            onOpenSecuritySettings={navigationActions?.onOpenSecuritySettings}
+            onOpenWikilink={navigationActions?.onOpenWikilink}
+            onQueryInkadeView={artifactActions?.onQueryInkadeView}
+            onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment}
+            paperMode={paperMode}
+            renderedMarkdown={ctrl.renderedMarkdown}
+            spaceById={ctrl.spaceById}
+            spaces={spaces}
+            theme={theme}
+            workspaceDocs={workspaceDocs}
+          />
+        </div>
       </div>
+      {!isMdUp && hasAnyMarginalia ? (
+        <MobileCollapsibleMarginalia slotProps={{ ...marginaliaSlotBase, mode: "inline" }} />
+      ) : null}
+    </article>
+  );
+
+  if (embeddedInCanvas) {
+    return (
+      <div className={cn("relative flex w-full flex-col gap-3", className)} ref={ctrl.rootRef}>
+        {progressBar}
+        {doc.unreadAgentUpdate ? (
+          <ReaderAgentUpdateBanner
+            onMarkAgentUpdateRead={agentActions?.onMarkAgentUpdateRead}
+            onViewDiff={agentActions?.onViewDiff}
+            version={doc.version}
+          />
+        ) : null}
+        {(!hideTitleHeader || !hideTypographyControl) && readerHeader}
+        {articleBody}
+      </div>
+    );
+  }
+
+  const standaloneMarginRail =
+    showMarginaliaRail && hasAnchoredMarginalia ? (
+      <ReaderMarginaliaSlot {...marginaliaSlotBase} mode="rail" />
+    ) : showToc && ctrl.toc.length > 0 ? (
+      <ReaderTocRail
+        activeSlug={interactions.activeSlug}
+        onSelectSlug={interactions.handleSelectTocSlug}
+        toc={ctrl.toc}
+      />
+    ) : null;
+
+  const standaloneHeader =
+    doc.unreadAgentUpdate || !hideTitleHeader || !hideTypographyControl ? (
+      <>
+        {doc.unreadAgentUpdate ? (
+          <ReaderAgentUpdateBanner
+            onMarkAgentUpdateRead={agentActions?.onMarkAgentUpdateRead}
+            onViewDiff={agentActions?.onViewDiff}
+            version={doc.version}
+          />
+        ) : null}
+        {(!hideTitleHeader || !hideTypographyControl) && readerHeader}
+      </>
+    ) : null;
+
+  return (
+    <div className={cn("relative w-full min-w-0", className)} ref={ctrl.rootRef}>
+      {progressBar}
+      <DocumentCanvasFrame
+        compactTop={hideTitleHeader}
+        fontFamily={ctrl.activeFontFamily}
+        hasMarginRail={Boolean(standaloneMarginRail)}
+        header={standaloneHeader}
+        marginRail={standaloneMarginRail}
+        measure={ctrl.activeMeasure}
+        paper={paperMode}
+      >
+        {articleBody}
+      </DocumentCanvasFrame>
     </div>
   );
 }

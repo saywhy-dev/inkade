@@ -16,7 +16,10 @@ import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { dispatchOrOpenThreadDialog } from "../shell/embed-host-bridge.ts";
 import type { InspectorFocusSubTarget, InspectorPrimaryTab } from "../shell/route-meta.ts";
 import { InspectorActivityThreadsTab } from "./inspector/InspectorActivityThreadsTab.tsx";
-import { InspectorPropertiesTab } from "./inspector/InspectorPropertiesTab.tsx";
+import { InspectorAnnotationsTab } from "./inspector/InspectorAnnotationsTab.tsx";
+import { InspectorAttachmentsAndShareSection } from "./inspector/InspectorAttachmentsAndShareSection.tsx";
+import { InspectorDocumentInfoSection } from "./inspector/InspectorCorePropertiesSection.tsx";
+import { InspectorOutlineTab } from "./inspector/InspectorOutlineTab.tsx";
 import { InspectorRelationsTab } from "./inspector/InspectorRelationsTab.tsx";
 import { InspectorShellHeader, InspectorTabBar } from "./inspector/InspectorShellHeader.tsx";
 import { useDocumentInspectorData } from "./inspector/useDocumentInspectorData.ts";
@@ -39,6 +42,82 @@ export interface DocumentInspectorPanelProps {
     | undefined;
 }
 
+function InspectorActivityTabPanel({
+  doc,
+  data,
+  onDispatchAde,
+}: {
+  readonly doc: DocumentRecord;
+  readonly data: ReturnType<typeof useDocumentInspectorData>;
+  readonly onDispatchAde?: ((doc: DocumentRecord) => void) | undefined;
+}): React.ReactElement {
+  const handleDispatch = !data.isReadOnly
+    ? () => {
+        if (onDispatchAde) { onDispatchAde(doc); return; }
+        dispatchOrOpenThreadDialog(
+          { documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) },
+          data.setDispatchTarget,
+        );
+      }
+    : undefined;
+
+  return (
+    <InspectorActivityThreadsTab
+      activityFilter={data.activityFilter}
+      actorLabels={data.actorLabels}
+      auditLogs={data.auditLogsQuery.data ?? []}
+      auditPending={data.auditLogsQuery.isPending}
+      bindings={data.filteredBindings}
+      bindingsError={data.bindingsQuery.isError}
+      bindingsPending={data.bindingsQuery.isPending}
+      diffData={data.diffQuery.data}
+      diffPending={data.diffQuery.isPending}
+      docVersion={doc.version}
+      footerSlot={
+        <>
+          <InspectorDocumentInfoSection doc={doc} readingStats={data.readingStats} />
+          <InspectorAttachmentsAndShareSection
+            activeShareLinks={data.activeShareLinks}
+            attachmentBaseUrl={data.baseUrl}
+            attachments={data.docAttachments}
+            attachmentsOpen={data.attachmentsOpen}
+            attachmentsPending={data.attachmentsQuery.isPending}
+            buildShareUrl={(token) => buildPublicShareUrl(data.baseUrl, token)}
+            creatingShare={data.createShareMutation.isPending}
+            isReadOnly={data.isReadOnly}
+            onAttachmentsOpenChange={data.setAttachmentsOpen}
+            onCreateShare={() => data.createShareMutation.mutate()}
+            onDownloadAttachment={(event, att) => void data.handleAttachmentClick(event, att)}
+            onRevokeShare={(shareLinkId) => data.revokeShareMutation.mutate(shareLinkId)}
+            onShareExpiryChange={data.setShareExpiry}
+            onShareOpenChange={data.setShareOpen}
+            shareExpiry={data.shareExpiry}
+            shareOpen={data.shareOpen}
+          />
+        </>
+      }
+      isReadOnly={data.isReadOnly}
+      onChangeActivityFilter={data.setActivityFilter}
+      onDispatchAde={handleDispatch}
+      onMarkRead={(bindingId) => data.markReadMutation.mutate(bindingId)}
+      onOpenInAde={data.handleOpenBinding}
+      onRestoreRevision={(version) => data.restoreMutation.mutate(version)}
+      onRetryBindings={() => void data.bindingsQuery.refetch()}
+      onRetryTimeline={() => {
+        void data.revisionsQuery.refetch();
+        void data.auditLogsQuery.refetch();
+      }}
+      onSelectRevision={data.setSelectedRevision}
+      onUnbind={(bindingId) => data.unbindMutation.mutate(bindingId)}
+      restoring={data.restoreMutation.isPending}
+      revisions={data.revisionsQuery.data ?? []}
+      revisionsError={data.revisionsQuery.isError}
+      revisionsPending={data.revisionsQuery.isPending}
+      selectedRevision={data.selectedRevision}
+    />
+  );
+}
+
 function InspectorTabPanelBody({
   doc,
   data,
@@ -48,34 +127,17 @@ function InspectorTabPanelBody({
   readonly data: ReturnType<typeof useDocumentInspectorData>;
   readonly onDispatchAde?: ((doc: DocumentRecord) => void) | undefined;
 }): React.ReactElement | null {
-  if (data.activeTab === "properties") {
+  if (data.activeTab === "outline") {
+    return <InspectorOutlineTab doc={doc} />;
+  }
+  if (data.activeTab === "annotations") {
     return (
-      <InspectorPropertiesTab
-        activeShareLinks={data.activeShareLinks}
-        attachmentBaseUrl={data.baseUrl}
-        attachments={data.docAttachments}
-        attachmentsOpen={data.attachmentsOpen}
-        attachmentsPending={data.attachmentsQuery.isPending}
-        buildShareUrl={(token) => buildPublicShareUrl(data.baseUrl, token)}
-        creatingShare={data.createShareMutation.isPending}
+      <InspectorAnnotationsTab
+        annotations={data.annotations}
+        bindings={data.filteredBindings}
         doc={doc}
         isReadOnly={data.isReadOnly}
-        onAttachmentsOpenChange={data.setAttachmentsOpen}
-        onChangeSpace={(spaceId) => data.moveSpaceMutation.mutate(spaceId)}
-        onCreateShare={() => data.createShareMutation.mutate()}
-        onDownloadAttachment={(event, att) => void data.handleAttachmentClick(event, att)}
-        onOpenDocument={(targetId) => data.navigation.openDocument(targetId)}
-        onRevokeShare={(shareLinkId) => data.revokeShareMutation.mutate(shareLinkId)}
-        onShareExpiryChange={data.setShareExpiry}
-        onShareOpenChange={data.setShareOpen}
-        onUpdateProps={(next) => data.updatePropsMutation.mutate(next)}
-        onUpdateTags={(nextTags) => data.updateTagsMutation.mutate(nextTags)}
-        readingStats={data.readingStats}
-        schemaFields={data.schemaFields}
-        shareExpiry={data.shareExpiry}
-        shareOpen={data.shareOpen}
-        spaces={data.spacesQuery.data ?? []}
-        workspaceDocs={data.allDocs}
+        onOpenBinding={data.handleOpenBinding}
       />
     );
   }
@@ -110,52 +172,12 @@ function InspectorTabPanelBody({
       />
     );
   }
-  const handleDispatch = !data.isReadOnly
-    ? () => {
-        if (onDispatchAde) { onDispatchAde(doc); return; }
-        dispatchOrOpenThreadDialog(
-          { documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) },
-          data.setDispatchTarget,
-        );
-      }
-    : undefined;
-  return (
-    <InspectorActivityThreadsTab
-      activityFilter={data.activityFilter}
-      actorLabels={data.actorLabels}
-      auditLogs={data.auditLogsQuery.data ?? []}
-      auditPending={data.auditLogsQuery.isPending}
-      bindings={data.filteredBindings}
-      bindingsError={data.bindingsQuery.isError}
-      bindingsPending={data.bindingsQuery.isPending}
-      diffData={data.diffQuery.data}
-      diffPending={data.diffQuery.isPending}
-      docVersion={doc.version}
-      isReadOnly={data.isReadOnly}
-      onChangeActivityFilter={data.setActivityFilter}
-      onDispatchAde={handleDispatch}
-      onMarkRead={(bindingId) => data.markReadMutation.mutate(bindingId)}
-      onOpenInAde={data.handleOpenBinding}
-      onRestoreRevision={(version) => data.restoreMutation.mutate(version)}
-      onRetryBindings={() => void data.bindingsQuery.refetch()}
-      onRetryTimeline={() => {
-        void data.revisionsQuery.refetch();
-        void data.auditLogsQuery.refetch();
-      }}
-      onSelectRevision={data.setSelectedRevision}
-      onUnbind={(bindingId) => data.unbindMutation.mutate(bindingId)}
-      restoring={data.restoreMutation.isPending}
-      revisions={data.revisionsQuery.data ?? []}
-      revisionsError={data.revisionsQuery.isError}
-      revisionsPending={data.revisionsQuery.isPending}
-      selectedRevision={data.selectedRevision}
-    />
-  );
+  return <InspectorActivityTabPanel data={data} doc={doc} onDispatchAde={onDispatchAde} />;
 }
 
 /**
- * Unified 3-tab Document Inspector (`属性` · `关联 N` · `动态 •`) shared across AppShell right rail
- * and drawer chrome.
+ * Orthogonal 4-tab Document Inspector (`大纲` · `批注与讨论` · `关系` · `动态与信息`)
+ * shared across AppShell right rail and drawer chrome.
  */
 export function DocumentInspectorPanel({
   documentId,
@@ -192,7 +214,12 @@ export function DocumentInspectorPanel({
         </Empty>
       ) : (
         <Tabs className="flex min-h-0 flex-1 flex-col gap-0" onValueChange={(val) => data.setActiveTab(val as InspectorPrimaryTab)} value={data.activeTab}>
-          <InspectorTabBar hasActivityAttention={data.hasActivityAttention} hasUrgentActivity={data.hasUrgentActivity} relationCount={data.relationCount} />
+          <InspectorTabBar
+            annotationCount={data.annotationCount}
+            hasActivityAttention={data.hasActivityAttention}
+            hasUrgentActivity={data.hasUrgentActivity}
+            relationCount={data.relationCount}
+          />
           <ScrollArea className="min-h-0 flex-1" contentClassName="block w-full min-w-0" scrollFade>
             <div className="min-w-0 overflow-x-hidden p-3.5">
               <InspectorTabPanelBody data={data} doc={doc} onDispatchAde={onDispatchAde} />

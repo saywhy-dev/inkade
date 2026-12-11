@@ -28,6 +28,7 @@ import { filterActiveShareLinks } from "../share/ShareLinkRow.tsx";
 import { EMPTY_DOCS } from "../types.ts";
 import { buildOutboundRelations, type ShareExpiryPreset } from "./helpers.ts";
 import { useDocumentInspectorQueries } from "./useDocumentInspectorQueries.ts";
+import { useInspectorAnnotationsData } from "./useInspectorAnnotationsData.ts";
 import { useInspectorMutations } from "./useInspectorMutations.ts";
 import { useInspectorTabAndFocusState } from "./useInspectorTabAndFocusState.ts";
 
@@ -121,6 +122,11 @@ export function useDocumentInspectorData({
   const queries = useDocumentInspectorQueries({
     open, documentId, fallbackDoc, activeTab: tabState.activeTab, backlinksView, graphDepth, selectedRevision: tabState.selectedRevision,
   });
+  const annotations = useInspectorAnnotationsData({
+    open,
+    documentId: queries.docId,
+    isReadOnly,
+  });
   const mutations = useInspectorMutations({
     doc: queries.doc, docId: queries.docId, graphDepth, shareExpiry, setLinkingMentionKey, setSelectedRevision: tabState.setSelectedRevision,
   });
@@ -174,6 +180,8 @@ export function useDocumentInspectorData({
     ...mutations, handleOpenBinding, filteredBindings, hasActivityAttention, hasUrgentActivity, activeShareLinks,
     handleOpenRelatedDoc, handleNavigateDoc, baseUrl, handleAttachmentClick, readingStats,
     schemaFields, allDocs, backlinks, outboundRelations, relatedDocs, docAttachments,
+    annotations,
+    annotationCount: annotations.highlights.length,
     relationCount: backlinks.length + outboundRelations.length,
   };
 }

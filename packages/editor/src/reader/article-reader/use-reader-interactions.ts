@@ -22,6 +22,7 @@ export interface UseReaderInteractionsOptions {
   readonly showToc: boolean;
   readonly highlights: readonly DocumentHighlight[];
   readonly bindings: readonly AdeThreadBinding[];
+  readonly hoveredHighlightId?: import("@inkade/core").HighlightId | null | undefined;
   readonly prefs: ReaderTypographyPrefs;
   readonly enableKeyboardNav: boolean;
   readonly rootRef: React.RefObject<HTMLDivElement | null>;
@@ -47,6 +48,7 @@ export function useReaderInteractions({
   showToc,
   highlights,
   bindings,
+  hoveredHighlightId: controlledHoveredHighlightId,
   prefs,
   enableKeyboardNav,
   rootRef,
@@ -83,6 +85,7 @@ export function useReaderInteractions({
     bindings,
     renderedMarkdown,
     prefs,
+    hoveredHighlightId: controlledHoveredHighlightId,
   });
 
   const selectionOverlay = useReaderSelectionOverlay({
