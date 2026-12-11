@@ -1,10 +1,41 @@
 import { resolveDocumentDisplayTitle, type DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, CommandItem, CommandShortcut, DocumentKindIcon, Kbd } from "@inkade/ui";
-import { CheckIcon, Link2Icon, LoaderIcon, SparklesIcon } from "@inkade/ui/icons";
+import {
+  ChatIcon,
+  CheckIcon,
+  CheckSquareIcon,
+  FolderKanbanIcon,
+  Link2Icon,
+  ListTreeIcon,
+  LoaderIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { getDocumentKindLabels } from "../../features/shell/document-kind-ui-registry.ts";
-import { HighlightedSnippet, type InternalCommandPaletteEntry } from "./command-palette-types.tsx";
+import {
+  HighlightedSnippet,
+  type CommandPaletteSearchHit,
+  type InternalCommandPaletteEntry,
+} from "./command-palette-types.tsx";
+
+function renderSearchHitIcon(hit: CommandPaletteSearchHit): React.ReactElement {
+  if (hit.entityType === "task") return <CheckSquareIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === "project") return <FolderKanbanIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === "entity_comment") return <ChatIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === "outline_node") return <ListTreeIcon className="size-4 text-muted-foreground" />;
+  return <DocumentKindIcon className="size-4 text-muted-foreground" kind={hit.kind ?? "article"} />;
+}
+
+function resolveSearchHitTypeLabel(
+  hit: CommandPaletteSearchHit,
+  kindLabels: Readonly<Record<DocumentKind, string>>,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (hit.entityType === "outline_node") return t("command.nodeBadge");
+  if (hit.entityType === "document" && hit.kind) return kindLabels[hit.kind];
+  return t(`entities.${hit.entityType}`);
+}
 
 interface EntryRenderContext {
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
@@ -42,17 +73,12 @@ const ENTRY_RENDERERS: EntryRendererMap = {
   hit: (entry, { kindLabels, t }) => {
     const hitMatchSource = entry.matchSource ?? entry.hit.matchSource;
     const isSemanticOrHybrid = hitMatchSource === "hybrid" || hitMatchSource === "semantic";
-    const typeLabel =
-      entry.hit.entityType === "outline_node"
-        ? t("command.nodeBadge")
-        : kindLabels[entry.hit.kind];
+    const typeLabel = resolveSearchHitTypeLabel(entry.hit, kindLabels, t);
 
     return (
       <div className="flex w-full min-w-0 items-center justify-between gap-3 py-0.5">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span className="mt-0.5 shrink-0">
-            <DocumentKindIcon className="size-4 text-muted-foreground" kind={entry.hit.kind} />
-          </span>
+          <span className="mt-0.5 shrink-0">{renderSearchHitIcon(entry.hit)}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate font-medium">
               {entry.hit.title.trim() || t("common.untitled")}

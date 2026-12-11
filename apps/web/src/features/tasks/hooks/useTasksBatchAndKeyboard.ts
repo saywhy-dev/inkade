@@ -1,57 +1,56 @@
-import type { OutlineNode, OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
+import { isTaskCompleted, type TaskId, type TaskRecord } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useEventListener } from "usehooks-ts";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../../lib/shortcuts.ts";
 import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
-import { dispatchOrOpenThreadDialog } from "../../shell/embed-host-bridge.ts";
 
 export interface UseTasksBatchAndKeyboardOptions {
   readonly isReadOnly: boolean;
-  readonly allTasks: readonly WorkspaceTaskItem[];
-  readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
+  readonly allTasks: readonly TaskRecord[];
+  readonly visibleOrderedTasks: readonly TaskRecord[];
   readonly dispatchTarget: DispatchAdeTarget | null;
-  readonly whenOpenNodeId: OutlineNodeId | null;
-  readonly selectedNodeId: OutlineNodeId | null;
-  readonly setSelectedNodeId: (id: OutlineNodeId | null) => void;
-  readonly selectedBatchIds: ReadonlySet<OutlineNodeId>;
-  readonly setSelectedBatchIds: React.Dispatch<React.SetStateAction<ReadonlySet<OutlineNodeId>>>;
-  readonly detailNodeId: OutlineNodeId | null;
+  readonly whenOpenTaskId: TaskId | null;
+  readonly selectedTaskId: TaskId | null;
+  readonly setSelectedTaskId: (id: TaskId | null) => void;
+  readonly selectedBatchIds: ReadonlySet<TaskId>;
+  readonly setSelectedBatchIds: React.Dispatch<React.SetStateAction<ReadonlySet<TaskId>>>;
+  readonly detailTaskId: TaskId | null;
   readonly clearBatchSelection: () => void;
   readonly quickAddInputRef: React.RefObject<HTMLInputElement | null>;
-  readonly rowRefs: React.RefObject<Map<OutlineNodeId, HTMLDivElement>>;
-  readonly scrollToNodeIdRef: React.RefObject<((nodeId: OutlineNodeId) => void) | null>;
+  readonly rowRefs: React.RefObject<Map<TaskId, HTMLDivElement>>;
+  readonly scrollToTaskIdRef: React.RefObject<((taskId: TaskId) => void) | null>;
   readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
   readonly setQuickAddExpanded: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setWhenOpenNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
-  readonly onToggleTodo: (node: OutlineNode, nextChecked: boolean, item?: WorkspaceTaskItem) => void;
-  readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onJumpToContext: (task: TaskRecord) => void;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
 function computeNextBatchSelection(
-  prev: ReadonlySet<OutlineNodeId>,
-  nodeId: OutlineNodeId,
+  prev: ReadonlySet<TaskId>,
+  taskId: TaskId,
   shiftKey: boolean,
-  lastAnchor: OutlineNodeId | null,
-  visibleOrderedTasks: readonly WorkspaceTaskItem[],
-): Set<OutlineNodeId> {
+  lastAnchor: TaskId | null,
+  visibleOrderedTasks: readonly TaskRecord[],
+): Set<TaskId> {
   const next = new Set(prev);
   if (shiftKey && lastAnchor) {
-    const anchorIdx = visibleOrderedTasks.findIndex((item) => item.node.id === lastAnchor);
-    const currentIdx = visibleOrderedTasks.findIndex((item) => item.node.id === nodeId);
+    const anchorIdx = visibleOrderedTasks.findIndex((t) => t.id === lastAnchor);
+    const currentIdx = visibleOrderedTasks.findIndex((t) => t.id === taskId);
     if (anchorIdx >= 0 && currentIdx >= 0) {
       const start = Math.min(anchorIdx, currentIdx);
       const end = Math.max(anchorIdx, currentIdx);
       for (let i = start; i <= end; i += 1) {
         const target = visibleOrderedTasks[i];
-        if (target) next.add(target.node.id);
+        if (target) next.add(target.id);
       }
       return next;
     }
   }
-  if (next.has(nodeId)) next.delete(nodeId);
-  else next.add(nodeId);
+  if (next.has(taskId)) next.delete(taskId);
+  else next.add(taskId);
   return next;
 }
 
@@ -59,21 +58,21 @@ function handleTasksKeydownShortcut(
   event: KeyboardEvent,
   ctx: {
     readonly isReadOnly: boolean;
-    readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
+    readonly visibleOrderedTasks: readonly TaskRecord[];
     readonly dispatchTarget: DispatchAdeTarget | null;
-    readonly whenOpenNodeId: OutlineNodeId | null;
-    readonly effectiveSelectedNodeId: OutlineNodeId | null;
+    readonly whenOpenTaskId: TaskId | null;
+    readonly effectiveSelectedTaskId: TaskId | null;
     readonly selectedBatchSize: number;
     readonly clearBatchSelection: () => void;
     readonly focusQuickAdd: () => void;
-    readonly setSelectedNodeId: (id: OutlineNodeId | null) => void;
-    readonly scrollRowIntoView: (id: OutlineNodeId) => void;
-    readonly onToggleTodo: (node: OutlineNode, nextChecked: boolean, item?: WorkspaceTaskItem) => void;
-    readonly handleToggleBatchSelect: (nodeId: OutlineNodeId, shiftKey: boolean) => void;
-    readonly setWhenOpenNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+    readonly setSelectedTaskId: (id: TaskId | null) => void;
+    readonly scrollRowIntoView: (id: TaskId) => void;
+    readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+    readonly handleToggleBatchSelect: (taskId: TaskId, shiftKey: boolean) => void;
+    readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
     readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
-    readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
-    readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+    readonly onJumpToContext: (task: TaskRecord) => void;
+    readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
   },
 ): void {
   if (
@@ -104,16 +103,16 @@ function handleTasksKeydownShortcut(
 
   if (ctx.visibleOrderedTasks.length === 0) return;
 
-  const currentIndex = ctx.effectiveSelectedNodeId
-    ? ctx.visibleOrderedTasks.findIndex((item) => item.node.id === ctx.effectiveSelectedNodeId)
+  const currentIndex = ctx.effectiveSelectedTaskId
+    ? ctx.visibleOrderedTasks.findIndex((item) => item.id === ctx.effectiveSelectedTaskId)
     : 0;
-  const activeItem = ctx.visibleOrderedTasks[Math.max(0, currentIndex)] ?? ctx.visibleOrderedTasks[0];
+  const activeTask = ctx.visibleOrderedTasks[Math.max(0, currentIndex)] ?? ctx.visibleOrderedTasks[0];
 
   if (lower === "j" || event.key === "ArrowDown" || lower === "k" || event.key === "ArrowUp") {
     event.preventDefault();
     const isForward = lower === "j" || event.key === "ArrowDown";
     const nextIdx =
-      ctx.effectiveSelectedNodeId === null
+      ctx.effectiveSelectedTaskId === null
         ? isForward
           ? 0
           : ctx.visibleOrderedTasks.length - 1
@@ -123,38 +122,35 @@ function handleTasksKeydownShortcut(
           );
     const nextItem = ctx.visibleOrderedTasks[nextIdx];
     if (nextItem) {
-      ctx.setSelectedNodeId(nextItem.node.id);
-      ctx.scrollRowIntoView(nextItem.node.id);
+      ctx.setSelectedTaskId(nextItem.id);
+      ctx.scrollRowIntoView(nextItem.id);
     }
     return;
   }
 
-  if (!activeItem) return;
+  if (!activeTask) return;
 
   if (event.key === " " && !ctx.isReadOnly) {
     event.preventDefault();
-    ctx.onToggleTodo(activeItem.node, activeItem.node.checked !== true, activeItem);
+    ctx.onToggleComplete(activeTask, !isTaskCompleted(activeTask));
   } else if (lower === "x" && !ctx.isReadOnly) {
     event.preventDefault();
-    ctx.handleToggleBatchSelect(activeItem.node.id, event.shiftKey);
+    ctx.handleToggleBatchSelect(activeTask.id, event.shiftKey);
   } else if (lower === "s" && !ctx.isReadOnly) {
     event.preventDefault();
-    ctx.setWhenOpenNodeId((prev) => (prev === activeItem.node.id ? null : activeItem.node.id));
+    ctx.setWhenOpenTaskId((prev) => (prev === activeTask.id ? null : activeTask.id));
   } else if (lower === "d" && !ctx.isReadOnly) {
     event.preventDefault();
-    dispatchOrOpenThreadDialog(
-      {
-        documentId: activeItem.document.id,
-        documentTitle: activeItem.document.title,
-        nodeId: activeItem.node.id,
-        excerpt: activeItem.node.contentText || activeItem.node.contentMarkdown,
-      },
-      ctx.setDispatchTarget,
-    );
-  } else if (event.key === "Enter" && ctx.whenOpenNodeId === null) {
+    ctx.setDispatchTarget({
+      target: { entityType: "task", entityId: activeTask.id },
+      spaceId: activeTask.spaceId,
+      title: activeTask.title,
+      excerpt: activeTask.descriptionText || activeTask.descriptionMarkdown || activeTask.title,
+    });
+  } else if (event.key === "Enter" && ctx.whenOpenTaskId === null) {
     event.preventDefault();
-    if (event.shiftKey || !ctx.onOpenDetail) ctx.onJumpToContext(activeItem);
-    else ctx.onOpenDetail(activeItem);
+    if (event.shiftKey || !ctx.onOpenDetail) ctx.onJumpToContext(activeTask);
+    else ctx.onOpenDetail(activeTask);
   }
 }
 
@@ -163,24 +159,24 @@ export function useTasksBatchAndKeyboard({
   allTasks,
   visibleOrderedTasks,
   dispatchTarget,
-  whenOpenNodeId,
-  selectedNodeId,
-  setSelectedNodeId,
+  whenOpenTaskId,
+  selectedTaskId,
+  setSelectedTaskId,
   selectedBatchIds,
   setSelectedBatchIds,
-  detailNodeId,
+  detailTaskId,
   clearBatchSelection,
   quickAddInputRef,
   rowRefs,
-  scrollToNodeIdRef,
+  scrollToTaskIdRef,
   setDispatchTarget,
   setQuickAddExpanded,
-  setWhenOpenNodeId,
-  onToggleTodo,
+  setWhenOpenTaskId,
+  onToggleComplete,
   onJumpToContext,
   onOpenDetail,
 }: UseTasksBatchAndKeyboardOptions) {
-  const lastBatchAnchorRef = useRef<OutlineNodeId | null>(null);
+  const lastBatchAnchorRef = useRef<TaskId | null>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -189,31 +185,31 @@ export function useTasksBatchAndKeyboard({
     };
   }, []);
 
-  const effectiveSelectedNodeId = useMemo(
+  const effectiveSelectedTaskId = useMemo(
     () =>
-      selectedNodeId && visibleOrderedTasks.some((item) => item.node.id === selectedNodeId)
-        ? selectedNodeId
+      selectedTaskId && visibleOrderedTasks.some((item) => item.id === selectedTaskId)
+        ? selectedTaskId
         : null,
-    [selectedNodeId, visibleOrderedTasks],
+    [selectedTaskId, visibleOrderedTasks],
   );
 
   const handleToggleBatchSelect = useCallback(
-    (nodeId: OutlineNodeId, shiftKey: boolean): void => {
+    (taskId: TaskId, shiftKey: boolean): void => {
       if (isReadOnly) return;
       setSelectedBatchIds((prev) =>
-        computeNextBatchSelection(prev, nodeId, shiftKey, lastBatchAnchorRef.current, visibleOrderedTasks),
+        computeNextBatchSelection(prev, taskId, shiftKey, lastBatchAnchorRef.current, visibleOrderedTasks),
       );
-      lastBatchAnchorRef.current = nodeId;
+      lastBatchAnchorRef.current = taskId;
     },
     [isReadOnly, setSelectedBatchIds, visibleOrderedTasks],
   );
 
   const scrollRowIntoView = useCallback(
-    (nodeId: OutlineNodeId): void => {
-      if (scrollToNodeIdRef.current) scrollToNodeIdRef.current(nodeId);
-      else rowRefs.current.get(nodeId)?.scrollIntoView({ block: "nearest" });
+    (taskId: TaskId): void => {
+      if (scrollToTaskIdRef.current) scrollToTaskIdRef.current(taskId);
+      else rowRefs.current.get(taskId)?.scrollIntoView({ block: "nearest" });
     },
-    [rowRefs, scrollToNodeIdRef],
+    [rowRefs, scrollToTaskIdRef],
   );
 
   const focusQuickAdd = useCallback((): void => {
@@ -230,16 +226,16 @@ export function useTasksBatchAndKeyboard({
       isReadOnly,
       visibleOrderedTasks,
       dispatchTarget,
-      whenOpenNodeId,
-      effectiveSelectedNodeId,
+      whenOpenTaskId,
+      effectiveSelectedTaskId,
       selectedBatchSize: selectedBatchIds.size,
       clearBatchSelection,
       focusQuickAdd,
-      setSelectedNodeId,
+      setSelectedTaskId,
       scrollRowIntoView,
-      onToggleTodo,
+      onToggleComplete,
       handleToggleBatchSelect,
-      setWhenOpenNodeId,
+      setWhenOpenTaskId,
       setDispatchTarget,
       onJumpToContext,
       onOpenDetail,
@@ -247,20 +243,20 @@ export function useTasksBatchAndKeyboard({
   );
 
   const selectedItemsList = useMemo(
-    () => allTasks.filter((item) => selectedBatchIds.has(item.node.id)),
+    () => allTasks.filter((item) => selectedBatchIds.has(item.id)),
     [allTasks, selectedBatchIds],
   );
   const selectedAllCompleted =
-    selectedItemsList.length > 0 && selectedItemsList.every((item) => item.node.checked === true);
+    selectedItemsList.length > 0 && selectedItemsList.every((item) => isTaskCompleted(item));
   const selectedIdsArray = useMemo(() => [...selectedBatchIds], [selectedBatchIds]);
-  const detailItem = useMemo(
-    () => (detailNodeId ? allTasks.find((tItem) => tItem.node.id === detailNodeId) ?? null : null),
-    [allTasks, detailNodeId],
+  const detailTask = useMemo(
+    () => (detailTaskId ? allTasks.find((tItem) => tItem.id === detailTaskId) ?? null : null),
+    [allTasks, detailTaskId],
   );
 
   return {
-    selectedNodeId: effectiveSelectedNodeId,
-    detailItem,
+    selectedTaskId: effectiveSelectedTaskId,
+    detailTask,
     selectedAllCompleted,
     selectedIdsArray,
     handleToggleBatchSelect,

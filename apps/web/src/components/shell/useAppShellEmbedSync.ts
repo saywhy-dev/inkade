@@ -1,7 +1,9 @@
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asOutlineNodeId,
+  asProjectId,
+  asSpaceId,
   type InkadeSaveStateChangedPayload,
 } from "@inkade/core";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -79,15 +81,38 @@ export function useAppShellEmbedSync(params: {
     currentPath: pathname,
     onNavigatePath: (nextPath) => navigateWorkspacePath(router, nextPath),
     onGotoAnchor: (anchor) => {
-      void router.navigate({
-        to: "/docs/$docId",
-        params: { docId: asDocumentId(anchor.documentId) },
-        search: {
-          ...(anchor.headingSlug ? { heading: anchor.headingSlug } : {}),
-          ...(anchor.nodeId ? { nodeId: asOutlineNodeId(anchor.nodeId) } : {}),
-          ...(anchor.highlightId ? { highlight: asHighlightId(anchor.highlightId) } : {}),
-        },
-      });
+      const targetDocId =
+        anchor.documentId ??
+        (anchor.entityType === "document" && anchor.entityId ? anchor.entityId : undefined);
+      if (targetDocId) {
+        void router.navigate({
+          to: "/docs/$docId",
+          params: { docId: asDocumentId(targetDocId) },
+          search: {
+            ...(anchor.headingSlug ? { heading: anchor.headingSlug } : {}),
+            ...(anchor.nodeId ? { nodeId: asOutlineNodeId(anchor.nodeId) } : {}),
+            ...(anchor.commentId ? { comment: asEntityCommentId(anchor.commentId) } : {}),
+          },
+        });
+        return;
+      }
+      if (anchor.entityType === "project" && anchor.entityId) {
+        void router.navigate({
+          to: "/projects/$projectId",
+          params: { projectId: asProjectId(anchor.entityId) },
+        });
+        return;
+      }
+      if (anchor.entityType === "task") {
+        void router.navigate({ to: "/tasks" });
+        return;
+      }
+      if (anchor.entityType === "space" && anchor.entityId) {
+        void router.navigate({
+          to: "/spaces/$spaceId",
+          params: { spaceId: asSpaceId(anchor.entityId) },
+        });
+      }
     },
   });
 

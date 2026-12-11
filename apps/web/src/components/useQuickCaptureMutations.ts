@@ -71,8 +71,8 @@ export async function attachCaptureAdeBinding(params: {
   const { client, queryClient, input } = params;
   try {
     await client.threadBindings.upsert({
-      documentId: input.docId,
-      nodeId: input.nodeId ?? null,
+      target: { entityType: "document", entityId: input.docId },
+      anchor: input.nodeId ? { nodeId: input.nodeId } : null,
       adeKind: "any",
       externalThreadId: `thr_pending_${Date.now().toString(36)}`,
       title: input.title,
@@ -281,10 +281,15 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
           localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
         });
         if (result.docId && readyAttachments.length > 0) {
-          const bindFailures = await bindQuickCaptureAttachments(client, result.docId, readyAttachments, {
-            syncEngine: syncCtx?.engine,
-            queryClient,
-          });
+          const bindFailures = await bindQuickCaptureAttachments(
+            client,
+            { entityType: "document", entityId: result.docId },
+            readyAttachments,
+            {
+              syncEngine: syncCtx?.engine,
+              queryClient,
+            },
+          );
           if (bindFailures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
           await Promise.all(inkadeInvalidations.documentChanged(queryClient, { documentId: result.docId }));
         }

@@ -1,5 +1,11 @@
 import { buildDispatchPrompt } from "@inkade/ade-kit";
-import { isSafeExternalDeepLink, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
+import {
+  asDocumentId,
+  isSafeExternalDeepLink,
+  type AdeThreadBinding,
+  type EntityRef,
+  type SelectionAnchor,
+} from "@inkade/core";
 import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useSyncExternalStore } from "react";
@@ -20,8 +26,10 @@ export interface EmbedHostBridgeAdapter {
   readonly canCopyClipboard: boolean;
   readonly canOpenExternalUrl: boolean;
   readonly requestSpawnThread: (payload: {
-    readonly documentId: string;
-    readonly documentTitle: string;
+    readonly documentId?: string | undefined;
+    readonly documentTitle?: string | undefined;
+    readonly target?: EntityRef | undefined;
+    readonly entityTitle?: string | undefined;
     readonly nodeId?: string | null | undefined;
     readonly selectionAnchor?: SelectionAnchor | null | undefined;
     readonly prompt: string;
@@ -111,7 +119,7 @@ export function resolveThreadDispatchDefaultTitle(target: DispatchThreadTarget):
     (target.nodeId || target.selectionAnchor
       ? target.excerpt.replace(/\s+/g, " ").trim().slice(0, 80)
       : "") ||
-    target.documentTitle
+    target.title
   );
 }
 
@@ -123,11 +131,18 @@ export function dispatchOrOpenThreadDialog(
   if (adapter?.canSpawnThread) {
     const prompt = buildDispatchPrompt({
       adeKind: adapter.hostId ?? "any",
-      document: {
-        id: target.documentId,
-        title: target.documentTitle,
-        kind: target.nodeId ? "outline" : "article",
-      },
+      target: target.target,
+      targetTitle: target.title,
+      ...(target.spaceId ? { spaceId: target.spaceId } : {}),
+      ...(target.target.entityType === "document"
+        ? {
+            document: {
+              id: asDocumentId(target.target.entityId),
+              title: target.title,
+              kind: target.nodeId ? "outline" : "article",
+            },
+          }
+        : {}),
       node: target.nodeId
         ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
         : null,
@@ -136,8 +151,14 @@ export function dispatchOrOpenThreadDialog(
     });
     const title = resolveThreadDispatchDefaultTitle(target);
     void adapter.requestSpawnThread({
-      documentId: target.documentId,
-      documentTitle: target.documentTitle,
+      target: target.target,
+      entityTitle: target.title,
+      ...(target.target.entityType === "document"
+        ? {
+            documentId: target.target.entityId,
+            documentTitle: target.title,
+          }
+        : {}),
       ...(target.nodeId !== undefined ? { nodeId: target.nodeId } : {}),
       ...(target.selectionAnchor !== undefined
         ? { selectionAnchor: target.selectionAnchor }

@@ -121,7 +121,12 @@ function buildRowMenuHandlers(
     onTogglePin: () => state.togglePinMutation.mutate({ docId: doc.id, pinned: !doc.pinned }),
     onDispatchAde: () =>
       dispatchOrOpenThreadDialog(
-        { documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt },
+        {
+          target: { entityType: "document", entityId: doc.id },
+          spaceId: doc.spaceId,
+          title: doc.title,
+          excerpt: doc.excerpt,
+        },
         (target) => useWorkspaceShellStore.getState().openDispatchAdeDialog(target),
       ),
     ...buildLibraryDocClipboardHandlers({

@@ -1,125 +1,13 @@
 import {
+  asUserId,
   isPlainRecord,
-  type DocumentId,
-  type OutlineNode,
-  type OutlineNodeId,
   type PaginatedTaskListResponse,
-  type SyncOutlineBatchOperation,
-  type TaskTargetId,
+  type TaskId,
+  type TaskRecord,
   type UpdateTaskInput,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  isOfflineOrNetworkFailure,
-  type LocalFirstMarkdownTaskPatchInput,
-} from "@inkade/sdk/react";
-import type { SyncEngine } from "@inkade/sync-engine";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
-
-function isTasksSyncOfflineNow(engine: SyncEngine | null | undefined): boolean {
-  return (
-    Boolean(engine && engine.getState().online === false) ||
-    (typeof navigator !== "undefined" && navigator.onLine === false)
-  );
-}
-
-export async function runTaskMutationOnlineWithLocalFirstFallback<T>(options: {
-  readonly engine: SyncEngine | null | undefined;
-  readonly runOnline: () => Promise<T>;
-  readonly runLocalFirst: () => Promise<T>;
-}): Promise<T> {
-  const { engine, runOnline, runLocalFirst } = options;
-  if (engine && isTasksSyncOfflineNow(engine)) {
-    return runLocalFirst();
-  }
-  try {
-    return await runOnline();
-  } catch (err) {
-    if (engine && isOfflineOrNetworkFailure(err, engine)) {
-      return runLocalFirst();
-    }
-    throw err;
-  }
-}
-
-export function isMarkdownTaskNodeOrItem(
-  node: Pick<OutlineNode, "id">,
-  item?: WorkspaceTaskItem | null,
-): boolean {
-  if (item) return isMarkdownTaskItem(item);
-  return !node.id.startsWith("nod_");
-}
-
-export function buildMarkdownTaskSelector(
-  node: Pick<OutlineNode, "id" | "documentId" | "contentMarkdown" | "contentText">,
-  item?: WorkspaceTaskItem | null,
-): LocalFirstMarkdownTaskPatchInput["selector"] {
-  const title = (node.contentMarkdown || node.contentText).trim();
-  const rawId = item?.taskId ?? node.id;
-  const syntheticPrefix = `tsk_${node.documentId}_`;
-  const inferredBlockKey = rawId.startsWith(syntheticPrefix)
-    ? rawId.slice(syntheticPrefix.length)
-    : rawId;
-  const blockKey = item?.blockKey ?? inferredBlockKey;
-  return {
-    blockKey,
-    title,
-    ...(typeof item?.lineIndex === "number" ? { lineIndex: item.lineIndex } : {}),
-  };
-}
-
-export function resolveTaskTargetId(
-  node: Pick<OutlineNode, "id">,
-  item?: WorkspaceTaskItem | null,
-): TaskTargetId {
-  return item?.taskId ?? node.id;
-}
-
-export function buildOutlineNodeUpdateOp(
-  nodeId: OutlineNodeId,
-  patch: UpdateTaskInput,
-): Extract<SyncOutlineBatchOperation, { readonly op: "update" }> {
-  const checkedVal = patch.checked ?? patch.completed;
-  const contentMarkdown = patch.contentMarkdown ?? patch.title;
-  return {
-    op: "update",
-    nodeId,
-    ...(contentMarkdown !== undefined ? { contentMarkdown } : {}),
-    ...(patch.noteMarkdown !== undefined ? { noteMarkdown: patch.noteMarkdown } : {}),
-    ...(checkedVal !== undefined ? { checked: checkedVal } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-  };
-}
-
-export function applyTaskPatchToNode(node: OutlineNode, patch: UpdateTaskInput): OutlineNode {
-  const nextChecked = patch.checked ?? patch.completed;
-  const nextContent = patch.contentMarkdown ?? patch.title;
-  const nowIso = new Date().toISOString();
-  return {
-    ...node,
-    ...(nextContent !== undefined ? { contentMarkdown: nextContent, contentText: nextContent } : {}),
-    ...(patch.noteMarkdown !== undefined ? { noteMarkdown: patch.noteMarkdown } : {}),
-    ...(nextChecked !== undefined
-      ? { checked: nextChecked, completedAt: nextChecked ? nowIso : null }
-      : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-    updatedAt: nowIso,
-  };
-}
 
 function isInfiniteTaskPagesData(
   value: unknown,
@@ -131,54 +19,91 @@ function isInfiniteTaskPagesData(
   );
 }
 
-export function findTaskItemInQueryCache(
+export function applyPatchToTaskRecord(task: TaskRecord, patch: UpdateTaskInput): TaskRecord {
+  const nowIso = new Date().toISOString();
+  let completedAt = task.completedAt;
+  if (patch.completed !== undefined) {
+    completedAt = patch.completed ? (task.completedAt ?? nowIso) : null;
+  }
+  let canceledAt = task.canceledAt;
+  if (patch.canceled !== undefined) {
+    canceledAt = patch.canceled ? (task.canceledAt ?? nowIso) : null;
+  }
+  let trashedAt = task.trashedAt;
+  if (patch.trashed !== undefined) {
+    trashedAt = patch.trashed ? (task.trashedAt ?? nowIso) : null;
+  }
+
+  return {
+    ...task,
+    ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
+    ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
+    ...(patch.milestoneId !== undefined ? { milestoneId: patch.milestoneId } : {}),
+    ...(patch.parentTaskId !== undefined ? { parentTaskId: patch.parentTaskId } : {}),
+    ...(patch.orderKey !== undefined ? { orderKey: patch.orderKey } : {}),
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.descriptionMarkdown !== undefined
+      ? {
+          descriptionMarkdown: patch.descriptionMarkdown,
+          descriptionText: patch.descriptionMarkdown,
+        }
+      : {}),
+    ...(patch.statusId !== undefined ? { statusId: patch.statusId } : {}),
+    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+    ...(patch.assigneeId !== undefined
+      ? { assigneeId: patch.assigneeId ? asUserId(patch.assigneeId) : null }
+      : {}),
+    ...(patch.estimate !== undefined ? { estimate: patch.estimate } : {}),
+    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
+    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
+    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
+    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
+    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+    ...(patch.dueTimeMin !== undefined ? { dueTimeMin: patch.dueTimeMin } : {}),
+    ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
+    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
+    ...(patch.recurrenceMode !== undefined ? { recurrenceMode: patch.recurrenceMode } : {}),
+    ...(patch.properties !== undefined ? { properties: patch.properties } : {}),
+    ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+    completedAt,
+    canceledAt,
+    trashedAt,
+    updatedAt: nowIso,
+  };
+}
+
+export function findTaskInQueryCache(
   queryClient: QueryClient,
-  targetId: TaskTargetId,
-): WorkspaceTaskItem | null {
+  taskId: TaskId,
+): TaskRecord | null {
+  const direct = queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskId));
+  if (direct) return direct;
+
   const entries = queryClient.getQueriesData<unknown>({
     queryKey: inkadeQueryKeys.tasksPrefix(),
   });
   for (const [, data] of entries) {
-    const list: readonly WorkspaceTaskItem[] = Array.isArray(data)
-      ? (data as readonly WorkspaceTaskItem[])
+    const list: readonly TaskRecord[] = Array.isArray(data)
+      ? (data as readonly TaskRecord[])
       : isInfiniteTaskPagesData(data)
         ? data.pages.flatMap((page) => page.tasks)
         : [];
-    const match = list.find((item) => item.node.id === targetId || item.taskId === targetId);
+    const match = list.find((task) => task.id === taskId);
     if (match) return match;
   }
   return null;
 }
 
-export function findSubtaskOwnerInQueryCache(
-  queryClient: QueryClient,
-  subtaskId: OutlineNodeId,
-): WorkspaceTaskItem | null {
-  const entries = queryClient.getQueriesData<unknown>({
-    queryKey: inkadeQueryKeys.tasksPrefix(),
-  });
-  for (const [, data] of entries) {
-    const list: readonly WorkspaceTaskItem[] = Array.isArray(data)
-      ? (data as readonly WorkspaceTaskItem[])
-      : isInfiniteTaskPagesData(data)
-        ? data.pages.flatMap((page) => page.tasks)
-        : [];
-    const match = list.find((item) => item.subtasks?.some((sub) => sub.id === subtaskId));
-    if (match) return match;
-  }
-  return null;
-}
-
-function isWorkspaceTaskList(value: unknown): value is readonly WorkspaceTaskItem[] {
+function isTaskRecordList(value: unknown): value is readonly TaskRecord[] {
   return Array.isArray(value);
 }
 
 export function patchTasksQueryCaches(
   queryClient: QueryClient,
-  updater: (item: WorkspaceTaskItem) => WorkspaceTaskItem | null,
+  updater: (task: TaskRecord) => TaskRecord | null,
 ): void {
-  const transformList = (items: readonly WorkspaceTaskItem[]): WorkspaceTaskItem[] => {
-    const next: WorkspaceTaskItem[] = [];
+  const transformList = (items: readonly TaskRecord[]): TaskRecord[] => {
+    const next: TaskRecord[] = [];
     for (const item of items) {
       const updated = updater(item);
       if (updated !== null) next.push(updated);
@@ -189,7 +114,7 @@ export function patchTasksQueryCaches(
   queryClient.setQueriesData<unknown>(
     { queryKey: inkadeQueryKeys.tasksPrefix() },
     (prev: unknown): unknown => {
-      if (isWorkspaceTaskList(prev)) {
+      if (isTaskRecordList(prev)) {
         return transformList(prev);
       }
       if (isInfiniteTaskPagesData(prev)) {
@@ -208,11 +133,10 @@ export function patchTasksQueryCaches(
 
 export function invalidateAllTaskDomainCaches(
   queryClient: QueryClient,
-  extraDocumentId?: DocumentId,
+  taskId?: TaskId,
 ): readonly unknown[] {
   return [
-    ...inkadeInvalidations.taskChanged(queryClient),
-    ...inkadeInvalidations.outlineChanged(queryClient, extraDocumentId),
-    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+    ...inkadeInvalidations.taskChanged(queryClient, taskId),
+    ...inkadeInvalidations.threadBindingChanged(queryClient),
   ];
 }

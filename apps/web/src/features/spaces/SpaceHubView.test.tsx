@@ -2,14 +2,15 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asProjectId,
   asSavedViewId,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
   type AdeThreadBinding,
+  type EntityCommentListItem,
   type SpaceSummaryResponse,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -27,7 +28,9 @@ import {
 import {
   createTestInkadeClient,
   makeTestBinding,
+  makeTestComment,
   makeTestDoc,
+  makeTestProject,
   makeTestSpace,
   WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
@@ -52,39 +55,41 @@ function clickElement(el: Element | null | undefined): void {
   });
 }
 
-function makeHighlight(
-  overrides: Partial<WorkspaceHighlightItem> = {},
-): WorkspaceHighlightItem {
+function makeCommentItem(
+  overrides: Partial<EntityCommentListItem> = {},
+): EntityCommentListItem {
   return {
-    id: asHighlightId("hl_space_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_space_1"),
-    anchorKind: "quote",
-    quote: "Architecture invariant quote",
-    prefixContext: "",
-    suffixContext: "",
-    color: "amber",
-    noteMarkdown: "Needs follow-up review",
-    bindingId: null,
-    status: "open",
-    resolvedAt: null,
-    resolvedByType: null,
-    commentCount: 2,
-    createdAt: WEB_TEST_ISO,
-    updatedAt: WEB_TEST_ISO,
-    documentTitle: "Architecture Notes",
-    documentKind: "article",
-    spaceId: asSpaceId("spc_research"),
-    documentTags: ["arch"],
+    ...makeTestComment({
+      id: asEntityCommentId("cmt_space_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_research"),
+      targetType: "document",
+      targetId: asDocumentId("doc_space_1"),
+      anchorKind: "text_quote",
+      color: "amber",
+      anchor: { quote: "Architecture invariant quote", anchorStatus: "anchored" },
+      bodyMarkdown: "Needs follow-up review",
+      status: "open",
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    }),
+    targetTitle: "Architecture Notes",
+    targetTags: ["arch"],
     ...overrides,
   };
 }
 
 function mountWithSpaceRouter(ui: React.ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui });
-  const routes = ["/docs/$docId", "/settings/$section", "/spaces/$spaceId", "/library"].map(
-    (path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
-  );
+  const routes = [
+    "/docs/$docId",
+    "/settings/$section",
+    "/spaces/$spaceId",
+    "/library",
+    "/projects",
+    "/projects/$projectId",
+    "/tasks",
+  ].map((path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }));
   return createRouter({
     routeTree: rootRoute.addChildren(routes),
     history: createMemoryHistory({ initialEntries: ["/spaces/spc_research"] }),
@@ -108,14 +113,27 @@ describe("SpaceHubView", () => {
     });
   });
 
-  it("renders Space Hub header, summary counts, and overview drawer with pinned Side Peek", async () => {
+  it("renders Space Hub header, summary counts, projects tab, and overview drawer with Space guidance attestation", async () => {
     harness = installSpaceDomHarness();
-    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research Hub" });
+    const space = makeTestSpace({
+      id: asSpaceId("spc_research"),
+      name: "Research Hub",
+      guidanceDocId: asDocumentId("doc_pinned_1"),
+    });
     const pinnedDoc = makeTestDoc({
       id: asDocumentId("doc_pinned_1"),
       spaceId: space.id,
       title: "Core Spec",
       pinned: true,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedHash: null,
+    });
+    const project = makeTestProject({
+      id: asProjectId("prj_space_1"),
+      spaceId: space.id,
+      name: "Kernel V2",
+      keyPrefix: "KRN",
     });
     const summary: SpaceSummaryResponse = {
       spaceId: space.id,
@@ -124,14 +142,39 @@ describe("SpaceHubView", () => {
       completedTaskCount: 2,
       activeThreadCount: 2,
       waitingThreadCount: 1,
-      openHighlightCount: 4,
+      openCommentCount: 4,
       pinnedDocuments: [pinnedDoc],
     };
 
+    let attestedCalled = false;
     const client = createTestInkadeClient();
     client.spaces.list = () => Promise.resolve([space]);
     client.spaces.getSummary = () => Promise.resolve(summary);
+    client.projects.list = () => Promise.resolve([project]);
     client.documents.list = () => Promise.resolve([pinnedDoc]);
+    client.documents.get = () => Promise.resolve(pinnedDoc);
+    client.guidance.resolve = () =>
+      Promise.resolve({
+        layers: [],
+        rejections: [
+          {
+            code: "GUIDANCE_UNATTESTED",
+            docId: pinnedDoc.id,
+            layerKind: "space",
+            scopeId: space.id,
+            reason: "missing_attestation",
+          },
+        ],
+        dropped: [],
+        totalTokens: 0,
+        maxTokensPerLayer: 1500,
+        maxTotalTokens: 6000,
+        renderedMarkdown: "",
+      });
+    client.documents.attestOwner = () => {
+      attestedCalled = true;
+      return Promise.resolve({ ...pinnedDoc, ownerAttestedAt: WEB_TEST_ISO });
+    };
 
     const router = mountWithSpaceRouter(
       <SpaceHubView
@@ -152,15 +195,17 @@ describe("SpaceHubView", () => {
 
     const docsTab = harness.container.querySelector('[data-testid="space-hub-tab-docs"]');
     const tasksTab = harness.container.querySelector('[data-testid="space-hub-tab-tasks"]');
+    const projectsTab = harness.container.querySelector('[data-testid="space-hub-tab-projects"]');
     const collabTab = harness.container.querySelector('[data-testid="space-hub-tab-collab"]');
 
     expect(docsTab?.textContent).toContain("Documents");
     expect(docsTab?.textContent).toContain("7");
     expect(tasksTab?.textContent).toContain("Tasks");
     expect(tasksTab?.textContent).toContain("3");
+    expect(projectsTab?.textContent).toContain("Projects");
+    expect(projectsTab?.textContent).toContain("1");
     expect(collabTab?.textContent).toContain("Collaboration");
     expect(collabTab?.textContent).toContain("6");
-    expect(harness.container.querySelector('[data-testid="mock-docs-tab"]')).not.toBeNull();
 
     clickElement(harness.container.querySelector('[data-testid="space-hub-overview-btn"]'));
 
@@ -172,9 +217,20 @@ describe("SpaceHubView", () => {
     expect(drawer.textContent).toContain("Core Spec");
     expect(drawer.querySelector('[data-testid="space-overview-stat-docs"]')?.textContent).toContain("7");
     expect(drawer.querySelector('[data-testid="space-overview-stat-tasks"]')?.textContent).toContain("3");
+    expect(drawer.querySelector('[data-testid="space-overview-stat-projects"]')?.textContent).toContain("1");
     expect(drawer.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("2");
     expect(drawer.querySelector('[data-testid="space-overview-stat-annotations"]')?.textContent).toContain("4");
-    expect(drawer.querySelector('[data-testid="space-overview-schema-btn"]')).not.toBeNull();
+    await waitForCondition(
+      () => drawer.querySelector('[data-testid="space-guidance-unattested-badge"]'),
+      { label: "space guidance unattested badge" },
+    );
+
+    const attestBtn = await waitForCondition(
+      () => drawer.querySelector('[data-testid="space-guidance-attest-btn"]'),
+      { label: "space guidance re-attest button" },
+    );
+    clickElement(attestBtn);
+    await waitForCondition(() => attestedCalled, { label: "space guidance owner attest called" });
 
     clickElement(drawer.querySelector(`[data-testid="space-overview-side-peek-${pinnedDoc.id}"]`));
     expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(pinnedDoc.id);
@@ -190,12 +246,13 @@ describe("SpaceHubView", () => {
       completedTaskCount: 0,
       activeThreadCount: 0,
       waitingThreadCount: 0,
-      openHighlightCount: 0,
+      openCommentCount: 0,
       pinnedDocuments: [],
     };
     const client = createTestInkadeClient();
     client.spaces.list = () => Promise.resolve([space]);
     client.spaces.getSummary = () => Promise.resolve(emptySummary);
+    client.projects.list = () => Promise.resolve([]);
 
     const router = mountWithSpaceRouter(
       <SpaceHubView spaceId={space.id} tab="tasks" />,
@@ -231,12 +288,13 @@ describe("SpaceHubView", () => {
       completedTaskCount: 0,
       activeThreadCount: 0,
       waitingThreadCount: 0,
-      openHighlightCount: 0,
+      openCommentCount: 0,
       pinnedDocuments: [],
     };
     const client = createTestInkadeClient();
     client.spaces.list = () => Promise.resolve([space]);
     client.spaces.getSummary = () => Promise.resolve(summary);
+    client.projects.list = () => Promise.resolve([]);
 
     const seenStates: Array<{ space?: string | undefined; group?: string | undefined }> = [];
     let capturedOnChange: ((patch: Partial<TasksViewUrlState>) => void) | null = null;
@@ -270,7 +328,7 @@ describe("SpaceHubView", () => {
     expect(seenStates[seenStates.length - 1]).toEqual({ space: space.id, group: "today" });
   });
 
-  it("renders Collaboration tab grouped by document, filters out other-space/completed threads, and supports Side Peek", async () => {
+  it("renders Collaboration tab grouped by target entity using EntityCommentRecord + AdeThreadBinding.target", async () => {
     harness = installSpaceDomHarness();
     const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
     const docInSpace = makeTestDoc({
@@ -280,28 +338,32 @@ describe("SpaceHubView", () => {
     });
     const activeBinding: AdeThreadBinding = makeTestBinding({
       id: asThreadBindingId("bnd_active_1"),
-      documentId: docInSpace.id,
-      documentTitle: docInSpace.title,
+      spaceId: space.id,
+      target: { entityType: "document", entityId: docInSpace.id },
+      targetTitle: docInSpace.title,
       title: "Verify concurrency model",
       status: "waiting_input",
       lastSummary: "Awaiting confirmation on lock mode",
     });
     const completedBinding: AdeThreadBinding = makeTestBinding({
       id: asThreadBindingId("bnd_done_1"),
-      documentId: docInSpace.id,
+      spaceId: space.id,
+      target: { entityType: "document", entityId: docInSpace.id },
       title: "Completed thread should be hidden",
       status: "completed",
     });
     const otherSpaceBinding: AdeThreadBinding = makeTestBinding({
       id: asThreadBindingId("bnd_other_1"),
-      documentId: asDocumentId("doc_other_space"),
+      spaceId: asSpaceId("spc_other"),
+      target: { entityType: "document", entityId: asDocumentId("doc_other_space") },
       title: "Other space thread should be hidden",
       status: "running",
     });
-    const openHighlight = makeHighlight({
-      id: asHighlightId("hl_open_1"),
-      documentId: docInSpace.id,
-      documentTitle: docInSpace.title,
+    const openComment = makeCommentItem({
+      id: asEntityCommentId("cmt_open_1"),
+      targetType: "document",
+      targetId: docInSpace.id,
+      targetTitle: docInSpace.title,
       spaceId: space.id,
     });
 
@@ -312,18 +374,18 @@ describe("SpaceHubView", () => {
       completedTaskCount: 0,
       activeThreadCount: 1,
       waitingThreadCount: 1,
-      openHighlightCount: 1,
+      openCommentCount: 1,
       pinnedDocuments: [],
     };
 
     const client = createTestInkadeClient();
     client.spaces.list = () => Promise.resolve([space]);
     client.spaces.getSummary = () => Promise.resolve(summary);
+    client.projects.list = () => Promise.resolve([]);
     client.documents.list = () => Promise.resolve([docInSpace]);
     client.threadBindings.list = () =>
       Promise.resolve([activeBinding, completedBinding, otherSpaceBinding]);
-    client.highlights.listAll = () =>
-      Promise.resolve({ highlights: [openHighlight], total: 1, hasMore: false });
+    client.comments.list = () => Promise.resolve([openComment]);
 
     const tabChanges: SpaceHubTab[] = [];
     const router = mountWithSpaceRouter(
@@ -357,7 +419,7 @@ describe("SpaceHubView", () => {
     expect(tabChanges).toEqual(["docs"]);
   });
 
-  it("preserves legacy /spaces/$spaceId query params in spaceSearchSchema while parsing tab safely", () => {
+  it("supports docs/tasks/projects/collab in spaceSearchSchema", () => {
     const legacyParsed = spaceSearchSchema.parse({
       view: "table",
       sort: "title",
@@ -374,22 +436,11 @@ describe("SpaceHubView", () => {
 
     expect(legacyParsed.tab).toBeUndefined();
     expect(legacyParsed.view).toBe("table");
-    expect(legacyParsed.sort).toBe("title");
-    expect(legacyParsed.dir).toBe("asc");
-    expect(legacyParsed.kind).toBe("article");
-    expect(legacyParsed.tag).toBe("arch");
-    expect(legacyParsed.pinnedOnly).toBe(true);
-    expect(legacyParsed.unreadOnly).toBe(true);
-    expect(legacyParsed.filter).toBe("pinned");
-    expect(legacyParsed.q).toBe("convergence");
     expect(legacyParsed.doc).toBe(asDocumentId("doc_123"));
     expect(legacyParsed.viewId).toBe(asSavedViewId("view_456"));
 
-    const collabParsed = spaceSearchSchema.parse({ tab: "collab", q: "agent" });
-    expect(collabParsed.tab).toBe("collab");
-    expect(collabParsed.q).toBe("agent");
-
-    const invalidTabParsed = spaceSearchSchema.parse({ tab: "unknown" });
-    expect(invalidTabParsed.tab).toBeUndefined();
+    expect(spaceSearchSchema.parse({ tab: "projects" }).tab).toBe("projects");
+    expect(spaceSearchSchema.parse({ tab: "collab", q: "agent" }).tab).toBe("collab");
+    expect(spaceSearchSchema.parse({ tab: "unknown" }).tab).toBeUndefined();
   });
 });

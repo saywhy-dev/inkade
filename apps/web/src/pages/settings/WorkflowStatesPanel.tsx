@@ -1,0 +1,253 @@
+import type {
+  CreateWorkflowStateInput,
+  WorkflowStateRecord,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  useCreateWorkflowStateMutation,
+  useDeleteWorkflowStateMutation,
+  useInkadeWorkflowStates,
+  useUpdateWorkflowStateMutation,
+} from "@inkade/sdk/react";
+import {
+  Badge,
+  Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  SettingsGroup,
+  SPACE_COLOR_PALETTE,
+  type SpaceColorName,
+} from "@inkade/ui";
+import { MoreHorizontalIcon, PencilIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { useSettingsSearchRegistry } from "./settings-search-context.tsx";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+import {
+  WORKFLOW_CATEGORY_LABEL_KEYS,
+  WorkflowStateFormDialog,
+  type WorkflowStateFormDraft,
+  WorkflowStateSafeDeleteDialog,
+} from "./workflow-states/WorkflowStateDialogs.tsx";
+
+function WorkflowStateRow({
+  state,
+  onEdit,
+  onDelete,
+}: {
+  readonly state: WorkflowStateRecord;
+  readonly onEdit: (state: WorkflowStateRecord) => void;
+  readonly onDelete: (state: WorkflowStateRecord) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const swatch = SPACE_COLOR_PALETTE[state.color as SpaceColorName];
+  return (
+    <div
+      className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
+      data-workflow-state-id={state.id}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className={`size-2.5 shrink-0 rounded-full ${swatch?.dotBg ?? "bg-muted-foreground"}`}
+        />
+        <span className="truncate text-sm font-medium text-foreground">{state.name}</span>
+        <Badge size="sm" variant="outline">
+          {t(WORKFLOW_CATEGORY_LABEL_KEYS[state.category])}
+        </Badge>
+        <Badge size="sm" variant="secondary">
+          {t(`entities.${state.scopeType}`)}
+        </Badge>
+        {state.isDefault ? (
+          <Badge size="sm" variant="info">
+            {t("settings.workflowStateDefaultBadge")}
+          </Badge>
+        ) : null}
+      </div>
+
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.moreActions")}
+              data-testid={`workflow-state-menu-${state.id}`}
+              size="icon-xs"
+              title={t("common.moreActions")}
+              variant="ghost"
+            />
+          }
+        >
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => onEdit(state)}>
+            <PencilIcon />
+            <span>{t("common.edit")}</span>
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            data-testid={`workflow-state-delete-${state.id}`}
+            onClick={() => onDelete(state)}
+            variant="destructive"
+          >
+            <TrashIcon />
+            <span>{t("common.delete")}</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
+
+function useWorkflowStateMutations({
+  onSaved,
+  onDeleted,
+}: {
+  readonly onSaved: () => void;
+  readonly onDeleted: () => void;
+}) {
+  const { t } = useInkadeTranslation();
+  const createMutation = useCreateWorkflowStateMutation({
+    onSuccess: () => {
+      onSaved();
+      inkadeNotifier.success(t("settings.workflowStateSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("settings.workflowStateSaveFailedToast"), err),
+  });
+  const updateMutation = useUpdateWorkflowStateMutation({
+    onSuccess: () => {
+      onSaved();
+      inkadeNotifier.success(t("settings.workflowStateSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("settings.workflowStateSaveFailedToast"), err),
+  });
+  const deleteMutation = useDeleteWorkflowStateMutation({
+    onSuccess: () => {
+      onDeleted();
+      inkadeNotifier.success(t("settings.workflowStateDeletedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("settings.workflowStateDeleteFailedToast"), err),
+  });
+
+  const saveState = (
+    editingState: WorkflowStateRecord | null,
+    draft: WorkflowStateFormDraft,
+    nextPosition: number,
+  ): void => {
+    if (editingState) {
+      updateMutation.mutate({
+        stateId: editingState.id,
+        input: {
+          name: draft.name.trim(),
+          category: draft.category,
+          color: draft.color,
+          isDefault: draft.isDefault,
+        },
+      });
+      return;
+    }
+    const payload: CreateWorkflowStateInput = {
+      scopeType: draft.scopeType,
+      ...(draft.scopeType !== "workspace" && draft.scopeId
+        ? { scopeId: draft.scopeId as CreateWorkflowStateInput["scopeId"] }
+        : {}),
+      name: draft.name.trim(),
+      category: draft.category,
+      color: draft.color,
+      position: nextPosition,
+      isDefault: draft.isDefault,
+    };
+    createMutation.mutate(payload);
+  };
+
+  return { createMutation, updateMutation, deleteMutation, saveState };
+}
+
+export function WorkflowStatesPanel(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
+  const statesQuery = useInkadeWorkflowStates();
+  const states = useMemo(
+    () => [...(statesQuery.data ?? [])].sort((a, b) => a.position - b.position),
+    [statesQuery.data],
+  );
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingState, setEditingState] = useState<WorkflowStateRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<WorkflowStateRecord | null>(null);
+
+  const { createMutation, updateMutation, deleteMutation, saveState } = useWorkflowStateMutations({
+    onSaved: () => setFormOpen(false),
+    onDeleted: () => setDeleteTarget(null),
+  });
+
+  const fallbackCandidates = useMemo(
+    () => (deleteTarget ? states.filter((s) => s.id !== deleteTarget.id) : []),
+    [deleteTarget, states],
+  );
+
+  return (
+    <div data-setting-id="workflow-states" ref={(el) => registry?.registerSettingAnchor("workflow-states", el)}>
+      <SettingsGroup
+        action={
+          <Button
+            data-testid="workflow-state-add-btn"
+            onClick={() => {
+              setEditingState(null);
+              setFormOpen(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <PlusIcon />
+            <span>{t("settings.workflowStateAddBtn")}</span>
+          </Button>
+        }
+        description={t("settings.workflowStatesDesc")}
+        title={t("settings.workflowStatesTitle")}
+      >
+        {statesQuery.isPending ? (
+          <SettingsGroupSkeleton rows={3} variant="space" />
+        ) : states.length === 0 ? (
+          <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
+            {t("settings.workflowStateEmpty")}
+          </div>
+        ) : (
+          states.map((state) => (
+            <WorkflowStateRow
+              key={state.id}
+              onDelete={setDeleteTarget}
+              onEdit={(item) => {
+                setEditingState(item);
+                setFormOpen(true);
+              }}
+              state={state}
+            />
+          ))
+        )}
+      </SettingsGroup>
+
+      <WorkflowStateFormDialog
+        editing={editingState}
+        onOpenChange={setFormOpen}
+        onSubmit={(draft) => saveState(editingState, draft, states.length * 10)}
+        open={formOpen}
+        pending={createMutation.isPending || updateMutation.isPending}
+      />
+
+      <WorkflowStateSafeDeleteDialog
+        candidates={fallbackCandidates}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(stateId, fallbackStateId) =>
+          deleteMutation.mutate({ stateId, input: { fallbackStateId } })
+        }
+        pending={deleteMutation.isPending}
+        target={deleteTarget}
+      />
+    </div>
+  );
+}

@@ -1,19 +1,38 @@
 "use client";
 
-import type { Space, TokenScope } from "@inkade/core";
-import { getDocumentKindLabelMap } from "@inkade/editor/core";
+import {
+  CORE_ENTITY_TYPES,
+  type EntityType,
+  type EntityTypePattern,
+  type Space,
+  type TokenScope,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import { getPermissionLabels } from "../shared/scope-labels.ts";
 
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES);
+
+export function formatEntityTypePatternLabel(
+  pattern: EntityTypePattern,
+  t: SharedI18nTranslateFn,
+): string {
+  if (pattern === "*") return t("scope.allEntityTypes");
+  if (pattern === "custom:*") return t("scope.customWildcardEntityType");
+  if (CORE_ENTITY_TYPE_SET.has(pattern)) {
+    return t(`entities.${pattern as EntityType}`);
+  }
+  return pattern;
+}
+
 type ScopeSentenceInput = Pick<
   TokenScope,
   | "permission"
   | "spaceIds"
   | "includeDescendants"
-  | "allowedKinds"
+  | "allowedEntityTypes"
   | "tagAllowlist"
   | "denyHardDelete"
 >;
@@ -30,7 +49,6 @@ function formatScopeSentence(
   t: SharedI18nTranslateFn,
 ): string {
   const permissionLabels = getPermissionLabels(t);
-  const kindLabels = getDocumentKindLabelMap(t);
   const separator = t("scopeSentence.listSeparator");
   const clauses: string[] = [permissionLabels[scope.permission]];
 
@@ -50,12 +68,18 @@ function formatScopeSentence(
   if (scope.includeDescendants && scope.spaceIds !== "*") {
     clauses.push(t("scopeSentence.withChildren"));
   }
-  if (scope.allowedKinds && scope.allowedKinds.length > 0) {
-    clauses.push(
-      t("scopeSentence.kinds", {
-        kinds: scope.allowedKinds.map((kind) => kindLabels[kind]).join(separator),
-      }),
-    );
+  if (scope.allowedEntityTypes !== undefined) {
+    if (scope.allowedEntityTypes.length === 0) {
+      clauses.push(t("scope.denyAllEntityTypes"));
+    } else {
+      clauses.push(
+        t("scopeSentence.kinds", {
+          kinds: scope.allowedEntityTypes
+            .map((pattern) => formatEntityTypePatternLabel(pattern, t))
+            .join(separator),
+        }),
+      );
+    }
   }
   if (scope.tagAllowlist && scope.tagAllowlist.length > 0) {
     clauses.push(
@@ -72,7 +96,7 @@ function formatScopeSentence(
 
 /**
  * Renders a token's effective scope as one readable line: permission, the space names,
- * kinds, tags and the hard-delete rule, instead of counts and raw ids.
+ * allowed entity types, tags and the hard-delete rule, instead of counts and raw ids.
  */
 export function ScopeSentence({
   className,

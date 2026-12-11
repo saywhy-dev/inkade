@@ -151,8 +151,8 @@ describe("Threads Wave 3.3 remediation (empty states & nod_* masking)", () => {
     });
     const completedBinding = makeTestBinding({
       id: asThreadBindingId("bnd_done_1"),
-      documentId: doc.id,
-      documentTitle: doc.title,
+      target: { entityType: "document", entityId: doc.id },
+      targetTitle: doc.title,
       title: "Completed Sync Thread",
       status: "completed",
       pendingApproval: null,
@@ -209,17 +209,17 @@ describe("Threads Wave 3.3 remediation (empty states & nod_* masking)", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const h = harness;
     const binding = makeTestBinding({
-      nodeId: asOutlineNodeId("nod_oK7MnGowO4RC"),
-      documentTitle: "Sync Spec",
-      selectionAnchor: { quote: "Monotonic cursor invariants", headingSlug: "cursor-model" },
+      target: { entityType: "document", entityId: asDocumentId("doc_sync_spec") },
+      targetTitle: "Sync Spec",
+      anchor: { nodeId: asOutlineNodeId("nod_oK7MnGowO4RC"), quote: "Monotonic cursor invariants", headingSlug: "cursor-model" },
     });
 
     expect(formatBoundTargetDisplay(binding, "Sync Spec")).toBe("Sync Spec · #cursor-model");
     expect(
       formatBoundTargetDisplay({
-        nodeId: asOutlineNodeId("nod_oK7MnGowO4RC"),
-        selectionAnchor: null,
-        documentTitle: null,
+        target: { entityType: "outline_node", entityId: asOutlineNodeId("nod_oK7MnGowO4RC") },
+        anchor: null,
+        targetTitle: null,
       }),
     ).toBe("••••O4RC");
 

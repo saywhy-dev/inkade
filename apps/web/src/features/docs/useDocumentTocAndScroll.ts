@@ -1,8 +1,8 @@
 import type {
-  DocumentHighlight,
   DocumentId,
   DocumentRecord,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   OutlineNodeId,
   TocEntry,
 } from "@inkade/core";
@@ -23,12 +23,12 @@ export interface UseDocumentTocAndScrollOptions {
   readonly draftMarkdown: string;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;
-  readonly focusHighlightId?: HighlightId | undefined;
-  readonly activeHighlights: readonly DocumentHighlight[];
+  readonly focusCommentId?: EntityCommentId | undefined;
+  readonly activeComments: readonly EntityCommentRecord[];
   readonly highlightedNodeId: OutlineNodeId | null;
   readonly setHighlightedNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
-  readonly activeHighlightId: HighlightId | null;
-  readonly setActiveHighlightId: React.Dispatch<React.SetStateAction<HighlightId | null>>;
+  readonly activeCommentId: EntityCommentId | null;
+  readonly setActiveCommentId: React.Dispatch<React.SetStateAction<EntityCommentId | null>>;
   readonly shareViewerContext: boolean;
   readonly selectedReaderQuote: string | null;
   readonly showAgentDiff: boolean;
@@ -63,8 +63,8 @@ function resolveScrolledHeadingSlug(container: HTMLDivElement, toc: readonly Toc
 export function useDocumentTocAndScroll(options: UseDocumentTocAndScrollOptions) {
   const {
     documentId, doc, editing, isReadOnly, isDirty, autosaveStatus, draftMarkdown,
-    focusNodeId, focusHeading, focusHighlightId, activeHighlights, highlightedNodeId,
-    setHighlightedNodeId, activeHighlightId, setActiveHighlightId, shareViewerContext,
+    focusNodeId, focusHeading, focusCommentId, activeComments, highlightedNodeId,
+    setHighlightedNodeId, activeCommentId, setActiveCommentId, shareViewerContext,
     selectedReaderQuote, showAgentDiff, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
   } = options;
 
@@ -99,18 +99,21 @@ export function useDocumentTocAndScroll(options: UseDocumentTocAndScrollOptions)
     [activeHeadingStore, primaryScrollRef, tocJumpLockUntilRef],
   );
 
-  const scrollToHighlight = useCallback(
-    (highlightId: HighlightId) => {
+  const scrollToComment = useCallback(
+    (commentId: EntityCommentId) => {
       const container = primaryScrollRef.current;
-      const el = container?.querySelector<HTMLElement>(`mark[data-highlight-id="${CSS.escape(highlightId)}"]`);
+      const escaped = CSS.escape(commentId);
+      const el =
+        container?.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
+        container?.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
       scrollContainerToElement(container, el ?? null, "center");
     },
     [primaryScrollRef],
   );
 
   useDocumentFocusScroll({
-    documentId, focusNodeId, focusHeading, focusHighlightId, toc, activeHighlights,
-    scrollToHeading, scrollToHighlight, setHighlightedNodeId, setActiveHighlightId,
+    documentId, focusNodeId, focusHeading, focusCommentId, toc, activeComments,
+    scrollToHeading, scrollToComment, setHighlightedNodeId, setActiveCommentId,
   });
 
   const activeHeadingSlug = useSyncExternalStore(
@@ -121,7 +124,7 @@ export function useDocumentTocAndScroll(options: UseDocumentTocAndScrollOptions)
 
   useDocumentViewerTelemetry({
     doc, editing, isReadOnly, isDirty, autosaveStatus, activeHeadingSlug,
-    highlightedNodeId, activeHighlightId, activeHighlights, shareViewerContext,
+    highlightedNodeId, activeCommentId, activeComments, shareViewerContext,
     selectedReaderQuote, showAgentDiff,
   });
 
@@ -158,5 +161,5 @@ export function useDocumentTocAndScroll(options: UseDocumentTocAndScrollOptions)
     };
   }, [activeHeadingStore, doc?.id, toc, editing, documentId, primaryScrollRef, tocJumpLockUntilRef]);
 
-  return { toc, readingStats, scrollToHeading, scrollToHighlight };
+  return { toc, readingStats, scrollToHeading, scrollToComment };
 }

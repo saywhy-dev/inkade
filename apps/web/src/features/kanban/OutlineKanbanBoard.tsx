@@ -1,9 +1,9 @@
 "use client";
 
 import {
+  asOutlineNodeId,
   createOrderKeyBetween,
-  parseIsoToLocalCalendarDate,
-  parseQuickTaskSyntax,
+  isPlainRecord,
   type AdeThreadBinding,
   type CreateOutlineNodeInput,
   type DocumentId,
@@ -66,10 +66,6 @@ function dispatchKanbanCardDrop(params: {
     });
     return;
   }
-  if (groupBy === "priority" && targetColumn.targetPriority) {
-    if ((node.priority ?? "none") !== targetColumn.targetPriority) onUpdateNode?.(nodeId, { priority: targetColumn.targetPriority });
-    return;
-  }
   if (targetColumn.id === "status:done") { if (node.checked !== true) onUpdateNode?.(nodeId, { checked: true }); return; }
   if (targetColumn.id === "status:todo") { if (node.checked !== false) onUpdateNode?.(nodeId, { checked: false }); return; }
   if (targetColumn.id === "status:in_progress") {
@@ -78,34 +74,34 @@ function dispatchKanbanCardDrop(params: {
   }
 }
 
+function resolveBindingOutlineNodeId(binding: AdeThreadBinding): OutlineNodeId | null {
+  if (binding.target.entityType === "outline_node") {
+    return asOutlineNodeId(binding.target.entityId);
+  }
+  if (isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string" && binding.anchor.nodeId.trim()) {
+    return asOutlineNodeId(binding.anchor.nodeId);
+  }
+  return null;
+}
+
 export function buildKanbanQuickAddInput(params: {
   readonly documentId: DocumentId;
   readonly groupBy: KanbanGroupMode;
-  readonly currentDate?: string | undefined;
   readonly column: KanbanColumnModel;
   readonly text: string;
   readonly childrenMap: ReadonlyMap<OutlineNodeId | null, readonly OutlineNode[]>;
 }): CreateOutlineNodeInput {
-  const { documentId, groupBy, currentDate, column, text, childrenMap } = params;
+  const { documentId, groupBy, column, text, childrenMap } = params;
   const siblings = childrenMap.get(column.targetParentId) ?? [];
   const lastSibling = siblings[siblings.length - 1] ?? null;
-  // Relative phrases (明天/tomorrow/下周一) must resolve against the board's own day, not the
-  // real "today", or the new card lands outside the day the operator is looking at.
-  const parsed = parseQuickTaskSyntax(
-    text,
-    currentDate ? parseIsoToLocalCalendarDate(currentDate) : undefined,
-  );
-  const effectivePriority = parsed.priority ?? (groupBy === "priority" ? column.targetPriority : undefined);
-  const effectiveDate = parsed.scheduledDate !== undefined ? parsed.scheduledDate : currentDate;
   return {
-    documentId, parentNodeId: column.targetParentId, afterNodeId: lastSibling?.id ?? null,
-    contentMarkdown: parsed.title, checked: groupBy === "status" ? (column.targetChecked ?? false) : false,
-    collapsed: false, authorType: "human",
-    ...(effectivePriority ? { priority: effectivePriority } : {}),
-    ...(effectiveDate !== undefined ? { scheduledDate: effectiveDate } : {}),
-    ...(parsed.scheduledSlot !== undefined ? { scheduledSlot: parsed.scheduledSlot } : {}),
-    ...(parsed.durationMin !== undefined ? { durationMin: parsed.durationMin } : {}),
-    ...(parsed.recurrenceRule !== undefined ? { recurrenceRule: parsed.recurrenceRule } : {}),
+    documentId,
+    parentNodeId: column.targetParentId,
+    afterNodeId: lastSibling?.id ?? null,
+    contentMarkdown: text.trim(),
+    checked: groupBy === "status" ? (column.targetChecked ?? false) : false,
+    collapsed: false,
+    authorType: "human",
   };
 }
 
@@ -116,7 +112,8 @@ export function OutlineKanbanBoard({
 }: OutlineKanbanBoardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<KanbanGroupMode>("status");
-  const groupBy = groupByProp ?? uncontrolledGroupBy;
+  const rawGroupBy = groupByProp ?? uncontrolledGroupBy;
+  const groupBy: KanbanGroupMode = rawGroupBy === "branch" ? "branch" : "status";
   const setGroupBy = (next: KanbanGroupMode): void => {
     if (groupByProp === undefined) setUncontrolledGroupBy(next);
     onGroupByChange?.(next);
@@ -127,10 +124,11 @@ export function OutlineKanbanBoard({
   const bindingsByNode = useMemo(() => {
     const map = new Map<OutlineNodeId, AdeThreadBinding[]>();
     for (const b of bindings) {
-      if (!b.nodeId) continue;
-      const list = map.get(b.nodeId);
+      const nodeId = resolveBindingOutlineNodeId(b);
+      if (!nodeId) continue;
+      const list = map.get(nodeId);
       if (list) list.push(b);
-      else map.set(b.nodeId, [b]);
+      else map.set(nodeId, [b]);
     }
     return map;
   }, [bindings]);
@@ -145,7 +143,7 @@ export function OutlineKanbanBoard({
   };
   const handleQuickAdd = (column: KanbanColumnModel, text: string): void => {
     if (!onCreateNode || readOnly) return;
-    onCreateNode(buildKanbanQuickAddInput({ documentId, groupBy, currentDate, column, text, childrenMap }));
+    onCreateNode(buildKanbanQuickAddInput({ documentId, groupBy, column, text, childrenMap }));
   };
 
   return (
@@ -153,7 +151,6 @@ export function OutlineKanbanBoard({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <SegmentedControl size="sm">
           <SegmentedControlItem onClick={() => setGroupBy("status")} pressed={groupBy === "status"}>{t("outline.kanbanGroupByStatus")}</SegmentedControlItem>
-          <SegmentedControlItem onClick={() => setGroupBy("priority")} pressed={groupBy === "priority"}>{t("tasks.boardGroupPriority")}</SegmentedControlItem>
           <SegmentedControlItem onClick={() => setGroupBy("branch")} pressed={groupBy === "branch"}>{t("outline.kanbanGroupByBranch")}</SegmentedControlItem>
         </SegmentedControl>
       </div>

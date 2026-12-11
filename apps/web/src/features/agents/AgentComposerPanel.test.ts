@@ -29,7 +29,7 @@ describe("AgentComposerPanel", () => {
       allowedSpaceIds: [asSpaceId("spc_research")],
       includeDescendants: true,
       tagAllowlist: null,
-      allowedKinds: null,
+      allowedEntityTypes: null,
       denyHardDelete: true,
     };
 
@@ -58,7 +58,7 @@ describe("AgentComposerPanel", () => {
             allowedSpaceIds: [asSpaceId("spc_research")],
             includeDescendants: true,
             tagAllowlist: null,
-            allowedKinds: null,
+            allowedEntityTypes: null,
             denyHardDelete: true,
           },
           spaces: [{ id: asSpaceId("spc_research"), name: "Research" }],

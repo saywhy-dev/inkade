@@ -1,9 +1,17 @@
-import type { AdeThreadBinding, DocumentId, DocumentKind, SavedViewId, SpaceId, WorkspaceHighlightItem } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  DocumentId,
+  DocumentKind,
+  EntityCommentListItem,
+  EntityType,
+  SavedViewId,
+  SpaceId,
+} from "@inkade/core";
 import type React from "react";
 import type { LibraryViewUrlState } from "../library/types.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 
-export type SpaceHubTab = "docs" | "tasks" | "collab";
+export type SpaceHubTab = "docs" | "tasks" | "projects" | "collab";
 
 export interface SpaceHubViewProps {
   readonly spaceId: SpaceId;
@@ -20,11 +28,16 @@ export interface SpaceHubViewProps {
     | undefined;
 }
 
-export interface SpaceCollabDocumentGroup {
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
-  readonly documentKind: DocumentKind;
+export interface SpaceCollabGroup {
+  readonly entityKey: string;
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly documentId?: DocumentId | undefined;
+  readonly title: string;
+  readonly documentKind?: DocumentKind | undefined;
   readonly threads: readonly AdeThreadBinding[];
-  readonly highlights: readonly WorkspaceHighlightItem[];
+  readonly comments: readonly EntityCommentListItem[];
   readonly latestActivityAt: string;
 }
+
+export type SpaceCollabDocumentGroup = SpaceCollabGroup;

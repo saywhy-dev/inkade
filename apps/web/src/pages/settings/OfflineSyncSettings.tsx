@@ -44,7 +44,7 @@ const STANDBY_SYNC_STATE: SyncEngineState = {
   namespace: "—", clientId: "—", serverInstanceId: null, syncEpoch: null, lastSeq: 0,
   bootstrapComplete: false, pendingCount: 0, inFlightCount: 0, conflictCount: 0,
   deadLetterCount: 0, pendingBlobCount: 0, mergeReviewCount: 0, lastSyncAt: null,
-  lastError: null, quotaDegradedLevel: 0,
+  lastError: null, quotaDegradedLevel: 0, droppedLegacyMutationsCount: 0,
 };
 
 export interface OfflineSyncSectionsProps {

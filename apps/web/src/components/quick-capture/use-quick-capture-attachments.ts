@@ -1,4 +1,4 @@
-import { asSpaceId, type DocumentId, type SpaceId } from "@inkade/core";
+import { asSpaceId, type EntityRef, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
@@ -247,12 +247,17 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
   );
 
   const bindReadyAttachments = useCallback(
-    async (documentId: DocumentId, readyAttachments?: readonly ReadyComposerAttachment[]): Promise<void> => {
+    async (
+      target: EntityRef,
+      readyAttachments?: readonly ReadyComposerAttachment[],
+      spaceId?: SpaceId,
+    ): Promise<void> => {
       const list = readyAttachments ?? getReadyAttachments();
       if (list.length === 0) return;
-      const failures = await bindQuickCaptureAttachments(client, documentId, list, {
+      const failures = await bindQuickCaptureAttachments(client, target, list, {
         syncEngine: syncCtx?.engine,
         queryClient,
+        spaceId,
       });
       if (failures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
     },

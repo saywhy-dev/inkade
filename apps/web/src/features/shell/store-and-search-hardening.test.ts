@@ -126,10 +126,10 @@ describe("Wave 2 store & route-search hardening", () => {
     expect(dailySearchSchema.parse({ nodeId: "doc_wrong" }).nodeId).toBeUndefined();
     expect(tasksSearchSchema.parse({ space: "doc_wrong" }).space).toBeUndefined();
     expect(
-      docDetailSearchSchema.parse({ nodeId: "spc_wrong", highlight: "doc_wrong" }),
+      docDetailSearchSchema.parse({ nodeId: "spc_wrong", comment: "doc_wrong" }),
     ).toEqual({
       nodeId: undefined,
-      highlight: undefined,
+      comment: undefined,
     });
     expect(
       docNewSearchSchema.parse({ spaceId: "tpl_wrong", templateId: "spc_wrong" }),

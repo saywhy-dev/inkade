@@ -3,7 +3,7 @@ import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 import type { DocumentReviewPanelsProps } from "./DocumentReviewPanels.tsx";
-import { EMPTY_HIGHLIGHTS } from "./types.ts";
+import { EMPTY_COMMENTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export function buildDocumentHeaderProps(
@@ -13,7 +13,9 @@ export function buildDocumentHeaderProps(
   const { draft, stage, review, dialogs } = state;
   const doc = state.doc ?? null;
   const capabilities = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities : null;
-  const annotationsCount = (review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS).length;
+  const annotationsCount = (review.commentsQuery.data ?? EMPTY_COMMENTS).filter(
+    (c) => c.deletedAt === null && c.parentId === null,
+  ).length;
 
   return {
     part,
@@ -57,7 +59,14 @@ export function buildDocumentHeaderProps(
       },
       onEnterEditMode: () => stage.setViewModeOverride("edit"),
       onTogglePin: () => doc && review.pinMutation.mutate(!doc.pinned),
-      onOpenDispatch: () => doc && state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) }),
+      onOpenDispatch: () =>
+        doc &&
+        state.openDispatch({
+          target: { entityType: "document", entityId: doc.id },
+          spaceId: doc.spaceId,
+          title: doc.title,
+          excerpt: doc.excerpt || doc.contentText.slice(0, 240),
+        }),
       onToggleFind: () => stage.setFindOpen((prev) => !prev),
       onOpenPresentation: () => dialogs.setPresentationOpen(true),
       onToggleShareViewerContext: () => stage.setShareViewerContext((prev) => !prev),
@@ -88,8 +97,12 @@ export function buildDocumentReviewProps(state: DocumentDetailState): DocumentRe
   const dispatchRework = (snippet: string, comment: string): void => {
     if (!doc) return;
     state.openDispatch({
-      documentId: doc.id, documentTitle: doc.title, selectionAnchor: { quote: snippet.slice(0, 200) || doc.title },
-      excerpt: `${snippet}\n\n[${t("diff.commentRework")}]: ${comment}`, defaultTitle: `${t("diff.commentRework")}: ${comment.slice(0, 60)}`,
+      target: { entityType: "document", entityId: doc.id },
+      spaceId: doc.spaceId,
+      title: doc.title,
+      selectionAnchor: { quote: snippet.slice(0, 200) || doc.title },
+      excerpt: `${snippet}\n\n[${t("diff.commentRework")}]: ${comment}`,
+      defaultTitle: `${t("diff.commentRework")}: ${comment.slice(0, 60)}`,
     });
   };
   return {

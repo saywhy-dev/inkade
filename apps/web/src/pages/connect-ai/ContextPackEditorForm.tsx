@@ -1,7 +1,21 @@
-import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import type {
+  ContentTrustTier,
+  DocumentSummary,
+  EntityRef,
+  EntityType,
+  ProjectId,
+  ProjectRecord,
+  Space,
+  SpaceId,
+  TaskRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, DialogFooter, DialogPanel, Input, cn } from "@inkade/ui";
+import { Button, DialogFooter, DialogPanel, Input, Switch } from "@inkade/ui";
 import type React from "react";
+import {
+  ContextPackPinnedEntitiesSelector,
+  ContextPackScopeFilters,
+} from "./ContextPackScopeFields.tsx";
 
 export interface ContextPackEditorFormProps {
   readonly packName: string;
@@ -11,8 +25,16 @@ export interface ContextPackEditorFormProps {
   readonly packRecentDays: string;
   readonly packTagsText: string;
   readonly packSpaceIds: readonly SpaceId[];
-  readonly packPinnedDocIds: readonly DocumentId[];
+  readonly packProjectIds: readonly ProjectId[];
+  readonly packEntityTypes: readonly EntityType[];
+  readonly packPinnedEntities: readonly EntityRef[];
+  readonly packIncludeLinkHops: 0 | 1;
+  readonly packAllowedTrustTiers: readonly ContentTrustTier[];
+  readonly packIncludeOpenTasks: boolean;
+  readonly packIncludeRecentComments: boolean;
   readonly spaces: readonly Space[];
+  readonly projects: readonly ProjectRecord[];
+  readonly tasks: readonly TaskRecord[];
   readonly docs: readonly DocumentSummary[];
   readonly saving: boolean;
   readonly onChangeName: (val: string) => void;
@@ -22,198 +44,178 @@ export interface ContextPackEditorFormProps {
   readonly onChangeRecentDays: (val: string) => void;
   readonly onChangeTagsText: (val: string) => void;
   readonly onToggleSpace: (spaceId: SpaceId) => void;
-  readonly onTogglePinnedDoc: (docId: DocumentId) => void;
+  readonly onToggleProject: (projectId: ProjectId) => void;
+  readonly onToggleEntityType: (entityType: EntityType) => void;
+  readonly onTogglePinnedEntity: (ref: EntityRef) => void;
+  readonly onToggleLinkHops: (hops: 0 | 1) => void;
+  readonly onToggleTrustTier: (tier: ContentTrustTier) => void;
+  readonly onToggleOpenTasks: (checked: boolean) => void;
+  readonly onToggleRecentComments: (checked: boolean) => void;
   readonly onCancel: () => void;
   readonly onSubmit: (e: React.FormEvent) => void;
 }
 
-function ContextPackTargetSelectors({
-  spaces,
-  docs,
-  packSpaceIds,
-  packPinnedDocIds,
-  onToggleSpace,
-  onTogglePinnedDoc,
-}: {
-  readonly spaces: readonly Space[];
-  readonly docs: readonly DocumentSummary[];
-  readonly packSpaceIds: readonly SpaceId[];
-  readonly packPinnedDocIds: readonly DocumentId[];
-  readonly onToggleSpace: (spaceId: SpaceId) => void;
-  readonly onTogglePinnedDoc: (docId: DocumentId) => void;
-}): React.ReactElement {
+function ContextPackBasicFields(props: ContextPackEditorFormProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+
   return (
     <>
-      <div className="flex flex-col gap-1">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("connect.packSpacesLabel")}
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {spaces.map((space) => {
-            const picked = packSpaceIds.includes(space.id);
-            return (
-              <button
-                className={cn(
-                  "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                  picked
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-background text-muted-foreground hover:text-foreground",
-                )}
-                key={space.id}
-                onClick={() => onToggleSpace(space.id)}
-                type="button"
-              >
-                {space.name}
-              </button>
-            );
-          })}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packNameLabel")}</span>
+          <Input
+            aria-label={t("connect.packNameLabel")}
+            onChange={(e) => props.onChangeName(e.target.value)}
+            placeholder={t("connect.packNamePlaceholder")}
+            required
+            size="sm"
+            value={props.packName}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packSlugLabel")}</span>
+          <Input
+            aria-label={t("connect.packSlugLabel")}
+            onChange={(e) => props.onChangeSlug(e.target.value)}
+            placeholder={t("connect.packSlugPlaceholder")}
+            size="sm"
+            value={props.packSlug}
+          />
         </div>
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("connect.packPinnedLabel")}
-        </span>
-        <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-          {docs.slice(0, 30).map((doc) => {
-            const picked = packPinnedDocIds.includes(doc.id);
-            return (
-              <button
-                className={cn(
-                  "max-w-44 cursor-pointer truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                  picked
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-border bg-background text-muted-foreground hover:text-foreground",
-                )}
-                key={doc.id}
-                onClick={() => onTogglePinnedDoc(doc.id)}
-                type="button"
-              >
-                <span className="truncate">{doc.title}</span>
-              </button>
-            );
-          })}
+        <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packDescLabel")}</span>
+        <Input
+          aria-label={t("connect.packDescLabel")}
+          onChange={(e) => props.onChangeDesc(e.target.value)}
+          placeholder={t("connect.packDescPlaceholder")}
+          size="sm"
+          value={props.packDesc}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packBudgetLabel")}</span>
+          <Input
+            aria-label={t("connect.packBudgetLabel")}
+            max={200000}
+            min={500}
+            onChange={(e) => props.onChangeMaxTokens(e.target.value)}
+            size="sm"
+            type="number"
+            value={props.packMaxTokens}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packRecentDaysLabel")}</span>
+          <Input
+            aria-label={t("connect.packRecentDaysLabel")}
+            max={3650}
+            min={1}
+            onChange={(e) => props.onChangeRecentDays(e.target.value)}
+            size="sm"
+            type="number"
+            value={props.packRecentDays}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packTagsLabel")}</span>
+          <Input
+            aria-label={t("connect.packTagsLabel")}
+            onChange={(e) => props.onChangeTagsText(e.target.value)}
+            size="sm"
+            value={props.packTagsText}
+          />
         </div>
       </div>
     </>
   );
 }
 
-export function ContextPackEditorForm({
-  packName,
-  packSlug,
-  packDesc,
-  packMaxTokens,
-  packRecentDays,
-  packTagsText,
-  packSpaceIds,
-  packPinnedDocIds,
-  spaces,
-  docs,
-  saving,
-  onChangeName,
-  onChangeSlug,
-  onChangeDesc,
-  onChangeMaxTokens,
-  onChangeRecentDays,
-  onChangeTagsText,
-  onToggleSpace,
-  onTogglePinnedDoc,
-  onCancel,
-  onSubmit,
-}: ContextPackEditorFormProps): React.ReactElement {
+function ContextPackOptionsToggles({
+  packIncludeLinkHops,
+  packIncludeOpenTasks,
+  packIncludeRecentComments,
+  onToggleLinkHops,
+  onToggleOpenTasks,
+  onToggleRecentComments,
+}: Pick<
+  ContextPackEditorFormProps,
+  | "packIncludeLinkHops"
+  | "packIncludeOpenTasks"
+  | "packIncludeRecentComments"
+  | "onToggleLinkHops"
+  | "onToggleOpenTasks"
+  | "onToggleRecentComments"
+>): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs">
+      <label className="inline-flex cursor-pointer items-center gap-2">
+        <Switch
+          checked={packIncludeLinkHops === 1}
+          onCheckedChange={(checked) => onToggleLinkHops(checked ? 1 : 0)}
+        />
+        <span>{t("connect.packLinkHopsLabel")}</span>
+      </label>
+      <label className="inline-flex cursor-pointer items-center gap-2">
+        <Switch checked={packIncludeOpenTasks} onCheckedChange={onToggleOpenTasks} />
+        <span>{t("connect.packIncludeTasksLabel")}</span>
+      </label>
+      <label className="inline-flex cursor-pointer items-center gap-2">
+        <Switch checked={packIncludeRecentComments} onCheckedChange={onToggleRecentComments} />
+        <span>{t("connect.packIncludeCommentsLabel")}</span>
+      </label>
+    </div>
+  );
+}
+
+export function ContextPackEditorForm(props: ContextPackEditorFormProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   return (
-    <form onSubmit={onSubmit}>
+    <form onSubmit={props.onSubmit}>
       <DialogPanel className="flex flex-col gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packNameLabel")}</span>
-            <Input
-              aria-label={t("connect.packNameLabel")}
-              onChange={(e) => onChangeName(e.target.value)}
-              placeholder={t("connect.packNamePlaceholder")}
-              required
-              size="sm"
-              value={packName}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packSlugLabel")}</span>
-            <Input
-              aria-label={t("connect.packSlugLabel")}
-              onChange={(e) => onChangeSlug(e.target.value)}
-              placeholder={t("connect.packSlugPlaceholder")}
-              size="sm"
-              value={packSlug}
-            />
-          </div>
-        </div>
+        <ContextPackBasicFields {...props} />
 
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packDescLabel")}</span>
-          <Input
-            aria-label={t("connect.packDescLabel")}
-            onChange={(e) => onChangeDesc(e.target.value)}
-            placeholder={t("connect.packDescPlaceholder")}
-            size="sm"
-            value={packDesc}
-          />
-        </div>
+        <ContextPackOptionsToggles
+          onToggleLinkHops={props.onToggleLinkHops}
+          onToggleOpenTasks={props.onToggleOpenTasks}
+          onToggleRecentComments={props.onToggleRecentComments}
+          packIncludeLinkHops={props.packIncludeLinkHops}
+          packIncludeOpenTasks={props.packIncludeOpenTasks}
+          packIncludeRecentComments={props.packIncludeRecentComments}
+        />
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packBudgetLabel")}</span>
-            <Input
-              aria-label={t("connect.packBudgetLabel")}
-              max={200000}
-              min={500}
-              onChange={(e) => onChangeMaxTokens(e.target.value)}
-              size="sm"
-              type="number"
-              value={packMaxTokens}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packRecentDaysLabel")}</span>
-            <Input
-              aria-label={t("connect.packRecentDaysLabel")}
-              max={3650}
-              min={1}
-              onChange={(e) => onChangeRecentDays(e.target.value)}
-              size="sm"
-              type="number"
-              value={packRecentDays}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("connect.packTagsLabel")}</span>
-            <Input
-              aria-label={t("connect.packTagsLabel")}
-              onChange={(e) => onChangeTagsText(e.target.value)}
-              size="sm"
-              value={packTagsText}
-            />
-          </div>
-        </div>
+        <ContextPackScopeFilters
+          onToggleEntityType={props.onToggleEntityType}
+          onToggleProject={props.onToggleProject}
+          onToggleSpace={props.onToggleSpace}
+          onToggleTrustTier={props.onToggleTrustTier}
+          packAllowedTrustTiers={props.packAllowedTrustTiers}
+          packEntityTypes={props.packEntityTypes}
+          packProjectIds={props.packProjectIds}
+          packSpaceIds={props.packSpaceIds}
+          projects={props.projects}
+          spaces={props.spaces}
+        />
 
-        <ContextPackTargetSelectors
-          docs={docs}
-          onTogglePinnedDoc={onTogglePinnedDoc}
-          onToggleSpace={onToggleSpace}
-          packPinnedDocIds={packPinnedDocIds}
-          packSpaceIds={packSpaceIds}
-          spaces={spaces}
+        <ContextPackPinnedEntitiesSelector
+          docs={props.docs}
+          onTogglePinnedEntity={props.onTogglePinnedEntity}
+          packPinnedEntities={props.packPinnedEntities}
+          projects={props.projects}
+          tasks={props.tasks}
         />
       </DialogPanel>
 
       <DialogFooter>
-        <Button onClick={onCancel} size="sm" type="button" variant="outline">
+        <Button onClick={props.onCancel} size="sm" type="button" variant="outline">
           {t("connect.cancelPackBtn")}
         </Button>
-        <Button disabled={!packName.trim()} loading={saving} size="sm" type="submit">
+        <Button disabled={!props.packName.trim()} loading={props.saving} size="sm" type="submit">
           {t("connect.savePackBtn")}
         </Button>
       </DialogFooter>

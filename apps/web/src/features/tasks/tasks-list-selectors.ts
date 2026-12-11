@@ -2,44 +2,81 @@ import {
   classifyTaskBucket,
   extractInlineTags,
   groupProjectionTasksByBucket,
-  type OutlineNodeId,
+  isTaskCompleted,
+  type AdeThreadBinding,
+  type ProjectId,
+  type ProjectRecord,
+  type TaskId,
   type TaskPriority,
-  type TaskSourceEngine,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
-import { isMarkdownTaskItem } from "../shared/task-presenters.ts";
 import { buildTasksBoardColumns } from "./tasks-board-helpers.ts";
 import { matchesTaskFilterRules } from "./tasks-filter-rules.ts";
 import type {
+  ExtendedTasksBoardGroupMode,
   TaskGroupFilter,
   TaskKpiGroup,
-  TasksBoardGroupMode,
   TasksBucketedGroups,
   TasksStats,
   TaskStatusFilter,
   TasksWorkspaceMode,
 } from "./types.ts";
 
-function isOverdueTaskItem(item: WorkspaceTaskItem, todayStr: string): boolean {
+export function isTaskOverdueRecord(
+  task: TaskRecord,
+  todayStr: string,
+  workflowState?: WorkflowStateRecord,
+): boolean {
+  if (task.trashedAt !== null) return false;
+  if (
+    isTaskCompleted(task) ||
+    workflowState?.category === "completed" ||
+    workflowState?.category === "canceled"
+  ) {
+    return false;
+  }
   return (
-    item.node.checked === false &&
-    !item.node.rolledOverToDocId &&
     classifyTaskBucket(
       {
-        checked: item.node.checked,
-        scheduledDate: item.node.scheduledDate ?? null,
-        dueDate: item.node.dueDate ?? null,
+        completedAt: task.completedAt,
+        canceledAt: task.canceledAt,
+        scheduledDate: task.scheduledDate,
+        dueDate: task.dueDate,
       },
       todayStr,
     ) === "overdue"
   );
 }
 
+export function isTaskDoneRecord(
+  task: TaskRecord,
+  workflowState?: WorkflowStateRecord,
+): boolean {
+  return (
+    isTaskCompleted(task) ||
+    workflowState?.category === "completed" ||
+    workflowState?.category === "canceled"
+  );
+}
+
+export function hasTaskAdeBinding(
+  task: TaskRecord,
+  bindingsByTaskId: ReadonlyMap<TaskId, readonly AdeThreadBinding[]>,
+): boolean {
+  if (task.delegatedBindingId !== null) return true;
+  const list = bindingsByTaskId.get(task.id);
+  return Boolean(list && list.length > 0);
+}
+
 export function computeTasksStats(
-  allTasks: readonly WorkspaceTaskItem[],
+  allTasks: readonly TaskRecord[],
   todayStr: string,
+  workflowStateById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
+  bindingsByTaskId: ReadonlyMap<TaskId, readonly AdeThreadBinding[]>,
 ): TasksStats {
   let open = 0;
   let completed = 0;
@@ -47,31 +84,35 @@ export function computeTasksStats(
   let overdue = 0;
   let anytime = 0;
   let ade = 0;
-  for (const item of allTasks) {
-    const scheduledDate = item.node.scheduledDate ?? null;
-    if (item.node.checked === false) {
+
+  for (const task of allTasks) {
+    if (task.trashedAt !== null) continue;
+    const wf = workflowStateById.get(task.statusId);
+    const done = isTaskDoneRecord(task, wf);
+    if (!done) {
       open += 1;
-      if (scheduledDate === todayStr) today += 1;
-      if (scheduledDate === null) anytime += 1;
-      if (isOverdueTaskItem(item, todayStr)) overdue += 1;
-    } else if (item.node.checked === true) {
+      if (task.scheduledDate === todayStr) today += 1;
+      if (task.scheduledDate === null) anytime += 1;
+      if (isTaskOverdueRecord(task, todayStr, wf)) overdue += 1;
+    } else {
       completed += 1;
     }
-    if (item.bindings.length > 0) ade += 1;
+    if (hasTaskAdeBinding(task, bindingsByTaskId)) ade += 1;
   }
-  const total = allTasks.length;
+  const total = open + completed;
   const completionPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
   return { open, completed, total, completionPercent, today, overdue, anytime, ade };
 }
 
 export function collectTaskAvailableTags(
-  allTasks: readonly WorkspaceTaskItem[],
+  allTasks: readonly TaskRecord[],
 ): ReadonlyArray<readonly [string, number]> {
   const counts = new Map<string, number>();
-  for (const item of allTasks) {
+  for (const task of allTasks) {
     const tags = new Set([
-      ...item.document.tags,
-      ...extractInlineTags(item.node.contentMarkdown),
+      ...task.tags,
+      ...extractInlineTags(task.title),
+      ...extractInlineTags(task.descriptionMarkdown),
     ]);
     for (const tag of tags) {
       counts.set(tag, (counts.get(tag) ?? 0) + 1);
@@ -83,50 +124,59 @@ export function collectTaskAvailableTags(
 }
 
 export function filterWorkspaceTasks(options: {
-  readonly allTasks: readonly WorkspaceTaskItem[];
+  readonly allTasks: readonly TaskRecord[];
   readonly todayStr: string;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
+  readonly statusIdFilter: WorkflowStateId | null;
   readonly priorityFilter: TaskPriority | null;
-  readonly sourceEngineFilter: TaskSourceEngine | null;
+  readonly projectFilter: ProjectId | null;
   readonly searchQuery: string;
-  readonly recentlyCompletedIds: ReadonlySet<OutlineNodeId>;
-  /** Full multi-select / exclusion rule set (`is` / `is_any_of` / `is_not`). */
+  readonly recentlyCompletedIds: ReadonlySet<TaskId>;
+  readonly workflowStateById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>;
+  readonly bindingsByTaskId: ReadonlyMap<TaskId, readonly AdeThreadBinding[]>;
+  readonly projectById?: ReadonlyMap<ProjectId, ProjectRecord> | undefined;
   readonly filterRules?: readonly ActiveFilterRule[] | undefined;
-}): readonly WorkspaceTaskItem[] {
+}): readonly TaskRecord[] {
   const {
     allTasks,
     todayStr,
     groupFilter,
     statusFilter,
+    statusIdFilter,
     priorityFilter,
-    sourceEngineFilter,
+    projectFilter,
     searchQuery,
     recentlyCompletedIds,
+    workflowStateById,
+    bindingsByTaskId,
+    projectById,
     filterRules = [],
   } = options;
   const q = searchQuery.trim().toLowerCase();
-  return allTasks.filter((item) => {
-    if (statusFilter === "open" && item.node.checked !== false && !recentlyCompletedIds.has(item.node.id)) {
-      return false;
-    }
-    if (statusFilter === "completed" && item.node.checked !== true) return false;
 
-    const scheduledDate = item.node.scheduledDate ?? null;
-    if (groupFilter === "today" && scheduledDate !== todayStr) return false;
-    if (groupFilter === "overdue" && !isOverdueTaskItem(item, todayStr)) return false;
-    if (groupFilter === "anytime" && (item.node.checked !== false || scheduledDate !== null)) return false;
-    if (groupFilter === "ade" && item.bindings.length === 0) return false;
+  return allTasks.filter((task) => {
+    if (task.trashedAt !== null) return false;
+    const wf = workflowStateById.get(task.statusId);
+    const done = isTaskDoneRecord(task, wf);
 
-    if (priorityFilter !== null && (item.node.priority ?? "none") !== priorityFilter) return false;
-    if (sourceEngineFilter !== null) {
-      const itemEngine: TaskSourceEngine = isMarkdownTaskItem(item) ? "markdown" : "outline";
-      if (itemEngine !== sourceEngineFilter) return false;
-    }
-    if (filterRules.length > 0 && !matchesTaskFilterRules(item, filterRules)) return false;
+    if (statusFilter === "open" && done && !recentlyCompletedIds.has(task.id)) return false;
+    if (statusFilter === "completed" && !done) return false;
+
+    if (groupFilter === "today" && task.scheduledDate !== todayStr) return false;
+    if (groupFilter === "overdue" && !isTaskOverdueRecord(task, todayStr, wf)) return false;
+    if (groupFilter === "anytime" && (done || task.scheduledDate !== null)) return false;
+    if (groupFilter === "ade" && !hasTaskAdeBinding(task, bindingsByTaskId)) return false;
+
+    if (statusIdFilter !== null && task.statusId !== statusIdFilter) return false;
+    if (priorityFilter !== null && task.priority !== priorityFilter) return false;
+    if (projectFilter !== null && task.projectId !== projectFilter) return false;
+    if (filterRules.length > 0 && !matchesTaskFilterRules(task, filterRules)) return false;
+
     if (q) {
-      const inlineTags = extractInlineTags(item.node.contentMarkdown).join(" ");
-      const hay = `${item.node.contentText} ${item.node.contentMarkdown} ${item.document.title} ${item.document.tags.join(" ")} ${inlineTags}`.toLowerCase();
+      const projectName = task.projectId ? (projectById?.get(task.projectId)?.name ?? "") : "";
+      const inlineTags = extractInlineTags(task.descriptionMarkdown).join(" ");
+      const hay = `${task.taskKey ?? ""} ${task.title} ${task.descriptionText} ${task.descriptionMarkdown} ${task.tags.join(" ")} ${inlineTags} ${projectName}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -134,34 +184,29 @@ export function filterWorkspaceTasks(options: {
 }
 
 export function groupTasksIntoBuckets(options: {
-  readonly filteredTasks: readonly WorkspaceTaskItem[];
-  readonly recentlyCompletedIds: ReadonlySet<OutlineNodeId>;
+  readonly filteredTasks: readonly TaskRecord[];
+  readonly recentlyCompletedIds: ReadonlySet<TaskId>;
   readonly statusFilter: TaskStatusFilter;
   readonly todayStr: string;
+  readonly workflowStateById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>;
 }): TasksBucketedGroups {
-  const { filteredTasks, recentlyCompletedIds, statusFilter, todayStr } = options;
-  if (statusFilter !== "open" || recentlyCompletedIds.size === 0) {
-    const projected = groupProjectionTasksByBucket(filteredTasks, todayStr);
+  const { filteredTasks, recentlyCompletedIds, statusFilter, todayStr, workflowStateById } = options;
+
+  const projectedItems = filteredTasks.map((task) => {
+    const wf = workflowStateById.get(task.statusId);
+    const forceOpen = statusFilter === "open" && recentlyCompletedIds.has(task.id);
     return {
-      overdue: [...projected.overdue],
-      today: [...projected.today],
-      tomorrow: [...projected.tomorrow],
-      week: [...projected.week],
-      upcoming: [...projected.upcoming],
-      anytime: [...projected.anytime],
-      completed: [...projected.completed],
+      ...task,
+      ...(forceOpen ? { completedAt: null, canceledAt: null } : {}),
+      statusCategory: forceOpen ? ("unstarted" as const) : wf?.category,
     };
-  }
-  const originalByProxy = new Map<WorkspaceTaskItem, WorkspaceTaskItem>();
-  const normalized = filteredTasks.map((item) => {
-    if (!recentlyCompletedIds.has(item.node.id)) return item;
-    const proxy: WorkspaceTaskItem = { ...item, node: { ...item.node, checked: false } };
-    originalByProxy.set(proxy, item);
-    return proxy;
   });
-  const projected = groupProjectionTasksByBucket(normalized, todayStr);
-  const unwrap = (list: readonly WorkspaceTaskItem[]): WorkspaceTaskItem[] =>
-    list.map((entry) => originalByProxy.get(entry) ?? entry);
+
+  const originalById = new Map<TaskId, TaskRecord>(filteredTasks.map((t) => [t.id, t]));
+  const projected = groupProjectionTasksByBucket(projectedItems, todayStr);
+  const unwrap = (list: readonly { readonly id: TaskId }[]): TaskRecord[] =>
+    list.map((entry) => originalById.get(entry.id) ?? (entry as TaskRecord));
+
   return {
     overdue: unwrap(projected.overdue),
     today: unwrap(projected.today),
@@ -175,20 +220,24 @@ export function groupTasksIntoBuckets(options: {
 
 export function buildVisibleOrderedTasks(options: {
   readonly viewMode: TasksWorkspaceMode;
-  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
+  readonly boardGroupBy?: ExtendedTasksBoardGroupMode | undefined;
   readonly todayDate?: string | undefined;
   readonly t?: SharedI18nTranslateFn | undefined;
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
   readonly showCompletedInAll: boolean;
-  readonly filteredTasks: readonly WorkspaceTaskItem[];
+  readonly filteredTasks: readonly TaskRecord[];
   readonly bucketedGroups: TasksBucketedGroups;
-}): readonly WorkspaceTaskItem[] {
+}): readonly TaskRecord[] {
   const {
     viewMode,
     boardGroupBy,
     todayDate,
     t,
+    workflowStates,
+    projects,
     groupFilter,
     statusFilter,
     showCompletedInAll,
@@ -201,12 +250,14 @@ export function buildVisibleOrderedTasks(options: {
       groupBy: boardGroupBy ?? "schedule",
       todayDate,
       t,
+      workflowStates,
+      projects,
     }).flatMap((column) => column.items);
   }
   if (viewMode !== "list" || groupFilter !== "all" || statusFilter === "completed") {
     return filteredTasks;
   }
-  const order: WorkspaceTaskItem[] = [
+  const order: TaskRecord[] = [
     ...bucketedGroups.overdue,
     ...bucketedGroups.today,
     ...bucketedGroups.tomorrow,

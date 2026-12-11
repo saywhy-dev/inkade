@@ -56,9 +56,10 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
   return {
     id: asThreadBindingId("bnd_1"),
     workspaceId: asWorkspaceId("ws_1"),
-    documentId: asDocumentId("doc_1"),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_inbox"),
+    target: { entityType: "document", entityId: "doc_1" },
+    targetTitle: "Test Clip",
+    anchor: null,
     adeKind: "bb",
     externalWorkspaceId: null,
     externalThreadId: "thr_1",
@@ -69,6 +70,11 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
     unreadResult: false,
     lastSyncedAt: "2026-11-24T10:00:00.000Z",
     createdAt: "2026-11-24T08:00:00.000Z",
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
     ...overrides,
   };
 }
@@ -79,12 +85,12 @@ describe("inbox core unification", () => {
     const docs: DocumentRecord[] = [
       makeDoc({ id: asDocumentId("doc_clip_active"), kind: "clip", title: "Clip Active" }),
       makeDoc({
-        id: asDocumentId("doc_system_tasks_inbox"),
+        id: asDocumentId("doc_system_hidden"),
         spaceId: asSpaceId("spc_inbox"),
         kind: "outline",
-        visibility: "tasks_inbox",
-        title: "Tasks Inbox",
-        slug: "tasks-inbox",
+        visibility: "system_hidden",
+        title: "System Hidden Doc",
+        slug: "system-hidden-doc",
         unreadAgentUpdate: true,
       }),
       makeDoc({
@@ -120,7 +126,7 @@ describe("inbox core unification", () => {
     const bindings: AdeThreadBinding[] = [
       makeBinding({
         id: asThreadBindingId("bnd_question"),
-        documentId: asDocumentId("doc_review"),
+        target: { entityType: "document", entityId: "doc_review" },
         status: "waiting_input",
         pendingApproval: {
           id: asApprovalId("apr_1"),
@@ -133,12 +139,12 @@ describe("inbox core unification", () => {
       }),
       makeBinding({
         id: asThreadBindingId("bnd_conflict_2"),
-        documentId: asDocumentId("doc_review"),
+        target: { entityType: "document", entityId: "doc_review" },
         status: "running",
       }),
       makeBinding({
         id: asThreadBindingId("bnd_failed"),
-        documentId: asDocumentId("doc_clip_active"),
+        target: { entityType: "document", entityId: "doc_clip_active" },
         status: "failed",
         lastSummary: "Timeout",
       }),
@@ -169,7 +175,7 @@ describe("inbox core unification", () => {
       "clip",
       "clip",
     ]);
-    expect(result.active.some((i) => i.title === "Tasks Inbox")).toBe(false);
+    expect(result.active.some((i) => i.title === "System Hidden Doc")).toBe(false);
     expect(result.snoozed.map((i) => i.id)).toEqual(["clip:doc_clip_snoozed"]);
     expect(countUnifiedInboxActive({ docs, bindings, nowMs })).toBe(6);
     expect(countUnifiedInboxBadge({ docs, bindings, nowMs })).toBe(3);
@@ -300,7 +306,7 @@ describe("inbox core unification", () => {
     const bindings: AdeThreadBinding[] = [
       makeBinding({
         id: asThreadBindingId("bnd_done"),
-        documentId: doneDoc.id,
+        target: { entityType: "document", entityId: doneDoc.id },
         status: "completed",
         unreadResult: true,
         createdAt: "2026-11-24T09:00:00.000Z",
@@ -308,7 +314,7 @@ describe("inbox core unification", () => {
       }),
       makeBinding({
         id: asThreadBindingId("bnd_stalled"),
-        documentId: stalledDoc.id,
+        target: { entityType: "document", entityId: stalledDoc.id },
         status: "running",
         runningSince: "2026-11-24T10:30:00.000Z",
         createdAt: "2026-11-24T10:00:00.000Z",
@@ -316,14 +322,14 @@ describe("inbox core unification", () => {
       }),
       makeBinding({
         id: asThreadBindingId("bnd_stuck"),
-        documentId: stuckDoc.id,
+        target: { entityType: "document", entityId: stuckDoc.id },
         status: "waiting_input",
         createdAt: "2026-11-24T07:00:00.000Z",
         lastSyncedAt: "2026-11-24T07:00:00.000Z",
       }),
       makeBinding({
         id: asThreadBindingId("bnd_quiet"),
-        documentId: quietDoc.id,
+        target: { entityType: "document", entityId: quietDoc.id },
         status: "queued",
         createdAt: "2026-11-10T07:00:00.000Z",
         lastSyncedAt: "2026-11-10T07:00:00.000Z",
@@ -360,7 +366,7 @@ describe("inbox core unification", () => {
   test("does not duplicate a recently approved thread binding when it later fails or completes", () => {
     const failedAfterApproval = makeBinding({
       id: asThreadBindingId("bnd_apr_fail"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: "doc_1" },
       status: "failed",
       lastSummary: "Worker crashed after approval",
       pendingApproval: {
@@ -375,7 +381,7 @@ describe("inbox core unification", () => {
     });
     const completedAfterApproval = makeBinding({
       id: asThreadBindingId("bnd_apr_done"),
-      documentId: asDocumentId("doc_2"),
+      target: { entityType: "document", entityId: "doc_2" },
       status: "completed",
       unreadResult: true,
       lastSummary: "Completed cleanly",
@@ -391,7 +397,7 @@ describe("inbox core unification", () => {
     });
     const runningAfterApproval = makeBinding({
       id: asThreadBindingId("bnd_apr_running"),
-      documentId: asDocumentId("doc_3"),
+      target: { entityType: "document", entityId: "doc_3" },
       status: "running",
       pendingApproval: {
         id: asApprovalId("apr_run"),

@@ -1,4 +1,4 @@
-import { type OutlineNodeId, type WorkspaceTaskItem } from "@inkade/core";
+import type { TaskId, TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import { CheckIcon } from "@inkade/ui/icons";
@@ -10,7 +10,7 @@ import { TaskItemRowActions } from "./TaskItemRowActions.tsx";
 import { TaskLeadingBatchToggle } from "./TaskLeadingBatchToggle.tsx";
 
 export interface TaskCardBodyProps {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly model: TaskCardDerivations;
   readonly details: React.ReactNode;
   readonly todayDate: string;
@@ -22,10 +22,10 @@ export interface TaskCardBodyProps {
   readonly schedulePopoverOpen: boolean | undefined;
   readonly schedulePending: boolean;
   readonly onSchedulePopoverOpenChange: ((open: boolean) => void) | undefined;
-  readonly onToggleBatchSelect: ((nodeId: OutlineNodeId, shiftKey: boolean) => void) | undefined;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onOpenDetail: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onToggleBatchSelect: ((taskId: TaskId, shiftKey: boolean) => void) | undefined;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onOpenDetail: ((task: TaskRecord) => void) | undefined;
 }
 
 function resolveTaskCardBodyLayoutClass(compact: boolean, isSingleLine: boolean): string {
@@ -36,13 +36,9 @@ function resolveTaskCardBodyLayoutClass(compact: boolean, isSingleLine: boolean)
   return "flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between";
 }
 
-/**
- * One row of a task card: optional batch toggle, Linear-style circular completion ring,
- * single-line or detail title block, and hover action cluster.
- */
 export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { checkedForBatch, compact, details, item, model } = props;
+  const { checkedForBatch, compact, details, task, model } = props;
   const isSingleLine = !compact && !(props.showDetails ?? true);
 
   return (
@@ -57,8 +53,8 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           <TaskLeadingBatchToggle
             checkedForBatch={checkedForBatch}
             cleanTitle={model.cleanTitle}
-            nodeId={item.node.id}
             onToggleBatchSelect={props.onToggleBatchSelect}
+            taskId={task.id}
           />
         </div>
       ) : null}
@@ -82,7 +78,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           data-testid="task-complete-toggle"
           data-touch-expand="true"
           disabled={props.readonly}
-          onClick={() => props.onToggleComplete(item, !model.isCompleted)}
+          onClick={() => props.onToggleComplete(task, !model.isCompleted)}
           role="checkbox"
           type="button"
         >
@@ -94,9 +90,10 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
           <TaskCardTitle
             cleanMarkdownTitle={model.cleanMarkdownTitle}
             cleanTitle={model.cleanTitle}
+            descriptionMarkdown={task.descriptionMarkdown}
             isCompleted={model.isCompleted}
-            noteMarkdown={item.node.noteMarkdown}
             singleLine={isSingleLine}
+            taskKey={task.taskKey}
           />
           {!compact && !isSingleLine ? details : null}
         </div>
@@ -113,7 +110,6 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
             cleanTitle={model.cleanTitle}
             compact={compact}
             isCompleted={model.isCompleted}
-            item={item}
             onOpenDetail={props.onOpenDetail}
             onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange}
             onToggleBatchSelect={props.onToggleBatchSelect}
@@ -124,6 +120,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
             selectionActive={props.selectionActive}
             showHoverActions={model.showHoverActions}
             singleLine={isSingleLine}
+            task={task}
             todayDate={props.todayDate}
           />
         </div>

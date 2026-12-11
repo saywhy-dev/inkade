@@ -4,7 +4,6 @@ import {
   extractInlineTags,
   type AdeThreadBinding,
   type OutlineNode,
-  type TaskPriority,
 } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
@@ -12,32 +11,20 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn, TagPill } from "@inkade/ui";
 import {
   BotIcon,
-  CalendarIcon,
-  ClockIcon,
-  FlagIcon,
   GripVerticalIcon,
-  RepeatIcon,
+  Link2Icon,
   SendIcon,
   TargetIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import { bindPragmaticDraggable } from "../shared/pragmatic-dnd.ts";
-import {
-  getTaskPriorityLabelKey,
-  getTaskPriorityStyle,
-  getTaskRecurrenceLabelKey,
-  getTaskSlotLabelKey,
-  resolveTaskDisplayTitle,
-} from "../shared/task-presenters.ts";
-import { TaskSlotIcon } from "../shared/TaskSlotIcon.tsx";
+import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
 
 export interface KanbanCardProps {
   readonly node: OutlineNode;
   readonly bindings: readonly AdeThreadBinding[];
   readonly childCount: number;
-  readonly currentDate?: string | undefined;
   readonly renderScheduleTrigger?: ((node: OutlineNode) => React.ReactNode) | undefined;
   readonly readOnly: boolean;
   readonly onToggleTodo: () => void;
@@ -52,7 +39,6 @@ function KanbanCardMetaBadges({
   node,
   bindings,
   childCount,
-  currentDate,
   inlineTags,
   onOpenBinding,
   onMarkBindingRead,
@@ -61,67 +47,77 @@ function KanbanCardMetaBadges({
   readonly node: OutlineNode;
   readonly bindings: readonly AdeThreadBinding[];
   readonly childCount: number;
-  readonly currentDate?: string | undefined;
   readonly inlineTags: readonly string[];
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUnbindBinding?: ((binding: AdeThreadBinding) => void) | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const effectivePriority: TaskPriority = node.priority ?? "none";
-  const priorityStyle = getTaskPriorityStyle(effectivePriority);
-  const effectiveSlot = node.scheduledSlot ?? null;
-  const effectiveDuration = node.durationMin ?? null;
-  const hasScheduleDateBadge =
-    node.scheduledDate !== undefined && node.scheduledDate !== null && node.scheduledDate !== currentDate;
 
   const hasMeta =
-    effectivePriority !== "none" || hasScheduleDateBadge || (effectiveSlot && effectiveSlot !== "today") ||
-    effectiveDuration !== null || Boolean(node.recurrenceRule) || inlineTags.length > 0 ||
-    node.authorType === "agent" || childCount > 0 || bindings.length > 0;
+    Boolean(node.embeddedEntity) ||
+    inlineTags.length > 0 ||
+    node.authorType === "agent" ||
+    childCount > 0 ||
+    bindings.length > 0;
   if (!hasMeta) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {effectivePriority !== "none" && (
-        <span className={cn("inline-flex h-4.5 items-center gap-1 rounded-sm px-1.5 text-[11px] font-medium", priorityStyle.pillClass)}>
-          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
-          <FlagIcon className={cn("size-2.5", priorityStyle.iconClass)} />
-          <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
-        </span>
-      )}
-      {hasScheduleDateBadge && node.scheduledDate && (
-        <Badge size="sm" variant="outline"><CalendarIcon className="size-3" /><span className="font-mono">{node.scheduledDate}</span></Badge>
-      )}
-      {effectiveSlot && effectiveSlot !== "today" && (
-        <Badge size="sm" variant="secondary"><TaskSlotIcon slot={effectiveSlot} /><span>{t(getTaskSlotLabelKey(effectiveSlot))}</span></Badge>
-      )}
-      {effectiveDuration !== null && effectiveDuration > 0 && (
-        <Badge className="font-mono tabular-nums" size="sm" variant="outline"><ClockIcon className="size-3" /><span>{formatTaskDurationLabel(effectiveDuration, t)}</span></Badge>
-      )}
-      {node.recurrenceRule && (
-        <Badge size="sm" variant="outline"><RepeatIcon className="size-3" /><span>{t(getTaskRecurrenceLabelKey(node.recurrenceRule))}</span></Badge>
+      {node.embeddedEntity && (
+        <Badge size="sm" variant="outline">
+          <Link2Icon className="size-3" />
+          <span>{t(`entities.${node.embeddedEntity.entityType}`)}</span>
+        </Badge>
       )}
       {node.authorType === "agent" && (
-        <Badge size="sm" variant="info"><BotIcon className="size-3" />{t("common.actorAgent")}</Badge>
+        <Badge size="sm" variant="info">
+          <BotIcon className="size-3" />
+          {t("common.actorAgent")}
+        </Badge>
       )}
-      {childCount > 0 && <Badge size="sm" variant="outline">+{childCount}</Badge>}
-      {inlineTags.map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
+      {childCount > 0 && (
+        <Badge size="sm" variant="outline">
+          +{childCount}
+        </Badge>
+      )}
+      {inlineTags.map((tag) => (
+        <TagPill key={tag} size="sm" tag={tag} />
+      ))}
       {bindings.map((binding) => (
-        <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} onUnbind={onUnbindBinding} />
+        <AdeThreadChip
+          binding={binding}
+          compact
+          key={binding.id}
+          onMarkRead={onMarkBindingRead}
+          onOpenInAde={onOpenBinding}
+          onUnbind={onUnbindBinding}
+        />
       ))}
     </div>
   );
 }
 
 export function KanbanCard({
-  node, bindings, childCount, currentDate, renderScheduleTrigger, readOnly,
-  onToggleTodo, onDispatchToAde, onFocusNode, onOpenBinding, onMarkBindingRead, onUnbindBinding,
+  node,
+  bindings,
+  childCount,
+  renderScheduleTrigger,
+  readOnly,
+  onToggleTodo,
+  onDispatchToAde,
+  onFocusNode,
+  onOpenBinding,
+  onMarkBindingRead,
+  onUnbindBinding,
 }: KanbanCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
-  const inlineTags = useMemo(() => extractInlineTags(node.contentMarkdown).slice(0, 3), [node.contentMarkdown]);
+  const inlineTags = useMemo(
+    () => extractInlineTags(node.contentMarkdown).slice(0, 3),
+    [node.contentMarkdown],
+  );
 
   useEffect(() => {
     const el = cardRef.current;
@@ -135,7 +131,10 @@ export function KanbanCard({
   }, [node.id, readOnly]);
 
   const scheduleNodeTrigger = renderScheduleTrigger?.(node);
-  const displayMarkdown = resolveTaskDisplayTitle(node, "", { preferMarkdown: true, extraTags: inlineTags });
+  const displayMarkdown = resolveTaskDisplayTitle(node, "", {
+    preferMarkdown: true,
+    extraTags: inlineTags,
+  });
 
   return (
     <div
@@ -148,37 +147,70 @@ export function KanbanCard({
     >
       <div className="flex flex-col gap-1.5 px-3 py-2.5">
         <div className="flex items-start gap-2">
-          {!readOnly && <GripVerticalIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/45 opacity-0 transition-opacity group-hover:opacity-100" />}
+          {!readOnly && (
+            <GripVerticalIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/45 opacity-0 transition-opacity group-hover:opacity-100" />
+          )}
           {node.checked !== null && (
             <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
               <Checkbox checked={node.checked} disabled={readOnly} onCheckedChange={onToggleTodo} />
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <p className={cn("break-words text-sm leading-snug text-foreground", node.checked === true && "text-muted-foreground line-through")}>
-              {displayMarkdown ? <InkadeInlineMarkdown hideTags text={displayMarkdown} /> : t("common.untitled")}
+            <p
+              className={cn(
+                "break-words text-sm leading-snug text-foreground",
+                node.checked === true && "text-muted-foreground line-through",
+              )}
+            >
+              {displayMarkdown ? (
+                <InkadeInlineMarkdown hideTags text={displayMarkdown} />
+              ) : (
+                t("common.untitled")
+              )}
             </p>
             {node.noteMarkdown && (
-              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground"><InkadeInlineMarkdown text={node.noteMarkdown} /></p>
+              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                <InkadeInlineMarkdown text={node.noteMarkdown} />
+              </p>
             )}
           </div>
         </div>
         <KanbanCardMetaBadges
-          bindings={bindings} childCount={childCount} currentDate={currentDate} inlineTags={inlineTags}
-          node={node} onMarkBindingRead={onMarkBindingRead} onOpenBinding={onOpenBinding} onUnbindBinding={onUnbindBinding}
+          bindings={bindings}
+          childCount={childCount}
+          inlineTags={inlineTags}
+          node={node}
+          onMarkBindingRead={onMarkBindingRead}
+          onOpenBinding={onOpenBinding}
+          onUnbindBinding={onUnbindBinding}
         />
       </div>
       {(scheduleNodeTrigger || onDispatchToAde || onFocusNode) && (
-        <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/60 px-3 py-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="flex flex-wrap items-center justify-end gap-1 border-t border-border/60 px-3 py-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          onClick={(e) => e.stopPropagation()}
+        >
           {scheduleNodeTrigger}
           {onFocusNode && (
-            <Button aria-label={t("outline.kanbanFocusInOutline")} onClick={onFocusNode} size="xs" variant="ghost">
-              <TargetIcon className="size-3" />{t("outline.kanbanFocusInOutline")}
+            <Button
+              aria-label={t("outline.kanbanFocusInOutline")}
+              onClick={onFocusNode}
+              size="xs"
+              variant="ghost"
+            >
+              <TargetIcon className="size-3" />
+              {t("outline.kanbanFocusInOutline")}
             </Button>
           )}
           {!readOnly && onDispatchToAde && (
-            <Button aria-label={t("outline.dispatchNode")} onClick={onDispatchToAde} size="xs" variant="ghost">
-              <SendIcon className="size-3" />{t("outline.dispatchNode")}
+            <Button
+              aria-label={t("outline.dispatchNode")}
+              onClick={onDispatchToAde}
+              size="xs"
+              variant="ghost"
+            >
+              <SendIcon className="size-3" />
+              {t("outline.dispatchNode")}
             </Button>
           )}
         </div>

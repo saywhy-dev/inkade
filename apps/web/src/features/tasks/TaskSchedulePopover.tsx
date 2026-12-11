@@ -155,7 +155,7 @@ function SchedulePrimarySection({
             applyPatch({
               ...(value.scheduledDate === null && nextSlot !== null ? { scheduledDate: todayStr } : {}),
               scheduledSlot: nextSlot,
-              ...(nextSlot !== null && resolvedStartMin === null && slot !== "today" ? { scheduledStartMin: defaultStartMinForSlot(nextSlot) } : {}),
+              ...(nextSlot !== null && resolvedStartMin === null ? { scheduledStartMin: defaultStartMinForSlot(nextSlot) } : {}),
             });
           }}
           selectedSlot={value.scheduledSlot}

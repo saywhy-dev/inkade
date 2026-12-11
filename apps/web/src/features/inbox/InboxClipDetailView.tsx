@@ -50,8 +50,9 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
         aria-label={t("inbox.dispatchAde")}
         onClick={() =>
           props.onDispatchTarget({
-            documentId: doc.id,
-            documentTitle: doc.title,
+            target: { entityType: "document", entityId: doc.id },
+            spaceId: doc.spaceId,
+            title: doc.title,
             excerpt: doc.excerpt || props.fullDoc?.contentText.slice(0, 260) || "",
           })
         }

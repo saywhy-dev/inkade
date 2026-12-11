@@ -55,7 +55,12 @@ function InspectorActivityTabPanel({
     ? () => {
         if (onDispatchAde) { onDispatchAde(doc); return; }
         dispatchOrOpenThreadDialog(
-          { documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) },
+          {
+            target: { entityType: "document", entityId: doc.id },
+            spaceId: doc.spaceId,
+            title: doc.title,
+            excerpt: doc.excerpt || doc.contentText.slice(0, 240),
+          },
           data.setDispatchTarget,
         );
       }

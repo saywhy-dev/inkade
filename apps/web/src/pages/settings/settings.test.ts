@@ -8,7 +8,7 @@ import {
   asRevisionId,
   asSpaceId,
   asWorkspaceId,
-  computeLedgerCascade,
+  computeEntityCascade,
   deriveQuietGovernanceSummary,
   formatBytes,
   quietModeToScopePatch,
@@ -219,10 +219,12 @@ describe("Settings governance & storage meter helpers", () => {
         tokenId: asApiTokenId("tok_bb"),
         tokenName: "BB Agent",
         transport: "mcp",
-        action: "outline.batch_mutate",
+        action: "outline.batch",
         resource: "document:doc_1",
         spaceId: spcId,
         documentId: docId,
+        entityType: "document",
+        entityId: docId,
         decision: "allowed",
         reason: null,
         summary: "First agent edit",
@@ -242,6 +244,8 @@ describe("Settings governance & storage meter helpers", () => {
         resource: "document:doc_1",
         spaceId: spcId,
         documentId: docId,
+        entityType: "document",
+        entityId: docId,
         decision: "allowed",
         reason: null,
         summary: "Follow-up edit",
@@ -252,7 +256,7 @@ describe("Settings governance & storage meter helpers", () => {
       },
     ];
 
-    const cascade = computeLedgerCascade(entries, aud1);
+    const cascade = computeEntityCascade(entries, aud1);
     expect(cascade.reversible).toBe(true);
     expect(cascade.affectedAuditIds).toEqual([aud2]);
 

@@ -1,4 +1,12 @@
-import { isSystemSpaceId } from "@inkade/core";
+import { assertRegistryComplete } from "@inkade/core";
+import {
+  migrateAttachments,
+  prepareDocumentPayloads,
+  uploadOversizeBlobs,
+} from "./attachments.ts";
+import { isUserVisibleRemoteDocument, pullBootstrapBundle } from "./pull.ts";
+import { reconcileMigrationCounts } from "./reconcile.ts";
+import { buildBlankRemotePlan, buildMergeCollisionIdMap } from "./remap-collisions.ts";
 import {
   asMutableState,
   createMigrationContext,
@@ -6,65 +14,40 @@ import {
   emitProgress,
   resolveTargetWorkspaceId,
 } from "./state.ts";
-import { isUserVisibleRemoteDocument, pullBootstrapBundle } from "./pull.ts";
-import { buildMergeCollisionIdMap } from "./remap.ts";
-import {
-  migrateAttachments,
-  prepareDocumentPayloads,
-  uploadOversizeBlobs,
-} from "./attachments.ts";
 import { pushAllEntityTiers } from "./tiers.ts";
-import { LocalToRemoteMigrationError } from "./types.ts";
-import type {
-  MigrateLocalToRemoteInput,
-  MigrateLocalToRemoteResult,
-  MigrationRemapPlan,
-  MutableMigrationState,
+import {
+  LocalToRemoteMigrationError,
+  type AssignedTaskFieldsEntry,
+  type MigrateLocalToRemoteInput,
+  type MigrateLocalToRemoteResult,
+  type MigrationRemapPlan,
+  type MutableMigrationState,
+  type PulledWorkspaceBundle,
 } from "./types.ts";
 
 function buildRemapPlan(
   input: MigrateLocalToRemoteInput,
   state: MutableMigrationState,
-  localBundle: Awaited<ReturnType<typeof pullBootstrapBundle>>,
-  remoteBundle: Awaited<ReturnType<typeof pullBootstrapBundle>>,
+  localBundle: PulledWorkspaceBundle,
+  remoteBundle: PulledWorkspaceBundle,
   warnings: string[],
 ): MigrationRemapPlan {
   if (input.mode === "merge_existing") {
-    const mergePlan = buildMergeCollisionIdMap(localBundle, remoteBundle, state, warnings);
-    return {
-      spaceSlugByLocalId: mergePlan.spaceSlugByLocalId,
-      skipSpaceIds: mergePlan.skipSpaceIds,
-      skipCreateDocumentIds: mergePlan.skipCreateDocumentIds,
-    };
+    return buildMergeCollisionIdMap(localBundle, remoteBundle, state, warnings);
   }
-
-  const remoteSystemSpace = remoteBundle.spaces.find((s) => isSystemSpaceId(s.id));
-  const spaceSlugByLocalId = new Map<string, string>();
-  const skipSpaceIds = new Set<string>();
-  for (const space of localBundle.spaces) {
-    spaceSlugByLocalId.set(space.id, space.slug);
-    if (isSystemSpaceId(space.id) && remoteSystemSpace) {
-      if (space.id !== remoteSystemSpace.id) {
-        state.idMap.set(space.id, remoteSystemSpace.id);
-      }
-      skipSpaceIds.add(space.id);
-    }
-  }
-  return {
-    spaceSlugByLocalId,
-    skipSpaceIds,
-    skipCreateDocumentIds: new Set<string>(),
-  };
+  return buildBlankRemotePlan(localBundle, remoteBundle, state);
 }
 
 /**
  * Executes a resumable, causally-ordered Mode C Local -> Remote migration from a Desktop local
  * sidecar client into either a blank remote workspace (`blank_remote`) or an existing remote
- * workspace (`merge_existing`) with full workspace/entity/reference ID remapping.
+ * workspace (`merge_existing`) using `@inkade/core`'s `ENTITY_REGISTRY` across all V2 tiers,
+ * enforcing fail-closed bidirectional source/target row-count reconciliation before completion.
  */
 export async function migrateLocalToRemote(
   input: MigrateLocalToRemoteInput,
 ): Promise<MigrateLocalToRemoteResult> {
+  assertRegistryComplete();
   const state = asMutableState(input);
   const nowIso = (input.nowIso ?? (() => new Date().toISOString()))();
   const warnings: string[] = [];
@@ -91,6 +74,15 @@ export async function migrateLocalToRemote(
         createSnapshotCheckpoint(state),
       );
     }
+    const existingRemoteTasks = remoteBundle.tasks.filter((t) => t.trashedAt === null);
+    const existingRemoteProjects = remoteBundle.projects.filter((p) => p.archivedAt === null);
+    if (existingRemoteTasks.length > 0 || existingRemoteProjects.length > 0) {
+      throw new LocalToRemoteMigrationError(
+        "REMOTE_WORKSPACE_NOT_EMPTY",
+        `Target remote workspace ${targetWorkspaceId} already contains ${existingRemoteProjects.length} project(s) and ${existingRemoteTasks.length} task(s). Select "merge_existing" mode instead of "blank_remote".`,
+        createSnapshotCheckpoint(state),
+      );
+    }
   }
 
   emitProgress(input.onProgress, { phase: "remapping", done: 0, total: 1 });
@@ -111,8 +103,13 @@ export async function migrateLocalToRemote(
 
   const docPlan = prepareDocumentPayloads(ctx);
   await uploadOversizeBlobs(ctx, docPlan.oversizeDocs);
-  const migratedEntitiesByType = await pushAllEntityTiers(ctx, docPlan);
   const { uploadedAttachments, skippedAttachments } = await migrateAttachments(ctx);
+  const migratedEntitiesByType = await pushAllEntityTiers(
+    ctx,
+    docPlan,
+    uploadedAttachments + skippedAttachments,
+  );
+  const reconciliation = await reconcileMigrationCounts(ctx, migratedEntitiesByType);
 
   emitProgress(input.onProgress, { phase: "complete", done: 1, total: 1 });
 
@@ -121,15 +118,26 @@ export async function migrateLocalToRemote(
   ).length;
   const migratedEntities =
     migratedEntitiesByType.spaces +
-    migratedEntitiesByType.propertySchemas +
-    migratedEntitiesByType.templates +
+    migratedEntitiesByType.workflowStates +
+    migratedEntitiesByType.projects +
+    migratedEntitiesByType.projectMilestones +
     migratedEntitiesByType.documents +
     migratedEntitiesByType.outlineNodes +
-    migratedEntitiesByType.highlights +
-    migratedEntitiesByType.highlightComments +
+    migratedEntitiesByType.tasks +
+    migratedEntitiesByType.entityTags +
+    migratedEntitiesByType.entityComments +
+    migratedEntitiesByType.entityLinks +
+    migratedEntitiesByType.entityAttachments +
+    migratedEntitiesByType.entityPropertySchemas +
+    migratedEntitiesByType.documentTemplates +
     migratedEntitiesByType.savedViews +
-    (migratedEntitiesByType.workspaceTags ?? 0) +
-    migratedEntitiesByType.preferences;
+    migratedEntitiesByType.workspaceTags +
+    migratedEntitiesByType.userPreferences;
+
+  const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
+  for (const [taskId, entry] of state.assignedTaskFields.entries()) {
+    assignedTaskFields[taskId] = entry;
+  }
 
   return {
     mode: input.mode,
@@ -137,6 +145,8 @@ export async function migrateLocalToRemote(
     remappedIdsCount,
     migratedEntities,
     migratedEntitiesByType,
+    reconciliation,
+    assignedTaskFields,
     uploadedAttachments,
     skippedAttachments,
     warnings,

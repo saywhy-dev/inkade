@@ -1,4 +1,5 @@
 import {
+  asProjectId,
   asSavedViewId,
   asSpaceId,
   type AgentStepItem,
@@ -6,8 +7,11 @@ import {
   type AskContextMode,
   type AskSynthesisDepth,
   type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityRef,
+  type ProjectId,
   type SemanticSearchMode,
+  type TaskId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
@@ -156,13 +160,33 @@ export function askStreamReducer(state: AskStreamState, action: AskStreamAction)
 export interface AskScopeInput {
   readonly contextMode: AskContextMode;
   readonly selectedSpaceId: string;
+  readonly selectedProjectId?: string | undefined;
   readonly selectedViewId: string;
   readonly selectedTag: string;
   readonly selectedDocIds: readonly DocumentId[];
-  readonly highlightIds?: readonly HighlightId[] | undefined;
+  readonly selectedTaskIds?: readonly TaskId[] | undefined;
+  readonly selectedProjectIds?: readonly ProjectId[] | undefined;
+  readonly commentIds?: readonly EntityCommentId[] | undefined;
   readonly searchMode: SemanticSearchMode;
   readonly strictGrounded?: boolean | undefined;
   readonly depth?: AskSynthesisDepth | undefined;
+}
+
+function buildSelectedEntities(scope: AskScopeInput): EntityRef[] {
+  const refs: EntityRef[] = [];
+  for (const docId of scope.selectedDocIds) {
+    refs.push({ entityType: "document", entityId: docId });
+  }
+  for (const taskId of scope.selectedTaskIds ?? []) {
+    refs.push({ entityType: "task", entityId: taskId });
+  }
+  for (const projectId of scope.selectedProjectIds ?? []) {
+    refs.push({ entityType: "project", entityId: projectId });
+  }
+  for (const commentId of scope.commentIds ?? []) {
+    refs.push({ entityType: "entity_comment", entityId: commentId });
+  }
+  return refs;
 }
 
 function resolveAskRequestScope(scope: AskScopeInput) {
@@ -170,22 +194,31 @@ function resolveAskRequestScope(scope: AskScopeInput) {
     scope.contextMode === "space" && scope.selectedSpaceId
       ? asSpaceId(scope.selectedSpaceId)
       : undefined;
+  const resolvedProjectId =
+    scope.contextMode === "project" && scope.selectedProjectId
+      ? asProjectId(scope.selectedProjectId)
+      : undefined;
   const resolvedViewId =
     scope.contextMode === "savedView" && scope.selectedViewId
       ? asSavedViewId(scope.selectedViewId)
       : undefined;
   const resolvedTag =
     scope.contextMode === "tag" && scope.selectedTag.trim() ? scope.selectedTag.trim() : undefined;
+  const resolvedEntities = buildSelectedEntities(scope);
   const resolvedDocs =
-    scope.contextMode === "documents" && scope.selectedDocIds.length > 0
+    scope.contextMode === "entities" && scope.selectedDocIds.length > 0
       ? [...scope.selectedDocIds]
       : undefined;
-  const resolvedHighlightIds =
-    scope.highlightIds && scope.highlightIds.length > 0
-      ? [...scope.highlightIds]
-      : undefined;
   const depth = scope.depth ?? "concise";
-  return { resolvedSpaceId, resolvedViewId, resolvedTag, resolvedDocs, resolvedHighlightIds, depth };
+  return {
+    resolvedSpaceId,
+    resolvedProjectId,
+    resolvedViewId,
+    resolvedTag,
+    resolvedEntities: resolvedEntities.length > 0 ? resolvedEntities : undefined,
+    resolvedDocs,
+    depth,
+  };
 }
 
 export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
@@ -228,7 +261,13 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
       dispatch({ type: "start", question: clean });
 
       const {
-        resolvedSpaceId, resolvedViewId, resolvedTag, resolvedDocs, resolvedHighlightIds, depth,
+        resolvedSpaceId,
+        resolvedProjectId,
+        resolvedViewId,
+        resolvedTag,
+        resolvedEntities,
+        resolvedDocs,
+        depth,
       } = resolveAskRequestScope(scope);
 
       try {
@@ -240,14 +279,14 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
             targetLanguage,
             strictGrounded: scope.strictGrounded ?? false,
             depth,
-            ...(resolvedHighlightIds ? { highlightIds: resolvedHighlightIds } : {}),
             context: {
               mode: scope.contextMode,
               ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
+              ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
               ...(resolvedViewId ? { savedViewId: resolvedViewId } : {}),
               ...(resolvedTag ? { tag: resolvedTag } : {}),
+              ...(resolvedEntities ? { entities: resolvedEntities } : {}),
               ...(resolvedDocs ? { documentIds: resolvedDocs } : {}),
-              ...(resolvedHighlightIds ? { highlightIds: resolvedHighlightIds } : {}),
             },
           },
           {

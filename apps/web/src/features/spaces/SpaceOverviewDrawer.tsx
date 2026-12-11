@@ -30,6 +30,7 @@ import type React from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { resolveSpaceCollaborationTotal } from "./space-collaboration-groups.ts";
+import { SpaceGuidanceSection } from "./SpaceGuidanceSection.tsx";
 import type { SpaceHubTab } from "./types.ts";
 
 export interface SpaceOverviewDrawerProps {
@@ -37,6 +38,7 @@ export interface SpaceOverviewDrawerProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly space: Space | null;
   readonly summary: SpaceSummaryResponse | undefined;
+  readonly projectsCount?: number | undefined;
   readonly isReadOnly: boolean;
   readonly onSelectTab: (tab: SpaceHubTab) => void;
   readonly onOpenSchemaDialog: () => void;
@@ -68,12 +70,12 @@ function SpaceStatTile({
 
 function SpaceCollaborationStatCard({
   activeThreadCount,
-  openHighlightCount,
+  openCommentCount,
   totalCount,
   onSelectCollab,
 }: {
   readonly activeThreadCount: number;
-  readonly openHighlightCount: number;
+  readonly openCommentCount: number;
   readonly totalCount: number;
   readonly onSelectCollab: () => void;
 }): React.ReactElement {
@@ -97,7 +99,7 @@ function SpaceCollaborationStatCard({
           label={t("spaceHub.statOpenAnnotations")}
           onClick={onSelectCollab}
           testId="space-overview-stat-annotations"
-          value={openHighlightCount}
+          value={openCommentCount}
         />
       </div>
     </div>
@@ -236,13 +238,14 @@ function SpaceOverviewActions({
 
 /**
  * Right-side Space Overview drawer displaying single-SQL summary stats,
- * pinned core documents (open or Side Peek), and quick links to Space Schema / settings.
+ * guidance memory attestation, pinned core documents, and quick links to Space Schema / settings.
  */
 export function SpaceOverviewDrawer({
   open,
   onOpenChange,
   space,
   summary,
+  projectsCount = 0,
   isReadOnly,
   onSelectTab,
   onOpenSchemaDialog,
@@ -278,7 +281,7 @@ export function SpaceOverviewDrawer({
 
         <DrawerPanel className="flex flex-col gap-5 p-4">
           <div className="flex flex-col gap-2.5">
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <SpaceStatTile
                 label={t("spaceHub.statDocuments")}
                 onClick={() => handleJumpTab("docs")}
@@ -291,14 +294,22 @@ export function SpaceOverviewDrawer({
                 testId="space-overview-stat-tasks"
                 value={summary?.openTaskCount ?? 0}
               />
+              <SpaceStatTile
+                label={t("spaceHub.statProjects")}
+                onClick={() => handleJumpTab("projects")}
+                testId="space-overview-stat-projects"
+                value={projectsCount}
+              />
             </div>
             <SpaceCollaborationStatCard
               activeThreadCount={summary?.activeThreadCount ?? 0}
               onSelectCollab={() => handleJumpTab("collab")}
-              openHighlightCount={summary?.openHighlightCount ?? 0}
+              openCommentCount={summary?.openCommentCount ?? 0}
               totalCount={resolveSpaceCollaborationTotal(summary) ?? 0}
             />
           </div>
+
+          {space ? <SpaceGuidanceSection isReadOnly={isReadOnly} space={space} /> : null}
 
           <SpacePinnedDocsSection
             onOpenDocument={(docId) => {

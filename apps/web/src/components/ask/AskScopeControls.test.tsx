@@ -2,7 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSavedViewId,
   asSpaceId,
   asWorkspaceId,
@@ -35,12 +35,12 @@ describe("AskScopeControls scope selection and plan controls", () => {
     harness = null;
   });
 
-  it("patches search mode, grounding, depth and clears locked highlights", async () => {
+  it("patches search mode, grounding, depth and clears locked comments", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const patches: Array<Partial<AskScopeFilterState>> = [];
     const scope: AskScopeFilterState = {
       ...INITIAL_ASK_SCOPE_STATE,
-      highlightIds: [asHighlightId("hl_1"), asHighlightId("hl_2")],
+      commentIds: [asEntityCommentId("cmt_1"), asEntityCommentId("cmt_2")],
     };
     const handle = await renderWithApp(
       <AskScopeControls
@@ -70,10 +70,10 @@ describe("AskScopeControls scope selection and plan controls", () => {
       expect(patches).toContainEqual({ depth: "detailed" });
 
       const clearButton = harness.container.querySelector<HTMLElement>(
-        '[data-testid="ask-highlight-scope-badge"] button',
+        '[data-testid="ask-comment-scope-badge"] button',
       );
       click(clearButton);
-      expect(patches).toContainEqual({ highlightIds: [] });
+      expect(patches).toContainEqual({ commentIds: [] });
     } finally {
       await handle.unmount();
     }
@@ -94,6 +94,7 @@ describe("AskScopeControls scope selection and plan controls", () => {
           {
             id: asSavedViewId("sv_scope"),
             workspaceId: asWorkspaceId("ws_default"),
+            targetEntityType: "document",
             name: "Scope View",
             icon: "Bookmark",
             color: "indigo",
@@ -133,7 +134,7 @@ describe("AskScopeControls scope selection and plan controls", () => {
     }
   });
 
-  it("renders the document picker and toggles document selection", async () => {
+  it("renders the entity document picker and toggles document selection", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const toggled: string[] = [];
     const doc = makeTestDoc({ id: asDocumentId("doc_scope_pick"), title: "Scope Pick" });
@@ -143,7 +144,7 @@ describe("AskScopeControls scope selection and plan controls", () => {
         onPatchScope={() => {}}
         onToggleDoc={(docId) => toggled.push(docId)}
         savedViews={[]}
-        scope={{ ...INITIAL_ASK_SCOPE_STATE, contextMode: "documents" }}
+        scope={{ ...INITIAL_ASK_SCOPE_STATE, contextMode: "entities" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_scope"), name: "Scope Space" })]}
       />,
       { container: harness.container },

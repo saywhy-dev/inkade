@@ -5,8 +5,9 @@ import {
 } from "@inkade/core";
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useCallback, useEffect, useMemo } from "react";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { useWorkspaceShellStore, type DispatchThreadTarget } from "../shell/workspace-shell-store.ts";
 import type { useAppNavigation } from "../shell/navigation.ts";
+import { getBindingAnchorNodeId } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isArchivableBindingInboxItem, isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import type { useInboxAgentControl } from "./useInboxAgentControl.ts";
@@ -54,15 +55,21 @@ export function useInboxDispatchItem() {
   }, []);
 }
 
-function resolveDispatchTarget(item: UnifiedInboxEntry) {
+function resolveDispatchTarget(item: UnifiedInboxEntry): DispatchThreadTarget | null {
   if (item.kind === "digest" || item.kind === "clip") {
-    return { documentId: item.doc.id, documentTitle: item.doc.title, excerpt: item.doc.excerpt };
+    return {
+      target: { entityType: "document", entityId: item.doc.id },
+      spaceId: item.doc.spaceId,
+      title: item.doc.title,
+      excerpt: item.doc.excerpt,
+    };
   }
   if (!("binding" in item)) return null;
   return {
-    documentId: item.binding.documentId,
-    documentTitle: item.title,
-    nodeId: item.binding.nodeId ?? undefined,
+    target: item.binding.target,
+    spaceId: item.binding.spaceId,
+    title: item.binding.targetTitle || item.title,
+    nodeId: getBindingAnchorNodeId(item.binding) ?? undefined,
     excerpt: item.subtitle,
   };
 }

@@ -254,7 +254,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
         : attentionReason === "quiet"
           ? t("inbox.attentionQuiet")
           : null;
-  const docTitle = targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.documentTitle ?? undefined;
+  const docTitle = targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.targetTitle ?? undefined;
 
   return (
     <InboxDetailShell

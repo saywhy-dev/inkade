@@ -1,9 +1,18 @@
-import type { DocumentId, DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import {
+  asEntityCommentId,
+  asProjectId,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
 import { matchSpaceByQuery, recordRecentDocVisit } from "./command-helpers.ts";
 import type { CommandPaletteEntry, CommandPaletteSearchHit } from "./command-palette-types.tsx";
 
@@ -21,11 +30,7 @@ export interface UseCommandPaletteHandlersOptions {
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly onBumpRecentVisits: () => void;
   readonly openSplitDocument: (docId: DocumentId) => void;
-  readonly openDispatchAdeDialog: (payload: {
-    readonly documentId: DocumentId;
-    readonly documentTitle: string;
-    readonly excerpt: string;
-  }) => void;
+  readonly openDispatchAdeDialog: (target: DispatchThreadTarget) => void;
 }
 
 function resolveTabLockSpaceId(
@@ -58,8 +63,31 @@ export function useCommandPaletteHandlers({
   const navigate = useNavigate();
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
+    if (hit.entityType === "project") {
+      void navigate({
+        to: "/projects/$projectId",
+        params: { projectId: asProjectId(hit.projectId ?? hit.entityId) },
+      });
+      return;
+    }
+    if (hit.entityType === "task") {
+      void navigate({ to: "/tasks" });
+      return;
+    }
+    if (!hit.documentId) {
+      void navigate({ to: "/library" });
+      return;
+    }
     recordRecentDocVisit(hit.documentId);
     onBumpRecentVisits();
+    if (hit.entityType === "entity_comment") {
+      void navigate({
+        to: "/docs/$docId",
+        params: { docId: hit.documentId },
+        search: { comment: asEntityCommentId(hit.entityId) },
+      });
+      return;
+    }
     if (hit.entityType === "outline_node" && hit.nodeId) {
       let targetDoc: DocumentSummary | DocumentRecord | undefined = docById.get(hit.documentId);
       if (!targetDoc) {
@@ -109,7 +137,12 @@ export function useCommandPaletteHandlers({
       } else {
         void navigate({ to: "/docs/$docId", params: { docId: documentId } });
       }
-      openDispatchAdeDialog({ documentId, documentTitle: existingDoc?.title ?? title, excerpt: existingDoc?.excerpt || title });
+      openDispatchAdeDialog({
+        target: { entityType: "document", entityId: documentId },
+        ...(existingDoc?.spaceId ? { spaceId: existingDoc.spaceId } : {}),
+        title: existingDoc?.title ?? title,
+        excerpt: existingDoc?.excerpt || title,
+      });
     },
     [docById, navigate, openDispatchAdeDialog],
   );

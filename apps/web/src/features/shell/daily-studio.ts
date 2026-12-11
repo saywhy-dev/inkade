@@ -151,7 +151,6 @@ export function isPendingAdeStatus(status: AdeThreadStatus): boolean {
 }
 
 export interface BuildClonedSubtreesOptions {
-  readonly targetScheduledDate?: string | null | undefined;
   readonly tempIdPrefix?: string | undefined;
 }
 
@@ -191,7 +190,7 @@ export function buildClonedSubtreesBatchOps(
   roots: readonly (OutlineNode | OutlineNodeId)[],
   options: BuildClonedSubtreesOptions = {},
 ): ClonedSubtreesBatchResult {
-  const { targetScheduledDate, tempIdPrefix = "defer" } = options;
+  const { tempIdPrefix = "defer" } = options;
   const activeById = new Map<OutlineNodeId, OutlineNode>();
   for (const node of nodes) {
     if (node.deletedAt === null) {
@@ -242,13 +241,6 @@ export function buildClonedSubtreesBatchOps(
     seq += 1;
     const tempId = `${tempIdPrefix}_${seq}`;
 
-    const resolvedScheduledDate =
-      targetScheduledDate !== undefined
-        ? node.scheduledDate != null || node.checked !== null
-          ? targetScheduledDate
-          : undefined
-        : node.scheduledDate;
-
     operations.push({
       op: "create",
       tempId,
@@ -261,13 +253,7 @@ export function buildClonedSubtreesBatchOps(
       ...(node.authorId != null ? { authorId: node.authorId } : {}),
       ...(node.sourceBindingId != null ? { sourceBindingId: node.sourceBindingId } : {}),
       ...(node.mirrorOfNodeId != null ? { mirrorOfNodeId: node.mirrorOfNodeId } : {}),
-      ...(node.priority != null ? { priority: node.priority } : {}),
-      ...(resolvedScheduledDate !== undefined ? { scheduledDate: resolvedScheduledDate } : {}),
-      ...(node.scheduledSlot != null ? { scheduledSlot: node.scheduledSlot } : {}),
-      ...(node.scheduledStartMin != null ? { scheduledStartMin: node.scheduledStartMin } : {}),
-      ...(node.dueDate != null ? { dueDate: node.dueDate } : {}),
-      ...(node.durationMin != null ? { durationMin: node.durationMin } : {}),
-      ...(node.recurrenceRule != null ? { recurrenceRule: node.recurrenceRule } : {}),
+      ...(node.embeddedEntity != null ? { embeddedEntity: node.embeddedEntity } : {}),
     });
 
     for (const child of childrenByParent.get(node.id) ?? []) {

@@ -1,4 +1,4 @@
-import type { OutlineNodeId } from "@inkade/core";
+import type { TaskId } from "@inkade/core";
 import {
   Button,
   cn,
@@ -15,7 +15,7 @@ import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
-import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
+import { openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
 import { TasksAgendaView } from "../TasksAgendaView.tsx";
 import { TasksBoardView } from "../TasksBoardView.tsx";
 import { TasksVirtualList } from "../TasksVirtualList.tsx";
@@ -65,8 +65,9 @@ function resolveTasksEmptyStateSignals(state: TasksWorkspaceState): {
     ? state.filterRules.some((r) => r.dimensionId !== TASK_RULE_SPACE)
     : state.filterRules.length > 0;
   const hasScalarFilter =
+    state.statusIdFilter !== null ||
     state.priorityFilter !== null ||
-    state.sourceEngineFilter !== null ||
+    state.projectFilter !== null ||
     state.tagFilter.length > 0 ||
     (!state.embeddedInSpaceHub && state.spaceFilter !== null);
   return {
@@ -103,73 +104,78 @@ function TasksPaginationFooter({
 
 function TasksBoardContentSection({
   state,
-  schedulePendingNodeId,
+  schedulePendingTaskId,
 }: {
   readonly state: TasksWorkspaceState;
-  readonly schedulePendingNodeId: OutlineNodeId | null | undefined;
+  readonly schedulePendingTaskId: TaskId | null | undefined;
 }): React.ReactElement {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <TasksBoardView
         activeTagFilter={state.tagFilter || undefined}
+        bindingsByTaskId={state.bindingsByTaskId}
         groupBy={state.boardGroupBy}
+        memberById={state.memberById}
         onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
         onConvertToDoc={state.handleConvertTaskToDoc}
         onDeleteTask={state.handleDeleteTask}
-        onDispatchAde={(item) =>
-          dispatchOrOpenThreadDialog(
-            {
-              documentId: item.document.id,
-              documentTitle: item.document.title,
-              nodeId: item.node.id,
-              excerpt: item.node.contentText || item.node.contentMarkdown,
-            },
-            state.setDispatchTarget,
-          )
+        onDispatchAde={(task) =>
+          state.setDispatchTarget({
+            target: { entityType: "task", entityId: task.id },
+            spaceId: task.spaceId,
+            title: task.title,
+            excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
+          })
         }
         onGroupByChange={state.setBoardGroupBy}
         onJumpToContext={state.handleJumpToContext}
         onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
         onOpenBinding={(b) => openBindingInHostOrTab(b)}
-        onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
-        onPriorityPickerOpenChange={(nodeId, open) => {
+        onOpenDetail={(task) => state.setDetailTaskId(task.id)}
+        onPriorityPickerOpenChange={(taskId, open) => {
           if (open) {
-            state.setSelectedNodeId(nodeId);
-            state.setPriorityPickerNodeId(nodeId);
-          } else if (state.priorityPickerNodeId === nodeId) {
-            state.setPriorityPickerNodeId(null);
+            state.setSelectedTaskId(taskId);
+            state.setPriorityPickerTaskId(taskId);
+          } else if (state.priorityPickerTaskId === taskId) {
+            state.setPriorityPickerTaskId(null);
           }
         }}
         onQuickAddToColumn={
           state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })
         }
-        onSchedulePopoverOpenChange={(nodeId, open) => {
+        onSchedulePopoverOpenChange={(taskId, open) => {
           if (open) {
-            state.setSelectedNodeId(nodeId);
-            state.setWhenOpenNodeId(nodeId);
-          } else if (state.whenOpenNodeId === nodeId) {
-            state.setWhenOpenNodeId(null);
+            state.setSelectedTaskId(taskId);
+            state.setWhenOpenTaskId(taskId);
+          } else if (state.whenOpenTaskId === taskId) {
+            state.setWhenOpenTaskId(null);
           }
         }}
-        onSelectTask={(nodeId) => state.setSelectedNodeId(nodeId)}
-        onToggleComplete={(item, nextChecked) =>
-          state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+        onSelectTask={(taskId) => state.setSelectedTaskId(taskId)}
+        onToggleComplete={(task, nextCompleted) =>
+          state.toggleTodoMutation.mutate({ task, nextCompleted })
         }
-        onToggleSubtask={(subtaskId, nextChecked) =>
-          state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
+        onToggleSubtask={(subtaskId, nextCompleted) => {
+          const sub = state.allTasks.find((t) => t.id === subtaskId);
+          if (sub) state.toggleTodoMutation.mutate({ task: sub, nextCompleted });
+        }}
+        onUpdateSchedule={(task, patch) =>
+          state.updateScheduleMutation.mutateAsync({ task, patch })
         }
-        onUpdateSchedule={(item, patch) =>
-          state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
-        }
-        priorityPickerNodeId={state.priorityPickerNodeId}
+        priorityPickerTaskId={state.priorityPickerTaskId}
+        projectById={state.projectById}
+        projects={state.projects}
         readonly={state.isReadOnly}
         rowRefs={state.rowRefs}
-        schedulePendingNodeId={schedulePendingNodeId}
-        schedulePopoverNodeId={state.whenOpenNodeId}
-        selectedNodeId={state.selectedNodeId}
+        schedulePendingTaskId={schedulePendingTaskId}
+        schedulePopoverTaskId={state.whenOpenTaskId}
+        selectedTaskId={state.selectedTaskId}
         spacesById={state.spaceById}
+        subtasksByTaskId={state.subtasksByTaskId}
         tasks={state.filteredTasks}
         todayDate={state.todayStr}
+        workflowStateById={state.workflowStateById}
+        workflowStates={state.workflowStates}
       />
       <TasksPaginationFooter className="shrink-0 py-2" state={state} />
     </div>
@@ -178,20 +184,20 @@ function TasksBoardContentSection({
 
 export function TasksWorkspaceContent({
   state,
-  scrollToNodeIdRef,
+  scrollToTaskIdRef,
 }: {
   readonly state: TasksWorkspaceState;
-  readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
+  readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
 }): React.ReactElement {
   if (state.isTasksPending) return <TasksLoadingSkeleton />;
   if (state.tasksQuery.isError && state.allTasksCount === 0) return <TasksErrorState state={state} />;
 
-  const schedulePendingNodeId = state.updateScheduleMutation.isPending
-    ? state.updateScheduleMutation.variables?.item.node.id
+  const schedulePendingTaskId = state.updateScheduleMutation.isPending
+    ? state.updateScheduleMutation.variables?.taskId
     : null;
 
   if (state.viewMode === "board") {
-    return <TasksBoardContentSection schedulePendingNodeId={schedulePendingNodeId} state={state} />;
+    return <TasksBoardContentSection schedulePendingTaskId={schedulePendingTaskId} state={state} />;
   }
 
   if (state.viewMode === "agenda") {
@@ -199,16 +205,16 @@ export function TasksWorkspaceContent({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
         <TasksAgendaView
           onJumpToContext={state.handleJumpToContext}
-          onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
+          onOpenDetail={(task) => state.setDetailTaskId(task.id)}
           onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
-          onToggleComplete={(item, nextChecked) =>
-            state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+          onToggleComplete={(task, nextCompleted) =>
+            state.toggleTodoMutation.mutate({ task, nextCompleted })
           }
-          onUpdateSchedule={(item, patch) =>
-            state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
+          onUpdateSchedule={(task, patch) =>
+            state.updateScheduleMutation.mutateAsync({ task, patch })
           }
           readonly={state.isReadOnly}
-          schedulePendingNodeId={schedulePendingNodeId}
+          schedulePendingTaskId={schedulePendingTaskId}
           spacesById={state.spaceById}
           tasks={state.filteredTasks}
           todayDate={state.todayStr}
@@ -254,7 +260,7 @@ export function TasksWorkspaceContent({
 
   return (
     <div className={cn("min-h-0 flex-1 overflow-y-auto pb-6", state.selectedBatchIds.size > 0 && "pb-20")}>
-      <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+      <TasksVirtualList scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
       <TasksPaginationFooter className="mt-3 pt-3" state={state} />
     </div>
   );

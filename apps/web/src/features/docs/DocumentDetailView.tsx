@@ -1,13 +1,25 @@
-import type { DocumentRecord, HighlightId, ViewQueryRequestInput } from "@inkade/core";
+import {
+  asTaskId,
+  type DocumentRecord,
+  type EntityCommentId,
+  type ViewQueryRequestInput,
+} from "@inkade/core";
 import {
   DocumentCanvasFrame,
   DocumentFindBar,
   MarginaliaOverlay,
-  partitionMarginaliaHighlights,
+  partitionMarginaliaComments,
+  readBindingQuote,
   type MarginaliaAnchorPosition,
 } from "@inkade/editor/core";
 import { isInkadeApiError } from "@inkade/sdk";
-import { useInkadeTasks, useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
+import {
+  useInkadeEntityLinks,
+  useInkadeTasks,
+  useInkadeWorkflowStates,
+  useOptionalSyncEngine,
+  useSyncMergeReviews,
+} from "@inkade/sdk/react";
 import { cn, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -15,7 +27,6 @@ import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
-import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -24,7 +35,7 @@ import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-detail-view-props.ts";
 import { buildDocumentRailMarginaliaProps, DocumentDetailStage } from "./DocumentDetailStage.tsx";
-import type { LinkedHighlightTaskSummary } from "./document-marginalia-bridge.ts";
+import type { LinkedCommentTaskSummary } from "./document-marginalia-bridge.ts";
 import { DocumentHeaderBar, type DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 import { DocumentOutlineSidebarPanel } from "./DocumentOutlineSidebarPanel.tsx";
 import { DocumentReviewPanels } from "./DocumentReviewPanels.tsx";
@@ -33,7 +44,7 @@ import { EmbeddedDocumentBacklinks } from "./EmbeddedDocumentBacklinks.tsx";
 import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
-import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
+import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_COMMENTS } from "./types.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
 
 export type { DocumentDetailViewProps };
@@ -102,7 +113,7 @@ interface DetailClientCallbacks {
 
 function DetailScrollCanvas({
   state, doc, supportsDirectMarkdown, marginRailNode, canvasHeader,
-  hoveredHighlightId, linkedTasksByHighlightId, setHoveredHighlightId, setReaderAnchorPositions,
+  hoveredCommentId, linkedTasksByCommentId, setHoveredCommentId, setReaderAnchorPositions,
   onMarginRailFitChange, marginRailActive, canShowMarginRail, shouldSubmitReplyOnKeyDown,
   onIssueArtifactTicket, onOpenSecuritySettings, onQueryInkadeView, onSubmitArtifactComment,
 }: DetailClientCallbacks & {
@@ -111,9 +122,9 @@ function DetailScrollCanvas({
   readonly supportsDirectMarkdown: boolean;
   readonly marginRailNode: React.ReactElement | undefined;
   readonly canvasHeader: React.ReactElement;
-  readonly hoveredHighlightId: HighlightId | null;
-  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
-  readonly setHoveredHighlightId: React.Dispatch<React.SetStateAction<HighlightId | null>>;
+  readonly hoveredCommentId: EntityCommentId | null;
+  readonly linkedTasksByCommentId?: Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> | undefined;
+  readonly setHoveredCommentId: React.Dispatch<React.SetStateAction<EntityCommentId | null>>;
   readonly setReaderAnchorPositions: React.Dispatch<React.SetStateAction<readonly MarginaliaAnchorPosition[]>>;
   readonly onMarginRailFitChange: (fits: boolean) => void;
   readonly marginRailActive: boolean;
@@ -145,10 +156,10 @@ function DetailScrollCanvas({
           >
             <DocumentDetailStage
               doc={doc}
-              hoveredHighlightId={hoveredHighlightId}
-              linkedTasksByHighlightId={linkedTasksByHighlightId}
+              hoveredCommentId={hoveredCommentId}
+              linkedTasksByCommentId={linkedTasksByCommentId}
               marginRailActive={marginRailActive}
-              onHoverHighlight={setHoveredHighlightId}
+              onHoverComment={setHoveredCommentId}
               onIssueArtifactTicket={onIssueArtifactTicket}
               onOpenSecuritySettings={onOpenSecuritySettings}
               onQueryInkadeView={onQueryInkadeView}
@@ -187,27 +198,37 @@ function DetailScrollCanvas({
   );
 }
 
-function useLinkedTasksByHighlightId(
-  docId: DocumentRecord["id"],
+function useLinkedTasksByCommentId(
+  doc: DocumentRecord,
   enabled: boolean,
   untitledLabel: string,
-): Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> {
-  const linkedTasksQuery = useInkadeTasks({ docId, status: "all", limit: 100 }, { enabled });
+): Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> {
+  const linksQuery = useInkadeEntityLinks({ dstType: "document", dstId: doc.id }, { enabled });
+  const tasksQuery = useInkadeTasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 }, { enabled });
+  const statesQuery = useInkadeWorkflowStates({}, { enabled });
+
   return useMemo(() => {
-    const items = linkedTasksQuery.data ?? [];
-    const map: Record<string, LinkedHighlightTaskSummary[]> = {};
-    for (const item of items) {
-      const highlightId = item.node.sourceHighlightId;
-      if (!highlightId) continue;
-      const list = map[highlightId] ?? (map[highlightId] = []);
+    const links = linksQuery.data ?? [];
+    if (links.length === 0) return {};
+    const taskById = new Map((tasksQuery.data ?? []).map((task) => [task.id, task]));
+    const stateById = new Map((statesQuery.data ?? []).map((s) => [s.id, s]));
+    const map: Record<string, LinkedCommentTaskSummary[]> = {};
+    for (const link of links) {
+      if (link.srcType !== "task" || link.dstId !== doc.id) continue;
+      const commentId = link.anchor?.blockKey;
+      if (!commentId) continue;
+      const task = taskById.get(asTaskId(link.srcId));
+      if (!task || task.trashedAt !== null) continue;
+      const wfState = stateById.get(task.statusId);
+      const list = map[commentId] ?? (map[commentId] = []);
       list.push({
-        id: item.taskId ?? item.node.id,
-        title: resolveTaskDisplayTitle(item.node, untitledLabel),
-        completed: item.node.checked === true,
+        id: task.id,
+        title: task.title.trim() || untitledLabel,
+        completed: task.completedAt !== null || wfState?.category === "completed",
       });
     }
     return map;
-  }, [linkedTasksQuery.data, untitledLabel]);
+  }, [doc.id, linksQuery.data, statesQuery.data, tasksQuery.data, untitledLabel]);
 }
 
 function DocumentDetailBodyContent({
@@ -226,20 +247,20 @@ function DocumentDetailBodyContent({
   const { t, stage, review } = state;
   const sendMessageKey = useSendMessageKey();
   const [readerAnchorPositions, setReaderAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
-  const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
+  const [hoveredCommentId, setHoveredCommentId] = useState<EntityCommentId | null>(null);
   const [marginRailActive, setMarginRailActive] = useState(false);
 
   const shouldSubmitReplyOnKeyDown = useCallback(
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
     [sendMessageKey],
   );
-  const linkedTasksByHighlightId = useLinkedTasksByHighlightId(doc.id, Boolean(state.documentId && !stage.pdfAsset), t("common.untitled"));
-  const sharedHighlights = review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
+  const linkedTasksByCommentId = useLinkedTasksByCommentId(doc, Boolean(state.documentId && !stage.pdfAsset), t("common.untitled"));
+  const sharedComments = review.activeComments ?? EMPTY_COMMENTS;
   const sharedBindings = review.bindingsQuery.data ?? EMPTY_BINDINGS;
-  const { anchoredHighlights } = useMemo(() => partitionMarginaliaHighlights(sharedHighlights), [sharedHighlights]);
+  const { anchoredComments } = useMemo(() => partitionMarginaliaComments(sharedComments), [sharedComments]);
   const canShowMarginRail =
     supportsDirectMarkdown && !stage.pdfAsset && !state.anyRightRailOpen && !state.isSplitOpen && stage.typographyPrefs.measure !== "full" &&
-    (anchoredHighlights.length > 0 || sharedBindings.some((b) => Boolean(b.selectionAnchor?.quote)));
+    (anchoredComments.length > 0 || sharedBindings.some((b) => Boolean(readBindingQuote(b))));
 
   const effectiveMarginRailActive = canShowMarginRail && marginRailActive;
   const anchorPositions = stage.editing ? stage.editorAnchorPositions : readerAnchorPositions;
@@ -249,9 +270,9 @@ function DocumentDetailBodyContent({
         state,
         doc,
         anchorPositions,
-        hoveredHighlightId,
-        linkedTasksByHighlightId,
-        onHoverHighlight: setHoveredHighlightId,
+        hoveredCommentId,
+        linkedTasksByCommentId,
+        onHoverComment: setHoveredCommentId,
         shouldSubmitOnKeyDown: shouldSubmitReplyOnKeyDown,
       })}
     />
@@ -274,8 +295,8 @@ function DocumentDetailBodyContent({
           canShowMarginRail={canShowMarginRail}
           canvasHeader={canvasHeader}
           doc={doc}
-          hoveredHighlightId={hoveredHighlightId}
-          linkedTasksByHighlightId={linkedTasksByHighlightId}
+          hoveredCommentId={hoveredCommentId}
+          linkedTasksByCommentId={linkedTasksByCommentId}
           marginRailActive={effectiveMarginRailActive}
           marginRailNode={marginRailNode}
           onIssueArtifactTicket={onIssueArtifactTicket}
@@ -283,7 +304,7 @@ function DocumentDetailBodyContent({
           onOpenSecuritySettings={onOpenSecuritySettings}
           onQueryInkadeView={onQueryInkadeView}
           onSubmitArtifactComment={onSubmitArtifactComment}
-          setHoveredHighlightId={setHoveredHighlightId}
+          setHoveredCommentId={setHoveredCommentId}
           setReaderAnchorPositions={setReaderAnchorPositions}
           shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
           state={state}
@@ -337,7 +358,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     state.embeddedInList ? content : (
       <WorkspaceLayout
         header={header} paneManaged
-        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={stage.scrollToHeading} onScrollToHighlight={stage.scrollToHighlight} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
+        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
       >{content}</WorkspaceLayout>
     );
 

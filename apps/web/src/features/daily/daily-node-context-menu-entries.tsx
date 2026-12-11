@@ -2,18 +2,15 @@ import {
   compareOrderKeys,
   type OutlineNode,
   type OutlineNodeId,
-  type TaskPriority,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import {
-  CalendarIcon,
   CheckCircleIcon,
   CheckSquareIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
   ExternalLinkIcon,
   FileTextIcon,
-  FlagIcon,
   Link2Icon,
   ListIndentDecreaseIcon,
   ListIndentIncreaseIcon,
@@ -22,7 +19,6 @@ import {
   TrashIcon,
 } from "@inkade/ui/icons";
 import type { EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
-import type { TaskSchedulePresetId } from "../shell/EntityContextMenus.tsx";
 
 export type DailyMenuTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
@@ -38,49 +34,10 @@ export interface DailyOutlineNodeContextMenuParams {
   readonly onToggleCollapse?: () => void;
   readonly onIndent?: () => void;
   readonly onOutdent?: () => void;
-  readonly onSchedulePreset: (preset: TaskSchedulePresetId) => void;
-  readonly onSetPriority: (priority: TaskPriority | null) => void;
   readonly onCopyBlockLink: () => void;
   readonly onConvertToDoc: () => void;
   readonly onDispatchAde: () => void;
   readonly onDelete: () => void;
-}
-
-function buildScheduleSubEntry(
-  onSchedulePreset: (preset: TaskSchedulePresetId) => void,
-  t: DailyMenuTranslateFn,
-): EntityContextMenuEntry {
-  return {
-    kind: "sub",
-    id: "schedule-sub",
-    label: t("common.contextSchedule"),
-    icon: <CalendarIcon className="size-3.5" />,
-    items: [
-      { kind: "item", id: "sched-today", label: t("tasks.whenToday"), onSelect: () => onSchedulePreset("today") },
-      { kind: "item", id: "sched-tonight", label: t("tasks.whenTonight"), onSelect: () => onSchedulePreset("tonight") },
-      { kind: "item", id: "sched-tomorrow", label: t("tasks.whenTomorrow"), onSelect: () => onSchedulePreset("tomorrow") },
-      { kind: "item", id: "sched-anytime", label: t("tasks.whenAnytime"), onSelect: () => onSchedulePreset("anytime") },
-    ],
-  };
-}
-
-function buildPrioritySubEntry(
-  onSetPriority: (priority: TaskPriority | null) => void,
-  t: DailyMenuTranslateFn,
-): EntityContextMenuEntry {
-  return {
-    kind: "sub",
-    id: "priority-sub",
-    label: t("common.contextPriority"),
-    icon: <FlagIcon className="size-3.5" />,
-    items: [
-      { kind: "item", id: "prio-p1", label: t("tasks.priorityP1"), onSelect: () => onSetPriority("p1") },
-      { kind: "item", id: "prio-p2", label: t("tasks.priorityP2"), onSelect: () => onSetPriority("p2") },
-      { kind: "item", id: "prio-p3", label: t("tasks.priorityP3"), onSelect: () => onSetPriority("p3") },
-      { kind: "item", id: "prio-p4", label: t("tasks.priorityP4"), onSelect: () => onSetPriority("p4") },
-      { kind: "item", id: "prio-none", label: t("common.none"), onSelect: () => onSetPriority("none") },
-    ],
-  };
 }
 
 function buildPrimaryAndStructureEntries(
@@ -197,14 +154,6 @@ export function buildDailyOutlineNodeContextMenuEntries(
     canOutdent,
     t,
   );
-
-  if (isTodo && !isReadOnly) {
-    entries.push(
-      { kind: "separator", id: "sep-task-props" },
-      buildScheduleSubEntry(params.onSchedulePreset, t),
-      buildPrioritySubEntry(params.onSetPriority, t),
-    );
-  }
 
   entries.push(
     { kind: "separator", id: "sep-block-actions" },

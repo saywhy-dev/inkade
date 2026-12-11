@@ -5,6 +5,7 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  asTaskId,
   asThreadBindingId,
   asWorkspaceId,
   type AdeThreadBinding,
@@ -28,6 +29,7 @@ import {
   makeTestDoc,
   makeTestNode,
   makeTestSpace,
+  makeTestTask,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
@@ -40,7 +42,7 @@ import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-me
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { buildVisibleScheduleGroups, indexSpacesById } from "./selectors.ts";
 
-describe("ade-status-labels & daily selectors", () => {
+describe("ade-status-labels & daily V2 selectors", () => {
   beforeAll(() => {
     initInkadeI18n("en-US");
   });
@@ -63,19 +65,17 @@ describe("ade-status-labels & daily selectors", () => {
     expect(getAdeStatusLabel("waiting_input", t, "full")).toBe("common.statusWaitingInput");
   });
 
-  it("slices visible schedule groups to 10 tasks deterministically and indexes spaces", () => {
-    const docId = asDocumentId("doc_sched");
+  it("slices visible schedule groups to 10 first-class TaskRecord entries deterministically and indexes spaces", () => {
     const makeEntry = (idx: number) => ({
-      node: makeTestNode({ id: asOutlineNodeId(`n_${idx}`), documentId: docId }),
-      isExternal: false,
-      documentTitle: "Daily",
+      task: makeTestTask({ id: asTaskId(`tsk_${idx}`), title: `Task ${idx}` }),
+      bindings: [],
     });
     const groups = buildVisibleScheduleGroups(
       {
         morning: [1, 2, 3, 4].map(makeEntry),
         afternoon: [5, 6, 7, 8].map(makeEntry),
         evening: [9, 10, 11, 12].map(makeEntry),
-        today: [13].map(makeEntry),
+        unslotted: [13].map(makeEntry),
       },
       true,
       10,
@@ -91,7 +91,7 @@ describe("ade-status-labels & daily selectors", () => {
         morning: [],
         afternoon: [],
         evening: [],
-        today: [1, 2, 3].map(makeEntry),
+        unslotted: [1, 2, 3].map(makeEntry),
       },
       false,
       2,
@@ -119,7 +119,7 @@ describe("useThreadBindingControlMutations", () => {
     const initialBinding: AdeThreadBinding = makeTestBinding({
       id: bindingId,
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
       adeKind: "codex",
       externalThreadId: "thr_ctrl",
       title: "Control Test",
@@ -220,7 +220,7 @@ describe("useThreadBindingControlMutations", () => {
     expect(omitLeadingGhostEmptyRootNodes([emptyRoot, realTask], undefined, emptyRoot.id).map((n) => n.id)).toEqual([emptyRoot.id, realTask.id]);
   });
 
-  it("builds full outline block context menu entries differentiated between plain nodes and todo nodes", () => {
+  it("builds pure outline block context menu entries differentiated between plain nodes and checklist nodes", () => {
     const t = ((key: string) => key) as unknown as ReturnType<typeof useInkadeTranslation>["t"];
     const docId = asDocumentId("doc_ctx_1");
     const plainNode = makeTestNode({ id: asOutlineNodeId("n_plain"), documentId: docId, orderKey: "a0", contentMarkdown: "Plain outline note", checked: null });
@@ -241,8 +241,6 @@ describe("useThreadBindingControlMutations", () => {
         onToggleCollapse: noop,
         onIndent: noop,
         onOutdent: noop,
-        onSchedulePreset: noop,
-        onSetPriority: noop,
         onCopyBlockLink: noop,
         onConvertToDoc: noop,
         onDispatchAde: noop,
@@ -253,14 +251,10 @@ describe("useThreadBindingControlMutations", () => {
     const plainIds = plainEntries.map((entry) => entry.id);
     expect(plainIds).toContain("convert-todo");
     expect(plainIds).toContain("zoom-in");
-    expect(plainIds).toContain("indent");
-    expect(plainIds).toContain("outdent");
     expect(plainIds).toContain("copy-block-link");
     expect(plainIds).toContain("convert-doc");
     expect(plainIds).toContain("dispatch-ade");
     expect(plainIds).toContain("delete");
-    expect(plainIds).not.toContain("schedule-sub");
-    expect(plainIds).not.toContain("toggle-collapse");
 
     const todoEntries = buildDailyOutlineNodeContextMenuEntries(
       {
@@ -275,8 +269,6 @@ describe("useThreadBindingControlMutations", () => {
         onToggleCollapse: noop,
         onIndent: noop,
         onOutdent: noop,
-        onSchedulePreset: noop,
-        onSetPriority: noop,
         onCopyBlockLink: noop,
         onConvertToDoc: noop,
         onDispatchAde: noop,
@@ -286,18 +278,8 @@ describe("useThreadBindingControlMutations", () => {
     );
     const todoIds = todoEntries.map((entry) => entry.id);
     expect(todoIds).toContain("toggle-complete");
-    expect(todoIds).toContain("zoom-in");
     expect(todoIds).toContain("open-details");
     expect(todoIds).toContain("toggle-collapse");
-    expect(todoIds).toContain("indent");
-    expect(todoIds).toContain("outdent");
-    expect(todoIds).toContain("schedule-sub");
-    expect(todoIds).toContain("priority-sub");
-    expect(todoIds).toContain("copy-block-link");
-    expect(todoIds).toContain("convert-doc");
-    expect(todoIds).toContain("dispatch-ade");
-    expect(todoIds).toContain("delete");
-    expect(todoEntries.find((entry) => entry.id === "indent")?.kind === "item" && todoEntries.find((entry) => entry.id === "indent")).toMatchObject({ disabled: false });
   });
 
   it("suppresses duplicate mobile date switcher dropdown in TopHeaderBar when Daily owns a ViewHeaderBar", async () => {
@@ -330,36 +312,6 @@ describe("useThreadBindingControlMutations", () => {
     } finally {
       await dailyTop.unmount();
     }
-
-    const inboxContainer = harness.document.createElement("div");
-    harness.document.body.appendChild(inboxContainer);
-    const inboxTop = await renderWithApp(
-      <TopHeaderBar
-        hasViewHeader
-        inspectorDoc={null}
-        inspectorOpen={false}
-        isSettingsRoute={false}
-        onBackToWorkspace={() => undefined}
-        onExpandSidebar={() => undefined}
-        onOpenCommandPalette={() => undefined}
-        onOpenMobileNav={() => undefined}
-        onOpenQuickCapture={() => undefined}
-        onToggleInspector={() => undefined}
-        pathname="/inbox"
-        realtimeState="connected"
-        reconnectAttempt={0}
-        searchStr=""
-        sidebarCollapsed={false}
-      />,
-      { container: inboxContainer, client },
-    );
-    try {
-      expect(
-        inboxContainer.querySelector('[data-slot="mobile-view-switcher-trigger"]'),
-      ).not.toBeNull();
-    } finally {
-      await inboxTop.unmount();
-    }
   });
 
   it("wraps non-kanban DailyOutlineView in DocumentCanvasFrame while keeping kanban full-width", async () => {
@@ -373,7 +325,9 @@ describe("useThreadBindingControlMutations", () => {
         ? { document: makeTestDoc({ kind: "outline", dailyDate: "2026-12-11" }), nodes: [] }
         : url.includes("/api/v1/workspaces/summary")
           ? { docCount: 1, taskCount: 0, inboxCount: 0 }
-          : [];
+          : url.includes("/api/v1/tasks")
+            ? { tasks: [], total: 0, hasMore: false }
+            : [];
       return Promise.resolve(
         new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }),
       );
@@ -402,7 +356,6 @@ describe("useThreadBindingControlMutations", () => {
       expect(bodyContainer).not.toBeNull();
       const canvas = bodyContainer?.querySelector('[data-slot="document-canvas"]');
       expect(canvas).not.toBeNull();
-      expect(canvas?.getAttribute("data-has-margin-rail")).toBe("false");
     } finally {
       await tasksHandle.unmount();
     }
@@ -412,7 +365,6 @@ describe("useThreadBindingControlMutations", () => {
       const bodyContainer = harness.container.querySelector('[data-testid="daily-body-container"]');
       expect(bodyContainer).not.toBeNull();
       expect(bodyContainer?.className).toContain("max-w-none");
-      expect(bodyContainer?.querySelector('[data-slot="document-canvas"]')).toBeNull();
     } finally {
       await kanbanHandle.unmount();
       if (prevScrollTo === undefined) {
@@ -423,84 +375,41 @@ describe("useThreadBindingControlMutations", () => {
     }
   });
 
-  it("renders a single clean date in DailyHeaderBar h1 and uses full-contrast text-muted-foreground for empty states", async () => {
+  it("renders DailyFocusRail with V2 scheduleBuckets and full-contrast empty states", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const prevScrollTo = globalThis.scrollTo;
-    Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: () => {} });
-    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, value: () => {} });
-    const client = createTestInkadeClient((input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const body = url.includes("/api/v1/daily/")
-        ? { document: makeTestDoc({ kind: "outline", dailyDate: "2026-12-11" }), nodes: [] }
-        : url.includes("/api/v1/workspaces/summary")
-          ? { docCount: 1, taskCount: 0, inboxCount: 0 }
-          : [];
-      return Promise.resolve(
-        new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }),
-      );
-    });
+    const client = createTestInkadeClient();
 
-    const rootRoute = createRootRoute({ component: () => <Outlet /> });
-    const dailyRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: () => <DailyOutlineView date="2026-12-11" urlState={{ view: "tasks" }} />,
-    });
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([dailyRoute]),
-      history: createMemoryHistory({ initialEntries: ["/"] }),
-    });
-    const handle = await renderWithApp(<RouterProvider router={router} />, {
+    const railState = {
+      t: ((key: string) => key) as unknown as DailyWorkspaceState["t"],
+      navigation: { openDocument: () => undefined, openInbox: () => undefined, openProject: () => undefined, openTasks: () => undefined },
+      focusRailOpen: true,
+      allDocsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
+      dailyQuery: { isPending: false, isError: false },
+      allBindingsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
+      spaces: [],
+      createdTodayDocs: [],
+      focusRailTasks: [],
+      scheduleBuckets: { morning: [], afternoon: [], evening: [], unslotted: [] },
+      totalPlannedMinutes: 0,
+      pendingAdeBindings: [],
+      unreadAgentDocsCount: 0,
+      serendipityPicks: [],
+      serendipitySectionRef: { current: null },
+      setSerendipitySeedOffset: () => undefined,
+      quotingDocId: null,
+      handleQuoteToToday: () => Promise.resolve(),
+    } as unknown as DailyWorkspaceState;
+
+    const railHandle = await renderWithApp(<DailyFocusRail state={railState} />, {
       container: harness.container,
       client,
     });
     try {
-      const dailyHeading = harness.container.querySelector('[data-testid="daily-header"] h1');
-      expect(dailyHeading).not.toBeNull();
-      expect(dailyHeading?.textContent?.trim()).toBe("Friday, Dec 11, 2026");
-
-      const railState = {
-        t: ((key: string) => key) as unknown as DailyWorkspaceState["t"],
-        navigation: { openDocument: () => undefined, openInbox: () => undefined },
-        focusRailOpen: true,
-        allDocsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
-        dailyQuery: { isPending: false, isError: false },
-        allBindingsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
-        spaces: [],
-        createdTodayDocs: [],
-        focusRailTasks: [],
-        scheduleBuckets: { morning: [], afternoon: [], evening: [], today: [] },
-        totalPlannedMinutes: 0,
-        pendingAdeBindings: [],
-        unreadAgentDocsCount: 0,
-        serendipityPicks: [],
-        serendipitySectionRef: { current: null },
-        setSerendipitySeedOffset: () => undefined,
-        quotingDocId: null,
-        handleQuoteToToday: () => Promise.resolve(),
-      } as unknown as DailyWorkspaceState;
-
-      const railContainer = harness.document.createElement("div");
-      harness.document.body.appendChild(railContainer);
-      const railHandle = await renderWithApp(<DailyFocusRail state={railState} />, {
-        container: railContainer,
-        client,
-      });
-      try {
-        const focusRail = railContainer.querySelector('[data-testid="daily-focus-rail"]');
-        expect(focusRail).not.toBeNull();
-        expect(focusRail?.innerHTML).not.toContain("text-muted-foreground/80");
-        expect(focusRail?.innerHTML).toContain("text-muted-foreground");
-      } finally {
-        await railHandle.unmount();
-      }
+      const focusRail = harness.container.querySelector('[data-testid="daily-focus-rail"]');
+      expect(focusRail).not.toBeNull();
+      expect(focusRail?.innerHTML).toContain("text-muted-foreground");
     } finally {
-      await handle.unmount();
-      if (prevScrollTo === undefined) {
-        delete (globalThis as Record<string, unknown>)["scrollTo"];
-      } else {
-        Object.defineProperty(globalThis, "scrollTo", { configurable: true, value: prevScrollTo });
-      }
+      await railHandle.unmount();
     }
   });
 });

@@ -1,6 +1,36 @@
 {
   "registeredFiles": [
     {
+      "file": "apps/desktop/src/migration/migrate.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
+      "file": "apps/desktop/src/migration/pull.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
+      "file": "apps/desktop/src/migration/reconcile.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
+      "file": "apps/desktop/src/migration/tiers-kernel.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
+      "file": "apps/desktop/src/migration/tiers.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
+      "file": "apps/desktop/src/migration/types.ts",
+      "role": "desktop-migration",
+      "renameCoverage": "entity-tag-migration"
+    },
+    {
       "file": "apps/mobile/src/store/whoami-cache.ts",
       "role": "mobile-session-cache",
       "renameCoverage": "scope-tag-allowlist"
@@ -157,6 +187,11 @@
     },
     {
       "file": "apps/web/src/features/agents/ScopeSentence.tsx",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/features/agents/ScopeSummaryBadges.tsx",
       "role": "web-scope-ui",
       "renameCoverage": "scope-tag-allowlist"
     },

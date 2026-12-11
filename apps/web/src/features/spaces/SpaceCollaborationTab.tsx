@@ -1,16 +1,17 @@
 import {
+  asProjectId,
   type AdeThreadBinding,
   type AdeThreadStatus,
+  type CommentColor,
   type DocumentSummary,
-  type HighlightColor,
+  type EntityCommentListItem,
   type SpaceId,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeDocuments,
+  useInkadeEntityComments,
   useInkadeThreadBindings,
-  useInkadeWorkspaceHighlights,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -28,7 +29,8 @@ import {
 import {
   ArrowUpRightIcon,
   BotIcon,
-  ChatIcon,
+  CheckSquareIcon,
+  FolderKanbanIcon,
   PanelRightOpenIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -37,13 +39,15 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { buildCollaborationGroups } from "./space-collaboration-groups.ts";
-import type { SpaceCollabDocumentGroup } from "./types.ts";
+import type { SpaceCollabGroup } from "./types.ts";
 
-const HIGHLIGHT_COLOR_DOT_CLASSES: Readonly<Record<HighlightColor, string>> = {
+const COMMENT_COLOR_DOT_CLASSES: Readonly<Record<CommentColor, string>> = {
   amber: "bg-amber-500",
   emerald: "bg-emerald-500",
-  blue: "bg-sky-500",
+  sky: "bg-sky-500",
   rose: "bg-rose-500",
+  violet: "bg-violet-500",
+  slate: "bg-slate-400",
 };
 
 type ThreadStatusBadgeVariant = "info" | "warning" | "secondary";
@@ -91,32 +95,31 @@ function SpaceCollabThreadRow({
   );
 }
 
-function SpaceCollabHighlightRow({
-  highlight,
-  onOpenHighlight,
+function SpaceCollabCommentRow({
+  comment,
+  onOpenComment,
 }: {
-  readonly highlight: WorkspaceHighlightItem;
-  readonly onOpenHighlight: () => void;
+  readonly comment: EntityCommentListItem;
+  readonly onOpenComment: () => void;
 }): React.ReactElement {
-  const primaryText =
-    highlight.anchorKind === "quote" && highlight.quote
-      ? highlight.quote
-      : highlight.noteMarkdown;
-  const secondaryNote =
-    highlight.anchorKind === "quote" && highlight.noteMarkdown ? highlight.noteMarkdown : null;
+  const quote = comment.anchor?.quote?.trim();
+  const primaryText = comment.anchorKind === "text_quote" && quote ? quote : comment.bodyMarkdown;
+  const secondaryNote = comment.anchorKind === "text_quote" && quote && comment.bodyMarkdown
+    ? comment.bodyMarkdown
+    : null;
 
   return (
     <button
       className="flex w-full cursor-pointer items-start gap-2 rounded-lg border border-border/50 bg-background/70 px-2.5 py-2 text-left text-xs transition-colors hover:border-border hover:bg-muted/40"
-      data-testid={`collab-highlight-${highlight.id}`}
-      onClick={onOpenHighlight}
+      data-testid={`collab-comment-${comment.id}`}
+      onClick={onOpenComment}
       type="button"
     >
       <span
         aria-hidden="true"
         className={cn(
           "mt-1.5 size-2 shrink-0 rounded-full",
-          HIGHLIGHT_COLOR_DOT_CLASSES[highlight.color],
+          COMMENT_COLOR_DOT_CLASSES[comment.color],
         )}
       />
       <div className="min-w-0 flex-1">
@@ -125,55 +128,83 @@ function SpaceCollabHighlightRow({
           <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{secondaryNote}</p>
         ) : null}
       </div>
-      {highlight.commentCount && highlight.commentCount > 0 ? (
-        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-muted-foreground">
-          <ChatIcon className="size-3" />
-          {highlight.commentCount}
-        </span>
-      ) : null}
     </button>
   );
 }
 
-function SpaceCollabDocumentCard({
+function SpaceCollabEntityIcon({
   group,
 }: {
-  readonly group: SpaceCollabDocumentGroup;
+  readonly group: SpaceCollabGroup;
+}): React.ReactElement {
+  if (group.entityType === "task") {
+    return <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />;
+  }
+  if (group.entityType === "project") {
+    return <FolderKanbanIcon className="size-3.5 shrink-0 text-muted-foreground" />;
+  }
+  return (
+    <DocumentKindIcon
+      className="shrink-0 text-muted-foreground"
+      kind={group.documentKind ?? "article"}
+      size="xs"
+    />
+  );
+}
+
+function SpaceCollabGroupCard({
+  group,
+}: {
+  readonly group: SpaceCollabGroup;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
 
+  const openTarget = (commentId?: EntityCommentListItem["id"]): void => {
+    if (group.documentId) {
+      navigation.openDocument(group.documentId, commentId ? { comment: commentId } : undefined);
+      return;
+    }
+    if (group.entityType === "project") {
+      navigation.openProject(asProjectId(group.entityId));
+      return;
+    }
+    navigation.openTasks();
+  };
+
   return (
     <article
       className="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-card p-3.5"
-      data-testid={`space-collab-doc-${group.documentId}`}
+      data-testid={`space-collab-doc-${group.entityId}`}
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">
         <button
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm font-medium text-foreground hover:text-primary"
-          onClick={() => navigation.openDocument(group.documentId)}
+          onClick={() => openTarget()}
           type="button"
         >
-          <DocumentKindIcon className="shrink-0 text-muted-foreground" kind={group.documentKind} size="xs" />
-          <span className="truncate">{group.documentTitle}</span>
+          <SpaceCollabEntityIcon group={group} />
+          <span className="truncate">{group.title}</span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
+          {group.documentId ? (
+            <Button
+              aria-label={t("document.openInSidePeek")}
+              className="h-7 gap-1 px-2 text-xs"
+              data-testid={`collab-side-peek-${group.documentId}`}
+              onClick={() => useWorkspaceShellStore.getState().openSidePeek(group.documentId!)}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <PanelRightOpenIcon className="size-3.5" />
+              <span className="hidden sm:inline">{t("document.openInSidePeek")}</span>
+            </Button>
+          ) : null}
           <Button
-            aria-label={t("document.openInSidePeek")}
             className="h-7 gap-1 px-2 text-xs"
-            data-testid={`collab-side-peek-${group.documentId}`}
-            onClick={() => useWorkspaceShellStore.getState().openSidePeek(group.documentId)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <PanelRightOpenIcon className="size-3.5" />
-            <span className="hidden sm:inline">{t("document.openInSidePeek")}</span>
-          </Button>
-          <Button
-            className="h-7 gap-1 px-2 text-xs"
-            data-testid={`collab-open-doc-${group.documentId}`}
-            onClick={() => navigation.openDocument(group.documentId)}
+            data-testid={`collab-open-doc-${group.entityId}`}
+            onClick={() => openTarget()}
             size="xs"
             type="button"
             variant="outline"
@@ -192,15 +223,13 @@ function SpaceCollabDocumentCard({
         </div>
       ) : null}
 
-      {group.highlights.length > 0 ? (
+      {group.comments.length > 0 ? (
         <div className="flex flex-col gap-1.5">
-          {group.highlights.map((hl) => (
-            <SpaceCollabHighlightRow
-              highlight={hl}
-              key={hl.id}
-              onOpenHighlight={() =>
-                navigation.openDocument(group.documentId, { highlight: hl.id })
-              }
+          {group.comments.map((comment) => (
+            <SpaceCollabCommentRow
+              comment={comment}
+              key={comment.id}
+              onOpenComment={() => openTarget(comment.id)}
             />
           ))}
         </div>
@@ -215,8 +244,8 @@ export interface SpaceCollaborationTabProps {
 }
 
 /**
- * Space Collaboration tab aggregating active/waiting ADE thread bindings and open highlights
- * grouped by document with one-click Open or Side Peek.
+ * Space Collaboration tab aggregating active/waiting ADE thread bindings and open entity comments
+ * grouped by target entity with one-click Open or Side Peek.
  */
 export function SpaceCollaborationTab({
   spaceId,
@@ -225,7 +254,7 @@ export function SpaceCollaborationTab({
   const { t } = useInkadeTranslation();
   const docsQuery = useInkadeDocuments({ spaceId, limit: 200 });
   const bindingsQuery = useInkadeThreadBindings({});
-  const highlightsQuery = useInkadeWorkspaceHighlights({ spaceId, status: "open", limit: 100 });
+  const commentsQuery = useInkadeEntityComments({ spaceId, status: "open", limit: 100 });
 
   const groups = useMemo(
     () =>
@@ -234,15 +263,15 @@ export function SpaceCollaborationTab({
         spaceDocs: docsQuery.data ?? [],
         pinnedDocuments,
         bindings: bindingsQuery.data ?? [],
-        highlights: highlightsQuery.data?.highlights ?? [],
+        comments: commentsQuery.data ?? [],
         untitledFallback: t("document.untitledPlaceholder"),
       }),
-    [bindingsQuery.data, docsQuery.data, highlightsQuery.data?.highlights, pinnedDocuments, spaceId, t],
+    [bindingsQuery.data, commentsQuery.data, docsQuery.data, pinnedDocuments, spaceId, t],
   );
 
   const isLoading =
     (bindingsQuery.isPending && !bindingsQuery.data) ||
-    (highlightsQuery.isPending && !highlightsQuery.data);
+    (commentsQuery.isPending && !commentsQuery.data);
 
   if (isLoading) {
     return (
@@ -257,13 +286,13 @@ export function SpaceCollaborationTab({
     );
   }
 
-  if ((bindingsQuery.isError || highlightsQuery.isError) && groups.length === 0) {
+  if ((bindingsQuery.isError || commentsQuery.isError) && groups.length === 0) {
     return (
       <ViewLoadErrorCard
         description={t("spaceHub.loadFailedDesc")}
         onRetry={() => {
           void bindingsQuery.refetch();
-          void highlightsQuery.refetch();
+          void commentsQuery.refetch();
         }}
         testId="space-collab-error"
         title={t("spaceHub.loadFailedTitle")}
@@ -297,7 +326,7 @@ export function SpaceCollaborationTab({
         data-testid="space-collab-list"
       >
         {groups.map((group) => (
-          <SpaceCollabDocumentCard group={group} key={group.documentId} />
+          <SpaceCollabGroupCard group={group} key={group.entityKey} />
         ))}
       </div>
     </ScrollArea>

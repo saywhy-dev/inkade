@@ -243,15 +243,15 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         queryClient,
         t: ((key: string) => key) as never,
         latestDraftRef,
-        pendingReviewHighlightIds: [],
+        pendingReviewCommentIds: [],
         saveMutate: () => undefined,
-        resolveHighlightMutate: () => undefined,
+        resolveCommentMutate: () => undefined,
         setDraftMarkdown,
         setIsDirty,
         setConflict,
         setAutosaveStatus,
         setShowAgentDiff: () => undefined,
-        setPendingReviewHighlightIds: () => undefined,
+        setPendingReviewCommentIds: () => undefined,
       });
 
       return createElement(

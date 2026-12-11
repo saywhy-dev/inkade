@@ -1,8 +1,7 @@
 import {
-  resolveDocumentDisplayTitle,
+  isTaskCompleted,
   type AdeThreadBinding,
-  type OutlineNode,
-  type TaskPriority,
+  type TaskRecord,
 } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
@@ -16,17 +15,19 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  Input,
 } from "@inkade/ui";
 import {
   ArrowRightIcon,
   CalendarIcon,
   CheckSquareIcon,
-  FileTextIcon,
   FlagIcon,
+  PlusIcon,
   RepeatIcon,
   SendIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
   getTaskPriorityLabelKey,
@@ -39,34 +40,29 @@ import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 function DailyFocusTaskMetaRow({
-  taskNode,
-  nodeBindings,
-  isExternal,
-  sourceDocTitle,
+  task,
+  bindings,
   activeDate,
   state,
 }: {
-  readonly taskNode: OutlineNode;
-  readonly nodeBindings: readonly AdeThreadBinding[];
-  readonly isExternal: boolean;
-  readonly sourceDocTitle: string;
+  readonly task: TaskRecord;
+  readonly bindings: readonly AdeThreadBinding[];
   readonly activeDate: string;
   readonly state: DailyWorkspaceState;
 }): React.ReactElement | null {
   const { t, markBindingReadMutation, openBindingTarget } = state;
-  const priority: TaskPriority = taskNode.priority ?? "none";
+  const priority = task.priority;
   const priorityStyle = getTaskPriorityStyle(priority);
-  const effectiveSlot = taskNode.scheduledSlot ?? null;
-  const effectiveDuration = taskNode.durationMin ?? null;
-  const hasDifferentDate = taskNode.scheduledDate !== undefined && taskNode.scheduledDate !== activeDate;
+  const effectiveSlot = task.scheduledSlot;
+  const effectiveDuration = task.durationMin;
+  const hasDifferentDate = task.scheduledDate !== null && task.scheduledDate !== activeDate;
   const hasAnyMeta =
     priority !== "none" ||
     hasDifferentDate ||
-    (effectiveSlot && effectiveSlot !== "today") ||
+    effectiveSlot !== null ||
     effectiveDuration !== null ||
-    taskNode.recurrenceRule ||
-    isExternal ||
-    nodeBindings.length > 0;
+    task.recurrenceRule !== null ||
+    bindings.length > 0;
 
   if (!hasAnyMeta) return null;
 
@@ -79,13 +75,13 @@ function DailyFocusTaskMetaRow({
           <span>{t(getTaskPriorityLabelKey(priority, true))}</span>
         </span>
       )}
-      {hasDifferentDate && taskNode.scheduledDate && (
+      {hasDifferentDate && task.scheduledDate && (
         <Badge size="sm" variant="outline">
           <CalendarIcon className="size-3" />
-          <span className="font-mono">{taskNode.scheduledDate}</span>
+          <span className="font-mono">{task.scheduledDate}</span>
         </Badge>
       )}
-      {effectiveSlot && effectiveSlot !== "today" && (
+      {effectiveSlot && (
         <Badge size="sm" variant="secondary">
           {t(getDailyScheduleSlotLabelKey(effectiveSlot))}
         </Badge>
@@ -95,19 +91,13 @@ function DailyFocusTaskMetaRow({
           {formatTaskDurationLabel(effectiveDuration, t)}
         </Badge>
       )}
-      {taskNode.recurrenceRule && (
+      {task.recurrenceRule && (
         <Badge size="sm" variant="outline">
           <RepeatIcon className="size-3" />
-          <span>{t(getTaskRecurrenceLabelKey(taskNode.recurrenceRule))}</span>
+          <span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span>
         </Badge>
       )}
-      {isExternal && (
-        <Badge size="sm" variant="outline">
-          <FileTextIcon className="size-3" />
-          <span className="max-w-32 truncate">{sourceDocTitle}</span>
-        </Badge>
-      )}
-      {nodeBindings.map((b) => (
+      {bindings.map((b) => (
         <AdeThreadChip
           binding={b}
           compact
@@ -121,16 +111,12 @@ function DailyFocusTaskMetaRow({
 }
 
 function DailyFocusTaskRow({
-  taskNode,
-  nodeBindings,
-  isExternal,
-  sourceDocTitle,
+  task,
+  bindings,
   state,
 }: {
-  readonly taskNode: OutlineNode;
-  readonly nodeBindings: readonly AdeThreadBinding[];
-  readonly isExternal: boolean;
-  readonly sourceDocTitle: string;
+  readonly task: TaskRecord;
+  readonly bindings: readonly AdeThreadBinding[];
   readonly state: DailyWorkspaceState;
 }): React.ReactElement {
   const {
@@ -139,69 +125,70 @@ function DailyFocusTaskRow({
     isReadOnly,
     activeDate,
     todayStr,
-    setFocusRootId,
-    setViewMode,
     openDispatch,
-    updateNodeMutation,
+    toggleFocusTaskMutation,
     updateTaskScheduleMutation,
   } = state;
+  const completed = isTaskCompleted(task);
 
   return (
-    <div className="flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35">
+    <div className="flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35" data-testid={`daily-focus-task-${task.id}`}>
       <div className="mt-0.5 shrink-0">
         <Checkbox
-          checked={taskNode.checked === true}
+          checked={completed}
           disabled={isReadOnly}
-          onCheckedChange={(checked) => updateNodeMutation.mutate({ nodeId: taskNode.id, patch: { checked: Boolean(checked) } })}
+          onCheckedChange={(checked) => toggleFocusTaskMutation.mutate({ task, nextCompleted: Boolean(checked) })}
         />
       </div>
       <div className="min-w-0 flex-1">
-        <p className={cn("text-sm leading-snug", taskNode.checked === true ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
-          {taskNode.contentMarkdown || taskNode.contentText ? (
-            <InkadeInlineMarkdown text={taskNode.contentMarkdown || taskNode.contentText} />
-          ) : (
-            t("common.untitled")
-          )}
+        <p className={cn("text-sm leading-snug", completed ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
+          {task.taskKey ? (
+            <span className="mr-1.5 font-mono text-[11px] text-muted-foreground">{task.taskKey}</span>
+          ) : null}
+          {task.title ? <InkadeInlineMarkdown text={task.title} /> : t("common.untitled")}
         </p>
-        {taskNode.noteMarkdown && (
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            <InkadeInlineMarkdown text={taskNode.noteMarkdown} />
+        {task.descriptionMarkdown && (
+          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+            <InkadeInlineMarkdown text={task.descriptionMarkdown} />
           </p>
         )}
         <DailyFocusTaskMetaRow
           activeDate={activeDate}
-          isExternal={isExternal}
-          nodeBindings={nodeBindings}
-          sourceDocTitle={sourceDocTitle}
+          bindings={bindings}
           state={state}
-          taskNode={taskNode}
+          task={task}
         />
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {!isReadOnly && taskNode.checked !== true && (
+        {!isReadOnly && !completed && (
           <TaskSchedulePopover
             compact
-            onUpdate={(patch) => updateTaskScheduleMutation.mutate({ nodeId: taskNode.id, patch })}
-            pending={updateTaskScheduleMutation.isPending && updateTaskScheduleMutation.variables?.nodeId === taskNode.id}
+            onUpdate={(patch) =>
+              updateTaskScheduleMutation.mutate({ taskId: task.id, patch, baseVersion: task.version })
+            }
+            pending={
+              updateTaskScheduleMutation.isPending &&
+              updateTaskScheduleMutation.variables?.taskId === task.id
+            }
             todayDate={todayStr}
             value={{
-              scheduledDate: taskNode.scheduledDate ?? activeDate,
-              scheduledStartMin: taskNode.scheduledStartMin ?? null,
-              scheduledSlot: taskNode.scheduledSlot ?? null,
-              durationMin: taskNode.durationMin ?? null,
-              priority: taskNode.priority ?? null,
-              recurrenceRule: taskNode.recurrenceRule ?? null,
-              dueDate: taskNode.dueDate ?? null,
+              scheduledDate: task.scheduledDate,
+              scheduledStartMin: task.scheduledStartMin,
+              scheduledSlot: task.scheduledSlot,
+              durationMin: task.durationMin,
+              priority: task.priority,
+              recurrenceRule: task.recurrenceRule,
+              dueDate: task.dueDate,
             }}
           />
         )}
         <Button
           onClick={() =>
             openDispatch({
-              documentId: taskNode.documentId,
-              documentTitle: sourceDocTitle,
-              nodeId: taskNode.id,
-              excerpt: taskNode.contentText || taskNode.contentMarkdown,
+              target: { entityType: "task", entityId: task.id },
+              spaceId: task.spaceId,
+              title: task.title,
+              excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
             })
           }
           size="xs"
@@ -210,14 +197,7 @@ function DailyFocusTaskRow({
           <SendIcon className="size-3.5" />
         </Button>
         <Button
-          onClick={() => {
-            if (isExternal) {
-              navigation.openDocument(taskNode.documentId);
-            } else {
-              setFocusRootId(taskNode.id);
-              setViewMode("outline");
-            }
-          }}
+          onClick={() => (task.projectId ? navigation.openProject(task.projectId) : navigation.openTasks())}
           size="xs"
           variant="ghost"
         >
@@ -233,54 +213,74 @@ export function DailyFocusTasksList({
 }: {
   readonly state: DailyWorkspaceState;
 }): React.ReactElement {
-  const { t, readerMeasure, dailyDoc, focusTasks, externalScheduledTasks, bindingsByNode } = state;
+  const { t, readerMeasure, isReadOnly, focusTasks, bindingsByTaskId, quickCreateDailyTaskMutation } = state;
+  const [quickTitle, setQuickTitle] = useState("");
 
-  if (!dailyDoc || (focusTasks.length === 0 && externalScheduledTasks.length === 0)) {
-    return (
-      <Empty className="py-6" density="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CheckSquareIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("daily.viewModeTasks")}</EmptyTitle>
-          <EmptyDescription>{t("daily.focusTasksEmpty")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
-  const rows = [
-    ...focusTasks.map((taskNode) => ({
-      taskNode,
-      nodeBindings: bindingsByNode.get(taskNode.id) ?? [],
-      isExternal: false as const,
-      sourceDocTitle: resolveDocumentDisplayTitle(dailyDoc, t("common.untitled")),
-    })),
-    ...externalScheduledTasks.map((ext) => ({
-      taskNode: ext.node,
-      nodeBindings: ext.bindings,
-      isExternal: true as const,
-      sourceDocTitle: resolveDocumentDisplayTitle(ext.document, t("common.untitled")),
-    })),
-  ];
+  const handleQuickAdd = (event: React.FormEvent): void => {
+    event.preventDefault();
+    const trimmed = quickTitle.trim();
+    if (!trimmed) return;
+    void quickCreateDailyTaskMutation
+      .mutateAsync(trimmed)
+      .then((created) => {
+        if (created) setQuickTitle("");
+      })
+      .catch(() => undefined);
+  };
 
   return (
     <div
       className={cn(
-        "flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
+        "flex w-full flex-col gap-3",
         resolveWidthContainerClass({ kind: "reader", measure: readerMeasure }),
       )}
     >
-      {rows.map((row) => (
-        <DailyFocusTaskRow
-          isExternal={row.isExternal}
-          key={row.taskNode.id}
-          nodeBindings={row.nodeBindings}
-          sourceDocTitle={row.sourceDocTitle}
-          state={state}
-          taskNode={row.taskNode}
-        />
-      ))}
+      {!isReadOnly ? (
+        <form className="flex items-center gap-2" onSubmit={handleQuickAdd}>
+          <Input
+            aria-label={t("tasks.quickAddPlaceholderCompact")}
+            className="min-w-0 flex-1"
+            data-testid="daily-tasks-quick-add"
+            onChange={(e) => setQuickTitle(e.target.value)}
+            placeholder={t("tasks.quickAddPlaceholderCompact")}
+            size="sm"
+            value={quickTitle}
+          />
+          <Button
+            disabled={!quickTitle.trim()}
+            loading={quickCreateDailyTaskMutation.isPending}
+            size="sm"
+            type="submit"
+            variant="secondary"
+          >
+            <PlusIcon className="size-3.5" />
+            <span>{t("tasks.quickAddSubmit")}</span>
+          </Button>
+        </form>
+      ) : null}
+
+      {focusTasks.length === 0 ? (
+        <Empty className="py-6" density="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CheckSquareIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("daily.viewModeTasks")}</EmptyTitle>
+            <EmptyDescription>{t("daily.focusTasksEmpty")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background">
+          {focusTasks.map((task) => (
+            <DailyFocusTaskRow
+              bindings={bindingsByTaskId.get(task.id) ?? []}
+              key={task.id}
+              state={state}
+              task={task}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

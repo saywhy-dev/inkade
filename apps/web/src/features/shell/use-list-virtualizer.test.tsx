@@ -2,12 +2,12 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asOutlineNodeId,
   asSpaceId,
+  asTaskId,
   asWorkspaceId,
   type DocumentSummary,
   type Space,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
@@ -18,6 +18,7 @@ import type React from "react";
 import { useRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installWebDomHarness } from "../../test-utils/dom-harness.ts";
+import { makeTestTask, makeTestWorkflowState } from "../../test-utils/factories.ts";
 import { DocumentListView } from "../library/DocumentListView.tsx";
 import { InboxView } from "../inbox/InboxView.tsx";
 import { TasksView } from "../tasks/TasksView.tsx";
@@ -128,35 +129,17 @@ function countRenderedVirtualIndices(html: string): number {
   return html.match(/data-index="\d+"/g)?.length ?? 0;
 }
 
-function make150Tasks(): readonly WorkspaceTaskItem[] {
+function make150Tasks(): readonly TaskRecord[] {
   return Array.from({ length: 150 }, (_, index) => {
     const label = `Virtual Task ${String(index).padStart(3, "0")}`;
-    return {
-      node: {
-        id: asOutlineNodeId(`nod_${index}`),
-        documentId: asDocumentId("doc_tasks"),
-        parentNodeId: null,
-        orderKey: `a${String(index).padStart(4, "0")}`,
-        contentMarkdown: label,
-        contentText: label,
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        createdAt: "2026-11-25T08:00:00Z",
-        updatedAt: "2026-11-25T08:00:00Z",
-        deletedAt: null,
-      },
-      document: {
-        id: asDocumentId("doc_tasks"),
-        title: "Virtual Tasks Container",
-        spaceId: SAMPLE_SPACE.id,
-        dailyDate: null,
-        tags: [],
-      },
-      bindings: [],
-    };
+    return makeTestTask({
+      id: asTaskId(`tsk_${index}`),
+      spaceId: SAMPLE_SPACE.id,
+      sequenceNumber: index + 1,
+      taskKey: `TSK-${index + 1}`,
+      orderKey: `a${String(index).padStart(4, "0")}`,
+      title: label,
+    });
   });
 }
 
@@ -263,11 +246,13 @@ describe("useListVirtualizer and virtualized views", () => {
 
   it("virtualizes 150 tasks in TasksView without rendering all rows", () => {
     const tasks = make150Tasks();
+    const todoState = makeTestWorkflowState();
     const html = renderWithSeededQueryClient(
       <TasksView urlState={{ view: "list", group: "all", status: "open" }} />,
       (qc) => {
         qc.setQueryData(inkadeQueryKeys.spaces(false), [SAMPLE_SPACE]);
-        qc.setQueryData([...inkadeQueryKeys.tasks({ status: "all" }), "infinite"], {
+        qc.setQueryData(inkadeQueryKeys.workflowStates({}), [todoState]);
+        qc.setQueryData([...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"], {
           pages: [{ tasks, total: tasks.length, hasMore: false }],
           pageParams: [0],
         });

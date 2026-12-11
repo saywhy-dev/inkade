@@ -1,5 +1,4 @@
 import type {
-  DocumentId,
   Space,
   SpaceId,
   WorkspaceGraphEdge,
@@ -54,20 +53,20 @@ function GraphLegendWithQuerySpaces(props: {
 interface GraphCanvasControllerProps {
   readonly nodes: readonly WorkspaceGraphNode[];
   readonly edges: readonly WorkspaceGraphEdge[];
-  readonly searchMatchedIds: ReadonlySet<DocumentId> | null;
-  readonly focusedNodeId: DocumentId | null;
-  readonly hoveredNodeId: DocumentId | null;
+  readonly searchMatchedIds: ReadonlySet<string> | null;
+  readonly focusedNodeId: string | null;
+  readonly hoveredNodeId: string | null;
   readonly layoutVersion: number;
   readonly fitSignal: number;
   readonly palette: GraphThemePalette;
   readonly spaceColorMap: ReadonlyMap<SpaceId, string>;
-  readonly onSelectNode: (nodeId: DocumentId | null) => void;
-  readonly onHoverNode: (nodeId: DocumentId | null) => void;
+  readonly onSelectNode: (nodeId: string | null) => void;
+  readonly onHoverNode: (nodeId: string | null) => void;
 }
 
 function resolveNodeTint(params: {
   readonly nodeKey: string;
-  readonly anchorId: DocumentId | null;
+  readonly anchorId: string | null;
   readonly baseColor: string;
   readonly hiddenBySearch: boolean;
   readonly dimmedByFocus: boolean;
@@ -133,7 +132,7 @@ function GraphCanvasController({
     graph.forEachNode((nodeKey, attrs) => {
       const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
       const baseColor = spaceColorMap.get(attrs.spaceId as SpaceId) ?? series[attrs.label.length % series.length] ?? palette.defaultNode;
-      const hiddenBySearch = searchMatchedIds !== null && !searchMatchedIds.has(nodeKey as DocumentId);
+      const hiddenBySearch = searchMatchedIds !== null && !searchMatchedIds.has(nodeKey);
       const dimmedByFocus = anchorId !== null && nodeKey !== anchorId && !neighborSet?.has(nodeKey);
       let nextZ = 0;
       if (nodeKey === anchorId) nextZ = 2;
@@ -148,7 +147,7 @@ function GraphCanvasController({
     graph.forEachEdge((edgeKey, attrs, source, target) => {
       const activeColor = resolveEdgeColorByKind(attrs.edgeKind, palette);
       const touchesAnchor = anchorId === null || source === anchorId || target === anchorId;
-      const matchesSearch = searchMatchedIds === null || searchMatchedIds.has(source as DocumentId) || searchMatchedIds.has(target as DocumentId);
+      const matchesSearch = searchMatchedIds === null || searchMatchedIds.has(source) || searchMatchedIds.has(target);
       graph.mergeEdgeAttributes(edgeKey, { baseColor: activeColor, color: touchesAnchor && matchesSearch ? activeColor : palette.dimEdge });
     });
 
@@ -157,9 +156,9 @@ function GraphCanvasController({
 
   useEffect(() => {
     registerEvents({
-      clickNode: (event) => onSelectNode(event.node as DocumentId),
+      clickNode: (event) => onSelectNode(event.node),
       clickStage: () => onSelectNode(null),
-      enterNode: (event) => onHoverNode(event.node as DocumentId),
+      enterNode: (event) => onHoverNode(event.node),
       leaveNode: () => onHoverNode(null),
     });
   }, [onHoverNode, onSelectNode, registerEvents]);

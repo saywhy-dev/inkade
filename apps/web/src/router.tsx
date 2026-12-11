@@ -1,4 +1,4 @@
-import { asSpaceId, ID_PREFIXES, isPrefixedId, isValidDailyDate } from "@inkade/core";
+import { asProjectId, asSpaceId, ID_PREFIXES, isPrefixedId, isValidDailyDate } from "@inkade/core";
 import { createRoute, createRouter, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
 import { InvalidDailyDateView } from "./features/daily/InvalidDailyDateView.tsx";
 import { spaceSearchSchema, type SpaceSearchParams } from "./features/spaces/space-search.ts";
@@ -14,8 +14,6 @@ import {
   type InboxSearchParams,
   librarySearchSchema,
   type LibrarySearchParams,
-  settingsSearchSchema,
-  type SettingsSearchParams,
   tasksSearchSchema,
   type TasksSearchParams,
   threadsSearchSchema,
@@ -26,8 +24,6 @@ import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-stor
 import { getAppBasePath } from "./lib/base-path.ts";
 import { recordHomeView, resolveDefaultHomeRoute } from "./lib/send-key.ts";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
-import { resolveSettingsSection } from "./pages/settings/types.ts";
-import { lazyNamed } from "./router/lazy-named.ts";
 import { publicRoutes } from "./router/public-routes.tsx";
 import { rootRoute } from "./router/root-route.tsx";
 import { InkadeRouteErrorFallback } from "./router/RouteErrorFallback.tsx";
@@ -37,34 +33,15 @@ import {
   LazyAskPage,
   LazyDocumentWorkspaceHost,
   LazyGraphPage,
-  LazySettingsPage,
+  LazyProjectDetailView,
+  LazyProjectsView,
   LazyTrashPage,
   LibraryRouteView,
   SpaceHubRouteView,
   TasksRouteView,
   ThreadsRouteView,
 } from "./router/route-views.tsx";
-
-const SETTINGS_ROUTE_STATIC_DATA: StaticDataRouteOption = {
-  hasViewHeader: false,
-  paneManaged: false,
-  isSettings: true,
-  rightRailCapabilities: [],
-  tabKind: "settings",
-  tabTitleKey: "tabs.settings",
-};
-
-const MOBILE_EDITOR_ROUTE_STATIC_DATA: StaticDataRouteOption = {
-  hasViewHeader: false,
-  paneManaged: false,
-  isPublic: true,
-  rightRailCapabilities: [],
-};
-
-const LazyMobileEditorCanvasPage = lazyNamed(
-  () => import("./features/mobile-editor/MobileEditorCanvasPage.tsx"),
-  "MobileEditorCanvasPage",
-);
+import { settingsAndMobileRoutes } from "./router/settings-and-mobile-routes.tsx";
 
 function workspaceStaticData(
   tabKind: WorkspaceTabRouteKind,
@@ -138,6 +115,24 @@ const tasksRoute = createRoute({
   component: function TasksRouteComponent() {
     const urlState = tasksRoute.useSearch();
     return <TasksRouteView urlState={urlState} />;
+  },
+});
+
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects",
+  staticData: workspaceStaticData("projects", "nav.projects"),
+  component: () => <LazyProjectsView />,
+});
+
+const projectDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects/$projectId",
+  staticData: workspaceStaticData("projects", "nav.projects"),
+  component: function ProjectDetailRouteComponent() {
+    const { projectId } = projectDetailRoute.useParams();
+    if (!isPrefixedId(ID_PREFIXES.project, projectId)) return <Navigate replace to="/projects" />;
+    return <LazyProjectDetailView projectId={asProjectId(projectId)} />;
   },
 });
 
@@ -262,13 +257,6 @@ const askRoute = createRoute({
   component: () => <LazyAskPage />,
 });
 
-const connectRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/connect",
-  staticData: SETTINGS_ROUTE_STATIC_DATA,
-  component: () => <Navigate params={{ section: "integrations" }} replace to="/settings/$section" />,
-});
-
 const graphRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/graph",
@@ -299,62 +287,13 @@ const trashRoute = createRoute({
   component: () => <LazyTrashPage />,
 });
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  staticData: SETTINGS_ROUTE_STATIC_DATA,
-  validateSearch: (search: Record<string, unknown>): SettingsSearchParams =>
-    settingsSearchSchema.parse(search),
-  component: function SettingsIndexRouteComponent() {
-    const { section } = settingsRoute.useSearch();
-    return (
-      <Navigate
-        params={{ section: resolveSettingsSection(section) }}
-        replace
-        to="/settings/$section"
-      />
-    );
-  },
-});
-
-const settingsSectionRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings/$section",
-  staticData: SETTINGS_ROUTE_STATIC_DATA,
-  component: function SettingsSectionRouteComponent() {
-    const { section } = settingsSectionRoute.useParams();
-    const resolved = resolveSettingsSection(section);
-    if (section !== resolved) {
-      return <Navigate params={{ section: resolved }} replace to="/settings/$section" />;
-    }
-    return <LazySettingsPage section={resolved} />;
-  },
-});
-
-const mobileEditorPreloadRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/mobile-editor/preload",
-  staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
-  component: function MobileEditorPreloadRouteComponent() {
-    return <LazyMobileEditorCanvasPage docId="__preload__" />;
-  },
-});
-
-const mobileEditorDocRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/mobile-editor/$docId",
-  staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
-  component: function MobileEditorDocRouteComponent() {
-    const { docId } = mobileEditorDocRoute.useParams();
-    return <LazyMobileEditorCanvasPage docId={docId} />;
-  },
-});
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
   dailyIndexRoute,
   dailyDateRoute,
   tasksRoute,
+  projectsRoute,
+  projectDetailRoute,
   inboxRoute,
   libraryRoute,
   spaceRoute,
@@ -362,12 +301,8 @@ const routeTree = rootRoute.addChildren([
   threadsRoute,
   askRoute,
   graphRoute,
-  connectRoute,
   trashRoute,
-  settingsRoute,
-  settingsSectionRoute,
-  mobileEditorPreloadRoute,
-  mobileEditorDocRoute,
+  ...settingsAndMobileRoutes,
   ...publicRoutes,
 ]);
 

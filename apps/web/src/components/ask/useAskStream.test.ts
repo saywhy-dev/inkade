@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId, type AskCitation } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asSpaceId, asTaskId, type AskCitation } from "@inkade/core";
 import {
   askStreamReducer,
   INITIAL_ASK_STREAM_STATE,
@@ -12,15 +12,32 @@ import { act, createElement } from "react";
 
 function makeCitation(index: number): AskCitation {
   return {
+    kind: "text",
     index,
-    docId: asDocumentId(`doc_${index}`),
+    target: { entityType: "document", entityId: asDocumentId(`doc_${index}`) },
     title: `Doc ${index}`,
-    kind: "article",
+    docKind: "article",
     spaceId: asSpaceId("spc_1"),
+    trustTier: "owner_authored",
     headingPath: "Overview",
     nodeId: null,
     excerpt: "Excerpt text",
     score: 0.9,
+  };
+}
+
+function makeRecordCitation(index: number): AskCitation {
+  return {
+    kind: "record",
+    index,
+    target: { entityType: "task", entityId: asTaskId(`tsk_${index}`) },
+    title: `Task ${index}`,
+    spaceId: asSpaceId("spc_1"),
+    trustTier: "owner_authored",
+    fieldKeys: ["statusId", "priority", "dueDate"],
+    summary: "Priority p1 · due tomorrow",
+    score: 0.88,
+    hop: 1,
   };
 }
 
@@ -54,14 +71,17 @@ describe("useAskStream askStreamReducer", () => {
 
     const done = askStreamReducer(withDelta, {
       type: "complete",
-      fullText: "Full cited answer [1].",
-      citations: [makeCitation(1)],
+      fullText: "Full cited answer [1] [2].",
+      citations: [makeCitation(1), makeRecordCitation(2)],
       fallbackMode: false,
       provider: "openai",
       model: "gpt-4o-mini",
     });
     expect(done.phase).toBe("done");
-    expect(done.answerText).toBe("Full cited answer [1].");
+    expect(done.answerText).toBe("Full cited answer [1] [2].");
+    expect(done.citations).toHaveLength(2);
+    expect(done.citations[0]?.kind).toBe("text");
+    expect(done.citations[1]?.kind).toBe("record");
     expect(done.error).toBeNull();
   });
 
@@ -170,6 +190,77 @@ describe("useAskStream.runAsk", () => {
         label: "runAsk resolved after provider error",
       });
       expect(resolved.value).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("serializes polymorphic entities and commentIds under context.entities", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const capturedBodies: unknown[] = [];
+    const client = createTestInkadeClient();
+    client.ai.askStream = (input) => {
+      capturedBodies.push(input);
+      return Promise.resolve({
+        fullText: "Done [1]",
+        citations: [makeRecordCitation(1)],
+        fallbackMode: false,
+        provider: "openai",
+        model: "gpt-4o-mini",
+        retrievalCount: 1,
+      });
+    };
+
+    const resolved: { value: boolean | null } = { value: null };
+    function AskEntityProbe() {
+      const { runAsk } = useAskStream("en-US");
+      return createElement(
+        "button",
+        {
+          "data-testid": "ask-entity-run",
+          onClick: () => {
+            void runAsk("inspect task and comment", {
+              contextMode: "entities",
+              selectedSpaceId: "",
+              selectedViewId: "",
+              selectedTag: "",
+              selectedDocIds: [asDocumentId("doc_1")],
+              selectedTaskIds: [asTaskId("tsk_1")],
+              commentIds: [asEntityCommentId("cmt_1")],
+              searchMode: "hybrid",
+            }).then((success) => {
+              resolved.value = success;
+            });
+          },
+          type: "button",
+        },
+        "run",
+      );
+    }
+
+    const handle = await renderWithApp(createElement(AskEntityProbe), {
+      client,
+      container: harness.container,
+    });
+    try {
+      await act(async () => {
+        (harness!.container.querySelector('[data-testid="ask-entity-run"]') as HTMLButtonElement).click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => resolved.value === true, {
+        label: "runAsk resolved with entities scope",
+      });
+      expect(capturedBodies[0]).toMatchObject({
+        context: {
+          mode: "entities",
+          entities: [
+            { entityType: "document", entityId: "doc_1" },
+            { entityType: "task", entityId: "tsk_1" },
+            { entityType: "entity_comment", entityId: "cmt_1" },
+          ],
+          documentIds: ["doc_1"],
+        },
+      });
     } finally {
       await handle.unmount();
     }

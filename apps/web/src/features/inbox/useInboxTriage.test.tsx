@@ -153,7 +153,6 @@ describe("useInboxTriage selection race & snooze clock", () => {
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["outline", "article", "clip"],
         denyHardDelete: false,
       },
     });
@@ -243,7 +242,6 @@ describe("useInboxTriage selection race & snooze clock", () => {
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["outline", "article", "clip"],
         denyHardDelete: false,
       },
     });
@@ -318,8 +316,8 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       skippedAlreadyReversedCount: 0,
       conflicts: [
         {
-          documentId: asDocumentId("doc_c1"),
-          documentTitle: "Edited Note",
+          target: { entityType: "document", entityId: "doc_c1" },
+          targetTitle: "Edited Note",
           conflictReason: "Human edited after batch",
           conflictingAuditIds: [asAuditLogId("aud_1")],
           latestHumanEditAt: "2026-12-04T11:00:00.000Z",
@@ -341,7 +339,6 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article"],
         denyHardDelete: false,
       },
     });
@@ -409,8 +406,8 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         skippedAlreadyReversedCount: 0,
         conflicts: [
           {
-            documentId: asDocumentId("doc_c1"),
-            documentTitle: "Edited Note",
+            target: { entityType: "document", entityId: "doc_c1" },
+            targetTitle: "Edited Note",
             conflictReason: "Locked",
             conflictingAuditIds: [asAuditLogId("aud_2")],
             latestHumanEditAt: "2026-12-04T11:00:00.000Z",
@@ -466,7 +463,6 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article", "clip"],
         denyHardDelete: false,
       },
     });
@@ -576,7 +572,6 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         permission: "admin",
         spaceIds: "*",
         tagAllowlist: "*",
-        allowedKinds: ["article", "clip"],
         denyHardDelete: false,
       },
     });

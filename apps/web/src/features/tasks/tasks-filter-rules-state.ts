@@ -1,9 +1,10 @@
 import type {
   LegacyScalarFilterParams,
+  ProjectId,
   SavedViewId,
   SpaceId,
   TaskPriority,
-  TaskSourceEngine,
+  WorkflowStateId,
 } from "@inkade/core";
 import { useCallback, useMemo } from "react";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
@@ -18,11 +19,12 @@ import type { TaskFilterState } from "./task-filters.ts";
 import {
   deriveTaskRuleScalars,
   normalizeCanonicalTaskRules,
-  TASK_RULE_ENGINE,
   TASK_RULE_PRIORITY,
+  TASK_RULE_PROJECT,
   TASK_RULE_SPACE,
   TASK_RULE_STATUS,
   TASK_RULE_TAG,
+  TASK_RULE_WORKFLOW_STATE,
   type TaskRuleScalars,
 } from "./tasks-filter-rules.ts";
 import type { TaskStatusFilter, TasksViewUrlState } from "./types.ts";
@@ -43,8 +45,9 @@ function buildTaskRulesUrlPatch(commit: ViewFilterControllerCommit): Partial<Tas
   const scalars = deriveTaskRuleScalars(commit.rules);
   return {
     status: URL_STATUS_MAP[scalars.statusFilter],
+    statusId: scalars.statusIdFilter ?? undefined,
     priority: scalars.priorityFilter ?? undefined,
-    engine: scalars.sourceEngineFilter ?? undefined,
+    project: scalars.projectFilter ?? undefined,
     space: scalars.spaceFilter ?? undefined,
     tag: scalars.tagFilter || undefined,
     filter: commit.encodedFilterParam || undefined,
@@ -59,8 +62,9 @@ export interface UseTaskFilterRulesOptions {
   readonly onUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
   readonly scalarSetters: {
     readonly setStatusFilter: (next: TaskStatusFilter) => void;
+    readonly setStatusIdFilter: (next: WorkflowStateId | null) => void;
     readonly setPriorityFilter: (next: TaskPriority | null) => void;
-    readonly setSourceEngineFilter: (next: TaskSourceEngine | null) => void;
+    readonly setProjectFilter: (next: ProjectId | null) => void;
     readonly setSpaceFilter: (next: SpaceId | null) => void;
     readonly setTagFilter: (updater: string | ((prev: string) => string)) => void;
   };
@@ -84,12 +88,16 @@ function useTaskRuleScalarSetters(params: {
     [controller, isUrlControlled],
   );
 
+  const setStatusIdFilter = useCallback(
+    (next: WorkflowStateId | null) => applyScalar(TASK_RULE_WORKFLOW_STATE, scalarSetters.setStatusIdFilter, next),
+    [applyScalar, scalarSetters],
+  );
   const setPriorityFilter = useCallback(
     (next: TaskPriority | null) => applyScalar(TASK_RULE_PRIORITY, scalarSetters.setPriorityFilter, next),
     [applyScalar, scalarSetters],
   );
-  const setSourceEngineFilter = useCallback(
-    (next: TaskSourceEngine | null) => applyScalar(TASK_RULE_ENGINE, scalarSetters.setSourceEngineFilter, next),
+  const setProjectFilter = useCallback(
+    (next: ProjectId | null) => applyScalar(TASK_RULE_PROJECT, scalarSetters.setProjectFilter, next),
     [applyScalar, scalarSetters],
   );
   const setSpaceFilter = useCallback(
@@ -108,14 +116,9 @@ function useTaskRuleScalarSetters(params: {
     [controller, isUrlControlled, scalarSetters, scalars.tagFilter],
   );
 
-  return { setPriorityFilter, setSourceEngineFilter, setSpaceFilter, setTagFilter };
+  return { setStatusIdFilter, setPriorityFilter, setProjectFilter, setSpaceFilter, setTagFilter };
 }
 
-/**
- * Canonical Tasks filter-rule layer delegating state & URL sync to `useViewFilterController`.
- * Multi-select (`is_any_of`) and exclusion (`is_not`) coexist cleanly with legacy scalars,
- * saved views, and `?filter=` with zero `sessionStorage` or ref-echo workarounds.
- */
 export function useTaskFilterRules({
   filterState,
   activeSavedViewId,
@@ -148,15 +151,19 @@ export function useTaskFilterRules({
     const extras: FilterRuleInput[] = [];
     const status = isUrlControlled ? fromUrlStatus(urlState?.status) : filterState.status;
     if (status !== "open") extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
-    const engine = isUrlControlled ? urlState?.engine : filterState.sourceEngine;
-    if (engine) extras.push({ dimId: TASK_RULE_ENGINE, operator: "is", values: [engine] });
+    const statusId = isUrlControlled ? urlState?.statusId : filterState.statusId;
+    if (statusId) extras.push({ dimId: TASK_RULE_WORKFLOW_STATE, operator: "is", values: [statusId] });
+    const projectId = isUrlControlled ? urlState?.project : filterState.projectId;
+    if (projectId) extras.push({ dimId: TASK_RULE_PROJECT, operator: "is", values: [projectId] });
     return extras;
   }, [
-    filterState.sourceEngine,
+    filterState.projectId,
     filterState.status,
+    filterState.statusId,
     isUrlControlled,
-    urlState?.engine,
+    urlState?.project,
     urlState?.status,
+    urlState?.statusId,
   ]);
 
   const handleSyncUrl = useCallback(

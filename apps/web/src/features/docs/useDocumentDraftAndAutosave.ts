@@ -1,9 +1,9 @@
 import {
   computeRevisionDiff,
   stripLeadingDuplicateTitle,
-  type DocumentHighlight,
   type DocumentId,
   type DocumentRecord,
+  type EntityCommentRecord,
   type ReaderTypographyPrefs,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
@@ -112,7 +112,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly primaryScrollRef: React.RefObject<HTMLDivElement | null>;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
-  readonly activeHighlights: readonly DocumentHighlight[];
+  readonly activeComments: readonly EntityCommentRecord[];
   readonly readerFont: ReaderTypographyPrefs["fontFamily"];
   readonly readerMeasure: ReaderTypographyPrefs["measure"];
   readonly tocJumpLockUntilRef: React.MutableRefObject<number>;
@@ -145,7 +145,7 @@ export function useDocumentDraftAndAutosave({
   primaryScrollRef,
   editorRef,
   editorHostRef,
-  activeHighlights,
+  activeComments,
   readerFont,
   readerMeasure,
   tocJumpLockUntilRef,
@@ -157,7 +157,7 @@ export function useDocumentDraftAndAutosave({
   const editorAnchorPositions = useEditorMarginaliaAnchors({
     editing,
     editorHostRef,
-    activeHighlights,
+    activeComments,
     docId: doc?.id,
     draftMarkdown,
     readerFont,

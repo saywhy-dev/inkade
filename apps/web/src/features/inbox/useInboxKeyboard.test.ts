@@ -452,7 +452,9 @@ describe("processInboxKeyDown blocking-question keys", () => {
 
       expect(decisions).toEqual([]);
       expect(dispatched).toHaveLength(1);
-      expect(dispatched[0]).toMatchObject({ documentId: "doc_blocking_1" });
+      expect(dispatched[0]).toMatchObject({
+        target: { entityType: "document", entityId: "doc_blocking_1" },
+      });
     });
   });
 

@@ -576,12 +576,14 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         },
         mode: "read",
         bindings: [],
-        highlights: [
+        comments: [
           {
-            id: "hl_1",
+            id: "cmt_1",
+            anchorKind: "text_quote",
             quote: "carefully",
             color: "amber",
-            noteMarkdown: "Important detail",
+            bodyMarkdown: "Important detail",
+            status: "open",
           },
         ],
       });
@@ -602,7 +604,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       ),
     ).toBe(true);
 
-    const hlMark = harness.container.querySelector<HTMLElement>('mark[data-highlight-id="hl_1"]');
+    const hlMark = harness.container.querySelector<HTMLElement>('mark[data-comment-id="cmt_1"]');
     expect(hlMark).not.toBeNull();
     expect(hlMark?.getAttribute("data-has-note")).toBe("true");
     act(() => {
@@ -613,7 +615,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         (m) =>
           m.kind === "open_marginalia_sheet" &&
           m.documentId === "doc_mobile_42" &&
-          m.highlightId === "hl_1",
+          m.commentId === "cmt_1",
       ),
     ).toBe(true);
 
@@ -869,7 +871,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         },
         mode: "read",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -1119,7 +1121,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         },
         mode: "edit",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });

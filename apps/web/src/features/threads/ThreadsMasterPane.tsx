@@ -28,6 +28,7 @@ import { ThreadsEmptyState } from "./ThreadsEmptyState.tsx";
 import { ThreadsFilterPopover } from "./ThreadsFilterPopover.tsx";
 import {
   hasLiveAsk,
+  openBindingTarget,
   PRIMARY_ASK_VIEWS,
   resolveThreadsEmptyState,
   type ThreadsAskView,
@@ -212,7 +213,7 @@ function ThreadsMasterListBody({
                 contextMenuItems={buildThreadRowMenuItems(
                   row.binding,
                   {
-                    onOpenDocument: () => state.navigation.openDocument(row.binding.documentId),
+                    onOpenDocument: () => openBindingTarget(row.binding, state.navigation),
                     onCopyThreadId: () => {
                       void navigator.clipboard?.writeText(row.binding.id);
                     },
@@ -255,10 +256,10 @@ export function ThreadsMasterPane({
     setAskView,
     selectedId,
     setSelectedId,
-    setFocusedConflictDocId,
+    setFocusedConflictEntityKey,
     setViewMode,
     availableHostKinds,
-    docTitlesById,
+    entityTitlesByKey,
     conflicts,
     askCounts,
   } = state;
@@ -278,9 +279,9 @@ export function ThreadsMasterPane({
         conflicts.length > 0 ? (
           <ConflictRadarBanner
             conflicts={conflicts}
-            documentTitlesById={docTitlesById}
+            documentTitlesById={entityTitlesByKey}
             onCompare={(conflict) => {
-              setFocusedConflictDocId(conflict.documentId);
+              setFocusedConflictEntityKey(conflict.entityKey);
               setViewMode("conflicts");
             }}
             onSelectBinding={(bindingId) => {

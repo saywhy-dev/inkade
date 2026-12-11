@@ -28,7 +28,7 @@ import {
 import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import {
-  extractDocsAndHighlightRepliesFromFeed,
+  extractDocsAndCommentRepliesFromFeed,
   type UnifiedInboxEntry,
 } from "./inbox-engine.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
@@ -82,7 +82,7 @@ function useInboxFeedPagination() {
         }
       }
     }
-    return extractDocsAndHighlightRepliesFromFeed(combinedItems);
+    return extractDocsAndCommentRepliesFromFeed(combinedItems);
   }, [inboxFeedQuery.data]);
 
   const loadMoreFeed = useCallback(async (): Promise<void> => {
@@ -152,7 +152,12 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
   const docTitlesRecord = useMemo(() => {
     const rec: Record<string, string> = {};
     for (const d of allDocs) rec[d.id] = d.title;
-    for (const b of allBindings) if (b.documentTitle) rec[b.documentId] = b.documentTitle;
+    for (const b of allBindings) {
+      if (b.targetTitle) {
+        rec[`${b.target.entityType}:${b.target.entityId}`] = b.targetTitle;
+        rec[b.target.entityId] = b.targetTitle;
+      }
+    }
     return rec;
   }, [allBindings, allDocs]);
   const researchSpaceId = useMemo(
@@ -178,7 +183,7 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     hasMoreFeed,
     loadingMoreFeed,
     loadMoreFeed,
-    highlightReplies: feedExtracted.highlightReplies,
+    commentReplies: feedExtracted.commentReplies,
     docsQuery,
     clipDocsQuery,
     unreadDocsQuery,

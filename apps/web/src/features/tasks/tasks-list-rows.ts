@@ -1,4 +1,4 @@
-import type { TaskBucket, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskBucket, TaskRecord } from "@inkade/core";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type {
   TaskGroupFilter,
@@ -9,7 +9,7 @@ import type {
 } from "./types.ts";
 
 export interface BuildTasksVirtualRowsOptions {
-  readonly filteredTasks: readonly WorkspaceTaskItem[];
+  readonly filteredTasks: readonly TaskRecord[];
   readonly bucketedGroups: TasksBucketedGroups;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
@@ -17,9 +17,9 @@ export interface BuildTasksVirtualRowsOptions {
   readonly t: SharedI18nTranslateFn;
 }
 
-function appendTaskRows(rows: TasksFlatVirtualRow[], items: readonly WorkspaceTaskItem[]): void {
-  for (const item of items) {
-    rows.push({ kind: "task", key: `task:${item.node.id}`, item });
+function appendTaskRows(rows: TasksFlatVirtualRow[], items: readonly TaskRecord[]): void {
+  for (const task of items) {
+    rows.push({ kind: "task", key: `task:${task.id}`, task });
   }
 }
 
@@ -39,14 +39,14 @@ function appendGroupAddRow(
 }
 
 function buildTodaySlotRows(
-  filteredTasks: readonly WorkspaceTaskItem[],
+  filteredTasks: readonly TaskRecord[],
   t: SharedI18nTranslateFn,
 ): readonly TasksFlatVirtualRow[] | null {
-  const eveningTasks: WorkspaceTaskItem[] = [];
-  const regularTodayTasks: WorkspaceTaskItem[] = [];
-  for (const item of filteredTasks) {
-    if (item.node.scheduledSlot === "evening") eveningTasks.push(item);
-    else regularTodayTasks.push(item);
+  const eveningTasks: TaskRecord[] = [];
+  const regularTodayTasks: TaskRecord[] = [];
+  for (const task of filteredTasks) {
+    if (task.scheduledSlot === "evening") eveningTasks.push(task);
+    else regularTodayTasks.push(task);
   }
   if (eveningTasks.length === 0) return null;
 
@@ -85,7 +85,7 @@ function buildBucketedAllRows(
     readonly key: TaskBucket;
     readonly heading: string;
     readonly icon: TaskSectionIconKey;
-    readonly items: readonly WorkspaceTaskItem[];
+    readonly items: readonly TaskRecord[];
     readonly toneClass?: string | undefined;
   }> = [
     { key: "overdue", heading: t("tasks.bucketOverdue"), icon: "alert", items: bucketedGroups.overdue, toneClass: "text-warning-text" },

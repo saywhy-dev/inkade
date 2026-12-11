@@ -148,7 +148,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "edit",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -180,7 +180,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "edit",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -220,7 +220,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "read",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -236,7 +236,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "read",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -262,7 +262,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "edit",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -287,7 +287,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
         theme: INIT_THEME,
         mode: "read",
         bindings: [],
-        highlights: [],
+        comments: [],
       });
       await Promise.resolve();
     });
@@ -323,7 +323,7 @@ describe("Bridge v2 handshake idempotency (DEF-01 ready storm / init draft loss)
       theme: INIT_THEME,
       mode: "read",
       bindings: [],
-      highlights: [],
+      comments: [],
     };
     await act(async () => {
       expect(receive?.(initMessage)).toBe(true);

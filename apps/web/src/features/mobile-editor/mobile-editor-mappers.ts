@@ -1,6 +1,6 @@
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asOutlineNodeId,
   asSpaceId,
   asThreadBindingId,
@@ -12,11 +12,11 @@ import {
   slugifyTitle,
   type AdeThreadBinding,
   type BatchOutlineNodesResult,
-  type DocumentHighlight,
+  type CommentAnchorKind,
   type DocumentId,
   type DocumentRecord,
-  type HighlightAnchorKind,
-  type MobileCanvasHighlightSummary,
+  type EntityCommentRecord,
+  type MobileCanvasCommentSummary,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThreadBindingSummary,
   type OutlineBatchOperation,
@@ -58,37 +58,50 @@ export function toMobileCanvasDocumentRecord(state: MobileCanvasDocumentState): 
   return { ...base, kind: "article" };
 }
 
-export type MobileCanvasHighlightSummaryInput = MobileCanvasHighlightSummary & {
-  readonly anchorKind?: HighlightAnchorKind | undefined;
+export type MobileCanvasCommentSummaryInput = Omit<MobileCanvasCommentSummary, "anchorKind"> & {
+  readonly anchorKind?: CommentAnchorKind | undefined;
 };
 
-export function toMobileCanvasHighlights(
+export function toMobileCanvasComments(
   documentId: DocumentId,
-  summaries: readonly MobileCanvasHighlightSummaryInput[],
-): readonly DocumentHighlight[] {
-  return summaries.map((item) => ({
-    id: asHighlightId(item.id),
-    workspaceId: CANVAS_WORKSPACE_ID,
-    documentId,
-    anchorKind: item.anchorKind ?? ("quote" as const),
-    quote: item.quote,
-    prefixContext: "",
-    suffixContext: "",
-    color: item.color,
-    noteMarkdown: item.noteMarkdown,
-    bindingId: null,
-    status: "open",
-    resolvedAt: null,
-    resolvedByType: null,
-    createdAt: CANVAS_SYNTHETIC_EPOCH,
-    updatedAt: CANVAS_SYNTHETIC_EPOCH,
-  }));
+  summaries: readonly MobileCanvasCommentSummaryInput[],
+): readonly EntityCommentRecord[] {
+  return summaries.map((item) => {
+    const anchorKind: CommentAnchorKind = item.anchorKind ?? "text_quote";
+    const quote = item.quote ?? undefined;
+    return {
+      id: asEntityCommentId(item.id),
+      workspaceId: CANVAS_WORKSPACE_ID,
+      spaceId: CANVAS_SPACE_ID,
+      targetType: "document",
+      targetId: documentId,
+      parentId: null,
+      anchorKind,
+      color: item.color,
+      anchor: quote ? { quote, anchorStatus: "anchored" } : null,
+      bodyMarkdown: item.bodyMarkdown,
+      status: item.status ?? "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: CANVAS_SYNTHETIC_EPOCH,
+      updatedAt: CANVAS_SYNTHETIC_EPOCH,
+      deletedAt: null,
+    };
+  });
 }
 
-export function filterQuoteHighlights(
-  highlights: readonly DocumentHighlight[],
-): readonly DocumentHighlight[] {
-  return highlights.filter((hl) => hl.anchorKind !== "document");
+export function filterQuoteComments(
+  comments: readonly EntityCommentRecord[],
+): readonly EntityCommentRecord[] {
+  return comments.filter((comment) => comment.anchorKind === "text_quote");
 }
 
 export function toMobileCanvasBindings(
@@ -98,9 +111,9 @@ export function toMobileCanvasBindings(
   return summaries.map((item) => ({
     id: asThreadBindingId(item.id),
     workspaceId: CANVAS_WORKSPACE_ID,
-    documentId,
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: CANVAS_SPACE_ID,
+    target: { entityType: "document", entityId: documentId },
+    anchor: null,
     adeKind: item.adeKind,
     externalWorkspaceId: null,
     externalThreadId: item.id,
@@ -109,6 +122,11 @@ export function toMobileCanvasBindings(
     status: item.status,
     lastSummary: item.lastSummary ?? null,
     unreadResult: false,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
     lastSyncedAt: CANVAS_SYNTHETIC_EPOCH,
     createdAt: CANVAS_SYNTHETIC_EPOCH,
   }));
@@ -180,9 +198,6 @@ export function toMobileCanvasOutlineNodes(
     authorType: node.authorType ?? "human",
     authorId: null,
     sourceBindingId: node.sourceBindingId ? asThreadBindingId(node.sourceBindingId) : null,
-    ...(node.priority !== undefined ? { priority: node.priority } : {}),
-    ...(node.scheduledDate !== undefined ? { scheduledDate: node.scheduledDate } : {}),
-    ...(node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
     createdAt: node.createdAt ?? CANVAS_SYNTHETIC_EPOCH,
     updatedAt: node.updatedAt ?? CANVAS_SYNTHETIC_EPOCH,
     deletedAt: node.deletedAt ?? null,

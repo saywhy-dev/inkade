@@ -161,7 +161,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         primaryScrollRef,
         editorRef,
         editorHostRef,
-        activeHighlights: [],
+        activeComments: [],
         readerFont: "sans",
         readerMeasure: "72ch",
         tocJumpLockUntilRef,
@@ -432,7 +432,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         primaryScrollRef,
         editorRef,
         editorHostRef,
-        activeHighlights: [],
+        activeComments: [],
         readerFont: "sans",
         readerMeasure: "72ch",
         tocJumpLockUntilRef,
@@ -519,13 +519,25 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
     });
     queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
-    queryClient.setQueryData(inkadeQueryKeys.highlights(doc.id), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: doc.id, limit: 200 }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.revisions(doc.id), []);
     queryClient.setQueryData(inkadeQueryKeys.templates("article"), []);
     queryClient.setQueryData(inkadeQueryKeys.pdfAssetByDocument(doc.id), null);
-    queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: doc.id }), []);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchema(doc.spaceId), null);
-    queryClient.setQueryData(inkadeQueryKeys.commentThreads(doc.id, "all"), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.threadBindings({ targetType: "document", targetId: doc.id }),
+      [],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.propertySchemas({
+        entityType: "document",
+        scopeType: "space",
+        scopeId: doc.spaceId,
+      }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
 
     let silentAckCalls = 0;
@@ -698,7 +710,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         primaryScrollRef,
         editorRef,
         editorHostRef,
-        activeHighlights: [],
+        activeComments: [],
         readerFont: "sans",
         readerMeasure: "72ch",
         tocJumpLockUntilRef,

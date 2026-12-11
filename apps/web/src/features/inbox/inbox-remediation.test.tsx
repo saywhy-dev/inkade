@@ -2,8 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
   type DocumentRecord,
@@ -164,7 +163,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       getFeedResponse: () => ({
         items: feedItems,
         nextCursor: null,
-        counts: { total: feedItems.length, unread: 1, triage: feedItems.length, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
+        counts: { total: feedItems.length, unread: 1, triage: feedItems.length, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
       }),
     });
 
@@ -202,7 +201,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
     }
   });
 
-  it("consumes single GET /api/v1/inbox/feed without 4x documents fan-out, renders highlight_reply, and syncs ?filter= via useInboxFilterController", async () => {
+  it("consumes single GET /api/v1/inbox/feed without 4x documents fan-out, renders comment_reply, and syncs ?filter= via useInboxFilterController", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const inboxSpace = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
     const researchSpace = makeTestSpace({ id: asSpaceId("spc_res"), name: "Research", slug: "research" });
@@ -222,20 +221,20 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         document: feedDoc,
       },
       {
-        kind: "highlight_reply",
-        id: "hlr_1",
-        highlightId: asHighlightId("hlt_1"),
-        commentId: asHighlightCommentId("cmt_1"),
-        documentId: asDocumentId("doc_article_9"),
+        kind: "comment_reply",
+        id: "cmr_1",
+        commentId: asEntityCommentId("cmt_1"),
+        parentId: null,
+        targetType: "document",
+        targetId: "doc_article_9",
+        targetTitle: "Sync Spec",
         spaceId: researchSpace.id,
-        documentTitle: "Sync Spec",
-        documentKind: "article",
-        anchorKind: "quote",
+        anchorKind: "text_quote",
         quote: "Must validate cursor monotonicity",
         authorType: "agent",
         authorName: "Auditor Bot",
         bodyMarkdown: "Confirmed edge case handled",
-        highlightStatus: "open",
+        commentStatus: "open",
         updatedAt: "2026-12-10T10:00:00.000Z",
         isRead: false,
       },
@@ -247,7 +246,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       getFeedResponse: () => ({
         items: feedItems,
         nextCursor: null,
-        counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, highlight_reply: 1 },
+        counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 1 },
       }),
     });
 
@@ -279,8 +278,8 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
 
     try {
       const replyCard = await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="inbox-highlight-reply-hlr_1"]'),
-        { label: "highlight_reply card rendered" },
+        () => harness!.container.querySelector('[data-testid="inbox-comment-reply-cmr_1"]'),
+        { label: "comment_reply card rendered" },
       );
       expect(replyCard.textContent).toContain("Sync Spec");
       expect(replyCard.textContent).toContain("Must validate cursor monotonicity");
@@ -296,7 +295,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         () => urlPatches.some((p) => typeof p.filter === "string" && p.filter.length > 0),
         { label: "router onUrlStateChange({ filter }) called when applying rule" },
       );
-      expect(latestTriage.filteredHighlightReplies).toHaveLength(0);
+      expect(latestTriage.filteredCommentReplies).toHaveLength(0);
 
       act(() => {
         latestTriage.clearFilterRules();
@@ -305,7 +304,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         () => urlPatches.some((p) => "filter" in p && p.filter === undefined),
         { label: "router onUrlStateChange({ filter: undefined }) called when clearing rules" },
       );
-      expect(latestTriage.filteredHighlightReplies).toHaveLength(1);
+      expect(latestTriage.filteredCommentReplies).toHaveLength(1);
       expect(replaceStateCalls).toBe(0);
       expect(inboxSearchSchema.parse({ filter: "  space=is:spc_inbox  " }).filter).toBe("space=is:spc_inbox");
       expect(inboxSearchSchema.parse({ filter: "   " }).filter).toBeUndefined();
@@ -345,7 +344,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         return {
           items: [toTriageItem(isPage2 ? page2Doc : page1Doc)],
           nextCursor: isPage2 ? null : "cur_page_2",
-          counts: { total: 2, unread: 2, triage: 2, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
+          counts: { total: 2, unread: 2, triage: 2, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
         };
       },
     });

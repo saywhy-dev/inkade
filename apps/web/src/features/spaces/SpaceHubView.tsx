@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
 import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -9,12 +9,12 @@ import { lazyNamed } from "../../router/lazy-named.ts";
 import { SpaceHubEmbedProvider } from "../library/space-hub-embed-context.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
-import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 import { SpaceCollaborationTab } from "./SpaceCollaborationTab.tsx";
+import { SpaceEntitySchemaDialog } from "./SpaceEntitySchemaDialog.tsx";
 import { SpaceHubHeader } from "./SpaceHubHeader.tsx";
 import { SpaceOverviewDrawer } from "./SpaceOverviewDrawer.tsx";
 import type { SpaceHubTab, SpaceHubViewProps } from "./types.ts";
@@ -26,6 +26,10 @@ const LazyDocumentListView = lazyNamed(
 const LazyTasksView = lazyNamed(
   () => import("../tasks/TasksView.tsx"),
   "TasksView",
+);
+const LazyProjectsView = lazyNamed(
+  () => import("../projects/ProjectsView.tsx"),
+  "ProjectsView",
 );
 
 function SpaceEmptyTasksState({
@@ -88,7 +92,11 @@ function SpaceHubBody({
   readonly isReadOnly: boolean;
   readonly showEmptyTasksState: boolean;
   readonly effectiveTaskUrlState: TasksViewUrlState;
-  readonly pinnedDocuments: SpaceHubTab extends never ? never : ReturnType<typeof useInkadeSpaceSummary>["data"] extends infer D ? D extends { readonly pinnedDocuments: infer P } ? P : undefined : undefined;
+  readonly pinnedDocuments: ReturnType<typeof useInkadeSpaceSummary>["data"] extends infer D
+    ? D extends { readonly pinnedDocuments: infer P }
+      ? P
+      : undefined
+    : undefined;
   readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
 }): React.ReactElement {
   if (activeTab === "docs") {
@@ -130,6 +138,16 @@ function SpaceHubBody({
           urlState={effectiveTaskUrlState}
         />
       </Suspense>
+    );
+  }
+
+  if (activeTab === "projects") {
+    return (
+      <WorkspaceLayout paneManaged>
+        <Suspense fallback={<LibraryListSkeleton />}>
+          <LazyProjectsView embeddedInSpaceHub readonly={isReadOnly} spaceId={spaceId} />
+        </Suspense>
+      </WorkspaceLayout>
     );
   }
 
@@ -201,7 +219,7 @@ function useSpaceHubTaskFilters(spaceId: SpaceHubViewProps["spaceId"]) {
 
 /**
  * Domain-centric Space Hub (`/spaces/$spaceId`) uniting Documents, Space-scoped Tasks,
- * Collaboration (active ADE threads & open highlights), and an Overview drawer.
+ * Projects, Collaboration (active ADE threads & open entity comments), and an Overview drawer.
  */
 export function SpaceHubView({
   spaceId,
@@ -216,6 +234,7 @@ export function SpaceHubView({
   const isReadOnly = useReadOnlyMode();
   const spacesQuery = useInkadeSpaces();
   const summaryQuery = useInkadeSpaceSummary(spaceId);
+  const projectsQuery = useInkadeProjects({ spaceId });
   const [localTab, setLocalTab] = useState<SpaceHubTab>("docs");
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
@@ -227,6 +246,7 @@ export function SpaceHubView({
     [spaceId, spacesQuery.data],
   );
   const summary = summaryQuery.data;
+  const projectsCount = projectsQuery.data?.length;
 
   const handleTabChange = useCallback(
     (nextTab: SpaceHubTab) => {
@@ -244,26 +264,13 @@ export function SpaceHubView({
   );
 
   if (!spacesQuery.isPending && spacesQuery.isSuccess && !currentSpace) {
-    return (
-      <SpaceHubStatusShell
-        onBackToLibrary={() => navigation.openLibrary()}
-        onRetry={() => {
-          void spacesQuery.refetch();
-        }}
-        spaceId={spaceId}
-        status="not-found"
-      />
-    );
+    return <SpaceHubStatusShell onBackToLibrary={() => navigation.openLibrary()} onRetry={() => void spacesQuery.refetch()} spaceId={spaceId} status="not-found" />;
   }
-
   if (!spacesQuery.isPending && spacesQuery.isError && !currentSpace) {
     return (
       <SpaceHubStatusShell
         onBackToLibrary={() => navigation.openLibrary()}
-        onRetry={() => {
-          void spacesQuery.refetch();
-          void summaryQuery.refetch();
-        }}
+        onRetry={() => { void spacesQuery.refetch(); void summaryQuery.refetch(); }}
         spaceId={spaceId}
         status="error"
       />
@@ -276,6 +283,7 @@ export function SpaceHubView({
         activeTab={activeTab}
         onOpenOverview={() => setOverviewOpen(true)}
         onTabChange={handleTabChange}
+        projectsCount={projectsCount}
         space={currentSpace}
         summary={summary}
       />
@@ -304,12 +312,14 @@ export function SpaceHubView({
         onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
         onSelectTab={handleTabChange}
         open={overviewOpen}
+        projectsCount={projectsCount}
         space={currentSpace}
         summary={summary}
       />
 
       {!isReadOnly && currentSpace ? (
-        <SpaceSchemaDialog
+        <SpaceEntitySchemaDialog
+          defaultEntityType={activeTab === "projects" ? "project" : activeTab === "tasks" ? "task" : "document"}
           onOpenChange={setSchemaDialogOpen}
           open={schemaDialogOpen}
           spaceId={currentSpace.id}

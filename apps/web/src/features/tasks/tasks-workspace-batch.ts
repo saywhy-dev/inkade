@@ -1,4 +1,4 @@
-import type { OutlineNode, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskRecord } from "@inkade/core";
 import {
   useTasksBatchAndKeyboard,
   type UseTasksBatchAndKeyboardOptions,
@@ -7,51 +7,50 @@ import {
 type BatchHooks = Pick<
   UseTasksBatchAndKeyboardOptions,
   | "isReadOnly"
-  | "scrollToNodeIdRef"
-  | "detailNodeId"
+  | "scrollToTaskIdRef"
+  | "detailTaskId"
   | "clearBatchSelection"
   | "quickAddInputRef"
   | "rowRefs"
   | "selectedBatchIds"
   | "setSelectedBatchIds"
-  | "selectedNodeId"
-  | "setSelectedNodeId"
+  | "selectedTaskId"
+  | "setSelectedTaskId"
   | "dispatchTarget"
   | "setDispatchTarget"
   | "setQuickAddExpanded"
 >;
 
 export interface TasksWorkspaceBatchOptions extends BatchHooks {
-  readonly allTasks: readonly WorkspaceTaskItem[];
-  readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
-  readonly whenOpenNodeId: UseTasksBatchAndKeyboardOptions["whenOpenNodeId"];
-  readonly setWhenOpenNodeId: UseTasksBatchAndKeyboardOptions["setWhenOpenNodeId"];
-  readonly onToggleTodo: (node: OutlineNode, nextChecked: boolean, item?: WorkspaceTaskItem) => void;
-  readonly onJumpToContext: (item: WorkspaceTaskItem) => void;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly allTasks: readonly TaskRecord[];
+  readonly visibleOrderedTasks: readonly TaskRecord[];
+  readonly whenOpenTaskId: UseTasksBatchAndKeyboardOptions["whenOpenTaskId"];
+  readonly setWhenOpenTaskId: UseTasksBatchAndKeyboardOptions["setWhenOpenTaskId"];
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onJumpToContext: (task: TaskRecord) => void;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
-/** Bind the generic batch/keyboard primitive to the workspace's own selection state. */
 export function useTasksWorkspaceBatch(options: TasksWorkspaceBatchOptions) {
   return useTasksBatchAndKeyboard({
     isReadOnly: options.isReadOnly,
     allTasks: options.allTasks,
     visibleOrderedTasks: options.visibleOrderedTasks,
     dispatchTarget: options.dispatchTarget,
-    whenOpenNodeId: options.whenOpenNodeId,
-    selectedNodeId: options.selectedNodeId,
-    setSelectedNodeId: options.setSelectedNodeId,
+    whenOpenTaskId: options.whenOpenTaskId,
+    selectedTaskId: options.selectedTaskId,
+    setSelectedTaskId: options.setSelectedTaskId,
     selectedBatchIds: options.selectedBatchIds,
     setSelectedBatchIds: options.setSelectedBatchIds,
-    detailNodeId: options.detailNodeId,
+    detailTaskId: options.detailTaskId,
     clearBatchSelection: options.clearBatchSelection,
     quickAddInputRef: options.quickAddInputRef,
     rowRefs: options.rowRefs,
-    scrollToNodeIdRef: options.scrollToNodeIdRef,
+    scrollToTaskIdRef: options.scrollToTaskIdRef,
     setDispatchTarget: options.setDispatchTarget,
     setQuickAddExpanded: options.setQuickAddExpanded,
-    setWhenOpenNodeId: options.setWhenOpenNodeId,
-    onToggleTodo: options.onToggleTodo,
+    setWhenOpenTaskId: options.setWhenOpenTaskId,
+    onToggleComplete: options.onToggleComplete,
     onJumpToContext: options.onJumpToContext,
     onOpenDetail: options.onOpenDetail,
   });

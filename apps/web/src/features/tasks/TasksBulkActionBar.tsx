@@ -1,7 +1,10 @@
 import {
+  isTaskCompleted,
   type BatchUpdateTasksInput,
-  type OutlineNodeId,
-  type WorkspaceTaskItem,
+  type ProjectRecord,
+  type TaskId,
+  type TaskRecord,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FloatingBulkActionBar } from "@inkade/ui";
@@ -18,15 +21,13 @@ export interface TasksBulkActionBarProps {
   readonly onSelectAllVisible: () => void;
   readonly selectedAllCompleted: boolean;
   readonly selectedCount: number;
-  readonly selectedIds: readonly OutlineNodeId[];
+  readonly selectedIds: readonly TaskId[];
   readonly todayStr: string;
-  readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
+  readonly visibleOrderedTasks: readonly TaskRecord[];
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
 }
 
-/**
- * Bulk schedule preset patch. "Anytime" must clear the start minute too: leaving a stale
- * `scheduledStartMin` behind shows a time without a date and can resurface as an unintended block.
- */
 export function buildBulkSchedulePresetPatch(
   preset: Pick<SchedulePresetDescriptor, "id" | "targetDate">,
 ): Pick<BatchUpdateTasksInput, "scheduledDate" | "scheduledSlot" | "scheduledStartMin"> {
@@ -34,10 +35,6 @@ export function buildBulkSchedulePresetPatch(
   return { scheduledDate: preset.targetDate, scheduledSlot: null, scheduledStartMin: null };
 }
 
-/**
- * Linear-grade bulk bar: exactly three affordances — `Complete / Reopen`, `Schedule`, and a
- * `More` menu that absorbs every remaining batch action (priority, select-all, clear).
- */
 export function TasksBulkActionBar({
   isPending,
   onBatchUpdate,
@@ -48,8 +45,11 @@ export function TasksBulkActionBar({
   selectedIds,
   todayStr,
   visibleOrderedTasks,
+  workflowStates,
+  projects,
 }: TasksBulkActionBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const visibleNotCompleted = visibleOrderedTasks.filter((item) => !isTaskCompleted(item)).length;
 
   return (
     <FloatingBulkActionBar
@@ -61,7 +61,7 @@ export function TasksBulkActionBar({
       <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
         <Button
           disabled={isPending}
-          onClick={() => onBatchUpdate({ nodeIds: [...selectedIds], checked: !selectedAllCompleted })}
+          onClick={() => onBatchUpdate({ taskIds: [...selectedIds], completed: !selectedAllCompleted })}
           size="xs"
           variant="secondary"
         >
@@ -72,11 +72,11 @@ export function TasksBulkActionBar({
         <TasksBulkScheduleMenu
           isPending={isPending}
           onSchedulePreset={(preset) =>
-            onBatchUpdate({ nodeIds: [...selectedIds], ...buildBulkSchedulePresetPatch(preset) })
+            onBatchUpdate({ taskIds: [...selectedIds], ...buildBulkSchedulePresetPatch(preset) })
           }
           onScheduleTonight={() =>
             onBatchUpdate({
-              nodeIds: [...selectedIds],
+              taskIds: [...selectedIds],
               scheduledDate: todayStr,
               scheduledSlot: "evening",
             })
@@ -85,10 +85,14 @@ export function TasksBulkActionBar({
         />
 
         <TasksBulkMoreMenu
-          canSelectAll={visibleOrderedTasks.length > selectedCount}
+          canSelectAll={visibleOrderedTasks.length > selectedCount && visibleNotCompleted >= 0}
           isPending={isPending}
           onSelectAllVisible={onSelectAllVisible}
-          onSetPriority={(priority) => onBatchUpdate({ nodeIds: [...selectedIds], priority })}
+          onSetPriority={(priority) => onBatchUpdate({ taskIds: [...selectedIds], priority })}
+          onSetProjectId={(projectId) => onBatchUpdate({ taskIds: [...selectedIds], projectId })}
+          onSetStatusId={(statusId) => onBatchUpdate({ taskIds: [...selectedIds], statusId })}
+          projects={projects}
+          workflowStates={workflowStates}
         />
       </div>
     </FloatingBulkActionBar>

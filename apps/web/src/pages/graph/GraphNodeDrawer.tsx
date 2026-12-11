@@ -1,5 +1,4 @@
 import type {
-  DocumentId,
   DocumentKind,
   SpaceId,
   WorkspaceGraphEdgeKind,
@@ -27,18 +26,18 @@ export interface GraphNodeDrawerProps {
   readonly semanticNeighbors: readonly { readonly node: WorkspaceGraphNode; readonly weight: number }[];
   readonly linkPending: boolean;
   readonly onClose: () => void;
-  readonly onSelectNode: (nodeId: DocumentId) => void;
-  readonly onOpenPrimary: (nodeId: DocumentId) => void;
-  readonly onOpenSplit: (nodeId: DocumentId) => void;
-  readonly onLinkSemantic: (targetDocumentId: DocumentId) => void;
+  readonly onSelectNode: (nodeId: string) => void;
+  readonly onOpenPrimary: (nodeId: string) => void;
+  readonly onOpenSplit: (nodeId: string) => void;
+  readonly onLinkSemantic: (targetNode: WorkspaceGraphNode) => void;
 }
 
 interface GraphDrawerNeighborsProps {
   readonly directNeighbors: GraphNodeDrawerProps["directNeighbors"];
   readonly semanticNeighbors: GraphNodeDrawerProps["semanticNeighbors"];
   readonly linkPending: boolean;
-  readonly onSelectNode: (nodeId: DocumentId) => void;
-  readonly onLinkSemantic: (targetDocumentId: DocumentId) => void;
+  readonly onSelectNode: (nodeId: string) => void;
+  readonly onLinkSemantic: (targetNode: WorkspaceGraphNode) => void;
 }
 
 function GraphDrawerNeighbors({
@@ -97,7 +96,7 @@ function GraphDrawerNeighbors({
                     {t("graph.similarityScore", { percent: Math.round(weight * 100) })}
                   </span>
                 </div>
-                <Button loading={linkPending} onClick={() => onLinkSemantic(node.id)} size="xs" variant="secondary">
+                <Button loading={linkPending} onClick={() => onLinkSemantic(node)} size="xs" variant="secondary">
                   <Link2Icon />
                   <span>{t("graph.linkAction")}</span>
                 </Button>
@@ -144,7 +143,9 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
               {spaceNameMap.get(selectedNode.spaceId) ?? selectedNode.spaceId}
             </Badge>
             <Badge size="sm" variant="secondary">
-              {kindLabels[selectedNode.kind]}
+              {selectedNode.kind
+                ? kindLabels[selectedNode.kind]
+                : t(`entities.${selectedNode.entityType}`)}
             </Badge>
             <span className="text-[11px] text-muted-foreground">
               {t("graph.previewDegree", { count: selectedNode.degree })}
@@ -161,10 +162,12 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
           <ExternalLinkIcon />
           <span>{t("graph.previewOpenPrimary")}</span>
         </Button>
-        <Button className="hidden flex-1 lg:inline-flex" onClick={() => onOpenSplit(selectedNode.id)} size="xs" variant="outline">
-          <Columns2Icon />
-          <span>{t("graph.previewOpenSplit")}</span>
-        </Button>
+        {selectedNode.entityType === "document" ? (
+          <Button className="hidden flex-1 lg:inline-flex" onClick={() => onOpenSplit(selectedNode.id)} size="xs" variant="outline">
+            <Columns2Icon />
+            <span>{t("graph.previewOpenSplit")}</span>
+          </Button>
+        ) : null}
       </div>
 
       <ScrollArea className="min-h-0 flex-1" overscrollContain>

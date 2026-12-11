@@ -6,7 +6,7 @@ import {
   type BatchRollbackResult,
   type DocumentId,
   type DocumentRecord,
-  type HighlightId,
+  type EntityCommentId,
   type OutlineBatchOperation,
   type ReaderTypographyPrefs,
   type SelectionAnchor,
@@ -76,7 +76,7 @@ export interface UseDocumentDetailMutationsOptions {
   readonly onBatchRevisionReady?:
     | ((input: {
         readonly updatedDocument: DocumentRecord;
-        readonly matchedHighlightIds: readonly HighlightId[];
+        readonly matchedCommentIds: readonly EntityCommentId[];
       }) => void)
     | undefined;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
@@ -252,9 +252,10 @@ export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOp
     ensureMaterializedDoc: ensureMaterializedDoc ? () => ensureMaterializedDoc() : undefined,
     onUpdateDraftMeta: options.onUpdateDraftMeta,
   });
-  const highlightMutations = useDocumentHighlightMutations({
+  const commentMutations = useDocumentHighlightMutations({
     t,
     documentId,
+    spaceId: doc?.spaceId,
     setShowAgentDiff: options.setShowAgentDiff,
     setReviewMode: options.setReviewMode,
     onBatchRevisionReady: options.onBatchRevisionReady,
@@ -276,7 +277,7 @@ export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOp
 
   return {
     ...metaMutations,
-    ...highlightMutations,
+    ...commentMutations,
     ...saveAndOutline,
     ...reviewActions,
     ...pinAndCreate,

@@ -3,16 +3,16 @@ import type {
   AskSynthesisDepth,
   DocumentId,
   DocumentSummary,
-  HighlightId,
+  EntityCommentId,
+  ProjectId,
+  ProjectRecord,
   SavedView,
   SemanticSearchMode,
   Space,
+  TaskId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
-  cn,
-  Input,
   SegmentedControl,
   SegmentedControlItem,
   Select,
@@ -22,19 +22,25 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui";
-import { CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import type { OptionDescriptor } from "../shell/domain-labels.ts";
+import {
+  AskContextModeTargetPicker,
+  AskLockedEntitiesBar,
+} from "./AskScopeTargetControls.tsx";
 
 export interface AskScopeFilterState {
   readonly contextMode: AskContextMode;
   readonly selectedSpaceId: string;
+  readonly selectedProjectId: string;
   readonly selectedViewId: string;
   readonly selectedTag: string;
   readonly docSearchQuery: string;
   readonly selectedDocIds: readonly DocumentId[];
-  readonly highlightIds: readonly HighlightId[];
+  readonly selectedTaskIds: readonly TaskId[];
+  readonly selectedProjectIds: readonly ProjectId[];
+  readonly commentIds: readonly EntityCommentId[];
   readonly searchMode: SemanticSearchMode;
   readonly strictGrounded: boolean;
   readonly depth: AskSynthesisDepth;
@@ -43,11 +49,14 @@ export interface AskScopeFilterState {
 export const INITIAL_ASK_SCOPE_STATE: AskScopeFilterState = {
   contextMode: "all",
   selectedSpaceId: "",
+  selectedProjectId: "",
   selectedViewId: "",
   selectedTag: "",
   docSearchQuery: "",
   selectedDocIds: [],
-  highlightIds: [],
+  selectedTaskIds: [],
+  selectedProjectIds: [],
+  commentIds: [],
   searchMode: "hybrid",
   strictGrounded: false,
   depth: "concise",
@@ -65,9 +74,10 @@ function AskModeSelectRow({
     () => [
       { value: "all", label: t("ask.modeAll") },
       { value: "space", label: t("ask.modeSpace") },
+      { value: "project", label: t("ask.modeProject") },
       { value: "tag", label: t("ask.modeTag") },
       { value: "savedView", label: t("ask.modeSavedView") },
-      { value: "documents", label: t("ask.modeDocuments") },
+      { value: "entities", label: t("ask.modeEntities") },
     ],
     [t],
   );
@@ -97,10 +107,17 @@ function AskModeSelectRow({
         <div className="w-40">
           <Select
             onValueChange={(val) => {
-              if (val === "all" || val === "space" || val === "tag" || val === "savedView" || val === "documents") {
+              if (
+                val === "all" ||
+                val === "space" ||
+                val === "project" ||
+                val === "tag" ||
+                val === "savedView" ||
+                val === "entities"
+              ) {
                 onPatchScope({
                   contextMode: val,
-                  ...(val === "documents" ? { strictGrounded: true } : {}),
+                  ...(val === "entities" ? { strictGrounded: true } : {}),
                 });
               }
             }}
@@ -146,63 +163,10 @@ function AskModeSelectRow({
   );
 }
 
-function AskDocumentPicker({
-  docSearchQuery,
-  selectedDocIds,
-  filteredPickDocs,
-  onPatchScope,
-  onToggleDoc,
-}: {
-  readonly docSearchQuery: string;
-  readonly selectedDocIds: readonly DocumentId[];
-  readonly filteredPickDocs: readonly DocumentSummary[];
-  readonly onPatchScope: (patch: Partial<AskScopeFilterState>) => void;
-  readonly onToggleDoc: (docId: DocumentId) => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label={t("ask.pickDocsPlaceholder")}
-          className="flex-1"
-          onChange={(e) => onPatchScope({ docSearchQuery: e.target.value })}
-          placeholder={t("ask.pickDocsPlaceholder")}
-          size="sm"
-          value={docSearchQuery}
-        />
-        <Badge size="sm" variant="secondary">
-          {t("ask.selectedDocsCount", { count: selectedDocIds.length })}
-        </Badge>
-      </div>
-      <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
-        {filteredPickDocs.map((doc) => {
-          const picked = selectedDocIds.includes(doc.id);
-          return (
-            <button
-              aria-pressed={picked}
-              className={cn(
-                "inline-flex max-w-48 cursor-pointer items-center truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                picked
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border bg-background text-foreground hover:bg-muted",
-              )}
-              key={doc.id}
-              onClick={() => onToggleDoc(doc.id)}
-              type="button"
-            >
-              <span className="truncate">{doc.title}</span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function AskScopeControls({
   scope,
   spaces,
+  projects = [],
   savedViews,
   filteredPickDocs,
   onPatchScope,
@@ -210,6 +174,7 @@ export function AskScopeControls({
 }: {
   readonly scope: AskScopeFilterState;
   readonly spaces: readonly Space[];
+  readonly projects?: readonly ProjectRecord[] | undefined;
   readonly savedViews: readonly SavedView[];
   readonly filteredPickDocs: readonly DocumentSummary[];
   readonly onPatchScope: (patch: Partial<AskScopeFilterState>) => void;
@@ -245,63 +210,34 @@ export function AskScopeControls({
         </div>
       </div>
 
-      {scope.highlightIds.length > 0 ? (
-        <div className="flex items-center gap-1.5" data-testid="ask-highlight-scope-badge">
-          <Badge className="gap-1" size="sm" variant="info">
-            <span>{t("ask.lockedHighlightsCount", { count: scope.highlightIds.length })}</span>
-            <button
-              aria-label={t("ask.clearHighlightScopeAria")}
-              className="inline-flex cursor-pointer items-center text-current/80 hover:text-current"
-              onClick={() => onPatchScope({ highlightIds: [] })}
-              type="button"
-            >
-              <CloseIcon className="size-2.5" />
-            </button>
-          </Badge>
-        </div>
-      ) : null}
+      <AskLockedEntitiesBar
+        commentIds={scope.commentIds}
+        onClearComments={() => onPatchScope({ commentIds: [] })}
+        onClearProjects={() => onPatchScope({ selectedProjectIds: [] })}
+        onClearTasks={() => onPatchScope({ selectedTaskIds: [] })}
+        selectedProjectIds={scope.selectedProjectIds}
+        selectedTaskIds={scope.selectedTaskIds}
+      />
 
-      {scope.contextMode === "space" ? (
-        <Select onValueChange={(v) => onPatchScope({ selectedSpaceId: v ?? "" })} value={scope.selectedSpaceId}>
-          <SelectTrigger aria-label={t("ask.pickSpacePlaceholder")} size="sm">
-            <SelectValue placeholder={t("ask.pickSpacePlaceholder")} />
-          </SelectTrigger>
-          <SelectPopup>
-            {spaces.map((space) => <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>)}
-          </SelectPopup>
-        </Select>
-      ) : null}
-
-      {scope.contextMode === "savedView" ? (
-        <Select onValueChange={(v) => onPatchScope({ selectedViewId: v ?? "" })} value={scope.selectedViewId}>
-          <SelectTrigger aria-label={t("ask.pickSavedViewPlaceholder")} size="sm">
-            <SelectValue placeholder={t("ask.pickSavedViewPlaceholder")} />
-          </SelectTrigger>
-          <SelectPopup>
-            {savedViews.map((view) => <SelectItem key={view.id} value={view.id}>{view.name}</SelectItem>)}
-          </SelectPopup>
-        </Select>
-      ) : null}
-
-      {scope.contextMode === "tag" ? (
-        <Input
-          aria-label={t("ask.modeTag")}
-          onChange={(e) => onPatchScope({ selectedTag: e.target.value })}
-          placeholder={t("ask.tagPlaceholder")}
-          size="sm"
-          value={scope.selectedTag}
-        />
-      ) : null}
-
-      {scope.contextMode === "documents" ? (
-        <AskDocumentPicker
-          docSearchQuery={scope.docSearchQuery}
-          filteredPickDocs={filteredPickDocs}
-          onPatchScope={onPatchScope}
-          onToggleDoc={onToggleDoc}
-          selectedDocIds={scope.selectedDocIds}
-        />
-      ) : null}
+      <AskContextModeTargetPicker
+        contextMode={scope.contextMode}
+        docSearchQuery={scope.docSearchQuery}
+        filteredPickDocs={filteredPickDocs}
+        onChangeDocSearch={(docSearchQuery) => onPatchScope({ docSearchQuery })}
+        onChangeTag={(selectedTag) => onPatchScope({ selectedTag })}
+        onSelectProject={(selectedProjectId) => onPatchScope({ selectedProjectId })}
+        onSelectSpace={(selectedSpaceId) => onPatchScope({ selectedSpaceId })}
+        onSelectView={(selectedViewId) => onPatchScope({ selectedViewId })}
+        onToggleDoc={onToggleDoc}
+        projects={projects}
+        savedViews={savedViews}
+        selectedDocIds={scope.selectedDocIds}
+        selectedProjectId={scope.selectedProjectId}
+        selectedSpaceId={scope.selectedSpaceId}
+        selectedTag={scope.selectedTag}
+        selectedViewId={scope.selectedViewId}
+        spaces={spaces}
+      />
     </div>
   );
 }

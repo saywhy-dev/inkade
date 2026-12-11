@@ -1,9 +1,16 @@
-import type { Space, WorkspaceTaskItem } from "@inkade/core";
+import {
+  isTaskCompleted,
+  type ProjectRecord,
+  type Space,
+  type TaskRecord,
+  type WorkflowStateRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
   Checkbox,
+  cn,
   DrawerHeader,
   DrawerTitle,
   Menu,
@@ -16,18 +23,20 @@ import {
 import {
   ArrowRightIcon,
   FileTextIcon,
+  FolderKanbanIcon,
   MoreHorizontalIcon,
   SendIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { getTaskSourceEngineBadgeKey } from "../../shared/task-presenters.ts";
+import { getWorkflowStateCategoryStyle } from "../../shared/task-presenters.ts";
 
 export interface TaskDetailHeaderProps {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
   readonly space?: Space | undefined;
+  readonly project?: ProjectRecord | undefined;
+  readonly workflowState?: WorkflowStateRecord | undefined;
   readonly readonly: boolean;
-  readonly isMarkdownEngine: boolean;
   readonly pending: boolean;
   readonly saveIndicator: "idle" | "saving" | "saved" | "error";
   readonly onRetrySave?: (() => void) | undefined;
@@ -35,11 +44,11 @@ export interface TaskDetailHeaderProps {
   readonly convertingNoteToDoc: boolean;
   readonly confirmingDelete: boolean;
   readonly deleting: boolean;
-  readonly onToggleComplete?: ((item: WorkspaceTaskItem, nextChecked: boolean) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onToggleComplete?: ((task: TaskRecord, nextCompleted: boolean) => void) | undefined;
+  readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onBeforeNavigate: () => void;
   readonly onConvertNoteToDoc?: (() => void) | undefined;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
   readonly onRequestDelete?: (() => void) | undefined;
   readonly onCancelDelete: () => void;
   readonly onConfirmDelete: () => void;
@@ -85,8 +94,7 @@ function TaskDetailSaveStatus({
 }
 
 function TaskDetailMoreActionsMenu({
-  item,
-  isMarkdownEngine,
+  task,
   canConvertNote,
   convertingNoteToDoc,
   onConvertNoteToDoc,
@@ -94,8 +102,7 @@ function TaskDetailMoreActionsMenu({
   onRequestDelete,
 }: Pick<
   TaskDetailHeaderProps,
-  | "item"
-  | "isMarkdownEngine"
+  | "task"
   | "canConvertNote"
   | "convertingNoteToDoc"
   | "onConvertNoteToDoc"
@@ -118,7 +125,7 @@ function TaskDetailMoreActionsMenu({
         <MoreHorizontalIcon className="size-4" />
       </MenuTrigger>
       <MenuPopup align="end">
-        {!isMarkdownEngine && canConvertNote && onConvertNoteToDoc ? (
+        {canConvertNote && onConvertNoteToDoc ? (
           <MenuItem
             data-testid="task-convert-note-to-doc-btn"
             disabled={convertingNoteToDoc}
@@ -129,12 +136,12 @@ function TaskDetailMoreActionsMenu({
           </MenuItem>
         ) : null}
         {onDispatchAde ? (
-          <MenuItem onClick={() => onDispatchAde(item)}>
+          <MenuItem onClick={() => onDispatchAde(task)}>
             <SendIcon />
             <span>{t("document.dispatchAde")}</span>
           </MenuItem>
         ) : null}
-        {!isMarkdownEngine && onRequestDelete ? (
+        {onRequestDelete ? (
           <>
             {onDispatchAde || canConvertNote ? <MenuSeparator /> : null}
             <MenuItem
@@ -153,10 +160,11 @@ function TaskDetailMoreActionsMenu({
 }
 
 export function TaskDetailHeader({
-  item,
+  task,
   space,
+  project,
+  workflowState,
   readonly,
-  isMarkdownEngine,
   pending,
   saveIndicator,
   onRetrySave,
@@ -174,8 +182,9 @@ export function TaskDetailHeader({
   onConfirmDelete,
 }: TaskDetailHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
-  const showMoreMenu = !readonly && (canConvertNote || onDispatchAde || (!isMarkdownEngine && onRequestDelete));
+  const completed = isTaskCompleted(task);
+  const showMoreMenu = !readonly && (canConvertNote || onDispatchAde || onRequestDelete);
+  const wfStyle = getWorkflowStateCategoryStyle(workflowState?.category);
 
   return (
     <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
@@ -184,41 +193,44 @@ export function TaskDetailHeader({
           {onToggleComplete ? (
             <Checkbox
               aria-label={t("tasks.detailTitle")}
-              checked={item.node.checked === true}
+              checked={completed}
               disabled={readonly}
-              onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))}
+              onCheckedChange={(checked) => onToggleComplete(task, Boolean(checked))}
             />
           ) : null}
           <DrawerTitle className="sr-only">{t("tasks.detailTitle")}</DrawerTitle>
-          <Badge size="sm" variant="secondary">
-            {t(sourceBadgeKey)}
-          </Badge>
+          {task.taskKey ? (
+            <Badge className="font-mono" size="sm" variant="secondary">
+              {task.taskKey}
+            </Badge>
+          ) : null}
+          {workflowState ? (
+            <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium", wfStyle.pillClass)}>
+              <span aria-hidden="true" className={cn("size-1.5 rounded-full", wfStyle.dotClass)} />
+              <span>{workflowState.name}</span>
+            </span>
+          ) : null}
           {space ? (
             <span className="hidden min-w-0 items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
               <SpaceIcon color={space.color} icon={space.icon} size="xs" />
               <span className="max-w-20 truncate">{space.name}</span>
             </span>
           ) : null}
-          {onJumpToContext ? (
+          {project && onJumpToContext ? (
             <button
               className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               onClick={() => {
                 onBeforeNavigate();
-                onJumpToContext(item);
+                onJumpToContext(task);
               }}
-              title={t("tasks.jumpToContext")}
+              title={project.name}
               type="button"
             >
-              <FileTextIcon className="size-3 shrink-0" />
-              <span className="max-w-36 truncate">{item.document.title}</span>
+              <FolderKanbanIcon className="size-3 shrink-0" />
+              <span className="max-w-28 truncate">{project.name}</span>
               <ArrowRightIcon className="size-3 shrink-0 opacity-70" />
             </button>
-          ) : (
-            <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <FileTextIcon className="size-3 shrink-0" />
-              <span className="max-w-36 truncate">{item.document.title}</span>
-            </span>
-          )}
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -227,17 +239,16 @@ export function TaskDetailHeader({
             <TaskDetailMoreActionsMenu
               canConvertNote={canConvertNote}
               convertingNoteToDoc={convertingNoteToDoc}
-              isMarkdownEngine={isMarkdownEngine}
-              item={item}
               onConvertNoteToDoc={onConvertNoteToDoc}
               onDispatchAde={onDispatchAde}
               onRequestDelete={onRequestDelete}
+              task={task}
             />
           ) : null}
         </div>
       </div>
 
-      {confirmingDelete && !readonly && !isMarkdownEngine ? (
+      {confirmingDelete && !readonly ? (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs">
           <span className="font-medium text-destructive-text">{t("tasks.deleteTask")}</span>
           <div className="flex items-center gap-1.5">

@@ -154,7 +154,7 @@ function DispatchAdeFormBody({
           availableHosts={ctx.knownHosts}
           documents={ctx.composerDocuments}
           initialMentionedDocs={ctx.initialMentionedDocs}
-          key={target ? `${target.documentId}:${target.nodeId ?? "doc"}` : "empty"}
+          key={target ? `${target.target.entityType}:${target.target.entityId}:${target.nodeId ?? "entity"}` : "empty"}
           onAdeKindChange={onAdeKindChange}
           onSubmit={onSubmit}
           scopeSummary={ctx.scopeSummary}

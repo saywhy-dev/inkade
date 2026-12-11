@@ -176,7 +176,7 @@ describe("@inkade/i18n", () => {
     expect(t("library.surfaceHighlightsTab")).toBe("高亮");
     expect(t("library.highlightsCountLabel", { count: 3 })).toBe("3 条高亮");
     expect(t("sync.orphanedHighlightBadge")).toBe("游离高亮");
-    expect(t("ask.lockedHighlightsCount", { count: 2 })).toBe("已锁定 2 条高亮");
+    expect(t("ask.lockedCommentsCount", { count: 2 })).toBe("已锁定 2 条批注");
     expect(t("inspector.title")).toBe("检查器");
     expect(t("inspector.closeAria")).toBe("关闭检查器");
     expect(t("connect.statPacks")).toBe("上下文包");

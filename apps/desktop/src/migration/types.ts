@@ -1,33 +1,42 @@
 import type {
+  AdeThreadBinding,
   AttachmentId,
   AttachmentRecord,
-  CreateDocumentHighlightInput,
-  CreateDocumentInput,
-  CreateDocumentTemplateInput,
-  CreateSavedViewInput,
-  CreateSpaceInput,
-  DocumentHighlight,
+  CalendarEventCacheRecord,
+  ContextPack,
+  CreateDocumentArtifactInput,
+  CreateTaskReminderInput,
+  DocumentArtifact,
+  DocumentAsset,
   DocumentId,
   DocumentRecord,
   DocumentTemplate,
-  HighlightComment,
+  EntityAttachmentRecord,
+  EntityCommentRecord,
+  EntityLinkRecord,
+  EntityPropertySchema,
+  EntityTagRecord,
+  FocusSessionRecord,
   OutlineNode,
-  OutlineNodeId,
+  ProjectMilestoneRecord,
+  ProjectRecord,
   PropertyFieldDefinition,
   SavedView,
-  SavedViewFilter,
   Space,
-  SpacePropertySchema,
+  SpaceId,
+  SYNC_CLASS_A_ENTITY_TYPES,
   SyncBlobChunkUploadResult,
   SyncEntityType,
-  SyncMutationEnvelope,
-  SyncMutationOp,
-  SyncOutlineBatchOperation,
   SyncPullRequest,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
+  TaskId,
+  TaskRecord,
+  TaskReminderRecord,
+  UploadPdfWorkspaceResult,
   UserPreferences,
+  WorkflowStateRecord,
   Workspace,
   WorkspaceId,
   WorkspaceTagMeta,
@@ -76,7 +85,7 @@ export interface MigrationClientLike {
     upload(input: {
       readonly id?: AttachmentId | undefined;
       readonly sha256?: string | undefined;
-      readonly documentId?: DocumentId | undefined;
+      readonly documentId?: DocumentId | null | undefined;
       readonly filename: string;
       readonly mimeType?: string | undefined;
       readonly data: Uint8Array;
@@ -94,6 +103,42 @@ export interface MigrationClientLike {
       readonly userId: string | null;
     }>;
   } | undefined;
+  readonly documents?: {
+    attestOwner(
+      documentId: DocumentId,
+      input?: {
+        readonly expectedVersion?: number | undefined;
+        readonly expectedContentHash?: string | undefined;
+      },
+    ): Promise<DocumentRecord>;
+  } | undefined;
+  readonly tasks?: {
+    createReminder(taskId: TaskId, input: CreateTaskReminderInput): Promise<TaskReminderRecord>;
+  } | undefined;
+  readonly artifacts?: {
+    create(
+      documentId: DocumentId,
+      input: CreateDocumentArtifactInput,
+    ): Promise<{
+      readonly artifact: DocumentArtifact;
+      readonly fenceMarkdown: string;
+    }>;
+  } | undefined;
+  readonly pdf?: {
+    upload(input: {
+      readonly file: Blob;
+      readonly filename?: string | undefined;
+      readonly spaceId?: SpaceId | undefined;
+      readonly title?: string | undefined;
+      readonly documentId?: DocumentId | undefined;
+      readonly tags?: readonly string[] | undefined;
+    }): Promise<UploadPdfWorkspaceResult>;
+  } | undefined;
+}
+
+export interface AssignedTaskFieldsEntry {
+  readonly sequenceNumber: number | null;
+  readonly taskKey: string | null;
 }
 
 export interface MigrationCheckpoint {
@@ -107,19 +152,58 @@ export interface MigrationCheckpoint {
   readonly completedAttachmentIds: readonly string[];
   readonly skippedAttachmentIds: readonly string[];
   readonly nextClientSeq: number;
+  readonly assignedTaskFields?: Readonly<Record<string, AssignedTaskFieldsEntry>> | undefined;
 }
 
+export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES)[number];
+
 export interface MigratedEntitiesBreakdown {
+  readonly workspaces: number;
   readonly spaces: number;
-  readonly propertySchemas: number;
-  readonly templates: number;
+  readonly workflowStates: number;
+  readonly projects: number;
+  readonly projectMilestones: number;
   readonly documents: number;
   readonly outlineNodes: number;
-  readonly highlights: number;
-  readonly highlightComments: number;
+  readonly tasks: number;
+  readonly entityTags: number;
+  readonly entityComments: number;
+  readonly entityLinks: number;
+  readonly entityAttachments: number;
+  readonly entityPropertySchemas: number;
+  readonly documentTemplates: number;
   readonly savedViews: number;
-  readonly workspaceTags?: number | undefined;
-  readonly preferences: number;
+  readonly workspaceTags: number;
+  readonly userPreferences: number;
+  readonly attachments?: number | undefined;
+  readonly taskReminders?: number | undefined;
+  readonly documentAssets?: number | undefined;
+  readonly documentArtifacts?: number | undefined;
+}
+
+export interface EntityTypeReconciliationEntry {
+  readonly entityType: SyncEntityType;
+  readonly syncClass: "A" | "B";
+  readonly sourcePulled: number;
+  readonly sourceActive: number;
+  readonly mappedToExisting: number;
+  readonly targetExpected: number;
+  readonly targetPushed: number;
+  readonly targetVerified: number;
+  readonly matched: boolean;
+  readonly missingIds?: readonly string[] | undefined;
+  readonly detail?: string | undefined;
+}
+
+export interface MigrationReconciliationReport {
+  readonly verified: boolean;
+  readonly protocolVersion: number;
+  readonly entityTypeManifestHash: string;
+  readonly totalSourceActive: number;
+  readonly totalTargetExpected: number;
+  readonly totalTargetPushed: number;
+  readonly totalTargetVerified: number;
+  readonly byEntityType: Readonly<Record<SyncEntityType, EntityTypeReconciliationEntry>>;
 }
 
 export interface MigrateLocalToRemoteInput {
@@ -139,6 +223,8 @@ export interface MigrateLocalToRemoteResult {
   readonly remappedIdsCount: number;
   readonly migratedEntities: number;
   readonly migratedEntitiesByType: MigratedEntitiesBreakdown;
+  readonly reconciliation: MigrationReconciliationReport;
+  readonly assignedTaskFields: Readonly<Record<string, AssignedTaskFieldsEntry>>;
   readonly uploadedAttachments: number;
   readonly skippedAttachments: number;
   readonly warnings: readonly string[];
@@ -150,6 +236,9 @@ export type MigrationErrorCode =
   | "REMOTE_WORKSPACE_NOT_EMPTY"
   | "SYNC_PULL_CURSOR_STALL"
   | "SYNC_MUTATION_REJECTED"
+  | "SYNC_PROTOCOL_MISMATCH"
+  | "UNKNOWN_ENTITY_TYPE"
+  | "RECONCILIATION_MISMATCH"
   | "MIGRATION_STEP_FAILED";
 
 export class LocalToRemoteMigrationError extends Error {
@@ -178,16 +267,30 @@ export interface PulledPreferencesEntry {
 export interface PulledWorkspaceBundle {
   readonly workspace: Workspace | null;
   readonly spaces: readonly Space[];
-  readonly spacePropertySchemas: readonly SpacePropertySchema[];
-  readonly templates: readonly DocumentTemplate[];
+  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly projects: readonly ProjectRecord[];
+  readonly projectMilestones: readonly ProjectMilestoneRecord[];
   readonly documents: readonly DocumentRecord[];
   readonly outlineNodes: readonly OutlineNode[];
-  readonly highlights: readonly DocumentHighlight[];
-  readonly highlightComments: readonly HighlightComment[];
+  readonly tasks: readonly TaskRecord[];
+  readonly entityTags: readonly EntityTagRecord[];
+  readonly entityComments: readonly EntityCommentRecord[];
+  readonly entityLinks: readonly EntityLinkRecord[];
+  readonly entityAttachments: readonly EntityAttachmentRecord[];
+  readonly entityPropertySchemas: readonly EntityPropertySchema[];
+  readonly templates: readonly DocumentTemplate[];
   readonly savedViews: readonly SavedView[];
   readonly workspaceTags: readonly WorkspaceTagMeta[];
   readonly preferences: readonly PulledPreferencesEntry[];
   readonly attachments: readonly AttachmentRecord[];
+  readonly documentAssets: readonly DocumentAsset[];
+  readonly documentArtifacts: readonly DocumentArtifact[];
+  readonly threadBindings: readonly AdeThreadBinding[];
+  readonly calendarEvents: readonly CalendarEventCacheRecord[];
+  readonly contextPacks: readonly ContextPack[];
+  readonly taskReminders: readonly TaskReminderRecord[];
+  readonly focusSessions: readonly FocusSessionRecord[];
+  readonly idsByType: Readonly<Record<SyncEntityType, ReadonlySet<string>>>;
 }
 
 export interface MutableMigrationState {
@@ -200,13 +303,24 @@ export interface MutableMigrationState {
   readonly completedMutationIds: Set<string>;
   readonly completedAttachmentIds: Set<string>;
   readonly skippedAttachmentIds: Set<string>;
+  readonly assignedTaskFields: Map<string, AssignedTaskFieldsEntry>;
+  readonly mappedExistingIdsByType: Map<SyncEntityType, Set<string>>;
+  readonly expectedRemoteIdsByType: Map<SyncEntityType, Set<string>>;
+  readonly pushedCountByType: Map<SyncEntityType, number>;
   nextClientSeq: number;
 }
 
 export interface MigrationRemapPlan {
   readonly spaceSlugByLocalId: ReadonlyMap<string, string>;
+  readonly projectSlugByLocalId: ReadonlyMap<string, string>;
+  readonly projectKeyPrefixByLocalId: ReadonlyMap<string, string>;
+  readonly workflowStateNameByLocalId: ReadonlyMap<string, string>;
+  readonly workflowStatePositionByLocalId: ReadonlyMap<string, number>;
+  readonly workflowStateIsDefaultByLocalId: ReadonlyMap<string, boolean>;
+  readonly mergedSchemaFieldsByLocalId: ReadonlyMap<string, readonly PropertyFieldDefinition[]>;
   readonly skipSpaceIds: ReadonlySet<string>;
   readonly skipCreateDocumentIds: ReadonlySet<string>;
+  readonly skipWorkflowStateIds: ReadonlySet<string>;
 }
 
 export interface MigrationContext {
@@ -220,21 +334,3 @@ export interface MigrationContext {
   readonly isResuming: boolean;
   readonly remapPlan: MigrationRemapPlan;
 }
-
-/** Re-exported type aliases used by tier builders to keep signatures concise. */
-export type { AttachmentId, DocumentId, OutlineNodeId, WorkspaceId };
-export type {
-  CreateDocumentHighlightInput,
-  CreateDocumentInput,
-  CreateDocumentTemplateInput,
-  CreateSavedViewInput,
-  CreateSpaceInput,
-  DocumentRecord,
-  OutlineNode,
-  PropertyFieldDefinition,
-  SavedViewFilter,
-  SpacePropertySchema,
-  SyncMutationEnvelope,
-  SyncMutationOp,
-  SyncOutlineBatchOperation,
-};

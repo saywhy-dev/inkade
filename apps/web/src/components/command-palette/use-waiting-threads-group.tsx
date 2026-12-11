@@ -1,4 +1,12 @@
-import type { AdeThreadBinding, DocumentId, DocumentSummary } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  isPlainRecord,
+  type AdeThreadBinding,
+  type DocumentId,
+  type DocumentSummary,
+} from "@inkade/core";
 import { ChatCodeIcon } from "@inkade/ui/icons";
 import { useMemo } from "react";
 import type { CommandPaletteGroup } from "./CommandPalette.tsx";
@@ -43,11 +51,39 @@ export function useWaitingThreadsGroup({
           icon: <ChatCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
           alwaysShow: true,
           onSelect: () => {
-            const doc = docById.get(b.documentId);
+            if (b.target.entityType === "project") {
+              void navigate({ to: "/projects/$projectId", params: { projectId: asProjectId(b.target.entityId) } });
+              return;
+            }
+            if (b.target.entityType === "task") {
+              void navigate({ to: "/tasks" });
+              return;
+            }
+            const anchorDocId =
+              b.target.entityType === "document"
+                ? asDocumentId(b.target.entityId)
+                : isPlainRecord(b.anchor) && typeof b.anchor.documentId === "string"
+                  ? asDocumentId(b.anchor.documentId)
+                  : null;
+            const anchorNodeId =
+              b.target.entityType === "outline_node"
+                ? asOutlineNodeId(b.target.entityId)
+                : isPlainRecord(b.anchor) && typeof b.anchor.nodeId === "string"
+                  ? asOutlineNodeId(b.anchor.nodeId)
+                  : undefined;
+            if (!anchorDocId) {
+              void navigate({ to: "/threads" });
+              return;
+            }
+            const doc = docById.get(anchorDocId);
             if (doc?.kind === "outline" && doc.dailyDate) {
-              void navigate({ to: "/daily/$date", params: { date: doc.dailyDate }, search: b.nodeId ? { nodeId: b.nodeId } : {} });
+              void navigate({
+                to: "/daily/$date",
+                params: { date: doc.dailyDate },
+                search: anchorNodeId ? { nodeId: anchorNodeId } : {},
+              });
             } else {
-              void navigate({ to: "/docs/$docId", params: { docId: b.documentId } });
+              void navigate({ to: "/docs/$docId", params: { docId: anchorDocId } });
             }
           },
         },

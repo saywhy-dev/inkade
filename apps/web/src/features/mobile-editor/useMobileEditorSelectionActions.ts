@@ -1,6 +1,6 @@
 import type {
   AdeThreadBinding,
-  HighlightId,
+  EntityCommentId,
   MobileCanvasSelectionState,
   MobileCanvasTrigger,
   MobileSelectionIntent,
@@ -83,13 +83,15 @@ export function useMobileEditorHostCallbacks(
   }, []);
 
   const handleOpenMarginaliaSheet = useCallback(
-    (highlightId?: HighlightId): void => {
+    (commentId?: EntityCommentId): void => {
       const { state: current } = latestRef.current;
       if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
       postMobileCanvasMessage({
         kind: "open_marginalia_sheet",
         documentId: current.documentId,
-        ...(highlightId ? { highlightId } : {}),
+        entityType: "document",
+        entityId: current.documentId,
+        ...(commentId ? { commentId } : {}),
       });
     },
     [latestRef],

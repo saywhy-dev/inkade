@@ -1,5 +1,6 @@
 import {
   TASK_PRIORITIES,
+  type ProjectId,
   type SpaceId,
   type TaskPriority,
 } from "@inkade/core";
@@ -16,6 +17,7 @@ import {
   CalendarIcon,
   FileTextIcon,
   FlagIcon,
+  FolderKanbanIcon,
   HashtagIcon,
   LayoutFreeformIcon,
   TextSquareIcon,
@@ -117,6 +119,44 @@ export function SpaceChip({ selectedSpaceId }: { readonly selectedSpaceId: Space
         </Button>
       }
       value={selectedSpaceId}
+    />
+  );
+}
+
+export function ProjectChip(): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  if (draft.activeProjects.length === 0) return null;
+  const selectedProject = draft.activeProjects.find((p) => p.id === draft.projectId) ?? null;
+
+  return (
+    <EntityPickerPopover<ProjectId>
+      align="start"
+      onChange={(val) =>
+        draft.form.setValue("projectId", val === draft.projectId ? "" : val, { shouldDirty: true })
+      }
+      options={draft.activeProjects.map((project) => ({
+        value: project.id,
+        label: project.name,
+        description: project.keyPrefix,
+        icon: <FolderKanbanIcon className="size-3.5 text-muted-foreground" />,
+      }))}
+      side="top"
+      trigger={
+        <Button
+          aria-label={t("entities.project")}
+          data-testid="quick-capture-project-picker"
+          size="xs"
+          type="button"
+          variant={selectedProject ? "secondary" : "outline"}
+        >
+          <FolderKanbanIcon className="size-3" />
+          <span className="max-w-28 truncate">
+            {selectedProject ? selectedProject.name : t("entities.project")}
+          </span>
+        </Button>
+      }
+      value={selectedProject?.id ?? null}
     />
   );
 }

@@ -7,11 +7,11 @@ import type {
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
-  SendHighlightToAgentResult,
   Space,
   SpaceId,
   SubmitArtifactCommentInput,
 } from "@inkade/core";
+import type { DispatchEntityCommentResponse } from "@inkade/sdk";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
@@ -82,7 +82,7 @@ export interface InboxDocumentDetailProps {
   readonly onTrash: (docId: DocumentId) => void;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
   readonly onSubmitArtifactComment?:
-    | ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>)
+    | ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResponse>)
     | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
 }
@@ -125,8 +125,9 @@ function InboxDocumentBodySection({
         agentActions={{
           onAskAgent: (anchor) =>
             props.onDispatchTarget({
-              documentId: props.fullDoc!.id,
-              documentTitle: props.fullDoc!.title,
+              target: { entityType: "document", entityId: props.fullDoc!.id },
+              spaceId: props.fullDoc!.spaceId,
+              title: props.fullDoc!.title,
               selectionAnchor: anchor,
               excerpt: anchor.quote,
               defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),

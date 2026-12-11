@@ -1,11 +1,14 @@
 import type {
+  EntityType,
+  ProjectId,
   PropertyFieldDefinition,
   PropertyFieldType,
+  PropertySchemaScopeType,
   SpaceId,
   TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -15,6 +18,8 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  SegmentedControl,
+  SegmentedControlItem,
 } from "@inkade/ui";
 import { DatabaseIcon, PlusIcon, SaveIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -204,21 +209,59 @@ export interface SpaceSchemaDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly spaceId: SpaceId;
   readonly spaceName: string;
+  readonly entityType?: EntityType | undefined;
+  readonly projectId?: ProjectId | undefined;
   readonly templateId?: TemplateId | undefined;
   readonly readOnly?: boolean | undefined;
 }
+
+const DIALOG_ENTITY_TYPE_OPTIONS = ["document", "task", "project"] as const;
 
 export function SpaceSchemaDialog({
   open,
   onOpenChange,
   spaceId,
   spaceName,
+  entityType: initialEntityType,
+  projectId,
   templateId,
   readOnly = false,
 }: SpaceSchemaDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const schemaQuery = useInkadeSpaceSchema(open ? spaceId : undefined, templateId);
-  const upsertMutation = useUpsertSpaceSchemaMutation({
+  const [selectedEntityType, setSelectedEntityType] = useState<EntityType>(
+    initialEntityType ?? "document",
+  );
+  useEffect(() => {
+    if (open) setSelectedEntityType(initialEntityType ?? "document");
+  }, [initialEntityType, open]);
+
+  const allowEntitySwitch = !templateId && initialEntityType === undefined;
+  const entityType: EntityType = allowEntitySwitch
+    ? selectedEntityType
+    : (initialEntityType ?? "document");
+
+  let scopeType: PropertySchemaScopeType = "space";
+  let scopeId: string = spaceId;
+  if (templateId) {
+    scopeType = "template";
+    scopeId = templateId;
+  } else if (projectId) {
+    scopeType = "project";
+    scopeId = projectId;
+  }
+
+  const schemasQuery = useInkadePropertySchemas(
+    { entityType, scopeType, scopeId },
+    { enabled: open },
+  );
+  const currentFields = useMemo(() => {
+    const matched = (schemasQuery.data ?? []).find(
+      (s) => s.entityType === entityType && s.scopeType === scopeType && s.scopeId === scopeId,
+    );
+    return matched?.fields ?? EMPTY_SCHEMA_FIELDS;
+  }, [entityType, schemasQuery.data, scopeId, scopeType]);
+
+  const upsertMutation = useUpsertPropertySchemaMutation({
     onSuccess: () => {
       inkadeNotifier.success(t("schema.savedToast"));
       onOpenChange(false);
@@ -238,15 +281,35 @@ export function SpaceSchemaDialog({
           </DialogTitle>
           <DialogDescription>{t("schema.drawerSubtitle")}</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="max-h-[70vh] overflow-y-auto">
+        <DialogPanel className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          {allowEntitySwitch ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("settings.allowedEntityTypesLabel")}
+              </span>
+              <SegmentedControl size="sm">
+                {DIALOG_ENTITY_TYPE_OPTIONS.map((kind) => (
+                  <SegmentedControlItem
+                    data-testid={`schema-dialog-entity-${kind}`}
+                    key={kind}
+                    onClick={() => setSelectedEntityType(kind)}
+                    pressed={entityType === kind}
+                  >
+                    {t(`entities.${kind}`)}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </div>
+          ) : null}
           <SpaceSchemaEditor
-            fields={schemaQuery.data?.fields ?? EMPTY_SCHEMA_FIELDS}
+            fields={currentFields}
             onSave={async (nextFields) => {
               await upsertMutation.mutateAsync({
+                entityType,
+                scopeType,
+                scopeId,
                 spaceId,
-                input: templateId
-                  ? { templateId, fields: [...nextFields] }
-                  : { fields: [...nextFields] },
+                fields: [...nextFields],
               });
             }}
             readOnly={readOnly}

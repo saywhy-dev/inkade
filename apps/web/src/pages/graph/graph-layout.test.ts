@@ -10,14 +10,14 @@ describe("graph-layout & theme palette resolution", () => {
     const spaceColorMap = new Map<SpaceId, string>([[spaceA, "#123456"]]);
 
     const nodes: WorkspaceGraphNode[] = [
-      { id: asDocumentId("doc_1"), slug: "root-architecture-notes", title: "Root architecture notes", kind: "article", spaceId: spaceA, degree: 4, tags: ["arch"], updatedAt: "2026-12-01T00:00:00.000Z" },
-      { id: asDocumentId("doc_2"), slug: "query-engine-benchmarks", title: "Query engine benchmarks", kind: "outline", spaceId: spaceA, degree: 1, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
-      { id: asDocumentId("doc_3"), slug: "web-gl-canvas-pipeline", title: "WebGL canvas pipeline", kind: "clip", spaceId: spaceA, degree: 2, tags: ["ui"], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_1"), entityType: "document", slug: "root-architecture-notes", title: "Root architecture notes", kind: "article", spaceId: spaceA, degree: 4, tags: ["arch"], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_2"), entityType: "document", slug: "query-engine-benchmarks", title: "Query engine benchmarks", kind: "outline", spaceId: spaceA, degree: 1, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_3"), entityType: "document", slug: "web-gl-canvas-pipeline", title: "WebGL canvas pipeline", kind: "clip", spaceId: spaceA, degree: 2, tags: ["ui"], updatedAt: "2026-12-01T00:00:00.000Z" },
     ];
     const edges: WorkspaceGraphEdge[] = [
-      { id: "edge_explicit", source: nodes[0]!.id, target: nodes[1]!.id, kind: "explicit", weight: 1 },
-      { id: "edge_semantic", source: nodes[1]!.id, target: nodes[2]!.id, kind: "semantic", weight: 0.85 },
-      { id: "edge_mirror", source: nodes[0]!.id, target: nodes[2]!.id, kind: "mirror", weight: 1 },
+      { id: "edge_explicit", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[1]!.id, kind: "explicit", weight: 1 },
+      { id: "edge_semantic", sourceType: "document", source: nodes[1]!.id, targetType: "document", target: nodes[2]!.id, kind: "semantic", weight: 0.85 },
+      { id: "edge_mirror", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[2]!.id, kind: "mirror", weight: 1 },
     ];
 
     const graph = buildGraphologyInstance(nodes, edges, palette, spaceColorMap);

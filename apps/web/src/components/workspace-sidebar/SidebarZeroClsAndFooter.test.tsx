@@ -39,6 +39,7 @@ const SPACE = makeTestSpace({ id: asSpaceId("spc_cls"), name: "CLS Space", color
 const VIEW: SavedView = {
   id: asSavedViewId("sv_cls"),
   workspaceId: asWorkspaceId("ws_default"),
+  targetEntityType: "document",
   name: "Saved CLS View",
   icon: "Bookmark",
   color: "rose",
@@ -324,7 +325,7 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
                 allowedSpaceIds: "*",
                 includeDescendants: true,
                 tagAllowlist: null,
-                allowedKinds: null,
+                allowedEntityTypes: null,
                 denyHardDelete: false,
               },
               workspaces: [

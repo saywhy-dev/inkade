@@ -3,6 +3,7 @@ import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import {
   useInkadeClient,
   useInkadeDocuments,
+  useInkadeProjects,
   useInkadeTemplates,
   useLocalFirstCreateDocument,
 } from "@inkade/sdk/react";
@@ -55,6 +56,7 @@ function assembleQuickCaptureContext(params: {
   readonly ui: CaptureUiState;
   readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
   readonly activeSpaces: readonly Space[];
+  readonly activeProjects: ReturnType<typeof useInkadeProjects>["data"] extends infer T ? NonNullable<T> : never;
   readonly defaultInboxSpaceId: NonNullable<ReturnType<typeof resolveDefaultInboxSpaceId>>;
   readonly defaultWritableSpaceId: ReturnType<typeof resolveDefaultWritableSpaceId>;
   readonly composerDocs: NonNullable<ReturnType<typeof useInkadeDocuments>["data"]>;
@@ -85,6 +87,7 @@ function assembleQuickCaptureContext(params: {
       mode: values.mode,
       target: CAPTURE_TARGET_BY_MODE[values.mode],
       spaceId: values.spaceId,
+      projectId: values.projectId,
       title: values.title,
       text: values.text,
       sourceUrl: values.sourceUrl,
@@ -97,6 +100,7 @@ function assembleQuickCaptureContext(params: {
       docKind: values.docKind,
       templateId: values.templateId,
       activeSpaces: params.activeSpaces,
+      activeProjects: params.activeProjects,
       defaultInboxSpaceId: params.defaultInboxSpaceId,
       defaultWritableSpaceId: params.defaultWritableSpaceId,
       composerDocs: params.composerDocs,
@@ -162,8 +166,13 @@ function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: Q
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const routePresetMode = useMemo(() => resolveRoutePresetMode(pathname), [pathname]);
   const docsQuery = useInkadeDocuments({ limit: BOUNDED_COMPOSER_DOCS_LIMIT }, { enabled: open });
+  const projectsQuery = useInkadeProjects({}, { enabled: open });
   const templatesQuery = useInkadeTemplates(undefined, { enabled: open });
   const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
+  const activeProjects = useMemo(
+    () => (projectsQuery.data ?? []).filter((p) => p.archivedAt === null),
+    [projectsQuery.data],
+  );
   const composerDocs = useMemo(() => (docsQuery.data ?? []).filter((doc) => doc.trashedAt === null), [docsQuery.data]);
   const defaultInboxSpaceId = useMemo(() => resolveDefaultInboxSpaceId(activeSpaces) ?? asSpaceId("spc_inbox"), [activeSpaces]);
   const defaultWritableSpaceId = useMemo(() => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId), [activeSpaces, prefill?.spaceId]);
@@ -171,7 +180,7 @@ function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: Q
     () => (templatesQuery.data ?? []).map((tpl) => ({ id: tpl.id, name: tpl.name, description: tpl.description, contentMarkdown: tpl.contentMarkdown })),
     [templatesQuery.data],
   );
-  return { routePresetMode, activeSpaces, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
+  return { routePresetMode, activeSpaces, activeProjects, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
 }
 
 /**

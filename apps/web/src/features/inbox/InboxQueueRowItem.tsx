@@ -1,7 +1,7 @@
 import {
   formatRelativeTime,
   type AgentPendingApproval,
-  type InboxFeedHighlightReplyItem,
+  type InboxFeedCommentReplyItem,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -19,7 +19,7 @@ import {
   EmptyTitle,
   TagList,
 } from "@inkade/ui";
-import { ArrowUpRightIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
+import { ArrowUpRightIcon, ChatIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { MasterListRow } from "../shell/MasterListPane.tsx";
@@ -305,13 +305,13 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
   );
 }
 
-/** Compact row card for unified `highlight_reply` feed events (quote + reply snippet + direct jump). */
-export function InboxHighlightReplyRowItem({
+/** Compact row card for unified `comment_reply` feed events (quote + reply snippet + direct jump). */
+export function InboxCommentReplyRowItem({
   reply,
-  onOpenHighlight,
+  onOpenComment,
 }: {
-  readonly reply: InboxFeedHighlightReplyItem;
-  readonly onOpenHighlight: (reply: InboxFeedHighlightReplyItem) => void;
+  readonly reply: InboxFeedCommentReplyItem;
+  readonly onOpenComment: (reply: InboxFeedCommentReplyItem) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
@@ -328,27 +328,32 @@ export function InboxHighlightReplyRowItem({
     <MasterListRow
       as="button"
       className="rounded-lg border border-border/60 bg-background/90 hover:bg-muted/50"
-      data-inbox-kind="highlight_reply"
-      data-testid={`inbox-highlight-reply-${reply.id}`}
+      data-inbox-kind="comment_reply"
+      data-testid={`inbox-comment-reply-${reply.id}`}
       density="comfortable"
-      onClick={() => onOpenHighlight(reply)}
+      onClick={() => onOpenComment(reply)}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", reply.isRead ? "bg-muted-foreground/35" : "bg-primary")} />
-          <HighlighterIcon className="size-3.5 shrink-0 text-amber-500" />
-          <DocumentKindIcon kind={reply.documentKind} size="xs" />
+          {reply.anchorKind === "text_quote" ? (
+            <HighlighterIcon className="size-3.5 shrink-0 text-amber-500" />
+          ) : (
+            <ChatIcon className="size-3.5 shrink-0 text-primary" />
+          )}
           <span className={cn("truncate text-xs text-foreground", reply.isRead ? "font-medium" : "font-semibold")}>
-            {reply.documentTitle || t("common.untitled")}
+            {reply.targetTitle || t("common.untitled")}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {reply.highlightStatus === "resolved" && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+          {reply.commentStatus === "resolved" && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
           <span className="font-mono text-[10px] text-muted-foreground tabular-nums">{formatRelativeTime(reply.updatedAt, { locale })}</span>
           <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
         </div>
       </div>
-      <p className="line-clamp-1 border-l-2 border-amber-500/50 pl-2 text-[11px] italic text-muted-foreground">{quoteLabel}</p>
+      {reply.quote.trim() ? (
+        <p className="line-clamp-1 border-l-2 border-amber-500/50 pl-2 text-[11px] italic text-muted-foreground">{quoteLabel}</p>
+      ) : null}
       <p className="line-clamp-1 pl-3.5 text-xs text-foreground/85">
         <span className="font-medium text-foreground">{authorLabel}: </span>
         <span>{reply.bodyMarkdown}</span>

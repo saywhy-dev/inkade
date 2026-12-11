@@ -3,8 +3,10 @@ import type { DailyFocusRailTaskEntry } from "./types.ts";
 
 export type { DailyFocusRailTaskEntry };
 
+export type DailyScheduleBucketKey = TaskScheduleSlot | "unslotted";
+
 export interface VisibleScheduleGroup {
-  readonly slot: TaskScheduleSlot;
+  readonly slot: DailyScheduleBucketKey;
   readonly entries: readonly DailyFocusRailTaskEntry[];
 }
 
@@ -14,18 +16,18 @@ export type DailyScheduleSlotLabelKey =
   | "daily.scheduleSlotEvening"
   | "daily.scheduleSlotToday";
 
-const DAILY_SCHEDULE_SLOT_LABEL_KEYS: Readonly<Record<TaskScheduleSlot, DailyScheduleSlotLabelKey>> = {
+const DAILY_SCHEDULE_SLOT_LABEL_KEYS: Readonly<Record<DailyScheduleBucketKey, DailyScheduleSlotLabelKey>> = {
   morning: "daily.scheduleSlotMorning",
   afternoon: "daily.scheduleSlotAfternoon",
   evening: "daily.scheduleSlotEvening",
-  today: "daily.scheduleSlotToday",
+  unslotted: "daily.scheduleSlotToday",
 };
 
-export function getDailyScheduleSlotLabelKey(slot: TaskScheduleSlot): DailyScheduleSlotLabelKey {
+export function getDailyScheduleSlotLabelKey(slot: DailyScheduleBucketKey): DailyScheduleSlotLabelKey {
   return DAILY_SCHEDULE_SLOT_LABEL_KEYS[slot];
 }
 
-const DAILY_SLOT_ORDER: readonly TaskScheduleSlot[] = ["morning", "afternoon", "evening", "today"];
+const DAILY_SLOT_ORDER: readonly DailyScheduleBucketKey[] = ["morning", "afternoon", "evening", "unslotted"];
 
 /**
  * Finds the most recent non-trashed outline document strictly preceding `currentDate`.
@@ -44,13 +46,13 @@ export function findPrevRolloverDocId(
  * Pre-slices focus rail tasks across schedule slots up to `limit` without mutating counters during render.
  */
 export function buildVisibleScheduleGroups(
-  scheduleBuckets: Readonly<Record<TaskScheduleSlot, readonly DailyFocusRailTaskEntry[]>>,
+  scheduleBuckets: Readonly<Record<DailyScheduleBucketKey, readonly DailyFocusRailTaskEntry[]>>,
   hasScheduledBlocks: boolean,
   limit = 10,
 ): readonly VisibleScheduleGroup[] {
-  const visibleSlots: readonly TaskScheduleSlot[] = hasScheduledBlocks
+  const visibleSlots: readonly DailyScheduleBucketKey[] = hasScheduledBlocks
     ? DAILY_SLOT_ORDER.filter((slot) => scheduleBuckets[slot].length > 0)
-    : ["today"];
+    : ["unslotted"];
 
   const groups: VisibleScheduleGroup[] = [];
   let remaining = limit;

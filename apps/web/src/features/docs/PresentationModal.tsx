@@ -7,13 +7,12 @@ import {
   type DocumentArtifactId,
   type DocumentId,
   type ReaderTypographyPrefs,
-  type SendHighlightToAgentResult,
   type Space,
   type SubmitArtifactCommentInput,
   type ViewQueryRequestInput,
   type ViewQueryResponse,
 } from "@inkade/core";
-import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
+import { DEFAULT_TYPOGRAPHY_PREFS, type DispatchEntityCommentResult } from "@inkade/editor/core";
 import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, Dialog, DialogPopup, DialogTitle, useResolvedTheme } from "@inkade/ui";
@@ -45,7 +44,7 @@ export interface PresentationModalProps {
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
-  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;

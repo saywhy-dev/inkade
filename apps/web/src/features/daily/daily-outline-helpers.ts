@@ -32,6 +32,7 @@ export function buildOptimisticNode(
     authorType: vars.authorType ?? "human",
     authorId: null,
     sourceBindingId: vars.sourceBindingId ?? null,
+    ...(vars.embeddedEntity !== undefined ? { embeddedEntity: vars.embeddedEntity } : {}),
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
@@ -44,26 +45,15 @@ export function applyOptimisticNodePatch(node: OutlineNode, patch: UpdateOutline
     ...(patch.contentMarkdown !== undefined
       ? { contentMarkdown: patch.contentMarkdown, contentText: patch.contentMarkdown }
       : {}),
+    ...(patch.noteMarkdown !== undefined ? { noteMarkdown: patch.noteMarkdown } : {}),
     ...(patch.checked !== undefined ? { checked: patch.checked } : {}),
     ...(patch.collapsed !== undefined ? { collapsed: patch.collapsed } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+    ...(patch.sourceBindingId !== undefined ? { sourceBindingId: patch.sourceBindingId } : {}),
+    ...(patch.mirrorOfNodeId !== undefined ? { mirrorOfNodeId: patch.mirrorOfNodeId } : {}),
+    ...(patch.rolledOverToDocId !== undefined ? { rolledOverToDocId: patch.rolledOverToDocId } : {}),
+    ...(patch.embeddedEntity !== undefined ? { embeddedEntity: patch.embeddedEntity } : {}),
     updatedAt: new Date().toISOString(),
   };
-}
-
-export function shouldUseTaskUpdateEndpoint(patch: UpdateOutlineNodeInput): boolean {
-  return (
-    patch.checked !== null &&
-    patch.collapsed === undefined &&
-    patch.sourceBindingId === undefined &&
-    patch.rolledOverToDocId === undefined &&
-    patch.spawnedNextNodeId === undefined
-  );
 }
 
 function isGhostEmptyRootNode(
@@ -75,7 +65,7 @@ function isGhostEmptyRootNode(
   const idStr = String(node.id);
   if (idStr.startsWith("temp_") || idStr.startsWith("client_")) return false;
   if (node.parentNodeId !== null || node.id === focusRootId) return false;
-  if (node.checked !== null) return false;
+  if (node.checked !== null || node.embeddedEntity != null) return false;
   if (node.contentMarkdown.trim() !== "" || (node.contentText ?? "").trim() !== "") return false;
   if ((node.noteMarkdown ?? "").trim() !== "") return false;
   if (childrenParents.has(node.id)) return false;
@@ -83,11 +73,6 @@ function isGhostEmptyRootNode(
   return (bindingsByNode?.get(node.id)?.length ?? 0) === 0;
 }
 
-/**
- * Strips leading pristine empty root placeholders seeded before substantive outline items so
- * Daily views never open with a blank ghost bullet row pushing real tasks down. Keeps a single
- * empty row when the document contains no substantive root nodes yet.
- */
 export function omitLeadingGhostEmptyRootNodes(
   nodes: readonly OutlineNode[],
   bindingsByNode?: ReadonlyMap<OutlineNodeId, readonly AdeThreadBinding[]>,

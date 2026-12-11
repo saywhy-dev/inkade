@@ -16,7 +16,6 @@ import { getDailyReviewedAt } from "../shell/daily-studio.ts";
 import { getRelativeDailyBadge, getTodayDailyDate } from "../shell/dates.ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import {
-  dispatchOrOpenThreadDialog,
   openBindingInHostOrTab,
   useReadOnlyMode,
   useShellEnvironment,
@@ -48,11 +47,16 @@ function useDailyWorkspaceQueries(activeDate: string) {
     [outlineDocsQuery.data, activeDate],
   );
   const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDocId ?? undefined);
-  const bindingsQuery = useInkadeThreadBindings(dailyDoc?.id ? { documentId: dailyDoc.id } : {}, {
-    enabled: Boolean(dailyDoc?.id),
-  });
+  const bindingsQuery = useInkadeThreadBindings(
+    dailyDoc?.id ? { targetType: "document", targetId: dailyDoc.id } : {},
+    { enabled: Boolean(dailyDoc?.id) },
+  );
   const allBindingsQuery = useInkadeThreadBindings({});
-  const scheduledForDayQuery = useInkadeTasks({ status: "open", scheduledDate: activeDate, limit: 100 });
+  const scheduledForDayQuery = useInkadeTasks({
+    scheduledDate: activeDate,
+    includeCompleted: true,
+    limit: 100,
+  });
 
   return {
     dailyQuery,
@@ -118,8 +122,10 @@ export function useDailyWorkspace({
   });
 
   const openDispatch = useCallback(
-    (target: DispatchAdeTarget) => { if (!isReadOnly) dispatchOrOpenThreadDialog(target, interactions.setDispatchTarget); },
-    [interactions.setDispatchTarget, isReadOnly],
+    (target: DispatchAdeTarget) => {
+      if (!isReadOnly) interactions.setDispatchTarget(target);
+    },
+    [interactions, isReadOnly],
   );
   const openBindingTarget = useCallback((binding: AdeThreadBinding) => openBindingInHostOrTab(binding), []);
 
@@ -133,6 +139,7 @@ export function useDailyWorkspace({
     t,
     activeDate,
     dailyDoc: queries.dailyDoc,
+    spaces,
     docsById: projections.docsById,
     prevOutlineDocId: projections.prevOutlineDocId,
     rolloverTodos: projections.rolloverTodos,

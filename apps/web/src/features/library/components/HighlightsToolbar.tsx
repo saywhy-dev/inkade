@@ -1,21 +1,18 @@
-import { HIGHLIGHT_COLORS, type HighlightColor } from "@inkade/core";
+import { COMMENT_COLORS, type CommentColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, Input, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import {
-  HIGHLIGHT_COLOR_DOT_CLASSES,
-  HIGHLIGHT_COLOR_LABEL_KEYS,
-} from "./HighlightFeedCard.tsx";
+import { getCommentColorLabelKey, getCommentDotClass } from "./HighlightFeedCard.tsx";
 
 export interface HighlightsToolbarProps {
   readonly searchText: string;
   readonly onSearchTextChange: (next: string) => void;
   readonly statusFilter: "all" | "open" | "resolved";
   readonly onStatusFilterChange: (next: "all" | "open" | "resolved") => void;
-  readonly colorFilter: HighlightColor | null;
-  readonly onColorFilterChange: (next: HighlightColor | null) => void;
-  readonly colorCounts?: Readonly<Record<HighlightColor, number>> | undefined;
+  readonly colorFilter: CommentColor | null;
+  readonly onColorFilterChange: (next: CommentColor | null) => void;
+  readonly colorCounts?: Readonly<Record<CommentColor, number>> | undefined;
   readonly total: number;
 }
 
@@ -61,17 +58,17 @@ export function HighlightsToolbar({
       </SegmentedControl>
 
       <div className="flex items-center gap-1.5">
-        {HIGHLIGHT_COLORS.map((color) => {
+        {COMMENT_COLORS.map((color) => {
           const active = colorFilter === color;
           const count = colorCounts?.[color] ?? 0;
-          const colorLabel = `${t(HIGHLIGHT_COLOR_LABEL_KEYS[color])} (${count})`;
+          const colorLabel = `${t(getCommentColorLabelKey(color))} (${count})`;
           return (
             <button
               aria-label={colorLabel}
               aria-pressed={active}
               className={cn(
                 "size-4 cursor-pointer rounded-full border transition-transform",
-                HIGHLIGHT_COLOR_DOT_CLASSES[color],
+                getCommentDotClass(color),
                 active
                   ? "scale-110 ring-2 ring-foreground/60 ring-offset-1"
                   : "opacity-65 hover:opacity-100",

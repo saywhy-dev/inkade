@@ -1,4 +1,4 @@
-import type { AdeThreadBinding, DocumentId, SavedViewFilter } from "@inkade/core";
+import { asDocumentId, type AdeThreadBinding, type DocumentId, type SavedViewFilter } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeThreadBindings } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
@@ -24,9 +24,11 @@ function groupBindingsByDocumentId(
 ): Map<DocumentId, AdeThreadBinding[]> {
   const map = new Map<DocumentId, AdeThreadBinding[]>();
   for (const binding of bindings ?? []) {
-    const existing = map.get(binding.documentId);
+    if (binding.target.entityType !== "document") continue;
+    const docId = asDocumentId(binding.target.entityId);
+    const existing = map.get(docId);
     if (existing) existing.push(binding);
-    else map.set(binding.documentId, [binding]);
+    else map.set(docId, [binding]);
   }
   return map;
 }

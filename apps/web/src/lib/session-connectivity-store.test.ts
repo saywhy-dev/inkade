@@ -36,6 +36,7 @@ function makeSignals(
       dismissed: false,
     },
     domainMigration: null,
+    droppedLegacyMutations: { count: 0, dismissed: false },
     reauthModalOpen: false,
     ...overrides,
   };

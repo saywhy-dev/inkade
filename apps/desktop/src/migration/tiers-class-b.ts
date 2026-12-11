@@ -1,0 +1,249 @@
+import {
+  asAttachmentId,
+  asDocumentId,
+  asOutlineNodeId,
+  asPdfAnnotationId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
+  type ArtifactSourceMeta,
+  type SyncMutationEnvelope,
+} from "@inkade/core";
+import { pushTierEnvelopes } from "./push.ts";
+import {
+  createSnapshotCheckpoint,
+  incrementPushedEntityCount,
+  makeEnvelope,
+  recordExpectedTargetEntity,
+  recordMappedExistingEntity,
+} from "./state.ts";
+import { LocalToRemoteMigrationError, type MigrationContext } from "./types.ts";
+
+function remapArtifactSources(
+  sources: readonly ArtifactSourceMeta[],
+  mapId: (raw: string) => string,
+): ArtifactSourceMeta[] {
+  return sources.map((src) => {
+    if (src.kind === "attachment") {
+      return { ...src, attachmentId: asAttachmentId(mapId(src.attachmentId)) };
+    }
+    if (src.kind === "document") {
+      return { ...src, documentId: asDocumentId(mapId(src.documentId)) };
+    }
+    const nextQuery: Record<string, unknown> = { ...src.query };
+    if (typeof nextQuery["spaceId"] === "string") {
+      nextQuery["spaceId"] = mapId(nextQuery["spaceId"]);
+    }
+    if (typeof nextQuery["projectId"] === "string") {
+      nextQuery["projectId"] = mapId(nextQuery["projectId"]);
+    }
+    return { ...src, query: nextQuery };
+  });
+}
+
+export async function pushDocumentArtifactTier(ctx: MigrationContext): Promise<number> {
+  const activeArtifacts = ctx.localBundle.documentArtifacts.filter((a) => a.deletedAt === null);
+  if (activeArtifacts.length === 0) return 0;
+
+  const artifactsApi = ctx.input.remoteClient.artifacts;
+  if (!artifactsApi) {
+    throw new LocalToRemoteMigrationError(
+      "MIGRATION_STEP_FAILED",
+      `Source workspace contains ${activeArtifacts.length} document_artifact(s), but remoteClient.artifacts.create is unavailable.`,
+      createSnapshotCheckpoint(ctx.state),
+    );
+  }
+
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
+  let migrated = 0;
+
+  for (const artifact of activeArtifacts) {
+    const mutId = `mig_art_${artifact.id}`;
+    if (ctx.state.completedMutationIds.has(mutId)) {
+      const mappedId = mapId(artifact.id);
+      recordExpectedTargetEntity(ctx.state, "document_artifact", mappedId);
+      incrementPushedEntityCount(ctx.state, "document_artifact", 1);
+      migrated += 1;
+      continue;
+    }
+
+    const mappedDocId = asDocumentId(mapId(artifact.documentId));
+    try {
+      const created = await artifactsApi.create(mappedDocId, {
+        title: artifact.title,
+        htmlSource: artifact.htmlSource,
+        capabilities: artifact.capabilities,
+        sources: remapArtifactSources(artifact.sources, mapId),
+        fallbackMarkdown: artifact.fallbackMarkdown,
+        heightPx: artifact.heightPx,
+        appendFenceToDocument: false,
+      });
+      ctx.state.idMap.set(artifact.id, created.artifact.id);
+      recordExpectedTargetEntity(ctx.state, "document_artifact", created.artifact.id);
+      ctx.state.completedMutationIds.add(mutId);
+      incrementPushedEntityCount(ctx.state, "document_artifact", 1);
+      migrated += 1;
+    } catch (error) {
+      throw new LocalToRemoteMigrationError(
+        "MIGRATION_STEP_FAILED",
+        `Failed migrating document_artifact "${artifact.title}" (${artifact.id}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        createSnapshotCheckpoint(ctx.state),
+        error,
+      );
+    }
+  }
+
+  return migrated;
+}
+
+export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<number> {
+  const assets = ctx.localBundle.documentAssets;
+  if (assets.length === 0) return 0;
+
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
+  const pdfAssets = assets.filter((a) => a.assetKind === "pdf");
+  const pdfApi = ctx.input.remoteClient.pdf;
+  if (pdfAssets.length > 0 && !pdfApi) {
+    throw new LocalToRemoteMigrationError(
+      "MIGRATION_STEP_FAILED",
+      `Source workspace contains ${pdfAssets.length} PDF document_asset(s), but remoteClient.pdf.upload is unavailable.`,
+      createSnapshotCheckpoint(ctx.state),
+    );
+  }
+
+  let migrated = 0;
+  const annotationEnvelopes: SyncMutationEnvelope[] = [];
+
+  for (const asset of assets) {
+    const mutId = `mig_ast_${asset.id}`;
+    if (asset.assetKind === "audio") {
+      recordMappedExistingEntity(ctx.state, "document_asset", mapId(asset.id));
+      ctx.warnings.push(
+        `Audio document_asset ${asset.id} relies on migrated attachment_meta ${mapId(asset.attachmentId)}.`,
+      );
+      migrated += 1;
+      continue;
+    }
+
+    if (ctx.state.completedMutationIds.has(mutId)) {
+      const mappedId = mapId(asset.id);
+      recordExpectedTargetEntity(ctx.state, "document_asset", mappedId);
+      incrementPushedEntityCount(ctx.state, "document_asset", 1);
+      migrated += 1;
+      continue;
+    }
+
+    const mappedDocId = asset.companionDocumentId
+      ? asDocumentId(mapId(asset.companionDocumentId))
+      : undefined;
+    try {
+      const pdfBytes = await ctx.input.localClient.attachments.download(
+        asAttachmentId(asset.attachmentId),
+      );
+      const copy = new Uint8Array(pdfBytes.byteLength);
+      copy.set(pdfBytes);
+      const result = await pdfApi!.upload({
+        file: new Blob([copy], { type: asset.mimeType ?? "application/pdf" }),
+        filename: asset.filename ?? "document.pdf",
+        ...(mappedDocId ? { documentId: mappedDocId } : {}),
+      });
+      ctx.state.idMap.set(asset.id, result.asset.id);
+      recordExpectedTargetEntity(ctx.state, "document_asset", result.asset.id);
+      ctx.state.completedMutationIds.add(mutId);
+      incrementPushedEntityCount(ctx.state, "document_asset", 1);
+      migrated += 1;
+
+      const targetDocId = mappedDocId ?? result.document.id;
+      for (const ann of asset.annotations) {
+        const mappedNoteNodeId = ann.noteNodeId
+          ? asOutlineNodeId(mapId(ann.noteNodeId))
+          : undefined;
+        annotationEnvelopes.push(
+          makeEnvelope(ctx.state, `mig_ann_${result.asset.id}_${ann.id}`, `doc:${targetDocId}`, ctx.nowIso, {
+            kind: "pdf_annotation.upsert",
+            entityId: asPdfAnnotationId(mapId(ann.id)),
+            assetId: result.asset.id,
+            documentId: targetDocId,
+            ...(mappedNoteNodeId ? { noteNodeId: mappedNoteNodeId } : {}),
+            input: {
+              page: ann.page,
+              rects: ann.rects,
+              quote: ann.quote,
+              color: ann.color,
+              createCompanionNode: false,
+            },
+          }),
+        );
+      }
+    } catch (error) {
+      throw new LocalToRemoteMigrationError(
+        "MIGRATION_STEP_FAILED",
+        `Failed migrating document_asset ${asset.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        createSnapshotCheckpoint(ctx.state),
+        error,
+      );
+    }
+  }
+
+  if (annotationEnvelopes.length > 0) {
+    await pushTierEnvelopes("pdf_annotation", annotationEnvelopes, ctx.input.remoteClient, ctx.state);
+  }
+  void asSpaceId;
+  void asProjectId;
+  return migrated;
+}
+
+export async function pushTaskReminderTier(ctx: MigrationContext): Promise<number> {
+  const activeReminders = ctx.localBundle.taskReminders.filter((r) => r.firedAt === null);
+  if (activeReminders.length === 0) return 0;
+
+  const tasksApi = ctx.input.remoteClient.tasks;
+  if (!tasksApi) {
+    throw new LocalToRemoteMigrationError(
+      "MIGRATION_STEP_FAILED",
+      `Source workspace contains ${activeReminders.length} task_reminder(s), but remoteClient.tasks.createReminder is unavailable.`,
+      createSnapshotCheckpoint(ctx.state),
+    );
+  }
+
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
+  let migrated = 0;
+
+  for (const rem of activeReminders) {
+    const mutId = `mig_rem_${rem.id}`;
+    if (ctx.state.completedMutationIds.has(mutId)) {
+      recordExpectedTargetEntity(ctx.state, "task_reminder", mapId(rem.id));
+      incrementPushedEntityCount(ctx.state, "task_reminder", 1);
+      migrated += 1;
+      continue;
+    }
+
+    const mappedTaskId = asTaskId(mapId(rem.taskId));
+    try {
+      const created = await tasksApi.createReminder(mappedTaskId, {
+        fireAt: rem.fireAt,
+        channel: rem.channel,
+      });
+      ctx.state.idMap.set(rem.id, created.id);
+      recordExpectedTargetEntity(ctx.state, "task_reminder", created.id);
+      ctx.state.completedMutationIds.add(mutId);
+      incrementPushedEntityCount(ctx.state, "task_reminder", 1);
+      migrated += 1;
+    } catch (error) {
+      throw new LocalToRemoteMigrationError(
+        "MIGRATION_STEP_FAILED",
+        `Failed migrating task_reminder ${rem.id} for task ${mappedTaskId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        createSnapshotCheckpoint(ctx.state),
+        error,
+      );
+    }
+  }
+
+  return migrated;
+}

@@ -11,6 +11,8 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeDocuments,
+  useInkadeProjects,
+  useInkadeTasks,
   useInkadeThreadBindings,
   useInkadeWhoami,
 } from "@inkade/sdk/react";
@@ -19,8 +21,9 @@ import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import {
-  buildDocumentTitleMap,
+  buildEntityTitleMap,
   computeThreadsListModel,
+  getBindingEntityKey,
   type ThreadsAskView,
 } from "./thread-projections.ts";
 import type { ThreadsViewMode, ThreadsViewProps } from "./types.ts";
@@ -40,26 +43,26 @@ function collectAvailableHostKinds(bindings: readonly AdeThreadBinding[]): AdeKi
 
 function filterBindingConflicts(params: {
   readonly conflicts: readonly ThreadConflictItem[];
-  readonly focusedConflictDocId: DocumentId | null;
+  readonly focusedConflictEntityKey: string | null;
   readonly kindFilter: AdeKind;
   readonly searchText: string;
-  readonly docTitlesById: ReadonlyMap<string, string>;
-  readonly docMap: ReadonlyMap<DocumentId, DocumentSummary>;
+  readonly entityTitlesByKey: ReadonlyMap<string, string>;
 }): ThreadConflictItem[] {
   const q = params.searchText.trim().toLowerCase();
   return params.conflicts.filter((conflict) => {
-    if (params.focusedConflictDocId && conflict.documentId !== params.focusedConflictDocId) return false;
+    if (params.focusedConflictEntityKey && conflict.entityKey !== params.focusedConflictEntityKey) {
+      return false;
+    }
     const matchesKind =
       params.kindFilter === "all" || conflict.bindings.some((b) => b.adeKind === params.kindFilter);
     if (!matchesKind) return false;
     if (!q) return true;
-    const docTitle =
-      params.docTitlesById.get(conflict.documentId) ??
-      conflict.bindings.find((b) => b.documentTitle)?.documentTitle ??
-      params.docMap.get(conflict.documentId)?.title ??
+    const targetTitle =
+      params.entityTitlesByKey.get(conflict.entityKey) ??
+      conflict.bindings.find((b) => b.targetTitle)?.targetTitle ??
       "";
     return (
-      docTitle.toLowerCase().includes(q) ||
+      targetTitle.toLowerCase().includes(q) ||
       conflict.bindings.some(
         (b) => b.title.toLowerCase().includes(q) || (b.lastSummary ?? "").toLowerCase().includes(q),
       )
@@ -71,19 +74,19 @@ function filterAndSortBindings(
   bindings: readonly AdeThreadBinding[],
   kindFilter: AdeKind,
   searchText: string,
-  docMap: ReadonlyMap<DocumentId, DocumentSummary>,
+  entityTitlesByKey: ReadonlyMap<string, string>,
 ): AdeThreadBinding[] {
   const q = searchText.trim().toLowerCase();
   return bindings
     .filter((b) => (kindFilter === "all" ? true : b.adeKind === kindFilter))
     .filter((b) => {
       if (!q) return true;
-      const docTitle = b.documentTitle ?? docMap.get(b.documentId)?.title ?? "";
+      const targetTitle = b.targetTitle ?? entityTitlesByKey.get(getBindingEntityKey(b)) ?? "";
       return (
         b.title.toLowerCase().includes(q) ||
         (b.lastSummary ?? "").toLowerCase().includes(q) ||
         b.externalThreadId.toLowerCase().includes(q) ||
-        docTitle.toLowerCase().includes(q)
+        targetTitle.toLowerCase().includes(q)
       );
     })
     .sort((a, b) => b.lastSyncedAt.localeCompare(a.lastSyncedAt));
@@ -103,24 +106,15 @@ export function resolveSelectedVisibleBinding<T extends { readonly id: string; r
   return [...visibleBindings].sort((a, b) => (a.lastSyncedAt < b.lastSyncedAt ? 1 : -1))[0] ?? null;
 }
 
-export function useThreadsWorkspace({
-  readonly: readonlyProp,
+function useThreadsUrlAndFilterState({
   urlState,
   onUrlStateChange,
-}: ThreadsViewProps = {}) {
-  const { t } = useInkadeTranslation();
-  const navigation = useAppNavigation();
-  const isReadOnly = useReadOnlyMode(readonlyProp);
+}: Pick<ThreadsViewProps, "urlState" | "onUrlStateChange">) {
   const { preferences, updatePreferences } = useUserPreferences();
-  const canvasWidth = preferences.layout.workspaceCanvasWidth;
-
   const [searchText, setSearchTextState] = useState<string>(() => urlState?.q ?? "");
   const [askView, setAskView] = useState<ThreadsAskView>("all");
   const [selectedId, setSelectedId] = useState<ThreadBindingId | null>(null);
-  const [focusedConflictDocId, setFocusedConflictDocId] = useState<DocumentId | null>(null);
-  const [steeringDraftById, setSteeringDraftById] = useState<Readonly<Record<ThreadBindingId, string>>>({});
-  const [steeringModeById, setSteeringModeById] = useState<Readonly<Record<ThreadBindingId, AgentSteeringMode>>>({});
-  const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
+  const [focusedConflictEntityKey, setFocusedConflictEntityKey] = useState<string | null>(null);
 
   const kindFilter: AdeKind = urlState?.host ?? preferences.threads.hostFilter;
   const viewMode: ThreadsViewMode = urlState?.mode ?? preferences.threads.viewMode;
@@ -138,50 +132,93 @@ export function useThreadsWorkspace({
     onUrlStateChange?.({ q: next.trim() ? next : undefined });
   };
 
-  const bindingsQuery = useInkadeThreadBindings({});
-  const whoamiQuery = useInkadeWhoami();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
-  const mutations = useThreadsMutations({ isReadOnly, setRecentApprovalIds, setSteeringDraftById });
-
-  const availableHostKinds = useMemo(() => collectAvailableHostKinds(bindingsQuery.data ?? []), [bindingsQuery.data]);
-  const docMap = useMemo(() => new Map((docsQuery.data ?? []).map((d) => [d.id, d])), [docsQuery.data]);
-  const docTitlesById = useMemo(
-    () => buildDocumentTitleMap(docsQuery.data ?? [], bindingsQuery.data ?? []),
-    [bindingsQuery.data, docsQuery.data],
-  );
-  const conflicts = useMemo(() => detectBindingConflicts(bindingsQuery.data ?? []), [bindingsQuery.data]);
-  const filteredConflicts = useMemo(
-    () => filterBindingConflicts({ conflicts, focusedConflictDocId, kindFilter, searchText, docTitlesById, docMap }),
-    [conflicts, docMap, docTitlesById, focusedConflictDocId, kindFilter, searchText],
-  );
-  const filteredBindings = useMemo(
-    () => filterAndSortBindings(bindingsQuery.data ?? [], kindFilter, searchText, docMap),
-    [bindingsQuery.data, kindFilter, searchText, docMap],
-  );
-  const { askCounts, visibleBindings, flatRows } = useMemo(
-    () => computeThreadsListModel({ filteredBindings, askView, docTitlesById, unboundLabel: t("threads.groupUnbound") }),
-    [askView, docTitlesById, filteredBindings, t],
-  );
-  const selectedBinding = resolveSelectedVisibleBinding(visibleBindings, selectedId);
-
   return {
-    t,
-    navigation,
-    isReadOnly,
-    scopePermission: whoamiQuery.data?.scope.permission,
     updatePreferences,
-    canvasWidth,
-    viewMode,
-    setViewMode,
-    kindFilter,
-    setKindFilter,
+    canvasWidth: preferences.layout.workspaceCanvasWidth,
     searchText,
     setSearchText,
     askView,
     setAskView,
     selectedId,
     setSelectedId,
-    setFocusedConflictDocId,
+    focusedConflictEntityKey,
+    setFocusedConflictEntityKey,
+    kindFilter,
+    setKindFilter,
+    viewMode,
+    setViewMode,
+  };
+}
+
+export function useThreadsWorkspace({
+  readonly: readonlyProp,
+  urlState,
+  onUrlStateChange,
+}: ThreadsViewProps = {}) {
+  const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+  const isReadOnly = useReadOnlyMode(readonlyProp);
+  const filters = useThreadsUrlAndFilterState({ urlState, onUrlStateChange });
+  const [steeringDraftById, setSteeringDraftById] = useState<Readonly<Record<ThreadBindingId, string>>>({});
+  const [steeringModeById, setSteeringModeById] = useState<Readonly<Record<ThreadBindingId, AgentSteeringMode>>>({});
+  const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
+
+  const bindingsQuery = useInkadeThreadBindings({});
+  const whoamiQuery = useInkadeWhoami();
+  const docsQuery = useInkadeDocuments({ limit: 300 });
+  const tasksQuery = useInkadeTasks({ limit: 200 });
+  const projectsQuery = useInkadeProjects();
+  const mutations = useThreadsMutations({ isReadOnly, setRecentApprovalIds, setSteeringDraftById });
+
+  const availableHostKinds = useMemo(() => collectAvailableHostKinds(bindingsQuery.data ?? []), [bindingsQuery.data]);
+  const docMap = useMemo<ReadonlyMap<DocumentId, DocumentSummary>>(
+    () => new Map((docsQuery.data ?? []).map((d) => [d.id, d])),
+    [docsQuery.data],
+  );
+  const entityTitlesByKey = useMemo(
+    () =>
+      buildEntityTitleMap({
+        docs: docsQuery.data ?? [],
+        bindings: bindingsQuery.data ?? [],
+        tasks: tasksQuery.data ?? [],
+        projects: projectsQuery.data ?? [],
+      }),
+    [bindingsQuery.data, docsQuery.data, projectsQuery.data, tasksQuery.data],
+  );
+  const conflicts = useMemo(() => detectBindingConflicts(bindingsQuery.data ?? []), [bindingsQuery.data]);
+  const filteredConflicts = useMemo(
+    () =>
+      filterBindingConflicts({
+        conflicts,
+        focusedConflictEntityKey: filters.focusedConflictEntityKey,
+        kindFilter: filters.kindFilter,
+        searchText: filters.searchText,
+        entityTitlesByKey,
+      }),
+    [conflicts, entityTitlesByKey, filters.focusedConflictEntityKey, filters.kindFilter, filters.searchText],
+  );
+  const filteredBindings = useMemo(
+    () => filterAndSortBindings(bindingsQuery.data ?? [], filters.kindFilter, filters.searchText, entityTitlesByKey),
+    [bindingsQuery.data, entityTitlesByKey, filters.kindFilter, filters.searchText],
+  );
+  const { askCounts, visibleBindings, flatRows } = useMemo(
+    () =>
+      computeThreadsListModel({
+        filteredBindings,
+        askView: filters.askView,
+        entityTitlesByKey,
+        unboundLabel: t("threads.groupUnbound"),
+      }),
+    [entityTitlesByKey, filteredBindings, filters.askView, t],
+  );
+  const selectedBinding = resolveSelectedVisibleBinding(visibleBindings, filters.selectedId);
+
+  return {
+    t,
+    navigation,
+    isReadOnly,
+    scopePermission: whoamiQuery.data?.scope.permission,
+    ...filters,
     steeringDraftById,
     setSteeringDraftById,
     steeringModeById,
@@ -191,7 +228,7 @@ export function useThreadsWorkspace({
     availableHostKinds,
     ...mutations,
     docMap,
-    docTitlesById,
+    entityTitlesByKey,
     conflicts,
     filteredConflicts,
     filteredBindings,

@@ -95,8 +95,9 @@ export function DailyHeaderMenu({
           <MenuItem
             onClick={() =>
               openDispatch({
-                documentId: dailyDoc.id,
-                documentTitle: dailyDoc.title,
+                target: { entityType: "document", entityId: dailyDoc.id },
+                spaceId: dailyDoc.spaceId,
+                title: dailyDoc.title,
                 excerpt: activeNodes
                   .slice(0, 6)
                   .map((n) => `- ${n.contentText}`)

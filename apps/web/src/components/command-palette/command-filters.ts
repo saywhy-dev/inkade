@@ -70,6 +70,7 @@ async function runOfflineLocalPaletteSearch(params: {
         }
         hitsById.set(hit.id, {
           entityType: "document",
+          entityId: hit.id,
           documentId: hit.id,
           nodeId: null,
           spaceId: hit.spaceId,
@@ -99,6 +100,7 @@ async function runOfflineLocalPaletteSearch(params: {
       if (hitsById.has(doc.id)) continue;
       hitsById.set(doc.id, {
         entityType: "document",
+        entityId: doc.id,
         documentId: doc.id,
         nodeId: null,
         spaceId: doc.spaceId,
@@ -151,11 +153,13 @@ export async function runCommandPaletteSearch(params: {
       const res = await params.client.search.semantic({ ...commonInput, mode: "hybrid" });
       params.onSemanticSuccess();
       return res.hits.map((hit) => ({
-        entityType: "document" as const,
-        documentId: hit.documentId,
-        nodeId: null,
+        entityType: hit.entityType,
+        entityId: hit.entityId,
+        documentId: hit.documentId ?? null,
+        nodeId: hit.nodeId ?? null,
+        ...(hit.projectId !== undefined ? { projectId: hit.projectId } : {}),
         spaceId: hit.spaceId,
-        kind: hit.kind,
+        kind: hit.kind ?? null,
         title: hit.title,
         snippet: hit.snippet,
         tags: hit.tags,
@@ -231,7 +235,7 @@ export function filterCommandSearchHits(params: {
 }): readonly CommandPaletteSearchHit[] {
   if (params.isCommandMode || params.debouncedTextLength === 0) return [];
   return params.rawHits.filter((hit) => {
-    const doc = params.docById.get(hit.documentId);
+    const doc = hit.documentId ? params.docById.get(hit.documentId) : undefined;
     if (params.effectiveScopeSpace && hit.spaceId !== params.effectiveScopeSpace.id) return false;
     if (
       params.quickTagFilter &&
@@ -240,7 +244,7 @@ export function filterCommandSearchHits(params: {
       return false;
     }
     if (params.parsedLive.unreadOnly && !doc?.unreadAgentUpdate) return false;
-    if (params.parsedLive.waitingOnly && !params.waitingDocIds.has(hit.documentId)) return false;
+    if (params.parsedLive.waitingOnly && (!hit.documentId || !params.waitingDocIds.has(hit.documentId))) return false;
     if (params.parsedLive.spaceQuery && !params.effectiveScopeSpace) {
       const sName = (params.spaceNameById.get(hit.spaceId) ?? "").toLowerCase();
       const sSlug = (params.spaceSlugById.get(hit.spaceId) ?? "").toLowerCase();

@@ -1,4 +1,5 @@
 import type { EventDisplayInfo } from "@fullcalendar/react";
+import { isTaskCompleted } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import {
@@ -30,8 +31,8 @@ export function renderAgendaEventContent(info: EventDisplayInfo): React.ReactEle
       </div>
     );
   }
-  const item = "item" in ext ? ext.item : undefined;
-  const isCompleted = item?.node.checked === true;
+  const task = "task" in ext ? ext.task : undefined;
+  const isCompleted = task ? isTaskCompleted(task) : false;
   const isWeekView = info.view.type === "timeGridWeek";
   return (
     <div className={cn("flex min-w-0 gap-1 px-1 py-0.5 text-[11px]", isWeekView ? "flex-col items-start justify-start" : "items-center justify-between")}>

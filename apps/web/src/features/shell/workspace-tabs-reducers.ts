@@ -6,6 +6,7 @@ export const MAX_CLOSED_TABS = 20;
 export type WorkspaceTabRouteKind =
   | "daily"
   | "tasks"
+  | "projects"
   | "inbox"
   | "doc"
   | "doc-new"

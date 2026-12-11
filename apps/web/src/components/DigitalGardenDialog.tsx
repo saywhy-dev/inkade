@@ -9,10 +9,10 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useCreatePublicSiteMutation,
+  useInkadePropertySchemas,
   useInkadePublicSites,
   useInkadeSavedViews,
   useInkadeSpaces,
-  useInkadeSpaceSchemas,
   useUpdatePublicSiteMutation,
 } from "@inkade/sdk/react";
 import {
@@ -57,7 +57,7 @@ export interface DigitalGardenDialogProps {
 }
 
 function collectGardenAvailableFields(
-  schemas: ReturnType<typeof useInkadeSpaceSchemas>["data"],
+  schemas: ReturnType<typeof useInkadePropertySchemas>["data"],
   sourceType: PublicSiteSourceType,
   sourceId: string,
 ): Array<{ readonly key: string; readonly label: string }> {
@@ -85,7 +85,7 @@ export function DigitalGardenDialog({
   const { t } = useInkadeTranslation();
   const spacesQuery = useInkadeSpaces({ enabled: open });
   const savedViewsQuery = useInkadeSavedViews({ enabled: open });
-  const schemasQuery = useInkadeSpaceSchemas({ enabled: open });
+  const schemasQuery = useInkadePropertySchemas({ entityType: "document" }, { enabled: open });
   const sitesQuery = useInkadePublicSites({ enabled: open });
 
   const activeSpaces = useMemo(

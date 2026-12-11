@@ -1,5 +1,10 @@
 import { buildDispatchPrompt } from "@inkade/ade-kit";
-import type { AdeKind, AdeThreadBinding, DocumentSummary } from "@inkade/core";
+import {
+  asDocumentId,
+  type AdeKind,
+  type AdeThreadBinding,
+  type DocumentSummary,
+} from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import { z } from "zod";
 import type {
@@ -40,11 +45,16 @@ export function buildDispatchComposerDocuments(
       kind: doc.kind,
       spaceId: doc.spaceId,
     }));
-  if (target && !options.some((item) => item.id === target.documentId)) {
+  if (
+    target &&
+    target.target.entityType === "document" &&
+    !options.some((item) => item.id === target.target.entityId)
+  ) {
     options.unshift({
-      id: target.documentId,
-      title: target.documentTitle,
+      id: asDocumentId(target.target.entityId),
+      title: target.title,
       kind: target.nodeId ? "outline" : "article",
+      ...(target.spaceId ? { spaceId: target.spaceId } : {}),
     });
   }
   return options;
@@ -54,13 +64,15 @@ export function buildDispatchInitialMentionedDocs(
   composerDocuments: readonly ComposerDocumentOption[],
   target: DispatchThreadTarget | null,
 ): ComposerDocumentOption[] {
-  if (!target) return [];
-  const matched = composerDocuments.find((doc) => doc.id === target.documentId);
+  if (!target || target.target.entityType !== "document") return [];
+  const docId = asDocumentId(target.target.entityId);
+  const matched = composerDocuments.find((doc) => doc.id === docId);
   return [
     matched ?? {
-      id: target.documentId,
-      title: target.documentTitle,
+      id: docId,
+      title: target.title,
       kind: target.nodeId ? "outline" : "article",
+      ...(target.spaceId ? { spaceId: target.spaceId } : {}),
     },
   ];
 }
@@ -72,11 +84,19 @@ export function buildTargetDispatchPrompt(
 ): string {
   return buildDispatchPrompt({
     adeKind,
-    document: {
-      id: target.documentId,
-      title: target.documentTitle,
-      kind: target.nodeId ? "outline" : "article",
-    },
+    target: target.target,
+    targetTitle: target.title,
+    ...(target.spaceId ? { spaceId: target.spaceId } : {}),
+    ...(target.target.entityType === "document"
+      ? {
+          document: {
+            id: asDocumentId(target.target.entityId),
+            title: target.title,
+            kind: target.nodeId ? "outline" : "article",
+            ...(target.spaceId ? { spaceId: target.spaceId } : {}),
+          },
+        }
+      : {}),
     node: target.nodeId
       ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
       : null,
@@ -93,7 +113,7 @@ export function resolveDispatchTargetScopeKeys(target: DispatchThreadTarget | nu
     | "dialogs.dispatchDescDoc";
   readonly badgeKey: "dialogs.nodeBound" | "dialogs.selectionBound" | "dialogs.docBound";
 } {
-  if (target?.nodeId) {
+  if (target?.nodeId || target?.target.entityType === "outline_node") {
     return { descriptionKey: "dialogs.dispatchDescNode", badgeKey: "dialogs.nodeBound" };
   }
   if (target?.selectionAnchor) {
@@ -131,14 +151,22 @@ export async function upsertDispatchBinding(
     .join(" ")
     .trim();
 
+  const anchorPayload: Record<string, unknown> | null =
+    target.nodeId || target.selectionAnchor
+      ? {
+          ...(target.nodeId ? { nodeId: target.nodeId } : {}),
+          ...(target.selectionAnchor ? { selectionAnchor: target.selectionAnchor } : {}),
+        }
+      : null;
+
   const binding = await client.threadBindings.upsert({
-    documentId: target.documentId,
-    nodeId: target.nodeId ?? null,
-    selectionAnchor: target.selectionAnchor ?? null,
+    target: target.target,
+    ...(target.spaceId ? { spaceId: target.spaceId } : {}),
+    anchor: anchorPayload,
     adeKind: payload.adeKind,
     externalThreadId,
     deepLink: formValues.deepLink.trim() ? formValues.deepLink.trim() : null,
-    title: formValues.title.trim() || target.documentTitle,
+    title: formValues.title.trim() || target.title,
     status: "queued",
     lastSummary: structuredPrompt || target.excerpt.slice(0, 280) || null,
     unreadResult: false,

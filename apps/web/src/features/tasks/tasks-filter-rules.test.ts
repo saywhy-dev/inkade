@@ -1,16 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import {
+  asProjectId,
   asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
   decodeFilterRulesFromParam,
   encodeFilterRulesToParam,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
+import { makeTestTask, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import {
   DEFAULT_TASK_FILTER_STATE,
   deserializeSavedViewTaskFilter,
   serializeTaskFilterToSavedView,
-  type TaskFilterState,
 } from "./task-filters.ts";
 import {
   buildTaskSeedRules,
@@ -23,15 +26,6 @@ import {
   TASK_RULE_STATUS,
 } from "./tasks-filter-rules.ts";
 
-const BASE_FILTER_STATE: TaskFilterState = {
-  status: "open",
-  priority: null,
-  sourceEngine: null,
-  spaceId: null,
-  tag: null,
-  query: "",
-};
-
 function statusRule(
   values: readonly string[],
   operator: ActiveFilterRule["operator"] = "is",
@@ -41,55 +35,29 @@ function statusRule(
 
 function makeTaskFixture(overrides: {
   id: string;
-  checked?: boolean;
-  priority?: "p1" | "p2" | "p3" | "p4" | null;
+  completed?: boolean;
+  priority?: "p1" | "p2" | "p3" | "p4" | "none";
   spaceId?: string;
-  sourceEngine?: "outline" | "markdown";
-}): WorkspaceTaskItem {
-  return {
-    node: {
-      id: overrides.id,
-      documentId: "doc_1",
-      parentNodeId: null,
-      orderKey: "a0",
-      contentMarkdown: "Task item",
-      contentText: "Task item",
-      checked: overrides.checked ?? false,
-      priority: overrides.priority ?? null,
-      scheduledDate: null,
-      scheduledSlot: null,
-      scheduledStartMin: null,
-      durationMin: null,
-      dueDate: null,
-      recurrenceRule: null,
-      noteMarkdown: null,
-      subtasks: [],
-      rolledOverFromNodeId: null,
-      rolledOverToDocId: null,
-      createdAt: "2026-12-01T00:00:00.000Z",
-      updatedAt: "2026-12-01T00:00:00.000Z",
-    },
-    document: {
-      id: "doc_1",
-      spaceId: asSpaceId(overrides.spaceId ?? "spc_work"),
-      kind: overrides.sourceEngine === "markdown" ? "article" : "outline",
-      title: "Sprint Plan",
-      slug: "sprint-plan",
-      dailyDate: null,
-      tags: [],
-    },
-    sourceEngine: overrides.sourceEngine ?? "outline",
-    bindings: [],
-  } as unknown as WorkspaceTaskItem;
+  projectId?: string | null;
+  statusId?: string;
+}): TaskRecord {
+  return makeTestTask({
+    id: asTaskId(overrides.id),
+    spaceId: asSpaceId(overrides.spaceId ?? "spc_work"),
+    projectId: overrides.projectId ? asProjectId(overrides.projectId) : null,
+    statusId: asWorkflowStateId(overrides.statusId ?? "wfs_todo"),
+    priority: overrides.priority ?? "none",
+    completedAt: overrides.completed ? WEB_TEST_ISO : null,
+  });
 }
 
-describe("tasks status rule <-> scalar contract", () => {
+describe("tasks V2 status rule <-> scalar contract", () => {
   it("seeds a status rule only when the persisted status leaves the open default", () => {
-    expect(buildTaskSeedRules(BASE_FILTER_STATE)).toEqual([]);
-    expect(buildTaskSeedRules({ ...BASE_FILTER_STATE, status: "all" })).toEqual([
+    expect(buildTaskSeedRules(DEFAULT_TASK_FILTER_STATE)).toEqual([]);
+    expect(buildTaskSeedRules({ ...DEFAULT_TASK_FILTER_STATE, status: "all" })).toEqual([
       statusRule(["all"]),
     ]);
-    expect(buildTaskSeedRules({ ...BASE_FILTER_STATE, status: "completed" })).toEqual([
+    expect(buildTaskSeedRules({ ...DEFAULT_TASK_FILTER_STATE, status: "completed" })).toEqual([
       statusRule(["completed"]),
     ]);
   });
@@ -137,7 +105,7 @@ describe("tasks status rule <-> scalar contract", () => {
     expect(restored.resolvedStatus).toBe("all");
   });
 
-  it("encodes and decodes ActiveFilterRule[] via canonical @inkade/core ?filter= while keeping legacy semicolon decode compatible", () => {
+  it("encodes and decodes ActiveFilterRule[] via canonical @inkade/core ?filter=", () => {
     const rules: readonly ActiveFilterRule[] = [
       { dimensionId: TASK_RULE_PRIORITY, operator: "is_any_of", values: ["p1", "p2"] },
       { dimensionId: "tag", operator: "is_not", values: ["ops:v1,hot"] },
@@ -154,23 +122,21 @@ describe("tasks status rule <-> scalar contract", () => {
       { dimId: "tag", operator: "is_not", values: ["ops:v1,hot"] },
     ]);
     expect(parseTaskFilterUrlParam(encoded)).toEqual(rules);
-    expect(parseTaskFilterUrlParam("priority:is_any_of:p1,p2;tag:is_not:ops%3Av1%2Chot")).toEqual(
-      rules,
-    );
     expect(serializeTaskFilterUrlParam([statusRule(["open"])])).toBeUndefined();
     expect(parseTaskFilterUrlParam("[]")).toEqual([]);
   });
 
-  it("computes real-time option counts across status, priority, space, and engine", () => {
+  it("computes real-time option counts across status, statusId, priority, project, and space", () => {
     const counts = computeTaskFilterOptionCounts([
-      makeTaskFixture({ id: "t1", priority: "p1", spaceId: "spc_a", sourceEngine: "outline" }),
-      makeTaskFixture({ id: "t2", priority: "p2", checked: true, spaceId: "spc_b", sourceEngine: "markdown" }),
-      makeTaskFixture({ id: "t3", priority: null, spaceId: "spc_a", sourceEngine: "outline" }),
+      makeTaskFixture({ id: "tsk_1", priority: "p1", spaceId: "spc_a", projectId: "prj_1", statusId: "wfs_todo" }),
+      makeTaskFixture({ id: "tsk_2", priority: "p2", completed: true, spaceId: "spc_b", projectId: "prj_2", statusId: "wfs_done" }),
+      makeTaskFixture({ id: "tsk_3", priority: "none", spaceId: "spc_a", projectId: null, statusId: "wfs_todo" }),
     ]);
 
     expect(counts.status).toEqual({ open: 2, completed: 1, all: 3 });
     expect(counts.priority).toEqual({ p1: 1, p2: 1, p3: 0, p4: 0, none: 1 });
     expect(counts.space).toEqual({ spc_a: 2, spc_b: 1 });
-    expect(counts.engine).toEqual({ outline: 2, markdown: 1 });
+    expect(counts.project).toEqual({ prj_1: 1, prj_2: 1 });
+    expect(counts.statusId).toEqual({ wfs_todo: 2, wfs_done: 1 });
   });
 });

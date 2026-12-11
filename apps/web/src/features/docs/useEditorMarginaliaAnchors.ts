@@ -1,31 +1,31 @@
-import type { DocumentHighlight, DocumentId, ReaderTypographyPrefs } from "@inkade/core";
-import type { MarginaliaAnchorPosition } from "@inkade/editor";
+import type { DocumentId, EntityCommentRecord, ReaderTypographyPrefs } from "@inkade/core";
+import { readCommentMarkId, type MarginaliaAnchorPosition } from "@inkade/editor/core";
 import type React from "react";
 import { useEffect, useState } from "react";
 
 export interface UseEditorMarginaliaAnchorsOptions {
   readonly editing: boolean;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
-  readonly activeHighlights: readonly DocumentHighlight[];
+  readonly activeComments: readonly EntityCommentRecord[];
   readonly docId?: DocumentId | undefined;
   readonly draftMarkdown: string;
   readonly readerFont: ReaderTypographyPrefs["fontFamily"];
   readonly readerMeasure: ReaderTypographyPrefs["measure"];
 }
 
-function measureHighlightAnchors(container: HTMLDivElement): MarginaliaAnchorPosition[] {
+function measureCommentAnchors(container: HTMLDivElement): MarginaliaAnchorPosition[] {
   const hostRect = container.getBoundingClientRect();
-  const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
+  const marks = container.querySelectorAll<HTMLElement>("mark[data-comment-id], mark[data-highlight-id]");
   const seen = new Set<string>();
   const next: MarginaliaAnchorPosition[] = [];
   for (const mark of marks) {
-    const hlId = mark.getAttribute("data-highlight-id");
-    if (!hlId || seen.has(hlId)) continue;
-    seen.add(hlId);
+    const commentId = readCommentMarkId(mark);
+    if (!commentId || seen.has(commentId)) continue;
+    seen.add(commentId);
     const rect = mark.getBoundingClientRect();
     next.push({
-      kind: "highlight",
-      id: hlId,
+      kind: "comment",
+      id: commentId,
       top: Math.max(0, Math.round(rect.top - hostRect.top)),
     });
   }
@@ -35,7 +35,7 @@ function measureHighlightAnchors(container: HTMLDivElement): MarginaliaAnchorPos
 export function useEditorMarginaliaAnchors({
   editing,
   editorHostRef,
-  activeHighlights,
+  activeComments,
   docId,
   draftMarkdown,
   readerFont,
@@ -55,7 +55,7 @@ export function useEditorMarginaliaAnchors({
     const measure = (): void => {
       const container = editorHostRef.current;
       if (!container) return;
-      const next = measureHighlightAnchors(container);
+      const next = measureCommentAnchors(container);
       setEditorAnchorPositions((prev) => {
         if (
           prev.length === next.length &&
@@ -80,7 +80,7 @@ export function useEditorMarginaliaAnchors({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-highlight-id"],
+      attributeFilter: ["data-comment-id", "data-highlight-id"],
     });
 
     return () => {
@@ -88,7 +88,7 @@ export function useEditorMarginaliaAnchors({
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [activeHighlights, docId, draftMarkdown, editing, editorHostRef, readerFont, readerMeasure]);
+  }, [activeComments, docId, draftMarkdown, editing, editorHostRef, readerFont, readerMeasure]);
 
   return editorAnchorPositions;
 }

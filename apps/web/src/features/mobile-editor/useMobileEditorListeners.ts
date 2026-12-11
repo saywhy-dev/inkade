@@ -1,6 +1,6 @@
 import type {
-  DocumentHighlight,
   DocumentKind,
+  EntityCommentRecord,
   MobileCanvasMode,
   MobileCanvasTocHeading,
 } from "@inkade/core";
@@ -16,39 +16,48 @@ import {
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
 
-function containsHighlightMarkNode(node: Node): boolean {
+function containsCommentMarkNode(node: Node): boolean {
   if (node.nodeType !== 1) return false;
   const el = node as Element;
-  return el.matches("mark[data-highlight-id]") || el.querySelector("mark[data-highlight-id]") !== null;
+  return (
+    el.matches("mark[data-comment-id], mark[data-highlight-id]") ||
+    el.querySelector("mark[data-comment-id], mark[data-highlight-id]") !== null
+  );
 }
 
 /**
- * Marks ONLY the final non-whitespace `<mark data-highlight-id="...">` fragment of each
- * annotated highlight with `data-has-note="true"`, clearing stale flags on all earlier
- * or whitespace-only fragments so multi-fragment highlights (e.g. spanning inline `<code>`)
+ * Marks ONLY the final non-whitespace `<mark data-comment-id="...">` fragment of each
+ * annotated comment with `data-has-note="true"`, clearing stale flags on all earlier
+ * or whitespace-only fragments so multi-fragment quotes (e.g. spanning inline `<code>`)
  * render a single trailing note dot.
  */
-export function syncReadModeHighlightNoteDots(
+export function syncReadModeCommentNoteDots(
   container: HTMLElement,
-  highlights: readonly DocumentHighlight[],
+  comments: readonly EntityCommentRecord[],
 ): void {
   const idsWithNotes = new Set<string>(
-    highlights
-      .filter((hl) => hl.anchorKind !== "document" && hl.noteMarkdown.trim().length > 0)
-      .map((hl) => hl.id),
+    comments
+      .filter(
+        (comment) =>
+          comment.anchorKind === "text_quote" && comment.bodyMarkdown.trim().length > 0,
+      )
+      .map((comment) => comment.id),
   );
-  const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
-  const lastMarkByHighlightId = new Map<string, HTMLElement>();
+  const marks = container.querySelectorAll<HTMLElement>(
+    "mark[data-comment-id], mark[data-highlight-id]",
+  );
+  const lastMarkByCommentId = new Map<string, HTMLElement>();
 
   for (const mark of marks) {
     mark.removeAttribute("data-has-note");
-    const id = mark.getAttribute("data-highlight-id");
+    const id =
+      mark.getAttribute("data-comment-id") ?? mark.getAttribute("data-highlight-id");
     if (!id || !idsWithNotes.has(id)) continue;
     if ((mark.textContent ?? "").trim().length === 0) continue;
-    lastMarkByHighlightId.set(id, mark);
+    lastMarkByCommentId.set(id, mark);
   }
 
-  for (const tailMark of lastMarkByHighlightId.values()) {
+  for (const tailMark of lastMarkByCommentId.values()) {
     tailMark.setAttribute("data-has-note", "true");
   }
 }
@@ -227,7 +236,7 @@ export interface UseMobileEditorListenersOptions {
   readonly mode: MobileCanvasMode;
   readonly hasReceivedDocument: boolean;
   readonly imeSuppressed: boolean;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
   readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
@@ -251,7 +260,7 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
     mode,
     hasReceivedDocument,
     imeSuppressed,
-    highlights,
+    comments,
     tocHeadings,
     canvasRootRef,
     articleEditorRef,
@@ -298,23 +307,23 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
     if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
     const container = canvasRootRef.current;
     if (!container) return;
-    syncReadModeHighlightNoteDots(container, highlights);
+    syncReadModeCommentNoteDots(container, comments);
     if (typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver((records) => {
       const hasMarkMutation = records.some(
         (record) =>
-          [...record.addedNodes].some(containsHighlightMarkNode) ||
-          [...record.removedNodes].some(containsHighlightMarkNode),
+          [...record.addedNodes].some(containsCommentMarkNode) ||
+          [...record.removedNodes].some(containsCommentMarkNode),
       );
       if (hasMarkMutation) {
-        syncReadModeHighlightNoteDots(container, highlights);
+        syncReadModeCommentNoteDots(container, comments);
       }
     });
     observer.observe(container, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
     };
-  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, highlights, mode]);
+  }, [canvasRootRef, comments, documentId, documentKind, hasReceivedDocument, mode]);
 
   useEffect(() => {
     if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === "outline") return;

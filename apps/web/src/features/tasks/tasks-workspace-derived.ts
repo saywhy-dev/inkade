@@ -1,8 +1,4 @@
-import {
-  classifyTaskBucket,
-  type OutlineNode,
-  type WorkspaceTaskItem,
-} from "@inkade/core";
+import { classifyTaskBucket, type TaskRecord } from "@inkade/core";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
@@ -16,18 +12,19 @@ import type { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlStat
 import type { useTasksListModel } from "./hooks/useTasksListModel.ts";
 import type { useTasksMutations } from "./useTasksMutations.ts";
 
-/**
- * A newly created task may not belong to the group the user is currently looking at (a task with a
- * due date is not "anytime"). Resetting to `all` keeps the fresh row visible instead of vanishing.
- */
-export function shouldResetGroupForCreatedNode(
+export function shouldResetGroupForCreatedTask(
   groupFilter: TaskGroupFilter,
-  createdNode: OutlineNode,
+  createdTask: TaskRecord,
   todayStr: string,
 ): boolean {
-  const scheduledDate = createdNode.scheduledDate ?? null;
+  const scheduledDate = createdTask.scheduledDate ?? null;
   const bucket = classifyTaskBucket(
-    { checked: createdNode.checked, scheduledDate, dueDate: createdNode.dueDate ?? null },
+    {
+      completedAt: createdTask.completedAt,
+      canceledAt: createdTask.canceledAt,
+      scheduledDate,
+      dueDate: createdTask.dueDate,
+    },
     todayStr,
   );
   return (
@@ -48,16 +45,12 @@ export interface TasksWorkspaceVisibleTasksParams {
   readonly todayStr: string;
 }
 
-/**
- * Multi-select / exclusion rules (`is_any_of` / `is_not`) cannot ride the scalar server filter, so
- * the authoritative list is re-derived from the same pure selectors once such a rule exists.
- */
 export function useTasksWorkspaceVisibleTasks(
   params: TasksWorkspaceVisibleTasksParams,
 ): {
-  readonly filteredTasks: readonly WorkspaceTaskItem[];
+  readonly filteredTasks: readonly TaskRecord[];
   readonly bucketedGroups: ReturnType<typeof useTasksListModel>["bucketedGroups"];
-  readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
+  readonly visibleOrderedTasks: readonly TaskRecord[];
 } {
   const {
     effectiveStatusFilter,
@@ -81,14 +74,18 @@ export function useTasksWorkspaceVisibleTasks(
       };
     }
     const nextFiltered = filterWorkspaceTasks({
-      allTasks: listModel.allTasks,
+      allTasks: listModel.topLevelTasks,
       todayStr,
       groupFilter: filterState.groupFilter,
       statusFilter: effectiveStatusFilter,
+      statusIdFilter: filterRulesLayer.scalars.statusIdFilter,
       priorityFilter: filterRulesLayer.scalars.priorityFilter,
-      sourceEngineFilter: filterRulesLayer.scalars.sourceEngineFilter,
+      projectFilter: filterRulesLayer.scalars.projectFilter,
       searchQuery: filterState.searchQuery,
       recentlyCompletedIds,
+      workflowStateById: listModel.workflowStateById,
+      bindingsByTaskId: listModel.bindingsByTaskId,
+      projectById: listModel.projectById,
       filterRules,
     });
     const nextBucketed = groupTasksIntoBuckets({
@@ -96,6 +93,7 @@ export function useTasksWorkspaceVisibleTasks(
       recentlyCompletedIds,
       statusFilter: effectiveStatusFilter,
       todayStr,
+      workflowStateById: listModel.workflowStateById,
     });
     return {
       filteredTasks: nextFiltered,
@@ -105,6 +103,8 @@ export function useTasksWorkspaceVisibleTasks(
         boardGroupBy: filterState.boardGroupBy,
         todayDate: todayStr,
         t: params.t,
+        workflowStates: listModel.workflowStates,
+        projects: listModel.projects,
         groupFilter: filterState.groupFilter,
         statusFilter: effectiveStatusFilter,
         showCompletedInAll: filterState.showCompletedInAll,
@@ -116,17 +116,23 @@ export function useTasksWorkspaceVisibleTasks(
     extraRuleCount,
     filterRules,
     filterRulesLayer.scalars.priorityFilter,
-    filterRulesLayer.scalars.sourceEngineFilter,
+    filterRulesLayer.scalars.projectFilter,
+    filterRulesLayer.scalars.statusIdFilter,
     filterState.boardGroupBy,
     filterState.groupFilter,
     filterState.searchQuery,
     filterState.showCompletedInAll,
     filterState.viewMode,
     hasStatusRule,
-    listModel.allTasks,
+    listModel.bindingsByTaskId,
     listModel.bucketedGroups,
     listModel.filteredTasks,
+    listModel.projectById,
+    listModel.projects,
+    listModel.topLevelTasks,
     listModel.visibleOrderedTasks,
+    listModel.workflowStateById,
+    listModel.workflowStates,
     params.t,
     recentlyCompletedIds,
     todayStr,

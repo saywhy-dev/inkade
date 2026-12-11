@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, type AskCitation } from "@inkade/core";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -10,16 +10,18 @@ import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { INITIAL_ASK_STREAM_STATE, type AskStreamState } from "./useAskStream.ts";
 import { AskResultsPane } from "./AskResultsPane.tsx";
 
-const CITATION = {
-  id: "cite_1",
+const CITATION: AskCitation = {
+  kind: "text",
   index: 1,
-  docId: asDocumentId("doc_ask"),
+  target: { entityType: "document", entityId: asDocumentId("doc_ask") },
   spaceId: asSpaceId("spc_ask"),
+  trustTier: "owner_authored",
   headingPath: "Heading",
   nodeId: null,
   title: "Ask Document",
+  docKind: "article",
   excerpt: "Excerpt",
-  kind: "article" as const,
+  score: 0.9,
 };
 
 function baseState(overrides: Partial<AskStreamState> = {}): AskStreamState {

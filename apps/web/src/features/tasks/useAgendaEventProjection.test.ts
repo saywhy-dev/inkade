@@ -3,14 +3,13 @@ import { describe, expect, it } from "bun:test";
 import {
   asCalendarEventId,
   asCalendarSubId,
-  asDocumentId,
-  asOutlineNodeId,
-  asSpaceId,
+  asTaskId,
   asWorkspaceId,
   type CalendarEventInstance,
   type CalendarSubscription,
-  type WorkspaceTaskItem,
+  type TaskRecord,
 } from "@inkade/core";
+import { makeTestTask, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import {
   buildAgendaCalendarEvents,
   buildSubscriptionMetaMap,
@@ -19,49 +18,19 @@ import {
   slotForAgendaHour,
 } from "./agenda-projection-helpers.ts";
 
-function makeTask(id: string, overrides: Partial<WorkspaceTaskItem["node"]> = {}): WorkspaceTaskItem {
-  const now = "2026-11-26T00:00:00.000Z";
-  return {
-    sourceEngine: "outline",
-    node: {
-      id: asOutlineNodeId(id),
-      documentId: asDocumentId("doc_1"),
-      parentNodeId: null,
-      orderKey: id,
-      contentMarkdown: `Task ${id}`,
-      contentText: `Task ${id}`,
-      checked: false,
-      collapsed: false,
-      authorType: "human",
-      authorId: null,
-      sourceBindingId: null,
-      priority: "p2",
-      dueDate: null,
-      recurrenceRule: null,
-      scheduledDate: "2026-11-26",
-      scheduledSlot: null,
-      scheduledStartMin: null,
-      durationMin: 30,
-      rolledOverToDocId: null,
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-      ...overrides,
-    },
-    document: {
-      id: asDocumentId("doc_1"),
-      spaceId: asSpaceId("spc_1"),
-      title: "Daily",
-      kind: "outline",
-      dailyDate: "2026-11-26",
-      tags: [],
-    },
-    bindings: [],
-    subtasks: [],
-  };
+function makeTask(id: string, overrides: Partial<TaskRecord> = {}): TaskRecord {
+  return makeTestTask({
+    id: asTaskId(id),
+    orderKey: id,
+    title: `Task ${id}`,
+    priority: "p2",
+    scheduledDate: "2026-11-26",
+    durationMin: 30,
+    ...overrides,
+  });
 }
 
-describe("useAgendaEventProjection pure helpers", () => {
+describe("useAgendaEventProjection V2 pure helpers", () => {
   it("converts minutesToLocalIso across normal intervals and midnight rollover", () => {
     expect(minutesToLocalIso("2026-11-26", 9 * 60 + 15, 45)).toEqual({
       start: "2026-11-26T09:15:00",
@@ -78,9 +47,9 @@ describe("useAgendaEventProjection pure helpers", () => {
     expect(slotForAgendaHour(14)).toBe("afternoon");
     expect(slotForAgendaHour(20)).toBe("evening");
 
-    const t1 = makeTask("n1", { scheduledStartMin: 9 * 60, durationMin: 60 });
-    const t2 = makeTask("n2", { scheduledStartMin: 9 * 60 + 30, durationMin: 30 });
-    const t3 = makeTask("n3", { scheduledStartMin: 10 * 60 + 30, durationMin: 30 });
+    const t1 = makeTask("tsk_1", { scheduledStartMin: 9 * 60, durationMin: 60 });
+    const t2 = makeTask("tsk_2", { scheduledStartMin: 9 * 60 + 30, durationMin: 30 });
+    const t3 = makeTask("tsk_3", { scheduledStartMin: 10 * 60 + 30, durationMin: 30 });
 
     const blocks = layoutAgendaBlocks([t1, t2, t3]);
     expect(blocks).toHaveLength(3);
@@ -91,9 +60,9 @@ describe("useAgendaEventProjection pure helpers", () => {
   });
 
   it("projects timed tasks, all-day tasks, and read-only external ICS events", () => {
-    const timed = makeTask("n_timed", { scheduledStartMin: 10 * 60, durationMin: 45 });
-    const allDay = makeTask("n_allday", { scheduledSlot: "today", checked: true });
-    const unscheduled = makeTask("n_anytime", { scheduledDate: null },);
+    const timed = makeTask("tsk_timed", { scheduledStartMin: 10 * 60, durationMin: 45 });
+    const allDay = makeTask("tsk_allday", { scheduledSlot: null, completedAt: WEB_TEST_ISO });
+    const unscheduled = makeTask("tsk_anytime", { scheduledDate: null });
     const sub: CalendarSubscription = {
       id: asCalendarSubId("cal_1"),
       workspaceId: asWorkspaceId("ws_1"),
@@ -134,19 +103,19 @@ describe("useAgendaEventProjection pure helpers", () => {
     });
 
     expect(events).toHaveLength(3);
-    const timedEv = events.find((e) => e.id === "task:n_timed");
+    const timedEv = events.find((e) => e.id === "task:tsk_timed");
     expect(timedEv?.allDay).toBe(false);
     expect(timedEv?.start).toBe("2026-11-26T10:00:00");
     expect(timedEv?.end).toBe("2026-11-26T10:45:00");
     expect(timedEv?.editable).toBe(true);
 
-    const allDayEv = events.find((e) => e.id === "task:n_allday");
+    const allDayEv = events.find((e) => e.id === "task:tsk_allday");
     expect(allDayEv?.allDay).toBe(true);
     expect(allDayEv?.durationEditable).toBe(false);
-    expect((allDayEv?.extendedProps as { kind?: string; item?: WorkspaceTaskItem } | undefined)?.kind).toBe("task");
+    expect((allDayEv?.extendedProps as { kind?: string; task?: TaskRecord } | undefined)?.kind).toBe("task");
     expect(
-      (allDayEv?.extendedProps as { item?: WorkspaceTaskItem } | undefined)?.item?.node.checked,
-    ).toBe(true);
+      (allDayEv?.extendedProps as { task?: TaskRecord } | undefined)?.task?.completedAt,
+    ).toBe(WEB_TEST_ISO);
 
     const extEv = events.find((e) => e.id === "ext:inst_1");
     expect(extEv?.editable).toBe(false);

@@ -2,7 +2,7 @@ import {
   stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
-  type HighlightId,
+  type EntityCommentId,
   type OutlineNodeId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -26,7 +26,7 @@ import { useDocumentReviewState } from "./useDocumentReviewState.ts";
 export interface UseDocumentUiStateOptions {
   readonly mode?: "read" | "edit" | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
-  readonly focusHighlightId?: HighlightId | undefined;
+  readonly focusCommentId?: EntityCommentId | undefined;
   readonly isDraftRoute: boolean;
   readonly isReadOnly: boolean;
   readonly activeDraftKey: string;
@@ -36,14 +36,14 @@ export interface UseDocumentUiStateOptions {
 export function useDocumentUiState({
   mode,
   focusNodeId,
-  focusHighlightId,
+  focusCommentId,
   isDraftRoute,
   isReadOnly,
   activeDraftKey,
   workspaceScope,
 }: UseDocumentUiStateOptions) {
   const editorView = useDocumentEditorViewState({ mode, isDraftRoute, activeDraftKey, workspaceScope });
-  const highlightFocus = useDocumentHighlightFocusState({ focusNodeId, focusHighlightId });
+  const highlightFocus = useDocumentHighlightFocusState({ focusNodeId, focusCommentId });
   const reviewState = useDocumentReviewState();
   const overlayState = useDocumentOverlayState(isReadOnly);
 
@@ -62,17 +62,17 @@ export function useDocumentReviewActions(options: {
   readonly queryClient: QueryClient;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly latestDraftRef: React.MutableRefObject<string>;
-  readonly pendingReviewHighlightIds: readonly HighlightId[];
+  readonly pendingReviewCommentIds: readonly EntityCommentId[];
   readonly saveMutate: (payload: { readonly targetDocId: DocumentId; readonly markdown: string; readonly expectedVersion: number }, callbacks?: { readonly onSuccess?: () => void }) => void;
-  readonly resolveHighlightMutate: (payload: { readonly highlightId: HighlightId; readonly documentId: DocumentId }) => void;
+  readonly resolveCommentMutate: (payload: { readonly commentId: EntityCommentId; readonly documentId: DocumentId }) => void;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setPendingReviewHighlightIds: React.Dispatch<React.SetStateAction<readonly HighlightId[]>>;
+  readonly setPendingReviewCommentIds: React.Dispatch<React.SetStateAction<readonly EntityCommentId[]>>;
 }) {
-  const { doc, conflict, workspaceScope, queryClient, t, latestDraftRef, pendingReviewHighlightIds, saveMutate, resolveHighlightMutate, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, setShowAgentDiff, setPendingReviewHighlightIds } = options;
+  const { doc, conflict, workspaceScope, queryClient, t, latestDraftRef, pendingReviewCommentIds, saveMutate, resolveCommentMutate, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, setShowAgentDiff, setPendingReviewCommentIds } = options;
 
   const acceptServerConflict = useCallback(() => {
     const serverDoc = conflict?.serverDoc;
@@ -92,21 +92,21 @@ export function useDocumentReviewActions(options: {
 
   const applyResolvedDiff = useCallback((resolved: string) => {
     if (!doc) return;
-    const toResolve = pendingReviewHighlightIds;
+    const toResolve = pendingReviewCommentIds;
     saveMutate(
       { targetDocId: doc.id, markdown: resolved, expectedVersion: doc.version },
       {
         onSuccess: () => {
           setShowAgentDiff(false);
           if (toResolve.length > 0) {
-            setPendingReviewHighlightIds([]);
-            for (const hlId of toResolve) resolveHighlightMutate({ highlightId: hlId, documentId: doc.id });
+            setPendingReviewCommentIds([]);
+            for (const commentId of toResolve) resolveCommentMutate({ commentId, documentId: doc.id });
           }
           inkadeNotifier.success(t("document.reviewApplySuccess"));
         },
       },
     );
-  }, [doc, pendingReviewHighlightIds, resolveHighlightMutate, saveMutate, setPendingReviewHighlightIds, setShowAgentDiff, t]);
+  }, [doc, pendingReviewCommentIds, resolveCommentMutate, saveMutate, setPendingReviewCommentIds, setShowAgentDiff, t]);
 
   return { acceptServerConflict, applyResolvedDiff };
 }

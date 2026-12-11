@@ -18,11 +18,12 @@ import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import {
   buildVisibleScheduleGroups,
   type DailyFocusRailTaskEntry,
+  type DailyScheduleBucketKey,
   getDailyScheduleSlotLabelKey,
 } from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
-function renderSlotIcon(slot: TaskScheduleSlot): React.ReactElement | null {
+function renderSlotIcon(slot: DailyScheduleBucketKey): React.ReactElement | null {
   switch (slot) {
     case "morning":
       return <SunIcon className="size-3 text-amber-500" />;
@@ -48,17 +49,15 @@ function DailyFocusRailTaskRow({
     isReadOnly,
     activeDate,
     todayStr,
-    setViewMode,
-    setHighlightedNodeId,
     schedulePopoverTaskId,
     setSchedulePopoverTaskId,
-    updateNodeMutation,
+    toggleFocusTaskMutation,
     updateTaskScheduleMutation,
   } = state;
-  const task = railEntry.node;
-  const activeSlot: TaskScheduleSlot | null = task.scheduledSlot ?? null;
-  const activeDuration = task.durationMin ?? null;
-  const priority: TaskPriority = task.priority ?? "none";
+  const { task } = railEntry;
+  const activeSlot: TaskScheduleSlot | null = task.scheduledSlot;
+  const activeDuration = task.durationMin;
+  const priority: TaskPriority = task.priority;
   const priorityStyle = getTaskPriorityStyle(priority);
   const hasExplicitSchedule = activeSlot !== null || activeDuration !== null;
 
@@ -66,21 +65,16 @@ function DailyFocusRailTaskRow({
     <div className="group relative flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70">
       <div className="mt-0.5 shrink-0">
         <Checkbox
-          aria-label={t("daily.completeTaskAria", { title: task.contentText || t("common.untitled") })}
+          aria-label={t("daily.completeTaskAria", { title: task.title || t("common.untitled") })}
           checked={false}
-          onCheckedChange={(checked) => updateNodeMutation.mutate({ nodeId: task.id, patch: { checked: Boolean(checked) } })}
+          onCheckedChange={(checked) =>
+            toggleFocusTaskMutation.mutate({ task, nextCompleted: Boolean(checked) })
+          }
         />
       </div>
       <button
         className="flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 text-left text-xs leading-snug text-foreground/90 hover:text-primary"
-        onClick={() => {
-          if (railEntry.isExternal) {
-            navigation.openDocument(task.documentId);
-          } else {
-            setHighlightedNodeId(task.id);
-            setViewMode("outline");
-          }
-        }}
+        onClick={() => (task.projectId ? navigation.openProject(task.projectId) : navigation.openTasks())}
         title={t("daily.jumpToNode")}
         type="button"
       >
@@ -89,19 +83,14 @@ function DailyFocusRailTaskRow({
         )}
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2">
-            <InkadeInlineMarkdown interactive={false} text={task.contentMarkdown || task.contentText} />
+            <InkadeInlineMarkdown interactive={false} text={task.title} />
           </span>
-          {(railEntry.isExternal || task.recurrenceRule) && (
+          {task.recurrenceRule && (
             <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              {task.recurrenceRule && (
-                <span className="inline-flex items-center gap-0.5">
-                  <RepeatIcon className="size-2.5" />
-                  <span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span>
-                </span>
-              )}
-              {railEntry.isExternal && (
-                <span className="truncate">{railEntry.documentTitle.trim() || t("common.untitled")}</span>
-              )}
+              <span className="inline-flex items-center gap-0.5">
+                <RepeatIcon className="size-2.5" />
+                <span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span>
+              </span>
             </span>
           )}
         </span>
@@ -110,9 +99,14 @@ function DailyFocusRailTaskRow({
         <TaskSchedulePopover
           align="end"
           onOpenChange={(open: boolean) => setSchedulePopoverTaskId(open ? task.id : null)}
-          onUpdate={(patch) => updateTaskScheduleMutation.mutate({ nodeId: task.id, patch })}
+          onUpdate={(patch) =>
+            updateTaskScheduleMutation.mutate({ taskId: task.id, patch, baseVersion: task.version })
+          }
           open={schedulePopoverTaskId === task.id}
-          pending={updateTaskScheduleMutation.isPending && updateTaskScheduleMutation.variables?.nodeId === task.id}
+          pending={
+            updateTaskScheduleMutation.isPending &&
+            updateTaskScheduleMutation.variables?.taskId === task.id
+          }
           todayDate={todayStr}
           trigger={
             <button
@@ -125,17 +119,19 @@ function DailyFocusRailTaskRow({
               type="button"
             >
               <ClockIcon className="size-2.5" />
-              {activeDuration !== null && activeDuration > 0 && <span>{formatTaskDurationLabel(activeDuration, t)}</span>}
+              {activeDuration !== null && activeDuration > 0 && (
+                <span>{formatTaskDurationLabel(activeDuration, t)}</span>
+              )}
             </button>
           }
           value={{
             scheduledDate: task.scheduledDate ?? activeDate,
-            scheduledStartMin: task.scheduledStartMin ?? null,
+            scheduledStartMin: task.scheduledStartMin,
             scheduledSlot: activeSlot,
             durationMin: activeDuration,
-            priority: task.priority ?? null,
-            recurrenceRule: task.recurrenceRule ?? null,
-            dueDate: task.dueDate ?? null,
+            priority: task.priority,
+            recurrenceRule: task.recurrenceRule,
+            dueDate: task.dueDate,
           }}
         />
       )}
@@ -146,7 +142,9 @@ function DailyFocusRailTaskRow({
 export function DailyFocusTasksSection({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
   const { t, dailyQuery, focusRailTasks, scheduleBuckets, totalPlannedMinutes } = state;
   const hasScheduledBlocks =
-    scheduleBuckets.morning.length > 0 || scheduleBuckets.afternoon.length > 0 || scheduleBuckets.evening.length > 0;
+    scheduleBuckets.morning.length > 0 ||
+    scheduleBuckets.afternoon.length > 0 ||
+    scheduleBuckets.evening.length > 0;
   const visibleScheduleGroups = useMemo(
     () => buildVisibleScheduleGroups(scheduleBuckets, hasScheduledBlocks, 10),
     [hasScheduledBlocks, scheduleBuckets],
@@ -192,7 +190,7 @@ export function DailyFocusTasksSection({ state }: { readonly state: DailyWorkspa
                     </div>
                   )}
                   {group.entries.map((railEntry) => (
-                    <DailyFocusRailTaskRow key={railEntry.node.id} railEntry={railEntry} state={state} />
+                    <DailyFocusRailTaskRow key={railEntry.task.id} railEntry={railEntry} state={state} />
                   ))}
                 </div>
               ))}

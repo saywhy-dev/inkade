@@ -1,35 +1,29 @@
 import type {
   BatchUpdateTasksInput,
-  DocumentId,
-  OutlineNode,
+  ProjectId,
   Space,
   SpaceId,
   TaskPriority,
+  TaskRecord,
+  TaskScheduleSlot,
   ThreadBindingId,
-  UpdateTaskInput,
-  WorkspaceTaskItem,
+  WorkflowStateId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useBatchUpdateTasksMutation,
   useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
-  useLocalFirstOutlineBatch,
+  useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { isMarkdownTaskItem } from "../../shared/task-presenters.ts";
 import type { AppNavigationAdapter } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
-import {
-  findTaskItemInQueryCache,
-  invalidateAllTaskDomainCaches,
-  patchTasksQueryCaches,
-  resolveTaskTargetId,
-  runTaskMutationOnlineWithLocalFirstFallback,
-} from "../tasks-local-first-helpers.ts";
+import { invalidateAllTaskDomainCaches } from "../tasks-local-first-helpers.ts";
 import {
   buildQuickAddCreateInput,
   convertTaskNoteToDocument,
@@ -38,21 +32,16 @@ import {
   undoTaskNoteConversion,
   type NoteConversionResult,
 } from "../tasks-mutation-helpers.ts";
-import { createQuickAddTaskOffline } from "../tasks-offline-quick-add.ts";
 import type { QuickAddPreset } from "../types.ts";
-
-export type LocalFirstTaskPatcher = (
-  node: OutlineNode,
-  patch: UpdateTaskInput,
-  item?: WorkspaceTaskItem | null,
-) => Promise<{ readonly node: OutlineNode; readonly spawnedNextNode: OutlineNode | null }>;
 
 export interface QuickAddTaskVariables {
   readonly rawText: string;
-  readonly noteMarkdown?: string | undefined;
-  readonly documentId?: DocumentId | undefined;
+  readonly descriptionMarkdown?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: "today" | "morning" | "afternoon" | "evening" | null | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
   readonly priority?: TaskPriority | undefined;
 }
 
@@ -60,46 +49,28 @@ export function useTaskBatchAndBindingMutations(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly isReadOnly: boolean;
   readonly onClearBatchSelection: () => void;
-  readonly runLocalFirstPatch: LocalFirstTaskPatcher;
 }) {
-  const { t, isReadOnly, onClearBatchSelection, runLocalFirstPatch } = params;
-  const syncCtx = useOptionalSyncEngine();
-  const queryClient = useQueryClient();
+  const { t, isReadOnly, onClearBatchSelection } = params;
 
-  const batchUpdateMutation = useInkadeMutation<
-    { readonly updated: readonly OutlineNode[] },
-    BatchUpdateTasksInput
-  >(
-    {
-      mutationFn: (client, input) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        const { nodeIds, ...patch } = input;
-        return runTaskMutationOnlineWithLocalFirstFallback<{ readonly updated: readonly OutlineNode[] }>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.tasks.batchUpdate(input),
-          runLocalFirst: async () => {
-            const updated: OutlineNode[] = [];
-            for (const targetId of nodeIds) {
-              const cached = findTaskItemInQueryCache(queryClient, targetId);
-              if (!cached) continue;
-              const res = await runLocalFirstPatch(cached.node, patch, cached);
-              updated.push(res.node);
-            }
-            return { updated };
-          },
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
+  const baseBatchMutation = useBatchUpdateTasksMutation({
+    onSuccess: (res) => {
+      onClearBatchSelection();
+      inkadeNotifier.success(t("tasks.batchUpdatedToast", { count: res.updated.length }));
     },
-    {
-      networkMode: "always",
-      onSuccess: (res) => {
-        onClearBatchSelection();
-        inkadeNotifier.success(t("tasks.batchUpdatedToast", { count: res.updated.length }));
-      },
-      onError: (err) => inkadeNotifier.error(t("tasks.batchUpdateFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("tasks.batchUpdateFailed"), err),
+  });
+
+  const batchUpdateMutation = {
+    isPending: baseBatchMutation.isPending,
+    mutate: (input: BatchUpdateTasksInput): void => {
+      if (isReadOnly) return;
+      baseBatchMutation.mutate(input);
     },
-  );
+    mutateAsync: (input: BatchUpdateTasksInput) => {
+      if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
+      return baseBatchMutation.mutateAsync(input);
+    },
+  };
 
   const markBindingReadMutation = useInkadeMutation<unknown, ThreadBindingId>(
     {
@@ -122,82 +93,75 @@ export function useTaskQuickAddAndDeleteMutations(params: {
   readonly tomorrowStr: string;
   readonly quickAddPreset: QuickAddPreset;
   readonly spaceFilter: SpaceId | null;
+  readonly projectFilter: ProjectId | null;
+  readonly spaces: readonly Space[];
   readonly resetQuickAdd: () => void;
-  readonly onCreatedNode: (node: OutlineNode) => void;
+  readonly onCreatedTask: (task: TaskRecord) => void;
 }) {
-  const { t, isReadOnly, todayStr, tomorrowStr, quickAddPreset, spaceFilter, resetQuickAdd, onCreatedNode } = params;
-  const syncCtx = useOptionalSyncEngine();
-  const localOutlineBatch = useLocalFirstOutlineBatch();
+  const {
+    t,
+    isReadOnly,
+    todayStr,
+    tomorrowStr,
+    quickAddPreset,
+    spaceFilter,
+    projectFilter,
+    spaces,
+    resetQuickAdd,
+    onCreatedTask,
+  } = params;
+  const localTaskMutations = useLocalFirstTaskMutations();
   const queryClient = useQueryClient();
 
-  const quickAddMutation = useInkadeMutation<{ readonly node: OutlineNode }, QuickAddTaskVariables>(
-    {
-      mutationFn: (apiClient, vars) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        const input = buildQuickAddCreateInput({
-          ...vars,
-          todayStr,
-          tomorrowStr,
-          quickAddPreset,
-          spaceFilter,
+  const quickAddMutation = {
+    isPending: localTaskMutations.create.isPending,
+    mutate: (vars: QuickAddTaskVariables): void => {
+      if (isReadOnly) return;
+      const input = buildQuickAddCreateInput({
+        ...vars,
+        projectId: vars.projectId !== undefined ? vars.projectId : projectFilter,
+        todayStr,
+        tomorrowStr,
+        quickAddPreset,
+        spaceFilter,
+        spaces,
+      });
+      void localTaskMutations.create
+        .mutateAsync({ input })
+        .then((res) => {
+          resetQuickAdd();
+          if (res.task) {
+            onCreatedTask(res.task);
+            const scheduledDate = res.task.scheduledDate ?? null;
+            if (scheduledDate === null) inkadeNotifier.success(t("tasks.quickAddCreatedAnytimeToast"));
+            else if (scheduledDate === todayStr) inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
+            else inkadeNotifier.success(t("tasks.quickAddCreatedForDateToast", { date: scheduledDate }));
+          }
+          void Promise.all(invalidateAllTaskDomainCaches(queryClient, res.task?.id));
+        })
+        .catch((err: unknown) => {
+          inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err);
         });
-        return runTaskMutationOnlineWithLocalFirstFallback<{ readonly node: OutlineNode }>({
-          engine: syncCtx?.engine,
-          runOnline: () => apiClient.tasks.create(input),
-          // Offline capture must still create the task, not just show an error.
-          runLocalFirst: () =>
-            createQuickAddTaskOffline({
-              queryClient,
-              vars,
-              input,
-              todayStr,
-              unavailableMessage: t("tasks.quickAddOfflineUnavailable"),
-              createBatch: (batch) => localOutlineBatch.mutateAsync(batch),
-            }),
-        });
-      },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
     },
-    {
-      onSuccess: (created) => {
-        resetQuickAdd();
-        onCreatedNode(created.node);
-        const scheduledDate = created.node.scheduledDate ?? null;
-        if (scheduledDate === null) inkadeNotifier.success(t("tasks.quickAddCreatedAnytimeToast"));
-        else if (scheduledDate === todayStr) inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
-        else inkadeNotifier.success(t("tasks.quickAddCreatedForDateToast", { date: scheduledDate }));
-      },
-      onError: (err) => inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err),
-    },
-  );
+  };
 
-  const deleteTaskMutation = useInkadeMutation<unknown, WorkspaceTaskItem>(
-    {
-      mutationFn: (apiClient, item) => {
-        if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        if (isMarkdownTaskItem(item)) return Promise.reject(new Error("Markdown tasks cannot be deleted from drawer"));
-        return runTaskMutationOnlineWithLocalFirstFallback<unknown>({
-          engine: syncCtx?.engine,
-          runOnline: () => apiClient.outlineNodes.delete(item.node.id),
-          runLocalFirst: async () => {
-            await localOutlineBatch.mutateAsync({
-              documentId: item.document.id,
-              ...(item.document.dailyDate ? { dailyDate: item.document.dailyDate } : {}),
-              operations: [{ op: "delete", nodeId: item.node.id }],
-            });
-            patchTasksQueryCaches(queryClient, (entry) => (entry.node.id === item.node.id ? null : entry));
-          },
-        });
-      },
-      onSuccessInvalidate: ({ variables: item, queryClient: qc }) =>
-        invalidateAllTaskDomainCaches(qc, item.document.id),
+  const deleteTaskMutation = {
+    isPending: localTaskMutations.remove.isPending,
+    mutate: (task: TaskRecord): void => {
+      void deleteTaskMutation.mutateAsync(task).catch(() => undefined);
     },
-    {
-      networkMode: "always",
-      onSuccess: () => inkadeNotifier.success(t("tasks.deleteSuccessToast")),
-      onError: (err) => inkadeNotifier.error(t("tasks.deleteFailedToast"), err),
+    mutateAsync: async (task: TaskRecord): Promise<void> => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      try {
+        await localTaskMutations.remove.mutateAsync({ taskId: task.id });
+        inkadeNotifier.success(t("tasks.deleteSuccessToast"));
+        void Promise.all(invalidateAllTaskDomainCaches(queryClient, task.id));
+      } catch (err) {
+        inkadeNotifier.error(t("tasks.deleteFailedToast"), err);
+        throw err;
+      }
     },
-  );
+  };
 
   return { quickAddMutation, deleteTaskMutation };
 }
@@ -207,29 +171,26 @@ export function useTaskConvertNoteMutation(params: {
   readonly isReadOnly: boolean;
   readonly spaces: readonly Space[];
   readonly navigation: AppNavigationAdapter;
-  readonly runLocalFirstPatch: LocalFirstTaskPatcher;
 }) {
-  const { t, isReadOnly, spaces, navigation, runLocalFirstPatch } = params;
+  const { t, isReadOnly, spaces, navigation } = params;
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const localCreateDoc = useLocalFirstCreateDocument();
   const localTrashRestore = useLocalFirstTrashRestoreDocument();
+  const localTaskMutations = useLocalFirstTaskMutations();
   const queryClient = useQueryClient();
 
-  const updateNoteWithFallback = (target: WorkspaceTaskItem, note: string) =>
-    runTaskMutationOnlineWithLocalFirstFallback({
-      engine: syncCtx?.engine,
-      runOnline: async () => {
-        await client.tasks.update(resolveTaskTargetId(target.node, target), { noteMarkdown: note });
-      },
-      runLocalFirst: async () => {
-        await runLocalFirstPatch(target.node, { noteMarkdown: note }, target);
-      },
+  const updateNoteWithFallback = async (target: TaskRecord, descriptionMarkdown: string) => {
+    await localTaskMutations.update.mutateAsync({
+      taskId: target.id,
+      patch: { descriptionMarkdown },
+      baseVersion: target.version,
     });
+  };
 
   return useInkadeMutation<
     NoteConversionResult,
-    { readonly item: WorkspaceTaskItem; readonly noteMarkdown: string }
+    { readonly task: TaskRecord; readonly noteMarkdown: string }
   >(
     {
       mutationFn: (apiClient, vars) => {
@@ -237,19 +198,18 @@ export function useTaskConvertNoteMutation(params: {
         return convertTaskNoteToDocument({
           client: apiClient,
           spaces,
-          item: vars.item,
+          task: vars.task,
           noteMarkdown: vars.noteMarkdown,
           t,
-          createArticle: (input) =>
-            runTaskMutationOnlineWithLocalFirstFallback({
-              engine: syncCtx?.engine,
-              runOnline: () => apiClient.documents.create(input),
-              runLocalFirst: async () => (await localCreateDoc.mutateAsync(input)).document,
-            }),
+          createArticle: async (input) => {
+            if (syncCtx?.engine) return (await localCreateDoc.mutateAsync(input)).document;
+            return apiClient.documents.create(input);
+          },
           updateTaskNote: updateNoteWithFallback,
         });
       },
-      onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
+      onSuccessInvalidate: ({ variables, queryClient: qc }) =>
+        invalidateAllTaskDomainCaches(qc, variables.task.id),
     },
     {
       networkMode: "always",
@@ -258,7 +218,12 @@ export function useTaskConvertNoteMutation(params: {
         inkadeNotifier.withActionAndUndo({
           title: t("tasks.convertNoteSuccessTitle", { title: articleTitle }),
           description: ({ close }) =>
-            renderConvertNoteToastLink({ label: t("tasks.convertNoteOpenDoc"), close, navigation, articleId: result.article.id }),
+            renderConvertNoteToastLink({
+              label: t("tasks.convertNoteOpenDoc"),
+              close,
+              navigation,
+              articleId: result.article.id,
+            }),
           timeout: 6500,
           undoLabel: t("tasks.convertNoteUndo"),
           undoErrorTitle: t("tasks.convertNoteFailed"),
@@ -267,18 +232,15 @@ export function useTaskConvertNoteMutation(params: {
               client,
               result,
               updateTaskNote: updateNoteWithFallback,
-              trashArticle: (docId) =>
-                runTaskMutationOnlineWithLocalFirstFallback({
-                  engine: syncCtx?.engine,
-                  runOnline: async () => {
-                    await client.documents.trash(docId);
-                  },
-                  runLocalFirst: async () => {
-                    await localTrashRestore.mutateAsync({ documentId: docId, action: "trash" });
-                  },
-                }),
+              trashArticle: async (docId) => {
+                if (syncCtx?.engine) {
+                  await localTrashRestore.mutateAsync({ documentId: docId, action: "trash" });
+                } else {
+                  await client.documents.trash(docId);
+                }
+              },
             });
-            await Promise.all(invalidateAllTaskDomainCaches(queryClient));
+            await Promise.all(invalidateAllTaskDomainCaches(queryClient, result.task.id));
           },
         });
       },

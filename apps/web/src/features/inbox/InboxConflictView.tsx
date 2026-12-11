@@ -14,6 +14,7 @@ import type React from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
 import { ThreadSteeringBar } from "../agents/ThreadSteeringBar.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
+import { getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
 function InboxConflictThreadRow({
@@ -107,6 +108,11 @@ export function InboxConflictView({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const conflict = item.conflict;
+  const conflictDocId = getConflictDocumentId(conflict);
+  const conflictTitle =
+    (targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : null) ||
+    conflict.bindings.find((b) => b.targetTitle?.trim())?.targetTitle?.trim() ||
+    conflict.target.entityId;
 
   return (
     <InboxDetailShell
@@ -119,24 +125,24 @@ export function InboxConflictView({
           <Badge size="sm" variant="outline">
             {t("inbox.kindConflict")}
           </Badge>
-          <span className="truncate text-sm font-medium text-foreground">
-            {targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : conflict.documentId}
-          </span>
+          <span className="truncate text-sm font-medium text-foreground">{conflictTitle}</span>
         </>
       }
       headerRight={
         <>
           {metaControls}
           <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-          <Button
-            onClick={() => onOpenDocument(conflict.documentId)}
-            size="xs"
-            title={t("inbox.openDocForConflict")}
-            variant="secondary"
-          >
-            <GitDiffIcon />
-            <span>{t("inbox.openDocForConflict")}</span>
-          </Button>
+          {conflictDocId ? (
+            <Button
+              onClick={() => onOpenDocument(conflictDocId)}
+              size="xs"
+              title={t("inbox.openDocForConflict")}
+              variant="secondary"
+            >
+              <GitDiffIcon />
+              <span>{t("inbox.openDocForConflict")}</span>
+            </Button>
+          ) : null}
           <Button
             onClick={() => onOpenThreads(true)}
             size="xs"
@@ -152,7 +158,10 @@ export function InboxConflictView({
         conflicts={[conflict]}
         documentTitlesById={docTitlesRecord}
         onCompare={() => onOpenThreads(true)}
-        onSelectBinding={() => onOpenDocument(conflict.documentId)}
+        onSelectBinding={() => {
+          if (conflictDocId) onOpenDocument(conflictDocId);
+          else onOpenThreads(true);
+        }}
       />
 
       <div className="flex flex-col gap-2">

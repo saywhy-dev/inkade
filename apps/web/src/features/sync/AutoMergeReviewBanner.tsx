@@ -106,7 +106,7 @@ function AutoMergeReviewItem({
     [diffOpen, review.baseContentMarkdown, review.mergedContentMarkdown],
   );
 
-  const orphanedCount = review.orphanedHighlightIds.length;
+  const orphanedCount = review.orphanedCommentIds.length;
   const mergedTimeLabel = formatTimestamp(review.mergedAt, { variant: "short" });
 
   return (

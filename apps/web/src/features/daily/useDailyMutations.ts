@@ -3,7 +3,8 @@ import type {
   DocumentRecord,
   DocumentSummary,
   OutlineNode,
-  OutlineNodeId,
+  Space,
+  TaskId,
   ThreadBindingId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -25,6 +26,7 @@ export interface UseDailyMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly activeDate: string;
   readonly dailyDoc: DocumentRecord | null;
+  readonly spaces: readonly Space[];
   readonly docsById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly prevOutlineDocId: DocumentId | null;
   readonly rolloverTodos: readonly OutlineNode[];
@@ -32,7 +34,7 @@ export interface UseDailyMutationsOptions {
   readonly quotingDocId: DocumentId | null;
   readonly setQuotingDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
   readonly setExtraRolloverDatesById: React.Dispatch<React.SetStateAction<Map<DocumentId, string>>>;
-  readonly setSchedulePopoverTaskId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+  readonly setSchedulePopoverTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
   readonly setRecentApprovalIds: React.Dispatch<React.SetStateAction<ReadonlySet<ThreadBindingId>>>;
   readonly setSteeringDraftById: React.Dispatch<
     React.SetStateAction<Readonly<Record<ThreadBindingId, string>>>
@@ -40,12 +42,13 @@ export interface UseDailyMutationsOptions {
 }
 
 /**
- * Orchestrates Daily outline CRUD, rollover/defer, task scheduling, and ADE thread control mutations.
+ * Orchestrates Daily outline CRUD, rollover/defer, V2 first-class task scheduling, and ADE thread control mutations.
  */
 export function useDailyMutations({
   t,
   activeDate,
   dailyDoc,
+  spaces,
   docsById,
   prevOutlineDocId,
   rolloverTodos,
@@ -66,7 +69,13 @@ export function useDailyMutations({
   }, [queryClient]);
 
   const outlineCrud = useDailyOutlineCrudMutations({ t, activeDate, dailyDoc });
-  const tasks = useDailyTaskMutations({ t, activeDate, setSchedulePopoverTaskId });
+  const tasks = useDailyTaskMutations({
+    t,
+    activeDate,
+    spaces,
+    defaultSpaceId: dailyDoc?.spaceId,
+    setSchedulePopoverTaskId,
+  });
   const reviewAndTemplates = useDailyReviewAndTemplateMutations({
     t,
     activeDate,
@@ -101,7 +110,9 @@ export function useDailyMutations({
     mutationFn: async (payload, currentBound) => {
       if (!currentBound.dailyDoc) throw new Error("No active daily document");
       const targetDocId = payload.mentionedDocIds[0] ?? currentBound.dailyDoc.id;
-      const docTitle = currentBound.docsById.get(targetDocId)?.title ?? currentBound.dailyDoc.title;
+      const targetDoc = currentBound.docsById.get(targetDocId);
+      const docTitle = targetDoc?.title ?? currentBound.dailyDoc.title;
+      const spaceId = targetDoc?.spaceId ?? currentBound.dailyDoc.spaceId;
       const mentionSuffix =
         payload.mentionedDocIds.length > 0
           ? payload.mentionedDocIds
@@ -118,8 +129,9 @@ export function useDailyMutations({
         .trim();
 
       return client.threadBindings.upsert({
-        documentId: targetDocId,
-        nodeId: null,
+        target: { entityType: "document", entityId: targetDocId },
+        spaceId,
+        anchor: null,
         adeKind: payload.adeKind,
         externalThreadId: `thr_pending_${Date.now().toString(36)}`,
         title: payload.prompt.trim().slice(0, 80) || docTitle,

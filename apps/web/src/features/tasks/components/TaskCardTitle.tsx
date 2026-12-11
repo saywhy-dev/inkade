@@ -2,17 +2,18 @@ import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { cn } from "@inkade/ui";
 import type React from "react";
 
-/** Card headline: Markdown title with inline tag stripping, plus the optional note preview. */
 export function TaskCardTitle({
+  taskKey,
   cleanTitle,
   cleanMarkdownTitle,
-  noteMarkdown,
+  descriptionMarkdown,
   isCompleted,
   singleLine = false,
 }: {
+  readonly taskKey?: string | null | undefined;
   readonly cleanTitle: string;
   readonly cleanMarkdownTitle: string;
-  readonly noteMarkdown: string | null | undefined;
+  readonly descriptionMarkdown: string | null | undefined;
   readonly isCompleted: boolean;
   readonly singleLine?: boolean | undefined;
 }): React.ReactElement {
@@ -27,15 +28,20 @@ export function TaskCardTitle({
             : "break-words",
         )}
       >
+        {taskKey ? (
+          <span className="mr-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+            {taskKey}
+          </span>
+        ) : null}
         {cleanMarkdownTitle ? (
           <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />
         ) : (
           cleanTitle
         )}
       </p>
-      {!singleLine && noteMarkdown ? (
+      {!singleLine && descriptionMarkdown ? (
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-          <InkadeInlineMarkdown text={noteMarkdown} />
+          <InkadeInlineMarkdown text={descriptionMarkdown} />
         </p>
       ) : null}
     </>

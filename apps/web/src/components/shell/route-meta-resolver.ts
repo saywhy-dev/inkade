@@ -1,8 +1,10 @@
 import {
   asDocumentId,
+  asProjectId,
   asSpaceId,
   safeDecodeUriComponent,
   type DocumentId,
+  type ProjectId,
   type SpaceId,
 } from "@inkade/core";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -25,6 +27,7 @@ export function getWorkspaceShortcutChord(id: string): string {
 export type WorkspaceNavRoutePath =
   | "/daily"
   | "/tasks"
+  | "/projects"
   | "/inbox"
   | "/library"
   | "/threads"
@@ -37,6 +40,7 @@ export type WorkspaceNavRoutePath =
 export const WORKSPACE_NAV_ROUTE_MAP: Readonly<Record<WorkspaceNavId, WorkspaceNavRoutePath>> = {
   daily: "/daily",
   tasks: "/tasks",
+  projects: "/projects",
   inbox: "/inbox",
   library: "/library",
   threads: "/threads",
@@ -50,6 +54,7 @@ export const WORKSPACE_NAV_ROUTE_MAP: Readonly<Record<WorkspaceNavId, WorkspaceN
 export interface RouteEntityIds {
   readonly docId: DocumentId | null;
   readonly spaceId: SpaceId | null;
+  readonly projectId: ProjectId | null;
   readonly dailyDate: string | null;
   readonly libraryTag: string | null;
   readonly savedViewId: string | null;
@@ -99,6 +104,8 @@ export function extractRouteEntityIds({
   const rawDocId = readLeafParam(matches, "docId") ?? extractFirstSegmentAfter(pathname, "/docs/");
   const rawSpaceId =
     readLeafParam(matches, "spaceId") ?? extractFirstSegmentAfter(pathname, "/spaces/");
+  const rawProjectId =
+    readLeafParam(matches, "projectId") ?? extractFirstSegmentAfter(pathname, "/projects/");
   const rawDailyDate =
     readLeafParam(matches, "date") ?? extractFirstSegmentAfter(pathname, "/daily/");
 
@@ -115,6 +122,7 @@ export function extractRouteEntityIds({
   return {
     docId: rawDocId ? asDocumentId(rawDocId) : null,
     spaceId: rawSpaceId ? asSpaceId(rawSpaceId) : null,
+    projectId: rawProjectId ? asProjectId(rawProjectId) : null,
     dailyDate: rawDailyDate,
     libraryTag,
     savedViewId,
@@ -188,6 +196,14 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
     void router.navigate({
       to: "/spaces/$spaceId",
       params: { spaceId: entities.spaceId },
+      ...(hasSearch ? { search: searchRecord } : {}),
+    });
+    return;
+  }
+  if (entities.projectId) {
+    void router.navigate({
+      to: "/projects/$projectId",
+      params: { projectId: entities.projectId },
       ...(hasSearch ? { search: searchRecord } : {}),
     });
     return;

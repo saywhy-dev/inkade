@@ -81,13 +81,15 @@ const BUCKETS: StorageBucketsResponse = {
 const INDEX_STATUS = {
   provider: "local",
   model: "local-128",
+  modelKey: "local:local-128",
   dimensions: 128,
-  indexedDocuments: 0,
+  indexedEntities: 0,
+  totalEntities: 0,
+  totalChunks: 0,
   indexedChunks: 0,
-  totalDocuments: 0,
   pendingJobs: 0,
   lastIndexedAt: null,
-  reindexing: { active: false, processedDocs: 0, totalDocs: 0 },
+  reindexing: { active: false, processedEntities: 0, totalEntities: 0, processedChunks: 0 },
 };
 
 function makeFetch(

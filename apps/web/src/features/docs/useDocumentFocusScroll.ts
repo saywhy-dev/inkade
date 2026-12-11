@@ -1,7 +1,7 @@
 import type {
-  DocumentHighlight,
   DocumentId,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   OutlineNodeId,
   TocEntry,
 } from "@inkade/core";
@@ -12,24 +12,24 @@ export function useDocumentFocusScroll({
   documentId,
   focusNodeId,
   focusHeading,
-  focusHighlightId,
+  focusCommentId,
   toc,
-  activeHighlights,
+  activeComments,
   scrollToHeading,
-  scrollToHighlight,
+  scrollToComment,
   setHighlightedNodeId,
-  setActiveHighlightId,
+  setActiveCommentId,
 }: {
   readonly documentId?: DocumentId | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;
-  readonly focusHighlightId?: HighlightId | undefined;
+  readonly focusCommentId?: EntityCommentId | undefined;
   readonly toc: readonly TocEntry[];
-  readonly activeHighlights: readonly DocumentHighlight[];
+  readonly activeComments: readonly EntityCommentRecord[];
   readonly scrollToHeading: (entry: TocEntry) => void;
-  readonly scrollToHighlight: (highlightId: HighlightId) => void;
+  readonly scrollToComment: (commentId: EntityCommentId) => void;
   readonly setHighlightedNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
-  readonly setActiveHighlightId: React.Dispatch<React.SetStateAction<HighlightId | null>>;
+  readonly setActiveCommentId: React.Dispatch<React.SetStateAction<EntityCommentId | null>>;
 }): void {
   useEffect(() => {
     setHighlightedNodeId(focusNodeId ?? null);
@@ -65,20 +65,20 @@ export function useDocumentFocusScroll({
     return () => clearTimeout(timer);
   }, [documentId, focusHeading, scrollToHeading, toc]);
 
-  const appliedFocusHighlightRef = useRef<string | null>(null);
+  const appliedFocusCommentRef = useRef<string | null>(null);
   useEffect(() => {
-    appliedFocusHighlightRef.current = null;
-    setActiveHighlightId(focusHighlightId ?? null);
-  }, [documentId, focusHighlightId, setActiveHighlightId]);
+    appliedFocusCommentRef.current = null;
+    setActiveCommentId(focusCommentId ?? null);
+  }, [documentId, focusCommentId, setActiveCommentId]);
 
   useEffect(() => {
-    if (!focusHighlightId || !documentId || activeHighlights.length === 0) return;
-    const key = `${documentId}:${focusHighlightId}`;
-    if (appliedFocusHighlightRef.current === key) return;
-    if (!activeHighlights.some((h) => h.id === focusHighlightId)) return;
-    appliedFocusHighlightRef.current = key;
-    setActiveHighlightId(focusHighlightId);
-    const timer = setTimeout(() => scrollToHighlight(focusHighlightId), 120);
+    if (!focusCommentId || !documentId || activeComments.length === 0) return;
+    const key = `${documentId}:${focusCommentId}`;
+    if (appliedFocusCommentRef.current === key) return;
+    if (!activeComments.some((c) => c.id === focusCommentId)) return;
+    appliedFocusCommentRef.current = key;
+    setActiveCommentId(focusCommentId);
+    const timer = setTimeout(() => scrollToComment(focusCommentId), 120);
     return () => clearTimeout(timer);
-  }, [activeHighlights, documentId, focusHighlightId, scrollToHighlight, setActiveHighlightId]);
+  }, [activeComments, documentId, focusCommentId, scrollToComment, setActiveCommentId]);
 }

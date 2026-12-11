@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asBriefingJobId,
   asDocumentId,
-  asOutlineNodeId,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
@@ -63,9 +62,13 @@ function makeBriefingJob(cronExpr = "0 17 * * 5"): AgentBriefingJobRecord {
     executionPath: "builtin_rag",
     bindingId: null,
     tokenRuleId: null,
+    targetEntityType: null,
+    targetEntityId: null,
+    creatorPrincipalId: null,
     promptTemplate: "Summarize week.",
     sources: {
       spaceIds: "*",
+      projectIds: [],
       includeClipsLastDays: 7,
       includeRssFeeds: true,
       includeTasks: true,
@@ -137,7 +140,7 @@ function createInboxWave3Client(options: {
               triage: items.length,
               agent_update: 0,
               thread_waiting: 0,
-              highlight_reply: 0,
+              comment_reply: 0,
             },
           }),
           { status: 200 },
@@ -290,11 +293,11 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
     if (!firstDoc) throw new Error("missing clip fixture");
     const failedBinding = makeTestBinding({
       id: asThreadBindingId("bnd_failed_1"),
-      documentId: firstDoc.id,
+      target: { entityType: "document", entityId: firstDoc.id },
       status: "failed",
       title: "Failing Worker Thread",
       lastSummary: "Build failed with timeout",
-      nodeId: asOutlineNodeId("nod_oK7MnGowO4RC"),
+      anchor: { nodeId: "nod_oK7MnGowO4RC" },
     });
     const updatePayloads: Array<Record<string, unknown>> = [];
     const undoCalls: Array<{ readonly title: string; readonly onUndo: () => Promise<void> | void }> = [];
@@ -513,9 +516,9 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
     // 3) InboxBindingOutcomeView structured sections, Retry title, and nod_* masking
     const failedBinding = makeTestBinding({
       id: asThreadBindingId("bnd_err_42"),
-      documentId: clip.id,
-      documentTitle: "Deployment Plan",
-      nodeId: asOutlineNodeId("nod_oK7MnGowO4RC"),
+      target: { entityType: "document", entityId: clip.id },
+      targetTitle: "Deployment Plan",
+      anchor: { nodeId: "nod_oK7MnGowO4RC" },
       status: "failed",
       title: "Deploy Checker",
       lastSummary: "Process exited with code 1",

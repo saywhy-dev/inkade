@@ -2,12 +2,12 @@ import {
   todayLocalDateString,
   type ContextPack,
   type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
+  type EntityCommentListItem,
   type SavedView,
   type SavedViewFilter,
   type SpaceId,
   type UploadPdfWorkspaceResult,
-  type WorkspaceHighlightItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -29,7 +29,7 @@ export function useSaveContextPackMutation(onAfterSave?: () => void) {
           name,
           description: t("library.bulkSaveContextPackDesc", { count: docIds.length }),
           rules: {
-            pinnedDocIds: [...docIds],
+            pinnedEntities: docIds.map((entityId) => ({ entityType: "document" as const, entityId })),
             excludeSystem: true,
           },
         }),
@@ -80,19 +80,23 @@ export function useUploadLibraryPdfMutation(onOpened: (docId: DocumentId) => voi
   );
 }
 
-export function useQuoteHighlightToDailyMutation() {
+export function useQuoteCommentToDailyMutation() {
   const { t } = useInkadeTranslation();
   const dailyAppend = useLocalFirstDailyAppend();
 
   return useInkadeMutation<
-    { readonly today: string; readonly highlightId: HighlightId },
-    WorkspaceHighlightItem
+    { readonly today: string; readonly commentId: EntityCommentId },
+    EntityCommentListItem
   >(
     {
       mutationFn: async (_client, item) => {
         const today = todayLocalDateString();
-        const note = item.noteMarkdown.trim();
-        const markdown = `> ${item.quote.trim()}\n— [[${item.documentTitle}]]${note ? `\n\n${note}` : ""}`;
+        const quote = item.anchor?.quote?.trim() ?? "";
+        const note = item.bodyMarkdown.trim();
+        const targetLabel = item.targetTitle?.trim() || item.targetId;
+        const refLabel = item.targetType === "document" ? `[[${targetLabel}]]` : targetLabel;
+        const quoteLine = quote ? `> ${quote}\n` : "";
+        const markdown = `${quoteLine}— ${refLabel}${note ? `\n\n${note}` : ""}`;
         await dailyAppend.mutateAsync({
           date: today,
           input: {
@@ -100,7 +104,7 @@ export function useQuoteHighlightToDailyMutation() {
             contentMarkdown: markdown,
           },
         });
-        return { today, highlightId: item.id };
+        return { today, commentId: item.id };
       },
     },
     {

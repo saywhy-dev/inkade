@@ -1,6 +1,13 @@
-import { asDocumentId, asHighlightId, isValidOrderKey } from "@inkade/core";
-import type { DocumentId, OutlineNode, OutlineNodeId, SyncOutlineBatchOperation } from "@inkade/core";
-import { rewriteAttachmentUrlsInText } from "./attachments.ts";
+import {
+  asDocumentId,
+  isValidOrderKey,
+  type DocumentId,
+  type EntityRef,
+  type OutlineNode,
+  type OutlineNodeId,
+  type SyncOutlineBatchOperation,
+} from "@inkade/core";
+import { rewriteMarkdownReferences } from "./attachments.ts";
 
 export function groupConsecutiveNodesByDoc(
   sortedNodes: readonly OutlineNode[],
@@ -17,6 +24,19 @@ export function groupConsecutiveNodesByDoc(
   return groups;
 }
 
+function remapEmbeddedEntity(
+  embeddedEntity: EntityRef | null | undefined,
+  idMap: ReadonlyMap<string, string>,
+): EntityRef | null | undefined {
+  if (embeddedEntity === undefined || embeddedEntity === null) {
+    return embeddedEntity;
+  }
+  return {
+    entityType: embeddedEntity.entityType,
+    entityId: idMap.get(embeddedEntity.entityId) ?? embeddedEntity.entityId,
+  };
+}
+
 export function toOutlineBatchCreateOp(
   node: OutlineNode,
   mappedNodeId: OutlineNodeId,
@@ -24,47 +44,36 @@ export function toOutlineBatchCreateOp(
   mappedMirrorId: OutlineNodeId | null,
   idMap: ReadonlyMap<string, string>,
 ): SyncOutlineBatchOperation {
-  const mappedSourceDocId =
-    node.sourceDocId !== undefined && node.sourceDocId !== null
-      ? asDocumentId(idMap.get(node.sourceDocId) ?? node.sourceDocId)
-      : node.sourceDocId;
-  const mappedSourceHighlightId =
-    node.sourceHighlightId !== undefined && node.sourceHighlightId !== null
-      ? asHighlightId(idMap.get(node.sourceHighlightId) ?? node.sourceHighlightId)
-      : node.sourceHighlightId;
-
+  const mappedEmbeddedEntity = remapEmbeddedEntity(node.embeddedEntity, idMap);
   return {
     op: "create",
     id: mappedNodeId,
     parentNodeId: mappedParentId,
-    contentMarkdown: rewriteAttachmentUrlsInText(node.contentMarkdown, idMap),
+    contentMarkdown: rewriteMarkdownReferences(node.contentMarkdown, idMap),
     ...(node.noteMarkdown
-      ? { noteMarkdown: rewriteAttachmentUrlsInText(node.noteMarkdown, idMap) }
+      ? { noteMarkdown: rewriteMarkdownReferences(node.noteMarkdown, idMap) }
       : {}),
     ...(node.checked !== null ? { checked: node.checked } : {}),
     collapsed: node.collapsed,
     ...(isValidOrderKey(node.orderKey)
       ? { explicitOrderKey: node.orderKey, orderKey: node.orderKey }
       : {}),
-    ...(node.priority !== null && node.priority !== undefined ? { priority: node.priority } : {}),
-    ...(node.scheduledDate !== null && node.scheduledDate !== undefined
-      ? { scheduledDate: node.scheduledDate }
-      : {}),
-    ...(node.scheduledSlot !== null && node.scheduledSlot !== undefined
-      ? { scheduledSlot: node.scheduledSlot }
-      : {}),
-    ...(node.scheduledStartMin !== null && node.scheduledStartMin !== undefined
-      ? { scheduledStartMin: node.scheduledStartMin }
-      : {}),
-    ...(node.dueDate !== null && node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
-    ...(node.durationMin !== null && node.durationMin !== undefined
-      ? { durationMin: node.durationMin }
-      : {}),
-    ...(node.recurrenceRule !== null && node.recurrenceRule !== undefined
-      ? { recurrenceRule: node.recurrenceRule }
-      : {}),
-    ...(mappedSourceDocId !== undefined ? { sourceDocId: mappedSourceDocId } : {}),
-    ...(mappedSourceHighlightId !== undefined ? { sourceHighlightId: mappedSourceHighlightId } : {}),
     ...(mappedMirrorId !== null ? { mirrorOfNodeId: mappedMirrorId } : {}),
+    ...(mappedEmbeddedEntity !== undefined ? { embeddedEntity: mappedEmbeddedEntity } : {}),
+  };
+}
+
+export function toOutlineBatchRolloverUpdateOp(
+  node: OutlineNode,
+  mappedNodeId: OutlineNodeId,
+  idMap: ReadonlyMap<string, string>,
+): SyncOutlineBatchOperation | null {
+  if (!node.rolledOverToDocId) {
+    return null;
+  }
+  return {
+    op: "update",
+    nodeId: mappedNodeId,
+    rolledOverToDocId: asDocumentId(idMap.get(node.rolledOverToDocId) ?? node.rolledOverToDocId),
   };
 }

@@ -5,8 +5,8 @@ import {
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentKind,
-  type DocumentLink,
   type DocumentSummary,
+  type EntityLinkRecord,
   type OutlineNode,
   type OutlineNodeId,
   type Space,
@@ -36,7 +36,7 @@ export type BacklinksPanelSourceDoc = Pick<DocumentSummary, "id" | "title" | "sl
   Partial<Pick<DocumentSummary, "spaceId" | "tags" | "excerpt" | "updatedAt">>;
 
 export interface BacklinksPanelProps {
-  readonly links: readonly DocumentLink[];
+  readonly links: readonly EntityLinkRecord[];
   readonly unlinkedMentions?: readonly UnlinkedMentionItem[] | undefined;
   readonly sourceDocuments?: readonly BacklinksPanelSourceDoc[] | undefined;
   readonly sourceNodes?: readonly Pick<OutlineNode, "id" | "documentId" | "contentText">[] | undefined;
@@ -53,7 +53,7 @@ interface BacklinkGroup {
   readonly title: string;
   readonly kind: DocumentKind | null;
   readonly doc: BacklinksPanelSourceDoc | null;
-  readonly items: DocumentLink[];
+  readonly items: EntityLinkRecord[];
 }
 
 function BacklinkGroupCard({
@@ -95,21 +95,24 @@ function BacklinkGroupCard({
       </div>
       <div className="mt-2.5 flex flex-col gap-1.5">
         {group.items.map((item) => {
-          const sourceNode = item.sourceNodeId ? nodeMap.get(item.sourceNodeId) : undefined;
+          const sourceNodeId = item.anchor?.nodeId ?? null;
+          const sourceNode = sourceNodeId ? nodeMap.get(sourceNodeId) : undefined;
+          const snippet = item.anchor?.contextSnippet || item.anchor?.quote || "";
+          const anchorText = item.anchor?.anchorText;
           return (
-            <button className="group flex w-full cursor-pointer flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50" key={item.id} onClick={() => onNavigate?.(item.sourceDocumentId, item.sourceNodeId)} type="button">
+            <button className="group flex w-full cursor-pointer flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50" key={item.id} onClick={() => onNavigate?.(asDocumentId(item.srcId), sourceNodeId)} type="button">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                  {item.sourceNodeId ? <ListTreeIcon className="size-3.5 shrink-0" /> : <Link2Icon className="size-3.5 shrink-0" />}
-                  <span className="truncate">{sourceNode?.contentText || (item.anchorText ? `#${item.anchorText}` : t("reader.documentMention"))}</span>
+                  {sourceNodeId ? <ListTreeIcon className="size-3.5 shrink-0" /> : <Link2Icon className="size-3.5 shrink-0" />}
+                  <span className="truncate">{sourceNode?.contentText || (anchorText ? `#${anchorText}` : t("reader.documentMention"))}</span>
                 </div>
                 <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
               </div>
-              {item.contextSnippet && (
+              {snippet ? (
                 <p className="line-clamp-2 text-xs leading-relaxed text-foreground/85">
-                  <InkadeInlineMarkdown interactive={false} text={item.contextSnippet} />
+                  <InkadeInlineMarkdown interactive={false} text={snippet} />
                 </p>
-              )}
+              ) : null}
             </button>
           );
         })}
@@ -139,12 +142,14 @@ export function BacklinksPanel({
   const grouped = useMemo(() => {
     const groups = new Map<DocumentId, BacklinkGroup>();
     for (const link of links) {
-      const existing = groups.get(link.sourceDocumentId);
+      if (link.srcType !== "document") continue;
+      const srcDocId = asDocumentId(link.srcId);
+      const existing = groups.get(srcDocId);
       if (existing) { existing.items.push(link); continue; }
-      const doc = docMap.get(link.sourceDocumentId) ?? null;
-      groups.set(link.sourceDocumentId, {
-        sourceDocumentId: link.sourceDocumentId,
-        title: doc ? resolveDocumentDisplayTitle(doc, t("common.untitled")) : link.sourceDocumentId,
+      const doc = docMap.get(srcDocId) ?? null;
+      groups.set(srcDocId, {
+        sourceDocumentId: srcDocId,
+        title: doc ? resolveDocumentDisplayTitle(doc, t("common.untitled")) : srcDocId,
         kind: doc?.kind ?? null,
         doc,
         items: [link],

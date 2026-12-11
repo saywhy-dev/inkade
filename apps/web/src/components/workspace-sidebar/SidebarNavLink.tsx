@@ -9,6 +9,7 @@ export interface SidebarNavLinkProps {
     | "/daily"
     | "/inbox"
     | "/tasks"
+    | "/projects"
     | "/library"
     | "/graph"
     | "/threads"

@@ -7,7 +7,7 @@ import { cn, createInkadeSkin, InkadeSkinBoundary } from "@inkade/ui/primitives"
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
-import { filterQuoteHighlights } from "./mobile-editor-mappers.ts";
+import { filterQuoteComments } from "./mobile-editor-mappers.ts";
 import {
   isPreloadDocId,
   resolveMobileCanvasSkinId,
@@ -26,8 +26,8 @@ function MobileArticleReadStage({
 }: {
   readonly bridge: MobileEditorBridgeController;
 }): React.ReactElement {
-  const { theme, effectiveTheme, docRecord, highlights, bindings } = bridge;
-  const quoteHighlights = useMemo(() => filterQuoteHighlights(highlights), [highlights]);
+  const { theme, effectiveTheme, docRecord, comments, bindings } = bridge;
+  const quoteComments = useMemo(() => filterQuoteComments(comments), [comments]);
   const readerTypographyPrefs = useMemo(
     () => ({
       fontFamily: theme.readerFont,
@@ -46,20 +46,20 @@ function MobileArticleReadStage({
           onOpenBinding: bridge.handleOpenBinding,
         }}
         bindings={bindings}
+        commentActions={{
+          onCreate: (input) => bridge.handleDispatchSelection(input.quote, "highlight"),
+          onSelect: (commentId) => bridge.handleOpenMarginaliaSheet(commentId),
+        }}
+        comments={quoteComments}
         document={docRecord}
         enableKeyboardNav={false}
+        hideMarginaliaSurface
         hideTitleHeader
         hideTypographyControl
-        highlightActions={{
-          onCreate: (input) => bridge.handleDispatchSelection(input.quote, "highlight"),
-          onSelect: (hlId) => bridge.handleOpenMarginaliaSheet(hlId),
-        }}
-        highlights={quoteHighlights}
         navigationActions={{
           onCopyQuoteLink: (anchor) => bridge.handleCopyText(anchor.quote),
           onOpenWikilink: (target) => bridge.handleNavigateWikilink(target),
         }}
-        hideMarginaliaSurface
         showMarginaliaRail={false}
         showToc={false}
         suppressInnerSepiaBox
@@ -80,13 +80,13 @@ function MobileEditorCanvasBody({
     theme,
     effectiveTheme,
     docRecord,
-    highlights,
+    comments,
     bindings,
     outlineNodes,
     focusRootId,
     isDirty,
   } = bridge;
-  const quoteHighlights = useMemo(() => filterQuoteHighlights(highlights), [highlights]);
+  const quoteComments = useMemo(() => filterQuoteComments(comments), [comments]);
 
   if (!state.hasReceivedDocument || isPreloadDocId(state.documentId)) {
     return null;
@@ -121,12 +121,12 @@ function MobileEditorCanvasBody({
         <ArticleEditor
           bindings={bindings}
           borderless
+          comments={quoteComments}
           defaultShowToolbar={false}
           document={docRecord}
           editorSessionKey={docRecord.id}
           fontSize={theme.fontSize}
           hideTopChrome
-          highlights={quoteHighlights}
           isDirty={isDirty}
           onAskAgent={(anchor) => bridge.handleDispatchSelection(anchor.quote, "ask_agent")}
           onChangeMarkdown={bridge.handleArticleChangeMarkdown}
@@ -135,7 +135,7 @@ function MobileEditorCanvasBody({
           onOpenBinding={bridge.handleOpenBinding}
           onOpenWikilink={(target) => bridge.handleNavigateWikilink(target)}
           onSave={bridge.handleArticleSave}
-          onSelectHighlight={(hlId) => bridge.handleOpenMarginaliaSheet(hlId)}
+          onSelectComment={(commentId) => bridge.handleOpenMarginaliaSheet(commentId)}
           paperMode={theme.paperMode}
           readerFont={theme.readerFont}
           readerMeasure="full"

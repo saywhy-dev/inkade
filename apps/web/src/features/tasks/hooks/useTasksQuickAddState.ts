@@ -2,7 +2,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
-  type DocumentSummary,
+  type ProjectId,
+  type SpaceId,
+  type WorkflowStateId,
 } from "@inkade/core";
 import { useCallback, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -27,7 +29,9 @@ export function useTasksQuickAddState({
   const watchedQuickAddText = useWatch({ control: quickAddForm.control, name: "text" });
   const [quickAddNote, setQuickAddNote] = useState("");
   const [quickAddNoteExpanded, setQuickAddNoteExpanded] = useState(false);
-  const [quickAddLinkDoc, setQuickAddLinkDoc] = useState<DocumentSummary | null>(null);
+  const [quickAddSpaceId, setQuickAddSpaceId] = useState<SpaceId | null>(null);
+  const [quickAddProjectId, setQuickAddProjectId] = useState<ProjectId | null>(null);
+  const [quickAddStatusId, setQuickAddStatusId] = useState<WorkflowStateId | null>(null);
 
   const parsedQuickSyntax = useMemo(
     () => parseQuickTaskSyntax(watchedQuickAddText, parseIsoToLocalCalendarDate(todayStr)),
@@ -49,7 +53,6 @@ export function useTasksQuickAddState({
     quickAddForm.reset({ text: "" });
     setQuickAddNote("");
     setQuickAddNoteExpanded(false);
-    setQuickAddLinkDoc(null);
   }, [quickAddForm]);
 
   return {
@@ -59,8 +62,12 @@ export function useTasksQuickAddState({
     setQuickAddNote,
     quickAddNoteExpanded,
     setQuickAddNoteExpanded,
-    quickAddLinkDoc,
-    setQuickAddLinkDoc,
+    quickAddSpaceId,
+    setQuickAddSpaceId,
+    quickAddProjectId,
+    setQuickAddProjectId,
+    quickAddStatusId,
+    setQuickAddStatusId,
     parsedQuickSyntax,
     hasQuickTokens,
     resetQuickAdd,

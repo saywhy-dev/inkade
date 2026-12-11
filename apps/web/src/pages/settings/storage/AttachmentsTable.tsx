@@ -1,4 +1,10 @@
-import { type AttachmentId, type AttachmentRecord, formatBytes } from "@inkade/core";
+import {
+  asDocumentId,
+  type AttachmentId,
+  type AttachmentRecord,
+  type EntityAttachmentRecord,
+  formatBytes,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -16,11 +22,13 @@ import { formatTimestamp } from "../../../features/shell/dates.ts";
 export interface AttachmentsTableProps {
   readonly attachments: readonly AttachmentRecord[];
   readonly orphanIdSet: ReadonlySet<AttachmentId>;
+  readonly bindingByAttachmentId?: ReadonlyMap<AttachmentId, EntityAttachmentRecord> | undefined;
 }
 
 export function AttachmentsTable({
   attachments,
   orphanIdSet,
+  bindingByAttachmentId,
 }: AttachmentsTableProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -37,8 +45,8 @@ export function AttachmentsTable({
       </TableHeader>
       <TableBody>
         {attachments.map((att) => {
-          const docId = att.documentId;
-          const isOrphan = docId === null || orphanIdSet.has(att.id);
+          const binding = bindingByAttachmentId?.get(att.id);
+          const isOrphan = orphanIdSet.has(att.id);
           return (
             <TableRow key={att.id}>
               <TableCell className="max-w-52 truncate font-medium">{att.filename}</TableCell>
@@ -53,12 +61,18 @@ export function AttachmentsTable({
                   <Badge size="sm" variant="warning">
                     {t("settings.attachmentOrphanBadge")}
                   </Badge>
-                ) : (
-                  <Link params={{ docId }} to="/docs/$docId">
+                ) : binding?.entityType === "document" ? (
+                  <Link params={{ docId: asDocumentId(binding.entityId) }} to="/docs/$docId">
                     <Badge size="sm" variant="secondary">
                       {t("settings.attachmentLinkedBadge")}
                     </Badge>
                   </Link>
+                ) : (
+                  <Badge size="sm" variant="secondary">
+                    {binding
+                      ? `${t(`entities.${binding.entityType}`)} · ${t("settings.attachmentLinkedBadge")}`
+                      : t("settings.attachmentLinkedBadge")}
+                  </Badge>
                 )}
               </TableCell>
               <TableCell className="font-mono text-xs text-muted-foreground">

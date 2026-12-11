@@ -1,6 +1,20 @@
-import type { AdeThreadBinding, DocumentSummary } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  asSpaceId,
+  isPlainRecord,
+  type AdeThreadBinding,
+  type DocumentSummary,
+  type EntityRef,
+  type OutlineNodeId,
+  type ProjectRecord,
+  type TaskRecord,
+} from "@inkade/core";
+import { readBindingHeadingSlug, readBindingQuote } from "@inkade/editor/core";
 import { deriveBindingAttention } from "../inbox/inbox-engine.ts";
 import { type EmptyKind, resolveEmptyKind } from "../shell/empty-state-resolver.ts";
+import type { AppNavigationAdapter } from "../shell/navigation.ts";
 
 export type ThreadsAskView = "all" | "needs_me" | "running" | "stalled" | "failed";
 
@@ -30,6 +44,97 @@ export type VirtualThreadRow =
     };
 
 export type ThreadScopePosture = "read_only" | "approval_gated" | "writable";
+
+export function getBindingEntityKey(binding: Pick<AdeThreadBinding, "target">): string {
+  return `${binding.target.entityType}:${binding.target.entityId}`;
+}
+
+export function getBindingNodeId(
+  binding: Pick<AdeThreadBinding, "target" | "anchor">,
+): OutlineNodeId | null {
+  if (binding.target.entityType === "outline_node") {
+    return asOutlineNodeId(binding.target.entityId);
+  }
+  if (isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string" && binding.anchor.nodeId.trim()) {
+    return asOutlineNodeId(binding.anchor.nodeId);
+  }
+  return null;
+}
+
+export function getBindingQuote(binding: Pick<AdeThreadBinding, "anchor">): string | null {
+  return readBindingQuote(binding);
+}
+
+export function getBindingHeadingSlug(binding: Pick<AdeThreadBinding, "anchor">): string | null {
+  return readBindingHeadingSlug(binding);
+}
+
+export function openBindingTarget(
+  binding: Pick<AdeThreadBinding, "target" | "anchor">,
+  navigation: AppNavigationAdapter,
+): void {
+  const { target, anchor } = binding;
+  const anchorDocId =
+    isPlainRecord(anchor) && typeof anchor.documentId === "string" && anchor.documentId.trim()
+      ? asDocumentId(anchor.documentId)
+      : null;
+  const anchorNodeId = getBindingNodeId(binding);
+
+  switch (target.entityType) {
+    case "document":
+      navigation.openDocument(asDocumentId(target.entityId), {
+        ...(anchorNodeId ? { nodeId: anchorNodeId } : {}),
+      });
+      return;
+    case "outline_node":
+      if (anchorDocId) {
+        navigation.openDocument(anchorDocId, { nodeId: asOutlineNodeId(target.entityId) });
+      } else {
+        navigation.openDaily(undefined, { nodeId: asOutlineNodeId(target.entityId) });
+      }
+      return;
+    case "task":
+      navigation.openTasks();
+      return;
+    case "project":
+      navigation.openProject(asProjectId(target.entityId));
+      return;
+    case "space":
+      navigation.openSpace(asSpaceId(target.entityId));
+      return;
+    default:
+      if (anchorDocId) {
+        navigation.openDocument(anchorDocId);
+      } else {
+        navigation.openLibrary();
+      }
+  }
+}
+
+export function openConflictTarget(
+  target: EntityRef,
+  nodeId: OutlineNodeId | null,
+  navigation: AppNavigationAdapter,
+): void {
+  switch (target.entityType) {
+    case "document":
+      navigation.openDocument(asDocumentId(target.entityId), {
+        ...(nodeId ? { nodeId } : {}),
+      });
+      return;
+    case "task":
+      navigation.openTasks();
+      return;
+    case "project":
+      navigation.openProject(asProjectId(target.entityId));
+      return;
+    case "space":
+      navigation.openSpace(asSpaceId(target.entityId));
+      return;
+    default:
+      navigation.openLibrary();
+  }
+}
 
 export function hasLiveAsk(binding: Pick<AdeThreadBinding, "pendingApproval">): boolean {
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
@@ -83,17 +188,25 @@ export function resolveThreadsEmptyState(options: {
   });
 }
 
-export function buildDocumentTitleMap(
-  docs: readonly Pick<DocumentSummary, "id" | "title">[],
-  bindings: readonly Pick<AdeThreadBinding, "documentId" | "documentTitle">[],
-): ReadonlyMap<string, string> {
+export function buildEntityTitleMap(params: {
+  readonly docs: readonly Pick<DocumentSummary, "id" | "title">[];
+  readonly bindings: readonly Pick<AdeThreadBinding, "target" | "targetTitle">[];
+  readonly tasks?: readonly Pick<TaskRecord, "id" | "title" | "taskKey">[] | undefined;
+  readonly projects?: readonly Pick<ProjectRecord, "id" | "name">[] | undefined;
+}): ReadonlyMap<string, string> {
   const titles = new Map<string, string>();
-  for (const doc of docs) {
-    titles.set(doc.id, doc.title);
+  for (const doc of params.docs) {
+    titles.set(`document:${doc.id}`, doc.title);
   }
-  for (const binding of bindings) {
-    if (binding.documentTitle) {
-      titles.set(binding.documentId, binding.documentTitle);
+  for (const task of params.tasks ?? []) {
+    titles.set(`task:${task.id}`, task.taskKey ? `${task.taskKey} · ${task.title}` : task.title);
+  }
+  for (const project of params.projects ?? []) {
+    titles.set(`project:${project.id}`, project.name);
+  }
+  for (const binding of params.bindings) {
+    if (binding.targetTitle) {
+      titles.set(getBindingEntityKey(binding), binding.targetTitle);
     }
   }
   return titles;
@@ -102,10 +215,10 @@ export function buildDocumentTitleMap(
 export function computeThreadsListModel(options: {
   readonly filteredBindings: readonly AdeThreadBinding[];
   readonly askView: ThreadsAskView;
-  readonly docTitlesById: ReadonlyMap<string, string>;
+  readonly entityTitlesByKey: ReadonlyMap<string, string>;
   readonly unboundLabel: string;
 }) {
-  const { filteredBindings, askView, docTitlesById, unboundLabel } = options;
+  const { filteredBindings, askView, entityTitlesByKey, unboundLabel } = options;
 
   const stalledIds = new Set(
     deriveBindingAttention(filteredBindings)
@@ -131,22 +244,23 @@ export function computeThreadsListModel(options: {
     matchesAskView(binding, askView, stalledIds),
   );
 
-  const byDoc = new Map<string, AdeThreadBinding[]>();
+  const byEntity = new Map<string, AdeThreadBinding[]>();
   for (const binding of visibleBindings) {
-    const items = byDoc.get(binding.documentId) ?? [];
+    const key = getBindingEntityKey(binding);
+    const items = byEntity.get(key) ?? [];
     items.push(binding);
-    byDoc.set(binding.documentId, items);
+    byEntity.set(key, items);
   }
 
-  const groups = [...byDoc.entries()]
-    .map(([documentId, items]) => {
+  const groups = [...byEntity.entries()]
+    .map(([entityKey, items]) => {
       const latest = items.reduce(
         (max, binding) => (binding.lastSyncedAt > max ? binding.lastSyncedAt : max),
         "",
       );
       return {
-        documentId,
-        title: docTitlesById.get(documentId) ?? unboundLabel,
+        entityKey,
+        title: entityTitlesByKey.get(entityKey) ?? unboundLabel,
         latest,
         items: [...items].sort((a, b) => {
           const rank = (binding: AdeThreadBinding): number =>
@@ -163,7 +277,7 @@ export function computeThreadsListModel(options: {
   groups.forEach((group, groupIndex) => {
     flatRows.push({
       kind: "group",
-      key: `group:${group.documentId}`,
+      key: `group:${group.entityKey}`,
       title: group.title,
       count: group.items.length,
       isFirst: groupIndex === 0,

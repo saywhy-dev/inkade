@@ -1,18 +1,42 @@
 import {
+  ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_BATCH_BYTES,
-  SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MAX_PUSH_BATCH_SIZE,
+  type SyncMutationEnvelope,
+  type SyncPushMutationResult,
+  type SyncPushResponse,
 } from "@inkade/core";
-import type { SyncMutationEnvelope, SyncPushMutationResult, SyncPushResponse } from "@inkade/core";
-import type { MigrationClientLike, MutableMigrationState } from "./types.ts";
-import { LocalToRemoteMigrationError } from "./types.ts";
 import { createSnapshotCheckpoint } from "./state.ts";
+import {
+  LocalToRemoteMigrationError,
+  type MigrationClientLike,
+  type MutableMigrationState,
+} from "./types.ts";
 
 const SAFE_PUSH_BATCH_BYTES = Math.min(SYNC_MAX_BATCH_BYTES, 440 * 1024);
 const TEXT_ENCODER = new TextEncoder();
 
 function estimateEnvelopeBytes(envelope: SyncMutationEnvelope): number {
   return TEXT_ENCODER.encode(JSON.stringify(envelope)).byteLength;
+}
+
+function captureAssignedTaskFields(
+  envelope: SyncMutationEnvelope,
+  result: SyncPushMutationResult,
+  state: MutableMigrationState,
+): void {
+  if (envelope.op.kind !== "task.create" || !result.assignedFields) return;
+  const seqRaw = result.assignedFields["sequenceNumber"];
+  const keyRaw = result.assignedFields["taskKey"];
+  const sequenceNumber = typeof seqRaw === "number" ? seqRaw : null;
+  const taskKey = typeof keyRaw === "string" ? keyRaw : null;
+  if (sequenceNumber !== null || taskKey !== null) {
+    state.assignedTaskFields.set(result.canonicalEntityId ?? envelope.op.entityId, {
+      sequenceNumber,
+      taskKey,
+    });
+  }
 }
 
 export async function pushTierEnvelopes(
@@ -61,6 +85,21 @@ export async function pushTierEnvelopes(
       );
     }
 
+    if (response.protocolVersion !== SYNC_MAX_PROTOCOL_VERSION) {
+      throw new LocalToRemoteMigrationError(
+        "SYNC_PROTOCOL_MISMATCH",
+        `Sync push protocolVersion ${String(response.protocolVersion)} !== required V${SYNC_MAX_PROTOCOL_VERSION}.`,
+        createSnapshotCheckpoint(state),
+      );
+    }
+    if (response.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+      throw new LocalToRemoteMigrationError(
+        "SYNC_PROTOCOL_MISMATCH",
+        `Sync push entityTypeManifestHash mismatch: expected ${ENTITY_TYPE_MANIFEST_HASH}, got ${String(response.entityTypeManifestHash)}.`,
+        createSnapshotCheckpoint(state),
+      );
+    }
+
     const resultById = new Map<string, SyncPushMutationResult>();
     for (const res of response.results) {
       resultById.set(res.mutationId, res);
@@ -68,9 +107,6 @@ export async function pushTierEnvelopes(
 
     for (const sentEnv of batch) {
       const res = resultById.get(sentEnv.mutationId);
-      // A missing result means the server never confirmed this mutation (partial batch
-      // processing, truncated response, protocol drift). Marking it completed would skip it on
-      // resume and report a silent partial migration, so it fails exactly like a rejection.
       if (!res) {
         throw new LocalToRemoteMigrationError(
           "SYNC_MUTATION_REJECTED",
@@ -87,6 +123,7 @@ export async function pushTierEnvelopes(
           createSnapshotCheckpoint(state),
         );
       }
+      captureAssignedTaskFields(sentEnv, res, state);
       onAfterEnvelopeApplied?.(sentEnv, res);
       state.completedMutationIds.add(sentEnv.mutationId);
       appliedCount += 1;

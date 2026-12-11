@@ -1,75 +1,148 @@
 import {
   asDocumentId,
-  asHighlightCommentId,
-  asHighlightId,
   asOutlineNodeId,
-  asSavedViewId,
+  asProjectId,
+  asProjectMilestoneId,
+  asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
+  isValidOrderKey,
+  type CreateTaskInput,
+  type OutlineNode,
+  type SyncMutationEnvelope,
+  type SyncOutlineBatchOperation,
 } from "@inkade/core";
-import type {
-  CreateDocumentHighlightInput,
-  CreateSavedViewInput,
-  OutlineNode,
-  SyncMutationEnvelope,
-} from "@inkade/core";
-import type { DocumentPayloadPlan } from "./attachments.ts";
-import { rewriteAttachmentUrlsInText } from "./attachments.ts";
-import { mapSavedViewFilter, topologicallySortOutlineNodes } from "./remap.ts";
-import { groupConsecutiveNodesByDoc, toOutlineBatchCreateOp } from "./outline.ts";
-import { makeEnvelope, resolveRemotePrincipalKey } from "./state.ts";
+import { rewriteMarkdownReferences, type DocumentPayloadPlan } from "./attachments.ts";
+import {
+  groupConsecutiveNodesByDoc,
+  toOutlineBatchCreateOp,
+  toOutlineBatchRolloverUpdateOp,
+} from "./outline.ts";
 import { pushTierEnvelopes } from "./push.ts";
+import {
+  remapPropertiesRecord,
+  topologicallySortOutlineNodes,
+  topologicallySortTasks,
+} from "./remap.ts";
+import { makeEnvelope, recordExpectedTargetEntity } from "./state.ts";
+import type { AdvanceTierProgress } from "./tiers-core.ts";
 import type { MigrationContext } from "./types.ts";
 
-export interface DetailTierResult {
-  readonly outlineNodes: number;
-  readonly highlights: number;
-  readonly highlightComments: number;
-  readonly savedViews: number;
-  readonly workspaceTags: number;
-  readonly preferences: number;
+function countConfirmed(ctx: MigrationContext, mutationIds: readonly string[]): number {
+  let count = 0;
+  for (const id of mutationIds) {
+    if (ctx.state.completedMutationIds.has(id)) count += 1;
+  }
+  return count;
 }
 
-type AdvanceProgress = (label: string) => void;
-
-export async function pushDetailEntityTiers(
+export async function pushTaskTier(
   ctx: MigrationContext,
-  docPlan: DocumentPayloadPlan,
-  advance: AdvanceProgress,
-): Promise<DetailTierResult> {
-  const outlineNodes = await pushOutlineTier(ctx, docPlan, advance);
-  const highlights = await pushHighlightTier(ctx, docPlan, advance);
-  const highlightComments = await pushCommentTier(ctx, docPlan, advance);
-  const savedViews = await pushSavedViewTier(ctx, advance);
-  const workspaceTags = await pushWorkspaceTagTier(ctx, advance);
-  const preferences = await pushPreferencesTier(ctx, advance);
-  return {
-    outlineNodes,
-    highlights,
-    highlightComments,
-    savedViews,
-    workspaceTags,
-    preferences,
-  };
-}
-
-async function pushOutlineTier(
-  ctx: MigrationContext,
-  docPlan: DocumentPayloadPlan,
-  advance: AdvanceProgress,
+  advance: AdvanceTierProgress,
 ): Promise<number> {
-  const mapId = (rawId: string): string => ctx.state.idMap.get(rawId) ?? rawId;
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
+  const activeTasks = ctx.localBundle.tasks.filter((t) => t.trashedAt === null);
+  const activeTaskIdSet = new Set<string>(activeTasks.map((t) => t.id));
+  const sorted = topologicallySortTasks(activeTasks);
+  const envelopes: SyncMutationEnvelope[] = [];
+  const primaryMutationIds: string[] = [];
+
+  for (const task of sorted) {
+    const mappedTaskId = asTaskId(mapId(task.id));
+    recordExpectedTargetEntity(ctx.state, "task", mappedTaskId);
+    const mappedSpaceId = asSpaceId(mapId(task.spaceId));
+    const mappedProjectId = task.projectId ? asProjectId(mapId(task.projectId)) : null;
+    const mappedMilestoneId = task.milestoneId
+      ? asProjectMilestoneId(mapId(task.milestoneId))
+      : null;
+    const mappedParentTaskId =
+      task.parentTaskId && activeTaskIdSet.has(task.parentTaskId)
+        ? asTaskId(mapId(task.parentTaskId))
+        : null;
+    const mappedStatusId = asWorkflowStateId(mapId(task.statusId));
+    const remappedProps = remapPropertiesRecord(task.properties, ctx.state.idMap);
+
+    const taskInput: CreateTaskInput = {
+      spaceId: mappedSpaceId,
+      ...(mappedProjectId !== null ? { projectId: mappedProjectId } : {}),
+      ...(mappedMilestoneId !== null ? { milestoneId: mappedMilestoneId } : {}),
+      ...(mappedParentTaskId !== null ? { parentTaskId: mappedParentTaskId } : {}),
+      ...(isValidOrderKey(task.orderKey) ? { orderKey: task.orderKey } : {}),
+      title: task.title,
+      descriptionMarkdown: rewriteMarkdownReferences(task.descriptionMarkdown, ctx.state.idMap),
+      statusId: mappedStatusId,
+      priority: task.priority,
+      ...(task.assigneeId !== null ? { assigneeId: task.assigneeId } : {}),
+      ...(task.estimate !== null ? { estimate: task.estimate } : {}),
+      ...(task.scheduledDate !== null ? { scheduledDate: task.scheduledDate } : {}),
+      ...(task.scheduledSlot !== null ? { scheduledSlot: task.scheduledSlot } : {}),
+      ...(task.scheduledStartMin !== null ? { scheduledStartMin: task.scheduledStartMin } : {}),
+      ...(task.durationMin !== null ? { durationMin: task.durationMin } : {}),
+      ...(task.dueDate !== null ? { dueDate: task.dueDate } : {}),
+      ...(task.dueTimeMin !== null ? { dueTimeMin: task.dueTimeMin } : {}),
+      timezone: task.timezone,
+      ...(task.recurrenceRule !== null ? { recurrenceRule: task.recurrenceRule } : {}),
+      recurrenceMode: task.recurrenceMode,
+      sourceKind: task.sourceKind,
+      ...(remappedProps !== undefined ? { properties: remappedProps } : {}),
+      tags: [...task.tags],
+      parseQuickSyntax: false,
+    };
+
+    const mutId = `mig_tsk_create_${mappedTaskId}`;
+    primaryMutationIds.push(mutId);
+    envelopes.push(
+      makeEnvelope(ctx.state, mutId, `task:${mappedTaskId}`, ctx.nowIso, {
+        kind: "task.create",
+        entityId: mappedTaskId,
+        input: taskInput,
+      }),
+    );
+
+    if (task.completedAt !== null || task.canceledAt !== null) {
+      envelopes.push(
+        makeEnvelope(ctx.state, `mig_tsk_state_${mappedTaskId}`, `task:${mappedTaskId}`, ctx.nowIso, {
+          kind: "task.update",
+          entityId: mappedTaskId,
+          patch: {
+            ...(task.completedAt !== null ? { completed: true } : {}),
+            ...(task.canceledAt !== null ? { canceled: true } : {}),
+          },
+        }),
+      );
+    }
+  }
+
+  await pushTierEnvelopes("task", envelopes, ctx.input.remoteClient, ctx.state);
+  advance("task");
+  return countConfirmed(ctx, primaryMutationIds);
+}
+
+export async function pushOutlineTier(
+  ctx: MigrationContext,
+  docPlan: DocumentPayloadPlan,
+  advance: AdvanceTierProgress,
+): Promise<number> {
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
   const activeNodes = ctx.localBundle.outlineNodes.filter(
     (node) => node.deletedAt === null && docPlan.activeLocalDocIdSet.has(node.documentId),
   );
   const activeNodeIdSet = new Set<string>(activeNodes.map((n) => n.id));
   const sortedNodes = topologicallySortOutlineNodes(activeNodes);
+  for (const node of sortedNodes) {
+    recordExpectedTargetEntity(ctx.state, "outline_node", asOutlineNodeId(mapId(node.id)));
+  }
+
   const remappedNodes: OutlineNode[] = sortedNodes.map((node) => ({
     ...node,
     documentId: asDocumentId(mapId(node.documentId)),
   }));
   const nodeBatches = groupConsecutiveNodesByDoc(remappedNodes);
 
+  const batchMutationIds: Array<{ mutId: string; nodeCount: number }> = [];
   const envelopes = nodeBatches.map((group, batchIdx) => {
-    const operations = group.nodes.map((node) => {
+    const operations: SyncOutlineBatchOperation[] = [];
+    for (const node of group.nodes) {
       const mappedNodeId = asOutlineNodeId(mapId(node.id));
       const mappedParentId =
         node.parentNodeId && activeNodeIdSet.has(node.parentNodeId)
@@ -79,224 +152,29 @@ async function pushOutlineTier(
         node.mirrorOfNodeId && activeNodeIdSet.has(node.mirrorOfNodeId)
           ? asOutlineNodeId(mapId(node.mirrorOfNodeId))
           : null;
-      return toOutlineBatchCreateOp(
-        node,
-        mappedNodeId,
-        mappedParentId,
-        mappedMirrorId,
-        ctx.state.idMap,
+      operations.push(
+        toOutlineBatchCreateOp(node, mappedNodeId, mappedParentId, mappedMirrorId, ctx.state.idMap),
       );
-    });
+      const rolloverOp = toOutlineBatchRolloverUpdateOp(node, mappedNodeId, ctx.state.idMap);
+      if (rolloverOp) operations.push(rolloverOp);
+    }
     const firstNodeId = operations[0]?.op === "create" ? operations[0].id : undefined;
-    return makeEnvelope(
-      ctx.state,
-      `mig_outline_${group.documentId}_${firstNodeId ?? batchIdx}`,
-      `doc:${group.documentId}`,
-      ctx.nowIso,
-      { kind: "outline.batch", entityId: group.documentId, operations },
-    );
+    const mutId = `mig_outline_${group.documentId}_${firstNodeId ?? batchIdx}`;
+    batchMutationIds.push({ mutId, nodeCount: group.nodes.length });
+    return makeEnvelope(ctx.state, mutId, `doc:${group.documentId}`, ctx.nowIso, {
+      kind: "outline.batch",
+      entityId: group.documentId,
+      operations,
+    });
   });
 
   await pushTierEnvelopes("outline_node", envelopes, ctx.input.remoteClient, ctx.state);
   advance("outline_node");
-  return activeNodes.length;
-}
-
-async function pushHighlightTier(
-  ctx: MigrationContext,
-  docPlan: DocumentPayloadPlan,
-  advance: AdvanceProgress,
-): Promise<number> {
-  const mapId = (rawId: string): string => ctx.state.idMap.get(rawId) ?? rawId;
-  const activeHighlights = ctx.localBundle.highlights.filter((h) =>
-    docPlan.activeLocalDocIdSet.has(h.documentId),
-  );
-  const envelopes: SyncMutationEnvelope[] = [];
-
-  for (const hl of activeHighlights) {
-    const mappedHlId = asHighlightId(mapId(hl.id));
-    const mappedDocId = asDocumentId(mapId(hl.documentId));
-    const hlInput: CreateDocumentHighlightInput = {
-      anchorKind: hl.anchorKind ?? "quote",
-      quote: hl.quote,
-      prefixContext: hl.prefixContext,
-      suffixContext: hl.suffixContext,
-      color: hl.color,
-      noteMarkdown: rewriteAttachmentUrlsInText(hl.noteMarkdown, ctx.state.idMap),
-    };
-    envelopes.push(
-      makeEnvelope(ctx.state, `mig_hl_${mappedHlId}`, `doc:${mappedDocId}`, ctx.nowIso, {
-        kind: "highlight.create",
-        entityId: mappedHlId,
-        documentId: mappedDocId,
-        baseDocVersion: docPlan.docVersionByMappedDocId.get(mappedDocId) ?? 1,
-        input: hlInput,
-      }),
-    );
-    if (hl.status === "resolved") {
-      envelopes.push(
-        makeEnvelope(ctx.state, `mig_hl_res_${mappedHlId}`, `doc:${mappedDocId}`, ctx.nowIso, {
-          kind: "highlight.patch",
-          entityId: mappedHlId,
-          documentId: mappedDocId,
-          patch: {
-            status: "resolved",
-            ...(hl.resolvedAt !== null ? { resolvedAt: hl.resolvedAt } : {}),
-            ...(hl.resolvedByType !== null ? { resolvedByType: hl.resolvedByType } : {}),
-          },
-        }),
-      );
+  let confirmedNodes = 0;
+  for (const entry of batchMutationIds) {
+    if (ctx.state.completedMutationIds.has(entry.mutId)) {
+      confirmedNodes += entry.nodeCount;
     }
   }
-
-  await pushTierEnvelopes("document_highlight", envelopes, ctx.input.remoteClient, ctx.state);
-  advance("document_highlight");
-  return activeHighlights.length;
-}
-
-async function pushCommentTier(
-  ctx: MigrationContext,
-  docPlan: DocumentPayloadPlan,
-  advance: AdvanceProgress,
-): Promise<number> {
-  const mapId = (rawId: string): string => ctx.state.idMap.get(rawId) ?? rawId;
-  const activeHighlightIdSet = new Set<string>(
-    ctx.localBundle.highlights
-      .filter((h) => docPlan.activeLocalDocIdSet.has(h.documentId))
-      .map((h) => h.id),
-  );
-  const activeComments = ctx.localBundle.highlightComments.filter(
-    (c) => docPlan.activeLocalDocIdSet.has(c.documentId) && activeHighlightIdSet.has(c.highlightId),
-  );
-
-  const envelopes = activeComments.map((comment) => {
-    const mappedCommentId = asHighlightCommentId(mapId(comment.id));
-    const mappedHlId = asHighlightId(mapId(comment.highlightId));
-    const mappedDocId = asDocumentId(mapId(comment.documentId));
-    return makeEnvelope(
-      ctx.state,
-      `mig_cmt_${mappedCommentId}`,
-      `doc:${mappedDocId}`,
-      ctx.nowIso,
-      {
-        kind: "highlight_comment.create",
-        entityId: mappedCommentId,
-        highlightId: mappedHlId,
-        documentId: mappedDocId,
-        bodyMarkdown: rewriteAttachmentUrlsInText(comment.bodyMarkdown, ctx.state.idMap),
-      },
-    );
-  });
-
-  const migrated = await pushTierEnvelopes(
-    "highlight_comment",
-    envelopes,
-    ctx.input.remoteClient,
-    ctx.state,
-  );
-  advance("highlight_comment");
-  return migrated;
-}
-
-async function pushSavedViewTier(
-  ctx: MigrationContext,
-  advance: AdvanceProgress,
-): Promise<number> {
-  const mapId = (rawId: string): string => ctx.state.idMap.get(rawId) ?? rawId;
-  const envelopes = ctx.localBundle.savedViews.map((view) => {
-    const mappedViewId = asSavedViewId(mapId(view.id));
-    const viewInput: CreateSavedViewInput = {
-      name: view.name,
-      ...(view.icon !== undefined ? { icon: view.icon } : {}),
-      ...(view.color !== undefined ? { color: view.color } : {}),
-      filter: mapSavedViewFilter(view.filter, ctx.state.idMap),
-      displayMode: view.displayMode,
-      groupByField: view.groupByField,
-      visibleColumns: view.visibleColumns ? [...view.visibleColumns] : null,
-      columnWidths: view.columnWidths ? { ...view.columnWidths } : null,
-      sortRules: view.sortRules ? [...view.sortRules] : null,
-      sortOrder: view.sortOrder,
-    };
-    return makeEnvelope(
-      ctx.state,
-      `mig_view_${mappedViewId}`,
-      `view:${mappedViewId}`,
-      ctx.nowIso,
-      { kind: "saved_view.upsert", entityId: mappedViewId, input: viewInput },
-    );
-  });
-
-  const migrated = await pushTierEnvelopes(
-    "saved_view",
-    envelopes,
-    ctx.input.remoteClient,
-    ctx.state,
-  );
-  advance("saved_view");
-  return migrated;
-}
-
-async function pushWorkspaceTagTier(
-  ctx: MigrationContext,
-  advance: AdvanceProgress,
-): Promise<number> {
-  const envelopes = ctx.localBundle.workspaceTags.map((tag) =>
-    makeEnvelope(ctx.state, `mig_tag_${tag.tagKey}`, `tag:${tag.tagKey}`, ctx.nowIso, {
-      kind: "tag.upsert_meta",
-      entityId: tag.tagKey,
-      input: {
-        displayName: tag.displayName,
-        color: tag.color,
-        icon: tag.icon,
-        description: tag.description,
-      },
-    }),
-  );
-
-  const migrated = await pushTierEnvelopes(
-    "workspace_tag",
-    envelopes,
-    ctx.input.remoteClient,
-    ctx.state,
-  );
-  advance("workspace_tag");
-  return migrated;
-}
-
-async function pushPreferencesTier(
-  ctx: MigrationContext,
-  advance: AdvanceProgress,
-): Promise<number> {
-  if (ctx.localBundle.preferences.length === 0) {
-    advance("preferences");
-    return 0;
-  }
-  const latestPref = [...ctx.localBundle.preferences].sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  )[0];
-  if (!latestPref) {
-    advance("preferences");
-    return 0;
-  }
-  const targetPrincipalKey = await resolveRemotePrincipalKey(
-    ctx.input.remoteClient,
-    latestPref.principalKey,
-  );
-  const envelopes = [
-    makeEnvelope(
-      ctx.state,
-      `mig_pref_${targetPrincipalKey}`,
-      `pref:${targetPrincipalKey}`,
-      ctx.nowIso,
-      { kind: "preferences.patch", entityId: targetPrincipalKey, patch: latestPref.preferences },
-    ),
-  ];
-  const migrated = await pushTierEnvelopes(
-    "preferences",
-    envelopes,
-    ctx.input.remoteClient,
-    ctx.state,
-  );
-  advance("preferences");
-  return migrated;
+  return confirmedNodes;
 }

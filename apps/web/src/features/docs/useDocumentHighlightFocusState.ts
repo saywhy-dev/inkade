@@ -1,27 +1,27 @@
-import type { HighlightId, OutlineNodeId } from "@inkade/core";
+import type { EntityCommentId, OutlineNodeId } from "@inkade/core";
 import type { MarginaliaStatusFilter } from "@inkade/editor";
 import { useState } from "react";
 
 export function useDocumentHighlightFocusState({
   focusNodeId,
-  focusHighlightId,
+  focusCommentId,
 }: {
   readonly focusNodeId?: OutlineNodeId | undefined;
-  readonly focusHighlightId?: HighlightId | undefined;
+  readonly focusCommentId?: EntityCommentId | undefined;
 }) {
   const [highlightedNodeId, setHighlightedNodeId] = useState<OutlineNodeId | null>(focusNodeId ?? null);
-  const [activeHighlightId, setActiveHighlightId] = useState<HighlightId | null>(focusHighlightId ?? null);
-  const [highlightStatusFilter, setHighlightStatusFilter] = useState<MarginaliaStatusFilter>("all");
+  const [activeCommentId, setActiveCommentId] = useState<EntityCommentId | null>(focusCommentId ?? null);
+  const [commentStatusFilter, setCommentStatusFilter] = useState<MarginaliaStatusFilter>("all");
   const [shareViewerContext, setShareViewerContext] = useState(false);
   const [selectedReaderQuote, setSelectedReaderQuote] = useState<string | null>(null);
 
   return {
     highlightedNodeId,
     setHighlightedNodeId,
-    activeHighlightId,
-    setActiveHighlightId,
-    highlightStatusFilter,
-    setHighlightStatusFilter,
+    activeCommentId,
+    setActiveCommentId,
+    commentStatusFilter,
+    setCommentStatusFilter,
     shareViewerContext,
     setShareViewerContext,
     selectedReaderQuote,

@@ -511,8 +511,8 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
         skippedAlreadyReversedCount: 0,
         conflicts: [
           {
-            documentId: doc.id,
-            documentTitle: doc.title,
+            target: { entityType: "document", entityId: doc.id },
+            targetTitle: doc.title,
             conflictReason: "Locked",
             conflictingAuditIds: [asAuditLogId("aud_lock_1")],
             latestHumanEditAt: "2026-12-01T01:00:00.000Z",

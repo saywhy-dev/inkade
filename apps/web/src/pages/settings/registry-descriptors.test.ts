@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asAttachmentId, asDocumentId, asWorkspaceId, type AttachmentRecord } from "@inkade/core";
+import { asAttachmentId, asWorkspaceId, type AttachmentRecord } from "@inkade/core";
 import {
   deriveSettingsItemCatalog,
   filterSettingsItems,
@@ -146,7 +146,7 @@ describe("computeSettingsSearchViewModel", () => {
 
 describe("buildStorageMetricsSummary", () => {
   test("aggregates total and orphan attachment counts and bytes cleanly", () => {
-    const base: Omit<AttachmentRecord, "id" | "documentId" | "byteSize"> = {
+    const base: Omit<AttachmentRecord, "id" | "byteSize"> = {
       workspaceId: asWorkspaceId("ws_1"),
       sha256: "abc",
       mimeType: "image/png",
@@ -154,11 +154,15 @@ describe("buildStorageMetricsSummary", () => {
       storageKey: "attachments/file.png",
       createdAt: "2026-12-01T00:00:00.000Z",
     };
-    const summary = buildStorageMetricsSummary([
-      { ...base, id: asAttachmentId("att_1"), documentId: asDocumentId("doc_1"), byteSize: 1500 },
-      { ...base, id: asAttachmentId("att_2"), documentId: null, byteSize: 500 },
-      { ...base, id: asAttachmentId("att_3"), documentId: null, byteSize: 250 },
-    ]);
+    const orphanIds = new Set([asAttachmentId("att_2"), asAttachmentId("att_3")]);
+    const summary = buildStorageMetricsSummary(
+      [
+        { ...base, id: asAttachmentId("att_1"), byteSize: 1500 },
+        { ...base, id: asAttachmentId("att_2"), byteSize: 500 },
+        { ...base, id: asAttachmentId("att_3"), byteSize: 250 },
+      ],
+      orphanIds,
+    );
 
     expect(summary).toEqual({
       totalCount: 3,

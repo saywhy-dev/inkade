@@ -13,7 +13,6 @@ import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
-import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { DailyAgentAndStreamSection } from "./DailyAgentAndStreamSection.tsx";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { DailyFocusTasksList } from "./DailyFocusTasksList.tsx";
@@ -52,8 +51,9 @@ function DailyKanbanCanvas({
         onCreateNode={(input) => state.createNodeMutation.mutate(input)}
         onDispatchToAde={(node) =>
           state.openDispatch({
-            documentId: dailyDoc.id,
-            documentTitle: dailyDoc.title,
+            target: { entityType: "document", entityId: dailyDoc.id },
+            spaceId: dailyDoc.spaceId,
+            title: dailyDoc.title,
             nodeId: node.id,
             excerpt: node.contentText || node.contentMarkdown,
           })
@@ -68,25 +68,6 @@ function DailyKanbanCanvas({
         onOpenBinding={state.openBindingTarget}
         onUnbindBinding={(binding) => state.unbindMutation.mutate(binding.id)}
         onUpdateNode={(nodeId, patch) => state.updateNodeMutation.mutate({ nodeId, patch })}
-        renderCardScheduleTrigger={(node) => {
-          if (state.isReadOnly || node.checked === true) return null;
-          return (
-            <TaskSchedulePopover
-              compact
-              onUpdate={(patch) => state.updateTaskScheduleMutation.mutate({ nodeId: node.id, patch })}
-              pending={state.updateTaskScheduleMutation.isPending && state.updateTaskScheduleMutation.variables?.nodeId === node.id}
-              todayDate={state.todayStr}
-              value={{
-                scheduledDate: node.scheduledDate ?? state.activeDate,
-                scheduledSlot: node.scheduledSlot ?? null,
-                durationMin: node.durationMin ?? null,
-                priority: node.priority ?? null,
-                recurrenceRule: node.recurrenceRule ?? null,
-                dueDate: node.dueDate ?? null,
-              }}
-            />
-          );
-        }}
       />
       {(state.composerOpen || state.currentDocActiveStepBindings.length > 0 || state.currentDocCitationCards.length > 0) && (
         <div className="max-h-[36vh] shrink-0 overflow-y-auto pb-3">
@@ -150,8 +131,9 @@ function DailyOutlineScrollCanvas({
             onDismissRollover={state.dismissRollover}
             onDispatchToAde={(node) =>
               state.openDispatch({
-                documentId: dailyDoc.id,
-                documentTitle: dailyDoc.title,
+                target: { entityType: "document", entityId: dailyDoc.id },
+                spaceId: dailyDoc.spaceId,
+                title: dailyDoc.title,
                 nodeId: node.id,
                 excerpt: node.contentText || node.contentMarkdown,
               })
@@ -228,7 +210,6 @@ export function DailyMainCanvas({
   );
   const handleDailyRecoverySuccess = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
   }, [queryClient]);
   useOutlineEmergencyRecovery({
     documentId: !isReadOnly ? dailyDoc?.id : undefined,

@@ -2,6 +2,7 @@ import {
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
+  type ProjectRecord,
   type Space,
 } from "@inkade/core";
 import {
@@ -9,6 +10,7 @@ import {
   CalendarIcon,
   DownloadIcon,
   FilePlusIcon,
+  FolderKanbanIcon,
   PanelRightCloseIcon,
   PanelRightIcon,
   SparklesIcon,
@@ -50,6 +52,7 @@ export interface UseCommandPaletteActionsOptions {
   readonly parsedLive: ParsedSuperCommandQuery;
   readonly defaultArticleSpace: Space | null;
   readonly activeSpaces: readonly Space[];
+  readonly activeProjects?: readonly ProjectRecord[] | undefined;
   readonly waitingBindings: readonly AdeThreadBinding[];
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly searchIsFetching: boolean;
@@ -178,6 +181,16 @@ function buildCommandActionsList({
 
   const exportAndSpaceActions: CommandPaletteAction[] = [
     { id: "export-zip", label: t("command.exportZipLabel"), description: t("command.exportZipDesc"), icon: <DownloadIcon className="size-4" />, keywords: ["export", "zip", "backup", "markdown"], onSelect: () => void options.onExportZip() },
+    ...(options.activeProjects ?? [])
+      .filter((p) => p.archivedAt === null)
+      .map((project) => ({
+        id: `go-project:${project.id}`,
+        label: project.name,
+        description: project.keyPrefix,
+        icon: <FolderKanbanIcon className="size-4" />,
+        keywords: ["project", project.slug, project.keyPrefix, project.name],
+        onSelect: () => void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
+      })),
     ...options.activeSpaces.map((space) => ({
       id: `go-space:${space.id}`,
       label: space.name,

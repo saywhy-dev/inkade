@@ -125,6 +125,7 @@ export function useDocumentInspectorData({
   const annotations = useInspectorAnnotationsData({
     open,
     documentId: queries.docId,
+    spaceId: queries.doc?.spaceId,
     isReadOnly,
   });
   const mutations = useInspectorMutations({
@@ -133,7 +134,9 @@ export function useDocumentInspectorData({
 
   const handleOpenBinding = (binding: AdeThreadBinding): void => openBindingInHostOrTab(binding);
   const bindings = queries.bindingsQuery.data ?? [];
-  const filteredBindings = selectedNodeId ? bindings.filter((b) => b.nodeId === selectedNodeId) : bindings;
+  const filteredBindings = selectedNodeId
+    ? bindings.filter((b) => b.anchor?.["nodeId"] === selectedNodeId)
+    : bindings;
   const hasActivityAttention = useMemo(
     () =>
       Boolean(queries.doc?.unreadAgentUpdate) ||
@@ -160,7 +163,13 @@ export function useDocumentInspectorData({
   };
 
   const readingStats = useMemo(() => computeDocumentReadingStats(queries.doc?.contentMarkdown ?? ""), [queries.doc?.contentMarkdown]);
-  const schemaFields = useMemo(() => queries.spaceSchemaQuery.data?.fields ?? [], [queries.spaceSchemaQuery.data?.fields]);
+  const schemaFields = useMemo(() => {
+    const list = queries.spaceSchemasQuery.data ?? [];
+    const matched = list.find(
+      (s) => s.spaceId === queries.doc?.spaceId || (s.scopeType === "space" && s.scopeId === queries.doc?.spaceId),
+    );
+    return matched?.fields ?? [];
+  }, [queries.doc?.spaceId, queries.spaceSchemasQuery.data]);
   const backlinks = queries.backlinksQuery.data ?? [];
   const relatedDocs = queries.relatedQuery.data ?? [];
   const docAttachments = queries.attachmentsQuery.data ?? [];
@@ -181,7 +190,7 @@ export function useDocumentInspectorData({
     handleOpenRelatedDoc, handleNavigateDoc, baseUrl, handleAttachmentClick, readingStats,
     schemaFields, allDocs, backlinks, outboundRelations, relatedDocs, docAttachments,
     annotations,
-    annotationCount: annotations.highlights.length,
+    annotationCount: annotations.comments.length,
     relationCount: backlinks.length + outboundRelations.length,
   };
 }

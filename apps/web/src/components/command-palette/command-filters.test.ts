@@ -27,6 +27,7 @@ const DOC = makeTestDoc({
 });
 const HIT = {
   entityType: "document" as const,
+  entityId: DOC.id,
   documentId: DOC.id,
   nodeId: null,
   spaceId: SPACE.id,

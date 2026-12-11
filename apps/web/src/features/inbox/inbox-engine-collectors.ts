@@ -12,6 +12,7 @@ import {
   type SpaceId,
   type ThreadBindingId,
 } from "@inkade/core";
+import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import type {
   BindingAttentionItem,
   InboxBatchDigestMetadata,
@@ -97,7 +98,9 @@ export function collectBindingExceptions(
       ((binding.status === "waiting_input" && !binding.pendingApproval.decision) ||
         (!isTerminalStatus && Boolean(ctx.recentApprovalIds?.has(binding.id))))
     ) {
-      const targetDoc = ctx.docsById.get(binding.documentId);
+      const bindingDocId = getBindingDocumentId(binding);
+      const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
+      const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
       claimedBindingIds.add(binding.id);
       const id = `apr:${binding.id}`;
       ctx.pushEntry({
@@ -108,7 +111,7 @@ export function collectBindingExceptions(
         sortAt: binding.lastSyncedAt || binding.createdAt,
         title: binding.pendingApproval.question || binding.pendingApproval.action || binding.title,
         subtitle:
-          binding.pendingApproval.context || targetDoc?.title || binding.title || binding.externalThreadId,
+          binding.pendingApproval.context || targetTitle || binding.title || binding.externalThreadId,
         unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
         snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
         binding,
@@ -118,16 +121,18 @@ export function collectBindingExceptions(
 
   for (const conflict of detectBindingConflicts(bindings)) {
     for (const conflictBinding of conflict.bindings) claimedBindingIds.add(conflictBinding.id);
-    const targetDoc = ctx.docsById.get(conflict.documentId);
+    const conflictDocId = getConflictDocumentId(conflict);
+    const targetDoc = conflictDocId ? ctx.docsById.get(conflictDocId) : undefined;
+    const bindingTitle = conflict.bindings.find((b) => b.targetTitle?.trim())?.targetTitle?.trim();
     const latestAt = conflict.bindings.reduce((max, b) => (b.lastSyncedAt > max ? b.lastSyncedAt : max), "");
-    const id = `cfl:${conflict.documentId}:${conflict.nodeId ?? conflict.scope}`;
+    const id = `cfl:${conflict.entityKey}:${conflict.nodeId ?? conflict.scope}`;
     ctx.pushEntry({
       id,
       kind: "conflict",
       bucket: "exceptions",
       priority: 1,
       sortAt: latestAt || new Date(0).toISOString(),
-      title: targetDoc?.title || conflict.documentId,
+      title: targetDoc?.title || bindingTitle || conflict.target.entityId,
       subtitle: conflict.reason,
       unread: resolveUnreadOverride(id, null, ctx.bindingUnreadMap, true),
       snoozedUntil: resolveNonDocSnooze(id, null, ctx.bindingSnoozeMap, ctx.nowMs),
@@ -146,7 +151,9 @@ function collectTerminalAndAttentionBindings(
   for (const binding of bindings) {
     if (binding.status !== "failed" || claimedBindingIds.has(binding.id)) continue;
     claimedBindingIds.add(binding.id);
-    const targetDoc = ctx.docsById.get(binding.documentId);
+    const bindingDocId = getBindingDocumentId(binding);
+    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
+    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
     const id = `fail:${binding.id}`;
     ctx.pushEntry({
       id,
@@ -154,8 +161,8 @@ function collectTerminalAndAttentionBindings(
       bucket: "exceptions",
       priority: 2,
       sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetDoc?.title || binding.externalThreadId,
-      subtitle: binding.lastSummary || targetDoc?.title || binding.adeKind,
+      title: binding.title || targetTitle || binding.externalThreadId,
+      subtitle: binding.lastSummary || targetTitle || binding.adeKind,
       unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,
@@ -167,8 +174,10 @@ function collectTerminalAndAttentionBindings(
       continue;
     }
     claimedBindingIds.add(binding.id);
-    const targetDoc = ctx.docsById.get(binding.documentId);
-    const batch = ctx.docLatestBatchMap?.[binding.documentId];
+    const bindingDocId = getBindingDocumentId(binding);
+    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
+    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
+    const batch = bindingDocId ? ctx.docLatestBatchMap?.[bindingDocId] : undefined;
     const evidence =
       batch && batch.createdAt >= binding.createdAt
         ? { batchId: batch.batchId, summary: batch.summary ?? null, at: batch.createdAt }
@@ -180,8 +189,8 @@ function collectTerminalAndAttentionBindings(
       bucket: "exceptions",
       priority: 3,
       sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetDoc?.title || binding.externalThreadId,
-      subtitle: binding.lastSummary || targetDoc?.title || binding.adeKind,
+      title: binding.title || targetTitle || binding.externalThreadId,
+      subtitle: binding.lastSummary || targetTitle || binding.adeKind,
       unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,
@@ -192,7 +201,9 @@ function collectTerminalAndAttentionBindings(
   for (const item of deriveBindingAttention(bindings, ctx.nowMs)) {
     if (claimedBindingIds.has(item.binding.id)) continue;
     const binding = item.binding;
-    const targetDoc = ctx.docsById.get(binding.documentId);
+    const bindingDocId = getBindingDocumentId(binding);
+    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
+    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
     const id = `att:${binding.id}`;
     ctx.pushEntry({
       id,
@@ -200,8 +211,8 @@ function collectTerminalAndAttentionBindings(
       bucket: "exceptions",
       priority: 3,
       sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetDoc?.title || binding.externalThreadId,
-      subtitle: targetDoc?.title || binding.adeKind,
+      title: binding.title || targetTitle || binding.externalThreadId,
+      subtitle: targetTitle || binding.adeKind,
       unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,

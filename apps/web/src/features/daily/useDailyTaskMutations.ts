@@ -1,101 +1,114 @@
-import type { OutlineNode, OutlineNodeId, UpdateOutlineNodeInput } from "@inkade/core";
+import type {
+  Space,
+  SpaceId,
+  TaskId,
+  TaskRecord,
+  UpdateTaskInput,
+} from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { type DailyOutlineResponse, type InkadeClient, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useLocalFirstTaskMutations } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useBoundMutation } from "../shell/useBoundMutation.ts";
+import { inkadeNotifier } from "../shell/notifier.ts";
+import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
 import type { TaskSchedulePatch } from "../tasks/schedule-presets.ts";
-
-export type TaskEndpointPatchInput = Readonly<
-  Pick<
-    UpdateOutlineNodeInput,
-    | "contentMarkdown"
-    | "noteMarkdown"
-    | "checked"
-    | "priority"
-    | "scheduledDate"
-    | "scheduledSlot"
-    | "scheduledStartMin"
-    | "durationMin"
-    | "recurrenceRule"
-    | "dueDate"
-  >
->;
-
-/**
- * Builds a clean partial payload for `client.tasks.update`, omitting `undefined` keys
- * and filtering `checked` to strict boolean transitions.
- */
-export function buildTaskUpdatePayload(
-  patch: TaskSchedulePatch | TaskEndpointPatchInput,
-): Parameters<InkadeClient["tasks"]["update"]>[1] {
-  const inputPatch = patch as TaskEndpointPatchInput;
-  return {
-    ...(inputPatch.contentMarkdown !== undefined
-      ? { contentMarkdown: inputPatch.contentMarkdown }
-      : {}),
-    ...(inputPatch.noteMarkdown !== undefined ? { noteMarkdown: inputPatch.noteMarkdown } : {}),
-    ...(typeof inputPatch.checked === "boolean" ? { checked: inputPatch.checked } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: patch.scheduledDate } : {}),
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.scheduledStartMin !== undefined
-      ? { scheduledStartMin: patch.scheduledStartMin }
-      : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-  };
-}
+import { buildScheduleUpdateInput } from "../tasks/tasks-mutation-helpers.ts";
 
 export interface UpdateTaskScheduleVars {
-  readonly nodeId: OutlineNodeId;
+  readonly taskId: TaskId;
   readonly patch: TaskSchedulePatch;
-  readonly date?: string | undefined;
+  readonly baseVersion?: number | undefined;
 }
 
 /**
- * Task scheduling mutation for Daily focus lists and Kanban cards.
+ * First-class V2 Task mutations for Daily focus lists & focus rail.
  */
 export function useDailyTaskMutations({
   t,
   activeDate,
+  spaces,
+  defaultSpaceId,
   setSchedulePopoverTaskId,
 }: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly activeDate: string;
-  readonly setSchedulePopoverTaskId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+  readonly spaces: readonly Space[];
+  readonly defaultSpaceId?: SpaceId | undefined;
+  readonly setSchedulePopoverTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
 }) {
-  const client = useInkadeClient();
   const queryClient = useQueryClient();
+  const localTaskMutations = useLocalFirstTaskMutations();
 
-  const bound = { activeDate, setSchedulePopoverTaskId };
-
-  const updateTaskScheduleMutation = useBoundMutation<
-    { readonly node: OutlineNode; readonly spawnedNextNode?: OutlineNode | null | undefined },
-    Error,
-    UpdateTaskScheduleVars,
-    typeof bound
-  >({
-    bound,
-    mutationFn: (vars) =>
-      client.tasks.update(vars.nodeId, buildTaskUpdatePayload(vars.patch)),
-    successTitle: () => t("daily.scheduleUpdatedToast"),
-    errorTitle: () => t("tasks.rescheduleFailed"),
-    onSuccess: (res, vars, _ctx, currentBound) => {
-      currentBound.setSchedulePopoverTaskId(null);
-      const resolvedDate = vars.date ?? currentBound.activeDate;
-      const queryKey = inkadeQueryKeys.dailyOutline(resolvedDate);
-      queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
-        prev
-          ? { ...prev, nodes: prev.nodes.map((node) => (node.id === res.node.id ? res.node : node)) }
-          : prev,
-      );
-      void queryClient.invalidateQueries({ queryKey });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+  const updateTaskScheduleMutation = {
+    isPending: localTaskMutations.update.isPending,
+    variables: localTaskMutations.update.variables
+      ? { taskId: localTaskMutations.update.variables.taskId }
+      : undefined,
+    mutate: (vars: UpdateTaskScheduleVars): void => {
+      const patch: UpdateTaskInput = buildScheduleUpdateInput(vars.patch);
+      void localTaskMutations.update
+        .mutateAsync({
+          taskId: vars.taskId,
+          patch,
+          baseVersion: vars.baseVersion,
+        })
+        .then(() => {
+          setSchedulePopoverTaskId(null);
+          inkadeNotifier.success(t("daily.scheduleUpdatedToast"));
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        })
+        .catch((err: unknown) => {
+          inkadeNotifier.error(t("tasks.rescheduleFailed"), err);
+        });
     },
-  });
+  };
 
-  return { updateTaskScheduleMutation };
+  const toggleFocusTaskMutation = {
+    isPending: localTaskMutations.complete.isPending,
+    mutate: (vars: { readonly task: TaskRecord; readonly nextCompleted: boolean }): void => {
+      void localTaskMutations.complete
+        .mutateAsync({
+          taskId: vars.task.id,
+          completed: vars.nextCompleted,
+          baseVersion: vars.task.version,
+        })
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        })
+        .catch((err: unknown) => {
+          inkadeNotifier.error(t("tasks.toggleFailed"), err);
+        });
+    },
+  };
+
+  const quickCreateDailyTaskMutation = {
+    isPending: localTaskMutations.create.isPending,
+    mutateAsync: async (title: string): Promise<TaskRecord | null> => {
+      const spaceId = resolveDefaultWritableSpaceId(spaces, undefined, defaultSpaceId);
+      try {
+        const res = await localTaskMutations.create.mutateAsync({
+          input: {
+            spaceId,
+            title,
+            scheduledDate: activeDate,
+            parseQuickSyntax: true,
+            referenceDate: activeDate,
+          },
+        });
+        inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        return res.task;
+      } catch (err) {
+        inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err);
+        return null;
+      }
+    },
+  };
+
+  return {
+    updateTaskScheduleMutation,
+    toggleFocusTaskMutation,
+    quickCreateDailyTaskMutation,
+  };
 }

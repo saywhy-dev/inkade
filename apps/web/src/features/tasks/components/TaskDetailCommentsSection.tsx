@@ -1,0 +1,114 @@
+import {
+  asThreadBindingId,
+  type AdeThreadBinding,
+  type EntityCommentRecord,
+  type TaskId,
+  type TaskRecord,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  useCreateEntityCommentMutation,
+  useDispatchEntityCommentMutation,
+  useInkadeEntityComments,
+  useReopenEntityCommentMutation,
+  useResolveEntityCommentMutation,
+} from "@inkade/sdk/react";
+import { Badge, Button, Input, OptionalSelect } from "@inkade/ui";
+import { BotIcon, ChatIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { formatTimestamp } from "../../shell/dates.ts";
+import { inkadeNotifier } from "../../shell/notifier.ts";
+
+export interface TaskDetailCommentsSectionProps {
+  readonly task: TaskRecord;
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly readonly: boolean;
+}
+
+function TaskCommentRow({
+  comment,
+  taskId,
+  readonly,
+  onResolve,
+  onReopen,
+}: {
+  readonly comment: EntityCommentRecord;
+  readonly taskId: TaskId;
+  readonly readonly: boolean;
+  readonly onResolve: (vars: { readonly commentId: EntityCommentRecord["id"]; readonly targetType: "task"; readonly targetId: TaskId }) => void;
+  readonly onReopen: (vars: { readonly commentId: EntityCommentRecord["id"]; readonly targetType: "task"; readonly targetId: TaskId }) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-2 text-xs" data-testid={`task-comment-${comment.id}`}>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-1.5">
+          <span className="font-medium text-foreground">{comment.authorName}</span>
+          <span>{formatTimestamp(comment.createdAt, { variant: "local-short" })}</span>
+          {comment.bindingId ? <Badge size="sm" variant="info"><BotIcon className="size-2.5" /></Badge> : null}
+        </div>
+        {!readonly ? (
+          <Button aria-label={comment.status === "resolved" ? t("common.restore") : t("common.done")} onClick={() => (comment.status === "resolved" ? onReopen : onResolve)({ commentId: comment.id, targetType: "task", targetId: taskId })} size="icon-xs" type="button" variant="ghost">
+            {comment.status === "resolved" ? <RotateCcwIcon className="size-3" /> : <CheckCircleIcon className="size-3 text-emerald-600" />}
+          </Button>
+        ) : null}
+      </div>
+      <p className="whitespace-pre-wrap text-foreground">{comment.bodyMarkdown}</p>
+    </div>
+  );
+}
+
+export function TaskDetailCommentsSection({ task, bindings, readonly }: TaskDetailCommentsSectionProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const commentsQuery = useInkadeEntityComments({ targetType: "task", targetId: task.id });
+  const createComment = useCreateEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err) });
+  const dispatchComment = useDispatchEntityCommentMutation({ onSuccess: () => inkadeNotifier.success(t("document.sentToAgentBound")), onError: (err) => inkadeNotifier.error(t("document.sentToAgentFailed"), err) });
+  const resolveComment = useResolveEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
+  const reopenComment = useReopenEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
+  const [draft, setDraft] = useState("");
+  const [mentionBindingId, setMentionBindingId] = useState<string | null>(null);
+
+  const activeBindings = useMemo(() => bindings.filter((b) => b.releasedAt === null && (b.status === "running" || b.status === "waiting_input" || b.status === "queued")), [bindings]);
+  const comments = useMemo(() => (commentsQuery.data ?? []).filter((c) => c.deletedAt === null), [commentsQuery.data]);
+
+  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    const bindingId = mentionBindingId ? asThreadBindingId(mentionBindingId) : null;
+    try {
+      const created = await createComment.mutateAsync({ targetType: "task", targetId: task.id, anchorKind: "entity", bodyMarkdown: trimmed, bindingId });
+      setDraft("");
+      if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: "task", targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
+    } catch { /* handled by mutation onError */ }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border/60 pt-3" data-testid="task-comments-section">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <ChatIcon className="size-3.5 text-muted-foreground" />
+        <span>{t("tasks.commentsTitle")}</span>
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{comments.length}</span>
+      </div>
+      {comments.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          {comments.map((c) => (
+            <TaskCommentRow comment={c} key={c.id} onReopen={reopenComment.mutate} onResolve={resolveComment.mutate} readonly={readonly} taskId={task.id} />
+          ))}
+        </div>
+      ) : null}
+      {!readonly ? (
+        <form className="flex flex-col gap-1.5" onSubmit={(e) => void handleSubmit(e)}>
+          <div className="flex items-center gap-1.5">
+            <Input aria-label={t("tasks.commentPlaceholder")} className="min-w-0 flex-1" data-testid="task-comment-input" onChange={(e) => setDraft(e.target.value)} placeholder={t("tasks.commentPlaceholder")} size="sm" value={draft} />
+            <Button data-testid="task-comment-submit-btn" disabled={!draft.trim()} loading={createComment.isPending || dispatchComment.isPending} size="sm" type="submit" variant="secondary">{t("tasks.commentSubmitBtn")}</Button>
+          </div>
+          {activeBindings.length > 0 ? (
+            <OptionalSelect ariaLabel={t("tasks.commentMentionAgentLabel")} className="h-7 text-xs" emptyLabel={t("tasks.commentNoAgentOption")} onValueChange={setMentionBindingId} options={activeBindings.map((b) => ({ value: b.id, label: `@${b.adeKind} · ${b.title}` }))} placeholder={t("tasks.commentMentionAgentLabel")} size="sm" value={mentionBindingId} />
+          ) : null}
+        </form>
+      ) : null}
+    </div>
+  );
+}

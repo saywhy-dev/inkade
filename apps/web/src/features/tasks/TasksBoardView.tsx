@@ -1,10 +1,16 @@
 import {
   type AdeThreadBinding,
-  type OutlineNodeId,
+  type ProjectId,
+  type ProjectRecord,
   type Space,
   type SpaceId,
+  type TaskId,
   type TaskPriority,
-  type WorkspaceTaskItem,
+  type TaskRecord,
+  type UserId,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
+  type WorkspaceMember,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BoardTrack, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
@@ -18,29 +24,36 @@ import {
   resolveQuickAddColumnOptions,
   type BoardColumnDef,
 } from "./tasks-board-helpers.ts";
-import type { TasksBoardGroupMode } from "./types.ts";
+import type { ExtendedTasksBoardGroupMode } from "./types.ts";
 
 export interface TasksBoardViewProps {
-  readonly tasks: readonly WorkspaceTaskItem[];
+  readonly tasks: readonly TaskRecord[];
   readonly todayDate: string;
   readonly spacesById: ReadonlyMap<SpaceId, Space>;
+  readonly projectById?: ReadonlyMap<ProjectId, ProjectRecord> | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
+  readonly workflowStateById?: ReadonlyMap<WorkflowStateId, WorkflowStateRecord> | undefined;
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly memberById?: ReadonlyMap<UserId, WorkspaceMember> | undefined;
+  readonly bindingsByTaskId?: ReadonlyMap<TaskId, readonly AdeThreadBinding[]> | undefined;
+  readonly subtasksByTaskId?: ReadonlyMap<TaskId, readonly TaskRecord[]> | undefined;
   readonly readonly?: boolean | undefined;
-  readonly groupBy?: TasksBoardGroupMode | undefined;
+  readonly groupBy?: ExtendedTasksBoardGroupMode | undefined;
   readonly hideGroupControls?: boolean | undefined;
-  readonly onGroupByChange?: ((next: TasksBoardGroupMode) => void) | undefined;
+  readonly onGroupByChange?: ((next: ExtendedTasksBoardGroupMode) => void) | undefined;
   readonly activeTagFilter?: string | undefined;
-  readonly selectedNodeId?: OutlineNodeId | null | undefined;
-  readonly priorityPickerNodeId?: OutlineNodeId | null | undefined;
-  readonly schedulePopoverNodeId?: OutlineNodeId | null | undefined;
-  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
-  readonly schedulePendingNodeId?: OutlineNodeId | null | undefined;
-  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
-  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
-  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
+  readonly selectedTaskId?: TaskId | null | undefined;
+  readonly priorityPickerTaskId?: TaskId | null | undefined;
+  readonly schedulePopoverTaskId?: TaskId | null | undefined;
+  readonly rowRefs?: React.RefObject<Map<TaskId, HTMLDivElement>> | undefined;
+  readonly schedulePendingTaskId?: TaskId | null | undefined;
+  readonly onSelectTask?: ((taskId: TaskId) => void) | undefined;
+  readonly onPriorityPickerOpenChange?: ((taskId: TaskId, open: boolean) => void) | undefined;
+  readonly onSchedulePopoverOpenChange?: ((taskId: TaskId, open: boolean) => void) | undefined;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly onToggleSubtask?: ((subtaskId: TaskId, nextCompleted: boolean) => void) | undefined;
   readonly onUpdateSchedule: (
-    item: WorkspaceTaskItem,
+    task: TaskRecord,
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
   readonly onQuickAddToColumn?:
@@ -48,121 +61,87 @@ export interface TasksBoardViewProps {
         readonly rawText: string;
         readonly scheduledDate?: string | null | undefined;
         readonly priority?: TaskPriority | undefined;
+        readonly statusId?: WorkflowStateId | undefined;
+        readonly projectId?: ProjectId | null | undefined;
       }) => void)
     | undefined;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
+  readonly onConvertToDoc?: ((task: TaskRecord) => void) | undefined;
+  readonly onDeleteTask?: ((task: TaskRecord) => void) | undefined;
+  readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
 }
 
-export function TasksBoardView({
-  tasks,
-  todayDate,
-  spacesById,
-  readonly = false,
-  groupBy: groupByProp,
-  hideGroupControls = false,
-  onGroupByChange,
-  activeTagFilter,
-  selectedNodeId,
-  priorityPickerNodeId,
-  schedulePopoverNodeId,
-  rowRefs,
-  schedulePendingNodeId,
-  onSelectTask,
-  onPriorityPickerOpenChange,
-  onSchedulePopoverOpenChange,
-  onToggleComplete,
-  onToggleSubtask,
-  onUpdateSchedule,
-  onQuickAddToColumn,
-  onDispatchAde,
-  onConvertToDoc,
-  onDeleteTask,
-  onJumpToContext,
-  onOpenDetail,
-  onClickTag,
-  onOpenBinding,
-  onMarkBindingRead,
-}: TasksBoardViewProps): React.ReactElement {
+function TasksBoardGroupSwitcher({
+  groupBy,
+  onChange,
+}: {
+  readonly groupBy: ExtendedTasksBoardGroupMode;
+  readonly onChange: (next: ExtendedTasksBoardGroupMode) => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<TasksBoardGroupMode>("schedule");
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-start gap-2">
+      <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.boardGroupLabel")}</span>
+      <SegmentedControl size="sm">
+        <SegmentedControlItem onClick={() => onChange("schedule")} pressed={groupBy === "schedule"}>{t("tasks.boardGroupSchedule")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange("status")} pressed={groupBy === "status"}>{t("tasks.boardGroupStatus")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange("priority")} pressed={groupBy === "priority"}>{t("tasks.boardGroupPriority")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange("project")} pressed={groupBy === "project"}>{t("tasks.boardGroupProject")}</SegmentedControlItem>
+      </SegmentedControl>
+    </div>
+  );
+}
+
+export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
+  const {
+    tasks, todayDate, spacesById, projectById, projects = [], workflowStateById, workflowStates = [],
+    memberById, bindingsByTaskId, subtasksByTaskId, readonly = false, groupBy: groupByProp,
+    hideGroupControls = false, onGroupByChange, onUpdateSchedule, onQuickAddToColumn,
+  } = props;
+  const { t } = useInkadeTranslation();
+  const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<ExtendedTasksBoardGroupMode>("schedule");
   const groupBy = groupByProp ?? uncontrolledGroupBy;
-  const setGroupBy = (next: TasksBoardGroupMode): void => {
+  const setGroupBy = (next: ExtendedTasksBoardGroupMode): void => {
     if (groupByProp === undefined) setUncontrolledGroupBy(next);
     onGroupByChange?.(next);
   };
 
   const columns = useMemo<readonly BoardColumnDef[]>(
-    () => buildTasksBoardColumns({ tasks, groupBy, todayDate, t }),
-    [groupBy, t, tasks, todayDate],
+    () => buildTasksBoardColumns({ tasks, groupBy, todayDate, t, workflowStates, projects }),
+    [groupBy, projects, t, tasks, todayDate, workflowStates],
   );
 
-  const handleDropTask = (nodeId: OutlineNodeId, column: BoardColumnDef): void => {
+  const handleDropTask = (taskId: TaskId, column: BoardColumnDef): void => {
     if (readonly || !column.droppable) return;
-    const item = tasks.find((entry) => entry.node.id === nodeId);
-    if (!item) return;
-    const patch = computeBoardDropSchedulePatch(item, column, groupBy, todayDate);
-    if (patch) void onUpdateSchedule(item, patch);
+    const task = tasks.find((entry) => entry.id === taskId);
+    if (!task) return;
+    const patch = computeBoardDropSchedulePatch(task, column, groupBy, todayDate);
+    if (patch) void onUpdateSchedule(task, patch);
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden pb-3" data-testid="tasks-board-view">
-      {!hideGroupControls && (
-        <div className="flex shrink-0 flex-wrap items-center justify-start gap-2">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {t("tasks.boardGroupLabel")}
-          </span>
-          <SegmentedControl size="sm">
-            <SegmentedControlItem onClick={() => setGroupBy("schedule")} pressed={groupBy === "schedule"}>
-              {t("tasks.boardGroupSchedule")}
-            </SegmentedControlItem>
-            <SegmentedControlItem onClick={() => setGroupBy("priority")} pressed={groupBy === "priority"}>
-              {t("tasks.boardGroupPriority")}
-            </SegmentedControlItem>
-          </SegmentedControl>
-        </div>
-      )}
-
+      {!hideGroupControls && <TasksBoardGroupSwitcher groupBy={groupBy} onChange={setGroupBy} />}
       <BoardTrack>
         {columns.map((column) => (
           <TasksBoardColumn
-            activeTagFilter={activeTagFilter}
-            column={column}
-            key={column.id}
-            onClickTag={onClickTag}
-            onConvertToDoc={onConvertToDoc}
-            onDeleteTask={onDeleteTask}
-            onDispatchAde={onDispatchAde}
-            onDropTask={handleDropTask}
-            onJumpToContext={onJumpToContext}
-            onMarkBindingRead={onMarkBindingRead}
-            onOpenBinding={onOpenBinding}
-            onOpenDetail={onOpenDetail}
-            onPriorityPickerOpenChange={onPriorityPickerOpenChange}
-            onQuickAdd={
-              onQuickAddToColumn
-                ? (col, text) => onQuickAddToColumn(resolveQuickAddColumnOptions(col, text, todayDate))
-                : undefined
-            }
-            onSchedulePopoverOpenChange={onSchedulePopoverOpenChange}
-            onSelectTask={onSelectTask}
-            onToggleComplete={onToggleComplete}
-            onToggleSubtask={onToggleSubtask}
-            onUpdateSchedule={onUpdateSchedule}
-            priorityPickerNodeId={priorityPickerNodeId}
-            readonly={readonly}
-            rowRefs={rowRefs}
-            schedulePendingNodeId={schedulePendingNodeId}
-            schedulePopoverNodeId={schedulePopoverNodeId}
-            selectedNodeId={selectedNodeId}
-            spacesById={spacesById}
-            todayDate={todayDate}
+            activeTagFilter={props.activeTagFilter} bindingsByTaskId={bindingsByTaskId} column={column} key={column.id}
+            memberById={memberById} onClickTag={props.onClickTag} onConvertToDoc={props.onConvertToDoc}
+            onDeleteTask={props.onDeleteTask} onDispatchAde={props.onDispatchAde} onDropTask={handleDropTask}
+            onJumpToContext={props.onJumpToContext} onMarkBindingRead={props.onMarkBindingRead}
+            onOpenBinding={props.onOpenBinding} onOpenDetail={props.onOpenDetail}
+            onPriorityPickerOpenChange={props.onPriorityPickerOpenChange}
+            onQuickAdd={onQuickAddToColumn ? (col, text) => onQuickAddToColumn(resolveQuickAddColumnOptions(col, text, todayDate)) : undefined}
+            onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange} onSelectTask={props.onSelectTask}
+            onToggleComplete={props.onToggleComplete} onToggleSubtask={props.onToggleSubtask} onUpdateSchedule={onUpdateSchedule}
+            priorityPickerTaskId={props.priorityPickerTaskId} projectById={projectById} readonly={readonly} rowRefs={props.rowRefs}
+            schedulePendingTaskId={props.schedulePendingTaskId} schedulePopoverTaskId={props.schedulePopoverTaskId}
+            selectedTaskId={props.selectedTaskId} spacesById={spacesById} subtasksByTaskId={subtasksByTaskId}
+            todayDate={todayDate} workflowStateById={workflowStateById}
           />
         ))}
       </BoardTrack>

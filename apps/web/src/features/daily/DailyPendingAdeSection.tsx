@@ -1,4 +1,12 @@
-import { resolveDocumentDisplayTitle, type AdeThreadBinding } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  isPlainRecord,
+  resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
+  type OutlineNodeId,
+} from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
 import {
   Badge,
@@ -16,6 +24,14 @@ import { ThreadSteeringBar } from "../agents/ThreadSteeringBar.tsx";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+
+function resolveBindingOutlineNodeId(binding: AdeThreadBinding): OutlineNodeId | null {
+  if (binding.target.entityType === "outline_node") return asOutlineNodeId(binding.target.entityId);
+  if (isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string" && binding.anchor.nodeId.trim()) {
+    return asOutlineNodeId(binding.anchor.nodeId);
+  }
+  return null;
+}
 
 function DailyPendingAdeRow({
   binding,
@@ -40,8 +56,10 @@ function DailyPendingAdeRow({
     steerBindingMutation,
   } = state;
   const meta = ADE_STATUS_META[binding.status];
-  const targetDoc = docsById.get(binding.documentId);
-  const isCurrentDaily = binding.documentId === dailyDoc?.id;
+  const targetDocId = binding.target.entityType === "document" ? asDocumentId(binding.target.entityId) : null;
+  const targetDoc = targetDocId ? docsById.get(targetDocId) : undefined;
+  const targetNodeId = resolveBindingOutlineNodeId(binding);
+  const isCurrentDaily = Boolean(targetDocId && dailyDoc && targetDocId === dailyDoc.id);
   const isRunning = binding.status === "running";
   const approval = binding.pendingApproval;
   const steeringMode = steeringModeById[binding.id] ?? "queued";
@@ -51,13 +69,17 @@ function DailyPendingAdeRow({
       <button
         className="flex w-full cursor-pointer flex-col gap-1 text-left transition-colors hover:text-primary"
         onClick={() => {
-          if (isCurrentDaily && binding.nodeId) {
-            setHighlightedNodeId(binding.nodeId);
+          if (isCurrentDaily && targetNodeId) {
+            setHighlightedNodeId(targetNodeId);
             setViewMode("outline");
             useWorkspaceShellStore.getState().openInspectorTab("threads");
-          } else {
-            navigation.openDocument(binding.documentId);
+          } else if (targetDocId) {
+            navigation.openDocument(targetDocId);
             useWorkspaceShellStore.getState().openInspectorTab("threads");
+          } else if (binding.target.entityType === "project") {
+            navigation.openProject(asProjectId(binding.target.entityId));
+          } else {
+            navigation.openTasks();
           }
         }}
         title={t("daily.inspectAde")}
@@ -67,7 +89,8 @@ function DailyPendingAdeRow({
           <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
             <span className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
             <span className="truncate">
-              {binding.title || (targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.externalThreadId)}
+              {binding.title ||
+                (targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.targetTitle || binding.externalThreadId)}
             </span>
           </span>
           <Badge size="sm" variant={meta.badgeVariant}>

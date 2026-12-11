@@ -1,9 +1,14 @@
 import {
+  type ContentTrustTier,
   type ContextPack,
   type ContextPackId,
+  DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS,
   DEFAULT_CONTEXT_PACK_MAX_TOKENS,
-  type DocumentId,
+  type EntityRef,
+  type EntityType,
+  formatContextPackEntityKey,
   parseTagListInput,
+  type ProjectId,
   type SpaceId,
   slugifyContextPackName,
 } from "@inkade/core";
@@ -32,7 +37,13 @@ export interface ContextPackDraft {
   readonly recentDays: string;
   readonly tagsText: string;
   readonly spaceIds: readonly SpaceId[];
-  readonly pinnedDocIds: readonly DocumentId[];
+  readonly projectIds: readonly ProjectId[];
+  readonly entityTypes: readonly EntityType[];
+  readonly pinnedEntities: readonly EntityRef[];
+  readonly includeLinkHops: 0 | 1;
+  readonly allowedTrustTiers: readonly ContentTrustTier[];
+  readonly includeOpenTasks: boolean;
+  readonly includeRecentComments: boolean;
 }
 
 export const EMPTY_CONTEXT_PACK_DRAFT: ContextPackDraft = {
@@ -43,7 +54,13 @@ export const EMPTY_CONTEXT_PACK_DRAFT: ContextPackDraft = {
   recentDays: "14",
   tagsText: "",
   spaceIds: [],
-  pinnedDocIds: [],
+  projectIds: [],
+  entityTypes: [],
+  pinnedEntities: [],
+  includeLinkHops: 0,
+  allowedTrustTiers: [...DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS],
+  includeOpenTasks: false,
+  includeRecentComments: false,
 };
 
 export function draftFromContextPack(pack: ContextPack | null): ContextPackDraft {
@@ -56,42 +73,60 @@ export function draftFromContextPack(pack: ContextPack | null): ContextPackDraft
     recentDays: pack.rules.recentDays ? String(pack.rules.recentDays) : "",
     tagsText: (pack.rules.tags ?? []).join(", "),
     spaceIds: pack.rules.spaceIds ?? [],
-    pinnedDocIds: pack.rules.pinnedDocIds ?? [],
+    projectIds: pack.rules.projectIds ?? [],
+    entityTypes: pack.rules.entityTypes ?? [],
+    pinnedEntities: pack.rules.pinnedEntities ?? [],
+    includeLinkHops: pack.rules.includeLinkHops ?? 0,
+    allowedTrustTiers:
+      pack.rules.allowedTrustTiers ?? [...DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS],
+    includeOpenTasks: pack.rules.includeOpenTasks ?? false,
+    includeRecentComments: pack.rules.includeRecentComments ?? false,
   };
+}
+
+function toggleEntityRefMap(
+  refs: readonly EntityRef[] | undefined,
+): Map<string, EntityRef> {
+  const map = new Map<string, EntityRef>();
+  for (const ref of refs ?? []) {
+    map.set(formatContextPackEntityKey(ref), ref);
+  }
+  return map;
 }
 
 export function buildUpdatedPackRules(
   pack: ContextPack,
-  docId: DocumentId,
+  target: EntityRef,
   action: "pin" | "summary" | "exclude" | "restore",
 ) {
-  const pinned = new Set(pack.rules.pinnedDocIds ?? []);
-  const summaryOnly = new Set(pack.rules.summaryOnlyDocIds ?? []);
-  const excluded = new Set(pack.rules.excludedDocIds ?? []);
+  const key = formatContextPackEntityKey(target);
+  const pinned = toggleEntityRefMap(pack.rules.pinnedEntities);
+  const summaryOnly = toggleEntityRefMap(pack.rules.summaryOnlyEntities);
+  const excluded = toggleEntityRefMap(pack.rules.excludedEntities);
   if (action === "pin") {
-    if (pinned.has(docId)) pinned.delete(docId);
+    if (pinned.has(key)) pinned.delete(key);
     else {
-      pinned.add(docId);
-      excluded.delete(docId);
+      pinned.set(key, target);
+      excluded.delete(key);
     }
   } else if (action === "summary") {
-    if (summaryOnly.has(docId)) summaryOnly.delete(docId);
+    if (summaryOnly.has(key)) summaryOnly.delete(key);
     else {
-      summaryOnly.add(docId);
-      excluded.delete(docId);
+      summaryOnly.set(key, target);
+      excluded.delete(key);
     }
   } else if (action === "exclude") {
-    excluded.add(docId);
-    pinned.delete(docId);
-    summaryOnly.delete(docId);
+    excluded.set(key, target);
+    pinned.delete(key);
+    summaryOnly.delete(key);
   } else {
-    excluded.delete(docId);
+    excluded.delete(key);
   }
   return {
     ...pack.rules,
-    pinnedDocIds: [...pinned],
-    summaryOnlyDocIds: [...summaryOnly],
-    excludedDocIds: [...excluded],
+    pinnedEntities: [...pinned.values()],
+    summaryOnlyEntities: [...summaryOnly.values()],
+    excludedEntities: [...excluded.values()],
   };
 }
 
@@ -105,15 +140,17 @@ export function buildSavePackPayload(editingPack: ContextPack | null, draft: Con
   const slugVal = (draft.slug.trim() || slugifyContextPackName(draft.name)).trim();
   const rules = {
     ...(draft.spaceIds.length > 0 ? { spaceIds: [...draft.spaceIds] } : {}),
-    ...(draft.pinnedDocIds.length > 0 ? { pinnedDocIds: [...draft.pinnedDocIds] } : {}),
-    ...(editingPack?.rules.summaryOnlyDocIds?.length
-      ? { summaryOnlyDocIds: [...editingPack.rules.summaryOnlyDocIds] }
-      : {}),
-    ...(editingPack?.rules.excludedDocIds?.length
-      ? { excludedDocIds: [...editingPack.rules.excludedDocIds] }
-      : {}),
+    ...(draft.projectIds.length > 0 ? { projectIds: [...draft.projectIds] } : {}),
+    ...(draft.entityTypes.length > 0 ? { entityTypes: [...draft.entityTypes] } : {}),
+    pinnedEntities: [...draft.pinnedEntities],
+    summaryOnlyEntities: [...(editingPack?.rules.summaryOnlyEntities ?? [])],
+    excludedEntities: [...(editingPack?.rules.excludedEntities ?? [])],
     ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
     recentDays: Number.isFinite(recentNum) && recentNum > 0 ? recentNum : null,
+    includeLinkHops: draft.includeLinkHops,
+    allowedTrustTiers: [...draft.allowedTrustTiers],
+    includeOpenTasks: draft.includeOpenTasks,
+    includeRecentComments: draft.includeRecentComments,
     excludeSystem: true,
   };
   return {

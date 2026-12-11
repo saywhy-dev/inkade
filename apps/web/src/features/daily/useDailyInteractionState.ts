@@ -1,7 +1,7 @@
 import type {
   AgentSteeringMode,
   DocumentId,
-  OutlineNodeId,
+  TaskId,
   ThreadBindingId,
 } from "@inkade/core";
 import type React from "react";
@@ -11,7 +11,7 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 interface DailyDialogTargetsState {
   readonly dispatchTarget: DispatchAdeTarget | null;
   readonly quotingDocId: DocumentId | null;
-  readonly schedulePopoverTaskId: OutlineNodeId | null;
+  readonly schedulePopoverTaskId: TaskId | null;
 }
 
 interface DailySteeringUiState {
@@ -62,7 +62,7 @@ export function useDailyInteractionState() {
     [],
   );
   const setSchedulePopoverTaskId = useCallback(
-    (u: React.SetStateAction<OutlineNodeId | null>) =>
+    (u: React.SetStateAction<TaskId | null>) =>
       setDialogs((p) => ({ ...p, schedulePopoverTaskId: applyUpdater(u, p.schedulePopoverTaskId) })),
     [],
   );
@@ -99,7 +99,6 @@ export function useDailyInteractionState() {
     [],
   );
 
-  // Stable identity so `{...interactions}` spreads stop invalidating downstream memos/effects.
   return useMemo(
     () => ({
       dispatchTarget: dialogs.dispatchTarget,

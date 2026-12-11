@@ -2,7 +2,7 @@ import type {
   DocumentId,
   DocumentRecord,
   DocumentSummary,
-  HighlightComment,
+  EntityCommentRecord,
   OutlineNode,
   Space,
 } from "@inkade/core";
@@ -11,16 +11,15 @@ import {
   useInkadeAttachments,
   useInkadeBridgeSessions,
   useInkadeClient,
-  useInkadeCommentThreads,
   useInkadeDocument,
   useInkadeDocuments,
-  useInkadeHighlights,
+  useInkadeEntityComments,
   useInkadeOutlineNodes,
+  useInkadePropertySchemas,
   useInkadeRevisionDiff,
   useInkadeRevisions,
   useInkadeShareLinks,
   useInkadeSpaces,
-  useInkadeSpaceSchema,
   useInkadeTemplates,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
@@ -31,7 +30,7 @@ import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
-import { EMPTY_DOCS, EMPTY_HIGHLIGHTS, EMPTY_SPACES } from "./types.ts";
+import { EMPTY_COMMENTS, EMPTY_DOCS, EMPTY_SPACES } from "./types.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
   readonly documentId?: DocumentId | undefined;
@@ -123,6 +122,28 @@ function useDocumentOutlineAndRevisionQueries({
   };
 }
 
+export function partitionEntityComments(allComments: readonly EntityCommentRecord[]): {
+  readonly activeComments: readonly EntityCommentRecord[];
+  readonly repliesByCommentId: Readonly<Record<string, readonly EntityCommentRecord[]>>;
+} {
+  if (allComments.length === 0) return { activeComments: EMPTY_COMMENTS, repliesByCommentId: {} };
+  const roots: EntityCommentRecord[] = [];
+  const replies: Record<string, EntityCommentRecord[]> = {};
+  for (const comment of allComments) {
+    if (comment.deletedAt !== null) continue;
+    if (comment.parentId === null) {
+      roots.push(comment);
+    } else {
+      const list = replies[comment.parentId] ?? (replies[comment.parentId] = []);
+      list.push(comment);
+    }
+  }
+  for (const list of Object.values(replies)) {
+    list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  return { activeComments: roots, repliesByCommentId: replies };
+}
+
 export function useDocumentSecondaryQueries({
   documentId,
   draftDoc,
@@ -143,11 +164,26 @@ export function useDocumentSecondaryQueries({
   const workspaceDocs = workspaceDocsProp ?? allDocsQuery.data ?? EMPTY_DOCS;
 
   const docQuery = useInkadeDocument(documentId);
-  const bindingsQuery = useInkadeThreadBindings(documentId ? { documentId } : {}, { enabled: Boolean(documentId) });
-  const highlightsQuery = useInkadeHighlights(documentId);
+  const bindingsQuery = useInkadeThreadBindings(
+    documentId ? { targetType: "document", targetId: documentId } : {},
+    { enabled: Boolean(documentId) },
+  );
+  const commentsQuery = useInkadeEntityComments(
+    documentId ? { targetType: "document", targetId: documentId, limit: 200 } : {},
+    { enabled: Boolean(documentId) },
+  );
   const doc = documentId ? (docQuery.data ?? draftDoc ?? null) : (draftDoc ?? null);
-  const spaceSchemaQuery = useInkadeSpaceSchema(doc?.spaceId);
-  const spaceSchemaFields = useMemo(() => spaceSchemaQuery.data?.fields ?? [], [spaceSchemaQuery.data]);
+  const spaceSchemaQuery = useInkadePropertySchemas(
+    doc?.spaceId ? { entityType: "document", scopeType: "space", scopeId: doc.spaceId } : {},
+    { enabled: Boolean(doc?.spaceId) },
+  );
+  const spaceSchemaFields = useMemo(() => {
+    const list = spaceSchemaQuery.data ?? [];
+    const matched = list.find(
+      (s) => s.spaceId === doc?.spaceId || (s.scopeType === "space" && s.scopeId === doc?.spaceId),
+    );
+    return matched?.fields ?? [];
+  }, [doc?.spaceId, spaceSchemaQuery.data]);
 
   const kindCaps = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities : null;
   const editing =
@@ -157,17 +193,15 @@ export function useDocumentSecondaryQueries({
         ? viewModeOverride === "edit"
         : kindCaps.supportsYjs;
 
-  const activeHighlights = highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
-  const commentThreadsQuery = useInkadeCommentThreads(documentId, "all");
+  const { activeComments, repliesByCommentId } = useMemo(
+    () => partitionEntityComments(commentsQuery.data ?? EMPTY_COMMENTS),
+    [commentsQuery.data],
+  );
   const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: !isReadOnly });
-  const attachmentsQuery = useInkadeAttachments(documentId ? { documentId } : {}, { enabled: Boolean(documentId) });
-  const commentsByHighlightId = useMemo<Readonly<Record<string, readonly HighlightComment[]>>>(() => {
-    const threads = commentThreadsQuery.data ?? [];
-    if (threads.length === 0) return {};
-    const map: Record<string, readonly HighlightComment[]> = {};
-    for (const thread of threads) map[thread.highlight.id] = thread.comments;
-    return map;
-  }, [commentThreadsQuery.data]);
+  const attachmentsQuery = useInkadeAttachments(
+    documentId ? { entityType: "document", entityId: documentId } : {},
+    { enabled: Boolean(documentId) },
+  );
 
   const allTemplatesQuery = useInkadeTemplates(undefined, { enabled: !isReadOnly });
   const templatesQuery = useMemo(
@@ -186,8 +220,8 @@ export function useDocumentSecondaryQueries({
     buildCanonicalPublicShareUrl(environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "", token);
 
   return {
-    spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, bindingsQuery, highlightsQuery,
-    activeHighlights, commentsByHighlightId, onlineBridgeSessions: bridgeSessionsQuery.data ?? [],
+    spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, bindingsQuery, commentsQuery,
+    activeComments, repliesByCommentId, onlineBridgeSessions: bridgeSessionsQuery.data ?? [],
     attachmentsQuery, attachments: attachmentsQuery.data ?? [],
     allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj,
     spaceName: spaceObj?.name ?? doc?.spaceId ?? "",

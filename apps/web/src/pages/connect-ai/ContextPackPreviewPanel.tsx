@@ -1,4 +1,9 @@
-import type { ContextPack, DocumentId, RenderedContextPack } from "@inkade/core";
+import {
+  formatContextPackEntityKey,
+  type ContextPack,
+  type EntityRef,
+  type RenderedContextPack,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, CopyButton, cn } from "@inkade/ui";
 import type React from "react";
@@ -46,18 +51,21 @@ function PackBreakdownList({
   pack,
   entries,
   isAdmin,
-  onToggleDocMode,
+  onToggleEntityMode,
 }: {
   readonly pack: ContextPack;
   readonly entries: readonly RenderedContextPackEntry[];
   readonly isAdmin: boolean;
-  readonly onToggleDocMode: (
+  readonly onToggleEntityMode: (
     pack: ContextPack,
-    docId: DocumentId,
+    target: EntityRef,
     action: "pin" | "summary" | "exclude" | "restore",
   ) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const pinnedKeys = new Set(
+    (pack.rules.pinnedEntities ?? []).map((ref) => formatContextPackEntityKey(ref)),
+  );
 
   return (
     <div
@@ -65,9 +73,13 @@ function PackBreakdownList({
       data-testid="context-pack-breakdown-list"
     >
       {entries.map((entry) => {
-        const isPinned = (pack.rules.pinnedDocIds ?? []).includes(entry.docId);
+        const entryKey = formatContextPackEntityKey(entry.target);
+        const isPinned = pinnedKeys.has(entryKey);
         const isSummaryOnly = entry.status === "summary_only";
-        const isExcluded = entry.status === "excluded";
+        const isExcluded =
+          entry.status === "excluded" ||
+          entry.status === "excluded_by_trust" ||
+          entry.status === "excluded_by_scope";
         const isTruncated = entry.status === "truncated";
 
         return (
@@ -76,17 +88,23 @@ function PackBreakdownList({
               "flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]",
               (isExcluded || isTruncated) && "opacity-65",
             )}
-            key={entry.docId}
+            key={entryKey}
           >
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <Badge size="sm" variant="outline">
+                {t(`entities.${entry.target.entityType}`)}
+              </Badge>
               <span className="max-w-44 truncate font-medium text-foreground">{entry.title}</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {t("connect.packTokensShort", { count: entry.tokens })}
               </span>
+              {entry.hop === 1 ? <Badge size="sm" variant="outline">{t("connect.packHop1Badge")}</Badge> : null}
               {isPinned ? <Badge size="sm" variant="success">{t("connect.previewPinnedBadge")}</Badge> : null}
               {isSummaryOnly ? <Badge size="sm" variant="info">{t("connect.packStatusSummaryOnly")}</Badge> : null}
               {isTruncated ? <Badge size="sm" variant="outline">{t("connect.previewTruncatedDocBadge")}</Badge> : null}
-              {isExcluded ? <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge> : null}
+              {entry.status === "excluded" ? <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge> : null}
+              {entry.status === "excluded_by_trust" ? <Badge size="sm" variant="warning">{t("connect.packStatusExcludedTrust")}</Badge> : null}
+              {entry.status === "excluded_by_scope" ? <Badge size="sm" variant="secondary">{t("connect.packStatusExcludedScope")}</Badge> : null}
             </div>
 
             {isAdmin ? (
@@ -95,35 +113,35 @@ function PackBreakdownList({
                   <>
                     <button
                       className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                      onClick={() => onToggleDocMode(pack, entry.docId, "pin")}
+                      onClick={() => onToggleEntityMode(pack, entry.target, "pin")}
                       type="button"
                     >
                       {isPinned ? t("connect.packUnpinDoc") : t("connect.packPinDoc")}
                     </button>
                     <button
                       className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                      onClick={() => onToggleDocMode(pack, entry.docId, "summary")}
+                      onClick={() => onToggleEntityMode(pack, entry.target, "summary")}
                       type="button"
                     >
                       {isSummaryOnly ? t("connect.packFullDoc") : t("connect.packSummaryOnlyDoc")}
                     </button>
                     <button
                       className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive-text"
-                      onClick={() => onToggleDocMode(pack, entry.docId, "exclude")}
+                      onClick={() => onToggleEntityMode(pack, entry.target, "exclude")}
                       type="button"
                     >
                       {t("connect.packExcludeDoc")}
                     </button>
                   </>
-                ) : (
+                ) : entry.status === "excluded" ? (
                   <button
                     className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-muted"
-                    onClick={() => onToggleDocMode(pack, entry.docId, "restore")}
+                    onClick={() => onToggleEntityMode(pack, entry.target, "restore")}
                     type="button"
                   >
                     {t("connect.packRestoreDoc")}
                   </button>
-                )}
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -137,14 +155,14 @@ export function ContextPackPreviewPanel({
   isFetching,
   data,
   isAdmin,
-  onToggleDocMode,
+  onToggleEntityMode,
 }: {
   readonly isFetching: boolean;
   readonly data: RenderedContextPack | null | undefined;
   readonly isAdmin: boolean;
-  readonly onToggleDocMode: (
+  readonly onToggleEntityMode: (
     pack: ContextPack,
-    docId: DocumentId,
+    target: EntityRef,
     action: "pin" | "summary" | "exclude" | "restore",
   ) => void;
 }): React.ReactElement {
@@ -201,7 +219,7 @@ export function ContextPackPreviewPanel({
               <PackBreakdownList
                 entries={data.breakdown}
                 isAdmin={isAdmin}
-                onToggleDocMode={onToggleDocMode}
+                onToggleEntityMode={onToggleEntityMode}
                 pack={data.pack}
               />
               <pre

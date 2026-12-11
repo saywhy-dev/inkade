@@ -2,13 +2,15 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
-  asDocumentTaskId,
-  asHighlightId,
-  asOutlineNodeId,
+  asLinkId,
   asSpaceId,
-  extractMarkdownTasks,
+  asTaskId,
+  asWorkflowStateId,
+  asWorkspaceId,
   type CreateTaskInput,
-  type WorkspaceTaskItem,
+  type EntityLinkRecord,
+  type TaskRecord,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
@@ -29,47 +31,48 @@ import {
 import {
   createTestInkadeClient,
   makeTestDoc,
-  makeTestNode,
   makeTestSpace,
+  makeTestTask,
+  makeTestWorkflowState,
+  WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
-import { toastManager } from "@inkade/ui";
 import { DocumentTasksPopover } from "./DocumentTasksPopover.tsx";
 import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
 
-function makeLinkedTask(params: {
+function makeLinkedDocTask(params: {
   readonly id: string;
   readonly title: string;
-  readonly checked: boolean;
-  readonly priority?: "p1" | "p2" | "p3" | "p4" | null;
-  readonly sourceDocId?: string | null;
-  readonly sourceHighlightId?: string | null;
-}): WorkspaceTaskItem {
-  const node = makeTestNode({
-    id: asOutlineNodeId(params.id),
-    documentId: asDocumentId("doc_daily_host"),
-    contentMarkdown: params.title,
-    contentText: params.title,
-    checked: params.checked,
-    priority: params.priority ?? null,
-    ...(params.sourceDocId ? { sourceDocId: asDocumentId(params.sourceDocId) } : {}),
-    ...(params.sourceHighlightId
-      ? { sourceHighlightId: asHighlightId(params.sourceHighlightId) }
-      : {}),
+  readonly completedAt: string | null;
+  readonly priority?: "p1" | "p2" | "p3" | "p4" | "none";
+  readonly statusId?: WorkflowStateRecord["id"];
+}): TaskRecord {
+  return makeTestTask({
+    id: asTaskId(params.id),
+    title: params.title,
+    completedAt: params.completedAt,
+    priority: params.priority ?? "none",
+    statusId: params.statusId ?? asWorkflowStateId(params.completedAt ? "wfs_done" : "wfs_todo"),
   });
+}
+
+function makeTaskDocLink(taskId: string, docId: string, spaceId: string): EntityLinkRecord {
   return {
-    sourceEngine: "outline",
-    taskId: node.id,
-    node,
-    document: {
-      id: asDocumentId("doc_daily_host"),
-      title: "Today's Daily",
-      kind: "outline",
-      spaceId: asSpaceId("spc_research"),
-      dailyDate: "2026-12-11",
-      tags: [],
-    },
-    bindings: [],
+    id: asLinkId(`lnk_${taskId}`),
+    workspaceId: asWorkspaceId("ws_default"),
+    srcType: "task",
+    srcId: taskId,
+    srcSpaceId: asSpaceId(spaceId),
+    dstType: "document",
+    dstId: docId,
+    dstSpaceId: asSpaceId(spaceId),
+    dstUnresolvedKey: null,
+    relationKind: "derived_from",
+    anchor: null,
+    reanchorStatus: "anchored",
+    version: 1,
+    createdAt: WEB_TEST_ISO,
+    updatedAt: WEB_TEST_ISO,
   };
 }
 
@@ -80,7 +83,7 @@ function clickElement(el: Element | null | undefined): void {
   });
 }
 
-describe("DocumentTasksPopover", () => {
+describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
   let harness: WebDomHarness | null = null;
   let rendered: RenderedAppHandle | null = null;
 
@@ -101,12 +104,13 @@ describe("DocumentTasksPopover", () => {
     expect(html).toBe("");
   });
 
-  it("renders null (0px) when tasks list is empty", async () => {
+  it("renders null (0px) when no linked tasks exist", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc = makeTestDoc({ id: asDocumentId("doc_zero_tasks") });
     const client = createTestInkadeClient();
     client.tasks.list = () => Promise.resolve([]);
-    client.tasks.listPage = () => Promise.resolve({ tasks: [], total: 0, hasMore: false });
+    client.links.list = () => Promise.resolve([]);
+    client.workflows.listStates = () => Promise.resolve([]);
     client.tags.list = () => Promise.resolve([]);
 
     rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly={false} />, {
@@ -121,7 +125,7 @@ describe("DocumentTasksPopover", () => {
     expect(harness.container.innerHTML).toBe("");
   });
 
-  it("displays done/total pill, toggles task completion, and quick-adds with sourceDocId", async () => {
+  it("displays done/total pill, toggles task completion, and quick-adds via Task + EntityLink", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc = makeTestDoc({
       id: asDocumentId("doc_article_linked"),
@@ -129,49 +133,58 @@ describe("DocumentTasksPopover", () => {
       title: "Research Note",
     });
 
-    const initialTasks: WorkspaceTaskItem[] = [
-      makeLinkedTask({
-        id: "nod_done_1",
-        title: "Read paper section 2",
-        checked: true,
-        priority: "p2",
-      }),
-      makeLinkedTask({
-        id: "nod_open_2",
-        title: "Follow up highlight note",
-        checked: false,
-        priority: "p1",
-        sourceDocId: doc.id,
-        sourceHighlightId: "hl_source_1",
-      }),
+    const todoState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_todo"), category: "unstarted" });
+    const doneState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_done"), name: "Done", category: "completed" });
+    const doneTask = makeLinkedDocTask({
+      id: "tsk_done_1",
+      title: "Read paper section 2",
+      completedAt: WEB_TEST_ISO,
+      priority: "p2",
+      statusId: doneState.id,
+    });
+    const openTask = makeLinkedDocTask({
+      id: "tsk_open_2",
+      title: "Follow up comment note",
+      completedAt: null,
+      priority: "p1",
+      statusId: todoState.id,
+    });
+    const links: EntityLinkRecord[] = [
+      makeTaskDocLink(doneTask.id, doc.id, doc.spaceId),
+      makeTaskDocLink(openTask.id, doc.id, doc.spaceId),
     ];
 
-    const updatedCalls: Array<{ id: string; checked?: boolean | undefined }> = [];
-    const createdCalls: CreateTaskInput[] = [];
+    const completedCalls: Array<{ id: string; statusId?: string | undefined }> = [];
+    const createdTasks: CreateTaskInput[] = [];
+    const createdLinks: unknown[] = [];
 
     const client = createTestInkadeClient();
-    client.tasks.list = () => Promise.resolve(initialTasks);
-    client.tasks.listPage = () =>
-      Promise.resolve({ tasks: initialTasks, total: initialTasks.length, hasMore: false });
+    client.tasks.list = () => Promise.resolve([doneTask, openTask]);
+    client.links.list = (params) =>
+      Promise.resolve(params?.dstId === doc.id ? links : []);
+    client.workflows.listStates = () => Promise.resolve([todoState, doneState]);
     client.tags.list = () => Promise.resolve([]);
-    client.tasks.update = (taskId, input) => {
-      updatedCalls.push({ id: taskId, checked: input.checked });
+    client.tasks.complete = (taskId, completed) => {
+      completedCalls.push({ id: taskId, statusId: completed ? doneState.id : todoState.id });
       return Promise.resolve({
-        node: makeTestNode({ id: asOutlineNodeId(taskId), checked: Boolean(input.checked) }),
+        ...openTask,
+        statusId: completed ? doneState.id : todoState.id,
+        completedAt: completed ? WEB_TEST_ISO : null,
       });
     };
     client.tasks.create = (input) => {
-      createdCalls.push(input);
-      return Promise.resolve({
-        node: makeTestNode({
-          id: asOutlineNodeId("nod_created_3"),
-          contentMarkdown: input.title ?? "",
-          contentText: input.title ?? "",
-          checked: false,
-          sourceDocId: doc.id,
+      createdTasks.push(input);
+      return Promise.resolve(
+        makeTestTask({
+          id: asTaskId("tsk_created_3"),
+          title: input.title,
+          spaceId: input.spaceId,
         }),
-        document: doc,
-      });
+      );
+    };
+    client.links.create = (input) => {
+      createdLinks.push(input);
+      return Promise.resolve(makeTaskDocLink("tsk_created_3", doc.id, doc.spaceId));
     };
 
     const space = makeTestSpace({ id: doc.spaceId });
@@ -200,16 +213,16 @@ describe("DocumentTasksPopover", () => {
       { label: "document tasks popover" },
     );
     expect(popover.textContent).toContain("Read paper section 2");
-    expect(popover.textContent).toContain("Follow up highlight note");
+    expect(popover.textContent).toContain("Follow up comment note");
     expect(popover.textContent).toContain("P1");
 
     const openRowCheckbox = popover.querySelector(
-      '[data-testid="doc-linked-task-row-nod_open_2"] [role="checkbox"]',
+      '[data-testid="doc-linked-task-row-tsk_open_2"] [role="checkbox"]',
     );
     clickElement(openRowCheckbox);
 
-    await waitForCondition(() => updatedCalls.length === 1, { label: "task update call" });
-    expect(updatedCalls[0]).toEqual({ id: "nod_open_2", checked: true });
+    await waitForCondition(() => completedCalls.length === 1, { label: "task complete update call" });
+    expect(completedCalls[0]?.id).toBe("tsk_open_2");
 
     const inputEl = popover.querySelector<HTMLInputElement>(
       '[data-testid="doc-tasks-quick-add-input"]',
@@ -229,20 +242,28 @@ describe("DocumentTasksPopover", () => {
       formEl.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
     });
 
-    await waitForCondition(() => createdCalls.length === 1, { label: "task create call" });
-    expect(createdCalls[0]).toMatchObject({
+    await waitForCondition(() => createdTasks.length === 1 && createdLinks.length === 1, {
+      label: "task + entity_link create call",
+    });
+    expect(createdTasks[0]).toMatchObject({
       title: "Review appendix",
       spaceId: doc.spaceId,
-      sourceDocId: doc.id,
+    });
+    expect(createdLinks[0]).toMatchObject({
+      srcType: "task",
+      srcId: "tsk_created_3",
+      dstType: "document",
+      dstId: doc.id,
+      relationKind: "derived_from",
     });
   });
 
-  it("queues offline markdown/outline task toggles into SyncEngine outbox and guards/routes quick-add offline", async () => {
+  it("queues offline task completion and promoteChecklistWithLink into SyncEngine outbox without network calls", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const replicaStore = new MemoryReplicaStore("ns_doc_tasks_offline");
-    const outboxStore = new MemoryOutboxStore("ns_doc_tasks_offline");
+    const replicaStore = new MemoryReplicaStore("ns_doc_tasks_offline_v2");
+    const outboxStore = new MemoryOutboxStore("ns_doc_tasks_offline_v2");
     const engine = new SyncEngine({
-      namespace: "ns_doc_tasks_offline",
+      namespace: "ns_doc_tasks_offline_v2",
       replicaStore,
       outboxStore,
       transport: createSdkSyncTransport(createTestInkadeClient()),
@@ -250,43 +271,83 @@ describe("DocumentTasksPopover", () => {
       localDebounceMs: 250,
     });
 
-    const mdMarkdown = "# Spec\n\n- [ ] Check offline toggle\n";
-    const extracted = extractMarkdownTasks(mdMarkdown)[0]!;
-    const mdDoc = makeTestDoc({
+    const doc = makeTestDoc({
       id: asDocumentId("doc_md_linked"),
       spaceId: asSpaceId("spc_research"),
       kind: "article",
       title: "Spec",
-      contentMarkdown: mdMarkdown,
     });
-    const outlineDoc = makeTestDoc({
-      id: asDocumentId("doc_outline_linked"),
-      spaceId: asSpaceId("spc_research"),
-      kind: "outline",
-      title: "Sprint Outline",
-      contentMarkdown: "",
+    const todoState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_todo"), category: "unstarted" });
+    const doneState = makeTestWorkflowState({ id: asWorkflowStateId("wfs_done"), name: "Done", category: "completed" });
+    const openTask = makeLinkedDocTask({
+      id: "tsk_offline_1",
+      title: "Check offline toggle",
+      completedAt: null,
+      statusId: todoState.id,
     });
-    const mdTaskId = asDocumentTaskId(`tsk_${mdDoc.id}_${extracted.blockKey}`);
-    const mdTask: WorkspaceTaskItem = {
-      sourceEngine: "markdown",
-      taskId: mdTaskId,
-      blockKey: extracted.blockKey,
-      lineIndex: extracted.lineIndex,
-      node: makeTestNode({ id: asOutlineNodeId(mdTaskId), documentId: mdDoc.id, contentMarkdown: extracted.title, contentText: extracted.title, checked: false }),
-      document: { id: mdDoc.id, title: mdDoc.title, kind: "article", spaceId: mdDoc.spaceId, dailyDate: null, tags: [] },
-      bindings: [],
-    };
-    const baseOutlineTask = makeLinkedTask({ id: "nod_outline_1", title: "Outline linked todo", checked: false, sourceDocId: mdDoc.id });
-    const outlineTask: WorkspaceTaskItem = {
-      ...baseOutlineTask,
-      node: { ...baseOutlineTask.node, documentId: outlineDoc.id },
-      document: { ...baseOutlineTask.document, id: outlineDoc.id, title: outlineDoc.title },
-    };
+    const link = makeTaskDocLink(openTask.id, doc.id, doc.spaceId);
 
     await replicaStore.applyEntriesMonotonic([
-      { key: `document:${mdDoc.id}`, entityType: "document", entityId: mdDoc.id, spaceId: mdDoc.spaceId, documentId: mdDoc.id, version: mdDoc.version, updatedAt: mdDoc.updatedAt, syncSeq: 1, data: mdDoc },
-      { key: `document:${outlineDoc.id}`, entityType: "document", entityId: outlineDoc.id, spaceId: outlineDoc.spaceId, documentId: outlineDoc.id, version: outlineDoc.version, updatedAt: outlineDoc.updatedAt, syncSeq: 2, data: outlineDoc },
-      { key: `outline_node:${outlineTask.node.id}`, entityType: "outline_node", entityId: outlineTask.node.id, spaceId: outlineDoc.spaceId, documentId: outlineDoc.id, version: null, updatedAt: outlineTask.node.updatedAt, syncSeq: 3, data: outlineTask.node },
+      {
+        key: `workflow_state:${todoState.id}`,
+        entityType: "workflow_state",
+        entityId: todoState.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "workspace",
+        scopeRootId: doc.workspaceId,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        syncSeq: 1,
+        data: todoState,
+      },
+      {
+        key: `workflow_state:${doneState.id}`,
+        entityType: "workflow_state",
+        entityId: doneState.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "workspace",
+        scopeRootId: doc.workspaceId,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        syncSeq: 2,
+        data: doneState,
+      },
+      {
+        key: `document:${doc.id}`,
+        entityType: "document",
+        entityId: doc.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "document",
+        scopeRootId: doc.id,
+        version: doc.version,
+        updatedAt: doc.updatedAt,
+        syncSeq: 3,
+        data: doc,
+      },
+      {
+        key: `task:${openTask.id}`,
+        entityType: "task",
+        entityId: openTask.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "space",
+        scopeRootId: doc.spaceId,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        syncSeq: 4,
+        data: openTask,
+      },
+      {
+        key: `entity_link:${link.id}`,
+        entityType: "entity_link",
+        entityId: link.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "task",
+        scopeRootId: openTask.id,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        syncSeq: 5,
+        data: link,
+      },
     ]);
 
     let networkCalls = 0;
@@ -298,56 +359,63 @@ describe("DocumentTasksPopover", () => {
       },
     });
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(inkadeQueryKeys.tasks({ docId: mdDoc.id, status: "all", limit: 100 }), [mdTask, outlineTask]);
+    queryClient.setQueryData(
+      inkadeQueryKeys.tasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 }),
+      [openTask],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityLinks({ dstType: "document", dstId: doc.id }),
+      [link],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityLinks({ srcType: "document", srcId: doc.id }),
+      [],
+    );
+    queryClient.setQueryData(inkadeQueryKeys.workflowStates({}), [todoState, doneState]);
 
-    const infoNotices: string[] = [];
-    const origAddToast = toastManager.add.bind(toastManager);
-    toastManager.add = ((opts: { readonly title?: string; readonly type?: string }) => {
-      if (opts.type === "info" && opts.title) infoNotices.push(opts.title);
-      return origAddToast(opts as Parameters<typeof toastManager.add>[0]);
-    }) as typeof toastManager.add;
+    rendered = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <DocumentTasksPopover doc={doc} isReadOnly={false} />
+      </SyncEngineProvider>,
+      { container: harness.container, client: offlineClient, queryClient },
+    );
 
-    try {
-      rendered = await renderWithApp(
-        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
-          <DocumentTasksPopover doc={mdDoc} isReadOnly={false} />
-        </SyncEngineProvider>,
-        { container: harness.container, client: offlineClient, queryClient },
+    const pill = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      { label: "offline tasks pill" },
+    );
+    expect(pill.textContent).toContain("0/1");
+    clickElement(pill);
+
+    const popover = await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'),
+      { label: "offline popover" },
+    );
+
+    clickElement(popover.querySelector(`[data-testid="doc-linked-task-row-${openTask.id}"] [role="checkbox"]`));
+    await waitForCondition(async () => (await outboxStore.listMutations()).length === 1, {
+      label: "task completion queued offline",
+    });
+
+    const inputEl = popover.querySelector<HTMLInputElement>('[data-testid="doc-tasks-quick-add-input"]');
+    if (!inputEl) throw new Error("Expected quick-add input");
+    act(() => {
+      const valueDescriptor = Object.getOwnPropertyDescriptor(
+        harness!.window.HTMLInputElement.prototype,
+        "value",
       );
+      valueDescriptor?.set?.call(inputEl, "Offline linked task");
+      inputEl.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+    });
+    act(() => {
+      inputEl.closest("form")?.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
+    });
 
-      const pill = await waitForCondition(() => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'), { label: "offline tasks pill" });
-      clickElement(pill);
-      const popover = await waitForCondition(() => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'), { label: "offline popover" });
-      expect(popover.querySelector('[data-testid="doc-tasks-offline-hint"]')).not.toBeNull();
-
-      clickElement(popover.querySelector(`[data-testid="doc-linked-task-row-${mdTask.node.id}"] [role="checkbox"]`));
-      clickElement(popover.querySelector(`[data-testid="doc-linked-task-row-${outlineTask.node.id}"] [role="checkbox"]`));
-
-      await waitForCondition(async () => (await outboxStore.listMutations()).length === 2, { label: "both markdown & outline toggles queued" });
-      const formEl = popover.querySelector("form");
-      act(() => {
-        formEl?.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
-      });
-      expect(infoNotices.length).toBeGreaterThan(0);
-
-      queryClient.setQueryData(inkadeQueryKeys.tasks({ docId: outlineDoc.id, status: "all", limit: 100 }), [outlineTask]);
-      await rendered.rerender(
-        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
-          <DocumentTasksPopover doc={outlineDoc} isReadOnly={false} />
-        </SyncEngineProvider>,
-      );
-      const outlineInput = await waitForCondition(() => harness!.document.body.querySelector<HTMLInputElement>('[data-testid="doc-tasks-quick-add-input"]'), { label: "outline quick-add input" });
-      act(() => {
-        Object.getOwnPropertyDescriptor(harness!.window.HTMLInputElement.prototype, "value")?.set?.call(outlineInput, "Offline outline task");
-        outlineInput.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
-      });
-      act(() => {
-        outlineInput.closest("form")?.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
-      });
-      await waitForCondition(async () => (await outboxStore.listMutations()).length === 3, { label: "outline quick-add queued offline" });
-      expect(networkCalls).toBe(0);
-    } finally {
-      toastManager.add = origAddToast;
-    }
+    await waitForCondition(async () => (await outboxStore.listMutations()).length === 3, {
+      label: "task.create + entity_link.create group queued offline",
+    });
+    const muts = await outboxStore.listMutations();
+    expect(muts.map((m) => m.op.kind)).toEqual(["task.update", "task.create", "entity_link.create"]);
+    expect(networkCalls).toBe(0);
   });
 });

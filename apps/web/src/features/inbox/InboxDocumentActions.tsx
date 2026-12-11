@@ -74,7 +74,9 @@ export function InboxUndoBatchConflictBanner({
           <p className="text-muted-foreground">{t("inbox.undoBatchConflictDesc")}</p>
           <ul className="list-disc pl-4 text-muted-foreground">
             {conflictPrompt.conflicts.map((conflict) => (
-              <li key={conflict.documentId}>{conflict.documentTitle || conflict.documentId}</li>
+              <li key={`${conflict.target.entityType}:${conflict.target.entityId}`}>
+                {conflict.targetTitle || conflict.target.entityId}
+              </li>
             ))}
           </ul>
         </div>

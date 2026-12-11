@@ -1,7 +1,7 @@
 import type {
   DocumentId,
-  DocumentLink,
   DocumentSummary,
+  EntityLinkRecord,
   OutlineNodeId,
   RelatedDocumentHit,
   Space,
@@ -54,7 +54,7 @@ export interface InspectorRelationsTabProps {
   readonly backlinksPending: boolean;
   readonly backlinksError: boolean;
   readonly onRetryBacklinks: () => void;
-  readonly backlinks: readonly DocumentLink[];
+  readonly backlinks: readonly EntityLinkRecord[];
   readonly unlinkedMentions: readonly UnlinkedMentionItem[];
   readonly allDocs: readonly DocumentSummary[];
   readonly spaces: readonly Space[];

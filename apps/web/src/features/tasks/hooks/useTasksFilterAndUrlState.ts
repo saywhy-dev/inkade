@@ -1,10 +1,11 @@
 import type {
+  ProjectId,
   SavedView,
   SavedViewId,
   SpaceId,
   TaskPriority,
-  TaskSourceEngine,
   TasksStatusFilter,
+  WorkflowStateId,
 } from "@inkade/core";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import {
 } from "../task-filters.ts";
 import { serializeTaskFilterUrlParam } from "../tasks-filter-rules.ts";
 import type {
+  ExtendedTasksBoardGroupMode,
   QuickAddPreset,
   TaskGroupFilter,
   TasksBoardGroupMode,
@@ -35,9 +37,11 @@ function useTasksDisplayModeState(params: {
 }) {
   const { initialViewMode, urlState, onUrlStateChange } = params;
   const { preferences, updatePreferences } = useUserPreferences();
+  const [extendedBoardGroup, setExtendedBoardGroup] = useState<ExtendedTasksBoardGroupMode | null>(null);
 
   const viewMode: TasksWorkspaceMode = urlState?.view ?? initialViewMode ?? preferences.tasks.viewMode;
-  const boardGroupBy: TasksBoardGroupMode = urlState?.boardGroup ?? preferences.tasks.boardGroupBy;
+  const persistedBoardGroup: TasksBoardGroupMode = urlState?.boardGroup ?? preferences.tasks.boardGroupBy;
+  const boardGroupBy: ExtendedTasksBoardGroupMode = extendedBoardGroup ?? persistedBoardGroup;
   const groupFilter: TaskGroupFilter = urlState?.group ?? preferences.tasks.groupFilter;
   const prefStatusFilter: TasksStatusFilter = urlState?.status ?? preferences.tasks.statusFilter;
   const statusFilter: TaskStatusFilter = prefStatusFilter === "done" ? "completed" : prefStatusFilter;
@@ -50,9 +54,14 @@ function useTasksDisplayModeState(params: {
     [onUrlStateChange, updatePreferences],
   );
   const setBoardGroupBy = useCallback(
-    (next: TasksBoardGroupMode) => {
-      updatePreferences({ tasks: { boardGroupBy: next } });
-      onUrlStateChange?.({ boardGroup: next });
+    (next: ExtendedTasksBoardGroupMode) => {
+      if (next === "schedule" || next === "priority") {
+        setExtendedBoardGroup(null);
+        updatePreferences({ tasks: { boardGroupBy: next } });
+        onUrlStateChange?.({ boardGroup: next });
+      } else {
+        setExtendedBoardGroup(next);
+      }
     },
     [onUrlStateChange, updatePreferences],
   );
@@ -83,8 +92,6 @@ function useTasksDisplayModeState(params: {
     [preferences.tasks.showCardDetails, updatePreferences],
   );
 
-  // Stable identity: consumers wire these into `useCallback` deps and effects, so a fresh object
-  // per render would invalidate memos and re-register listeners on every preference tick.
   return useMemo(
     () => ({
       canvasWidth: preferences.layout.workspaceCanvasWidth,
@@ -92,6 +99,7 @@ function useTasksDisplayModeState(params: {
       viewMode,
       setViewMode,
       boardGroupBy,
+      persistedBoardGroup,
       setBoardGroupBy,
       groupFilter,
       setGroupFilter,
@@ -110,6 +118,7 @@ function useTasksDisplayModeState(params: {
       viewMode,
       setViewMode,
       boardGroupBy,
+      persistedBoardGroup,
       setBoardGroupBy,
       groupFilter,
       setGroupFilter,
@@ -129,6 +138,13 @@ function useTasksFilterFieldSetters(params: {
 }) {
   const { currentTag, setLocalFilters, onUrlStateChange } = params;
 
+  const setStatusIdFilter = useCallback(
+    (next: WorkflowStateId | null) => {
+      setLocalFilters((prev) => ({ ...prev, statusId: next }));
+      onUrlStateChange?.({ statusId: next ?? undefined });
+    },
+    [onUrlStateChange, setLocalFilters],
+  );
   const setPriorityFilter = useCallback(
     (next: TaskPriority | null) => {
       setLocalFilters((prev) => ({ ...prev, priority: next }));
@@ -136,10 +152,10 @@ function useTasksFilterFieldSetters(params: {
     },
     [onUrlStateChange, setLocalFilters],
   );
-  const setSourceEngineFilter = useCallback(
-    (next: TaskSourceEngine | null) => {
-      setLocalFilters((prev) => ({ ...prev, sourceEngine: next }));
-      onUrlStateChange?.({ engine: next ?? undefined });
+  const setProjectFilter = useCallback(
+    (next: ProjectId | null) => {
+      setLocalFilters((prev) => ({ ...prev, projectId: next }));
+      onUrlStateChange?.({ project: next ?? undefined });
     },
     [onUrlStateChange, setLocalFilters],
   );
@@ -169,13 +185,14 @@ function useTasksFilterFieldSetters(params: {
 
   return useMemo(
     () => ({
+      setStatusIdFilter,
       setPriorityFilter,
-      setSourceEngineFilter,
+      setProjectFilter,
       setSpaceFilter,
       setTagFilter,
       setSearchQuery,
     }),
-    [setPriorityFilter, setSourceEngineFilter, setSpaceFilter, setTagFilter, setSearchQuery],
+    [setStatusIdFilter, setPriorityFilter, setProjectFilter, setSpaceFilter, setTagFilter, setSearchQuery],
   );
 }
 
@@ -204,8 +221,9 @@ export function useTasksFilterAndUrlState({
   const isUrlControlled = Boolean(onUrlStateChange);
   const [localFilters, setLocalFilters] = useState<TaskFilterState>(() => ({
     status: display.statusFilter,
+    statusId: urlState?.statusId ?? null,
     priority: urlState?.priority ?? null,
-    sourceEngine: urlState?.engine ?? null,
+    projectId: urlState?.project ?? null,
     spaceId: urlState?.space ?? null,
     tag: urlState?.tag ?? null,
     query: urlState?.q ?? "",
@@ -215,8 +233,9 @@ export function useTasksFilterAndUrlState({
     () => ({
       ...(isUrlControlled
         ? {
+            statusId: urlState?.statusId ?? null,
             priority: urlState?.priority ?? null,
-            sourceEngine: urlState?.engine ?? null,
+            projectId: urlState?.project ?? null,
             spaceId: urlState?.space ?? null,
             tag: urlState?.tag ?? null,
             query: urlState?.q ?? "",
@@ -280,8 +299,9 @@ export function useTasksFilterAndUrlState({
   return useMemo(
     () => ({
       ...display,
+      statusIdFilter: filterState.statusId,
       priorityFilter: filterState.priority,
-      sourceEngineFilter: filterState.sourceEngine,
+      projectFilter: filterState.projectId,
       spaceFilter: filterState.spaceId,
       tagFilter: currentTag,
       searchQuery: filterState.query,

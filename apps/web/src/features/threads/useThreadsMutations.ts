@@ -138,6 +138,37 @@ export function useThreadsMutations({
     },
   );
 
+  const cancelBindingMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, id) => {
+        if (isReadOnly) throw new Error("Read-only mode");
+        return client.threadBindings.cancel(id);
+      },
+      onSuccessInvalidate: ({ queryClient }) => [
+        ...inkadeInvalidations.threadBindingChanged(queryClient),
+        ...inkadeInvalidations.wakeChanged(queryClient),
+      ],
+    },
+    {
+      onSuccess: () => inkadeNotifier.success(t("threads.canceledToast")),
+      onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
+    },
+  );
+
+  const releaseBindingMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, id) => {
+        if (isReadOnly) throw new Error("Read-only mode");
+        return client.threadBindings.release(id);
+      },
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.threadBindingChanged(queryClient),
+    },
+    {
+      onSuccess: () => inkadeNotifier.success(t("threads.releasedToast")),
+      onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
+    },
+  );
+
   const deleteBindingMutation = useInkadeMutation<void, ThreadBindingId>(
     {
       mutationFn: (client, id) => {
@@ -157,6 +188,8 @@ export function useThreadsMutations({
     approveBindingMutation,
     undoApprovalMutation,
     steerBindingMutation,
+    cancelBindingMutation,
+    releaseBindingMutation,
     deleteBindingMutation,
   };
 }

@@ -46,6 +46,8 @@ function makeAuditLog(
     resource,
     spaceId: null,
     documentId: null,
+    entityType: "document",
+    entityId: resource.startsWith("doc_") ? resource : null,
     decision: "allowed",
     reason: null,
     summary: null,
@@ -64,7 +66,7 @@ const MOCK_TOKENS: readonly ApiTokenRecord[] = [
     workspaceId: asWorkspaceId("ws_default"),
     name: "Claude Code Partner",
     tokenPrefix: "ink_live_abc",
-    scope: { spaceIds: "*", includeDescendants: true, tagAllowlist: [], allowedKinds: ["article", "outline"], permission: "write", denyHardDelete: true },
+    scope: { spaceIds: "*", includeDescendants: true, tagAllowlist: [], allowedEntityTypes: ["document", "outline_node"], permission: "write", denyHardDelete: true },
     lastUsedAt: WEB_TEST_ISO,
     expiresAt: null,
     revokedAt: null,
@@ -74,7 +76,7 @@ const MOCK_TOKENS: readonly ApiTokenRecord[] = [
 ];
 
 const MOCK_ROUTE_PAYLOADS: ReadonlyArray<readonly [string, unknown]> = [
-  ["/whoami", { principalKind: "human", tokenId: null, name: "owner", scope: { spaceIds: "*", tagAllowlist: "*", allowedKinds: "*", permission: "admin", denyHardDelete: false } }],
+  ["/whoami", { principalKind: "human", tokenId: null, name: "owner", scope: { spaceIds: "*", tagAllowlist: "*", allowedEntityTypes: "*", permission: "admin", denyHardDelete: false } }],
   ["/spaces", { spaces: [makeTestSpace({ id: asSpaceId("spc_research"), name: "Research", slug: "research" })] }],
   ["/documents", { documents: [makeTestDoc()], total: 1, hasMore: false }],
   ["/connect/status", { ok: true, mcpEndpoint: "http://127.0.0.1:3456/mcp", totalTools: 28, activeTokensCount: 1, contextPacksCount: 0, recentMcpCalls: [] }],
@@ -90,6 +92,7 @@ const MOCK_ROUTE_PAYLOADS: ReadonlyArray<readonly [string, unknown]> = [
   ["/tokens", { tokens: MOCK_TOKENS }],
   ["/scope-rules", { rules: [{ id: "scp_1", matchType: "glob", pattern: "/notes/**", readonlySpaceIds: [], writableSpaceIds: ["spc_research"], priority: 10, enabled: true, createdAt: WEB_TEST_ISO }] }],
   ["/audit-logs", { auditLogs: [READ_PULL_LOG, READ_SEMANTIC_LOG, WRITE_DOC_LOG] }],
+  ["/audit-batches", { batches: [] }],
   ["/artifacts/runtime-config", { mode: "isolated_origin", sameSite: false, appOrigin: "http://localhost:3456", sandboxOriginPattern: "http://{id}.sandbox.localhost:3456", hostCookiePrefixEnabled: true, allowedNetworkOrigins: [] }],
   ["/workspace/storage-buckets", { articleCount: 1, outlineCount: 0, clipCount: 0, totalDocumentCount: 1, trashedDocumentCount: 0, indexedCount: 1, attachmentCount: 0, attachmentBytes: 0, contentBytes: 2048, totalUsedBytes: 2048, quotaLimitBytes: 1048576, usedRatio: 0.002, remainingPercent: 99.8, buckets: [] }],
   ["/attachments", { attachments: [] }],
@@ -159,6 +162,7 @@ function makeSyncControlProps(
       clientId: "cli_test_abc", serverInstanceId: "srv_1", syncEpoch: "ep_3", lastSeq: 42,
       bootstrapComplete: true, pendingCount: 0, inFlightCount: 0, conflictCount: 0,
       deadLetterCount: deadLetters.length, pendingBlobCount: 0, mergeReviewCount: 0,
+      droppedLegacyMutationsCount: 0,
       lastSyncAt: WEB_TEST_ISO, lastError: null, quotaDegradedLevel: 0, ...stateOverrides,
     },
     syncing: false, verifying: false, exportingEscape: false, rebuildingReplica: false,

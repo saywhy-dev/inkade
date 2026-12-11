@@ -15,6 +15,8 @@ const SHORT_ADE_STATUS_LABEL_KEYS: Readonly<Record<AdeThreadStatus, AdeStatusLab
   failed: ADE_STATUS_META.failed.labelKey,
   completed: ADE_STATUS_META.completed.labelKey,
   archived: ADE_STATUS_META.archived.labelKey,
+  canceled: ADE_STATUS_META.canceled.labelKey,
+  expired: ADE_STATUS_META.expired.labelKey,
 };
 
 /**

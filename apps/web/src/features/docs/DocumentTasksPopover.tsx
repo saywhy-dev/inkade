@@ -1,21 +1,33 @@
-import { parseIsoToLocalCalendarDate, parseQuickTaskSyntax, type DocumentRecord, type UpdateTaskInput, type WorkspaceTaskItem } from "@inkade/core";
+import {
+  asTaskId,
+  type DocumentRecord,
+  type EntityLinkRecord,
+  type TaskRecord,
+  type WorkflowStateRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { isOfflineOrNetworkFailure, useInkadeTasks, useLocalFirstMarkdownTaskPatch, useLocalFirstOutlineBatch, useOptionalInkadeSdkContext, useOptionalSyncEngine } from "@inkade/sdk/react";
+import {
+  useInkadeEntityLinks,
+  useInkadeTasks,
+  useInkadeWorkflowStates,
+  useLocalFirstTaskMutations,
+  useOptionalInkadeSdkContext,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { Badge, Button, Checkbox, cn, Input, Popover, PopoverPopup, PopoverTrigger, toastManager } from "@inkade/ui";
 import { ArrowUpRightIcon, CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
-import type { QueryClient } from "@tanstack/react-query";
-import { QueryClientContext, useMutation, useQueryClient } from "@tanstack/react-query";
+import { QueryClientContext, useMutation } from "@tanstack/react-query";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import type React from "react";
-import { useContext, useEffect, useState } from "react";
-import { getTaskPriorityLabelKey, getTaskPriorityStyle, resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../shared/task-presenters.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { applyTaskPatchToNode, buildMarkdownTaskSelector, buildOutlineNodeUpdateOp, isMarkdownTaskNodeOrItem, patchTasksQueryCaches, runTaskMutationOnlineWithLocalFirstFallback } from "../tasks/tasks-local-first-helpers.ts";
 
-const EMPTY_TASKS: readonly WorkspaceTaskItem[] = [];
+const EMPTY_TASKS: readonly TaskRecord[] = [];
+const EMPTY_LINKS: readonly EntityLinkRecord[] = [];
+const EMPTY_STATES: readonly WorkflowStateRecord[] = [];
 
 function notifyOfflineInfo(message: string): void {
   toastManager.add({ title: message, type: "info", timeout: 4000 });
@@ -25,65 +37,6 @@ function isPopoverOfflineNow(engine: SyncEngine | null | undefined): boolean {
   return Boolean(engine && engine.getState().online === false) || (typeof navigator !== "undefined" && navigator.onLine === false);
 }
 
-async function patchTaskLocalFirst(params: {
-  readonly item: WorkspaceTaskItem;
-  readonly patch: UpdateTaskInput;
-  readonly queryClient: QueryClient;
-  readonly patchMarkdown: ReturnType<typeof useLocalFirstMarkdownTaskPatch>["mutateAsync"];
-  readonly patchOutline: ReturnType<typeof useLocalFirstOutlineBatch>["mutateAsync"];
-}): Promise<{ readonly localOnly: true }> {
-  const { item, patch, queryClient, patchMarkdown, patchOutline } = params;
-  const targetId = item.taskId ?? item.node.id;
-  if (isMarkdownTaskNodeOrItem(item.node, item)) {
-    await patchMarkdown({ documentId: item.document.id, selector: buildMarkdownTaskSelector(item.node, item), patch, taskId: targetId });
-  } else {
-    await patchOutline({
-      documentId: item.document.id,
-      ...(item.document.dailyDate ? { dailyDate: item.document.dailyDate } : {}),
-      operations: [buildOutlineNodeUpdateOp(item.node.id, patch)],
-    });
-  }
-  patchTasksQueryCaches(queryClient, (entry) =>
-    entry.node.id === item.node.id || entry.taskId === targetId ? { ...entry, node: applyTaskPatchToNode(entry.node, patch) } : entry,
-  );
-  return { localOnly: true };
-}
-
-async function createOutlineTaskLocalFirst(params: {
-  readonly doc: DocumentRecord;
-  readonly rawTitle: string;
-  readonly todayStr: string;
-  readonly queryClient: QueryClient;
-  readonly createBatch: ReturnType<typeof useLocalFirstOutlineBatch>["mutateAsync"];
-}): Promise<{ readonly localOnly: true; readonly guardedOffline: false }> {
-  const { doc, rawTitle, todayStr, queryClient, createBatch } = params;
-  const parsed = parseQuickTaskSyntax(rawTitle, parseIsoToLocalCalendarDate(todayStr));
-  const contentMarkdown = parsed.title.trim() || rawTitle.trim();
-  const tempId = `tmp_doc_task_${Date.now().toString(36)}`;
-  const res = await createBatch({
-    documentId: doc.id,
-    ...(doc.dailyDate ? { dailyDate: doc.dailyDate } : {}),
-    operations: [{
-      op: "create", tempId, contentMarkdown, checked: false,
-      scheduledDate: parsed.scheduledDate ?? doc.dailyDate ?? null,
-      ...(parsed.scheduledSlot ? { scheduledSlot: parsed.scheduledSlot } : {}),
-      ...(parsed.scheduledStartMin !== undefined ? { scheduledStartMin: parsed.scheduledStartMin } : {}),
-      ...(parsed.priority ? { priority: parsed.priority } : {}),
-      ...(parsed.dueDate !== undefined ? { dueDate: parsed.dueDate } : {}),
-    }],
-  });
-  const createdId = res.tempIdMap[tempId];
-  const node = (createdId ? res.nodes.find((n) => n.id === createdId) : undefined) ?? res.nodes.find((n) => n.contentMarkdown === contentMarkdown);
-  if (node) {
-    const item: WorkspaceTaskItem = {
-      sourceEngine: "outline", taskId: node.id, node, bindings: [],
-      document: { id: doc.id, title: doc.title, kind: doc.kind, spaceId: doc.spaceId, dailyDate: doc.dailyDate ?? null, tags: doc.tags },
-    };
-    queryClient.setQueryData<readonly WorkspaceTaskItem[]>(inkadeQueryKeys.tasks({ docId: doc.id, status: "all", limit: 100 }), (prev) => [...(prev ?? []), item]);
-  }
-  return { localOnly: true, guardedOffline: false };
-}
-
 export interface DocumentTasksPopoverProps {
   readonly doc: DocumentRecord;
   readonly isReadOnly: boolean;
@@ -91,49 +44,62 @@ export interface DocumentTasksPopoverProps {
 }
 
 function resolveLinkedTaskScheduleLabel(
-  item: WorkspaceTaskItem,
+  task: TaskRecord,
   todayStr: string,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string | null {
-  if (item.node.scheduledDate) {
-    return item.node.scheduledDate === todayStr
-      ? t("tasks.todayBadge")
-      : item.node.scheduledDate;
+  if (task.scheduledDate) {
+    return task.scheduledDate === todayStr ? t("tasks.todayBadge") : task.scheduledDate;
   }
-  if (item.node.dueDate) {
-    return t("tasks.dueBadge", { date: item.node.dueDate });
+  if (task.dueDate) {
+    return t("tasks.dueBadge", { date: task.dueDate });
   }
   return null;
 }
 
+function isTaskCompleted(
+  task: TaskRecord,
+  stateById: ReadonlyMap<string, WorkflowStateRecord>,
+): boolean {
+  return task.completedAt !== null || stateById.get(task.statusId)?.category === "completed";
+}
+
 function LinkedTaskRow({
-  item,
+  task,
+  checked,
   todayStr,
   isReadOnly,
   pending,
   onToggle,
 }: {
-  readonly item: WorkspaceTaskItem;
+  readonly task: TaskRecord;
+  readonly checked: boolean;
   readonly todayStr: string;
   readonly isReadOnly: boolean;
   readonly pending: boolean;
-  readonly onToggle: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
+  readonly onToggle: (task: TaskRecord, nextChecked: boolean) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const checked = item.node.checked === true;
-  const title = resolveTaskDisplayTitle(item.node, t("common.untitled"));
-  const priority = item.node.priority ?? "none";
-  const scheduleLabel = resolveLinkedTaskScheduleLabel(item, todayStr, t);
+  const title = task.title.trim() || t("common.untitled");
+  const scheduleLabel = resolveLinkedTaskScheduleLabel(task, todayStr, t);
 
   return (
-    <div className="flex items-start gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/50" data-testid={`doc-linked-task-row-${item.node.id}`}>
-      <Checkbox aria-label={t("tasks.toggleTaskAria", { title })} checked={checked} className="mt-0.5 shrink-0" disabled={isReadOnly || pending} onCheckedChange={(next) => onToggle(item, Boolean(next))} />
+    <div className="flex items-start gap-2 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-muted/50" data-testid={`doc-linked-task-row-${task.id}`}>
+      <Checkbox aria-label={t("tasks.toggleTaskAria", { title })} checked={checked} className="mt-0.5 shrink-0" disabled={isReadOnly || pending} onCheckedChange={(next) => onToggle(task, Boolean(next))} />
       <div className="min-w-0 flex-1">
         <p className={cn("break-words leading-snug text-foreground", checked && "text-muted-foreground line-through")}>{title}</p>
-        {priority !== "none" || scheduleLabel ? (
+        {task.priority !== "none" || scheduleLabel ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {priority !== "none" ? <Badge className={cn("h-4 px-1.5 text-[10px]", getTaskPriorityStyle(priority).pillClass)} size="sm">{t(getTaskPriorityLabelKey(priority, true))}</Badge> : null}
-            {scheduleLabel ? <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">{scheduleLabel}</span> : null}
+            {task.priority !== "none" ? (
+              <Badge className={cn("h-4 px-1.5 text-[10px]", getTaskPriorityStyle(task.priority).pillClass)} size="sm">
+                {t(getTaskPriorityLabelKey(task.priority, true))}
+              </Badge>
+            ) : null}
+            {scheduleLabel ? (
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                {scheduleLabel}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -141,104 +107,9 @@ function LinkedTaskRow({
   );
 }
 
-function useLinkedTaskToggleMutation(doc: DocumentRecord, isReadOnly: boolean) {
-  const { t } = useInkadeTranslation();
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
-  const queryClient = useQueryClient();
-  const localMarkdownTaskPatch = useLocalFirstMarkdownTaskPatch();
-  const localOutlineBatch = useLocalFirstOutlineBatch();
-
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async (vars: { readonly item: WorkspaceTaskItem; readonly nextChecked: boolean }) => {
-      if (isReadOnly) throw new Error("Read-only mode");
-      const engine = syncCtx?.engine ?? null;
-      const client = sdkCtx?.client ?? null;
-      const targetId = vars.item.taskId ?? vars.item.node.id;
-      const patch: UpdateTaskInput = { checked: vars.nextChecked, completed: vars.nextChecked };
-      const runLocalFirst = () => patchTaskLocalFirst({
-        item: vars.item, patch, queryClient,
-        patchMarkdown: localMarkdownTaskPatch.mutateAsync, patchOutline: localOutlineBatch.mutateAsync,
-      });
-
-      if (!engine && isPopoverOfflineNow(null)) {
-        notifyOfflineInfo(t("auth.offlineModeDescription"));
-        return { localOnly: true as const };
-      }
-      if (!client) {
-        if (!engine) throw new Error("Client and sync engine unavailable");
-        return runLocalFirst();
-      }
-      return runTaskMutationOnlineWithLocalFirstFallback<{ readonly localOnly: boolean }>({
-        engine,
-        runOnline: async () => { await client.tasks.update(targetId, { checked: vars.nextChecked }); return { localOnly: false }; },
-        runLocalFirst,
-      });
-    },
-    onSuccess: (res) => {
-      if (res.localOnly) return;
-      void Promise.all([...inkadeInvalidations.taskChanged(queryClient), ...inkadeInvalidations.documentChanged(queryClient, { documentId: doc.id })]);
-    },
-    onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err),
-  });
-}
-
-function useLinkedTaskQuickAddMutation(params: {
-  readonly doc: DocumentRecord;
-  readonly isReadOnly: boolean;
-  readonly todayStr: string;
-  readonly onQuickAdded: () => void;
-}) {
-  const { doc, isReadOnly, todayStr, onQuickAdded } = params;
-  const { t } = useInkadeTranslation();
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
-  const queryClient = useQueryClient();
-  const localOutlineBatch = useLocalFirstOutlineBatch();
-  const engine = syncCtx?.engine ?? null;
-  const canCreateOutlineOffline = doc.kind === "outline" && Boolean(engine);
-  const offlineQuickAddBlocked = isPopoverOfflineNow(engine) && !canCreateOutlineOffline;
-
-  const quickAddMutation = useMutation({
-    networkMode: "always",
-    mutationFn: async (title: string) => {
-      if (isReadOnly) throw new Error("Read-only mode");
-      const fallbackOrGuard = async () => {
-        if (canCreateOutlineOffline) {
-          return createOutlineTaskLocalFirst({ doc, rawTitle: title, todayStr, queryClient, createBatch: localOutlineBatch.mutateAsync });
-        }
-        notifyOfflineInfo(t("tasks.quickAddOfflineUnavailable"));
-        return { localOnly: true as const, guardedOffline: true as const };
-      };
-      if (isPopoverOfflineNow(engine)) return fallbackOrGuard();
-      if (!sdkCtx?.client) {
-        if (canCreateOutlineOffline) return fallbackOrGuard();
-        throw new Error("Client unavailable");
-      }
-      try {
-        await sdkCtx.client.tasks.create({ title, spaceId: doc.spaceId, sourceDocId: doc.id, parseQuickSyntax: true, referenceDate: todayStr });
-        return { localOnly: false as const, guardedOffline: false as const };
-      } catch (err) {
-        if (isOfflineOrNetworkFailure(err, engine)) return fallbackOrGuard();
-        throw err;
-      }
-    },
-    onSuccess: (res) => {
-      if (res.guardedOffline) return;
-      onQuickAdded();
-      if (res.localOnly) { inkadeNotifier.success(t("desktop.offlineQueuedStatus")); return; }
-      void Promise.all([...inkadeInvalidations.taskChanged(queryClient), ...inkadeInvalidations.documentChanged(queryClient, { documentId: doc.id })]);
-      inkadeNotifier.success(t("document.linkedTaskCreated"));
-    },
-    onError: (err) => inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err),
-  });
-
-  return { offlineQuickAddBlocked, quickAddMutation };
-}
-
 interface DocumentTasksPopoverPanelProps {
-  readonly tasks: readonly WorkspaceTaskItem[];
+  readonly tasks: readonly TaskRecord[];
+  readonly stateById: ReadonlyMap<string, WorkflowStateRecord>;
   readonly doneCount: number;
   readonly totalCount: number;
   readonly todayStr: string;
@@ -250,7 +121,7 @@ interface DocumentTasksPopoverPanelProps {
   readonly hasRouter: boolean;
   readonly onQuickAddDraftChange: (value: string) => void;
   readonly onQuickAddSubmit: (event: React.FormEvent) => void;
-  readonly onToggleTask: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
+  readonly onToggleTask: (task: TaskRecord, nextChecked: boolean) => void;
   readonly onOpenTasksView: () => void;
 }
 
@@ -271,8 +142,16 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
         ) : null}
       </div>
       <div className="flex max-h-60 flex-col gap-1 overflow-y-auto pr-0.5">
-        {p.tasks.map((item) => (
-          <LinkedTaskRow isReadOnly={!p.canMutate} item={item} key={item.taskId ?? item.node.id} onToggle={p.onToggleTask} pending={p.togglePending} todayStr={p.todayStr} />
+        {p.tasks.map((task) => (
+          <LinkedTaskRow
+            checked={isTaskCompleted(task, p.stateById)}
+            isReadOnly={!p.canMutate}
+            key={task.id}
+            onToggle={p.onToggleTask}
+            pending={p.togglePending}
+            task={task}
+            todayStr={p.todayStr}
+          />
         ))}
       </div>
       {p.canMutate ? (
@@ -291,6 +170,66 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
   );
 }
 
+function useLinkedDocumentTasksData(
+  doc: DocumentRecord,
+  isReadOnly: boolean,
+  todayStr: string,
+  onClearQuickAdd: () => void,
+) {
+  const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
+  const localTasks = useLocalFirstTaskMutations();
+  const inboundLinksQuery = useInkadeEntityLinks({ dstType: "document", dstId: doc.id });
+  const outboundLinksQuery = useInkadeEntityLinks({ srcType: "document", srcId: doc.id });
+  const tasksQuery = useInkadeTasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 });
+  const statesQuery = useInkadeWorkflowStates();
+  const stateById = useMemo(() => new Map((statesQuery.data ?? EMPTY_STATES).map((s) => [s.id, s])), [statesQuery.data]);
+
+  const linkedTasks = useMemo(() => {
+    const linkedIds = new Set<string>();
+    for (const link of inboundLinksQuery.data ?? EMPTY_LINKS) {
+      if (link.srcType === "task" && link.dstId === doc.id) linkedIds.add(link.srcId);
+    }
+    for (const link of outboundLinksQuery.data ?? EMPTY_LINKS) {
+      if (link.dstType === "task" && link.dstId && link.srcId === doc.id) linkedIds.add(link.dstId);
+    }
+    if (linkedIds.size === 0) return EMPTY_TASKS;
+    return (tasksQuery.data ?? EMPTY_TASKS).filter((task) => task.trashedAt === null && linkedIds.has(task.id));
+  }, [doc.id, inboundLinksQuery.data, outboundLinksQuery.data, tasksQuery.data]);
+
+  const toggleMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (vars: { readonly task: TaskRecord; readonly nextChecked: boolean }) => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      return localTasks.complete.mutateAsync({ taskId: vars.task.id, completed: vars.nextChecked, baseVersion: vars.task.version });
+    },
+    onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err),
+  });
+
+  const engine = syncCtx?.engine ?? null;
+  const offlineQuickAddBlocked = isPopoverOfflineNow(engine) && !engine;
+  const quickAddMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (title: string) => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      if (isPopoverOfflineNow(engine) && !engine) { notifyOfflineInfo(t("tasks.quickAddOfflineUnavailable")); return { guardedOffline: true as const }; }
+      await localTasks.promoteChecklistWithLink.mutateAsync({
+        sourceDocumentId: doc.id,
+        relationKind: "derived_from",
+        input: { spaceId: doc.spaceId, title, parseQuickSyntax: true, referenceDate: todayStr },
+      });
+      return { guardedOffline: false as const };
+    },
+    onSuccess: (res) => {
+      if (res.guardedOffline) return;
+      onClearQuickAdd();
+      inkadeNotifier.success(isPopoverOfflineNow(engine) ? t("desktop.offlineQueuedStatus") : t("document.linkedTaskCreated"));
+    },
+    onError: (err) => inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err),
+  });
+  return { stateById, linkedTasks, toggleMutation, quickAddMutation, offlineQuickAddBlocked };
+}
+
 function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange }: DocumentTasksPopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const sdkCtx = useOptionalInkadeSdkContext();
@@ -299,23 +238,18 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
   const [open, setOpen] = useState(false);
   const [quickAddDraft, setQuickAddDraft] = useState("");
   const todayStr = getTodayDailyDate();
-  const tasksQuery = useInkadeTasks({ docId: doc.id, status: "all", limit: 100 });
-  const tasks = tasksQuery.data ?? EMPTY_TASKS;
+  const { stateById, linkedTasks, toggleMutation, quickAddMutation, offlineQuickAddBlocked } =
+    useLinkedDocumentTasksData(doc, isReadOnly, todayStr, () => setQuickAddDraft(""));
 
   useEffect(() => {
-    onTasksPresenceChange?.(tasks.length > 0);
-  }, [onTasksPresenceChange, tasks.length]);
+    onTasksPresenceChange?.(linkedTasks.length > 0);
+  }, [linkedTasks.length, onTasksPresenceChange]);
 
-  const toggleMutation = useLinkedTaskToggleMutation(doc, isReadOnly);
-  const { offlineQuickAddBlocked, quickAddMutation } = useLinkedTaskQuickAddMutation({
-    doc, isReadOnly, todayStr, onQuickAdded: () => setQuickAddDraft(""),
-  });
   const canMutate = !isReadOnly && (Boolean(sdkCtx?.client) || Boolean(syncCtx?.engine));
+  if (linkedTasks.length === 0) return null;
 
-  if (tasks.length === 0) return null;
-
-  const doneCount = tasks.filter((item) => item.node.checked === true).length;
-  const totalCount = tasks.length;
+  const doneCount = linkedTasks.filter((task) => isTaskCompleted(task, stateById)).length;
+  const totalCount = linkedTasks.length;
 
   const handleQuickAddSubmit = (event: React.FormEvent): void => {
     event.preventDefault();
@@ -332,12 +266,21 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
         <span className="font-mono tabular-nums">{doneCount}/{totalCount}</span>
       </PopoverTrigger>
       <DocumentTasksPopoverPanel
-        canMutate={canMutate} doneCount={doneCount} hasRouter={Boolean(router)} offlineQuickAddBlocked={offlineQuickAddBlocked}
+        canMutate={canMutate}
+        doneCount={doneCount}
+        hasRouter={Boolean(router)}
+        offlineQuickAddBlocked={offlineQuickAddBlocked}
         onOpenTasksView={() => { setOpen(false); if (router) void router.navigate({ to: "/tasks", search: { space: doc.spaceId } }); }}
-        onQuickAddDraftChange={setQuickAddDraft} onQuickAddSubmit={handleQuickAddSubmit}
-        onToggleTask={(item, nextChecked) => toggleMutation.mutate({ item, nextChecked })}
-        quickAddDraft={quickAddDraft} quickAddPending={quickAddMutation.isPending}
-        tasks={tasks} todayStr={todayStr} togglePending={toggleMutation.isPending} totalCount={totalCount}
+        onQuickAddDraftChange={setQuickAddDraft}
+        onQuickAddSubmit={handleQuickAddSubmit}
+        onToggleTask={(task, nextChecked) => toggleMutation.mutate({ task: { ...task, id: asTaskId(task.id) }, nextChecked })}
+        quickAddDraft={quickAddDraft}
+        quickAddPending={quickAddMutation.isPending}
+        stateById={stateById}
+        tasks={linkedTasks}
+        todayStr={todayStr}
+        togglePending={toggleMutation.isPending}
+        totalCount={totalCount}
       />
     </Popover>
   );

@@ -9,6 +9,7 @@ import type { SpaceHubTab } from "./types.ts";
 export interface SpaceHubHeaderProps {
   readonly space: Space | null;
   readonly summary: SpaceSummaryResponse | undefined;
+  readonly projectsCount?: number | undefined;
   readonly activeTab: SpaceHubTab;
   readonly onTabChange: (tab: SpaceHubTab) => void;
   readonly onOpenOverview: () => void;
@@ -61,11 +62,12 @@ function SpaceHubTabButton({
 
 /**
  * Sleek single-line Space Hub header strip hosting space identity, overview drawer trigger,
- * and 3-way tab switcher (`Documents | Tasks (N) | Collaboration (N)`).
+ * and 4-way tab switcher (`Documents | Tasks | Projects | Collaboration`).
  */
 export function SpaceHubHeader({
   space,
   summary,
+  projectsCount,
   activeTab,
   onTabChange,
   onOpenOverview,
@@ -74,7 +76,7 @@ export function SpaceHubHeader({
   const spaceTitle = space?.name ?? t("nav.spaces");
   const collabCount = resolveSpaceCollaborationTotal(summary);
   const collabBreakdownTitle = summary
-    ? `${t("spaceHub.statActiveThreads")}: ${summary.activeThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openHighlightCount}`
+    ? `${t("spaceHub.statActiveThreads")}: ${summary.activeThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openCommentCount}`
     : undefined;
 
   return (
@@ -119,6 +121,13 @@ export function SpaceHubHeader({
           label={t("spaceHub.tabTasks")}
           onSelect={onTabChange}
           tabKey="tasks"
+        />
+        <SpaceHubTabButton
+          active={activeTab === "projects"}
+          count={projectsCount}
+          label={t("spaceHub.tabProjects")}
+          onSelect={onTabChange}
+          tabKey="projects"
         />
         <SpaceHubTabButton
           active={activeTab === "collab"}

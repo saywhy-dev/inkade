@@ -1,9 +1,9 @@
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
-  DocumentHighlight,
   DocumentRecord,
-  HighlightId,
+  EntityCommentId,
+  EntityCommentRecord,
   MobileCanvasThemePayload,
   MobileCanvasTocHeading,
   MobileCanvasTrigger,
@@ -26,8 +26,8 @@ import {
 } from "./mobile-editor-host-dispatch.ts";
 import {
   toMobileCanvasBindings,
+  toMobileCanvasComments,
   toMobileCanvasDocumentRecord,
-  toMobileCanvasHighlights,
 } from "./mobile-editor-mappers.ts";
 import {
   createInitialCanvasDocumentState,
@@ -51,7 +51,7 @@ export interface MobileEditorBridgeController {
   readonly theme: MobileCanvasThemePayload;
   readonly effectiveTheme: "light" | "dark";
   readonly docRecord: DocumentRecord;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly outlineNodes: readonly OutlineNode[];
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
@@ -72,7 +72,7 @@ export interface MobileEditorBridgeController {
   readonly handleFocusRootChange: (nextRootId: OutlineNodeId | null) => void;
   readonly handleNavigateWikilink: (target: string) => void;
   readonly handleOpenBinding: (binding: AdeThreadBinding) => void;
-  readonly handleOpenMarginaliaSheet: (highlightId?: HighlightId) => void;
+  readonly handleOpenMarginaliaSheet: (commentId?: EntityCommentId) => void;
   readonly handleDispatchSelection: (quote: string, intent?: MobileSelectionIntent) => void;
   readonly handleCopyText: (text: string) => void;
   readonly handleOpenExternalUrl: (url: string) => void;
@@ -156,9 +156,9 @@ function useMobileEditorBridgeRefs() {
 
 function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown: string) {
   const docRecord = useMemo(() => toMobileCanvasDocumentRecord(state), [state]);
-  const highlights = useMemo(
-    () => toMobileCanvasHighlights(docRecord.id, state.highlights),
-    [docRecord.id, state.highlights],
+  const comments = useMemo(
+    () => toMobileCanvasComments(docRecord.id, state.comments),
+    [docRecord.id, state.comments],
   );
   const bindings = useMemo(
     () => toMobileCanvasBindings(docRecord.id, state.bindings),
@@ -171,7 +171,7 @@ function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown
         : [],
     [liveMarkdown, state.documentKind, state.hasReceivedDocument, state.markdown, state.title],
   );
-  return { docRecord, highlights, bindings, tocHeadings };
+  return { docRecord, comments, bindings, tocHeadings };
 }
 
 type MobileEditorBridgeRefs = ReturnType<typeof useMobileEditorBridgeRefs>;
@@ -375,7 +375,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
 
   useMobileEditorListeners({
     documentId: state.documentId, documentKind: state.documentKind, mode: state.mode,
-    hasReceivedDocument: state.hasReceivedDocument, imeSuppressed, highlights: derived.highlights,
+    hasReceivedDocument: state.hasReceivedDocument, imeSuppressed, comments: derived.comments,
     tocHeadings: derived.tocHeadings, canvasRootRef: refs.canvasRootRef,
     articleEditorRef: refs.articleEditorRef, scrollTrackerRef: refs.scrollTrackerRef,
     lastTocJsonRef: refs.lastTocJsonRef, lastProgressEmittedRef: refs.lastProgressEmittedRef,

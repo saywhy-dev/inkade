@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  DOCUMENT_KINDS,
-  type DocumentKind,
+  type EntityType,
+  type EntityTypePattern,
   resolveAllowedSpaceIds,
   type Space,
   type SpaceId,
@@ -10,18 +10,36 @@ import {
   summarizeEffectiveScope,
   type TokenScope,
 } from "@inkade/core";
-import { getDocumentKindLabelMap } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, Separator } from "@inkade/ui";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { ScopeSentence } from "./ScopeSentence.tsx";
 import {
-  ScopeKindsTagsSection,
+  ScopeEntityTypesTagsSection,
   ScopePermissionSection,
   ScopeSpaceTreeSection,
   ScopeSummaryBadges,
 } from "./ScopeTreeSections.tsx";
+
+export const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
+  "document",
+  "outline_node",
+  "task",
+  "project",
+  "project_milestone",
+  "entity_comment",
+  "entity_link",
+  "entity_tag",
+  "entity_attachment",
+  "entity_property_schema",
+  "workflow_state",
+  "space",
+  "document_template",
+  "saved_view",
+  "context_pack",
+  "attachment_meta",
+];
 
 export interface SpaceSelectionNode {
   readonly space: Space;
@@ -107,14 +125,33 @@ function toggleScopeSpaceId(value: TokenScope, spaces: readonly Space[], spaceId
   return { ...value, spaceIds: [...next] };
 }
 
-function toggleScopeDocumentKind(value: TokenScope, kind: DocumentKind): TokenScope {
-  const current = value.allowedKinds ? [...value.allowedKinds] : [...DOCUMENT_KINDS];
-  const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
-  if (next.length === DOCUMENT_KINDS.length) {
-    const { allowedKinds: _omitted, ...rest } = value;
+function toggleScopeEntityTypePattern(
+  value: TokenScope,
+  pattern: EntityTypePattern,
+): TokenScope {
+  if (pattern === "*") {
+    if (value.allowedEntityTypes === undefined || value.allowedEntityTypes.includes("*")) {
+      return { ...value, allowedEntityTypes: [] };
+    }
+    const { allowedEntityTypes: _omitted, ...rest } = value;
     return rest;
   }
-  return { ...value, allowedKinds: next.length > 0 ? next : [kind] };
+  const current =
+    value.allowedEntityTypes === undefined || value.allowedEntityTypes.includes("*")
+      ? []
+      : [...value.allowedEntityTypes];
+  const exists = current.includes(pattern);
+  const next = exists ? current.filter((p) => p !== pattern) : [...current, pattern];
+  return { ...value, allowedEntityTypes: next };
+}
+
+function setScopeDenyAllEntityTypes(value: TokenScope): TokenScope {
+  return { ...value, allowedEntityTypes: [] };
+}
+
+function clearScopeEntityTypeRestrictions(value: TokenScope): TokenScope {
+  const { allowedEntityTypes: _omitted, ...rest } = value;
+  return rest;
 }
 
 export interface ScopeTreePickerProps {
@@ -138,7 +175,6 @@ export function ScopeTreePicker({
   const [tagDraft, setTagDraft] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
-  const kindLabels = getDocumentKindLabelMap(t);
   const treeNodes = useMemo(() => buildSpaceSelectionTree(spaces, value), [spaces, value]);
   const visibleNodes = useMemo(
     () => filterVisibleSpaceNodes(treeNodes, collapsedIds),
@@ -204,20 +240,21 @@ export function ScopeTreePicker({
         visibleNodes={visibleNodes}
       />
       <Separator />
-      <ScopeKindsTagsSection
+      <ScopeEntityTypesTagsSection
         availableTags={availableTags}
-        kindLabels={kindLabels}
+        entityTypeOptions={SCOPE_SELECTABLE_ENTITY_TYPES}
         onAddTag={addTag}
+        onClearEntityTypeRestrictions={() => onChange(clearScopeEntityTypeRestrictions(value))}
+        onDenyAllEntityTypes={() => onChange(setScopeDenyAllEntityTypes(value))}
         onRemoveTag={removeTag}
         onTagDraftChange={setTagDraft}
         onToggleDenyHardDelete={(checked) => onChange({ ...value, denyHardDelete: checked })}
-        onToggleKind={(kind) => onChange(toggleScopeDocumentKind(value, kind))}
+        onToggleEntityTypePattern={(pattern) => onChange(toggleScopeEntityTypePattern(value, pattern))}
         tagDraft={tagDraft}
         value={value}
       />
       <ScopeSummaryBadges
         effectiveCountLabel={effectiveCountLabel}
-        kindLabels={kindLabels}
         summary={summary}
         value={value}
       />

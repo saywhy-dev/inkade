@@ -28,12 +28,7 @@ import {
   usePageUnloadingRef,
 } from "../shell/unload-draft-persistence.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
-import {
-  applyOptimisticNodePatch,
-  buildOptimisticNode,
-  shouldUseTaskUpdateEndpoint,
-} from "./daily-outline-helpers.ts";
-import { buildTaskUpdatePayload } from "./useDailyTaskMutations.ts";
+import { applyOptimisticNodePatch, buildOptimisticNode } from "./daily-outline-helpers.ts";
 
 interface OptimisticDailyNodeContext {
   readonly previous?: DailyOutlineResponse | undefined;
@@ -44,7 +39,7 @@ interface OptimisticDailyNodeContext {
 type DailyOutlineBoundContext = {
   readonly activeDate: string;
   readonly dailyDocId: DocumentId | null;
-}
+};
 
 async function captureOptimisticDailyState(
   queryClient: QueryClient,
@@ -66,15 +61,14 @@ function settleOptimisticDailyState(
   activeContextRef: React.MutableRefObject<DailyOutlineBoundContext>,
   error: Error | null,
   context: OptimisticDailyNodeContext | undefined,
-  invalidateSummaryAndTasks: boolean,
+  invalidateSummary: boolean,
 ): void {
   const resolvedDate = context?.resolvedDate ?? activeContextRef.current.activeDate;
   const queryKey = inkadeQueryKeys.dailyOutline(resolvedDate);
   if (error && context?.previous) queryClient.setQueryData(queryKey, context.previous);
   void queryClient.invalidateQueries({ queryKey });
-  if (invalidateSummaryAndTasks) {
+  if (invalidateSummary) {
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
   }
 }
 
@@ -128,7 +122,6 @@ function useDailyOutlineBatchHandlers(
             applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
             onPartialOrSuccessInvalidate: () => {
               void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
             },
             onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: targetQueryKey }),
             onErrorToast: (message, err) => inkadeNotifier.error(message, err),
@@ -179,17 +172,16 @@ function useDailyCreateAndUpdateMutations(
   });
 
   const updateNodeMutation = useBoundMutation<
-    { readonly node: OutlineNode; readonly spawnedNextNode?: OutlineNode | null | undefined },
+    { readonly node: OutlineNode },
     Error,
     { readonly nodeId: OutlineNodeId; readonly patch: UpdateOutlineNodeInput; readonly date?: string | undefined },
     DailyOutlineBoundContext,
     OptimisticDailyNodeContext
   >({
     bound,
-    mutationFn: async (vars) =>
-      shouldUseTaskUpdateEndpoint(vars.patch)
-        ? client.tasks.update(vars.nodeId, buildTaskUpdatePayload(vars.patch))
-        : { node: await client.outlineNodes.update(vars.nodeId, vars.patch) },
+    mutationFn: async (vars) => ({
+      node: await client.outlineNodes.update(vars.nodeId, vars.patch),
+    }),
     errorTitle: () => t("daily.nodeUpdateFailed"),
     onMutate: async (vars) => {
       const context = await captureOptimisticDailyState(queryClient, activeContextRef, vars.date);
@@ -203,20 +195,8 @@ function useDailyCreateAndUpdateMutations(
       }
       return context;
     },
-    onSettled: (res, error, vars, ctx) => {
-      const resolvedDate = ctx?.resolvedDate ?? vars.date ?? activeContextRef.current.activeDate;
+    onSettled: (_res, error, _vars, ctx) => {
       settleOptimisticDailyState(queryClient, activeContextRef, error, ctx, true);
-      if (!error && vars.patch.checked === true && res?.spawnedNextNode) {
-        const cleanTitle = res.node.contentText || res.node.contentMarkdown || t("common.untitled");
-        inkadeNotifier.withUndo?.({
-          title: t("tasks.recurringSpawnedToast", { title: cleanTitle, date: res.spawnedNextNode.scheduledDate ?? resolvedDate }),
-          onUndo: async () => {
-            await client.tasks.update(res.node.id, { checked: false });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(resolvedDate) });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
-          },
-        });
-      }
     },
   });
 

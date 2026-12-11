@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asThreadBindingId, asWorkspaceId, type AdeThreadBinding } from "@inkade/core";
+import { asDocumentId, asSpaceId, asThreadBindingId, asWorkspaceId, type AdeThreadBinding } from "@inkade/core";
 import {
   openBindingInHostOrTab,
   openExternalUrlWithHostFallback,
@@ -11,9 +11,9 @@ function makeBinding(deepLink: string | null): AdeThreadBinding {
   return {
     id: asThreadBindingId("bnd_test"),
     workspaceId: asWorkspaceId("ws_1"),
-    documentId: asDocumentId("doc_1"),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_1"),
+    target: { entityType: "document", entityId: asDocumentId("doc_1") },
+    anchor: null,
     adeKind: "bb",
     externalWorkspaceId: null,
     externalThreadId: "thr_ext_1",
@@ -22,6 +22,11 @@ function makeBinding(deepLink: string | null): AdeThreadBinding {
     status: "running",
     lastSummary: null,
     unreadResult: false,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
     lastSyncedAt: "2026-12-04T00:00:00.000Z",
     createdAt: "2026-12-04T00:00:00.000Z",
   };

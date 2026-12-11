@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asWorkspaceId } from "@inkade/core";
+import { asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
 import {
   LocalToRemoteMigrationError,
   type LocalSidecarStatus,
@@ -56,7 +56,8 @@ function makeFakeMigrationClient(): MigrationClientLike {
     sync: {
       pull() {
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: "ep_1",
           serverCurrentSeq: 0,
@@ -69,7 +70,8 @@ function makeFakeMigrationClient(): MigrationClientLike {
       },
       push() {
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 0,
           results: [],
@@ -303,16 +305,35 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
             remappedIdsCount: 3,
             migratedEntities: 12,
             migratedEntitiesByType: {
+              workspaces: 0,
               spaces: 1,
-              propertySchemas: 0,
-              templates: 0,
+              workflowStates: 0,
+              projects: 0,
+              projectMilestones: 0,
               documents: 4,
               outlineNodes: 5,
-              highlights: 1,
-              highlightComments: 1,
+              tasks: 0,
+              entityTags: 0,
+              entityComments: 2,
+              entityLinks: 0,
+              entityAttachments: 0,
+              entityPropertySchemas: 0,
+              documentTemplates: 0,
               savedViews: 0,
-              preferences: 0,
+              workspaceTags: 0,
+              userPreferences: 0,
             },
+            reconciliation: {
+              verified: true,
+              protocolVersion: 2,
+              entityTypeManifestHash: "test-manifest",
+              totalSourceActive: 12,
+              totalTargetExpected: 12,
+              totalTargetPushed: 12,
+              totalTargetVerified: 12,
+              byEntityType: {} as MigrateLocalToRemoteResult["reconciliation"]["byEntityType"],
+            },
+            assignedTaskFields: {},
             uploadedAttachments: 1,
             skippedAttachments: 1,
             warnings: [],

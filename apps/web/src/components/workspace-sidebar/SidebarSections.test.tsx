@@ -37,6 +37,7 @@ const DOC = makeTestDoc({ id: asDocumentId("doc_sidebar"), title: "Pinned Docume
 const VIEW: SavedView = {
   id: asSavedViewId("sv_sidebar"),
   workspaceId: asWorkspaceId("ws_default"),
+  targetEntityType: "document",
   name: "Sidebar View",
   icon: "Bookmark",
   color: "rose",
@@ -239,7 +240,7 @@ describe("workspace sidebar sections", () => {
             allowedSpaceIds: "*",
             includeDescendants: true,
             tagAllowlist: null,
-            allowedKinds: null,
+            allowedEntityTypes: null,
             denyHardDelete: false,
           },
         }}

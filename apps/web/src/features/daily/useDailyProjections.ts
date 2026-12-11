@@ -1,15 +1,19 @@
 import {
-  type AdeThreadBinding,
+  asOutlineNodeId,
+  asTaskId,
   detectBindingConflicts,
+  isPlainRecord,
+  isTaskCompleted,
+  type AdeThreadBinding,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
   type DocumentTemplate,
   type OutlineNode,
   type OutlineNodeId,
-  type TaskScheduleSlot,
+  type TaskId,
+  type TaskRecord,
   type ThreadBindingId,
-  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useMemo } from "react";
 import { extractCitationsFromSummary } from "../agents/CitedAnswerCard.tsx";
@@ -17,41 +21,69 @@ import type { ComposerDocumentOption } from "../agents/AgentComposerPanel.tsx";
 import { filterDocumentsCreatedOnDate, isPendingAdeStatus } from "../shell/daily-studio.ts";
 import { shiftDailyDate } from "../shell/dates.ts";
 import { hasAppliedDailyTemplate, isRolloverDismissedForDoc } from "./daily-storage.ts";
-import { findPrevRolloverDocId } from "./selectors.ts";
+import { type DailyScheduleBucketKey, findPrevRolloverDocId } from "./selectors.ts";
 import { pickDailySerendipityDocs } from "./serendipity.ts";
 import type { DailyFocusRailTaskEntry } from "./types.ts";
 
+function resolveBindingOutlineNodeId(binding: AdeThreadBinding): OutlineNodeId | null {
+  if (binding.target.entityType === "outline_node") {
+    return asOutlineNodeId(binding.target.entityId);
+  }
+  if (
+    isPlainRecord(binding.anchor) &&
+    typeof binding.anchor.nodeId === "string" &&
+    binding.anchor.nodeId.trim()
+  ) {
+    return asOutlineNodeId(binding.anchor.nodeId);
+  }
+  return null;
+}
+
 function buildFocusAndScheduleData(params: {
-  readonly activeDate: string;
-  readonly dailyDoc: DocumentRecord | null;
-  readonly activeNodes: readonly OutlineNode[];
-  readonly scheduledTasks: readonly WorkspaceTaskItem[];
+  readonly scheduledTasks: readonly TaskRecord[];
+  readonly allBindings: readonly AdeThreadBinding[];
 }) {
-  const { activeDate, dailyDoc, activeNodes, scheduledTasks } = params;
-  const focusTasks = activeNodes.filter((n) => n.checked !== null);
-  const openFocusTasks = activeNodes.filter((n) => n.checked === false);
-  const externalScheduledTasks = scheduledTasks.filter(
-    (item) => item.node.checked === false && dailyDoc !== null && item.node.documentId !== dailyDoc.id,
+  const { scheduledTasks, allBindings } = params;
+  const activeTasks = scheduledTasks.filter((task) => task.trashedAt === null);
+  const openTasks = activeTasks.filter((task) => !isTaskCompleted(task));
+
+  const bindingsByTaskId = new Map<TaskId, AdeThreadBinding[]>();
+  for (const b of allBindings) {
+    if (b.target.entityType !== "task") continue;
+    const tid = asTaskId(b.target.entityId);
+    const list = bindingsByTaskId.get(tid) ?? [];
+    list.push(b);
+    bindingsByTaskId.set(tid, list);
+  }
+
+  const focusRailTasks: readonly DailyFocusRailTaskEntry[] = openTasks.map((task) => ({
+    task,
+    bindings: bindingsByTaskId.get(task.id) ?? [],
+  }));
+
+  const scheduleBuckets: Record<DailyScheduleBucketKey, DailyFocusRailTaskEntry[]> = {
+    morning: [],
+    afternoon: [],
+    evening: [],
+    unslotted: [],
+  };
+  for (const entry of focusRailTasks) {
+    scheduleBuckets[entry.task.scheduledSlot ?? "unslotted"].push(entry);
+  }
+  const totalPlannedMinutes = focusRailTasks.reduce(
+    (sum, entry) => sum + (entry.task.durationMin ?? 0),
+    0,
   );
-  const focusRailTasks: readonly DailyFocusRailTaskEntry[] = [
-    ...openFocusTasks
-      .filter((task) => !task.scheduledDate || task.scheduledDate === activeDate)
-      .map((task) => ({ node: task, isExternal: false, documentTitle: dailyDoc?.title ?? activeDate })),
-    ...externalScheduledTasks.map((item) => ({ node: item.node, isExternal: true, documentTitle: item.document.title })),
-  ];
-  const scheduleBuckets: Record<TaskScheduleSlot, DailyFocusRailTaskEntry[]> = { today: [], morning: [], afternoon: [], evening: [] };
-  for (const entry of focusRailTasks) scheduleBuckets[entry.node.scheduledSlot ?? "today"].push(entry);
-  const totalPlannedMinutes = focusRailTasks.reduce((sum, entry) => sum + (entry.node.durationMin ?? 0), 0);
 
   return {
-    focusTasks,
-    openFocusTasks,
-    dayTotalTasks: focusTasks.length,
-    dayDoneTasks: focusTasks.length - openFocusTasks.length,
-    externalScheduledTasks,
+    focusTasks: activeTasks,
+    openFocusTasks: openTasks,
+    dayTotalTasks: activeTasks.length,
+    dayDoneTasks: activeTasks.length - openTasks.length,
     focusRailTasks,
     scheduleBuckets,
     totalPlannedMinutes,
+    bindingsByTaskId,
   };
 }
 
@@ -63,33 +95,48 @@ function computeBindingsAndTriage(params: {
   readonly recentApprovalIds: ReadonlySet<ThreadBindingId>;
 }) {
   const { dailyDocId, allDocs, docBindings, allBindings, recentApprovalIds } = params;
+  const isCurrentDailyBinding = (b: AdeThreadBinding): boolean =>
+    Boolean(dailyDocId && b.target.entityType === "document" && b.target.entityId === dailyDocId);
+
   const pendingAdeBindings = [...allBindings]
     .filter((b) => isPendingAdeStatus(b.status))
     .sort((a, b) => {
-      const diff = (b.documentId === dailyDocId ? 1 : 0) - (a.documentId === dailyDocId ? 1 : 0);
+      const diff = (isCurrentDailyBinding(b) ? 1 : 0) - (isCurrentDailyBinding(a) ? 1 : 0);
       return diff !== 0 ? diff : b.lastSyncedAt.localeCompare(a.lastSyncedAt);
     });
   const bindingsByNode = new Map<OutlineNodeId, AdeThreadBinding[]>();
   for (const b of docBindings) {
-    if (!b.nodeId) continue;
-    const list = bindingsByNode.get(b.nodeId);
+    const nodeId = resolveBindingOutlineNodeId(b);
+    if (!nodeId) continue;
+    const list = bindingsByNode.get(nodeId);
     if (list) list.push(b);
-    else bindingsByNode.set(b.nodeId, [b]);
+    else bindingsByNode.set(nodeId, [b]);
   }
   const allConflicts = detectBindingConflicts(allBindings);
-  const currentDocActiveStepBindings = docBindings.filter((b) => b.status === "running" || (b.progressSteps?.length ?? 0) > 0);
-  const currentDocCitationCards: Array<{ readonly bindingId: string; readonly answer: string; readonly citations: ReturnType<typeof extractCitationsFromSummary> }> = [];
+  const currentDocActiveStepBindings = docBindings.filter(
+    (b) => b.status === "running" || (b.progressSteps?.length ?? 0) > 0,
+  );
+  const currentDocCitationCards: Array<{
+    readonly bindingId: string;
+    readonly answer: string;
+    readonly citations: ReturnType<typeof extractCitationsFromSummary>;
+  }> = [];
   for (const b of docBindings) {
     if (!b.lastSummary) continue;
     const citations = extractCitationsFromSummary(b.lastSummary, allDocs);
-    if (citations.length > 0) currentDocCitationCards.push({ bindingId: b.id, answer: b.lastSummary, citations });
+    if (citations.length > 0) {
+      currentDocCitationCards.push({ bindingId: b.id, answer: b.lastSummary, citations });
+    }
   }
   const pendingApprovalBindings = allBindings.filter(
-    (b) => b.pendingApproval && ((b.status === "waiting_input" && !b.pendingApproval.decision) || recentApprovalIds.has(b.id)),
+    (b) =>
+      b.pendingApproval &&
+      ((b.status === "waiting_input" && !b.pendingApproval.decision) || recentApprovalIds.has(b.id)),
   );
   const unreadAgentDocsCount = allDocs.filter((d) => d.trashedAt === null && d.unreadAgentUpdate).length;
   const failedBindingsCount = allBindings.filter((b) => b.status === "failed").length;
-  const quietTriageTotal = pendingApprovalBindings.length + unreadAgentDocsCount + allConflicts.length + failedBindingsCount;
+  const quietTriageTotal =
+    pendingApprovalBindings.length + unreadAgentDocsCount + allConflicts.length + failedBindingsCount;
   return {
     pendingAdeBindings,
     bindingsByNode,
@@ -117,7 +164,7 @@ export interface DailyProjectionsInput {
   readonly prevNodes: readonly OutlineNode[];
   readonly docBindings: readonly AdeThreadBinding[];
   readonly allBindings: readonly AdeThreadBinding[];
-  readonly scheduledTasks: readonly WorkspaceTaskItem[];
+  readonly scheduledTasks: readonly TaskRecord[];
   readonly extraRolloverDatesById: Map<DocumentId, string>;
   readonly dismissedRolloverDocIds: Set<DocumentId>;
   readonly dismissedTemplateDocIds: Set<DocumentId>;
@@ -128,8 +175,18 @@ export interface DailyProjectionsInput {
 
 function useDailyStreamAndRollover(params: DailyProjectionsInput, activeNodes: readonly OutlineNode[]) {
   const {
-    activeDate, dailyDoc, dailyCreated, dailyIsPlaceholderData, outlineDocs, summaryDailyActivity,
-    templates, prevNodes, extraRolloverDatesById, dismissedRolloverDocIds, dismissedTemplateDocIds, streamCount,
+    activeDate,
+    dailyDoc,
+    dailyCreated,
+    dailyIsPlaceholderData,
+    outlineDocs,
+    summaryDailyActivity,
+    templates,
+    prevNodes,
+    extraRolloverDatesById,
+    dismissedRolloverDocIds,
+    dismissedTemplateDocIds,
+    streamCount,
   } = params;
 
   const rolloverDocDatesById = useMemo(() => {
@@ -139,14 +196,22 @@ function useDailyStreamAndRollover(params: DailyProjectionsInput, activeNodes: r
     return map;
   }, [outlineDocs, extraRolloverDatesById]);
 
-  const defaultDailyTemplate = useMemo(() => templates.find((tpl) => tpl.isDefaultDaily) ?? null, [templates]);
+  const defaultDailyTemplate = useMemo(
+    () => templates.find((tpl) => tpl.isDefaultDaily) ?? null,
+    [templates],
+  );
   const showManualTemplateOffer = useMemo(() => {
-    if (!dailyDoc || !defaultDailyTemplate || dailyIsPlaceholderData || dailyCreated || activeNodes.length > 0) return false;
+    if (!dailyDoc || !defaultDailyTemplate || dailyIsPlaceholderData || dailyCreated || activeNodes.length > 0) {
+      return false;
+    }
     if (dismissedTemplateDocIds.has(dailyDoc.id)) return false;
     return !hasAppliedDailyTemplate(dailyDoc.id);
   }, [activeNodes.length, dailyDoc, dailyCreated, dailyIsPlaceholderData, defaultDailyTemplate, dismissedTemplateDocIds]);
 
-  const prevOutlineDocId = useMemo(() => findPrevRolloverDocId(outlineDocs, activeDate), [outlineDocs, activeDate]);
+  const prevOutlineDocId = useMemo(
+    () => findPrevRolloverDocId(outlineDocs, activeDate),
+    [outlineDocs, activeDate],
+  );
   const rolloverDismissed = useMemo(() => {
     if (!dailyDoc || dismissedRolloverDocIds.has(dailyDoc.id)) return true;
     return isRolloverDismissedForDoc(dailyDoc.id);
@@ -164,7 +229,10 @@ function useDailyStreamAndRollover(params: DailyProjectionsInput, activeNodes: r
     return sorted.length > 0 ? sorted : Array.from({ length: 7 }, (_, i) => shiftDailyDate(activeDate, -(i + 1)));
   }, [activeDate, outlineDocs, summaryDailyActivity]);
 
-  const visibleStreamDates = useMemo(() => availableStreamDates.slice(0, streamCount), [availableStreamDates, streamCount]);
+  const visibleStreamDates = useMemo(
+    () => availableStreamDates.slice(0, streamCount),
+    [availableStreamDates, streamCount],
+  );
   const activeDayDatesSet = useMemo(() => {
     const set = new Set<string>();
     for (const entry of summaryDailyActivity) if (entry.documentId) set.add(entry.date);
@@ -173,11 +241,31 @@ function useDailyStreamAndRollover(params: DailyProjectionsInput, activeNodes: r
     return set;
   }, [summaryDailyActivity, outlineDocs, dailyDoc, activeNodes.length, activeDate]);
 
-  return { rolloverDocDatesById, defaultDailyTemplate, showManualTemplateOffer, prevOutlineDocId, rolloverTodos, availableStreamDates, visibleStreamDates, activeDayDatesSet };
+  return {
+    rolloverDocDatesById,
+    defaultDailyTemplate,
+    showManualTemplateOffer,
+    prevOutlineDocId,
+    rolloverTodos,
+    availableStreamDates,
+    visibleStreamDates,
+    activeDayDatesSet,
+  };
 }
 
 export function useDailyProjections(params: DailyProjectionsInput) {
-  const { activeDate, dailyDoc, nodes, allDocs, summaryTags, docBindings, allBindings, scheduledTasks, recentApprovalIds, serendipitySeedOffset } = params;
+  const {
+    activeDate,
+    dailyDoc,
+    nodes,
+    allDocs,
+    summaryTags,
+    docBindings,
+    allBindings,
+    scheduledTasks,
+    recentApprovalIds,
+    serendipitySeedOffset,
+  } = params;
   const activeNodes = useMemo(() => nodes.filter((n) => n.deletedAt === null), [nodes]);
   const streamAndRollover = useDailyStreamAndRollover(params, activeNodes);
   const workspaceTags = useMemo(() => summaryTags.map((item) => item.tag), [summaryTags]);
@@ -187,16 +275,26 @@ export function useDailyProjections(params: DailyProjectionsInput) {
     [dailyDoc],
   );
   const focusAndSchedule = useMemo(
-    () => buildFocusAndScheduleData({ activeDate, dailyDoc, activeNodes, scheduledTasks }),
-    [activeDate, dailyDoc, activeNodes, scheduledTasks],
+    () => buildFocusAndScheduleData({ scheduledTasks, allBindings }),
+    [allBindings, scheduledTasks],
   );
-  const createdTodayDocs = useMemo(() => filterDocumentsCreatedOnDate(allDocs, activeDate, dailyDoc?.id), [allDocs, activeDate, dailyDoc?.id]);
+  const createdTodayDocs = useMemo(
+    () => filterDocumentsCreatedOnDate(allDocs, activeDate, dailyDoc?.id),
+    [allDocs, activeDate, dailyDoc?.id],
+  );
   const composerDocuments = useMemo<ComposerDocumentOption[]>(
     () => allDocs.filter((d) => d.trashedAt === null).map((d) => ({ id: d.id, title: d.title, kind: d.kind, spaceId: d.spaceId })),
     [allDocs],
   );
   const bindingsAndTriage = useMemo(
-    () => computeBindingsAndTriage({ dailyDocId: dailyDoc?.id, allDocs, docBindings, allBindings, recentApprovalIds }),
+    () =>
+      computeBindingsAndTriage({
+        dailyDocId: dailyDoc?.id,
+        allDocs,
+        docBindings,
+        allBindings,
+        recentApprovalIds,
+      }),
     [dailyDoc?.id, allDocs, docBindings, allBindings, recentApprovalIds],
   );
   const dailyThemeHints = useMemo(() => {
@@ -218,8 +316,8 @@ export function useDailyProjections(params: DailyProjectionsInput) {
       if (tokens.size >= 24) break;
     }
     for (const task of scheduledTasks.slice(0, 8)) {
-      extractHints(task.node.contentText || task.node.contentMarkdown);
-      for (const tag of task.document.tags) tokens.add(tag.toLowerCase());
+      extractHints(task.title);
+      for (const tag of task.tags) tokens.add(tag.toLowerCase());
       if (tokens.size >= 24) break;
     }
     return [...tokens].slice(0, 20);

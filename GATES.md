@@ -301,30 +301,37 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
 
 ## M6 · apps/web & packages/ui Enterprise Kernel V2
 
-- [ ] M6-G1: zero legacy highlight/task/scope symbols remain inside apps/web/src and packages/ui/src
+- [x] M6-G1: zero legacy highlight/task/scope symbols remain inside apps/web/src and packages/ui/src
   CHECK: bun -e 'import { spawnSync } from "node:child_process"; const rg = spawnSync("rg", ["-n", "-e", "\\bDocumentHighlight\\b", "-e", "\\bHighlightId\\b", "-e", "\\bHighlightComment\\b", "-e", "\\basHighlightId\\b", "-e", "\\bWorkspaceHighlightItem\\b", "-e", "\\bSendHighlightToAgentResult\\b", "-e", "\\bBatchSendHighlightsMode\\b", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bWorkspaceTaskItem\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\bTaskSourceEngine\\b", "-e", "\\btaskSourceEngineSchema\\b", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "markdown_task\\.patch", "apps/web/src/", "packages/ui/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy web/ui matches:\n" + rg.stdout); process.exit(1); } console.log("M6_G1_WEB_UI_ZERO_LEGACY_VERIFIED");'
   EXPECT: M6_G1_WEB_UI_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8881f96e988220747dddd82d5525d5243e7aadaeb2457de04f25c9806a2765e1; exit=0; EXPECT=matched; output-sha256=d59afaa349fe598c20f802ca00787763b015cc319ae1e800137129e67e3f2491; output-bytes=34; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G2: first-class Projects & Tasks routes and feature modules are wired into apps/web router
+- [x] M6-G2: first-class Projects & Tasks routes and feature modules are wired into apps/web router
   CHECK: bun -e 'import { readFileSync, existsSync } from "node:fs"; const router = readFileSync("apps/web/src/router.tsx", "utf8"); const views = readFileSync("apps/web/src/router/route-views.tsx", "utf8"); if (!router.includes("/projects") || !router.includes("$projectId")) { console.error("Missing /projects routes in router.tsx"); process.exit(1); } if (!views.includes("features/projects/") || !existsSync("apps/web/src/features/projects/ProjectsView.tsx") || !existsSync("apps/web/src/features/projects/ProjectDetailView.tsx")) { console.error("Missing projects views wiring"); process.exit(1); } console.log("M6_G2_PROJECTS_ROUTES_WIRED");'
   EXPECT: M6_G2_PROJECTS_ROUTES_WIRED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4c10461a60596b1ebe1c5a4c98672f4401f1cf155eee11c45a94f40cfc7c44ad; exit=0; EXPECT=matched; output-sha256=2d03618c3ec1f94244d9781db09447887a53f645f32ec55b05238aefbf0a62cd; output-bytes=28; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G3: all upstream packages, @inkade/server, and @inkade/web pass TypeScript typecheck cleanly
+- [x] M6-G3: all upstream packages, @inkade/server, and @inkade/web pass TypeScript typecheck cleanly
   CHECK: bun run --filter './packages/*' --filter @inkade/server --filter @inkade/web typecheck && bun -e 'console.log("M6_G3_WEB_TYPECHECK_OK")'
   EXPECT: M6_G3_WEB_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=857b3bc9e85458182486c1ff89c6406f3fc79b4ffc52022053a213dbe95aa16c; exit=0; EXPECT=matched; output-sha256=01cc4126321e38e16807cd92f6245c148bdda9f4bb40c756444bdcb7880bf74a; output-bytes=554; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G4: production Web bundle builds cleanly and passes dynamic bundle budget accident guardrails
+- [x] M6-G4: production Web bundle builds cleanly and passes dynamic bundle budget accident guardrails
   CHECK: bun run build:web && bun run scripts/check-web-bundle-budget.ts && bun -e 'console.log("M6_G4_WEB_BUNDLE_OK")'
   EXPECT: M6_G4_WEB_BUNDLE_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=51b1f68fe3ae31db73defd4f198a91e2a8579c936b9fdfa4aa9eff29d681c67f; exit=0; EXPECT=matched; output-sha256=ac464e4106cf214f10506a7204028bbf7ffe24c4bd205df990be9c7cca0a233d; output-bytes=61606; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G5: full apps/web and packages/ui unit/component test suites pass with zero failures
+- [x] M6-G5: full apps/web and packages/ui unit/component test suites pass with zero failures
   CHECK: bun test apps/web packages/ui
   EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=c0e91f95fa842697f3fab7ccde945f141019905e50e3fb66a6d44ce2df0ceae9; exit=0; EXPECT=matched; output-sha256=eea66bea41ea0dbf56a667c19d3912bae6ee7a9d883c0d840c4535d17a31ea14; output-bytes=903557; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G6: check:i18n, check:icons, check:motion, check:css-tokens, check:deps, check:ownership, check:tag-sites, check:production-wiring, and check:test-hygiene all pass
+- [x] M6-G6: check:i18n, check:icons, check:motion, check:css-tokens, check:deps, check:ownership, check:tag-sites, check:production-wiring, and check:test-hygiene all pass
   CHECK: bun run check:i18n && bun run check:icons && bun run check:motion && bun run check:css-tokens && bun run check:deps && bun run check:ownership && bun run check:tag-sites && bun run check:production-wiring && bun run check:test-hygiene
   EXPECT: [check:test-hygiene] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=0bab13afe1e8c4e4d7c853e42d38a41d02841a135a5671da4304a5573872cb66; exit=0; EXPECT=matched; output-sha256=236d3fbbb870c14f339c59f92af3292d0e7bf13dff89bba401168cce3cea821a; output-bytes=1414; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M6-G7: uncached lint on apps/web, packages/ui, and packages/i18n passes and code-health ceilings have zero regression
+- [x] M6-G7: uncached lint on apps/web, packages/ui, and packages/i18n passes and code-health ceilings have zero regression
   CHECK: bun run lint -- apps/web packages/ui packages/i18n && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
   EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=fc75d1dbc738163e8a7371f7ad94d9738fa9e0af0676db659e7930c16a3e203e; exit=0; EXPECT=matched; output-sha256=239193c11928307d4d87883b53b6e95db85d8755e784caf55ff969e7850892f1; output-bytes=5057; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries

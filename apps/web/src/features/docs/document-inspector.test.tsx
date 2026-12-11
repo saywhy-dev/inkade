@@ -4,21 +4,21 @@ import {
   asAttachmentId,
   asDocumentAssetId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asEntityPropertySchemaId,
   asLinkId,
   asShareLinkId,
   asSpaceId,
-  asSpacePropertySchemaId,
   asWorkspaceId,
   type AttachmentRecord,
   type DocumentAsset,
-  type DocumentHighlight,
-  type DocumentLink,
   type DocumentRecord,
+  type EntityCommentRecord,
+  type EntityLinkRecord,
+  type EntityPropertySchema,
   type PropertyFieldDefinition,
   type RelatedDocumentHit,
   type ShareLink,
-  type SpacePropertySchema,
   type WorkspaceTagEntry,
 } from "@inkade/core";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
@@ -186,25 +186,38 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       [`wiki:${wikiTargetId}`, wikiTargetId, undefined],
     ]);
 
-    const backlinks: DocumentLink[] = [
+    const backlinks: EntityLinkRecord[] = [
       {
         id: asLinkId("lnk_1"),
         workspaceId: asWorkspaceId("ws_default"),
-        sourceDocumentId: backlinkSourceId,
-        sourceNodeId: null,
-        targetDocumentId: currentId,
-        targetSlugOrTitle: "Current Doc",
-        anchorText: "Current Doc",
-        contextSnippet: "See [[Current Doc]]",
+        srcType: "document",
+        srcId: backlinkSourceId,
+        srcSpaceId: spaceId,
+        dstType: "document",
+        dstId: currentId,
+        dstSpaceId: spaceId,
+        dstUnresolvedKey: null,
+        relationKind: "wikilink",
+        anchor: {
+          anchorText: "Current Doc",
+          contextSnippet: "See [[Current Doc]]",
+          nodeId: null,
+        },
+        reanchorStatus: "anchored",
+        version: 1,
         createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
       },
     ];
-    const schema: SpacePropertySchema = {
-      id: asSpacePropertySchemaId("sps_1"),
+    const schema: EntityPropertySchema = {
+      id: asEntityPropertySchemaId("eps_1"),
       workspaceId: asWorkspaceId("ws_default"),
       spaceId,
-      templateId: null,
+      entityType: "document",
+      scopeType: "space",
+      scopeId: spaceId,
       fields: schemaFields,
+      schemaVersion: 1,
       updatedAt: WEB_TEST_ISO,
     };
 
@@ -214,11 +227,20 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     });
     queryClient.setQueryData(inkadeQueryKeys.document(currentId), currentDoc);
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: spaceId })]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchema(spaceId), schema);
-    queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: currentId }), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.propertySchemas({ entityType: "document", scopeType: "space", scopeId: spaceId }),
+      [schema],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.threadBindings({ targetType: "document", targetId: currentId }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.backlinks(currentId), backlinks);
     queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), allDocs);
-    queryClient.setQueryData(inkadeQueryKeys.attachments({ documentId: currentId }), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.attachments({ entityType: "document", entityId: currentId }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.shareLinks(currentId), [
       makeShareLink({ documentId: currentId, id: asShareLinkId("shr_active") }),
       makeShareLink({
@@ -659,7 +681,6 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     const att: AttachmentRecord = {
       id: asAttachmentId("att_hero_1"),
       workspaceId: asWorkspaceId("ws_default"),
-      documentId: blankDoc.id,
       filename: "diagram.png",
       mimeType: "image/png",
       byteSize: 2048,
@@ -744,22 +765,31 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       contentMarkdown: "# Top Title\n\n## Alpha Section\n\nBody copy",
       properties: { owner: "Euan" },
     });
-    const docDiscussion: DocumentHighlight = {
-      id: asHighlightId("hlt_doc_1"),
+    const docDiscussion: EntityCommentRecord = {
+      id: asEntityCommentId("cmt_doc_1"),
       workspaceId: asWorkspaceId("ws_default"),
-      documentId: docId,
-      anchorKind: "document",
-      quote: "",
-      prefixContext: "",
-      suffixContext: "",
+      spaceId: doc.spaceId,
+      targetType: "document",
+      targetId: docId,
+      parentId: null,
+      anchorKind: "entity",
       color: "amber",
-      noteMarkdown: "Whole document feedback",
-      bindingId: null,
+      anchor: null,
+      bodyMarkdown: "Whole document feedback",
       status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
       resolvedAt: null,
       resolvedByType: null,
+      version: 1,
       createdAt: WEB_TEST_ISO,
       updatedAt: WEB_TEST_ISO,
+      deletedAt: null,
     };
     let createdPayload: unknown = null;
     const queryClient = createTestQueryClient();
@@ -768,25 +798,37 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     });
     queryClient.setQueryData(inkadeQueryKeys.document(docId), doc);
     queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: doc.spaceId })]);
-    queryClient.setQueryData(inkadeQueryKeys.spaceSchema(doc.spaceId), null);
-    queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: docId }), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.propertySchemas({ entityType: "document", scopeType: "space", scopeId: doc.spaceId }),
+      [],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docId }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.backlinks(docId), []);
     queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
-    queryClient.setQueryData(inkadeQueryKeys.attachments({ documentId: docId }), []);
+    queryClient.setQueryData(
+      inkadeQueryKeys.attachments({ entityType: "document", entityId: docId }),
+      [],
+    );
     queryClient.setQueryData(inkadeQueryKeys.shareLinks(docId), []);
     queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
-    queryClient.setQueryData(inkadeQueryKeys.highlights(docId), [docDiscussion]);
-    queryClient.setQueryData(inkadeQueryKeys.commentThreads(docId, "all"), [
-      { highlight: docDiscussion, comments: [] },
-    ]);
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId, limit: 200 }),
+      [docDiscussion],
+    );
 
     const client = createTestInkadeClient();
     client.documents.get = () => Promise.resolve(doc);
-    client.highlights.list = () => Promise.resolve([docDiscussion]);
-    client.highlights.listCommentThreads = () => Promise.resolve([{ highlight: docDiscussion, comments: [] }]);
-    client.highlights.create = (_id, input) => {
+    client.comments.list = () => Promise.resolve([docDiscussion]);
+    client.comments.create = (input) => {
       createdPayload = input;
-      return Promise.resolve(docDiscussion);
+      return Promise.resolve({
+        ...docDiscussion,
+        id: asEntityCommentId("cmt_doc_2"),
+        bodyMarkdown: input.bodyMarkdown ?? "",
+      });
     };
 
     function LegacyKeysProbe(): null {
@@ -841,8 +883,10 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       });
       await waitForCondition(() => createdPayload !== null);
       expect(createdPayload).toMatchObject({
-        anchorKind: "document",
-        noteMarkdown: "New overall doc note",
+        targetType: "document",
+        targetId: docId,
+        anchorKind: "entity",
+        bodyMarkdown: "New overall doc note",
       });
     } finally {
       await app.unmount();

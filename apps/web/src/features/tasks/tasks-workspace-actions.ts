@@ -1,4 +1,4 @@
-import type { OutlineNodeId, TaskPriority, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskId, TaskPriority, TaskRecord } from "@inkade/core";
 import type React from "react";
 import { useCallback } from "react";
 import type { useAppNavigation } from "../shell/navigation.ts";
@@ -11,77 +11,73 @@ interface TasksWorkspaceActionsParams {
   readonly filterState: ReturnType<typeof useTasksFilterAndUrlState>;
   readonly filterRulesLayer: ReturnType<typeof useTaskFilterRules>;
   readonly mutations: ReturnType<typeof useTasksMutations>;
-  readonly setDetailNodeId: (nodeId: OutlineNodeId | null) => void;
+  readonly setDetailTaskId: (taskId: TaskId | null) => void;
   readonly setQuickAddExpanded: (expanded: boolean) => void;
   readonly quickAddInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
-/** Jump from a task back to its source: a daily note node, or the owning document. */
+/** Jump from a task to its parent project, space hub, or scheduled daily note. */
 export function useTaskContextJump(navigation: ReturnType<typeof useAppNavigation>) {
   return useCallback(
-    (item: WorkspaceTaskItem): void => {
-      if (item.document.dailyDate) {
-        navigation.openDaily(item.document.dailyDate, { nodeId: item.node.id });
+    (task: TaskRecord): void => {
+      if (task.projectId) {
+        navigation.openProject(task.projectId);
         return;
       }
-      navigation.openDocument(item.document.id);
+      if (task.scheduledDate) {
+        navigation.openDaily(task.scheduledDate);
+        return;
+      }
+      navigation.openSpace(task.spaceId);
     },
     [navigation],
   );
 }
 
-/**
- * Every user-triggered task intent that is not a pure query or a raw mutation:
- * detail open, composer focus, priority cycling, convert-to-doc, delete and saved-view
- * application. Kept out of the workspace composition so each intent stays independently testable.
- */
 export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
   const {
     filterRulesLayer,
     filterState,
     mutations,
     quickAddInputRef,
-    setDetailNodeId,
+    setDetailTaskId,
     setQuickAddExpanded,
   } = params;
   const { updateScheduleMutation, convertNoteToDocMutation, deleteTaskMutation } = mutations;
 
   const handleOpenDetail = useCallback(
-    (item: WorkspaceTaskItem): void => {
-      setDetailNodeId(item.node.id);
+    (task: TaskRecord): void => {
+      setDetailTaskId(task.id);
     },
-    [setDetailNodeId],
+    [setDetailTaskId],
   );
 
-  /** Opens the header quick-add composer (used by keyboard `n` shortcut). */
   const openQuickAdd = useCallback((): void => {
     setQuickAddExpanded(true);
     window.setTimeout(() => quickAddInputRef.current?.focus(), 0);
   }, [quickAddInputRef, setQuickAddExpanded]);
 
   const handleCyclePriority = useCallback(
-    (item: WorkspaceTaskItem): void => {
-      const nextPriority: TaskPriority = cycleTaskPriority(item.node.priority ?? null);
-      updateScheduleMutation.mutate({ item, patch: { priority: nextPriority } });
+    (task: TaskRecord): void => {
+      const nextPriority: TaskPriority = cycleTaskPriority(task.priority);
+      updateScheduleMutation.mutate({ task, patch: { priority: nextPriority } });
     },
     [updateScheduleMutation],
   );
 
   const handleConvertTaskToDoc = useCallback(
-    (item: WorkspaceTaskItem): void => {
+    (task: TaskRecord): void => {
       const noteMarkdown =
-        item.node.noteMarkdown?.trim() ||
-        item.node.contentMarkdown?.trim() ||
-        item.document.title.trim();
+        task.descriptionMarkdown.trim() || task.title.trim();
       if (!noteMarkdown) return;
-      convertNoteToDocMutation.mutate({ item, noteMarkdown });
+      convertNoteToDocMutation.mutate({ task, noteMarkdown });
     },
     [convertNoteToDocMutation],
   );
 
   const handleDeleteTask = useCallback(
-    (item: WorkspaceTaskItem): void => {
-      deleteTaskMutation.mutate(item);
+    (task: TaskRecord): void => {
+      deleteTaskMutation.mutate(task);
     },
     [deleteTaskMutation],
   );

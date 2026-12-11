@@ -73,7 +73,7 @@ describe("attachCaptureAdeBinding", () => {
 
     expect(bound).toBe(true);
     expect(calls[0]).toMatchObject({
-      documentId: "doc_capture_2",
+      target: { entityType: "document", entityId: "doc_capture_2" },
       adeKind: "any",
       status: "queued",
       title: "Captured note",
@@ -106,32 +106,36 @@ describe("attachCaptureAdeBinding", () => {
 
     const bound: string[] = [];
     const client = createTestInkadeClient();
-    client.attachments.bindDocument = (attId, docId) => {
-      bound.push(`${attId}->${docId}`);
+    client.entityAttachments.bind = (attId, input) => {
+      bound.push(`${attId}->${input.entityType}:${input.entityId}`);
       if (attId === asAttachmentId("att_2")) return Promise.reject(new Error("fail"));
-      return Promise.resolve({} as Awaited<ReturnType<typeof client.attachments.bindDocument>>);
+      return Promise.resolve({} as Awaited<ReturnType<typeof client.entityAttachments.bind>>);
     };
-    const failures = await bindQuickCaptureAttachments(client, asDocumentId("doc_1"), [
-      {
-        localId: "1",
-        attachmentId: asAttachmentId("att_1"),
-        filename: "pic.png",
-        mimeType: "image/png",
-        byteSize: 100,
-        downloadUrl: "/api/v1/attachments/att_1/download",
-        insertedInline: false,
-      },
-      {
-        localId: "2",
-        attachmentId: asAttachmentId("att_2"),
-        filename: "spec.pdf",
-        mimeType: "application/pdf",
-        byteSize: 512,
-        downloadUrl: "/api/v1/attachments/att_2/download",
-        insertedInline: false,
-      },
-    ]);
-    expect(bound).toEqual(["att_1->doc_1", "att_2->doc_1"]);
+    const failures = await bindQuickCaptureAttachments(
+      client,
+      { entityType: "document", entityId: asDocumentId("doc_1") },
+      [
+        {
+          localId: "1",
+          attachmentId: asAttachmentId("att_1"),
+          filename: "pic.png",
+          mimeType: "image/png",
+          byteSize: 100,
+          downloadUrl: "/api/v1/attachments/att_1/download",
+          insertedInline: false,
+        },
+        {
+          localId: "2",
+          attachmentId: asAttachmentId("att_2"),
+          filename: "spec.pdf",
+          mimeType: "application/pdf",
+          byteSize: 512,
+          downloadUrl: "/api/v1/attachments/att_2/download",
+          insertedInline: false,
+        },
+      ],
+    );
+    expect(bound).toEqual(["att_1->document:doc_1", "att_2->document:doc_1"]);
     expect(failures).toBe(1);
   });
 });

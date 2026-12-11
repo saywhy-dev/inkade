@@ -66,7 +66,7 @@ function makeValidCachedWhoami(overrides?: Record<string, unknown>) {
       allowedSpaceIds: "*",
       includeDescendants: true,
       tagAllowlist: null,
-      allowedKinds: null,
+      allowedEntityTypes: null,
       denyHardDelete: false,
     },
     ...overrides,

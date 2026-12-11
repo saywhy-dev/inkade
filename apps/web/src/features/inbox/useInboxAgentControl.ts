@@ -27,7 +27,9 @@ export function buildDocLatestBatchMap(
 ): Record<string, InboxBatchDigestMetadata> {
   const map: Record<string, InboxBatchDigestMetadata> = {};
   for (const batch of auditBatches) {
-    for (const docId of batch.documentIds) {
+    for (const target of batch.targets) {
+      if (target.entityType !== "document") continue;
+      const docId = target.entityId;
       if (!map[docId]) {
         map[docId] = {
           batchId: batch.batchId,

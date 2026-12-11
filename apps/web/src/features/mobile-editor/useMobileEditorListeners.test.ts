@@ -2,10 +2,11 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asSpaceId,
   asWorkspaceId,
-  type DocumentHighlight,
-  type HighlightAnchorKind,
+  type CommentAnchorKind,
+  type EntityCommentRecord,
   type MobileCanvasToHostMessage,
 } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
@@ -19,34 +20,47 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
 import {
-  filterQuoteHighlights,
-  toMobileCanvasHighlights,
+  filterQuoteComments,
+  toMobileCanvasComments,
 } from "./mobile-editor-mappers.ts";
 import { MOBILE_PRELOAD_DOC_ID } from "./mobile-editor-protocol.ts";
-import { syncReadModeHighlightNoteDots } from "./useMobileEditorListeners.ts";
+import { syncReadModeCommentNoteDots } from "./useMobileEditorListeners.ts";
 
-function makeHighlight(partial: {
+function makeComment(partial: {
   readonly id: string;
-  readonly anchorKind?: HighlightAnchorKind;
+  readonly anchorKind?: CommentAnchorKind;
   readonly quote?: string;
-  readonly noteMarkdown?: string;
-}): DocumentHighlight {
+  readonly bodyMarkdown?: string;
+}): EntityCommentRecord {
+  const anchorKind: CommentAnchorKind = partial.anchorKind ?? "text_quote";
   return {
-    id: asHighlightId(partial.id),
+    id: asEntityCommentId(partial.id),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_1"),
-    anchorKind: partial.anchorKind ?? "quote",
-    quote: partial.quote ?? "sample",
-    prefixContext: "",
-    suffixContext: "",
-    color: "blue",
-    noteMarkdown: partial.noteMarkdown ?? "",
+    spaceId: asSpaceId("spc_default"),
+    targetType: "document",
+    targetId: asDocumentId("doc_1"),
+    parentId: null,
+    anchorKind,
+    color: "sky",
+    anchor:
+      anchorKind === "text_quote"
+        ? { quote: partial.quote ?? "sample", anchorStatus: "anchored" }
+        : null,
+    bodyMarkdown: partial.bodyMarkdown ?? "",
     status: "open",
+    trustTier: "owner_authored",
+    authorType: "human",
+    authorId: null,
+    authorName: "Owner",
     bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
     resolvedAt: null,
     resolvedByType: null,
+    version: 1,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    deletedAt: null,
   };
 }
 
@@ -75,31 +89,31 @@ afterEach(async () => {
   }
 });
 
-describe("syncReadModeHighlightNoteDots", () => {
-  test("places data-has-note only on the last non-whitespace fragment per annotated highlight and clears stale markers", () => {
+describe("syncReadModeCommentNoteDots", () => {
+  test("places data-has-note only on the last non-whitespace fragment per annotated comment and clears stale markers", () => {
     const harness = installWebDomHarness({ locale: "en-US" });
     activeHarness = harness;
 
     const root = document.createElement("div");
     root.innerHTML = [
       "<p>",
-      '<mark data-highlight-id="hl_note" data-has-note="true">Use </mark>',
-      '<code><mark data-highlight-id="hl_note" data-has-note="true">#0B0C0E</mark></code>',
-      '<mark data-highlight-id="hl_note" data-has-note="true">   </mark>',
-      '<code><mark data-highlight-id="hl_note">#14161B</mark></code>',
-      '<mark data-highlight-id="hl_note">   </mark>',
-      ' and <mark data-highlight-id="hl_plain" data-has-note="true">unannotated</mark>',
+      '<mark data-comment-id="cmt_note" data-has-note="true">Use </mark>',
+      '<code><mark data-comment-id="cmt_note" data-has-note="true">#0B0C0E</mark></code>',
+      '<mark data-comment-id="cmt_note" data-has-note="true">   </mark>',
+      '<code><mark data-comment-id="cmt_note">#14161B</mark></code>',
+      '<mark data-comment-id="cmt_note">   </mark>',
+      ' and <mark data-comment-id="cmt_plain" data-has-note="true">unannotated</mark>',
       "</p>",
     ].join("");
 
-    const highlights = [
-      makeHighlight({ id: "hl_note", noteMarkdown: "Check OLED background contrast" }),
-      makeHighlight({ id: "hl_plain", noteMarkdown: "   " }),
+    const comments = [
+      makeComment({ id: "cmt_note", bodyMarkdown: "Check OLED background contrast" }),
+      makeComment({ id: "cmt_plain", bodyMarkdown: "   " }),
     ];
 
-    syncReadModeHighlightNoteDots(root, highlights);
+    syncReadModeCommentNoteDots(root, comments);
 
-    const noteMarks = [...root.querySelectorAll<HTMLElement>('mark[data-highlight-id="hl_note"]')];
+    const noteMarks = [...root.querySelectorAll<HTMLElement>('mark[data-comment-id="cmt_note"]')];
     expect(noteMarks.map((m) => m.getAttribute("data-has-note"))).toEqual([
       null,
       null,
@@ -107,15 +121,15 @@ describe("syncReadModeHighlightNoteDots", () => {
       "true",
       null,
     ]);
-    const plainMark = root.querySelector<HTMLElement>('mark[data-highlight-id="hl_plain"]');
+    const plainMark = root.querySelector<HTMLElement>('mark[data-comment-id="cmt_plain"]');
     expect(plainMark?.getAttribute("data-has-note")).toBeNull();
 
-    // Clearing noteMarkdown removes data-has-note from every fragment.
-    syncReadModeHighlightNoteDots(root, [makeHighlight({ id: "hl_note", noteMarkdown: "" })]);
+    // Clearing bodyMarkdown removes data-has-note from every fragment.
+    syncReadModeCommentNoteDots(root, [makeComment({ id: "cmt_note", bodyMarkdown: "" })]);
     expect(root.querySelectorAll('mark[data-has-note="true"]').length).toBe(0);
   });
 
-  test("renders a single trailing note dot and zero whitespace marks when a Read-Mode highlight spans inline code tags", async () => {
+  test("renders a single trailing note dot and zero whitespace marks when a Read-Mode comment spans inline code tags", async () => {
     const harness = installWebDomHarness({ locale: "en-US" });
     activeHarness = harness;
     prevNodeFilter = globalThis.NodeFilter;
@@ -171,12 +185,14 @@ describe("syncReadModeHighlightNoteDots", () => {
         },
         mode: "read",
         bindings: [],
-        highlights: [
+        comments: [
           {
-            id: "hl_split",
+            id: "cmt_split",
+            anchorKind: "text_quote",
             quote,
-            color: "blue",
-            noteMarkdown: "Single trailing dot only",
+            color: "sky",
+            bodyMarkdown: "Single trailing dot only",
+            status: "open",
           },
         ],
       });
@@ -185,7 +201,7 @@ describe("syncReadModeHighlightNoteDots", () => {
     });
 
     const fragments = [
-      ...harness.container.querySelectorAll<HTMLElement>('mark[data-highlight-id="hl_split"]'),
+      ...harness.container.querySelectorAll<HTMLElement>('mark[data-comment-id="cmt_split"]'),
     ];
     expect(fragments.length).toBe(5);
     expect(fragments.map((el) => el.textContent)).toEqual([
@@ -202,7 +218,7 @@ describe("syncReadModeHighlightNoteDots", () => {
     expect(dottedFragments[0]).toBe(fragments[fragments.length - 1]);
     expect(dottedFragments[0]?.textContent?.trim()).toBe("tokens");
 
-    // Re-updating the highlight without a note removes the trailing dot cleanly.
+    // Re-updating the comment without a body removes the trailing dot cleanly.
     await act(async () => {
       const accepted = window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
         kind: "document_update",
@@ -211,12 +227,14 @@ describe("syncReadModeHighlightNoteDots", () => {
         documentKind: "article",
         markdown,
         version: 2,
-        highlights: [
+        comments: [
           {
-            id: "hl_split",
+            id: "cmt_split",
+            anchorKind: "text_quote",
             quote,
-            color: "blue",
-            noteMarkdown: "",
+            color: "sky",
+            bodyMarkdown: "",
+            status: "open",
           },
         ],
       });
@@ -227,18 +245,18 @@ describe("syncReadModeHighlightNoteDots", () => {
     expect(harness.container.querySelectorAll('mark[data-has-note="true"]').length).toBe(0);
   });
 
-  test("preserves anchorKind='document' in mapper while excluding document discussions from quote marks", () => {
+  test("preserves anchorKind='entity' in mapper while excluding entity discussions from quote marks", () => {
     const docId = asDocumentId("doc_anchor_kind");
-    const mapped = toMobileCanvasHighlights(docId, [
-      { id: "hl_quote", anchorKind: "quote", quote: "quoted phrase", color: "amber", noteMarkdown: "Note" },
-      { id: "hl_doc", anchorKind: "document", quote: "fallback", color: "blue", noteMarkdown: "Overall review" },
-      { id: "hl_legacy", quote: "implicit quote", color: "emerald", noteMarkdown: "" },
+    const mapped = toMobileCanvasComments(docId, [
+      { id: "cmt_quote", anchorKind: "text_quote", quote: "quoted phrase", color: "amber", bodyMarkdown: "Note", status: "open" },
+      { id: "cmt_entity", anchorKind: "entity", quote: "fallback", color: "sky", bodyMarkdown: "Overall review", status: "open" },
+      { id: "cmt_default", quote: "implicit quote", color: "emerald", bodyMarkdown: "", status: "open" },
     ]);
 
-    expect(mapped.map((item) => item.anchorKind)).toEqual(["quote", "document", "quote"]);
-    expect(filterQuoteHighlights(mapped).map((item) => item.id)).toEqual([
-      asHighlightId("hl_quote"),
-      asHighlightId("hl_legacy"),
+    expect(mapped.map((item) => item.anchorKind)).toEqual(["text_quote", "entity", "text_quote"]);
+    expect(filterQuoteComments(mapped).map((item) => item.id)).toEqual([
+      asEntityCommentId("cmt_quote"),
+      asEntityCommentId("cmt_default"),
     ]);
 
     const harness = installWebDomHarness({ locale: "en-US" });
@@ -246,12 +264,12 @@ describe("syncReadModeHighlightNoteDots", () => {
     const root = document.createElement("div");
     root.innerHTML = [
       "<p>",
-      '<mark data-highlight-id="hl_quote">quoted phrase</mark>',
-      '<mark data-highlight-id="hl_doc" data-has-note="true">should clear</mark>',
+      '<mark data-comment-id="cmt_quote">quoted phrase</mark>',
+      '<mark data-comment-id="cmt_entity" data-has-note="true">should clear</mark>',
       "</p>",
     ].join("");
-    syncReadModeHighlightNoteDots(root, mapped);
-    expect(root.querySelector('mark[data-highlight-id="hl_quote"]')?.getAttribute("data-has-note")).toBe("true");
-    expect(root.querySelector('mark[data-highlight-id="hl_doc"]')?.getAttribute("data-has-note")).toBeNull();
+    syncReadModeCommentNoteDots(root, mapped);
+    expect(root.querySelector('mark[data-comment-id="cmt_quote"]')?.getAttribute("data-has-note")).toBe("true");
+    expect(root.querySelector('mark[data-comment-id="cmt_entity"]')?.getAttribute("data-has-note")).toBeNull();
   });
 });

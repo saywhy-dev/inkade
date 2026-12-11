@@ -1,3 +1,4 @@
+import { CORE_ENTITY_TYPES, type EntityType } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeBootstrap, useInkadeWhoami, useInkadeWorkspaces } from "@inkade/sdk/react";
@@ -21,10 +22,7 @@ import { LogoutIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useState } from "react";
-import {
-  getDocumentKindLabel,
-  getPermissionLabel,
-} from "../../features/shell/document-kind-ui-registry.ts";
+import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { signOutSession } from "../../lib/api.ts";
 import {
   AccountChangePasswordCard,
@@ -44,6 +42,18 @@ interface AccountEffectivePermissionsGroupProps {
   readonly highlightedSettingId: string | null;
 }
 
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set(CORE_ENTITY_TYPES);
+
+function formatAllowedEntityPattern(
+  pattern: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (pattern === "*") return t("scope.allEntityTypes");
+  if (pattern === "custom:*") return t("scope.customWildcardEntityType");
+  if (CORE_ENTITY_TYPE_SET.has(pattern)) return t(`entities.${pattern as EntityType}`);
+  return pattern;
+}
+
 function AccountEffectivePermissionsGroup({
   data,
   highlightedSettingId,
@@ -53,6 +63,7 @@ function AccountEffectivePermissionsGroup({
   const handleAutoExpand = useCallback(() => setOpen(true), []);
 
   useSettingsDisclosureAutoExpand(EFFECTIVE_PERMISSION_SETTING_IDS, handleAutoExpand);
+  const allowedEntityTypes = data.effectiveSummary.allowedEntityTypes;
 
   return (
     <SettingsDisclosure
@@ -84,16 +95,18 @@ function AccountEffectivePermissionsGroup({
         </div>
       </SettingRow>
 
-      <SettingRow title={t("settings.allowedKindsLabel")}>
+      <SettingRow title={t("settings.allowedEntityTypesLabel")}>
         <div className="flex flex-wrap items-center gap-1.5">
-          {data.effectiveSummary.allowedKinds ? (
-            data.effectiveSummary.allowedKinds.map((kind) => (
-              <Badge key={kind} size="sm" variant="outline">
-                {getDocumentKindLabel(kind, t)}
+          {allowedEntityTypes === null ? (
+            <Badge size="sm" variant="secondary">{t("scope.allEntityTypes")}</Badge>
+          ) : allowedEntityTypes.length === 0 ? (
+            <Badge size="sm" variant="warning">{t("scope.denyAllEntityTypes")}</Badge>
+          ) : (
+            allowedEntityTypes.map((pattern) => (
+              <Badge key={pattern} size="sm" variant="outline">
+                {formatAllowedEntityPattern(pattern, t)}
               </Badge>
             ))
-          ) : (
-            <Badge size="sm" variant="secondary">{t("scope.allKinds")}</Badge>
           )}
         </div>
       </SettingRow>

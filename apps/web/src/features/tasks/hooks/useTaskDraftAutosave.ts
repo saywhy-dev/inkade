@@ -1,4 +1,4 @@
-import type { OutlineNodeId, UpdateTaskInput, WorkspaceTaskItem } from "@inkade/core";
+import type { TaskId, TaskRecord, UpdateTaskInput } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useState } from "react";
 import {
@@ -11,67 +11,85 @@ import {
 } from "./useTaskDraftTextFlusher.ts";
 
 export interface UseTaskDraftAutosaveOptions {
-  readonly item: WorkspaceTaskItem | null;
+  readonly task: TaskRecord | null;
   readonly open: boolean;
   readonly todayDate: string;
   readonly readonly: boolean;
-  readonly onSave: (item: WorkspaceTaskItem, patch: UpdateTaskInput) => void | Promise<void>;
-  readonly onDelete?: ((item: WorkspaceTaskItem) => void | Promise<void>) | undefined;
+  readonly onSave: (task: TaskRecord, patch: UpdateTaskInput) => void | Promise<void>;
+  readonly onDelete?: ((task: TaskRecord) => void | Promise<void>) | undefined;
   readonly onConvertNoteToDoc?:
-    | ((item: WorkspaceTaskItem, noteMarkdown: string) => Promise<string | null>)
+    | ((task: TaskRecord, noteMarkdown: string) => Promise<string | null>)
     | undefined;
   readonly onClose?: (() => void) | undefined;
 }
 
 function createTaskDrawerActions(params: {
-  readonly item: WorkspaceTaskItem | null;
+  readonly task: TaskRecord | null;
   readonly noteDraft: string;
   readonly fallbackDeleteError: string;
   readonly fallbackConvertError: string;
-  readonly onDelete?: ((item: WorkspaceTaskItem) => void | Promise<void>) | undefined;
+  readonly onDelete?: ((task: TaskRecord) => void | Promise<void>) | undefined;
   readonly onConvertNoteToDoc?:
-    | ((item: WorkspaceTaskItem, noteMarkdown: string) => Promise<string | null>)
+    | ((task: TaskRecord, noteMarkdown: string) => Promise<string | null>)
     | undefined;
   readonly onClose?: (() => void) | undefined;
   readonly flushPendingTextEdits: () => void;
   readonly updateNoteDraft: (next: string, markDirty?: boolean) => void;
-  readonly setConfirmingDeleteForId: (id: OutlineNodeId | null) => void;
+  readonly setConfirmingDeleteForId: (id: TaskId | null) => void;
   readonly setActionErrorState: (
-    next: { readonly nodeId: OutlineNodeId; readonly message: string } | null,
+    next: { readonly taskId: TaskId; readonly message: string } | null,
   ) => void;
 }) {
-  const { item, noteDraft, fallbackDeleteError, fallbackConvertError, onDelete, onConvertNoteToDoc, onClose, flushPendingTextEdits, updateNoteDraft, setConfirmingDeleteForId, setActionErrorState } = params;
+  const {
+    task,
+    noteDraft,
+    fallbackDeleteError,
+    fallbackConvertError,
+    onDelete,
+    onConvertNoteToDoc,
+    onClose,
+    flushPendingTextEdits,
+    updateNoteDraft,
+    setConfirmingDeleteForId,
+    setActionErrorState,
+  } = params;
   return {
     handleConfirmDelete: (): void => {
-      if (!item || !onDelete) return;
+      if (!task || !onDelete) return;
       setActionErrorState(null);
-      void Promise.resolve(onDelete(item))
+      void Promise.resolve(onDelete(task))
         .then(() => {
           setConfirmingDeleteForId(null);
           onClose?.();
         })
         .catch((err: unknown) => {
           setConfirmingDeleteForId(null);
-          setActionErrorState({ nodeId: item.node.id, message: err instanceof Error ? err.message : fallbackDeleteError });
+          setActionErrorState({
+            taskId: task.id,
+            message: err instanceof Error ? err.message : fallbackDeleteError,
+          });
         });
     },
     handleConvertNote: (): void => {
-      if (!item || !onConvertNoteToDoc) return;
+      if (!task || !onConvertNoteToDoc) return;
       flushPendingTextEdits();
       setActionErrorState(null);
-      void onConvertNoteToDoc(item, noteDraft)
+      void onConvertNoteToDoc(task, noteDraft)
         .then((nextNote) => {
           if (typeof nextNote === "string") updateNoteDraft(nextNote, false);
         })
         .catch((err: unknown) => {
-          setActionErrorState({ nodeId: item.node.id, message: err instanceof Error ? err.message : fallbackConvertError });
+          setActionErrorState({
+            taskId: task.id,
+            message: err instanceof Error ? err.message : fallbackConvertError,
+          });
         });
     },
   };
 }
 
 export function useTaskDraftAutosave({
-  item,
+  task,
   open,
   todayDate,
   readonly,
@@ -84,41 +102,47 @@ export function useTaskDraftAutosave({
   const [textDraftState, setTextDraftState] = useState<TaskTextDraftState | null>(null);
   const [optimisticState, setOptimisticState] = useState<TaskOptimisticPatchState | null>(null);
   const [saveIndicator, setSaveIndicator] = useState<TaskSaveIndicator>("idle");
-  const [confirmingDeleteForId, setConfirmingDeleteForId] = useState<OutlineNodeId | null>(null);
+  const [confirmingDeleteForId, setConfirmingDeleteForId] = useState<TaskId | null>(null);
   const [actionErrorState, setActionErrorState] = useState<{
-    readonly nodeId: OutlineNodeId;
+    readonly taskId: TaskId;
     readonly message: string;
   } | null>(null);
 
   const flusher = useTaskDraftTextFlusher({
-    item, open, readonly, t, onSave, setSaveIndicator, setActionErrorState,
+    task,
+    open,
+    readonly,
+    t,
+    onSave,
+    setSaveIndicator,
+    setActionErrorState,
   });
-  const fields = resolveTaskDraftFields(item, textDraftState, optimisticState);
+  const fields = resolveTaskDraftFields(task, textDraftState, optimisticState);
 
   const updateTitleDraft = (next: string): void => {
-    if (!item) return;
+    if (!task) return;
     flusher.titleDraftRef.current = next;
     flusher.titleDirtyRef.current = true;
-    setTextDraftState({ nodeId: item.node.id, title: next, note: fields.noteDraft });
+    setTextDraftState({ taskId: task.id, title: next, descriptionMarkdown: fields.noteDraft });
     flusher.scheduleTextAutosave();
   };
 
   const updateNoteDraft = (next: string, markDirty = true): void => {
-    if (!item) return;
+    if (!task) return;
     flusher.noteDraftRef.current = next;
     flusher.noteDirtyRef.current = markDirty;
-    setTextDraftState({ nodeId: item.node.id, title: fields.titleDraft, note: next });
+    setTextDraftState({ taskId: task.id, title: fields.titleDraft, descriptionMarkdown: next });
     if (markDirty) flusher.scheduleTextAutosave();
   };
 
   const applyDiscretePatch = (patch: UpdateTaskInput): void => {
-    if (!item) return;
+    if (!task) return;
     const prevState = optimisticState;
     setOptimisticState({
-      nodeId: item.node.id,
-      patch: { ...(prevState?.nodeId === item.node.id ? prevState.patch : {}), ...patch },
+      taskId: task.id,
+      patch: { ...(prevState?.taskId === task.id ? prevState.patch : {}), ...patch },
     });
-    void flusher.commitPatch(item, patch, { onRollback: () => setOptimisticState(prevState) });
+    void flusher.commitPatch(task, patch, { onRollback: () => setOptimisticState(prevState) });
   };
 
   const handleScheduleChange = (next: {
@@ -126,10 +150,10 @@ export function useTaskDraftAutosave({
     readonly time?: string;
     readonly duration?: number | null;
   }): void => {
-    if (!item) return;
+    if (!task) return;
     applyDiscretePatch(
       buildTaskScheduleDiscretePatch({
-        item,
+        task,
         todayDate,
         scheduledDateDraft: fields.scheduledDateDraft,
         startTimeDraft: fields.startTimeDraft,
@@ -140,7 +164,7 @@ export function useTaskDraftAutosave({
   };
 
   const drawerActions = createTaskDrawerActions({
-    item,
+    task,
     noteDraft: fields.noteDraft,
     fallbackDeleteError: t("tasks.deleteFailedToast"),
     fallbackConvertError: t("tasks.convertNoteFailed"),
@@ -156,10 +180,10 @@ export function useTaskDraftAutosave({
   return {
     ...fields,
     saveIndicator,
-    confirmingDelete: item !== null && confirmingDeleteForId === item.node.id,
-    actionError: item !== null && actionErrorState?.nodeId === item.node.id ? actionErrorState.message : null,
+    confirmingDelete: task !== null && confirmingDeleteForId === task.id,
+    actionError: task !== null && actionErrorState?.taskId === task.id ? actionErrorState.message : null,
     requestDelete: () => {
-      if (item) setConfirmingDeleteForId(item.node.id);
+      if (task) setConfirmingDeleteForId(task.id);
     },
     cancelDelete: () => setConfirmingDeleteForId(null),
     ...drawerActions,

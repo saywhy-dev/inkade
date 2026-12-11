@@ -1,4 +1,9 @@
-import { isSafeExternalDeepLink, type AdeThreadBinding, type AgentSteeringMode } from "@inkade/core";
+import {
+  isSafeExternalDeepLink,
+  type AdeThreadBinding,
+  type AgentActivityItem,
+  type AgentSteeringMode,
+} from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -14,8 +19,10 @@ import {
   ThinkingIndicator,
 } from "@inkade/ui";
 import {
+  CheckSquareIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  FolderKanbanIcon,
   GitDiffIcon,
   LockIcon,
   MoreHorizontalIcon,
@@ -24,9 +31,14 @@ import {
   ShieldWarningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { formatTimestamp } from "../shell/dates.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
-import type { ThreadScopePosture } from "./thread-projections.ts";
+import {
+  getBindingHeadingSlug,
+  getBindingQuote,
+  type ThreadScopePosture,
+} from "./thread-projections.ts";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 const SCOPE_SHIELD_CONFIG: Readonly<
@@ -67,6 +79,7 @@ export function ThreadBindingCardHeader({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const scopeShield = scopePosture ? SCOPE_SHIELD_CONFIG[scopePosture] : null;
+  const quote = getBindingQuote(binding);
   return (
     <div className={isDetail ? "flex flex-col gap-3 pb-4" : "flex flex-col gap-2.5"}>
       <div className="flex min-h-[2rem] items-start justify-between gap-2">
@@ -131,7 +144,7 @@ export function ThreadBindingCardHeader({
         {binding.title}
       </h3>
 
-      {binding.selectionAnchor?.quote && (
+      {quote && (
         <blockquote
           className={
             isDetail
@@ -139,7 +152,7 @@ export function ThreadBindingCardHeader({
               : "line-clamp-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs text-muted-foreground"
           }
         >
-          {binding.selectionAnchor.quote}
+          {quote}
         </blockquote>
       )}
     </div>
@@ -217,25 +230,55 @@ export function ThreadBindingSteeringPanel({
   );
 }
 
+export function ThreadBindingActivitiesBlock({
+  activities,
+}: {
+  readonly activities: readonly AgentActivityItem[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted/30 px-3 py-2.5" data-slot="thread-activities">
+      <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        {t("threads.activitiesHeading")}
+      </span>
+      <ul className="flex flex-col gap-1.5">
+        {activities.slice(-8).map((item) => (
+          <li className="flex items-start justify-between gap-2 text-xs" key={item.id}>
+            <div className="min-w-0 flex-1">
+              <span className="mr-1.5 rounded bg-muted px-1 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
+                {item.kind}
+              </span>
+              <span className="text-foreground/90">{item.summary}</span>
+            </div>
+            <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
+              {formatTimestamp(item.createdAt, { variant: "local-short" })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ThreadBindingSummaryBlock({
   binding,
   isDetail,
-  onOpenDocument,
+  onOpenTarget,
 }: {
   readonly binding: AdeThreadBinding;
   readonly isDetail: boolean;
-  readonly onOpenDocument: () => void;
+  readonly onOpenTarget: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (!binding.lastSummary) return null;
   return (
     <div className="flex flex-col gap-1.5">
-      {isDetail && binding.status === "completed" && (
+      {isDetail && binding.status === "completed" && binding.target.entityType === "document" && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("threads.auditDiffHeading")}
           </span>
-          <Button onClick={onOpenDocument} size="xs" variant="ghost">
+          <Button onClick={onOpenTarget} size="xs" variant="ghost">
             <GitDiffIcon className="size-3.5" />
             <span>{t("threads.viewDocDiff")}</span>
           </Button>
@@ -254,22 +297,29 @@ export function ThreadBindingSummaryBlock({
   );
 }
 
+function renderTargetIcon(entityType: AdeThreadBinding["target"]["entityType"]): React.ReactElement {
+  if (entityType === "task") return <CheckSquareIcon className="size-3.5 shrink-0" />;
+  if (entityType === "project") return <FolderKanbanIcon className="size-3.5 shrink-0" />;
+  return <FileTextIcon className="size-3.5 shrink-0" />;
+}
+
 export function ThreadBindingCardFooter({
   binding,
-  sourceDocTitle,
+  sourceTargetTitle,
   isDetail,
   hasPendingApproval,
-  onOpenDocument,
+  onOpenTarget,
   onInvokeAction,
 }: {
   readonly binding: AdeThreadBinding;
-  readonly sourceDocTitle?: string | undefined;
+  readonly sourceTargetTitle?: string | undefined;
   readonly isDetail: boolean;
   readonly hasPendingApproval: boolean;
-  readonly onOpenDocument: () => void;
+  readonly onOpenTarget: () => void;
   readonly onInvokeAction: (action: BindingActionDescriptor) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const headingSlug = getBindingHeadingSlug(binding);
   return (
     <div
       className={
@@ -280,16 +330,16 @@ export function ThreadBindingCardFooter({
     >
       <button
         className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-muted-foreground hover:text-foreground hover:underline"
-        onClick={onOpenDocument}
+        onClick={onOpenTarget}
         type="button"
       >
-        <FileTextIcon className="size-3.5 shrink-0" />
+        {renderTargetIcon(binding.target.entityType)}
         <span className="max-w-44 truncate">
-          {binding.documentTitle ?? sourceDocTitle ?? binding.documentId}
+          {binding.targetTitle ?? sourceTargetTitle ?? binding.target.entityId}
         </span>
-        {binding.selectionAnchor?.headingSlug ? (
+        {headingSlug ? (
           <span className="max-w-36 truncate font-mono text-[10px] text-muted-foreground">
-            #{binding.selectionAnchor.headingSlug}
+            #{headingSlug}
           </span>
         ) : null}
       </button>

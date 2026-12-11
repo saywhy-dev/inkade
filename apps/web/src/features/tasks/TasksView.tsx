@@ -1,12 +1,13 @@
-import type { OutlineNodeId } from "@inkade/core";
+import type { TaskId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
-import { CheckCircleIcon, FlagIcon, FolderKanbanIcon, HashtagIcon, LayersIcon } from "@inkade/ui/icons";
+import { CheckCircleIcon, FlagIcon, FolderKanbanIcon, HashtagIcon, LayersIcon, PulseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { getWorkflowStateCategoryStyle } from "../shared/task-presenters.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
-import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
+import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import {
   type ActiveFilterRule,
@@ -22,18 +23,16 @@ import { TasksSaveViewDialog } from "./components/TasksSaveViewDialog.tsx";
 import { TasksWorkspaceContent } from "./components/TasksWorkspaceContent.tsx";
 import {
   computeTaskFilterOptionCounts,
-  TASK_ENGINE_MARKDOWN_VALUE,
-  TASK_ENGINE_OUTLINE_VALUE,
   TASK_PRIORITY_NONE_VALUE,
-  TASK_RULE_ENGINE,
   TASK_RULE_PRIORITY,
+  TASK_RULE_PROJECT,
   TASK_RULE_SPACE,
-  TASK_RULE_TAG,
   TASK_RULE_STATUS,
+  TASK_RULE_TAG,
+  TASK_RULE_WORKFLOW_STATE,
 } from "./tasks-filter-rules.ts";
 import type {
   TaskGroupFilter,
-  TaskSourceEngineFilter,
   TasksViewProps,
   TasksViewUrlState,
   TasksWorkspaceMode,
@@ -42,7 +41,6 @@ import { useTasksWorkspace, type TasksWorkspaceState } from "./useTasksWorkspace
 
 export type {
   TaskGroupFilter,
-  TaskSourceEngineFilter,
   TasksViewProps,
   TasksViewUrlState,
   TasksWorkspaceMode,
@@ -55,8 +53,8 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
 } {
   const { t } = useInkadeTranslation();
   const optionCounts = useMemo(
-    () => computeTaskFilterOptionCounts(state.allTasks),
-    [state.allTasks],
+    () => computeTaskFilterOptionCounts(state.topLevelTasks),
+    [state.topLevelTasks],
   );
 
   const dimensions = useMemo<readonly FilterDimensionDefinition[]>(
@@ -78,6 +76,19 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
         ],
       },
       {
+        id: TASK_RULE_WORKFLOW_STATE,
+        label: t("tasks.dimensionWorkflowState"),
+        icon: <PulseIcon className="size-3.5" />,
+        multiple: true,
+        allowExclude: true,
+        options: state.workflowStates.map((wf) => ({
+          value: wf.id,
+          label: wf.name,
+          count: optionCounts.statusId[wf.id] ?? 0,
+          icon: <span className={`size-2 rounded-full ${getWorkflowStateCategoryStyle(wf.category).dotClass}`} />,
+        })),
+      },
+      {
         id: TASK_RULE_PRIORITY,
         label: t("common.contextPriority"),
         icon: <FlagIcon className="size-3.5" />,
@@ -91,14 +102,28 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
           {
             value: TASK_PRIORITY_NONE_VALUE,
             label: t("tasks.priorityNone"),
-            count: optionCounts.priority[TASK_PRIORITY_NONE_VALUE],
+            count: optionCounts.priority.none,
           },
         ],
       },
       {
+        id: TASK_RULE_PROJECT,
+        label: t("tasks.dimensionProject"),
+        icon: <FolderKanbanIcon className="size-3.5" />,
+        multiple: true,
+        allowExclude: true,
+        options: state.projects
+          .filter((p) => p.archivedAt === null)
+          .map((p) => ({
+            value: p.id,
+            label: `${p.keyPrefix} · ${p.name}`,
+            count: optionCounts.project[p.id] ?? 0,
+          })),
+      },
+      {
         id: TASK_RULE_SPACE,
         label: t("library.dimensionSpace"),
-        icon: <FolderKanbanIcon className="size-3.5" />,
+        icon: <LayersIcon className="size-3.5" />,
         multiple: true,
         allowExclude: true,
         options: state.spaces
@@ -122,27 +147,8 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
           count,
         })),
       },
-      {
-        id: TASK_RULE_ENGINE,
-        label: t("tasks.dimensionSource"),
-        icon: <LayersIcon className="size-3.5" />,
-        multiple: true,
-        allowExclude: true,
-        options: [
-          {
-            value: TASK_ENGINE_OUTLINE_VALUE,
-            label: t("tasks.sourceOutline"),
-            count: optionCounts.engine.outline,
-          },
-          {
-            value: TASK_ENGINE_MARKDOWN_VALUE,
-            label: t("tasks.sourceMarkdown"),
-            count: optionCounts.engine.markdown,
-          },
-        ],
-      },
     ],
-    [optionCounts, state.availableTags, state.spaces, t],
+    [optionCounts, state.availableTags, state.projects, state.spaces, state.workflowStates, t],
   );
 
   return {
@@ -153,50 +159,55 @@ function useTasksUnifiedFilterModel(state: TasksWorkspaceState): {
 }
 
 function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
-  const { detailItem, isReadOnly, navigation, spaceById, spaces, todayStr, workspaceDocs } = state;
+  const { detailTask, isReadOnly, navigation, spaceById, spaces, todayStr, workspaceDocs } = state;
   return (
     <>
       <DispatchAdeDialog onClose={() => state.setDispatchTarget(null)} target={state.dispatchTarget} />
       <TaskDetailDrawer
+        bindings={detailTask ? (state.bindingsByTaskId.get(detailTask.id) ?? []) : []}
         convertingNoteToDoc={state.convertNoteToDocMutation.isPending}
         deleting={state.deleteTaskMutation.isPending}
-        item={detailItem}
-        onConvertNoteToDoc={async (item, noteMarkdown) => {
-          const res = await state.convertNoteToDocMutation.mutateAsync({ item, noteMarkdown });
+        members={state.members}
+        onConvertNoteToDoc={async (task, noteMarkdown) => {
+          const res = await state.convertNoteToDocMutation.mutateAsync({ task, noteMarkdown });
           return res.nextNote;
         }}
-        onDelete={async (item) => {
-          await state.deleteTaskMutation.mutateAsync(item);
+        onDelete={async (task) => {
+          await state.deleteTaskMutation.mutateAsync(task);
         }}
-        onDispatchAde={(item) =>
-          dispatchOrOpenThreadDialog(
-            {
-              documentId: item.document.id,
-              documentTitle: item.document.title,
-              nodeId: item.node.id,
-              excerpt: item.node.contentText || item.node.contentMarkdown,
-            },
-            state.setDispatchTarget,
-          )
+        onDispatchAde={(task) =>
+          state.setDispatchTarget({
+            target: { entityType: "task", entityId: task.id },
+            spaceId: task.spaceId,
+            title: task.title,
+            excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
+          })
         }
         onJumpToContext={state.handleJumpToContext}
         onOpenBinding={(b) => openBindingInHostOrTab(b)}
         onOpenChange={(open) => {
-          if (!open) state.setDetailNodeId(null);
+          if (!open) state.setDetailTaskId(null);
         }}
         onOpenDocument={(docId) => navigation.openDocument(docId)}
-        onSave={async (item, patch) => {
-          await state.updateDetailMutation.mutateAsync({ item, patch });
+        onSave={async (task, patch) => {
+          await state.updateDetailMutation.mutateAsync({ task, patch });
         }}
-        onToggleComplete={(item, nextChecked) =>
-          state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+        onSelectSubtask={(sub) => state.setDetailTaskId(sub.id)}
+        onToggleComplete={(task, nextCompleted) =>
+          state.toggleTodoMutation.mutate({ task, nextCompleted })
         }
-        open={detailItem !== null}
+        open={detailTask !== null}
         pending={state.updateDetailMutation.isPending}
+        project={detailTask?.projectId ? state.projectById.get(detailTask.projectId) : undefined}
+        projects={state.projects}
         readonly={isReadOnly}
-        space={detailItem ? spaceById.get(detailItem.document.spaceId) : undefined}
+        space={detailTask ? spaceById.get(detailTask.spaceId) : undefined}
         spaces={spaces}
+        subtasks={detailTask ? (state.subtasksByTaskId.get(detailTask.id) ?? []) : []}
+        task={detailTask}
         todayDate={todayStr}
+        workflowState={detailTask ? state.workflowStateById.get(detailTask.statusId) : undefined}
+        workflowStates={state.workflowStates}
         workspaceDocs={workspaceDocs}
       />
     </>
@@ -205,10 +216,10 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
 
 function TasksViewMainBody({
   state,
-  scrollToNodeIdRef,
+  scrollToTaskIdRef,
 }: {
   readonly state: TasksWorkspaceState;
-  readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
+  readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
 }): React.ReactElement {
   return (
     <div
@@ -230,19 +241,25 @@ function TasksViewMainBody({
             noteExpanded={state.quickAddNoteExpanded}
             onNoteDraftChange={state.setQuickAddNote}
             onPresetChange={state.setQuickAddPreset}
-            onSelectLinkDoc={state.setQuickAddLinkDoc}
+            onSelectProjectId={state.setQuickAddProjectId}
+            onSelectSpaceId={state.setQuickAddSpaceId}
+            onSelectStatusId={state.setQuickAddStatusId}
             onSubmit={(e) => void state.handleQuickAddSubmit(e)}
             onToggleNoteExpanded={() => state.setQuickAddNoteExpanded((prev) => !prev)}
             parsedQuickSyntax={state.parsedQuickSyntax}
+            projects={state.projects}
             quickAddPreset={state.quickAddPreset}
-            selectedLinkDoc={state.quickAddLinkDoc}
+            selectedProjectId={state.quickAddProjectId ?? state.projectFilter}
+            selectedSpaceId={state.quickAddSpaceId ?? state.spaceFilter}
+            selectedStatusId={state.quickAddStatusId ?? state.statusIdFilter}
+            spaces={state.spaces}
             watchedText={state.watchedQuickAddText}
-            workspaceDocs={state.workspaceDocs}
+            workflowStates={state.workflowStates}
           />
         </div>
       ) : null}
 
-      <TasksWorkspaceContent scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+      <TasksWorkspaceContent scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
 
       {!state.isReadOnly && state.selectedBatchIds.size > 0 ? (
         <TasksBulkActionBar
@@ -250,13 +267,15 @@ function TasksViewMainBody({
           onBatchUpdate={(input) => state.batchUpdateMutation.mutate(input)}
           onClearSelection={state.clearBatchSelection}
           onSelectAllVisible={() =>
-            state.setSelectedBatchIds(new Set(state.visibleOrderedTasks.map((item) => item.node.id)))
+            state.setSelectedBatchIds(new Set(state.visibleOrderedTasks.map((item) => item.id)))
           }
+          projects={state.projects}
           selectedAllCompleted={state.selectedAllCompleted}
           selectedCount={state.selectedBatchIds.size}
           selectedIds={state.selectedIdsArray}
           todayStr={state.todayStr}
           visibleOrderedTasks={state.visibleOrderedTasks}
+          workflowStates={state.workflowStates}
         />
       ) : null}
 
@@ -266,10 +285,10 @@ function TasksViewMainBody({
 }
 
 export function TasksView(props: TasksViewProps = {}): React.ReactElement {
-  const scrollToNodeIdRef = useRef<((nodeId: OutlineNodeId) => void) | null>(null);
+  const scrollToTaskIdRef = useRef<((taskId: TaskId) => void) | null>(null);
   const quickAddFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
-  const state = useTasksWorkspace({ ...props, scrollToNodeIdRef });
+  const state = useTasksWorkspace({ ...props, scrollToTaskIdRef });
   const filterModel = useTasksUnifiedFilterModel(state);
 
   useEffect(() => () => {
@@ -341,7 +360,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           saveViewPending={state.createTaskSavedViewMutation.isPending}
           testId="tasks-active-filter-chips"
         />
-        <TasksViewMainBody scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+        <TasksViewMainBody scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
         <TasksSaveViewDialog
           onOpenChange={setSaveViewOpen}
           onSave={(name) => {

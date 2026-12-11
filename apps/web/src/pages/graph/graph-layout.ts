@@ -1,6 +1,7 @@
 import {
   truncateText,
   type DocumentKind,
+  type EntityType,
   type SpaceId,
   type WorkspaceGraphEdge,
   type WorkspaceGraphEdgeKind,
@@ -19,7 +20,8 @@ export interface GraphNodeAttr {
   baseColor: string;
   zIndex: number;
   spaceId: string;
-  kind: DocumentKind;
+  entityType: EntityType;
+  kind: DocumentKind | null;
   degree: number;
 }
 
@@ -157,7 +159,8 @@ export function buildGraphologyInstance(
       baseColor,
       zIndex: 0,
       spaceId: node.spaceId,
-      kind: node.kind,
+      entityType: node.entityType,
+      kind: node.kind ?? null,
       degree: node.degree,
     });
   });
