@@ -163,3 +163,51 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m2-audit-1.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #1 missing PASS verdict"); process.exit(1); } console.log("M2_G9_AUDIT_1_PASS");'
   EXPECT: M2_G9_AUDIT_1_PASS
   EVIDENCE: automatic-evidence=v1; definition-sha256=6ca2808d02be19ae9a261b2096d3f17534a6e3c535514413dcab8e4d79459346; exit=0; EXPECT=matched; output-sha256=004736d24cd0a17095ca9dd960557f2410ca60f975cd6d3128792917e0cec7ff; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M3 · @inkade/sync-engine + @inkade/sdk + @inkade/ade-kit + @inkade/cli + TLA+ TLC
+
+- [x] M3-G1: zero legacy sync/highlight/task/wake-v1 symbols or deleted files remain inside packages/sync-engine, packages/sdk, packages/ade-kit, and packages/cli
+  CHECK: bun -e 'import { existsSync } from "node:fs"; import { spawnSync } from "node:child_process"; const bannedFiles = ["packages/sdk/src/resources/highlights.ts", "packages/sdk/src/react/queries/workspace-highlights.ts", "packages/sdk/src/react/mutations/highlights.ts", "packages/sdk/src/react/sync/local-first-highlights.ts", "packages/sdk/src/react/sync/local-first-highlight-comments.ts"]; for (const f of bannedFiles) if (existsSync(f)) { console.error("Banned file exists:", f); process.exit(1); } const rg = spawnSync("rg", ["-n", "-e", "\\ballowedKinds\\b", "-e", "tasks_inbox", "-e", "\\bTaskTargetId\\b", "-e", "\\bDocumentTaskRecord\\b", "-e", "\\bTASK_SOURCE_ENGINES\\b", "-e", "\\bHighlightId\\b", "-e", "\\bdocument_highlight\\b", "-e", "\\bhighlight_comment\\b", "-e", "markdown_task\\.patch", "-e", "attachment\\.bind_document", "-e", "inkade\\.wake\\.v1", "-e", "\\[entityType\\+documentId\\]", "packages/sync-engine/src/", "packages/sdk/src/", "packages/ade-kit/src/", "packages/cli/src/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy matches:\n" + rg.stdout); process.exit(1); } console.log("M3_G1_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M3_G1_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8f973b69ca8b34a95e578d855e8a0db83966ce2b4ac02c20a8fe7e04deb51053; exit=0; EXPECT=matched; output-sha256=2cf517f13c4c6aab449388fb0b44c4e099d3fd8d1bb37210d86e32ccd1652389; output-bytes=27; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G2: check:persisted-shape passes cleanly in v2 mode across Drizzle SQL, Dexie version(2), and SQLite sync schemas
+  CHECK: bun run check:persisted-shape
+  EXPECT: [check:persisted-shape] PASS (phase=v2
+  EVIDENCE: automatic-evidence=v1; definition-sha256=cdc370d9b1d0853fabb29eb803d372cb2028ef66d217d7d096c360fd86d944d2; exit=0; EXPECT=matched; output-sha256=f25285f8c9660308fc6ef033ceea041ec37581bb714b5c5cbfc41a2840a444ec; output-bytes=159; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G3: @inkade/core, @inkade/db, @inkade/sync-engine, @inkade/sdk, @inkade/ade-kit, and @inkade/cli pass TypeScript typecheck cleanly
+  CHECK: bun run --filter @inkade/core --filter @inkade/db --filter @inkade/sync-engine --filter @inkade/sdk --filter @inkade/ade-kit --filter @inkade/cli typecheck && bun -e 'console.log("M3_G3_TYPECHECK_OK")'
+  EXPECT: M3_G3_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=5f745f5750ca0918ca8ddfd8affb11ca7ff69d8abd6f76cad23ffdcc3057e34f; exit=0; EXPECT=matched; output-sha256=9cf83e86b470367e4e42745a71182a87ffc2df7863b80e222ed658c839d9a27e; output-bytes=283; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G4: all unit, three-store parity, and property-based tests in packages/sync-engine, packages/sdk, packages/ade-kit, and packages/cli pass
+  CHECK: bun test packages/sync-engine packages/sdk packages/ade-kit packages/cli
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=8f99ae07a8829fb6322bbd0d3de176b4f1f0709b3d616197ff66aec9c5b80104; exit=0; EXPECT=matched; output-sha256=65b6f099ae4948b057b19295fc2f8b94ffb444c5289da95d7a3dad4752160f72; output-bytes=73153; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G5: upgraded TLA+ SyncProtocol model with ScopedEntity, NoRevokedScopedEntityAfterSteadyPull, and NoCvrRootOmissionLeak passes TLC with 0 violations
+  CHECK: /Users/euanguo/.bb/runtime/global-skills/8be358b06c1ef85d51629a9533cc20b1129dc0a9fb888eeecf3b71620e063391/skills/statechart/scripts/statechart .agents/skills/verify-sync-protocol/spec/SyncProtocol.tla --config .agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg --view .agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs --out /Users/euanguo/.bb/thread-storage/thr_3ihg34viav/tlc-m3-run && bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync(".agents/skills/verify-sync-protocol/spec/SyncProtocol.tla", "utf8"); for (const sym of ["ScopedEntity", "NoRevokedScopedEntityAfterSteadyPull", "NoCvrRootOmissionLeak"]) { if (!t.includes(sym)) { console.error("Missing TLA+ symbol:", sym); process.exit(1); } } console.log("M3_G5_TLC_ZERO_VIOLATIONS");'
+  EXPECT: M3_G5_TLC_ZERO_VIOLATIONS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=10a1d4a1f19e59113fbf7a31541a5e1a6d57d3d4227f6a72d65384d13982a9dd; exit=0; EXPECT=matched; output-sha256=00202da18d1a08f2446f555564e1a8d153edfc1af409509d41a84f819cb92d65; output-bytes=472; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G6: check:deps, check:tag-sites, and check:ownership pass cleanly
+  CHECK: bun run check:deps && bun run check:tag-sites && bun run check:ownership
+  EXPECT: [check:ownership] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=bc27e8e0c6f9138ab66b9f8b2acfc4c2da96a8df2640873d094204d5474c1e90; exit=0; EXPECT=matched; output-sha256=01c7d5220a2864fc2877ab27e1ad8ad9d2a50644853cee0db7d81bc924166c27; output-bytes=415; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G7: uncached lint on M3 packages passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- packages/sync-engine packages/sdk packages/ade-kit packages/cli && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=c7018a1b603a0aea672b39ecc1d591c0d91d44febf9065a5c28abc0a8f6e5b50; exit=0; EXPECT=matched; output-sha256=7d8c60bb0d8f691c164a09c86792a9cafb5542cb096ba7cb68621f963eeef6c4; output-bytes=5105; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G8: sync-engine mutation testing (partitioner, dependency-graph, replica-consistency) and gate-integrity pass cleanly
+  CHECK: bun run test:mutation -- --mutate packages/sync-engine/src/core/partitioner.ts,packages/sync-engine/src/core/dependency-graph.ts,packages/sync-engine/src/core/replica-consistency.ts && bun run check:gate-integrity
+  EXPECT: [check:gate-integrity] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=fc7bc0072480eefeef81d3b62dbf0fcc6029e7a0cd4e13666e9e7f7db514a2e1; exit=0; EXPECT=matched; output-sha256=ac1e35681422ac9fe2b8d638eab4f8185eedc9738f6be2a93b3fa9337b4e9ec5; output-bytes=1374; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M3-G9: Independent Read-Only Audit #2 (G6) signed off with 0 P0 and 0 P1 findings
+  CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m3-audit-2.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #2 missing PASS verdict"); process.exit(1); } console.log("M3_G9_AUDIT_2_PASS");'
+  EXPECT: M3_G9_AUDIT_2_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=89a1fa0f00fe06cd8903d48dd729335dde8991e7da6699d8c4bf077bc0f3c833; exit=0; EXPECT=matched; output-sha256=42bd7f1876ab2e80c318e26e4ec1109526bb204e226d0bd5ca3a57b8e97ff7d0; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
