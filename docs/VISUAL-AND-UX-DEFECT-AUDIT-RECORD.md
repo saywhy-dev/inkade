@@ -139,3 +139,24 @@
 - **Slow-4G 慢网冷加载骨架→内容 CLS**：Lane 4 实测 Slow-4G + 4× CPU 下 20s 内未完成 hydration，尚未测到慢网骨架跳变；
 - **Side Peek 抽屉 / Split Pane 双栏 / Clip 剪藏 / Outline 交互 / `[[` 触发菜单与 Hover Card**：Lane 3 受单轮时长限制未全量覆盖；
 - **`/settings` 其余 9 页逐页表单校验与 `/trash` 有数据态恢复流程**：Lane 2 仅深度实机核查了 `workspace` 页，其余 9 页为静态/rail 复核。
+
+---
+
+## 七、Jobs / Ive 15 维提示词补盲探针复验（新增 5 项真缺陷 `J-01..J-05` + 3 项证伪淘汰）
+
+依据 `@kloss_xyz` 15 维设计审计清单中此前 5 路未显式覆盖的维度（Error States / Touch Ergonomics / Dark Mode Surface Depth / Typography Scale / Alignment Precision），对 `http://127.0.0.1:3491` 做实机验证（截图归档于 `docs/ui-baseline/captures/error-states/`），严格区分**实际真问题**与**理论假警报**：
+
+### 7.1 实锤新增真缺陷（5 项：3 P1 / 2 P2）
+
+| 编号 | 级别 | 命中维度 | 精准定位 | 实机验证事实与修复方案 |
+| :--- | :--- | :--- | :--- | :--- |
+| **J-01** | **P1** | Error States（报错文案错位与样式分裂） | `apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx:58`、`apps/web/src/pages/trash/TrashListViews.tsx:157`、`apps/web/src/features/spaces/SpaceCollaborationTab.tsx:269`、`LibraryStatusWidgets.tsx:64` | 4 个非文档页全部硬复用 `document.loadFailedTitle`：模拟 `/api/v1/tasks` HTTP 500 时，待办页居然大字报错 **“Unable to load document / 无法加载文档”**（见 `error-states/tasks-500-1440.png`）；且错误卡外观在灰虚框+黑实钮（文档页）与红实框+白描边钮（待办页）间完全分裂。修法：拆独立错误文案并抽统一 `<ViewLoadErrorCard>`。 |
+| **J-02** | **P1** | Error States（404 死胡同与幽灵 Space） | `apps/web/src/features/docs/DocumentDetailView.tsx:361`、`apps/web/src/features/spaces/SpaceHubView.tsx` | ① 访问 `/docs/doc_nonexistent` 只露出原始 ID 和唯一按钮「Retry」（重试 404 永不成功）且缺「返回知识库/今日」出口（`error-states/doc-404-1440.png`）；② 访问 `/spaces/spc_nonexistent` 不报 404，反而把它塞成 `Space is spc_nonexistent` 芯片并给出 **「Create Article」** 按钮引导在不存在的空间新建文章（`error-states/space-404-1440.png`）。修法：404 明确区分为“未找到”并提供回库主按钮；未知 `spaceId` 直接拦截渲染空间不存在页。 |
+| **J-03** | **P1** | Responsiveness / Touch Targets（平板与移动热区不足） | `apps/web/src/features/tasks/components/TaskCardBody.tsx`、`TaskItemRowActions.tsx`、`InlineTagPillEditor.tsx:78`、`SyncStatusPill.tsx`、`TasksHeaderBar.tsx` | 实机 `768×1024` 平板与 `390×844` 移动触控扫描：任务勾选框仅 `14×14px`、`When` 仅 `24×24px`、标签删除叉仅 `16×16px`（外扩后仍仅 `24×24px`）、平板顶栏按钮 `28×28px` 均未挂 `data-touch-expand`，在触屏平板/手机上易误触。修法：补齐 `data-touch-expand` 或提升触控态热区至 `≥ 40–44px` 且避免相邻重叠。 |
+| **J-04** | **P2** | Dark Mode 深度层级断层 | `packages/ui/src/control-ui/inkade-skin.css:76-86` | 实测 `inkade` 暗色：`--card` 与 `--popover` 完全同值（`oklch(0.205 0 0)`），浮层压在卡片上零明度阶差，而 `--muted (0.24)` 反而比 `--popover` 更亮；对比 `linear` 暗色具备清晰 4 级明度阶梯（`0.142 < 0.183 < 0.218 < 0.248`）。修法：`inkade` 暗色 `--popover` 提至 `oklch(0.235 0 0)`、`--muted` 回调至 `oklch(0.225 0 0)` 建立清晰层级。 |
+| **J-05** | **P2** | Typography 魔法像素绕过令牌 | 全仓 590+ 处 `text-[11px]`(474) / `text-[10px]`(90) / `text-[10.5px]`(17) / `text-[12.5px]`(5) / `text-[9px]`(2) | 非正文控件字号绕过 `--text-micro / --text-caption / --text-label` 令牌导致各模块字阶漂移。修法：收口非正文 UI 字号至 3 个语义档位（`11px / 12px / 13-14px`），保留富文本正文排版多级标题自由度。 |
+
+### 7.2 经实测证伪/不立项的“伪问题”（防过度设计）
+1. **顶栏 1–2px 对齐偏移**：实测 `/tasks`、`/library`、`/docs` 顶栏所有按钮垂直中心偏移均 `< 2px`（`misalignedHeader = []`）→ **无问题，不折腾**。
+2. **顶栏图标尺寸混搭**：实测上述 3 页顶栏 SVG 100% 统一 `14×14px` → **无问题**（真正要修的仅限侧栏 `PINNED` 统一图标 `L1-10` 与 `TagPill` 图标策略 `L2-16`）。
+3. **“文档页有 12 种字号”表象**：富文本包含 `H1(30) / H2(22) / 正文(15.5) / 表格 / 代码 / 批注`，属于内容排版正常分级；只收口 UI 控件的魔法像素值（`J-05`），绝不阉割正文排版层级。

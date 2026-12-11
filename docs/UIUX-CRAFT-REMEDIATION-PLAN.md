@@ -2,7 +2,8 @@
 
 > **规划基线**：`main @ fdc31a7d`  
 > **问题总账来源**：[docs/VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](./VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md)（首两轮 13 张实机截图 `F-01..F-13` + 5 路专精 Skill 审计去重后全部原子项 `L1..L5`）  
-> **数量透明度说明**：此前摘要口径为「59 项」（13 项 `F-*` + 3 P0 + 21 P1 + 22 条 P2 归类汇总）；按原子编号逐条拆解后，22 条 P2 汇总对应 **33 个独立 P2 原子项**，合计 **70 个不重不漏的原子缺陷编号（6 P0 / 31 P1 / 33 P2）**，本计划确保 **70/70 全部映射到明确波次、页面与防回潮门禁**。  
+> **数量透明度说明**：此前摘要口径为「59 项」（13 项 `F-*` + 3 P0 + 21 P1 + 22 条 P2 归类汇总）；按原子编号逐条拆解后，22 条 P2 汇总对应 **33 个独立 P2 原子项**，再叠加上 Jobs 15 维探针实锤补盲的 **5 项真缺陷（`J-01..J-05`：3 P1 / 2 P2）**，合计 **75 个不重不漏的原子缺陷编号（6 P0 / 34 P1 / 35 P2）**，本计划确保 **75/75 全部映射到明确波次、页面与防回潮门禁**。  
+> **视觉基线档案**：全站 58 张精选实机截图与页面状态图鉴已沉淀至 [docs/ui-baseline/INDEX.md](./ui-baseline/INDEX.md)（每次改动对应功能时同步刷新对应截图）。  
 > **执行原则**：先修底层设计系统与共享原语（一处根治多页同病），再逐页面清淤，最后升级静态/E2E 门禁锁死不再回潮；严守 `AGENTS.md` 零历史兼容负担原则，同步更新 `apps/mobile`、`apps/clipper`、`apps/desktop` 与活文档。
 
 ---
@@ -26,7 +27,7 @@
 ## 二、分波修复执行路线（P0 → P1 → P2，共 5 个波次）
 
 ### Wave 0 · P0 设计系统底座与永久防回潮门禁（串行地基，先修 1 处治 10 处）
-- **锁定编号（15 项）**：`L1-01`（含 `F-13` 底座）、`F-01`（含 `L5-01`）、`L1-03`、`L1-05`、`L1-06`、`L1-02`、`L4-M01`、`L4-M03`、`L4-M04`、`L4-M05`、`L4-M06`、`L4-M07`、`L4-M09`、`L2-08`、`L1-08/L2-09`
+- **锁定编号（17 项）**：`L1-01`（含 `F-13` 底座）、`F-01`（含 `L5-01`）、`L1-03`、`L1-05`、`L1-06`、`L1-02`、`L4-M01`、`L4-M03`、`L4-M04`、`L4-M05`、`L4-M06`、`L4-M07`、`L4-M09`、`L2-08`、`L1-08/L2-09`、`J-04`（`inkade` 暗色 `--popover`/`--muted` 明度阶差）、`J-05`（UI 控件魔法字号收敛 + 统一 `<ViewLoadErrorCard>` 原语）
 - **关键改动范围**：
   - `packages/ui/src/control-ui/{inkade-skin.css,control-ui-base.css}`、`packages/ui/src/vendor/skins/{linear,sketch,xp,windows-98,mastra,cuicui,modern-apple}/`
   - `packages/ui/src/theme/{tokens-base.css,prose.css}`、`packages/ui/src/primitives/{segmented-control.tsx,tag-pill.tsx,tag-list.tsx,space-icon.tsx}`、`packages/ui/src/composites/BoardLane.tsx`
@@ -49,11 +50,11 @@
   - 2B：`marginalia-helpers.ts`、`MarginaliaHighlightCard.tsx`、`marginalia-surfaces.tsx`、`DocumentDetailView.tsx`、`OutlineTickScrubber.tsx`、`DocumentHeaderMenu.tsx`、`InspectorShellHeader.tsx`、`DailyOutlineView.tsx`、`DailyHeaderBar.tsx`
 - **退出标准**：批注轨 0 重叠、0 吃字、引文标题释放 ≥ 260px；单边框批注卡与无黑框高亮对齐 Linear 实测质感；大纲不再显示原始 `**`；Artifact 远端反代友好降级。
 
-### Wave 3 · P0/P1/P2 五大业务工作区全量收敛（3 路并行：3A Space+Library / 3B Tasks / 3C Inbox+Threads+Graph）
-- **锁定编号（29 项）**：
-  - 3A（Space & Library，10 项）：`F-10`、`F-13`（落地）、`L2-01`、`L2-02`、`L2-11`、`L2-12`、`L2-13`、`L2-16`、`L4-C03`、`L5-02`、`L5-06`、`L5-09`
-  - 3B（Tasks，11 项）：`L4-C01`、`F-09`、`F-11`、`F-12`、`L1-04`、`L1-11`、`L2-04`、`L2-06`、`L4-C04`、`L5-03`、`L5-04`、`L5-05`
-  - 3C（Inbox & Threads & Graph，6 项）：`L2-03`、`L2-10`、`L2-15`、`L2-17`、`L4-C06`（另含 `L2-18` 空态/Cron 落地）
+### Wave 3 · P0/P1/P2 五大业务工作区全量收敛（3 路并行：3A Space+Library / 3B Tasks / 3C Inbox+Threads+Graph+错误态）
+- **锁定编号（32 项）**：
+  - 3A（Space & Library，13 项）：`F-10`、`F-13`（落地）、`L2-01`、`L2-02`、`L2-11`、`L2-12`、`L2-13`、`L2-16`、`L4-C03`、`L5-02`、`L5-06`、`L5-09`、`J-02`（不存在 Space/Doc 404 与回库出口）
+  - 3B（Tasks，13 项）：`L4-C01`、`F-09`、`F-11`、`F-12`、`L1-04`、`L1-11`、`L2-04`、`L2-06`、`L4-C04`、`L5-03`、`L5-04`、`L5-05`、`J-03`（平板/移动触控热区补齐 `data-touch-expand`）
+  - 3C（Inbox & Threads & Graph & 统一错误态，6 项）：`L2-03`、`L2-10`、`L2-15`、`L2-17`、`L4-C06`、`J-01`（全站 4 处错用「无法加载文档」拆分并接入 `<ViewLoadErrorCard>`）
 - **退出标准**：`/tasks` Agenda 冷加载与切换 CLS `< 0.01`；Space 默认左 List 右正文、单 Header 且作用域不可删；Library Board 默认有内容、卡片轮廓清晰；Tasks 单击开抽屉、组底原地添加、列网格对齐；Inbox/Threads/Graph 计数与空态全部自洽。
 
 ### Wave 4 · 设置双轨收口 + 跨端对齐 + 补盲走查与全矩阵终验
