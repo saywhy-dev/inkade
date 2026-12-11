@@ -74,8 +74,9 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
 
   afterEach(async () => {
     if (root) {
-      act(() => {
+      await act(async () => {
         root?.unmount();
+        await flushEditorTasks();
       });
       root = null;
     }

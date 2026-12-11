@@ -151,6 +151,7 @@ function useFloatingPopoverPosition(options: {
     const virtualEl = {
       getBoundingClientRect: () => resolveHighlightAnchorRect(containerRef?.current ?? null, highlightId, anchorElement, baseRect),
     };
+    let cancelled = false;
     const update = (): void => {
       void computePosition(virtualEl, floatingEl, {
         strategy: "fixed",
@@ -158,6 +159,7 @@ function useFloatingPopoverPosition(options: {
         middleware: [offset(POPOVER_OFFSET), flip({ padding: VIEWPORT_PADDING }), shift({ padding: VIEWPORT_PADDING })],
       })
         .then(({ x, y }) => {
+          if (cancelled) return;
           setFloatingCoords({ x: Math.max(VIEWPORT_PADDING, Math.round(x)), y: Math.max(VIEWPORT_PADDING, Math.round(y)) });
         })
         .catch(() => {
@@ -165,7 +167,11 @@ function useFloatingPopoverPosition(options: {
         });
     };
     update();
-    return autoUpdate(virtualEl, floatingEl, update);
+    const stopAutoUpdate = autoUpdate(virtualEl, floatingEl, update);
+    return () => {
+      cancelled = true;
+      stopAutoUpdate();
+    };
   }, [anchorElement, containerRef, floatingRef, highlightId, open, rectHeight, rectLeft, rectTop, rectWidth]);
 
   return floatingCoords ?? initialCoords;
