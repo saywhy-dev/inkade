@@ -1,7 +1,7 @@
 import type {
   AttachmentId,
   DocumentId,
-  HighlightId,
+  EntityCommentId,
   SpaceId,
   SyncChecksumBucket,
   SyncEntityType,
@@ -30,7 +30,8 @@ export interface StoredSyncEntity<T = unknown> {
   readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly spaceId: SpaceId | null;
-  readonly documentId: DocumentId | null;
+  readonly scopeRootType: SyncEntityType | null;
+  readonly scopeRootId: string | null;
   readonly syncSeq: number;
   readonly version: number | null;
   readonly updatedAt: string;
@@ -88,6 +89,7 @@ export interface OutboxMutationRecord {
   readonly clientId: string;
   readonly clientSeq: number;
   readonly partitionKey: string;
+  readonly groupId?: string | null | undefined;
   readonly dependsOn: readonly string[];
   readonly op: SyncMutationOp;
   readonly status: OutboxMutationStatus;
@@ -176,7 +178,7 @@ export interface AutoMergeReviewRecord {
   readonly mergedVersion: number;
   readonly baseContentMarkdown: string;
   readonly mergedContentMarkdown: string;
-  readonly orphanedHighlightIds: readonly HighlightId[];
+  readonly orphanedCommentIds: readonly EntityCommentId[];
   readonly mergedAt: string;
   readonly dismissed: boolean;
 }
@@ -225,7 +227,8 @@ export interface LocalReplicaStore {
     entityType: SyncEntityType,
     filter?: {
       readonly spaceId?: SpaceId | undefined;
-      readonly documentId?: DocumentId | undefined;
+      readonly scopeRootType?: SyncEntityType | undefined;
+      readonly scopeRootId?: string | undefined;
     },
   ): Promise<StoredSyncEntity<T>[]>;
   listAllEntities(): Promise<StoredSyncEntity[]>;
@@ -233,24 +236,22 @@ export interface LocalReplicaStore {
    * Applies a monotonic batch of puts + tombstones.
    *
    * Tombstone cascade contract (identical for every implementation — Memory / SQLite /
-   * IndexedDB — so Web and Native-First Mobile never diverge):
-   * - `document` deletes the document row **and every child entity carrying its
-   *   `documentId`** (`outline_node`, `document_highlight`, `highlight_comment`,
-   *   `attachment_meta`, `document_asset`, `document_artifact`, `thread_binding`, ...).
-   * - `space` deletes the space row, every entity in that space, and the children of its documents.
-   * - `document_highlight` deletes the highlight row and its highlight comments.
-   * - every other entity type deletes exactly its own key.
+   * IndexedDB — so Web and Native-First Mobile never diverge), driven from `ENTITY_REGISTRY`:
+   * - `space`, `project`, `document`, `task`, `outline_node`, `entity_comment`, `attachment_meta`,
+   *   etc. cascade deterministically across multi-hop relations (`cascadeOnDelete`,
+   *   `scopeRootType`/`scopeRootId`, and `spaceId`) with cycle protection.
+   * - Leaf entity types delete their own key.
    *
-   * Servers only emit a single `document` tombstone when a document leaves a scope or is
-   * trashed, so implementations that skip the cascade leak orphans and permanently drift
-   * against server-side bucket checksums.
+   * Servers may emit a single root tombstone when an entity leaves a scope or is deleted,
+   * so implementations that skip transitive closure leak orphans and drift against server
+   * bucket checksums.
    */
   applyEntriesMonotonic(
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
   ): Promise<{ readonly appliedCount: number; readonly skippedStaleCount: number }>;
-  deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number>;
+  deleteByRoot(entityType: SyncEntityType, entityId: string): Promise<number>;
   deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void>;
   computeLocalBucketChecksums(
     entityTypes?: readonly SyncEntityType[],

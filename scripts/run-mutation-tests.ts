@@ -159,6 +159,33 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 60,
   },
   {
+    file: "packages/sync-engine/src/core/partitioner.ts",
+    tests: [
+      "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
+      "packages/sync-engine/src/core/wave0-sync.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
+    file: "packages/sync-engine/src/core/dependency-graph.ts",
+    tests: [
+      "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
+      "packages/sync-engine/src/core/wave0-sync.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
+    file: "packages/sync-engine/src/core/replica-consistency.ts",
+    tests: [
+      "packages/sync-engine/src/core/replica-consistency.test.ts",
+      "packages/sync-engine/src/core/replica-cascade-candidates.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
     file: "apps/server/src/lib/ssrf-fetch.ts",
     tests: [
       "apps/server/src/lib/ssrf-fetch.test.ts",

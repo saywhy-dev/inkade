@@ -51,13 +51,7 @@ function buildDirectDailyNodeInput(
     ...(input.checked !== undefined ? { checked: input.checked } : {}),
     ...(input.collapsed !== undefined ? { collapsed: input.collapsed } : {}),
     ...(input.orderKey !== undefined ? { orderKey: input.orderKey } : {}),
-    ...(input.priority !== undefined ? { priority: input.priority } : {}),
-    ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
-    ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-    ...(input.scheduledStartMin !== undefined ? { scheduledStartMin: input.scheduledStartMin } : {}),
-    ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
-    ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-    ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
+    ...(input.embeddedEntity !== undefined ? { embeddedEntity: input.embeddedEntity } : {}),
   };
 }
 
@@ -118,13 +112,7 @@ function buildOptimisticDailyNode(params: {
     authorType: "human",
     authorId: null,
     sourceBindingId: null,
-    ...(input.priority !== undefined ? { priority: input.priority } : {}),
-    ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
-    ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-    ...(input.scheduledStartMin !== undefined ? { scheduledStartMin: input.scheduledStartMin } : {}),
-    ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
-    ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-    ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
+    ...(input.embeddedEntity !== undefined ? { embeddedEntity: input.embeddedEntity } : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
     deletedAt: null,
@@ -191,7 +179,8 @@ export function useLocalFirstDailyAppend(
         await replicaStore.applyEntriesMonotonic([
           buildReplicaEntityRecord("outline_node", nodeId, optimisticNode, {
             spaceId: targetDoc?.spaceId ?? null,
-            documentId: resolvedDocId,
+            scopeRootType: "document",
+            scopeRootId: resolvedDocId,
             version: null,
             updatedAt: nowIso,
           }),

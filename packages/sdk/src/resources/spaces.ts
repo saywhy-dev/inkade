@@ -2,11 +2,8 @@ import type {
   CreateSpaceInput,
   Space,
   SpaceId,
-  SpacePropertySchema,
   SpaceSummaryResponse,
-  TemplateId,
   UpdateSpaceInput,
-  UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 
@@ -17,15 +14,6 @@ export interface SpacesResource {
   create(input: CreateSpaceInput): Promise<Space>;
   update(spaceId: SpaceId, input: UpdateSpaceInput): Promise<Space>;
   archive(spaceId: SpaceId): Promise<Space>;
-  listSchemas(): Promise<readonly SpacePropertySchema[]>;
-  getSchema(
-    spaceId: SpaceId,
-    options?: { readonly templateId?: TemplateId | undefined },
-  ): Promise<SpacePropertySchema | null>;
-  upsertSchema(
-    spaceId: SpaceId,
-    input: UpsertSpacePropertySchemaInput,
-  ): Promise<SpacePropertySchema>;
 }
 
 export function createSpacesResource(transport: InkadeHttpTransport): SpacesResource {
@@ -76,32 +64,6 @@ export function createSpacesResource(transport: InkadeHttpTransport): SpacesReso
         { method: "POST" },
       );
       return res.space;
-    },
-
-    async listSchemas() {
-      const res = await transport.requestJson<{ readonly schemas: readonly SpacePropertySchema[] }>(
-        "/api/v1/spaces/schemas",
-      );
-      return res.schemas;
-    },
-
-    async getSchema(spaceId, options) {
-      const query = buildQuery({ templateId: options?.templateId });
-      const res = await transport.requestJson<{ readonly schema: SpacePropertySchema | null }>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}/schema${query}`,
-      );
-      return res.schema;
-    },
-
-    async upsertSchema(spaceId, input) {
-      const res = await transport.requestJson<{ readonly schema: SpacePropertySchema }>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}/schema`,
-        {
-          method: "PUT",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.schema;
     },
   };
 }

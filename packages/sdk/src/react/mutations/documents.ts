@@ -26,6 +26,14 @@ export interface LinkDocumentTargetVariables {
   readonly targetDocumentId: DocumentId;
 }
 
+export interface AttestDocumentOwnerVariables {
+  readonly documentId: DocumentId;
+  readonly input?: {
+    readonly expectedVersion?: number | undefined;
+    readonly expectedContentHash?: string | undefined;
+  } | undefined;
+}
+
 export function useRestoreDocumentMutation(
   options?: InkadeMutationOptions<DocumentRecord, DocumentId>,
 ): UseMutationResult<DocumentRecord, Error, DocumentId> {
@@ -73,11 +81,13 @@ export function useRollbackAuditBatchMutation(
           ...inkadeInvalidations.outlineChanged(queryClient),
         ]);
         for (const item of data.items) {
-          queryClient.setQueryData(inkadeQueryKeys.document(item.documentId), item.document);
-          await Promise.all([
-            ...inkadeInvalidations.documentChanged(queryClient, { documentId: item.documentId }),
-            ...inkadeInvalidations.outlineChanged(queryClient, item.documentId),
-          ]);
+          if (item.document) {
+            queryClient.setQueryData(inkadeQueryKeys.document(item.document.id), item.document);
+            await Promise.all([
+              ...inkadeInvalidations.documentChanged(queryClient, { documentId: item.document.id }),
+              ...inkadeInvalidations.outlineChanged(queryClient, item.document.id),
+            ]);
+          }
         }
       },
     },
@@ -100,6 +110,28 @@ export function useLinkDocumentTargetMutation(
         }),
         ...inkadeInvalidations.outlineChanged(queryClient, variables.documentId),
       ],
+    },
+    options,
+  );
+}
+
+export function useAttestDocumentOwnerMutation(
+  options?: InkadeMutationOptions<DocumentRecord, AttestDocumentOwnerVariables>,
+): UseMutationResult<DocumentRecord, Error, AttestDocumentOwnerVariables> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, { documentId, input }) =>
+        client.documents.attestOwner(documentId, input),
+      onSuccessInvalidate: ({ data, queryClient }) => {
+        queryClient.setQueryData(inkadeQueryKeys.document(data.id), data);
+        return [
+          ...inkadeInvalidations.documentChanged(queryClient, {
+            documentId: data.id,
+            kind: data.kind,
+          }),
+          ...inkadeInvalidations.guidanceChanged(queryClient),
+        ];
+      },
     },
     options,
   );

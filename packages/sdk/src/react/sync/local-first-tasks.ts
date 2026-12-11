@@ -1,135 +1,385 @@
-import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import {
-  extractExcerpt,
-  markdownToPlainText,
-  updateMarkdownTaskLine,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
+import {
+  createClientDeterministicId,
+  ID_PREFIXES,
+  type CreateTaskInput,
   type DocumentId,
-  type DocumentRecord,
-  type TaskTargetId,
+  type EntityLinkAnchor,
+  type EntityLinkRecord,
+  type EntityLinkRelationKind,
+  type LinkId,
+  type OutlineNodeId,
+  type SyncMutationOp,
+  type TaskId,
+  type TaskRecord,
   type UpdateTaskInput,
 } from "@inkade/core";
+import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import type { InkadeMutationOptions } from "../mutations/mutation-helpers.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
-import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
-import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
+import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import {
-  applyOptimisticDocToCaches,
-  mapUpdateTaskInputToMarkdownPatch,
-} from "./sync-hook-helpers.ts";
+  applyOptimisticTaskPatch,
+  buildOptimisticTaskRecord,
+  loadExistingTask,
+  resolveTaskScopeRoot,
+  syncTaskListCaches,
+} from "./local-first-task-helpers.ts";
+import { resolveTaskStatusIdForCategory } from "./sync-hook-helpers.ts";
 
-export interface LocalFirstMarkdownTaskPatchInput {
-  readonly documentId: DocumentId;
-  readonly selector: {
-    readonly blockKey: string;
-    readonly title: string;
-    readonly lineIndex?: number | undefined;
-  };
-  readonly patch: UpdateTaskInput;
-  readonly taskId?: TaskTargetId | undefined;
+export interface LocalFirstCreateTaskInput {
+  readonly id?: TaskId | undefined;
+  readonly input: CreateTaskInput;
+  readonly groupId?: string | undefined;
 }
 
-export interface LocalFirstMarkdownTaskPatchResult {
-  readonly document: DocumentRecord | null;
+export interface LocalFirstTaskResult {
+  readonly task: TaskRecord | null;
   readonly mutationId: string | null;
 }
 
+export interface LocalFirstUpdateTaskInput {
+  readonly taskId: TaskId;
+  readonly patch: UpdateTaskInput;
+  readonly baseVersion?: number | undefined;
+  readonly groupId?: string | undefined;
+}
+
+export interface LocalFirstCompleteTaskInput {
+  readonly taskId: TaskId;
+  readonly completed?: boolean | undefined;
+  readonly baseVersion?: number | undefined;
+  readonly groupId?: string | undefined;
+}
+
+export interface LocalFirstDeleteTaskInput {
+  readonly taskId: TaskId;
+  readonly hard?: boolean | undefined;
+  readonly groupId?: string | undefined;
+}
+
+export interface LocalFirstPromoteChecklistInput {
+  readonly taskId?: TaskId | undefined;
+  readonly linkId?: LinkId | undefined;
+  readonly sourceDocumentId: DocumentId;
+  readonly outlineNodeId?: OutlineNodeId | undefined;
+  readonly relationKind?: EntityLinkRelationKind | undefined;
+  readonly anchor?: EntityLinkAnchor | null | undefined;
+  readonly input: CreateTaskInput;
+  readonly groupId?: string | undefined;
+}
+
+export interface LocalFirstPromoteChecklistResult {
+  readonly task: TaskRecord;
+  readonly link: EntityLinkRecord;
+  readonly mutationIds: readonly string[];
+}
+
+export interface UseLocalFirstTaskMutationsResult {
+  readonly create: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstCreateTaskInput>;
+  readonly update: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstUpdateTaskInput>;
+  readonly complete: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstCompleteTaskInput>;
+  readonly remove: UseMutationResult<{ readonly mutationId: string | null }, Error, LocalFirstDeleteTaskInput>;
+  readonly promoteChecklistWithLink: UseMutationResult<
+    LocalFirstPromoteChecklistResult,
+    Error,
+    LocalFirstPromoteChecklistInput
+  >;
+}
+
+interface TaskRunnerDeps {
+  readonly syncCtx: SyncEngineContextValue | null;
+  readonly client: InkadeClient | null;
+  readonly queryClient: QueryClient;
+}
+
+async function runCreateTask(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstCreateTaskInput,
+): Promise<LocalFirstTaskResult> {
+  if (!deps.syncCtx?.engine) {
+    const created = await requireInkadeClient(deps.client).tasks.create(vars.input);
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(created.id), created);
+    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, created.id));
+    return { task: created, mutationId: null };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const taskId = vars.id ?? createClientDeterministicId(ID_PREFIXES.task);
+  const nowIso = new Date().toISOString();
+  const optimistic = await buildOptimisticTaskRecord(
+    replicaStore,
+    deps.queryClient,
+    taskId,
+    vars.input,
+    nowIso,
+  );
+  if (replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", taskId, optimistic, {
+        spaceId: optimistic.spaceId,
+        ...resolveTaskScopeRoot(optimistic),
+        version: optimistic.version,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncTaskListCaches(deps.queryClient, replicaStore);
+  }
+  deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), optimistic);
+
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    { kind: "task.create", entityId: taskId, input: vars.input },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
+  return { task: optimistic, mutationId: record.mutationId };
+}
+
+async function runUpdateTask(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstUpdateTaskInput,
+): Promise<LocalFirstTaskResult> {
+  if (!deps.syncCtx?.engine) {
+    const updated = await requireInkadeClient(deps.client).tasks.update(vars.taskId, vars.patch);
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(updated.id), updated);
+    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, updated.id));
+    return { task: updated, mutationId: null };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const existingEntity = replicaStore
+    ? await replicaStore.getEntity<TaskRecord>("task", vars.taskId)
+    : null;
+  const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+  const nowIso = new Date().toISOString();
+  const updated = existing ? applyOptimisticTaskPatch(existing, vars.patch, nowIso) : null;
+
+  if (updated && replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", vars.taskId, updated, {
+        existing: existingEntity,
+        spaceId: updated.spaceId,
+        ...resolveTaskScopeRoot(updated),
+        version: updated.version,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncTaskListCaches(deps.queryClient, replicaStore);
+  }
+  if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.task(vars.taskId), updated);
+
+  const baseVersion = vars.baseVersion ?? existing?.version;
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    {
+      kind: "task.update",
+      entityId: vars.taskId,
+      ...(baseVersion !== undefined ? { baseVersion } : {}),
+      patch: vars.patch,
+    },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
+  return { task: updated, mutationId: record.mutationId };
+}
+
+async function runCompleteTask(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstCompleteTaskInput,
+): Promise<LocalFirstTaskResult> {
+  const completed = vars.completed ?? true;
+  if (!deps.syncCtx?.engine) {
+    const updated = await requireInkadeClient(deps.client).tasks.complete(vars.taskId, completed);
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(updated.id), updated);
+    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, updated.id));
+    return { task: updated, mutationId: null };
+  }
+  const replicaStore = deps.syncCtx.replicaStore;
+  const statusId = await resolveTaskStatusIdForCategory(
+    replicaStore,
+    deps.queryClient,
+    completed ? ["completed"] : ["unstarted", "backlog", "triage"],
+  );
+  return runUpdateTask(deps, {
+    taskId: vars.taskId,
+    baseVersion: vars.baseVersion,
+    groupId: vars.groupId,
+    patch: { completed, ...(statusId ? { statusId } : {}) },
+  });
+}
+
+async function runRemoveTask(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstDeleteTaskInput,
+): Promise<{ readonly mutationId: string | null }> {
+  if (!deps.syncCtx?.engine) {
+    await requireInkadeClient(deps.client).tasks.delete(vars.taskId, { hard: vars.hard });
+    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, vars.taskId));
+    return { mutationId: null };
+  }
+  const replicaStore = deps.syncCtx.replicaStore;
+  const nowIso = new Date().toISOString();
+  if (replicaStore) {
+    const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+    if (vars.hard || !existing) {
+      await replicaStore.deleteEntity("task", vars.taskId);
+    } else {
+      const trashed = { ...existing, trashedAt: nowIso, updatedAt: nowIso };
+      await replicaStore.applyEntriesMonotonic([
+        buildReplicaEntityRecord("task", vars.taskId, trashed, {
+          spaceId: trashed.spaceId,
+          ...resolveTaskScopeRoot(trashed),
+          version: trashed.version,
+          updatedAt: nowIso,
+        }),
+      ]);
+    }
+    await syncTaskListCaches(deps.queryClient, replicaStore);
+  }
+  deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.task(vars.taskId) });
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    {
+      kind: "task.delete",
+      entityId: vars.taskId,
+      ...(vars.hard !== undefined ? { hard: vars.hard } : {}),
+    },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
+  return { mutationId: record.mutationId };
+}
+
+async function runPromoteChecklistWithLink(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstPromoteChecklistInput,
+): Promise<LocalFirstPromoteChecklistResult> {
+  const relationKind = vars.relationKind ?? "derived_from";
+  const anchor: EntityLinkAnchor | null = vars.anchor ?? (vars.outlineNodeId ? { nodeId: vars.outlineNodeId } : null);
+  if (!deps.syncCtx?.engine) {
+    const client = requireInkadeClient(deps.client);
+    const createdTask = await client.tasks.create(vars.input);
+    const createdLink = await client.links.create({
+      srcType: "task",
+      srcId: createdTask.id,
+      dstType: "document",
+      dstId: vars.sourceDocumentId,
+      relationKind,
+      anchor,
+    });
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient, createdTask.id),
+      ...inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.sourceDocumentId),
+    ]);
+    return { task: createdTask, link: createdLink, mutationIds: [] };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const taskId = vars.taskId ?? createClientDeterministicId(ID_PREFIXES.task);
+  const linkId = vars.linkId ?? createClientDeterministicId(ID_PREFIXES.link);
+  const nowIso = new Date().toISOString();
+  const optimisticTask = await buildOptimisticTaskRecord(
+    replicaStore,
+    deps.queryClient,
+    taskId,
+    vars.input,
+    nowIso,
+  );
+  const optimisticLink: EntityLinkRecord = {
+    id: linkId,
+    workspaceId: optimisticTask.workspaceId,
+    srcType: "task",
+    srcId: taskId,
+    srcSpaceId: optimisticTask.spaceId,
+    dstType: "document",
+    dstId: vars.sourceDocumentId,
+    dstSpaceId: null,
+    dstUnresolvedKey: null,
+    relationKind,
+    anchor,
+    reanchorStatus: "anchored",
+    version: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", taskId, optimisticTask, {
+        spaceId: optimisticTask.spaceId,
+        ...resolveTaskScopeRoot(optimisticTask),
+        version: optimisticTask.version,
+        updatedAt: nowIso,
+      }),
+      buildReplicaEntityRecord("entity_link", linkId, optimisticLink, {
+        spaceId: optimisticTask.spaceId,
+        scopeRootType: "task",
+        scopeRootId: taskId,
+        version: 1,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncTaskListCaches(deps.queryClient, replicaStore);
+  }
+  deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), optimisticTask);
+
+  const ops: SyncMutationOp[] = [
+    { kind: "task.create", entityId: taskId, input: vars.input },
+    {
+      kind: "entity_link.create",
+      entityId: linkId,
+      input: {
+        srcType: "task",
+        srcId: taskId,
+        dstType: "document",
+        dstId: vars.sourceDocumentId,
+        relationKind,
+        anchor,
+      },
+    },
+  ];
+  const records = await deps.syncCtx.engine.enqueueMutationGroup(ops, vars.groupId);
+  return {
+    task: optimisticTask,
+    link: optimisticLink,
+    mutationIds: records.map((r) => r.mutationId),
+  };
+}
+
 /**
- * Local-first Markdown task patch hook: updates the target `- [ ]` task line optimistically in
- * `LocalReplicaStore` + `QueryClient` and enqueues `markdown_task.patch`.
+ * Local-first V2 task lifecycle mutations (`create`, `update`, `complete`, `remove`, and atomic
+ * `promoteChecklistWithLink` via `enqueueMutationGroup`).
  */
-export function useLocalFirstMarkdownTaskPatch(
-  options?: InkadeMutationOptions<
-    LocalFirstMarkdownTaskPatchResult,
-    LocalFirstMarkdownTaskPatchInput
-  >,
-): UseMutationResult<
-  LocalFirstMarkdownTaskPatchResult,
-  Error,
-  LocalFirstMarkdownTaskPatchInput
-> {
+export function useLocalFirstTaskMutations(): UseLocalFirstTaskMutationsResult {
   const syncCtx = useOptionalSyncEngine();
   const sdkCtx = useOptionalInkadeSdkContext();
   const queryClient = useQueryClient();
+  const deps: TaskRunnerDeps = { syncCtx, client: sdkCtx?.client ?? null, queryClient };
 
-  return useMutation({
+  const create = useMutation({
     networkMode: "always",
-    ...options,
-    mutationFn: async (vars): Promise<LocalFirstMarkdownTaskPatchResult> => {
-      const mdPatch = mapUpdateTaskInputToMarkdownPatch(vars.patch);
-
-      if (!syncCtx?.engine) {
-        const client = requireInkadeClient(sdkCtx?.client ?? null);
-        if (vars.taskId) {
-          const res = await client.tasks.update(vars.taskId, vars.patch);
-          await Promise.all([
-            ...inkadeInvalidations.taskChanged(queryClient),
-            ...inkadeInvalidations.documentChanged(queryClient, { documentId: vars.documentId }),
-          ]);
-          return { document: res.document ?? null, mutationId: null };
-        }
-        const doc = await client.documents.get(vars.documentId);
-        const patched = updateMarkdownTaskLine(doc.contentMarkdown, vars.selector, mdPatch);
-        const updated = patched
-          ? await client.documents.update(vars.documentId, {
-              contentMarkdown: patched.markdown,
-              expectedVersion: doc.version,
-            })
-          : doc;
-        queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-        await Promise.all([
-          ...inkadeInvalidations.taskChanged(queryClient),
-          ...inkadeInvalidations.documentChanged(queryClient, { documentId: vars.documentId }),
-        ]);
-        return { document: updated, mutationId: null };
-      }
-
-      const replicaStore = syncCtx.replicaStore;
-      const existingEntity = replicaStore
-        ? await replicaStore.getEntity<DocumentRecord>("document", vars.documentId)
-        : null;
-      const existingDoc =
-        (replicaStore ? await readReplicaDocument(replicaStore, vars.documentId) : null) ??
-        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ??
-        null;
-
-      let updatedDoc: DocumentRecord | null = existingDoc;
-      if (existingDoc) {
-        const patched = updateMarkdownTaskLine(existingDoc.contentMarkdown, vars.selector, mdPatch);
-        if (patched) {
-          const nowIso = new Date().toISOString();
-          updatedDoc = {
-            ...existingDoc,
-            contentMarkdown: patched.markdown,
-            contentText: markdownToPlainText(patched.markdown),
-            excerpt: extractExcerpt(patched.markdown),
-            updatedAt: nowIso,
-          };
-          if (replicaStore) {
-            await replicaStore.applyEntriesMonotonic([
-              buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-                existing: existingEntity,
-                spaceId: updatedDoc.spaceId,
-                documentId: updatedDoc.id,
-                version: updatedDoc.version,
-                updatedAt: nowIso,
-              }),
-            ]);
-          }
-          await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
-        }
-      }
-
-      const record = await syncCtx.engine.enqueueMutation({
-        kind: "markdown_task.patch",
-        entityId: vars.documentId,
-        selector: vars.selector,
-        patch: vars.patch,
-      });
-
-      return { document: updatedDoc, mutationId: record.mutationId };
-    },
+    mutationFn: (vars: LocalFirstCreateTaskInput) => runCreateTask(deps, vars),
   });
+  const update = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstUpdateTaskInput) => runUpdateTask(deps, vars),
+  });
+  const complete = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstCompleteTaskInput) => runCompleteTask(deps, vars),
+  });
+  const remove = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstDeleteTaskInput) => runRemoveTask(deps, vars),
+  });
+  const promoteChecklistWithLink = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstPromoteChecklistInput) => runPromoteChecklistWithLink(deps, vars),
+  });
+
+  return { create, update, complete, remove, promoteChecklistWithLink };
 }

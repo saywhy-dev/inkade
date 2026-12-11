@@ -1,4 +1,4 @@
-import { SYNC_MAX_PUSH_BATCH_SIZE, type SyncMutationOp } from "@inkade/core";
+import { SYNC_MAX_PUSH_BATCH_SIZE, syncMutationOpSchema, type SyncMutationOp } from "@inkade/core";
 import type {
   LeaderElectionEvent,
   OutboxMutationRecord,
@@ -35,7 +35,10 @@ export interface EngineContextCallbacks {
   readonly serializeOutboxOp: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly refreshState: () => Promise<void>;
   readonly flushLocalDraftsNow: () => Promise<void>;
-  readonly enqueueMutation: (op: SyncMutationOp) => Promise<OutboxMutationRecord>;
+  readonly enqueueMutation: (
+    op: SyncMutationOp,
+    options?: { readonly groupId?: string | undefined },
+  ) => Promise<OutboxMutationRecord>;
   readonly syncNow: () => Promise<void>;
 }
 
@@ -60,6 +63,7 @@ export function createEngineContext(
     lastSyncAt: null,
     lastError: null,
     quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
     cachedMeta: null,
     cachedStateSnapshot: null,
     cachedCounts: {
@@ -190,6 +194,44 @@ export async function refreshEngineState(
   }
 }
 
+async function deadLetterLegacyOutboxMutations(ctx: EngineRuntimeContext): Promise<void> {
+  const dropped = await ctx.serializeOutboxOp(async () =>
+    ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      const all = await tx.getAllMutations();
+      const legacyRecords = all.filter((m) => !syncMutationOpSchema.safeParse(m.op).success);
+      if (legacyRecords.length === 0) return 0;
+      const nowIso = ctx.nowIso();
+      for (const m of legacyRecords) {
+        await tx.deleteMutation(m.mutationId);
+        const rawKind = (m.op as { kind?: unknown }).kind;
+        const kindLabel = typeof rawKind === "string" ? rawKind : "unknown";
+        await tx.putDeadLetter({
+          mutationId: m.mutationId,
+          clientId: m.clientId,
+          clientSeq: m.clientSeq,
+          partitionKey: m.partitionKey,
+          dependsOn: m.dependsOn,
+          op: m.op,
+          errorCode: "LEGACY_OP_DROPPED",
+          errorMessage: `Dropped unsupported legacy outbox mutation: ${kindLabel}`,
+          failedAt: nowIso,
+          retryable: false,
+        });
+      }
+      return legacyRecords.length;
+    }),
+  );
+  if (dropped > 0) {
+    ctx.state.droppedLegacyMutationsCount += dropped;
+    await ctx.recordDiagnostic(
+      "warn",
+      "storage",
+      `Moved ${dropped} unsupported legacy outbox mutation(s) to dead letters on startup`,
+      { droppedLegacyMutationsCount: ctx.state.droppedLegacyMutationsCount },
+    );
+  }
+}
+
 export async function startEngineLifecycle(
   ctx: EngineRuntimeContext,
   timers: EngineTimerController,
@@ -208,6 +250,7 @@ export async function startEngineLifecycle(
     state.onlineController.abort(new Error("SyncEngine started offline"));
   }
 
+  await deadLetterLegacyOutboxMutations(ctx);
   await recoverOrphanedInFlightMutations(ctx);
   await recoverOrphanedPendingBlobs(ctx);
   state.cachedMeta = await ctx.replicaStore.getMeta();

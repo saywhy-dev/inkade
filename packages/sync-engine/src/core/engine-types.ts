@@ -127,6 +127,7 @@ export interface EngineMutableState {
   lastSyncAt: string | null;
   lastError: string | null;
   quotaDegradedLevel: 0 | 1 | 2 | 3;
+  droppedLegacyMutationsCount: number;
   cachedMeta: ReplicaSyncMeta | null;
   cachedStateSnapshot: SyncEngineState | null;
   cachedCounts: EngineCachedCounts;
@@ -171,6 +172,9 @@ export interface EngineRuntimeContext {
   stopFallbackPullTimer(): void;
   schedulePushOrPoke(): void;
   flushLocalDraftsNow(): Promise<void>;
-  enqueueMutation(op: SyncMutationOp): Promise<OutboxMutationRecord>;
+  enqueueMutation(
+    op: SyncMutationOp,
+    options?: { readonly groupId?: string | undefined },
+  ): Promise<OutboxMutationRecord>;
   callWithTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
 }

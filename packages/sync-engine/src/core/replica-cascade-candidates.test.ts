@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asEntityTagId, asSpaceId } from "@inkade/core";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { DexieReplicaStore } from "../idb/replica-db.ts";
 import { SqliteReplicaStore } from "../sqlite/replica-store.ts";
@@ -19,7 +19,8 @@ function makeDoc(spaceId: string, index: number): StoredSyncEntity[] {
       entityType: "document",
       entityId: documentId,
       spaceId: asSpaceId(spaceId),
-      documentId,
+      scopeRootType: "document",
+      scopeRootId: documentId,
       syncSeq: index * 4 + 1,
       version: 1,
       updatedAt,
@@ -30,7 +31,8 @@ function makeDoc(spaceId: string, index: number): StoredSyncEntity[] {
       entityType: "outline_node",
       entityId: `ond_${spaceId}_${index}_${suffix}`,
       spaceId: asSpaceId(spaceId),
-      documentId,
+      scopeRootType: "document",
+      scopeRootId: documentId,
       syncSeq: index * 4 + childIndex + 2,
       version: 1,
       updatedAt,
@@ -157,7 +159,7 @@ describe("tombstone cascade candidate lookups (S02-P1-2)", () => {
     db.close();
   });
 
-  test("SQLite: space tombstone still resolves the documentId-only second hop", async () => {
+  test("SQLite: space tombstone still resolves the scopeRootId second hop", async () => {
     const db = new Database(":memory:");
     const counting = createCountingExecutor(db);
     await initializeSqliteSyncSchema(counting.executor);
@@ -168,7 +170,8 @@ describe("tombstone cascade candidate lookups (S02-P1-2)", () => {
         entityType: "space",
         entityId: "spc_a",
         spaceId: asSpaceId("spc_a"),
-        documentId: null,
+        scopeRootType: "space",
+        scopeRootId: "spc_a",
         syncSeq: 1,
         version: null,
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -179,30 +182,33 @@ describe("tombstone cascade candidate lookups (S02-P1-2)", () => {
         entityType: "document",
         entityId: "doc_spc_a_0",
         spaceId: asSpaceId("spc_a"),
-        documentId: asDocumentId("doc_spc_a_0"),
+        scopeRootType: "document",
+        scopeRootId: "doc_spc_a_0",
         syncSeq: 2,
         version: 1,
         updatedAt: "2026-01-01T00:00:00.000Z",
         data: { id: "doc_spc_a_0" },
       },
       {
-        key: "highlight_comment:hlc_0",
-        entityType: "highlight_comment",
-        entityId: "hlc_0",
-        // Carries only `documentId`: reachable solely through the space second hop.
+        key: "entity_comment:cmt_0",
+        entityType: "entity_comment",
+        entityId: "cmt_0",
+        // Carries only `scopeRootType`/`scopeRootId` (spaceId = null): reachable via space hop 2.
         spaceId: null,
-        documentId: asDocumentId("doc_spc_a_0"),
+        scopeRootType: "document",
+        scopeRootId: "doc_spc_a_0",
         syncSeq: 3,
         version: 1,
         updatedAt: "2026-01-01T00:00:00.000Z",
-        data: { id: "hlc_0", highlightId: "hl_0" },
+        data: { id: "cmt_0", targetType: "document", targetId: "doc_spc_a_0" },
       },
       {
         key: "document:doc_spc_b_0",
         entityType: "document",
         entityId: "doc_spc_b_0",
         spaceId: asSpaceId("spc_b"),
-        documentId: asDocumentId("doc_spc_b_0"),
+        scopeRootType: "document",
+        scopeRootId: "doc_spc_b_0",
         syncSeq: 4,
         version: 1,
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -254,23 +260,30 @@ describe("tombstone cascade candidate lookups (S02-P1-2)", () => {
     }
   });
 
-  test("non-root tombstone types resolve without any candidate query", async () => {
+  test("leaf non-cascading tombstone types resolve without any candidate query", async () => {
     const db = new Database(":memory:");
     const counting = createCountingExecutor(db);
     await initializeSqliteSyncSchema(counting.executor);
     const replica = new SqliteReplicaStore(counting.executor, "ns_cascade_leaf");
-    const entities = seedEntities();
-    for (let offset = 0; offset < entities.length; offset += 200) {
-      await replica.applyEntriesMonotonic(entities.slice(offset, offset + 200));
-    }
-    counting.reset();
-    await replica.applyEntriesMonotonic([], [
-      { entityType: "outline_node", entityId: "ond_spc_a_0_a" },
+    const leafTagId = asEntityTagId("etg_leaf_0");
+    await replica.applyEntriesMonotonic([
+      {
+        key: `entity_tag:${leafTagId}`,
+        entityType: "entity_tag",
+        entityId: leafTagId,
+        spaceId: asSpaceId("spc_a"),
+        scopeRootType: "document",
+        scopeRootId: "doc_spc_a_0",
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { id: leafTagId, entityType: "document", entityId: "doc_spc_a_0", tagKey: "t1" },
+      },
     ]);
+    counting.reset();
+    await replica.applyEntriesMonotonic([], [{ entityType: "entity_tag", entityId: leafTagId }]);
     expect(counting.replicaRowsRead).toBe(0);
-    expect((await replica.listAllEntities()).some((row) => row.entityId === "ond_spc_a_0_a")).toBe(
-      false,
-    );
+    expect((await replica.listAllEntities()).some((row) => row.entityId === leafTagId)).toBe(false);
     db.close();
   });
 });

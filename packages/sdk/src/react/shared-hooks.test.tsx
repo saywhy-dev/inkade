@@ -3,7 +3,7 @@ import {
   asApiTokenId,
   asApprovalId,
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asSpaceId,
   asThreadBindingId,
   asUserId,
@@ -11,7 +11,7 @@ import {
   asWorkspaceInvitationId,
   cloneDefaultUserPreferences,
   type AdeThreadBinding,
-  type DocumentHighlight,
+  type EntityCommentRecord,
   type SearchHit,
   type Space,
   type UserPreferencesRecord,
@@ -43,9 +43,9 @@ import {
   useCreateWorkspaceMutation,
   useInfiniteInkadeDocuments,
   useInkadeAccountSessions,
+  useInkadeEntityComments,
   useInkadeInvitationPreview,
   useInkadeUnifiedSearch,
-  useInkadeWorkspaceHighlights,
   useInkadeWorkspaceInvitations,
   useInkadeWorkspaceMembers,
   useInkadeWorkspaces,
@@ -200,10 +200,10 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       "isOfflineOrNetworkFailure",
       "hydrateQueryClientFromReplica",
       "readReplicaDocuments",
-      "readReplicaHighlights",
+      "readReplicaEntityComments",
       "readReplicaTasks",
       "useInfiniteInkadeDocuments",
-      "useInkadeWorkspaceHighlights",
+      "useInkadeEntityComments",
       "useInkadeUnifiedSearch",
       "usePreferencesBidirectionalSync",
     ]) {
@@ -211,18 +211,12 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     }
     for (const privateOrDead of [
       "requireInkadeClient",
-      "readReplicaDocument",
-      "readReplicaSpaces",
-      "readReplicaOutlineNodes",
-      "readReplicaSavedViews",
-      "readReplicaTemplates",
-      "readReplicaDailyOutline",
       "readReplicaWorkspaceSummary",
       "hydrateDocumentListsFromReplica",
       "usePrimeQueryFromReplica",
-      "buildReplicaEntityRecord",
       "toDocumentSummary",
-      "readReplicaHighlightComments",
+      "readReplicaHighlights",
+      "useInkadeWorkspaceHighlights",
     ]) {
       expect(exportedKeys.has(privateOrDead)).toBe(false);
     }
@@ -276,8 +270,8 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     const replicaStore = new MemoryReplicaStore("test_ns");
     await replicaStore.putMeta(makeBootstrappedMeta(2));
     await replicaStore.applyEntriesMonotonic([
-      { key: `document:${doc1.id}`, entityType: "document", entityId: doc1.id, spaceId: doc1.spaceId, documentId: doc1.id, syncSeq: 1, version: 1, updatedAt: doc1.updatedAt, data: doc1 },
-      { key: `document:${doc2.id}`, entityType: "document", entityId: doc2.id, spaceId: doc2.spaceId, documentId: doc2.id, syncSeq: 2, version: 1, updatedAt: doc2.updatedAt, data: doc2 },
+      { key: `document:${doc1.id}`, entityType: "document", entityId: doc1.id, spaceId: doc1.spaceId, scopeRootType: "document", scopeRootId: doc1.id, syncSeq: 1, version: 1, updatedAt: doc1.updatedAt, data: doc1 },
+      { key: `document:${doc2.id}`, entityType: "document", entityId: doc2.id, spaceId: doc2.spaceId, scopeRootType: "document", scopeRootId: doc2.id, syncSeq: 2, version: 1, updatedAt: doc2.updatedAt, data: doc2 },
     ]);
     const offlineEngine = createOfflineEngine(replicaStore);
     const offlineClient = createInkadeClient({
@@ -316,31 +310,41 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     expect(offlineBox.current?.hasNextPage).toBe(false);
   });
 
-  test("useInkadeWorkspaceHighlights joins & filters local replica highlights offline", async () => {
+  test("useInkadeEntityComments reads & filters local replica entity comments offline", async () => {
     const spcA = asSpaceId("spc_a");
     const spcB = asSpaceId("spc_b");
     const docA = makeTestDocument({ id: asDocumentId("doc_hl_a"), spaceId: spcA, title: "Alpha Spec", tags: ["Backend"] });
     const docB = makeTestDocument({ id: asDocumentId("doc_hl_b"), spaceId: spcB, title: "Beta Notes", tags: ["Design"] });
-    const hl1: DocumentHighlight = {
-      id: asHighlightId("hl_1"), workspaceId: asWorkspaceId("ws_default"), documentId: docA.id,
-      anchorKind: "quote", quote: "Zero DOM hooks", prefixContext: "", suffixContext: "", color: "amber", noteMarkdown: "important",
-      bindingId: null, status: "open", anchorStatus: "anchored", resolvedAt: null, resolvedByType: null,
-      commentCount: 0, createdAt: "2026-12-02T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z",
+    const cmt1: EntityCommentRecord = {
+      id: asEntityCommentId("cmt_1"), workspaceId: asWorkspaceId("ws_default"), spaceId: spcA,
+      targetType: "document", targetId: docA.id, parentId: null,
+      anchorKind: "text_quote", color: "amber",
+      anchor: { quote: "Zero DOM hooks", prefixContext: "", suffixContext: "", anchorStatus: "anchored" },
+      bodyMarkdown: "important", status: "open", trustTier: "owner_authored",
+      authorType: "human", authorId: null, authorName: "Owner",
+      bindingId: null, wakeEventId: null, sentToAgentAt: null,
+      resolvedAt: null, resolvedByType: null, version: 1,
+      createdAt: "2026-12-02T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z", deletedAt: null,
     };
-    const hl2: DocumentHighlight = {
-      id: asHighlightId("hl_2"), workspaceId: asWorkspaceId("ws_default"), documentId: docB.id,
-      anchorKind: "quote", quote: "Other highlight", prefixContext: "", suffixContext: "", color: "blue", noteMarkdown: "",
-      bindingId: null, status: "resolved", anchorStatus: "anchored", resolvedAt: FIXED_TEST_ISO, resolvedByType: "human",
-      commentCount: 0, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+    const cmt2: EntityCommentRecord = {
+      id: asEntityCommentId("cmt_2"), workspaceId: asWorkspaceId("ws_default"), spaceId: spcB,
+      targetType: "document", targetId: docB.id, parentId: null,
+      anchorKind: "text_quote", color: "slate",
+      anchor: { quote: "Other note", prefixContext: "", suffixContext: "", anchorStatus: "anchored" },
+      bodyMarkdown: "", status: "resolved", trustTier: "owner_authored",
+      authorType: "human", authorId: null, authorName: "Owner",
+      bindingId: null, wakeEventId: null, sentToAgentAt: null,
+      resolvedAt: FIXED_TEST_ISO, resolvedByType: "human", version: 1,
+      createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", deletedAt: null,
     };
 
     const replicaStore = new MemoryReplicaStore("test_ns");
     await replicaStore.putMeta(makeBootstrappedMeta(4));
     await replicaStore.applyEntriesMonotonic([
-      { key: `document:${docA.id}`, entityType: "document", entityId: docA.id, spaceId: spcA, documentId: docA.id, syncSeq: 1, version: 1, updatedAt: FIXED_TEST_ISO, data: docA },
-      { key: `document:${docB.id}`, entityType: "document", entityId: docB.id, spaceId: spcB, documentId: docB.id, syncSeq: 2, version: 1, updatedAt: FIXED_TEST_ISO, data: docB },
-      { key: `document_highlight:${hl1.id}`, entityType: "document_highlight", entityId: hl1.id, spaceId: spcA, documentId: docA.id, syncSeq: 3, version: null, updatedAt: FIXED_TEST_ISO, data: hl1 },
-      { key: `document_highlight:${hl2.id}`, entityType: "document_highlight", entityId: hl2.id, spaceId: spcB, documentId: docB.id, syncSeq: 4, version: null, updatedAt: FIXED_TEST_ISO, data: hl2 },
+      { key: `document:${docA.id}`, entityType: "document", entityId: docA.id, spaceId: spcA, scopeRootType: "document", scopeRootId: docA.id, syncSeq: 1, version: 1, updatedAt: FIXED_TEST_ISO, data: docA },
+      { key: `document:${docB.id}`, entityType: "document", entityId: docB.id, spaceId: spcB, scopeRootType: "document", scopeRootId: docB.id, syncSeq: 2, version: 1, updatedAt: FIXED_TEST_ISO, data: docB },
+      { key: `entity_comment:${cmt1.id}`, entityType: "entity_comment", entityId: cmt1.id, spaceId: spcA, scopeRootType: "document", scopeRootId: docA.id, syncSeq: 3, version: 1, updatedAt: FIXED_TEST_ISO, data: cmt1 },
+      { key: `entity_comment:${cmt2.id}`, entityType: "entity_comment", entityId: cmt2.id, spaceId: spcB, scopeRootType: "document", scopeRootId: docB.id, syncSeq: 4, version: 1, updatedAt: FIXED_TEST_ISO, data: cmt2 },
     ]);
 
     const offlineEngine = createOfflineEngine(replicaStore);
@@ -349,14 +353,14 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       fetch: () => Promise.reject(new TypeError("Failed to fetch")),
     });
     const qc = makeQueryClient();
-    const resultBox: { count: number; title: string | null } = { count: -1, title: null };
+    const resultBox: { count: number; targetId: string | null } = { count: -1, targetId: null };
 
     function Harness() {
-      const q = useInkadeWorkspaceHighlights({ spaceId: spcA, tag: "backend", color: "amber", status: "open", query: "zero dom" });
+      const q = useInkadeEntityComments({ spaceId: spcA, anchorKind: "text_quote", status: "open" });
       useEffect(() => {
         if (q.data) {
-          resultBox.count = q.data.highlights.length;
-          resultBox.title = q.data.highlights[0]?.documentTitle ?? null;
+          resultBox.count = q.data.length;
+          resultBox.targetId = q.data[0]?.targetId ?? null;
         }
       }, [q.data]);
       return null;
@@ -372,8 +376,8 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       </QueryClientProvider>,
     );
 
-    await waitForCondition(() => resultBox.count === 1, { label: "filtered offline highlights" });
-    expect(resultBox.title).toBe("Alpha Spec");
+    await waitForCondition(() => resultBox.count === 1, { label: "filtered offline comments" });
+    expect(resultBox.targetId).toBe(docA.id);
   });
 
   test("useInkadeUnifiedSearch fuses remote and local hits with highlight segments", async () => {
@@ -381,8 +385,8 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     const docRemote = asDocumentId("doc_remote");
     const docLocal = asDocumentId("doc_local");
     const remoteHits: SearchHit[] = [
-      { entityType: "document", documentId: docBoth, nodeId: null, spaceId: asSpaceId("spc_1"), kind: "article", title: "Sync Engine Guide", snippet: "Offline sync engine architecture", tags: ["sync"], score: 10, updatedAt: FIXED_TEST_ISO },
-      { entityType: "document", documentId: docRemote, nodeId: null, spaceId: asSpaceId("spc_1"), kind: "article", title: "Remote Sync Note", snippet: "Server FTS hit", tags: [], score: 6, updatedAt: FIXED_TEST_ISO },
+      { entityType: "document", entityId: docBoth, documentId: docBoth, nodeId: null, spaceId: asSpaceId("spc_1"), kind: "article", title: "Sync Engine Guide", snippet: "Offline sync engine architecture", tags: ["sync"], score: 10, updatedAt: FIXED_TEST_ISO },
+      { entityType: "document", entityId: docRemote, documentId: docRemote, nodeId: null, spaceId: asSpaceId("spc_1"), kind: "article", title: "Remote Sync Note", snippet: "Server FTS hit", tags: [], score: 6, updatedAt: FIXED_TEST_ISO },
     ];
 
     const client = createInkadeClient({
@@ -552,10 +556,13 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     const tokenId = asApiTokenId("tok_1");
     const called: string[] = [];
 
+    const docId = asDocumentId("doc_1");
     const mockBinding: AdeThreadBinding = {
-      id: bindingId, workspaceId: wsId, documentId: asDocumentId("doc_1"), nodeId: null,
-      selectionAnchor: null, adeKind: "codex", externalWorkspaceId: null, externalThreadId: "thr_1",
+      id: bindingId, workspaceId: wsId, spaceId: spcId,
+      target: { entityType: "document", entityId: docId }, anchor: null,
+      adeKind: "codex", externalWorkspaceId: null, externalThreadId: "thr_1",
       deepLink: null, title: "Thread 1", status: "waiting_input", lastSummary: null,
+      activities: [], lastAckAt: null, cancelRequestedAt: null, leaseExpiresAt: null, releasedAt: null,
       unreadResult: false, lastSyncedAt: FIXED_TEST_ISO,
       pendingApproval: {
         id: asApprovalId("apr_1"),
@@ -634,7 +641,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
           await approveThread.mutateAsync({ bindingId, input: { decision: "approved" } });
           await undoThread.mutateAsync(mockBinding);
           await steerThread.mutateAsync({ bindingId, input: { text: "Keep going", mode: "interrupt" } });
-          await createToken.mutateAsync({ name: "CI", scope: { spaceIds: [], tagAllowlist: [], allowedKinds: ["article"], permission: "read", denyHardDelete: true } });
+          await createToken.mutateAsync({ name: "CI", scope: { spaceIds: [], tagAllowlist: [], allowedEntityTypes: ["document"], permission: "read", denyHardDelete: true } });
           await revokeToken.mutateAsync(tokenId);
           await createSpace.mutateAsync({ name: "Engineering" });
           await updateSpace.mutateAsync({ spaceId: spcId, input: { name: "Eng v2" } });

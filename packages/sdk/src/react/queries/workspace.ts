@@ -7,10 +7,8 @@ import type {
   SavedView,
   Space,
   SpaceId,
-  SpacePropertySchema,
   SpaceSummaryResponse,
   StorageBucketsResponse,
-  TemplateId,
   UserPreferencesRecord,
   WorkspaceSummary,
   WorkspaceTagEntry,
@@ -35,7 +33,6 @@ import { readReplicaWorkspaceSummary } from "../replica/replica-summary.ts";
 import {
   applyBaseOptions,
   nullableIdQuery,
-  nullableStringKey,
   pickDefinedFields,
   type BaseQueryOptions,
 } from "./query-helpers.ts";
@@ -92,18 +89,6 @@ export const workspaceQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.inboxFeed(pickDefinedInboxFeedQuery(query)),
       queryFn: () => client.inbox.feed(query),
-    }),
-
-  spaceSchemas: (client: InkadeClient) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.spaceSchemas(),
-      queryFn: () => client.spaces.listSchemas(),
-    }),
-
-  spaceSchema: (client: InkadeClient, spaceId: SpaceId, templateId?: TemplateId) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.spaceSchema(spaceId, templateId),
-      queryFn: () => client.spaces.getSchema(spaceId, templateId ? { templateId } : undefined),
     }),
 
   workspaceSummary: (client: InkadeClient) =>
@@ -195,31 +180,6 @@ export function useInkadeSpaces(
     fetchRemote: (client) => client.spaces.list({ includeArchived }),
     readReplica: (replicaStore) => readReplicaSpaces(replicaStore, { includeArchived }),
     shouldSeed: (spaces, hasBootstrap) => hasBootstrap || spaces.length > 0,
-  });
-}
-
-export function useInkadeSpaceSchemas(
-  options?: BaseQueryOptions,
-): UseQueryResult<readonly SpacePropertySchema[]> {
-  const client = useInkadeClient();
-  return useQuery({ ...workspaceQueryOptions.spaceSchemas(client), ...applyBaseOptions(options) });
-}
-
-export function useInkadeSpaceSchema(
-  spaceId: SpaceId | undefined,
-  templateId?: TemplateId,
-  options?: BaseQueryOptions,
-): UseQueryResult<SpacePropertySchema | null> {
-  const client = useInkadeClient();
-  return useQuery({
-    queryKey: spaceId
-      ? inkadeQueryKeys.spaceSchema(spaceId, templateId)
-      : nullableStringKey(inkadeQueryKeys.spaceSchemaPrefix(), { templateId }),
-    queryFn: () => {
-      if (!spaceId) return null;
-      return client.spaces.getSchema(spaceId, templateId ? { templateId } : undefined);
-    },
-    ...applyBaseOptions(options, Boolean(spaceId)),
   });
 }
 

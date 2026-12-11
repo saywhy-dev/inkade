@@ -35,6 +35,19 @@ export class SyncEngineOperationError extends Error {
   }
 }
 
+/** Raised when pull/bootstrap payload contains an entity type missing from the client registry. */
+export class UnknownSyncEntityTypeError extends Error {
+  readonly entityType: string;
+  readonly entityId: string;
+
+  constructor(entityType: string, entityId: string) {
+    super(`Unknown sync entity type "${entityType}" for entity ${entityId}`);
+    this.name = "UnknownSyncEntityTypeError";
+    this.entityType = entityType;
+    this.entityId = entityId;
+  }
+}
+
 export function createDiagnosticId(): string {
   return `diag_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
 }
@@ -115,7 +128,7 @@ export function buildSearchDocInputFromRecord(
   if (typeof data.id !== "string" || typeof data.spaceId !== "string") {
     return null;
   }
-  if (data.visibility === "system_hidden" || data.visibility === "tasks_inbox") {
+  if (data.visibility === "system_hidden") {
     return null;
   }
   if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) {
@@ -248,7 +261,8 @@ export function buildEngineStateSnapshot(
     prev.mergeReviewCount === state.cachedCounts.mergeReviewCount &&
     prev.lastSyncAt === state.lastSyncAt &&
     prev.lastError === state.lastError &&
-    prev.quotaDegradedLevel === state.quotaDegradedLevel
+    prev.quotaDegradedLevel === state.quotaDegradedLevel &&
+    prev.droppedLegacyMutationsCount === state.droppedLegacyMutationsCount
   ) {
     return prev;
   }
@@ -271,6 +285,7 @@ export function buildEngineStateSnapshot(
     lastSyncAt: state.lastSyncAt,
     lastError: state.lastError,
     quotaDegradedLevel: state.quotaDegradedLevel,
+    droppedLegacyMutationsCount: state.droppedLegacyMutationsCount,
   };
   state.cachedStateSnapshot = next;
   return next;

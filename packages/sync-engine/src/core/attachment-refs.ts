@@ -4,6 +4,7 @@ import {
   isPrefixedId,
   type AttachmentId,
   type DocumentId,
+  type SyncMutationOp,
 } from "@inkade/core";
 import type { LocalReplicaStore, OutboxMutationRecord } from "../types/index.ts";
 
@@ -34,72 +35,88 @@ function addIdsFromMarkdown(target: Set<AttachmentId>, markdown: unknown): void 
   }
 }
 
+type OpRefExtractor = (op: SyncMutationOp, target: Set<AttachmentId>) => void;
+
+const NOOP_REF_EXTRACTOR: OpRefExtractor = () => {};
+
+const OP_REF_EXTRACTORS: { readonly [K in SyncMutationOp["kind"]]: OpRefExtractor } = {
+  "document.create": (op, target) => {
+    const typed = op as Extract<SyncMutationOp, { kind: "document.create" }>;
+    addIdsFromMarkdown(target, typed.input.contentMarkdown);
+    for (const id of typed.referencedAttachmentIds ?? []) target.add(id);
+  },
+  "document.update_content": (op, target) => {
+    const typed = op as Extract<SyncMutationOp, { kind: "document.update_content" }>;
+    addIdsFromMarkdown(target, typed.contentMarkdown);
+    for (const id of typed.referencedAttachmentIds ?? []) target.add(id);
+  },
+  "outline.batch": (op, target) => {
+    const typed = op as Extract<SyncMutationOp, { kind: "outline.batch" }>;
+    for (const subOp of typed.operations) {
+      if (subOp.op === "create" || subOp.op === "update") {
+        addIdsFromMarkdown(target, subOp.contentMarkdown);
+        addIdsFromMarkdown(target, subOp.noteMarkdown);
+      }
+    }
+  },
+  "daily.append": (op, target) => {
+    const typed = op as Extract<SyncMutationOp, { kind: "daily.append" }>;
+    addIdsFromMarkdown(target, typed.input.contentMarkdown);
+    addIdsFromMarkdown(target, typed.input.noteMarkdown);
+  },
+  "task.create": (op, target) => {
+    addIdsFromMarkdown(target, (op as Extract<SyncMutationOp, { kind: "task.create" }>).input.descriptionMarkdown);
+  },
+  "task.update": (op, target) => {
+    addIdsFromMarkdown(target, (op as Extract<SyncMutationOp, { kind: "task.update" }>).patch.descriptionMarkdown);
+  },
+  "entity_comment.create": (op, target) => {
+    addIdsFromMarkdown(target, (op as Extract<SyncMutationOp, { kind: "entity_comment.create" }>).input.bodyMarkdown);
+  },
+  "entity_comment.update": (op, target) => {
+    addIdsFromMarkdown(target, (op as Extract<SyncMutationOp, { kind: "entity_comment.update" }>).patch.bodyMarkdown);
+  },
+  "attachment.bind_entity": (op, target) => {
+    target.add((op as Extract<SyncMutationOp, { kind: "attachment.bind_entity" }>).attachmentId);
+  },
+  "document.patch_meta": NOOP_REF_EXTRACTOR,
+  "document.trash": NOOP_REF_EXTRACTOR,
+  "document.restore": NOOP_REF_EXTRACTOR,
+  "task.delete": NOOP_REF_EXTRACTOR,
+  "project.create": NOOP_REF_EXTRACTOR,
+  "project.update": NOOP_REF_EXTRACTOR,
+  "project.delete": NOOP_REF_EXTRACTOR,
+  "project_milestone.upsert": NOOP_REF_EXTRACTOR,
+  "project_milestone.delete": NOOP_REF_EXTRACTOR,
+  "workflow_state.upsert": NOOP_REF_EXTRACTOR,
+  "workflow_state.delete": NOOP_REF_EXTRACTOR,
+  "entity_comment.delete": NOOP_REF_EXTRACTOR,
+  "entity_link.create": NOOP_REF_EXTRACTOR,
+  "entity_link.update": NOOP_REF_EXTRACTOR,
+  "entity_link.delete": NOOP_REF_EXTRACTOR,
+  "tag.attach": NOOP_REF_EXTRACTOR,
+  "tag.detach": NOOP_REF_EXTRACTOR,
+  "attachment.unbind_entity": NOOP_REF_EXTRACTOR,
+  "entity_property_schema.upsert": NOOP_REF_EXTRACTOR,
+  "entity_property_schema.delete": NOOP_REF_EXTRACTOR,
+  "space.upsert": NOOP_REF_EXTRACTOR,
+  "space.archive": NOOP_REF_EXTRACTOR,
+  "space.delete": NOOP_REF_EXTRACTOR,
+  "document_template.upsert": NOOP_REF_EXTRACTOR,
+  "document_template.delete": NOOP_REF_EXTRACTOR,
+  "saved_view.upsert": NOOP_REF_EXTRACTOR,
+  "saved_view.delete": NOOP_REF_EXTRACTOR,
+  "preferences.patch": NOOP_REF_EXTRACTOR,
+  "pdf_annotation.upsert": NOOP_REF_EXTRACTOR,
+  "pdf_annotation.delete": NOOP_REF_EXTRACTOR,
+  "tag.upsert_meta": NOOP_REF_EXTRACTOR,
+};
+
 export function collectReferencedIdsFromOp(
   op: OutboxMutationRecord["op"],
   target: Set<AttachmentId>,
 ): void {
-  switch (op.kind) {
-    case "document.create": {
-      addIdsFromMarkdown(target, op.input.contentMarkdown);
-      for (const id of op.referencedAttachmentIds ?? []) {
-        target.add(id);
-      }
-      return;
-    }
-    case "document.update_content": {
-      addIdsFromMarkdown(target, op.contentMarkdown);
-      for (const id of op.referencedAttachmentIds ?? []) {
-        target.add(id);
-      }
-      return;
-    }
-    case "outline.batch": {
-      for (const subOp of op.operations) {
-        if (subOp.op === "create" || subOp.op === "update") {
-          addIdsFromMarkdown(target, subOp.contentMarkdown);
-          addIdsFromMarkdown(target, subOp.noteMarkdown);
-        }
-      }
-      return;
-    }
-    case "daily.append": {
-      addIdsFromMarkdown(target, op.input.contentMarkdown);
-      addIdsFromMarkdown(target, op.input.noteMarkdown);
-      return;
-    }
-    case "highlight.create": {
-      addIdsFromMarkdown(target, op.input.noteMarkdown);
-      return;
-    }
-    case "highlight.patch": {
-      addIdsFromMarkdown(target, op.patch.noteMarkdown);
-      return;
-    }
-    case "highlight_comment.create": {
-      addIdsFromMarkdown(target, op.bodyMarkdown);
-      return;
-    }
-    case "document.patch_meta":
-    case "document.trash":
-    case "document.restore":
-    case "markdown_task.patch":
-    case "highlight.delete":
-    case "highlight_comment.delete":
-    case "space.upsert":
-    case "space.archive":
-    case "space.delete":
-    case "space_property_schema.upsert":
-    case "document_template.upsert":
-    case "document_template.delete":
-    case "saved_view.upsert":
-    case "saved_view.delete":
-    case "preferences.patch":
-    case "pdf_annotation.upsert":
-    case "pdf_annotation.delete":
-    case "tag.upsert_meta":
-    case "attachment.bind_document":
-      return;
-  }
+  OP_REF_EXTRACTORS[op.kind](op, target);
 }
 
 function isOutboxMutationForDoc(m: OutboxMutationRecord, docId: DocumentId): boolean {
@@ -109,20 +126,18 @@ function isOutboxMutationForDoc(m: OutboxMutationRecord, docId: DocumentId): boo
     case "document.patch_meta":
     case "document.trash":
     case "document.restore":
-    case "markdown_task.patch":
     case "outline.batch":
-      return m.op.entityId === docId;
-    case "highlight.create":
-    case "highlight.patch":
-    case "highlight.delete":
-    case "highlight_comment.create":
-    case "highlight_comment.delete":
-    case "pdf_annotation.upsert":
-    case "pdf_annotation.delete":
-    case "attachment.bind_document":
-      return m.op.documentId === docId;
     case "daily.append":
       return m.op.entityId === docId;
+    case "pdf_annotation.upsert":
+    case "pdf_annotation.delete":
+      return m.op.documentId === docId;
+    case "entity_comment.create":
+    case "tag.attach":
+    case "tag.detach":
+    case "attachment.bind_entity":
+    case "attachment.unbind_entity":
+      return m.op.targetType === "document" && m.op.targetId === docId;
     default:
       return false;
   }
@@ -138,8 +153,6 @@ export async function collectReferencedAttachmentIdsForDocument(
     .filter((m) => isOutboxMutationForDoc(m, documentId))
     .sort((a, b) => a.clientSeq - b.clientSeq);
 
-  // Determine the latest content-authoritative source for the document body:
-  // if outbox holds unpushed create/update_content/trash mutations, they supersede replica content.
   let latestContentMutation: OutboxMutationRecord | undefined;
   let trashedInOutbox = false;
   for (const m of docMutations) {
@@ -178,9 +191,9 @@ export async function collectReferencedAttachmentIdsForDocument(
     }
   }
 
-  // Also check replica outline nodes and any non-body outbox mutations targeting this document.
   const replicaNodes = await replicaStore.listEntities<Record<string, unknown>>("outline_node", {
-    documentId,
+    scopeRootType: "document",
+    scopeRootId: documentId,
   });
   for (const nodeEntity of replicaNodes) {
     if (isPlainRecord(nodeEntity.data)) {

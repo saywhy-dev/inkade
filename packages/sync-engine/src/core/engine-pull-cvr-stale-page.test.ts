@@ -3,6 +3,7 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type DocumentRecord,
   type SyncPullRequest,
   type SyncPullResponse,
@@ -57,6 +58,7 @@ function makeRevokedDocRecord(): DocumentRecord {
 function makePullResponse(overrides: Partial<SyncPullResponse>): SyncPullResponse {
   return {
     protocolVersion: 2,
+    entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     serverInstanceId: "srv_cvr",
     syncEpoch: EPOCH_OLD,
     serverCurrentSeq: 10,
@@ -75,7 +77,8 @@ const stalePutEntry = {
   op: "put",
   syncSeq: 5,
   spaceId: SPC_A,
-  documentId: REVOKED_DOC,
+  scopeRootType: "document",
+  scopeRootId: REVOKED_DOC,
   data: makeRevokedDocRecord(),
 } as const;
 
@@ -85,7 +88,8 @@ const revocationTombstone = {
   op: "del",
   syncSeq: 6,
   spaceId: SPC_A,
-  documentId: null,
+  scopeRootType: "document",
+  scopeRootId: REVOKED_DOC,
 } as const;
 
 function createTransport(handlers: {
@@ -98,6 +102,7 @@ function createTransport(handlers: {
     push: (req) =>
       Promise.resolve({
         protocolVersion: 2,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: EPOCH_OLD,
         serverCurrentSeq: 10,
         results: req.mutations.map((m) => ({
@@ -137,7 +142,6 @@ function createTransport(handlers: {
         attachment: {
           id: input.id,
           workspaceId: WS_ID,
-          documentId: input.documentId ?? null,
           mimeType: input.mimeType,
           byteSize: input.bytes.byteLength,
           sha256: input.sha256,
@@ -302,7 +306,8 @@ describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
                 op: "put",
                 syncSeq: 7,
                 spaceId: SPC_A,
-                documentId: newerDoc,
+                scopeRootType: "document",
+                scopeRootId: newerDoc,
                 data: { ...makeRevokedDocRecord(), id: newerDoc, title: "Allowed" },
               } as never,
             ],

@@ -4,26 +4,30 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type EntityType,
   type OutlineNode,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListTasksParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
-import { shouldAcceptReplicaContent } from "./replica-hydrate-freshness.ts";
-import { invalidateOnlineDerivedCaches } from "./replica-hydrate-invalidations.ts";
-import {
-  hasBootstrappedReplica,
-  readReplicaDailyOutline,
-  readReplicaHighlights,
-  readReplicaSavedViews,
-  readReplicaSpaces,
-  readReplicaTemplates,
-} from "./replica-readers.ts";
 import {
   readReplicaDocumentSnapshot,
   readReplicaOutlineSnapshot,
 } from "./replica-document-readers.ts";
+import { shouldAcceptReplicaContent } from "./replica-hydrate-freshness.ts";
+import { invalidateOnlineDerivedCaches } from "./replica-hydrate-invalidations.ts";
+import { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
+import {
+  hasBootstrappedReplica,
+  readReplicaDailyOutline,
+  readReplicaEntityComments,
+  readReplicaProjects,
+  readReplicaPropertySchemas,
+  readReplicaSavedViews,
+  readReplicaSpaces,
+  readReplicaTemplates,
+  readReplicaWorkflowStates,
+} from "./replica-readers.ts";
 import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
 import { readReplicaTasks } from "./replica-tasks.ts";
 
@@ -38,13 +42,34 @@ export interface HydrateQueryClientFromReplicaOptions {
 function isTaskListFilterQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is readonly ["inkade", "tasks", ListTasksParams] {
-  return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "tasks" && isPlainRecord(queryKey[2]);
+  return (
+    queryKey.length === 3 &&
+    queryKey[0] === "inkade" &&
+    queryKey[1] === "tasks" &&
+    isPlainRecord(queryKey[2])
+  );
 }
 
 function isTemplateListQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is readonly ["inkade", "templates", { readonly kind?: DocumentKind | undefined }] {
-  return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "templates" && isPlainRecord(queryKey[2]);
+  return (
+    queryKey.length === 3 &&
+    queryKey[0] === "inkade" &&
+    queryKey[1] === "templates" &&
+    isPlainRecord(queryKey[2])
+  );
+}
+
+function isEntityCommentsQueryKey(
+  queryKey: readonly unknown[],
+): queryKey is readonly ["inkade", "entity-comments", { readonly targetType?: EntityType; readonly targetId?: string }] {
+  return (
+    queryKey.length === 3 &&
+    queryKey[0] === "inkade" &&
+    queryKey[1] === "entity-comments" &&
+    isPlainRecord(queryKey[2])
+  );
 }
 
 function collectTargetDocumentIds(
@@ -58,12 +83,7 @@ function collectTargetDocumentIds(
     return targetDocIds;
   }
   for (const entity of docEntities) targetDocIds.add(entity.entityId as DocumentId);
-  const prefixes = [
-    inkadeQueryKeys.documentPrefix(),
-    inkadeQueryKeys.outlineNodesPrefix(),
-    inkadeQueryKeys.highlightsPrefix(),
-  ];
-  for (const prefix of prefixes) {
+  for (const prefix of [inkadeQueryKeys.documentPrefix(), inkadeQueryKeys.outlineNodesPrefix()]) {
     for (const q of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
       if (typeof q.queryKey[1] === "string") targetDocIds.add(q.queryKey[1] as DocumentId);
     }
@@ -96,12 +116,6 @@ function outlineNodeSignature(nodes: readonly OutlineNode[] | undefined): string
     .join("\n");
 }
 
-/**
- * Hydrates every targeted document, returning the ids whose cached copy actually differed from the
- * replica. That set — not "a pull happened" — drives list/revision/backlink/counter refetches, so a
- * local title save that already wrote the same version into `QueryCache` before poking sync does
- * not trigger a second round of refetches.
- */
 async function hydrateDocumentDetailsFromReplica(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore,
@@ -117,16 +131,7 @@ async function hydrateDocumentDetailsFromReplica(
     const snapshot = await readReplicaDocumentSnapshot(replicaStore, docId);
     const doc = snapshot?.document ?? null;
     if (doc) {
-      const existingCached = queryClient.getQueryData<DocumentRecord>(
-        inkadeQueryKeys.document(docId),
-      );
-      /**
-       * Strictly newer only. Equal versions can hold different content (a REST response just
-       * fetched from the server vs. a replica that has not pulled yet); accepting the replica
-       * on `>=` lets that stale copy evict the authoritative QueryCache entry, so a reload
-       * shows an older title. `version` is monotonic for every substantive write since the
-       * repository now advances it for metadata changes too.
-       */
+      const existingCached = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId));
       if (!existingCached || doc.version > existingCached.version) {
         queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
         appliedDocumentIds.add(docId);
@@ -187,9 +192,16 @@ async function hydrateDocumentDetailsFromReplica(
         }
       }
     }
-    const highlights = await readReplicaHighlights(replicaStore, docId);
-    if (hasBootstrap || highlights.length > 0 || doc !== null) {
-      queryClient.setQueryData(inkadeQueryKeys.highlights(docId), highlights, setDataOpts);
+    const comments = await readReplicaEntityComments(replicaStore, {
+      targetType: "document",
+      targetId: docId,
+    });
+    if (hasBootstrap || comments.length > 0 || doc !== null) {
+      queryClient.setQueryData(
+        inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId }),
+        comments,
+        setDataOpts,
+      );
     }
   }
   return appliedDocumentIds;
@@ -243,6 +255,13 @@ async function hydrateDailyAndOfflineDerivedCaches(
     const tasks = await readReplicaTasks(replicaStore, q.queryKey[2]);
     if (tasks !== null) queryClient.setQueryData(q.queryKey, tasks, setDataOpts);
   }
+  for (const q of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.entityCommentsPrefix() })) {
+    if (!isEntityCommentsQueryKey(q.queryKey)) continue;
+    const comments = await readReplicaEntityComments(replicaStore, q.queryKey[2]);
+    queryClient.setQueryData(q.queryKey, comments, setDataOpts);
+  }
   if (queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.workspaceSummary() })) {
     const summary = await readReplicaWorkspaceSummary(replicaStore);
     if (summary !== null) {
@@ -252,30 +271,30 @@ async function hydrateDailyAndOfflineDerivedCaches(
   return appliedDailyDocumentIds;
 }
 
-/** Bootstrap reached its final phase, so derived caches may be refetched. */
 function isReplicaSteady(
   meta: { readonly bootstrapComplete?: boolean; readonly bootstrapPhase?: string } | null,
 ): boolean {
   return meta?.bootstrapComplete === true || meta?.bootstrapPhase === "ready";
 }
 
-/**
- * Pushes fresh data from `LocalReplicaStore` into TanStack `QueryClient` and marks affected
- * queries stale without wiping cached views when offline.
- */
+/** Pushes fresh V2 data from `LocalReplicaStore` into `QueryClient` without wiping offline views. */
 export async function hydrateQueryClientFromReplica(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore,
   options: HydrateQueryClientFromReplicaOptions = {},
 ): Promise<void> {
-  const [meta, spaces, activeSpaces, savedViews, templates, docEntities] = await Promise.all([
-    replicaStore.getMeta(),
-    readReplicaSpaces(replicaStore, { includeArchived: true }),
-    readReplicaSpaces(replicaStore, { includeArchived: false }),
-    readReplicaSavedViews(replicaStore),
-    readReplicaTemplates(replicaStore),
-    replicaStore.listEntities("document"),
-  ]);
+  const [meta, spaces, activeSpaces, projects, workflowStates, propertySchemas, savedViews, templates, docEntities] =
+    await Promise.all([
+      replicaStore.getMeta(),
+      readReplicaSpaces(replicaStore, { includeArchived: true }),
+      readReplicaSpaces(replicaStore, { includeArchived: false }),
+      readReplicaProjects(replicaStore),
+      readReplicaWorkflowStates(replicaStore),
+      readReplicaPropertySchemas(replicaStore),
+      readReplicaSavedViews(replicaStore),
+      readReplicaTemplates(replicaStore),
+      replicaStore.listEntities("document"),
+    ]);
 
   const hasBootstrap = hasBootstrappedReplica(meta);
   const setDataOpts =
@@ -296,14 +315,21 @@ export async function hydrateQueryClientFromReplica(
     setListSafely(inkadeQueryKeys.spaces(false), activeSpaces);
     setListSafely(inkadeQueryKeys.spaces(true), spaces);
   }
+  if (hasBootstrap || projects.length > 0) {
+    setListSafely(inkadeQueryKeys.projects({}), projects);
+  }
+  if (hasBootstrap || workflowStates.length > 0) {
+    setListSafely(inkadeQueryKeys.workflowStates({}), workflowStates);
+  }
+  if (hasBootstrap || propertySchemas.length > 0) {
+    setListSafely(inkadeQueryKeys.propertySchemas({}), propertySchemas);
+  }
   if (hasBootstrap || savedViews.length > 0) {
     setListSafely(inkadeQueryKeys.savedViews(), savedViews);
   }
   if (hasBootstrap || templates.length > 0) {
     setListSafely(inkadeQueryKeys.templates(undefined), templates);
-    for (const q of queryClient
-      .getQueryCache()
-      .findAll({ queryKey: inkadeQueryKeys.templatesPrefix() })) {
+    for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.templatesPrefix() })) {
       if (!isTemplateListQueryKey(q.queryKey)) continue;
       const kind = q.queryKey[2].kind;
       if (kind !== undefined) {

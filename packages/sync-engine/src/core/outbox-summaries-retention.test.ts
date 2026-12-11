@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { asAttachmentId, asDocumentId, asHighlightId } from "@inkade/core";
+import { asAttachmentId, asDocumentId, asEntityCommentId } from "@inkade/core";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { refreshEngineState } from "./engine-lifecycle.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
@@ -88,7 +88,7 @@ function makeReview(index: number, overrides?: Partial<AutoMergeReviewRecord>): 
     mergedVersion: index + 1,
     baseContentMarkdown: `# base ${index} ${"x".repeat(2048)}`,
     mergedContentMarkdown: `# merged ${index} ${"y".repeat(2048)}`,
-    orphanedHighlightIds: [asHighlightId(`hl_${index}`)],
+    orphanedCommentIds: [asEntityCommentId(`cmt_${index}`)],
     mergedAt: new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString(),
     dismissed: false,
     ...overrides,
@@ -108,6 +108,7 @@ function createFakeRefreshContext(
     lastSyncAt: null,
     lastError: null,
     quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
     cachedMeta: null,
     cachedStateSnapshot: null,
     cachedCounts: {

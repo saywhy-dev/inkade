@@ -20,16 +20,22 @@ const DOCUMENT_FILTER_KEYS = [
 ] as const satisfies readonly (keyof ListDocumentsParams)[];
 
 const TASK_FILTER_KEYS = [
-  "status",
-  "sourceEngine",
   "spaceId",
-  "docId",
-  "tag",
+  "projectId",
+  "milestoneId",
+  "parentTaskId",
+  "statusId",
+  "statusCategory",
   "priority",
-  "bucket",
+  "assigneeId",
+  "delegatedBindingId",
+  "tag",
   "scheduledDate",
   "dueDate",
-  "includeAnytime",
+  "includeCompleted",
+  "includeTrashed",
+  "q",
+  "cursor",
   "limit",
   "offset",
 ] as const satisfies readonly (keyof ListTasksParams)[];

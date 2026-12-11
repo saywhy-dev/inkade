@@ -14,6 +14,13 @@ export function createDeterministicMutationId(): string {
   return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
 }
 
+/**
+ * Generates a client-unique atomic mutation group ID.
+ */
+export function createDeterministicGroupId(): string {
+  return `grp_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
+}
+
 export function unionAttachmentIds(
   a: readonly AttachmentId[] | undefined,
   b: readonly AttachmentId[] | undefined,
@@ -103,6 +110,7 @@ export function buildPendingOutboxRecord(params: {
   readonly clientId: string;
   readonly clientSeq: number;
   readonly partitionKey: string;
+  readonly groupId?: string | undefined;
   readonly dependsOn: readonly string[];
   readonly op: SyncMutationOp;
   readonly nowIso: string;
@@ -113,6 +121,7 @@ export function buildPendingOutboxRecord(params: {
     clientId: params.clientId,
     clientSeq: params.clientSeq,
     partitionKey: params.partitionKey,
+    ...(params.groupId !== undefined ? { groupId: params.groupId } : {}),
     dependsOn: params.dependsOn,
     op: params.op,
     status: "pending",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { asAttachmentId, asDocumentId, asSpaceId } from "@inkade/core";
+import { asAttachmentId, asDocumentId, asEntityAttachmentId, asSpaceId } from "@inkade/core";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import { mergePatchMetaOp } from "./compactor-merge.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
@@ -7,10 +7,11 @@ import { derivePartitionKey, getOpTier } from "./partitioner.ts";
 import type { OutboxMutationRecord } from "../types/index.ts";
 
 describe("Wave 0A sync engine extensions", () => {
-  it("routes, infers, and rewrites tag.upsert_meta and attachment.bind_document cleanly", () => {
+  it("routes, infers, and rewrites tag.upsert_meta and attachment.bind_entity cleanly", () => {
     const localDocId = asDocumentId("doc_local_1");
     const canonicalDocId = asDocumentId("doc_srv_1");
     const attId = asAttachmentId("att_1");
+    const bindId = asEntityAttachmentId("eatt_1");
 
     const tagOp = {
       kind: "tag.upsert_meta" as const,
@@ -19,22 +20,28 @@ describe("Wave 0A sync engine extensions", () => {
     };
     expect(inferSyncEntityTypeFromOp(tagOp)).toBe("workspace_tag");
     expect(derivePartitionKey(tagOp)).toBe("tag:roadmap");
-    expect(getOpTier(tagOp)).toBe(4);
+    expect(getOpTier(tagOp)).toBe(2);
 
     const bindOp = {
-      kind: "attachment.bind_document" as const,
-      entityId: attId,
-      documentId: localDocId,
+      kind: "attachment.bind_entity" as const,
+      entityId: bindId,
+      attachmentId: attId,
+      targetType: "document" as const,
+      targetId: localDocId,
+      role: "inline" as const,
     };
-    expect(inferSyncEntityTypeFromOp(bindOp)).toBe("attachment_meta");
-    expect(derivePartitionKey(bindOp)).toBe(`doc:${localDocId}`);
+    expect(inferSyncEntityTypeFromOp(bindOp)).toBe("entity_attachment");
+    expect(derivePartitionKey(bindOp)).toBe(`document:${localDocId}:att:${attId}`);
     expect(getOpTier(bindOp)).toBe(4);
 
     const rewritten = rewriteOpWithAliases(bindOp, new Map([[localDocId, canonicalDocId]]));
     expect(rewritten).toEqual({
-      kind: "attachment.bind_document",
-      entityId: attId,
-      documentId: canonicalDocId,
+      kind: "attachment.bind_entity",
+      entityId: bindId,
+      attachmentId: attId,
+      targetType: "document",
+      targetId: canonicalDocId,
+      role: "inline",
     });
 
     const createRecord: OutboxMutationRecord = {

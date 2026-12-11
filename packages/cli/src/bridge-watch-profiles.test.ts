@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
-  asDocumentId,
   asWakeEventId,
   asWorkspaceId,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
@@ -44,13 +43,18 @@ afterEach(() => {
 
 function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
   const id = overrides.id ?? asWakeEventId("wke_bridge_1");
-  const documentId = overrides.documentId ?? asDocumentId("doc_bridge_1");
+  const target = overrides.target ?? { entityType: "document", entityId: "doc_bridge_1" };
+  const targetTitle = overrides.targetTitle ?? "Spec";
   const createdAt = overrides.createdAt ?? "2026-12-01T10:00:00.000Z";
   return {
     id,
     workspaceId: asWorkspaceId("ws_default"),
-    bindingId: null,
-    documentId,
+    bindingId: overrides.bindingId ?? null,
+    target,
+    targetTitle,
+    commentId: overrides.commentId ?? null,
+    rootWakeId: overrides.rootWakeId ?? null,
+    hop: overrides.hop ?? 0,
     targetAdeKind: overrides.targetAdeKind ?? "codex",
     targetExternalThreadId: overrides.targetExternalThreadId ?? "thr_codex_1",
     targetWorkspacePath: overrides.targetWorkspacePath ?? "/repo/inkade",
@@ -60,13 +64,16 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
     summary: overrides.summary ?? "Check tests",
     formattedPromptText: overrides.formattedPromptText ?? "From: Euan (owner)\nCheck tests",
     sourcePayload: overrides.sourcePayload ?? {
-      kind: "inkade.wake.v1",
+      kind: "inkade.wake.v2",
       wakeId: id,
       reason: overrides.reason ?? "steering",
       senderKind: overrides.senderKind ?? "owner",
       senderName: overrides.senderName ?? "Euan",
-      documentId,
-      documentTitle: "Spec",
+      target,
+      targetTitle,
+      commentId: overrides.commentId ?? null,
+      rootWakeId: overrides.rootWakeId ?? null,
+      hop: overrides.hop ?? 0,
       summary: overrides.summary ?? "Check tests",
       createdAt,
     },

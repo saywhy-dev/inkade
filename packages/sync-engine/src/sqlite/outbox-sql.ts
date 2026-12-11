@@ -7,7 +7,7 @@ import type {
   SqliteExecutor,
 } from "../types/index.ts";
 
-export const SELECT_OUTBOX_MUTATION_COLUMNS = `mutation_id, client_id, client_seq, partition_key, depends_on_json, op_json,
+export const SELECT_OUTBOX_MUTATION_COLUMNS = `mutation_id, client_id, client_seq, partition_key, group_id, depends_on_json, op_json,
               status, retry_count, next_retry_at, created_at, updated_at,
               derived_from_mutation_id, sent_content_snapshot, last_error_code,
               last_error_message, conflict_detail_json`;
@@ -21,15 +21,16 @@ export async function upsertOutboxMutationSql(
 ): Promise<void> {
   await executor.run(
     `INSERT INTO local_outbox_mutations (
-       mutation_id, client_id, client_seq, partition_key, depends_on_json, op_json,
+       mutation_id, client_id, client_seq, partition_key, group_id, depends_on_json, op_json,
        status, retry_count, next_retry_at, created_at, updated_at,
        derived_from_mutation_id, sent_content_snapshot, last_error_code,
        last_error_message, conflict_detail_json
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(mutation_id) DO UPDATE SET
        client_id = excluded.client_id,
        client_seq = excluded.client_seq,
        partition_key = excluded.partition_key,
+       group_id = excluded.group_id,
        depends_on_json = excluded.depends_on_json,
        op_json = excluded.op_json,
        status = excluded.status,
@@ -47,6 +48,7 @@ export async function upsertOutboxMutationSql(
       record.clientId,
       record.clientSeq,
       record.partitionKey,
+      record.groupId ?? null,
       JSON.stringify(record.dependsOn),
       JSON.stringify(record.op),
       record.status,
@@ -119,7 +121,7 @@ export async function upsertMergeReviewSql(
   await executor.run(
     `INSERT INTO local_merge_reviews (
        id, document_id, base_version, merged_version, base_content_markdown,
-       merged_content_markdown, orphaned_highlight_ids_json, merged_at, dismissed
+       merged_content_markdown, orphaned_comment_ids_json, merged_at, dismissed
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        document_id = excluded.document_id,
@@ -127,7 +129,7 @@ export async function upsertMergeReviewSql(
        merged_version = excluded.merged_version,
        base_content_markdown = excluded.base_content_markdown,
        merged_content_markdown = excluded.merged_content_markdown,
-       orphaned_highlight_ids_json = excluded.orphaned_highlight_ids_json,
+       orphaned_comment_ids_json = excluded.orphaned_comment_ids_json,
        merged_at = excluded.merged_at,
        dismissed = excluded.dismissed`,
     [
@@ -137,7 +139,7 @@ export async function upsertMergeReviewSql(
       review.mergedVersion,
       review.baseContentMarkdown,
       review.mergedContentMarkdown,
-      JSON.stringify(review.orphanedHighlightIds),
+      JSON.stringify(review.orphanedCommentIds),
       review.mergedAt,
       review.dismissed ? 1 : 0,
     ],

@@ -1,6 +1,6 @@
 import type { EntityDeleteRef, SqliteExecutor, StoredSyncEntity } from "../types/index.ts";
 import {
-  buildCascadeCandidateFilters,
+  resolveCascadeDeleteKeysWithLoader,
   type CascadeCandidateFilter,
 } from "../core/replica-consistency.ts";
 import {
@@ -11,72 +11,82 @@ import {
 } from "./replica-mappers.ts";
 
 /**
- * Loads only the indexed candidate rows the shared pure cascade resolver can possibly need.
- *
- * The resolver is a pure function over an entity set, so it stays the single source of truth for
- * cascade semantics; the store merely supplies a superset of the rows it inspects instead of the
- * whole replica (which made a 300-tombstone page take 6 s on a 20 000-entity replica).
+ * Resolves the full transitive cascade delete set inside the caller's transaction using the
+ * shared BFS resolver and indexed SQL queries only (never full-table scans).
  */
-export async function loadCascadeCandidatesInTx(
+export function resolveCascadeDeleteKeysInTx(
   executor: SqliteExecutor,
   del: EntityDeleteRef,
-): Promise<StoredSyncEntity[]> {
-  const filters = buildCascadeCandidateFilters(del);
-  if (filters.length === 0) return [];
+): Promise<Set<string>> {
+  return resolveCascadeDeleteKeysWithLoader(del, (filters) =>
+    loadCascadeFilterBatchInTx(executor, filters),
+  );
+}
 
+async function loadCascadeFilterBatchInTx(
+  executor: SqliteExecutor,
+  filters: readonly CascadeCandidateFilter[],
+): Promise<StoredSyncEntity[]> {
   const rowsByKey = new Map<string, ReplicaEntityRow>();
+  const entityKeys: string[] = [];
+  const scopeRootIds: string[] = [];
+  const extraFilters: CascadeCandidateFilter[] = [];
+
   for (const filter of filters) {
-    await queryCascadeFilter(executor, filter, rowsByKey);
+    if (filter.entityType !== undefined && filter.entityId !== undefined) {
+      entityKeys.push(makeReplicaEntityKey(filter.entityType, filter.entityId));
+    } else if (filter.scopeRootId !== undefined) {
+      scopeRootIds.push(filter.scopeRootId);
+    } else {
+      extraFilters.push(filter);
+    }
   }
 
-  if (del.entityType === "space") {
-    // Second cascade hop: children that only carry `documentId` (spaceId = null).
-    const documentIds = [...rowsByKey.values()]
-      .filter((row) => row.entity_type === "document" && row.space_id === del.entityId)
-      .map((row) => row.entity_id);
-    for (let offset = 0; offset < documentIds.length; offset += 400) {
-      const chunk = documentIds.slice(offset, offset + 400);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const rows = await executor.all<ReplicaEntityRow>(
-        `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
-         FROM local_replica_entities
-         WHERE document_id IN (${placeholders})`,
-        chunk,
-      );
-      for (const row of rows) {
-        rowsByKey.set(row.entity_key, row);
-      }
+  for (const entityKey of entityKeys) {
+    const row = await executor.get<ReplicaEntityRow>(
+      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
+       FROM local_replica_entities
+       WHERE entity_key = ?`,
+      [entityKey],
+    );
+    if (row) rowsByKey.set(row.entity_key, row);
+  }
+
+  for (let offset = 0; offset < scopeRootIds.length; offset += 400) {
+    const chunk = scopeRootIds.slice(offset, offset + 400);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = await executor.all<ReplicaEntityRow>(
+      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
+       FROM local_replica_entities
+       WHERE scope_root_id IN (${placeholders})`,
+      chunk,
+    );
+    for (const row of rows) {
+      rowsByKey.set(row.entity_key, row);
     }
+  }
+
+  for (const filter of extraFilters) {
+    await queryExtraCascadeFilter(executor, filter, rowsByKey);
   }
 
   return [...rowsByKey.values()].map((row) => mapReplicaEntityRow(row));
 }
 
-async function queryCascadeFilter(
+async function queryExtraCascadeFilter(
   executor: SqliteExecutor,
   filter: CascadeCandidateFilter,
   rowsByKey: Map<string, ReplicaEntityRow>,
 ): Promise<void> {
   const clauses: string[] = [];
   const params: unknown[] = [];
-  if (filter.entityType !== undefined && filter.entityId !== undefined) {
-    // Primary-key probe: `entity_key` is `${entityType}:${entityId}`, so the root row is an index
-    // seek instead of an `entity_type + entity_id` table scan (no such index exists).
-    clauses.push("entity_key = ?");
-    params.push(makeReplicaEntityKey(filter.entityType, filter.entityId));
-  } else {
-    if (filter.entityType !== undefined) {
-      clauses.push("entity_type = ?");
-      params.push(filter.entityType);
-    }
-    if (filter.documentId !== undefined) {
-      clauses.push("document_id = ?");
-      params.push(filter.documentId);
-    }
-    if (filter.spaceId !== undefined) {
-      clauses.push("space_id = ?");
-      params.push(filter.spaceId);
-    }
+  if (filter.entityType !== undefined) {
+    clauses.push("entity_type = ?");
+    params.push(filter.entityType);
+  }
+  if (filter.spaceId !== undefined) {
+    clauses.push("space_id = ?");
+    params.push(filter.spaceId);
   }
   if (clauses.length === 0) return;
   const rows = await executor.all<ReplicaEntityRow>(

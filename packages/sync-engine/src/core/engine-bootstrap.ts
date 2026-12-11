@@ -1,10 +1,15 @@
 import {
+  ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPullResponse,
 } from "@inkade/core";
 import type { ReplicaSyncMeta } from "../types/index.ts";
-import { createInitialMeta, MAX_BOOTSTRAP_RESTARTS } from "./engine-helpers.ts";
+import {
+  createInitialMeta,
+  MAX_BOOTSTRAP_RESTARTS,
+  UnknownSyncEntityTypeError,
+} from "./engine-helpers.ts";
 import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
 
@@ -68,6 +73,14 @@ async function runHotBootstrapStage(
       await resetReplicaForBootstrapRetry(ctx, "Hot", res.rebootstrapReason);
       return "rebootstrap";
     }
+    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", `protocol_version:${res.protocolVersion}`);
+      return "rebootstrap";
+    }
+    if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "manifest_mismatch");
+      return "rebootstrap";
+    }
 
     if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
       await resetReplicaForBootstrapRetry(ctx, "Hot", "epoch_changed_mid_bootstrap");
@@ -81,7 +94,16 @@ async function runHotBootstrapStage(
     expectedScopeHash = res.scopeHash;
 
     lockedHotSeq = lockBootstrapStartSeq(lockedHotSeq, res);
-    const hydrated = await hydratePullEntries(ctx, res.entries);
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetReplicaForBootstrapRetry(ctx, "Hot", `unknown_entity:${err.entityType}`);
+        return "rebootstrap";
+      }
+      throw err;
+    }
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,
       scopeHash: res.scopeHash,
@@ -132,6 +154,14 @@ async function runFullBootstrapStage(
       await resetReplicaForBootstrapRetry(ctx, "Full", res.rebootstrapReason);
       return { status: "rebootstrap" };
     }
+    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", `protocol_version:${res.protocolVersion}`);
+      return { status: "rebootstrap" };
+    }
+    if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "manifest_mismatch");
+      return { status: "rebootstrap" };
+    }
 
     if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
       await resetReplicaForBootstrapRetry(ctx, "Full", "epoch_changed_between_stages");
@@ -146,7 +176,16 @@ async function runFullBootstrapStage(
 
     lockedStartSeq = lockBootstrapStartSeq(lockedStartSeq, res);
 
-    const hydrated = await hydratePullEntries(ctx, res.entries);
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetReplicaForBootstrapRetry(ctx, "Full", `unknown_entity:${err.entityType}`);
+        return { status: "rebootstrap" };
+      }
+      throw err;
+    }
     const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,

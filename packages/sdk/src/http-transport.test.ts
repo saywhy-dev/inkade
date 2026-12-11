@@ -186,7 +186,6 @@ describe("packages/sdk http-transport", () => {
     const stubAttachment: AttachmentRecord = {
       id: asAttachmentId("att_hermes_1"),
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_1"),
       filename: "diagram.png",
       mimeType: "image/png",
       byteSize: 4,

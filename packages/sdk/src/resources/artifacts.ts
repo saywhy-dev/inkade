@@ -1,4 +1,5 @@
 import type {
+  AdeThreadBinding,
   ArtifactHtmlValidationResult,
   ArtifactSandboxTicket,
   CreateDocumentArtifactInput,
@@ -7,13 +8,20 @@ import type {
   DocumentArtifactSummary,
   DocumentId,
   DocumentRecord,
+  EntityCommentRecord,
   SandboxRuntimeConfigStatus,
-  SendHighlightToAgentResult,
   SubmitArtifactCommentInput,
   UpdateDocumentArtifactInput,
   ValidateDocumentArtifactInput,
+  WakeEnvelope,
 } from "@inkade/core";
 import type { InkadeHttpTransport } from "../http-transport.ts";
+
+export interface SubmitArtifactCommentResponse {
+  readonly comment: EntityCommentRecord;
+  readonly binding?: AdeThreadBinding | null | undefined;
+  readonly wakeEvent?: WakeEnvelope | null | undefined;
+}
 
 export interface CreateDocumentArtifactResponse {
   readonly artifact: DocumentArtifact;
@@ -50,7 +58,7 @@ export interface ArtifactsResource {
   submitComment(
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
-  ): Promise<SendHighlightToAgentResult>;
+  ): Promise<SubmitArtifactCommentResponse>;
 }
 
 export function createArtifactsResource(transport: InkadeHttpTransport): ArtifactsResource {
@@ -113,7 +121,7 @@ export function createArtifactsResource(transport: InkadeHttpTransport): Artifac
       );
     },
     submitComment(artifactId, input) {
-      return transport.requestJson<SendHighlightToAgentResult>(
+      return transport.requestJson<SubmitArtifactCommentResponse>(
         `/api/v1/artifacts/${encodeURIComponent(artifactId)}/comments`,
         {
           method: "POST",

@@ -3,12 +3,12 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { act, createElement, useEffect } from "react";
 import {
-  asAttachmentId, asDocumentId, asHighlightId, asOutlineNodeId, asSpaceId, asWorkspaceId,
-  type AttachmentRecord, type InkadeEvent, type InboxFeedResponse, type OutlineNode,
-  type SpaceSummaryResponse, type WorkspaceTagEntry, type WorkspaceTagMeta,
+  asAttachmentId, asDocumentId, asEntityAttachmentId, asLinkId, asProjectId, asSpaceId, asTaskId, asWorkflowStateId, asWorkspaceId,
+  type EntityAttachmentRecord, type EntityLinkRecord, type InkadeEvent, type InboxFeedResponse,
+  type SpaceSummaryResponse, type TaskRecord, type WorkflowStateRecord, type WorkspaceTagEntry, type WorkspaceTagMeta,
 } from "@inkade/core";
 import {
-  MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, SyncEngine,
+  MemoryReplicaStore,
   type ReplicaSyncMeta,
 } from "@inkade/sync-engine";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,8 +16,8 @@ import { createInkadeClient } from "./client.ts";
 import { ENTITY_INVALIDATION_DISPATCH } from "./entity-invalidation-dispatch.ts";
 import { inkadeInvalidations } from "./query-invalidations.ts";
 import { inkadeQueryKeys } from "./query-keys.ts";
-import { InkadeSdkProvider, SyncEngineProvider, useInkadeTags } from "./react/index.ts";
-import { readReplicaWorkspaceTags } from "./react/replica/replica-readers.ts";
+import { useInkadeTags } from "./react/index.ts";
+import { readReplicaEntityLinks, readReplicaWorkspaceTags } from "./react/replica/replica-readers.ts";
 import { readReplicaTasks } from "./react/replica/replica-tasks.ts";
 import { applyInkadeEventToQueryCache } from "./react/realtime.ts";
 import {
@@ -27,6 +27,9 @@ import {
   makeTestEventBase,
 } from "./test-helpers.ts";
 
+import { InkadeSdkProvider, SyncEngineProvider } from "./react/index.ts";
+import { MemoryOutboxStore, SingleTabLeaderElector, SyncEngine } from "@inkade/sync-engine";
+
 interface CapturedRequest {
   readonly url: string;
   readonly method: string;
@@ -34,11 +37,12 @@ interface CapturedRequest {
 }
 
 describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () => {
-  test("client attachments.bindDocument, tags.*, spaces.getSummary, inbox.feed, and tasks.list(docId) call exact routes", async () => {
+  test("client entityAttachments.bind, tags.*, spaces.getSummary, inbox.feed, and tasks.list call exact routes", async () => {
     const requests: CapturedRequest[] = [];
     const docId = asDocumentId("doc_sdk_1");
     const attId = asAttachmentId("att_sdk_1");
     const spcId = asSpaceId("spc_sdk_1");
+    const prjId = asProjectId("prj_sdk_1");
 
     const mockFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url =
@@ -47,20 +51,19 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
       const bodyText = typeof init?.body === "string" ? init.body : "";
       requests.push({ url, method, bodyText });
 
-      if (url.endsWith(`/api/v1/attachments/${attId}`) && method === "PATCH") {
-        const att: AttachmentRecord = {
-          id: attId,
+      if (url.endsWith(`/api/v1/attachments/${attId}/bind`) && method === "POST") {
+        const binding: EntityAttachmentRecord = {
+          id: asEntityAttachmentId("eat_1"),
           workspaceId: asWorkspaceId("ws_default"),
-          documentId: docId,
-          filename: "file.png",
-          mimeType: "image/png",
-          byteSize: 10,
-          sha256: "abc",
-          storageKey: "att_sdk_1",
-          extractedText: "",
+          spaceId: spcId,
+          entityType: "document",
+          entityId: docId,
+          attachmentId: attId,
+          role: "inline",
           createdAt: FIXED_TEST_ISO,
+          deletedAt: null,
         };
-        return Promise.resolve(jsonResponse({ attachment: att }));
+        return Promise.resolve(jsonResponse({ binding }));
       }
       if (url.endsWith("/api/v1/tags") && method === "GET") {
         const tags: WorkspaceTagEntry[] = [
@@ -110,7 +113,7 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
           completedTaskCount: 1,
           activeThreadCount: 1,
           waitingThreadCount: 0,
-          openHighlightCount: 3,
+          openCommentCount: 3,
           pinnedDocuments: [],
         };
         return Promise.resolve(jsonResponse(summary));
@@ -119,7 +122,7 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
         const feed: InboxFeedResponse = {
           items: [],
           nextCursor: null,
-          counts: { total: 0, unread: 0, triage: 0, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
+          counts: { total: 0, unread: 0, triage: 0, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
         };
         return Promise.resolve(jsonResponse(feed));
       }
@@ -128,8 +131,12 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
 
     const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4311", fetch: mockFetch });
 
-    const bound = await client.attachments.bindDocument(attId, docId);
-    expect(bound.documentId).toBe(docId);
+    const bound = await client.entityAttachments.bind(attId, {
+      entityType: "document",
+      entityId: docId,
+      role: "inline",
+    });
+    expect(bound.entityId).toBe(docId);
 
     const tagList = await client.tags.list();
     expect(tagList[0]?.tagKey).toBe("spec");
@@ -141,26 +148,30 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
     expect(deletedTag.deleted).toBe(true);
 
     const summary = await client.spaces.getSummary(spcId);
-    expect(summary.openHighlightCount).toBe(3);
+    expect(summary.openCommentCount).toBe(3);
 
     const feed = await client.inbox.feed({ limit: 20, includeRead: true, kind: "thread_waiting" });
     expect(feed.counts.total).toBe(0);
 
-    await client.tasks.list({ docId });
+    await client.tasks.list({ projectId: prjId });
 
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
-      `PATCH http://127.0.0.1:4311/api/v1/attachments/${attId}`,
+      `POST http://127.0.0.1:4311/api/v1/attachments/${attId}/bind`,
       "GET http://127.0.0.1:4311/api/v1/tags",
       "PATCH http://127.0.0.1:4311/api/v1/tags/team%2Fspec",
       "DELETE http://127.0.0.1:4311/api/v1/tags/team%2Fspec",
       `GET http://127.0.0.1:4311/api/v1/spaces/${spcId}/summary`,
       "GET http://127.0.0.1:4311/api/v1/inbox/feed?limit=20&includeRead=true&kind=thread_waiting",
-      `GET http://127.0.0.1:4311/api/v1/tasks?docId=${docId}`,
+      `GET http://127.0.0.1:4311/api/v1/tasks?projectId=${prjId}`,
     ]);
-    expect(JSON.parse(requests[0]!.bodyText)).toEqual({ documentId: docId });
+    expect(JSON.parse(requests[0]!.bodyText)).toEqual({
+      entityType: "document",
+      entityId: docId,
+      role: "inline",
+    });
   });
 
-  test("workspace_tag SSE invalidation matches tagsChanged mutation contract and attachmentBound targets document", () => {
+  test("workspace_tag SSE invalidation matches tagsChanged mutation contract and attachmentBound targets entity", () => {
     const evtKeys: unknown[][] = [];
     const mutKeys: unknown[][] = [];
     const clientEvt = {
@@ -196,20 +207,21 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
           return Promise.resolve();
         },
       },
-      docId,
+      { entityType: "document", entityId: docId },
     );
     expect(boundKeys).toEqual([
       [...inkadeQueryKeys.attachmentsPrefix()],
+      [...inkadeQueryKeys.entityAttachmentsPrefix()],
       [...inkadeQueryKeys.document(docId)],
     ]);
   });
 
-  test("readReplicaTasks filters by docId matching either node.documentId or node.sourceDocId", async () => {
-    const store = new MemoryReplicaStore("w0_replica_docid");
+  test("readReplicaTasks filters first-class tasks purely via listEntities('task') and joins derived links", async () => {
+    const store = new MemoryReplicaStore("w0_replica_tasks");
     await store.putMeta({
       key: "primary",
       syncEpoch: "ep_1",
-      lastSeq: 3,
+      lastSeq: 4,
       scopeHash: "sc_1",
       bootstrapComplete: true,
       bootstrapPhase: "full",
@@ -227,74 +239,50 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
       kind: "article",
       title: "Source Article",
     });
-    const hostOutline = makeTestDocument({
-      id: asDocumentId("doc_host_outline"),
-      spaceId: asSpaceId("spc_inbox"),
-      kind: "outline",
-      title: "Inbox Outline",
-    });
-    const provenanceNode: OutlineNode = {
-      id: asOutlineNodeId("node_prov_1"),
-      documentId: hostOutline.id,
-      parentNodeId: null,
-      orderKey: "a0",
-      contentMarkdown: "Follow up on source article",
-      contentText: "Follow up on source article",
-      noteMarkdown: "",
-      noteText: "",
-      checked: false,
-      collapsed: false,
-      authorType: "human",
-      authorId: null,
-      sourceBindingId: null,
-      sourceDocId: sourceArticle.id,
-      sourceHighlightId: asHighlightId("hl_src_1"),
-      createdAt: FIXED_TEST_ISO,
-      updatedAt: FIXED_TEST_ISO,
-      deletedAt: null,
+    const projectId = asProjectId("prj_kernel");
+    const openStateId = asWorkflowStateId("wst_open");
+    const doneStateId = asWorkflowStateId("wst_done");
+    const openState: WorkflowStateRecord = {
+      id: openStateId, workspaceId: asWorkspaceId("ws_default"), scopeType: "workspace", scopeId: null,
+      name: "Todo", category: "unstarted", color: "slate", position: 0, isDefault: true,
+      createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO,
+    };
+    const doneState: WorkflowStateRecord = {
+      id: doneStateId, workspaceId: asWorkspaceId("ws_default"), scopeType: "workspace", scopeId: null,
+      name: "Done", category: "completed", color: "emerald", position: 1, isDefault: false,
+      createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO,
+    };
+    const taskOpen: TaskRecord = {
+      id: asTaskId("tsk_prov_1"), workspaceId: asWorkspaceId("ws_default"), spaceId: asSpaceId("spc_inbox"),
+      projectId, milestoneId: null, parentTaskId: null, treeDepth: 0, sequenceNumber: 1, taskKey: "KRN-1",
+      orderKey: "a0", title: "Follow up on source article", descriptionMarkdown: "", descriptionText: "",
+      statusId: openStateId, cancelRevertStatusId: null, priority: "p1", assigneeId: null,
+      delegatedBindingId: null, reporterId: null, estimate: null, scheduledDate: null, scheduledSlot: null,
+      scheduledStartMin: null, durationMin: null, dueDate: null, dueTimeMin: null, timezone: "UTC",
+      recurrenceRule: null, recurrenceMode: "schedule", spawnedNextTaskId: null, sourceKind: "native",
+      trustTier: "owner_authored", properties: null, tags: ["urgent"], version: 1,
+      completedAt: null, canceledAt: null, trashedAt: null, createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO,
+    };
+    const derivedLink: EntityLinkRecord = {
+      id: asLinkId("lnk_1"), workspaceId: asWorkspaceId("ws_default"),
+      srcType: "task", srcId: taskOpen.id, srcSpaceId: taskOpen.spaceId,
+      dstType: "document", dstId: sourceArticle.id, dstSpaceId: sourceArticle.spaceId,
+      dstUnresolvedKey: null, relationKind: "derived_from", anchor: null, reanchorStatus: "anchored",
+      version: 1, createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO,
     };
 
     await store.applyEntriesMonotonic([
-      {
-        key: `document:${sourceArticle.id}`,
-        entityType: "document",
-        entityId: sourceArticle.id,
-        spaceId: sourceArticle.spaceId,
-        documentId: sourceArticle.id,
-        syncSeq: 1,
-        version: 1,
-        updatedAt: FIXED_TEST_ISO,
-        data: sourceArticle,
-      },
-      {
-        key: `document:${hostOutline.id}`,
-        entityType: "document",
-        entityId: hostOutline.id,
-        spaceId: hostOutline.spaceId,
-        documentId: hostOutline.id,
-        syncSeq: 2,
-        version: 1,
-        updatedAt: FIXED_TEST_ISO,
-        data: hostOutline,
-      },
-      {
-        key: `outline_node:${provenanceNode.id}`,
-        entityType: "outline_node",
-        entityId: provenanceNode.id,
-        spaceId: hostOutline.spaceId,
-        documentId: hostOutline.id,
-        syncSeq: 3,
-        version: null,
-        updatedAt: FIXED_TEST_ISO,
-        data: provenanceNode,
-      },
+      { key: `workflow_state:${openState.id}`, entityType: "workflow_state", entityId: openState.id, spaceId: null, scopeRootType: "workspace", scopeRootId: openState.workspaceId, syncSeq: 1, version: null, updatedAt: FIXED_TEST_ISO, data: openState },
+      { key: `workflow_state:${doneState.id}`, entityType: "workflow_state", entityId: doneState.id, spaceId: null, scopeRootType: "workspace", scopeRootId: doneState.workspaceId, syncSeq: 2, version: null, updatedAt: FIXED_TEST_ISO, data: doneState },
+      { key: `task:${taskOpen.id}`, entityType: "task", entityId: taskOpen.id, spaceId: taskOpen.spaceId, scopeRootType: "project", scopeRootId: projectId, syncSeq: 3, version: 1, updatedAt: FIXED_TEST_ISO, data: taskOpen },
+      { key: `entity_link:${derivedLink.id}`, entityType: "entity_link", entityId: derivedLink.id, spaceId: taskOpen.spaceId, scopeRootType: "task", scopeRootId: taskOpen.id, syncSeq: 4, version: 1, updatedAt: FIXED_TEST_ISO, data: derivedLink },
     ]);
 
-    const bySourceDoc = await readReplicaTasks(store, { docId: sourceArticle.id });
-    expect(bySourceDoc?.map((t) => t.node.id)).toEqual([provenanceNode.id]);
+    const byProject = await readReplicaTasks(store, { projectId, priority: "p1", tag: "urgent" });
+    expect(byProject?.map((t) => t.id)).toEqual([taskOpen.id]);
 
-    const byHostDoc = await readReplicaTasks(store, { docId: hostOutline.id });
-    expect(byHostDoc?.map((t) => t.node.id)).toEqual([provenanceNode.id]);
+    const links = await readReplicaEntityLinks(store, { srcType: "task", srcId: taskOpen.id, relationKind: "derived_from" });
+    expect(links.map((l) => l.dstId)).toEqual([sourceArticle.id]);
   });
 
   const domCleanups: Array<() => Promise<void>> = [];
@@ -322,8 +310,8 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
     ];
     let seq = 1;
     await store.applyEntriesMonotonic([
-      ...tagMetas.map((m) => ({ key: `workspace_tag:${m.tagKey}`, entityType: "workspace_tag" as const, entityId: m.tagKey, spaceId: null, documentId: null, syncSeq: seq++, version: null, updatedAt: FIXED_TEST_ISO, data: m })),
-      ...docs.map((d) => ({ key: `document:${d.id}`, entityType: "document" as const, entityId: d.id, spaceId: d.spaceId, documentId: d.id, syncSeq: seq++, version: 1, updatedAt: FIXED_TEST_ISO, data: d })),
+      ...tagMetas.map((m) => ({ key: `workspace_tag:${m.tagKey}`, entityType: "workspace_tag" as const, entityId: m.tagKey, spaceId: null, scopeRootType: "workspace" as const, scopeRootId: wsId, syncSeq: seq++, version: null, updatedAt: FIXED_TEST_ISO, data: m })),
+      ...docs.map((d) => ({ key: `document:${d.id}`, entityType: "document" as const, entityId: d.id, spaceId: d.spaceId, scopeRootType: "document" as const, scopeRootId: d.id, syncSeq: seq++, version: 1, updatedAt: FIXED_TEST_ISO, data: d })),
     ]);
 
     const direct = await readReplicaWorkspaceTags(store);

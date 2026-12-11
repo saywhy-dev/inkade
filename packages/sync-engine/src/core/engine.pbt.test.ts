@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
   asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
@@ -31,7 +31,7 @@ type SimOpStep =
   | { readonly kind: "doc.create"; readonly docSlot: 0 | 1 | 2; readonly spaceSlot: 0 | 1; readonly isDaily: boolean }
   | { readonly kind: "doc.update"; readonly docSlot: 0 | 1 | 2; readonly line: string; readonly section: 0 | 1 }
   | { readonly kind: "doc.patch_meta"; readonly docSlot: 0 | 1 | 2; readonly title: string }
-  | { readonly kind: "hl.create"; readonly docSlot: 0 | 1 | 2 }
+  | { readonly kind: "comment.create"; readonly docSlot: 0 | 1 | 2; readonly spaceSlot: 0 | 1 }
   | { readonly kind: "outline.batch"; readonly docSlot: 0 | 1 | 2; readonly text: string }
   | { readonly kind: "push_step"; readonly crashOnSettle: boolean; readonly serverOutcome: "applied" | "merged" | "conflict" | "redirected" }
   | { readonly kind: "resolve_conflicts"; readonly mode: "keep_local" | "accept_server" };
@@ -59,8 +59,9 @@ const simStepArb: fc.Arbitrary<SimOpStep> = fc.oneof(
     title: fc.stringMatching(/^T[a-z0-9]{1,8}$/),
   }),
   fc.record({
-    kind: fc.constant("hl.create" as const),
+    kind: fc.constant("comment.create" as const),
     docSlot: fc.constantFrom(0 as const, 1 as const, 2 as const),
+    spaceSlot: fc.constantFrom(0 as const, 1 as const),
   }),
   fc.record({
     kind: fc.constant("outline.batch" as const),
@@ -284,7 +285,8 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
             entityType: "document",
             entityId: docs[0],
             spaceId: spaces[0],
-            documentId: docs[0],
+            scopeRootType: "document",
+            scopeRootId: docs[0],
             syncSeq: 1,
             version: 1,
             updatedAt: "2026-12-07T00:00:00.000Z",
@@ -361,7 +363,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                   entityType: "document",
                   entityId: m.op.entityId,
                   canonicalEntityId: canonicalDaily,
-                  canonicalDocumentId: canonicalDaily,
                   entity: {
                     id: target.id,
                     workspaceId: WS_ID,
@@ -391,7 +392,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                     status: "applied",
                     entityType: "document",
                     canonicalEntityId: existing.id,
-                    canonicalDocumentId: existing.id,
                     newVersion: existing.version,
                     syncSeq: serverSeq,
                   };
@@ -412,7 +412,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                     status: "applied",
                     entityType: "document",
                     canonicalEntityId: created.id,
-                    canonicalDocumentId: created.id,
                     newVersion: 1,
                     syncSeq: serverSeq,
                     entity: {
@@ -477,7 +476,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                   status: "applied",
                   entityType: "document",
                   canonicalEntityId: sdoc.id,
-                  canonicalDocumentId: sdoc.id,
                   newVersion: sdoc.version,
                   syncSeq: serverSeq,
                   entity: {
@@ -514,7 +512,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                     status: "merged",
                     entityType: "document",
                     canonicalEntityId: sdoc.id,
-                    canonicalDocumentId: sdoc.id,
                     newVersion: sdoc.version,
                     syncSeq: serverSeq,
                     entity: {
@@ -543,7 +540,7 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                       mergedVersion: sdoc.version,
                       mergedByAgentOrMultiSection: true,
                       autoMergedSections: merged.autoMergedSections,
-                      orphanedHighlightIds: [],
+                      orphanedCommentIds: [],
                       mergedAt: "2026-12-07T00:00:00.000Z",
                     },
                   };
@@ -552,7 +549,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                     mutationId: m.mutationId,
                     status: "conflict",
                     canonicalEntityId: sdoc.id,
-                    canonicalDocumentId: sdoc.id,
                     conflict: {
                       reason: merged.reason,
                       baseVersion: m.op.baseVersion,
@@ -578,7 +574,6 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
                   status: "applied",
                   entityType: "document",
                   canonicalEntityId: sdoc.id,
-                  canonicalDocumentId: sdoc.id,
                   newVersion: sdoc.version,
                   syncSeq: serverSeq,
                   entity: {
@@ -742,15 +737,21 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
               nowIso,
               nowMs,
             });
-          } else if (step.kind === "hl.create") {
+          } else if (step.kind === "comment.create") {
+            const cmtId = asEntityCommentId(`cmt_01ARZ3NDEKTSV4RRFFQ69${String(opCounter).padStart(5, "0")}`);
             await enqueueWithCompaction(outbox, {
               clientId: "cli_pbt",
               op: {
-                kind: "highlight.create",
-                entityId: asHighlightId(`hl_01ARZ3NDEKTSV4RRFFQ69${String(opCounter).padStart(5, "0")}`),
-                documentId: docs[step.docSlot],
-                baseDocVersion: 1,
-                input: { quote: "Title" },
+                kind: "entity_comment.create",
+                entityId: cmtId,
+                targetType: "document",
+                targetId: docs[step.docSlot],
+                spaceId: spaces[step.spaceSlot],
+                input: {
+                  targetType: "document",
+                  targetId: docs[step.docSlot],
+                  bodyMarkdown: "Comment body",
+                },
               },
               nowIso,
               nowMs,

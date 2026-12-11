@@ -12,19 +12,8 @@ import {
   isStoredOutlineNode,
 } from "./replica-reader-primitives.ts";
 
-/**
- * Document and outline-node replica readers.
- *
- * They live apart from {@link ./replica-readers.ts} because both sides need the same row guards,
- * and the hydration freshness rules need the replica provenance (`syncSeq`) these readers expose.
- */
-
 export interface ReplicaDocumentSnapshot {
   readonly document: DocumentRecord;
-  /**
-   * Server sequence this row was pulled at. `0` marks an optimistic local write that the server
-   * has not acknowledged yet, so it must never outrank a server-fetched QueryCache entry.
-   */
   readonly syncSeq: number;
 }
 
@@ -65,15 +54,22 @@ function sortOutlineNodes(nodes: readonly OutlineNode[]): OutlineNode[] {
   });
 }
 
-/** Reads active outline nodes for a document sorted by `(orderKey ASC, id ASC)`. */
+/** Reads active outline nodes for a document using V2 `scopeRootType`/`scopeRootId` filter. */
 export async function readReplicaOutlineNodes(
   replicaStore: LocalReplicaStore,
   documentId: DocumentId,
 ): Promise<OutlineNode[]> {
-  const entities = await replicaStore.listEntities("outline_node", { documentId });
+  const entities = await replicaStore.listEntities("outline_node", {
+    scopeRootType: "document",
+    scopeRootId: documentId,
+  });
   const nodes: OutlineNode[] = [];
   for (const entity of entities) {
-    if (isStoredOutlineNode(entity.data) && entity.data.deletedAt === null) {
+    if (
+      isStoredOutlineNode(entity.data) &&
+      entity.data.documentId === documentId &&
+      entity.data.deletedAt === null
+    ) {
       nodes.push(entity.data);
     }
   }
@@ -82,24 +78,10 @@ export async function readReplicaOutlineNodes(
 
 export interface ReplicaOutlineSnapshot {
   readonly nodes: OutlineNode[];
-  /**
-   * Whether the row set (document row or any outline node, including tombstones) was pulled from
-   * the server (`syncSeq > 0`).
-   *
-   * A server-sourced set is authoritative for its document version: it is the node tree the server
-   * holds, so it may legitimately be *smaller* than the QueryCache copy (remote deletion) or hold
-   * different text at the same version (remote in-place edit). A purely optimistic local set
-   * (`syncSeq === 0`) carries no such guarantee and keeps the legacy monotonic admission rules.
-   */
   readonly serverAuthoritative: boolean;
 }
 
-/**
- * Reads a document's outline node set together with its server-authority marker.
- *
- * Pass the document row's `syncSeq` when the caller already read it (hydration always has), so the
- * node read is the only storage hit.
- */
+/** Reads a document's outline node set together with its server-authority marker. */
 export async function readReplicaOutlineSnapshot(
   replicaStore: LocalReplicaStore,
   documentId: DocumentId,
@@ -109,13 +91,20 @@ export async function readReplicaOutlineSnapshot(
     documentSyncSeq !== undefined
       ? Promise.resolve(documentSyncSeq)
       : replicaStore.getEntity("document", documentId).then((entity) => entity?.syncSeq ?? 0),
-    replicaStore.listEntities("outline_node", { documentId }),
+    replicaStore.listEntities("outline_node", {
+      scopeRootType: "document",
+      scopeRootId: documentId,
+    }),
   ]);
   const nodes: OutlineNode[] = [];
   let serverAuthoritative = resolvedDocSyncSeq > 0;
   for (const entity of entities) {
     if (entity.syncSeq > 0) serverAuthoritative = true;
-    if (isStoredOutlineNode(entity.data) && entity.data.deletedAt === null) {
+    if (
+      isStoredOutlineNode(entity.data) &&
+      entity.data.documentId === documentId &&
+      entity.data.deletedAt === null
+    ) {
       nodes.push(entity.data);
     }
   }

@@ -54,11 +54,11 @@ export async function settleMergedInTx(
     result.newVersion ??
     (typeof entityRecord?.version === "number" ? entityRecord.version : baseVersion + 1);
   const rawDocId =
-    result.canonicalDocumentId ??
     result.mergeReview?.documentId ??
+    result.canonicalEntityId ??
     (mutation.op.kind === "document.update_content" ? mutation.op.entityId : result.entityId);
   const documentId = asDocumentId(rawDocId ?? mutation.op.entityId);
-  const orphanedHighlightIds = result.mergeReview?.orphanedHighlightIds ?? [];
+  const orphanedCommentIds = result.mergeReview?.orphanedCommentIds ?? [];
 
   const review: AutoMergeReviewRecord = {
     id: createAutoMergeReviewId(),
@@ -67,7 +67,7 @@ export async function settleMergedInTx(
     mergedVersion,
     baseContentMarkdown: baseContentSnapshot,
     mergedContentMarkdown,
-    orphanedHighlightIds,
+    orphanedCommentIds,
     mergedAt: result.mergeReview?.mergedAt ?? nowIso,
     dismissed: false,
   };
@@ -78,7 +78,7 @@ export async function settleMergedInTx(
     expectedBaseSha256: sha256Hex(baseContentSnapshot),
     mergedContentMarkdown,
     mergedVersion,
-    orphanedHighlightIds,
+    orphanedCommentIds,
   };
 
   for (const m of all) {
@@ -144,7 +144,7 @@ export async function settleConflictInTx(
   const targetEntityId =
     mutation.op.kind === "document.update_content"
       ? mutation.op.entityId
-      : asDocumentId(result.canonicalDocumentId ?? mutation.op.entityId);
+      : asDocumentId(result.canonicalEntityId ?? mutation.op.entityId);
 
   const queuedFollowup = all.find(
     (m): m is OutboxMutationRecord & {

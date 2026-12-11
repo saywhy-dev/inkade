@@ -1,4 +1,8 @@
 import {
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  asTaskId,
   truncateText,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -7,22 +11,34 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type EntityCommentId,
+  type EntityRef,
   type MatchedProjectScopeRule,
   type OutlineNode,
   type OutlineNodeId,
+  type ProjectId,
+  type ProjectRecord,
   type ProjectScopeRule,
   type ProjectScopeRuleCandidate,
+  type SelectionAnchor,
   type SpaceId,
+  type TaskId,
+  type TaskRecord,
   type ThreadBindingId,
 } from "@inkade/core";
 import { buildDispatchPrompt, type DispatchReferenceContext } from "./prompts.ts";
 import { truncateAssistantSummary } from "./thread-sync-patch.ts";
 
 const MAX_DERIVED_BINDING_TITLE_CHARS = 80;
-const MAX_ARTICLE_TITLE_CHARS = 300;
-const DEFAULT_REPLY_NODE_MAX_CHARS = 1_500;
 
-export interface AdeKitDocumentStore {
+export {
+  appendThreadReplyToOutline,
+  saveThreadReplyAsArticle,
+  type AppendReplyToOutlineInput,
+  type SaveReplyAsArticleInput,
+} from "./dispatch-publish.ts";
+
+export interface AdeKitEntityStore {
   readonly documents: {
     get(documentId: DocumentId): Promise<DocumentRecord>;
     create(input: {
@@ -38,6 +54,12 @@ export interface AdeKitDocumentStore {
     list(documentId: DocumentId): Promise<readonly OutlineNode[]>;
     create(input: CreateOutlineNodeInput): Promise<OutlineNode>;
   };
+  readonly tasks?: {
+    get(taskId: TaskId): Promise<TaskRecord>;
+  } | undefined;
+  readonly projects?: {
+    get(projectId: ProjectId): Promise<ProjectRecord>;
+  } | undefined;
   readonly threadBindings: {
     claim(bindingId: ThreadBindingId, input: ClaimThreadBindingInput): Promise<AdeThreadBinding>;
   };
@@ -47,6 +69,60 @@ export interface OutlineNodeHierarchy {
   readonly node: OutlineNode | null;
   readonly ancestors: readonly OutlineNode[];
   readonly children: readonly OutlineNode[];
+}
+
+export interface ParsedBindingAnchor {
+  readonly documentId: DocumentId | null;
+  readonly nodeId: OutlineNodeId | null;
+  readonly commentId: EntityCommentId | null;
+  readonly selectionAnchor: SelectionAnchor | null;
+}
+
+/**
+ * Safely extracts optional document/node/comment/selection anchor metadata from a binding's JSON anchor.
+ */
+export function parseBindingAnchor(
+  anchor: Readonly<Record<string, unknown>> | null | undefined,
+): ParsedBindingAnchor {
+  if (!anchor || typeof anchor !== "object") {
+    return { documentId: null, nodeId: null, commentId: null, selectionAnchor: null };
+  }
+  const documentId =
+    typeof anchor.documentId === "string" && anchor.documentId.length > 0
+      ? asDocumentId(anchor.documentId)
+      : null;
+  const nodeId =
+    typeof anchor.nodeId === "string" && anchor.nodeId.length > 0
+      ? asOutlineNodeId(anchor.nodeId)
+      : null;
+  const commentId =
+    typeof anchor.commentId === "string" && anchor.commentId.length > 0
+      ? (anchor.commentId as EntityCommentId)
+      : null;
+
+  const rawSelection =
+    anchor.selectionAnchor && typeof anchor.selectionAnchor === "object"
+      ? (anchor.selectionAnchor as Record<string, unknown>)
+      : typeof anchor.quote === "string"
+        ? anchor
+        : null;
+  const selectionAnchor: SelectionAnchor | null =
+    rawSelection && typeof rawSelection.quote === "string" && rawSelection.quote.length > 0
+      ? {
+          quote: rawSelection.quote,
+          ...(typeof rawSelection.headingSlug === "string" && rawSelection.headingSlug.length > 0
+            ? { headingSlug: rawSelection.headingSlug }
+            : {}),
+          ...(typeof rawSelection.startOffset === "number"
+            ? { startOffset: rawSelection.startOffset }
+            : {}),
+          ...(typeof rawSelection.endOffset === "number"
+            ? { endOffset: rawSelection.endOffset }
+            : {}),
+        }
+      : null;
+
+  return { documentId, nodeId, commentId, selectionAnchor };
 }
 
 /**
@@ -87,9 +163,29 @@ export function buildOutlineHierarchy(
 export interface QueuedClaimPromptInput {
   readonly binding: Pick<
     AdeThreadBinding,
-    "id" | "title" | "lastSummary" | "selectionAnchor" | "documentId" | "nodeId"
+    "id" | "spaceId" | "target" | "targetTitle" | "anchor" | "title" | "lastSummary"
   >;
-  readonly document: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "title" | "dailyDate">;
+  readonly document?: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "title" | "dailyDate"> | null | undefined;
+  readonly task?:
+    | Pick<
+        TaskRecord,
+        | "id"
+        | "spaceId"
+        | "projectId"
+        | "taskKey"
+        | "title"
+        | "descriptionMarkdown"
+        | "assigneeId"
+        | "delegatedBindingId"
+        | "dueDate"
+        | "scheduledDate"
+      >
+    | null
+    | undefined;
+  readonly project?:
+    | Pick<ProjectRecord, "id" | "spaceId" | "slug" | "keyPrefix" | "name" | "summary" | "status">
+    | null
+    | undefined;
   readonly node?: Pick<OutlineNode, "id" | "contentMarkdown" | "checked"> | null | undefined;
   readonly ancestors?: readonly Pick<OutlineNode, "id" | "contentMarkdown">[] | undefined;
   readonly children?: readonly Pick<OutlineNode, "id" | "contentMarkdown">[] | undefined;
@@ -112,6 +208,8 @@ export function buildQueuedClaimPrompt(input: QueuedClaimPromptInput): string {
   const {
     binding,
     document,
+    task,
+    project,
     node,
     ancestors,
     children,
@@ -119,6 +217,7 @@ export function buildQueuedClaimPrompt(input: QueuedClaimPromptInput): string {
     projectRule,
     extraInstructions,
   } = input;
+  const anchorMeta = parseBindingAnchor(binding.anchor);
   const combinedExtra = [
     binding.lastSummary && binding.lastSummary !== node?.contentMarkdown
       ? `Queued note: ${binding.lastSummary}`
@@ -129,11 +228,17 @@ export function buildQueuedClaimPrompt(input: QueuedClaimPromptInput): string {
     .join(" | ");
 
   return buildDispatchPrompt({
-    document,
+    target: binding.target,
+    targetTitle: binding.targetTitle ?? binding.title,
+    spaceId: binding.spaceId,
+    commentId: anchorMeta.commentId,
+    document: document ?? null,
+    task: task ?? null,
+    project: project ?? null,
     node: node ?? null,
     ancestors,
     children,
-    selectionAnchor: binding.selectionAnchor ?? null,
+    selectionAnchor: anchorMeta.selectionAnchor,
     references,
     projectRule: projectRule ?? null,
     ...(combinedExtra ? { extraInstructions: combinedExtra } : {}),
@@ -156,27 +261,70 @@ export interface ClaimQueuedBindingOptions<
   readonly extraInstructions?: string | undefined;
   readonly references?: readonly DispatchReferenceContext[] | undefined;
   readonly fallbackDocument?: DocumentRecord | undefined;
+  readonly fallbackTask?: TaskRecord | undefined;
+  readonly fallbackProject?: ProjectRecord | undefined;
 }
 
 export interface ClaimQueuedBindingContext<
   TRule extends ProjectScopeRuleCandidate = ProjectScopeRuleCandidate,
 > {
   readonly binding: AdeThreadBinding;
-  readonly document: DocumentRecord;
+  readonly target: EntityRef;
+  readonly document: DocumentRecord | null;
+  readonly task: TaskRecord | null;
+  readonly project: ProjectRecord | null;
   readonly node: OutlineNode | null;
   readonly prompt: string;
   readonly title: string;
   readonly matchedRule: MatchedProjectScopeRule<TRule> | null;
 }
 
+async function resolveBindingTargetRecords(
+  store: Pick<AdeKitEntityStore, "documents" | "outlineNodes" | "tasks" | "projects">,
+  binding: AdeThreadBinding,
+  options: ClaimQueuedBindingOptions<ProjectScopeRuleCandidate>,
+): Promise<{
+  document: DocumentRecord | null;
+  task: TaskRecord | null;
+  project: ProjectRecord | null;
+  hierarchy: OutlineNodeHierarchy;
+}> {
+  const anchorMeta = parseBindingAnchor(binding.anchor);
+  const { entityType, entityId } = binding.target;
+  let document: DocumentRecord | null = options.fallbackDocument ?? null;
+  let task: TaskRecord | null = options.fallbackTask ?? null;
+  let project: ProjectRecord | null = options.fallbackProject ?? null;
+  let hierarchy: OutlineNodeHierarchy = { node: null, ancestors: [], children: [] };
+
+  if (entityType === "task" && !task && store.tasks) {
+    task = await store.tasks.get(asTaskId(entityId));
+  } else if (entityType === "project" && !project && store.projects) {
+    project = await store.projects.get(asProjectId(entityId));
+  } else if (entityType === "document" || entityType === "outline_node") {
+    const docId =
+      entityType === "document" ? asDocumentId(entityId) : anchorMeta.documentId;
+    if (!document && docId) {
+      document = await store.documents.get(docId);
+    }
+    const targetNodeId =
+      entityType === "outline_node" ? asOutlineNodeId(entityId) : anchorMeta.nodeId;
+    if (document?.kind === "outline" && targetNodeId) {
+      const nodes = await store.outlineNodes.list(document.id);
+      hierarchy = buildOutlineHierarchy(nodes, targetNodeId);
+    }
+  }
+
+  return { document, task, project, hierarchy };
+}
+
 /**
- * Resolves outline/document context for a `queued` `AdeThreadBinding`, spawns a live host
+ * Resolves entity context for a `queued` `AdeThreadBinding`, spawns a live host
  * thread via `spawner`, and atomically claims the binding on the Inkade server.
  */
 export async function claimQueuedBindingWithSpawner<
   TRule extends ProjectScopeRuleCandidate = ProjectScopeRuleCandidate,
 >(
-  store: Pick<AdeKitDocumentStore, "documents" | "outlineNodes" | "threadBindings">,
+  store: Pick<AdeKitEntityStore, "documents" | "outlineNodes" | "tasks" | "projects" | "threadBindings">,
   binding: AdeThreadBinding,
   spawner: (ctx: ClaimQueuedBindingContext<TRule>) => Promise<QueuedThreadSpawnResult>,
   options: ClaimQueuedBindingOptions<TRule> = {},
@@ -185,14 +333,11 @@ export async function claimQueuedBindingWithSpawner<
   readonly threadId: string;
   readonly prompt: string;
 }> {
-  const document =
-    options.fallbackDocument ?? (await store.documents.get(binding.documentId));
-
-  let hierarchy: OutlineNodeHierarchy = { node: null, ancestors: [], children: [] };
-  if (document.kind === "outline" && binding.nodeId) {
-    const nodes = await store.outlineNodes.list(document.id);
-    hierarchy = buildOutlineHierarchy(nodes, binding.nodeId);
-  }
+  const { document, task, project, hierarchy } = await resolveBindingTargetRecords(
+    store,
+    binding,
+    options,
+  );
 
   const matchedRule = options.matchedRule ?? null;
   const prompt =
@@ -200,6 +345,8 @@ export async function claimQueuedBindingWithSpawner<
     buildQueuedClaimPrompt({
       binding,
       document,
+      task,
+      project,
       node: hierarchy.node,
       ancestors: hierarchy.ancestors,
       children: hierarchy.children,
@@ -212,11 +359,18 @@ export async function claimQueuedBindingWithSpawner<
     binding.title.trim() ||
     truncateText(hierarchy.node?.contentText.trim() ?? "", MAX_DERIVED_BINDING_TITLE_CHARS, "") ||
     truncateText(hierarchy.node?.contentMarkdown.trim() ?? "", MAX_DERIVED_BINDING_TITLE_CHARS, "") ||
-    document.title;
+    task?.title ||
+    project?.name ||
+    document?.title ||
+    binding.targetTitle ||
+    binding.target.entityId;
 
   const spawned = await spawner({
     binding,
+    target: binding.target,
     document,
+    task,
+    project,
     node: hierarchy.node,
     prompt,
     title: derivedTitle,
@@ -240,93 +394,4 @@ export async function claimQueuedBindingWithSpawner<
     threadId: spawned.externalThreadId,
     prompt,
   };
-}
-
-export interface AppendReplyToOutlineInput {
-  readonly documentId: DocumentId;
-  readonly parentNodeId?: OutlineNodeId | null | undefined;
-  readonly replyMarkdown: string;
-  readonly sourceBindingId?: ThreadBindingId | null | undefined;
-  readonly maxNodeChars?: number | undefined;
-}
-
-/**
- * Formats an agent thread's latest reply and appends it as a child outline node
- * without disturbing sibling nodes or existing `AdeThreadBinding` references.
- */
-export async function appendThreadReplyToOutline(
-  store: Pick<AdeKitDocumentStore, "outlineNodes">,
-  input: AppendReplyToOutlineInput,
-): Promise<OutlineNode> {
-  const cleaned = input.replyMarkdown.trim();
-  if (!cleaned) {
-    throw new Error("Thread reply content is empty.");
-  }
-
-  const maxChars = input.maxNodeChars ?? DEFAULT_REPLY_NODE_MAX_CHARS;
-  const compact = truncateText(cleaned, maxChars);
-
-  return store.outlineNodes.create({
-    documentId: input.documentId,
-    parentNodeId: input.parentNodeId ?? null,
-    contentMarkdown: compact,
-    checked: null,
-    authorType: "agent",
-    ...(input.sourceBindingId ? { sourceBindingId: input.sourceBindingId } : {}),
-  });
-}
-
-export interface SaveReplyAsArticleInput {
-  readonly spaceId: SpaceId;
-  readonly title: string;
-  readonly replyMarkdown: string;
-  readonly tags?: readonly string[] | undefined;
-  readonly sourceDocumentId?: DocumentId | null | undefined;
-  readonly sourceNodeId?: OutlineNodeId | null | undefined;
-  readonly sourceBindingId?: ThreadBindingId | null | undefined;
-  readonly linkFromOutline?: boolean | undefined;
-}
-
-/**
- * Publishes an agent thread's latest reply as a clean Markdown `article` document,
- * and optionally attaches a `[[Title]]` child node back to the originating outline node.
- */
-export async function saveThreadReplyAsArticle(
-  store: Pick<AdeKitDocumentStore, "documents" | "outlineNodes">,
-  input: SaveReplyAsArticleInput,
-): Promise<{
-  readonly document: DocumentRecord;
-  readonly linkedNode: OutlineNode | null;
-}> {
-  const cleaned = input.replyMarkdown.trim();
-  if (!cleaned) {
-    throw new Error("Thread reply content is empty.");
-  }
-
-  const title = truncateText(input.title.trim(), MAX_ARTICLE_TITLE_CHARS, "") || "Thread Research Note";
-  const document = await store.documents.create({
-    spaceId: input.spaceId,
-    kind: "article",
-    title,
-    contentMarkdown: cleaned,
-    ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
-  });
-
-  let linkedNode: OutlineNode | null = null;
-  if (input.linkFromOutline && input.sourceDocumentId) {
-    const summary = truncateAssistantSummary(cleaned, 120);
-    const linkMarkdown = summary
-      ? `[[${document.title}]] — ${summary}`
-      : `[[${document.title}]]`;
-    linkedNode = await store.outlineNodes.create({
-      documentId: input.sourceDocumentId,
-      parentNodeId: input.sourceNodeId ?? null,
-      contentMarkdown: linkMarkdown,
-      checked: null,
-      authorType: "agent",
-      ...(input.sourceBindingId ? { sourceBindingId: input.sourceBindingId } : {}),
-    });
-  }
-
-  return { document, linkedNode };
 }

@@ -31,8 +31,11 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
       const query = buildQuery({
         q: input.q,
         spaceId: input.spaceId,
+        projectId: input.projectId,
+        entityType: input.entityType,
         kind: input.kind,
         tag: input.tag,
+        cursor: input.cursor,
         limit: input.limit,
       });
       const res = await transport.requestJson<{ readonly hits: readonly SearchHit[] }>(

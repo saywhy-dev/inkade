@@ -1,7 +1,7 @@
 import type {
   AttachmentId,
   DocumentId,
-  HighlightId,
+  EntityCommentId,
   SyncEntityType,
   SyncMutationOp,
 } from "@inkade/core";
@@ -25,6 +25,7 @@ export interface OutboxMutationRow {
   readonly client_id: string;
   readonly client_seq: number;
   readonly partition_key: string;
+  readonly group_id: string | null;
   readonly depends_on_json: string;
   readonly op_json: string;
   readonly status: OutboxMutationStatus;
@@ -82,7 +83,7 @@ export interface MergeReviewRow {
   readonly merged_version: number;
   readonly base_content_markdown: string;
   readonly merged_content_markdown: string;
-  readonly orphaned_highlight_ids_json: string;
+  readonly orphaned_comment_ids_json: string;
   readonly merged_at: string;
   readonly dismissed: number;
 }
@@ -125,6 +126,7 @@ export function mapOutboxMutationRow(row: OutboxMutationRow): OutboxMutationReco
     clientId: row.client_id,
     clientSeq: Number(row.client_seq),
     partitionKey: row.partition_key,
+    ...(row.group_id !== null ? { groupId: row.group_id } : {}),
     dependsOn,
     op,
     status: row.status,
@@ -194,9 +196,9 @@ export function mapDiagnosticRow(row: DiagnosticRow): SyncDiagnosticEntry {
 }
 
 export function mapMergeReviewRow(row: MergeReviewRow): AutoMergeReviewRecord {
-  const parsedIds = parseJsonUnknown(row.orphaned_highlight_ids_json);
-  const orphanedHighlightIds = Array.isArray(parsedIds)
-    ? parsedIds.filter((v): v is HighlightId => typeof v === "string")
+  const parsedIds = parseJsonUnknown(row.orphaned_comment_ids_json);
+  const orphanedCommentIds = Array.isArray(parsedIds)
+    ? parsedIds.filter((v): v is EntityCommentId => typeof v === "string")
     : [];
   return {
     id: row.id,
@@ -205,7 +207,7 @@ export function mapMergeReviewRow(row: MergeReviewRow): AutoMergeReviewRecord {
     mergedVersion: Number(row.merged_version),
     baseContentMarkdown: row.base_content_markdown,
     mergedContentMarkdown: row.merged_content_markdown,
-    orphanedHighlightIds,
+    orphanedCommentIds,
     mergedAt: row.merged_at,
     dismissed: Boolean(row.dismissed),
   };

@@ -1,6 +1,7 @@
 import type {
   AckWakeEventInput,
   AdeThreadBinding,
+  AgentActivityItem,
   ApproveThreadBindingInput,
   BridgeSessionRecord,
   ClaimThreadBindingInput,
@@ -32,6 +33,12 @@ export interface ThreadBindingsResource {
   steer(
     bindingId: ThreadBindingId,
     input: SteerThreadBindingRequestInput,
+  ): Promise<AdeThreadBinding>;
+  appendActivity(bindingId: ThreadBindingId, activity: AgentActivityItem): Promise<AdeThreadBinding>;
+  release(bindingId: ThreadBindingId): Promise<AdeThreadBinding>;
+  cancel(
+    bindingId: ThreadBindingId,
+    input?: { readonly lastSummary?: string | undefined },
   ): Promise<AdeThreadBinding>;
   delete(bindingId: ThreadBindingId): Promise<void>;
   heartbeatBridgeSession(input: HeartbeatBridgeSessionInput): Promise<BridgeSessionRecord>;
@@ -90,7 +97,8 @@ function createWakeBridgeMethods(
         externalThreadId: input.externalThreadId,
         workspacePath: input.workspacePath,
         bindingId: input.bindingId,
-        documentId: input.documentId,
+        targetType: input.targetType,
+        targetId: input.targetId,
         limit: input.limit,
         timeoutMs: input.timeoutMs,
         markDelivered: input.markDelivered,
@@ -118,8 +126,9 @@ export function createThreadBindingsResource(
   return {
     async list(params = {}) {
       const query = buildQuery({
-        documentId: params.documentId,
-        nodeId: params.nodeId,
+        targetType: params.targetType,
+        targetId: params.targetId,
+        spaceId: params.spaceId,
         status: params.status,
       });
       const res = await transport.requestJson<{ readonly bindings: readonly AdeThreadBinding[] }>(
@@ -144,7 +153,6 @@ export function createThreadBindingsResource(
         {
           method: "POST",
           body: JSON.stringify({
-            nodeId: null,
             status: "queued",
             unreadResult: false,
             ...input,
@@ -182,6 +190,30 @@ export function createThreadBindingsResource(
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/steer`,
         { method: "POST", body: JSON.stringify(input) },
+      );
+      return res.binding;
+    },
+
+    async appendActivity(bindingId, activity) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/activities`,
+        { method: "POST", body: JSON.stringify(activity) },
+      );
+      return res.binding;
+    },
+
+    async release(bindingId) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/release`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      return res.binding;
+    },
+
+    async cancel(bindingId, input) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/cancel`,
+        { method: "POST", body: JSON.stringify(input ?? {}) },
       );
       return res.binding;
     },

@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS local_outbox_mutations (
   client_id TEXT NOT NULL,
   client_seq INTEGER NOT NULL,
   partition_key TEXT NOT NULL,
+  group_id TEXT,
   depends_on_json TEXT NOT NULL,
   op_json TEXT NOT NULL,
   status TEXT NOT NULL,
@@ -68,7 +69,7 @@ CREATE TABLE IF NOT EXISTS local_merge_reviews (
   merged_version INTEGER NOT NULL,
   base_content_markdown TEXT NOT NULL,
   merged_content_markdown TEXT NOT NULL,
-  orphaned_highlight_ids_json TEXT NOT NULL,
+  orphaned_comment_ids_json TEXT NOT NULL,
   merged_at TEXT NOT NULL,
   dismissed INTEGER NOT NULL
 );
@@ -97,7 +98,8 @@ CREATE TABLE IF NOT EXISTS local_replica_entities (
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
   space_id TEXT,
-  document_id TEXT,
+  scope_root_type TEXT,
+  scope_root_id TEXT,
   sync_seq INTEGER NOT NULL,
   version INTEGER,
   updated_at TEXT NOT NULL,
@@ -108,15 +110,15 @@ CREATE TABLE IF NOT EXISTS local_replica_entities (
 );
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_space
   ON local_replica_entities (entity_type, space_id);
-CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_doc
-  ON local_replica_entities (entity_type, document_id);
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_scope_root
+  ON local_replica_entities (entity_type, scope_root_id);
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_seq
   ON local_replica_entities (entity_type, sync_seq);
--- Tombstone cascade candidate lookups (document_id / space_id without a leading entity_type):
+-- Tombstone cascade candidate lookups (scope_root_id / space_id without a leading entity_type):
 -- composite (entity_type, ...) indexes cannot serve them, and a full scan reintroduces the
 -- O(deletes x replica) stall that buildCascadeCandidateFilters removes.
-CREATE INDEX IF NOT EXISTS idx_local_replica_entities_document
-  ON local_replica_entities (document_id);
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_scope_root
+  ON local_replica_entities (scope_root_id);
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_space
   ON local_replica_entities (space_id);
 

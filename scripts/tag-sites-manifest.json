@@ -351,9 +351,34 @@
       "renameCoverage": "tag-table-storage"
     },
     {
-      "file": "packages/sdk/src/react/queries/workspace-highlights.ts",
+      "file": "packages/sdk/src/client.ts",
+      "role": "sdk-client-resource",
+      "renameCoverage": "entity-tag-client"
+    },
+    {
+      "file": "packages/sdk/src/query-invalidations.ts",
+      "role": "sdk-query-invalidation",
+      "renameCoverage": "entity-tag-client"
+    },
+    {
+      "file": "packages/sdk/src/query-keys.ts",
+      "role": "sdk-query-keys",
+      "renameCoverage": "entity-tag-client"
+    },
+    {
+      "file": "packages/sdk/src/react/mutations/entities.ts",
+      "role": "sdk-mutation",
+      "renameCoverage": "entity-tag-client"
+    },
+    {
+      "file": "packages/sdk/src/react/queries/entities.ts",
       "role": "sdk-query",
-      "renameCoverage": "highlight-projection"
+      "renameCoverage": "entity-tag-client"
+    },
+    {
+      "file": "packages/sdk/src/react/sync/local-first-entity-properties.ts",
+      "role": "sdk-local-first-sync",
+      "renameCoverage": "entity-tag-client"
     }
   ]
 }

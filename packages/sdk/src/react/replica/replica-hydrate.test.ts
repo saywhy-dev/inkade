@@ -47,7 +47,8 @@ async function seedReplica(title: string, version: number): Promise<MemoryReplic
   await store.applyEntriesMonotonic([
     buildReplicaEntityRecord("document", DOC_ID, doc, {
       spaceId: SPACE_ID,
-      documentId: DOC_ID,
+      scopeRootType: "document",
+      scopeRootId: DOC_ID,
       version,
       updatedAt: doc.updatedAt,
     }),

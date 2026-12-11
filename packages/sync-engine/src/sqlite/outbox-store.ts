@@ -279,7 +279,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
     await ensureSqliteSyncSchema(this.executor);
     const rows = await this.executor.all<MergeReviewRow>(
       `SELECT id, document_id, base_version, merged_version, base_content_markdown,
-              merged_content_markdown, orphaned_highlight_ids_json, merged_at, dismissed
+              merged_content_markdown, orphaned_comment_ids_json, merged_at, dismissed
        FROM local_merge_reviews
        ORDER BY merged_at ASC, id ASC`,
     );

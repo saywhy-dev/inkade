@@ -3,6 +3,7 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   type DocumentId,
   type DocumentRecord,
   type SpaceId,
@@ -69,7 +70,8 @@ function makeDocPut(id: DocumentId, spaceId: SpaceId, title: string, syncSeq: nu
     op: "put" as const,
     syncSeq,
     spaceId,
-    documentId: id,
+    scopeRootType: "document" as const,
+    scopeRootId: id,
     data: makeDoc(id, spaceId, title),
   };
 }
@@ -80,7 +82,8 @@ function makeDocDelete(id: DocumentId, syncSeq: number) {
     entityId: id,
     op: "del" as const,
     syncSeq,
-    documentId: null,
+    scopeRootType: "document" as const,
+    scopeRootId: id,
   };
 }
 
@@ -94,7 +97,8 @@ function createBaseTransport(handlers: {
       handlers.push ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: EPOCH_1,
           serverCurrentSeq: 1,
           results: req.mutations.map((m) => ({
@@ -128,7 +132,6 @@ function createBaseTransport(handlers: {
         attachment: {
           id: input.id,
           workspaceId: WS_ID,
-          documentId: input.documentId ?? null,
           mimeType: input.mimeType,
           byteSize: input.bytes.byteLength,
           sha256: input.sha256,
@@ -153,7 +156,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         if (req.mode === "bootstrap_hot") {
           hotCalls += 1;
           const res: SyncPullResponse = {
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: 1,
@@ -176,7 +180,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         if (req.mode === "bootstrap_full") {
           fullCalls += 1;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: 1,
@@ -189,7 +194,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: serverEpoch,
           serverCurrentSeq: 1,
@@ -242,7 +248,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                 ]
               : [makeDocPut(DOC_E2_KEEP, SPC_A, "Allowed Doc", 1)];
           const res: SyncPullResponse = {
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: 1,
@@ -260,7 +267,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         }
         if (req.mode === "bootstrap_full") {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: 1,
@@ -273,7 +281,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: EPOCH_1,
           serverCurrentSeq: 1,
@@ -318,7 +327,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hotCalls += 1;
           if (hotCalls === 1) {
             return Promise.resolve({
-              protocolVersion: 1,
+              protocolVersion: 2,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               serverInstanceId: "srv_1",
               syncEpoch: EPOCH_1,
               serverCurrentSeq: 1,
@@ -331,7 +341,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             });
           }
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: 1,
@@ -344,7 +355,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: EPOCH_1,
           serverCurrentSeq: 1,
@@ -399,7 +411,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               ? [makeDocPut(DOC_E1_PHANTOM, SPC_A, "E1 Phantom", 1)]
               : [makeDocPut(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc", serverSeq)];
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: serverSeq,
@@ -415,7 +428,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         if (req.lastSyncEpoch && req.lastSyncEpoch !== serverEpoch) {
           rebootstrapCount += 1;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: serverSeq,
@@ -429,7 +443,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: serverEpoch,
           serverCurrentSeq: serverSeq,
@@ -443,14 +458,14 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       push: (req) => {
         serverSeq += 1;
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverCurrentSeq: serverSeq,
           syncEpoch: serverEpoch,
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
             canonicalEntityId: DOC_E2_KEEP,
-            canonicalDocumentId: DOC_E2_KEEP,
             newVersion: 1,
             syncSeq: serverSeq,
             entity: makeDoc(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc"),
@@ -519,7 +534,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               ? [makeDocPut(DOC_E1_PHANTOM, SPC_A, "E1 Phantom", 1)]
               : [makeDocPut(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc", serverSeq)];
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: serverSeq,
@@ -538,7 +554,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         if (req.lastSyncEpoch && req.lastSyncEpoch !== serverEpoch) {
           rebootstrapCount += 1;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: serverEpoch,
             serverCurrentSeq: serverSeq,
@@ -552,7 +569,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           });
         }
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: serverEpoch,
           serverCurrentSeq: serverSeq,
@@ -566,14 +584,14 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       push: (req) => {
         serverSeq += 1;
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverCurrentSeq: serverSeq,
           syncEpoch: serverEpoch,
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
             canonicalEntityId: DOC_E2_KEEP,
-            canonicalDocumentId: DOC_E2_KEEP,
             newVersion: 1,
             syncSeq: serverSeq,
             entity: makeDoc(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc"),
@@ -642,7 +660,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       pull: (req) => {
         if (req.mode === "bootstrap_hot") {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: hotSeq,
@@ -656,7 +675,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         }
         if (req.mode === "bootstrap_full") {
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: gapSeq,
@@ -671,7 +691,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         if (req.mode === "cvr_reconcile") {
           cvrCalls += 1;
           return Promise.resolve({
-            protocolVersion: 1,
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             serverInstanceId: "srv_1",
             syncEpoch: EPOCH_1,
             serverCurrentSeq: gapSeq,
@@ -684,7 +705,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         }
         deltaWatermarks.push(req.lastSyncSeq);
         return Promise.resolve({
-          protocolVersion: 1,
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           serverInstanceId: "srv_1",
           syncEpoch: EPOCH_1,
           serverCurrentSeq: gapSeq,

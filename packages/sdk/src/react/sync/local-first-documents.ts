@@ -25,7 +25,6 @@ import { applyOptimisticDocToCaches, resolveWorkspaceId } from "./sync-hook-help
 
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
   readonly id?: DocumentId | undefined;
-  readonly singletonKind?: "tasks_inbox" | undefined;
   readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
 }
 
@@ -61,8 +60,7 @@ export function useLocalFirstCreateDocument(
     networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
-      const { id: explicitId, singletonKind, referencedAttachmentIds: explicitRefs, ...docInput } =
-        vars;
+      const { id: explicitId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
 
       if (!syncCtx?.engine) {
         const created = await requireInkadeClient(sdkCtx?.client ?? null).documents.create(docInput);
@@ -92,7 +90,11 @@ export function useLocalFirstCreateDocument(
         workspaceId,
         spaceId: docInput.spaceId,
         kind: docInput.kind,
-        visibility: singletonKind === "tasks_inbox" ? "tasks_inbox" : "user",
+        visibility: "user",
+        trustTier: "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
         title,
         slug: docInput.slug ?? slugifyTitle(title || "untitled"),
         dailyDate,
@@ -116,7 +118,8 @@ export function useLocalFirstCreateDocument(
         await replicaStore.applyEntriesMonotonic([
           buildReplicaEntityRecord("document", docId, optimisticDoc, {
             spaceId: optimisticDoc.spaceId,
-            documentId: docId,
+            scopeRootType: "document",
+            scopeRootId: docId,
             version: optimisticDoc.version,
             updatedAt: nowIso,
           }),
@@ -136,7 +139,6 @@ export function useLocalFirstCreateDocument(
         kind: "document.create",
         entityId: docId,
         ...(dailyDate ? { dailyDate } : {}),
-        ...(singletonKind ? { singletonKind } : {}),
         ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
         input: docInput,
       });
@@ -217,7 +219,8 @@ export function useLocalFirstSaveDocumentContent(
             buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              documentId: updatedDoc.id,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
             }),

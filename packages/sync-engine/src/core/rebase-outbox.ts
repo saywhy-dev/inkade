@@ -81,7 +81,7 @@ export async function settleRedirectedInTx(
   await tx.deleteMutation(mutation.mutationId);
   const entityType = result.entityType ?? inferSyncEntityTypeFromOp(mutation.op);
   const oldId = mutation.op.entityId;
-  const canonicalId = result.canonicalDocumentId ?? result.canonicalEntityId;
+  const canonicalId = result.canonicalEntityId;
 
   if (!canonicalId || canonicalId === oldId) {
     for (const m of all) {
@@ -130,7 +130,6 @@ export async function settleRedirectedInTx(
       rewrittenOp.kind === "document.update_content" &&
       rewrittenOp.entityId === canonicalId
     ) {
-      // Preserve <= 1 pending update_content invariant on redirect merge.
       const mergedRefs = [
         ...new Set([
           ...(existingPendingUpdateInCanonical.op.referencedAttachmentIds ?? []),
@@ -195,8 +194,9 @@ export async function settleRejectedInTx(
     retryable,
   });
 
-  // Compute transitive dependency closure so downstream mutations pause as blocked_by_dependency.
+  // Compute transitive dependency + atomic-group closure so sibling/downstream ops pause as blocked.
   const blockedIds = new Set<string>([mutation.mutationId]);
+  const failedGroupId = mutation.groupId ?? null;
   let expanded = true;
   while (expanded) {
     expanded = false;
@@ -204,7 +204,9 @@ export async function settleRejectedInTx(
       if (m.mutationId === mutation.mutationId || blockedIds.has(m.mutationId)) {
         continue;
       }
+      const inSameGroup = failedGroupId !== null && m.groupId === failedGroupId;
       const dependsOnDead =
+        inSameGroup ||
         m.dependsOn.some((depId) => blockedIds.has(depId)) ||
         (m.derivedFromMutationId !== undefined &&
           m.derivedFromMutationId !== null &&
@@ -220,8 +222,15 @@ export async function settleRejectedInTx(
   for (const m of all) {
     if (!blockedIds.has(m.mutationId)) continue;
     if (m.status === "pending" || m.status === "blocked_by_dependency") {
+      const nextDependsOn =
+        failedGroupId !== null &&
+        m.groupId === failedGroupId &&
+        !m.dependsOn.includes(mutation.mutationId)
+          ? [...m.dependsOn, mutation.mutationId]
+          : m.dependsOn;
       await tx.putMutation({
         ...m,
+        dependsOn: nextDependsOn,
         status: "blocked_by_dependency",
         lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
         lastErrorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,

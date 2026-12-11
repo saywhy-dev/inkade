@@ -19,12 +19,34 @@ export {
   type HydrateQueryClientFromReplicaOptions,
 } from "./replica/replica-hydrate.ts";
 export {
+  buildReplicaEntityRecord,
+  readReplicaDailyOutline,
+  readReplicaDocument,
   readReplicaDocuments,
-  readReplicaHighlights,
+  readReplicaEntityComments,
+  readReplicaEntityLinks,
+  readReplicaOutlineNodes,
+  readReplicaProjects,
+  readReplicaPropertySchemas,
+  readReplicaSavedViews,
+  readReplicaSpaces,
+  readReplicaTemplates,
+  readReplicaWorkflowStates,
+  readReplicaWorkspaceTags,
   type ReadReplicaDocumentsParams,
+  type ReadReplicaEntityCommentsFilter,
+  type ReadReplicaEntityLinksParams,
+  type ReadReplicaProjectsParams,
+  type ReadReplicaPropertySchemasParams,
   type ReadReplicaSpacesOptions,
+  type ReadReplicaWorkflowStatesParams,
+  type ReplicaEntityWriteMeta,
 } from "./replica/replica-readers.ts";
-export { readReplicaTasks } from "./replica/replica-tasks.ts";
+export {
+  readReplicaTask,
+  readReplicaTasks,
+  readReplicaTaskSubtasks,
+} from "./replica/replica-tasks.ts";
 export {
   applyLocalPreferencesPatch,
   createDefaultPreferencesLocalSnapshot,

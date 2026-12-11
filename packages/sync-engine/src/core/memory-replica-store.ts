@@ -1,6 +1,5 @@
 import {
   computeSyncEntityChecksum,
-  type DocumentId,
   type SpaceId,
   type SyncChecksumBucket,
   type SyncEntityType,
@@ -77,14 +76,18 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     entityType: SyncEntityType,
     filter?: {
       readonly spaceId?: SpaceId | undefined;
-      readonly documentId?: DocumentId | undefined;
+      readonly scopeRootType?: SyncEntityType | undefined;
+      readonly scopeRootId?: string | undefined;
     },
   ): Promise<StoredSyncEntity<T>[]> {
     const out: StoredSyncEntity<T>[] = [];
     for (const entity of this.entities.values()) {
       if (entity.entityType !== entityType) continue;
       if (filter?.spaceId !== undefined && entity.spaceId !== filter.spaceId) continue;
-      if (filter?.documentId !== undefined && entity.documentId !== filter.documentId) continue;
+      if (filter?.scopeRootType !== undefined && entity.scopeRootType !== filter.scopeRootType) {
+        continue;
+      }
+      if (filter?.scopeRootId !== undefined && entity.scopeRootId !== filter.scopeRootId) continue;
       out.push(entity as StoredSyncEntity<T>);
     }
     return Promise.resolve(out);
@@ -138,7 +141,7 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     return deleted;
   }
 
-  deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number> {
+  deleteByRoot(entityType: SyncEntityType, entityId: string): Promise<number> {
     return Promise.resolve(this.deleteCascadeSync({ entityType, entityId }));
   }
 

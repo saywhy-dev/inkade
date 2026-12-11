@@ -108,6 +108,7 @@ function startMockInkadeServer(options?: {
             permission: "write",
             spaceIds: ["spc_research"],
             includeDescendants: true,
+            allowedEntityTypes: ["task", "document"],
             denyHardDelete: true,
             allowGovernanceMutation: false,
           },
@@ -117,7 +118,7 @@ function startMockInkadeServer(options?: {
             allowedSpaceIds: ["spc_research"],
             includeDescendants: true,
             tagAllowlist: null,
-            allowedKinds: null,
+            allowedEntityTypes: ["task", "document"],
             denyHardDelete: true,
             allowGovernanceMutation: false,
           },
@@ -453,5 +454,47 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
     expect(report.ok).toBe(true);
     expect(report.checks.find((c) => c.id === "server_connectivity")?.status).toBe("pass");
     expect(report.checks.find((c) => c.id === "token_scope")?.status).toBe("pass");
+  });
+
+  test("warns fail-closed when allowedEntityTypes is an empty array", async () => {
+    const emptyScopeReport = await runDoctor({
+      url: "http://127.0.0.1:4321",
+      token: "ink_empty_scope_token",
+      fetchImpl: (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith("/api/v1/health")) {
+          return Promise.resolve(Response.json({ ok: true }));
+        }
+        if (url.endsWith("/api/v1/bootstrap")) {
+          return Promise.resolve(
+            Response.json({
+              initialized: true,
+              hasUsers: true,
+              authMode: "token",
+              workspace: { id: "ws_default", name: "Default Workspace" },
+            }),
+          );
+        }
+        if (url.endsWith("/api/v1/connect/status")) {
+          return Promise.resolve(Response.json({ ok: true, serverVersion: "2.0.0" }));
+        }
+        if (url.endsWith("/api/v1/whoami")) {
+          return Promise.resolve(
+            Response.json({
+              workspaceId: "ws_default",
+              principalKind: "token",
+              tokenName: "Locked Token",
+              scope: { permission: "read", spaceIds: [], allowedEntityTypes: [] },
+              visibleSpaces: [],
+            }),
+          );
+        }
+        return Promise.resolve(Response.json({ error: "Not found" }, { status: 404 }));
+      },
+    });
+    const scopeCheck = emptyScopeReport.checks.find((c) => c.id === "token_scope");
+    expect(scopeCheck?.status).toBe("warn");
+    expect(scopeCheck?.summary).toContain("allowedEntityTypes=[]");
+    expect(scopeCheck?.details.allowedEntityTypes).toEqual([]);
   });
 });

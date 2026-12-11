@@ -3,15 +3,23 @@ import {
   asAgentStepId,
   asApprovalId,
   asDocumentId,
+  asEntityCommentId,
   asOutlineNodeId,
+  asProjectId,
   asProjectRuleId,
   asSpaceId,
   asSteeringNoteId,
+  asTaskId,
   asThreadBindingId,
+  asUserId,
+  asWakeEventId,
+  asWorkflowStateId,
   asWorkspaceId,
   type AdeThreadBinding,
+  type ProjectRecord,
   type ProjectScopeRule,
   type Space,
+  type TaskRecord,
   type ThreadBindingId,
   type TokenScope,
   type UpdateThreadBindingInput,
@@ -22,6 +30,7 @@ import {
   buildDispatchPrompt,
   buildOutlineHierarchy,
   buildQueuedClaimPrompt,
+  buildWakeDispatchPrompt,
   claimQueuedBindingWithSpawner,
   deliverPendingSteeringNotes,
   formatReferenceContextBlock,
@@ -30,10 +39,11 @@ import {
   markSteeringNotesDelivered,
   matchProjectScopeRule,
   normalizeGitRemote,
+  resolveBindingCancelTimeoutMs,
   saveThreadReplyAsArticle,
   ThreadSyncCoordinator,
   truncateAssistantSummary,
-  type AdeKitDocumentStore,
+  type AdeKitEntityStore,
   type HostThreadSnapshot,
   type ThreadBindingStore,
 } from "./index.ts";
@@ -56,9 +66,10 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
   return {
     id: asThreadBindingId("bnd_1"),
     workspaceId: asWorkspaceId("ws_1"),
-    documentId: asDocumentId("doc_1"),
-    nodeId: asOutlineNodeId("nod_1"),
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_daily"),
+    target: { entityType: "outline_node", entityId: "nod_1" },
+    targetTitle: "Investigate caching",
+    anchor: { documentId: asDocumentId("doc_1"), nodeId: asOutlineNodeId("nod_1") },
     adeKind: "bb",
     externalWorkspaceId: "proj_1",
     externalThreadId: "thr_1",
@@ -67,6 +78,11 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
     status: "queued",
     lastSummary: null,
     unreadResult: false,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
     lastSyncedAt: "2026-11-24T00:00:00.000Z",
     createdAt: "2026-11-24T00:00:00.000Z",
     ...overrides,
@@ -304,21 +320,24 @@ describe("prompts", () => {
     });
 
     expect(prompt).toContain("Benchmark FTS5 prefix queries");
-    expect(prompt).toContain("documentId: doc_daily_1");
+    expect(prompt).toContain("targetEntityType: outline_node");
+    expect(prompt).toContain("targetEntityId: nod_task");
+    expect(prompt).toContain("resourceUri: inkade://entity/outline_node/nod_task");
     expect(prompt).toContain("nodeId: nod_task");
     expect(prompt).toContain("spaceId: spc_daily");
     expect(prompt).toContain("defaultResearchSpaceId: spc_research");
     expect(prompt).toContain("Today Focus");
     expect(prompt).toContain("Measure 10k docs");
+    expect(prompt).toContain("discover_schema");
     expect(prompt).toContain('parentNodeId="nod_task"');
   });
 
-  it("builds agent context prompt with scope and matched rule annotations", () => {
+  it("builds agent context prompt with allowedEntityTypes, discover_schema guidance, and dual-track task rules", () => {
     const scope: TokenScope = {
       permission: "write",
       spaceIds: [asSpaceId("spc_proj"), asSpaceId("spc_res")],
       includeDescendants: true,
-      allowedKinds: ["outline", "article"],
+      allowedEntityTypes: ["task", "project", "document"],
       denyHardDelete: true,
     };
     const spaces: Array<Pick<Space, "id" | "name" | "slug">> = [
@@ -344,8 +363,66 @@ describe("prompts", () => {
     expect(text).toContain("Permission level: write (hard delete: blocked)");
     expect(text).toContain("Inkade (inkade, id=spc_proj) [writable]");
     expect(text).toContain("Research (research, id=spc_res) [read-only]");
+    expect(text).toContain("Allowed entity types: task, project, document");
+    expect(text).toContain("discover_schema");
+    expect(text).toContain("inkade://entity/{type}/{id}");
+    expect(text).toContain("assigneeId");
+    expect(text).toContain("delegatedBindingId");
     expect(text).toContain("Default research spaceId: spc_res");
     expect(text).toContain("Cite file paths.");
+
+    const emptyEntityScopeText = buildAgentContextPrompt(
+      { ...scope, allowedEntityTypes: [] },
+      spaces,
+    );
+    expect(emptyEntityScopeText).toContain("Allowed entity types: (none - fail-closed)");
+  });
+
+  it("formats V2 wake dispatch prompts for task_delegated, comment_mention, and cancel_requested", () => {
+    const taskPrompt = buildDispatchPrompt({
+      task: {
+        id: asTaskId("tsk_1"),
+        spaceId: asSpaceId("spc_proj"),
+        projectId: asProjectId("prj_1"),
+        taskKey: "ENG-42",
+        title: "Harden wake v2 router",
+        descriptionMarkdown: "Verify cancel ack timeouts across L1/L2/L3.",
+        assigneeId: asUserId("usr_alice"),
+        delegatedBindingId: asThreadBindingId("bnd_1"),
+        dueDate: null,
+        scheduledDate: null,
+      },
+      commentId: asEntityCommentId("cmt_7"),
+    });
+    expect(taskPrompt).toContain("targetEntityType: task");
+    expect(taskPrompt).toContain("taskKey: ENG-42");
+    expect(taskPrompt).toContain("assigneeId: usr_alice");
+    expect(taskPrompt).toContain("delegatedBindingId: bnd_1");
+    expect(taskPrompt).toContain("commentId: cmt_7");
+    expect(taskPrompt).toContain("reply_comment_thread");
+    expect(taskPrompt).toContain("manage_task");
+
+    const cancelWakePrompt = buildWakeDispatchPrompt({
+      id: asWakeEventId("wak_cancel_1"),
+      reason: "cancel_requested",
+      senderKind: "owner",
+      senderName: "Euan",
+      summary: "Please abort and summarize current diff.",
+      target: { entityType: "task", entityId: "tsk_1" },
+      targetTitle: "Harden wake v2 router",
+      commentId: null,
+      bindingId: asThreadBindingId("bnd_1"),
+      rootWakeId: asWakeEventId("wak_root_0"),
+      hop: 1,
+      targetAdeKind: "claude-code",
+    });
+    expect(cancelWakePrompt).toContain("wakeReason: cancel_requested");
+    expect(cancelWakePrompt).toContain("rootWakeId: wak_root_0");
+    expect(cancelWakePrompt).toContain("wakeHop: 1");
+    expect(cancelWakePrompt).toContain("within 30s");
+    expect(resolveBindingCancelTimeoutMs({ adeKind: "claude-code" })).toBe(30_000);
+    expect(resolveBindingCancelTimeoutMs({ adeKind: "cursor" })).toBe(120_000);
+    expect(resolveBindingCancelTimeoutMs({ adeKind: "custom-agent" })).toBe(600_000);
   });
 });
 
@@ -356,6 +433,7 @@ describe("dispatch & companion reply helpers", () => {
       workspaceId: asWorkspaceId("ws_1"),
       spaceId: asSpaceId("spc_daily"),
       kind: "outline" as const,
+      visibility: "user" as const,
       title: "Daily · 2026-11-24",
       slug: "daily-2026-11-24",
       dailyDate: "2026-11-24",
@@ -363,10 +441,17 @@ describe("dispatch & companion reply helpers", () => {
       contentText: "",
       excerpt: "",
       tags: [],
+      icon: null,
+      cover: null,
       version: 1,
       pinned: false,
       unreadAgentUpdate: false,
       lastEditedByType: "system" as const,
+      trustTier: "owner_authored" as const,
+      properties: null,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
       trashedAt: null,
       createdAt: "2026-11-24T00:00:00.000Z",
       updatedAt: "2026-11-24T00:00:00.000Z",
@@ -412,8 +497,11 @@ describe("dispatch & companion reply helpers", () => {
 
     const queued = makeBinding({
       id: asThreadBindingId("bnd_q"),
-      documentId: asDocumentId("doc_daily_2"),
-      nodeId: asOutlineNodeId("nod_target"),
+      target: { entityType: "outline_node", entityId: "nod_target" },
+      anchor: {
+        documentId: asDocumentId("doc_daily_2"),
+        nodeId: asOutlineNodeId("nod_target"),
+      },
       externalThreadId: "thr_pending_123",
       status: "queued",
       lastSummary: "Captured from mobile",
@@ -429,7 +517,7 @@ describe("dispatch & companion reply helpers", () => {
     expect(promptPreview).toContain("Optimize SQLite WAL checkpoints");
 
     let claimedArgs: unknown = null;
-    const store: AdeKitDocumentStore = {
+    const store: AdeKitEntityStore = {
       documents: {
         get: () => Promise.resolve(doc),
         create: (input) =>
@@ -442,6 +530,77 @@ describe("dispatch & companion reply helpers", () => {
             contentMarkdown: input.contentMarkdown ?? "",
             contentText: input.contentMarkdown ?? "",
             tags: [...(input.tags ?? [])],
+          } as unknown as Awaited<ReturnType<AdeKitEntityStore["documents"]["create"]>>),
+      },
+      tasks: {
+        get: (taskId): Promise<TaskRecord> =>
+          Promise.resolve({
+            id: taskId,
+            workspaceId: asWorkspaceId("ws_1"),
+            spaceId: asSpaceId("spc_daily"),
+            projectId: asProjectId("prj_1"),
+            milestoneId: null,
+            parentTaskId: null,
+            treeDepth: 0,
+            sequenceNumber: 12,
+            taskKey: "ENG-12",
+            orderKey: "a0",
+            title: "Ship Task V2",
+            descriptionMarkdown: "Verify delegated thread claim",
+            descriptionText: "Verify delegated thread claim",
+            statusId: asWorkflowStateId("wst_1"),
+            cancelRevertStatusId: null,
+            priority: "p1",
+            assigneeId: asUserId("usr_1"),
+            delegatedBindingId: queued.id,
+            reporterId: null,
+            estimate: null,
+            scheduledDate: null,
+            scheduledSlot: null,
+            scheduledStartMin: null,
+            durationMin: null,
+            dueDate: null,
+            dueTimeMin: null,
+            timezone: "UTC",
+            recurrenceRule: null,
+            recurrenceMode: "schedule",
+            spawnedNextTaskId: null,
+            sourceKind: "native",
+            trustTier: "owner_authored",
+            properties: null,
+            tags: [],
+            version: 1,
+            completedAt: null,
+            canceledAt: null,
+            trashedAt: null,
+            createdAt: "2026-11-24T00:00:00.000Z",
+            updatedAt: "2026-11-24T00:00:00.000Z",
+          }),
+      },
+      projects: {
+        get: (projectId): Promise<ProjectRecord> =>
+          Promise.resolve({
+            id: projectId,
+            workspaceId: asWorkspaceId("ws_1"),
+            spaceId: asSpaceId("spc_daily"),
+            slug: "kernel",
+            keyPrefix: "ENG",
+            name: "Kernel V2",
+            summary: "Enterprise Kernel V2",
+            icon: null,
+            color: "indigo",
+            status: "in_progress",
+            leadId: null,
+            descriptionDocId: null,
+            guidanceDocId: null,
+            startDate: null,
+            targetDate: null,
+            properties: null,
+            sortOrder: 0,
+            version: 1,
+            archivedAt: null,
+            createdAt: "2026-11-24T00:00:00.000Z",
+            updatedAt: "2026-11-24T00:00:00.000Z",
           }),
       },
       outlineNodes: {
@@ -467,8 +626,15 @@ describe("dispatch & companion reply helpers", () => {
       threadBindings: {
         claim: (bindingId, input) => {
           claimedArgs = { bindingId, input };
+          const base =
+            bindingId === queued.id
+              ? queued
+              : makeBinding({
+                  id: bindingId,
+                  target: { entityType: "task", entityId: "tsk_99" },
+                });
           return Promise.resolve({
-            ...queued,
+            ...base,
             externalThreadId: input.externalThreadId,
             externalWorkspaceId: input.externalWorkspaceId ?? null,
             deepLink: input.deepLink ?? null,
@@ -521,6 +687,22 @@ describe("dispatch & companion reply helpers", () => {
     });
     expect(saved.document.kind).toBe("article");
     expect(saved.linkedNode?.contentMarkdown).toContain("[[SQLite WAL Notes]]");
+
+    const taskQueued = makeBinding({
+      id: asThreadBindingId("bnd_task_q"),
+      target: { entityType: "task", entityId: "tsk_99" },
+      targetTitle: "Ship Task V2",
+      anchor: null,
+      title: "",
+      status: "queued",
+    });
+    const claimedTask = await claimQueuedBindingWithSpawner(store, taskQueued, (ctx) => {
+      expect(ctx.task?.taskKey).toBe("ENG-12");
+      expect(ctx.document).toBeNull();
+      expect(ctx.prompt).toContain("taskId: tsk_99");
+      return Promise.resolve({ externalThreadId: "thr_task_9" });
+    });
+    expect(claimedTask.binding.target.entityType).toBe("task");
   });
 
   it("formats @ mention reference context blocks without breaking legacy prompt output", () => {

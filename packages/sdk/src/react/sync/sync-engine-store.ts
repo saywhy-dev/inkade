@@ -95,6 +95,7 @@ function areSyncStatesEqual(a: SyncEngineState, b: SyncEngineState): boolean {
     a.deadLetterCount === b.deadLetterCount &&
     a.pendingBlobCount === b.pendingBlobCount &&
     a.mergeReviewCount === b.mergeReviewCount &&
+    a.droppedLegacyMutationsCount === b.droppedLegacyMutationsCount &&
     a.lastSyncAt === b.lastSyncAt &&
     a.lastError === b.lastError &&
     a.quotaDegradedLevel === b.quotaDegradedLevel

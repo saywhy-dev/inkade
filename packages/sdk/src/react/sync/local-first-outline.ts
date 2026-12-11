@@ -88,13 +88,7 @@ function applyCreateOp(
     authorId: null,
     sourceBindingId: rawOp.sourceBindingId ?? null,
     ...(mirrorOfNodeId !== null ? { mirrorOfNodeId } : {}),
-    ...(rawOp.priority !== undefined ? { priority: rawOp.priority } : {}),
-    ...(rawOp.scheduledDate !== undefined ? { scheduledDate: rawOp.scheduledDate } : {}),
-    ...(rawOp.scheduledSlot !== undefined ? { scheduledSlot: rawOp.scheduledSlot } : {}),
-    ...(rawOp.scheduledStartMin !== undefined ? { scheduledStartMin: rawOp.scheduledStartMin } : {}),
-    ...(rawOp.dueDate !== undefined ? { dueDate: rawOp.dueDate } : {}),
-    ...(rawOp.durationMin !== undefined ? { durationMin: rawOp.durationMin } : {}),
-    ...(rawOp.recurrenceRule !== undefined ? { recurrenceRule: rawOp.recurrenceRule } : {}),
+    ...(rawOp.embeddedEntity !== undefined ? { embeddedEntity: rawOp.embeddedEntity } : {}),
     createdAt: state.nowIso,
     updatedAt: state.nowIso,
     deletedAt: null,
@@ -144,14 +138,7 @@ function applyUpdateOp(
       ...(rawOp.sourceBindingId !== undefined ? { sourceBindingId: rawOp.sourceBindingId } : {}),
       ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}),
       ...(rawOp.rolledOverToDocId !== undefined ? { rolledOverToDocId: rawOp.rolledOverToDocId } : {}),
-      ...(rawOp.priority !== undefined ? { priority: rawOp.priority } : {}),
-      ...(rawOp.scheduledDate !== undefined ? { scheduledDate: rawOp.scheduledDate } : {}),
-      ...(rawOp.scheduledSlot !== undefined ? { scheduledSlot: rawOp.scheduledSlot } : {}),
-      ...(rawOp.scheduledStartMin !== undefined ? { scheduledStartMin: rawOp.scheduledStartMin } : {}),
-      ...(rawOp.dueDate !== undefined ? { dueDate: rawOp.dueDate } : {}),
-      ...(rawOp.durationMin !== undefined ? { durationMin: rawOp.durationMin } : {}),
-      ...(rawOp.recurrenceRule !== undefined ? { recurrenceRule: rawOp.recurrenceRule } : {}),
-      ...(rawOp.spawnedNextNodeId !== undefined ? { spawnedNextNodeId: rawOp.spawnedNextNodeId } : {}),
+      ...(rawOp.embeddedEntity !== undefined ? { embeddedEntity: rawOp.embeddedEntity } : {}),
       updatedAt: state.nowIso,
       deletedAt: null,
     };
@@ -275,7 +262,10 @@ export function useLocalFirstOutlineBatch(
 
       const existingEntitiesById = new Map<OutlineNodeId, StoredSyncEntity>();
       if (replicaStore) {
-        for (const entity of await replicaStore.listEntities("outline_node", { documentId: vars.documentId })) {
+        for (const entity of await replicaStore.listEntities("outline_node", {
+          scopeRootType: "document",
+          scopeRootId: vars.documentId,
+        })) {
           existingEntitiesById.set(asOutlineNodeId(entity.entityId), entity);
         }
       }
@@ -304,7 +294,8 @@ export function useLocalFirstOutlineBatch(
           buildReplicaEntityRecord("outline_node", putId, node, {
             existing: existingEntitiesById.get(putId),
             spaceId: doc?.spaceId ?? null,
-            documentId: vars.documentId,
+            scopeRootType: "document",
+            scopeRootId: vars.documentId,
             version: null,
             updatedAt: nowIso,
           }),

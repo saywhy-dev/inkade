@@ -2,10 +2,10 @@ import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-que
 import type {
   DocumentGraph,
   DocumentId,
-  DocumentLink,
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
+  EntityLinkRecord,
   GetViewerContextResult,
   RelatedDocumentHit,
   UnlinkedMentionItem,
@@ -214,10 +214,10 @@ export function useInkadeRevisionDiff(
 export function useInkadeBacklinks(
   documentId: DocumentId | undefined,
   options?: BaseQueryOptions,
-): UseQueryResult<readonly DocumentLink[]> {
+): UseQueryResult<readonly EntityLinkRecord[]> {
   const client = useInkadeClient();
-  return useQuery<readonly DocumentLink[]>(
-    nullableIdQuery<readonly DocumentLink[], DocumentId>(
+  return useQuery<readonly EntityLinkRecord[]>(
+    nullableIdQuery<readonly EntityLinkRecord[], DocumentId>(
       documentId,
       inkadeQueryKeys.backlinksPrefix(),
       "documentId is required",

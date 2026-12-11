@@ -5,6 +5,7 @@ import type {
   DocumentArtifactId,
   DocumentArtifactSummary,
   DocumentId,
+  EntityType,
   SandboxRuntimeConfigStatus,
 } from "@inkade/core";
 import type { InkadeClient } from "../../client.ts";
@@ -16,13 +17,15 @@ export const attachmentsArtifactsQueryOptions = {
   attachments: (
     client: InkadeClient,
     filter: {
-      readonly documentId?: DocumentId | undefined;
+      readonly entityType?: EntityType | undefined;
+      readonly entityId?: string | undefined;
       readonly orphanOnly?: boolean | undefined;
     } = {},
   ) =>
     queryOptions({
       queryKey: inkadeQueryKeys.attachments({
-        ...(filter.documentId !== undefined ? { documentId: filter.documentId } : {}),
+        ...(filter.entityType !== undefined ? { entityType: filter.entityType } : {}),
+        ...(filter.entityId !== undefined ? { entityId: filter.entityId } : {}),
         ...(filter.orphanOnly !== undefined ? { orphanOnly: filter.orphanOnly } : {}),
       }),
       queryFn: () => client.attachments.list(filter),
@@ -49,7 +52,8 @@ export const attachmentsArtifactsQueryOptions = {
 
 export function useInkadeAttachments(
   filter: {
-    readonly documentId?: DocumentId | undefined;
+    readonly entityType?: EntityType | undefined;
+    readonly entityId?: string | undefined;
     readonly orphanOnly?: boolean | undefined;
   } = {},
   options?: BaseQueryOptions,

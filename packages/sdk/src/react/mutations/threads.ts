@@ -19,6 +19,11 @@ export interface SteerThreadBindingVariables {
   readonly input: SteerThreadBindingRequestInput;
 }
 
+export interface CancelThreadBindingVariables {
+  readonly bindingId: ThreadBindingId;
+  readonly input?: { readonly lastSummary?: string | undefined } | undefined;
+}
+
 function patchBindingInCaches(queryClient: QueryClient, updated: AdeThreadBinding): void {
   queryClient.setQueriesData<readonly AdeThreadBinding[]>(
     { queryKey: inkadeQueryKeys.threadBindingsPrefix() },
@@ -73,6 +78,39 @@ export function useSteerThreadBindingMutation(
   return useInkadeMutation(
     {
       mutationFn: (client, { bindingId, input }) => client.threadBindings.steer(bindingId, input),
+      onSuccessInvalidate: ({ data, queryClient }) => {
+        patchBindingInCaches(queryClient, data);
+        return [
+          ...inkadeInvalidations.threadBindingChanged(queryClient),
+          ...inkadeInvalidations.wakeChanged(queryClient),
+        ];
+      },
+    },
+    options,
+  );
+}
+
+export function useReleaseThreadBindingMutation(
+  options?: InkadeMutationOptions<AdeThreadBinding, ThreadBindingId>,
+): UseMutationResult<AdeThreadBinding, Error, ThreadBindingId> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, bindingId) => client.threadBindings.release(bindingId),
+      onSuccessInvalidate: ({ data, queryClient }) => {
+        patchBindingInCaches(queryClient, data);
+        return inkadeInvalidations.threadBindingChanged(queryClient);
+      },
+    },
+    options,
+  );
+}
+
+export function useCancelThreadBindingMutation(
+  options?: InkadeMutationOptions<AdeThreadBinding, CancelThreadBindingVariables>,
+): UseMutationResult<AdeThreadBinding, Error, CancelThreadBindingVariables> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, { bindingId, input }) => client.threadBindings.cancel(bindingId, input),
       onSuccessInvalidate: ({ data, queryClient }) => {
         patchBindingInCaches(queryClient, data);
         return [

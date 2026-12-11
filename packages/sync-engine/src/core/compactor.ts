@@ -3,6 +3,7 @@ import type { LocalOutboxStore, OutboxMutationRecord, OutboxTxContext } from "..
 import { buildAliasMap, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import {
   buildPendingOutboxRecord,
+  createDeterministicGroupId,
   mergeDependsOn,
   mergePatchMetaOp,
   mergePlainPatchObjects,
@@ -16,6 +17,15 @@ export interface EnqueueWithCompactionInput {
   readonly op: SyncMutationOp;
   readonly nowIso: string;
   readonly nowMs: number;
+  readonly groupId?: string | undefined;
+}
+
+export interface EnqueueGroupWithCompactionInput {
+  readonly clientId: string;
+  readonly ops: readonly SyncMutationOp[];
+  readonly nowIso: string;
+  readonly nowMs: number;
+  readonly groupId?: string | undefined;
 }
 
 async function tryFoldUpdateIntoPendingCreate(
@@ -29,6 +39,7 @@ async function tryFoldUpdateIntoPendingCreate(
       readonly op: Extract<SyncMutationOp, { kind: "document.create" }>;
     } =>
       m.status === "pending" &&
+      !m.groupId &&
       m.op.kind === "document.create" &&
       m.op.entityId === op.entityId,
   );
@@ -43,9 +54,6 @@ async function tryFoldUpdateIntoPendingCreate(
     entityId: pendingCreate.op.entityId,
     ...(pendingCreate.op.dailyDate !== undefined
       ? { dailyDate: pendingCreate.op.dailyDate }
-      : {}),
-    ...(pendingCreate.op.singletonKind !== undefined
-      ? { singletonKind: pendingCreate.op.singletonKind }
       : {}),
     ...(mergedRefs !== undefined ? { referencedAttachmentIds: mergedRefs } : {}),
     ...(op.contentMarkdown === undefined && op.contentBlobSha256 !== undefined
@@ -76,6 +84,7 @@ async function tryCoalescePendingContentUpdate(
       readonly op: Extract<SyncMutationOp, { kind: "document.update_content" }>;
     } =>
       m.status === "pending" &&
+      !m.groupId &&
       m.op.kind === "document.update_content" &&
       m.op.entityId === op.entityId,
   );
@@ -138,6 +147,7 @@ async function tryChainInFlightDocumentUpdate(
       op: chainedOp,
       nowIso: input.nowIso,
       derivedFromMutationId: inFlightUpdate.mutationId,
+      groupId: input.groupId,
     });
     await tx.putMutation(newRecord);
     return newRecord;
@@ -160,6 +170,7 @@ async function tryChainInFlightDocumentUpdate(
     op,
     nowIso: input.nowIso,
     derivedFromMutationId: inFlightCreate.mutationId,
+    groupId: input.groupId,
   });
   await tx.putMutation(newRecord);
   return newRecord;
@@ -185,6 +196,7 @@ async function tryCoalescePendingPatchMeta(
     if (
       candidate &&
       candidate.status === "pending" &&
+      !candidate.groupId &&
       candidate.op.kind === "document.patch_meta"
     ) {
       lastPendingPatch = candidate as OutboxMutationRecord & {
@@ -228,6 +240,7 @@ async function tryCoalescePendingPreferencesPatch(
       readonly op: Extract<SyncMutationOp, { kind: "preferences.patch" }>;
     } =>
       m.status === "pending" &&
+      !m.groupId &&
       m.op.kind === "preferences.patch" &&
       m.op.entityId === op.entityId,
   );
@@ -247,10 +260,7 @@ async function tryCoalescePendingPreferencesPatch(
 }
 
 /**
- * Atomically enqueues a mutation into the outbox while enforcing cross-operation compaction:
- * at most one `pending` `document.update_content` per partition across interleaved ops,
- * folding into pending `document.create`, coalescing `patch_meta` (without crossing trash/restore),
- * coalescing `preferences.patch`, and capturing `derivedFromMutationId` on `in_flight` overlap.
+ * Atomically enqueues a mutation into the outbox while enforcing cross-operation compaction.
  */
 export async function enqueueWithCompaction(
   outbox: LocalOutboxStore,
@@ -266,36 +276,38 @@ export async function enqueueWithCompaction(
   return outbox.runAtomicOutboxTx(async (tx) => {
     const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
 
-    if (rewrittenOp.kind === "document.update_content") {
-      const compacted =
-        (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input.nowIso)) ??
-        (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input.nowIso)) ??
-        (await tryChainInFlightDocumentUpdate(
+    if (!input.groupId) {
+      if (rewrittenOp.kind === "document.update_content") {
+        const compacted =
+          (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input.nowIso)) ??
+          (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input.nowIso)) ??
+          (await tryChainInFlightDocumentUpdate(
+            tx,
+            existing,
+            rewrittenOp,
+            input,
+            allocatedSeq,
+            partitionKey,
+          ));
+        if (compacted) return compacted;
+      } else if (rewrittenOp.kind === "document.patch_meta") {
+        const compacted = await tryCoalescePendingPatchMeta(
           tx,
           existing,
           rewrittenOp,
-          input,
-          allocatedSeq,
           partitionKey,
-        ));
-      if (compacted) return compacted;
-    } else if (rewrittenOp.kind === "document.patch_meta") {
-      const compacted = await tryCoalescePendingPatchMeta(
-        tx,
-        existing,
-        rewrittenOp,
-        partitionKey,
-        input.nowIso,
-      );
-      if (compacted) return compacted;
-    } else if (rewrittenOp.kind === "preferences.patch") {
-      const compacted = await tryCoalescePendingPreferencesPatch(
-        tx,
-        existing,
-        rewrittenOp,
-        input.nowIso,
-      );
-      if (compacted) return compacted;
+          input.nowIso,
+        );
+        if (compacted) return compacted;
+      } else if (rewrittenOp.kind === "preferences.patch") {
+        const compacted = await tryCoalescePendingPreferencesPatch(
+          tx,
+          existing,
+          rewrittenOp,
+          input.nowIso,
+        );
+        if (compacted) return compacted;
+      }
     }
 
     const record = buildPendingOutboxRecord({
@@ -305,8 +317,52 @@ export async function enqueueWithCompaction(
       dependsOn: deriveMutationDependencies(rewrittenOp, existing),
       op: rewrittenOp,
       nowIso: input.nowIso,
+      groupId: input.groupId,
     });
     await tx.putMutation(record);
     return record;
+  });
+}
+
+/**
+ * Atomically enqueues a coordinated group of mutations sharing one `groupId` in a single outbox transaction.
+ */
+export async function enqueueGroupWithCompaction(
+  outbox: LocalOutboxStore,
+  input: EnqueueGroupWithCompactionInput,
+): Promise<OutboxMutationRecord[]> {
+  if (input.ops.length === 0) return [];
+  const groupId = input.groupId ?? createDeterministicGroupId();
+  const aliases = buildAliasMap(await outbox.listAliases());
+  const allocatedSeqs: number[] = [];
+  for (let i = 0; i < input.ops.length; i += 1) {
+    allocatedSeqs.push(await outbox.nextClientSeq());
+  }
+
+  return outbox.runAtomicOutboxTx(async (tx) => {
+    const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
+    const working = [...existing];
+    const created: OutboxMutationRecord[] = [];
+
+    for (let i = 0; i < input.ops.length; i += 1) {
+      const rawOp = input.ops[i];
+      const seq = allocatedSeqs[i];
+      if (!rawOp || seq === undefined) continue;
+      const rewrittenOp = rewriteOpWithAliases(rawOp, aliases);
+      const partitionKey = derivePartitionKey(rewrittenOp);
+      const record = buildPendingOutboxRecord({
+        clientId: input.clientId,
+        clientSeq: seq,
+        partitionKey,
+        dependsOn: deriveMutationDependencies(rewrittenOp, working),
+        op: rewrittenOp,
+        nowIso: input.nowIso,
+        groupId,
+      });
+      await tx.putMutation(record);
+      working.push(record);
+      created.push(record);
+    }
+    return created;
   });
 }

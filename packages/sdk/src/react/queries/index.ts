@@ -3,9 +3,12 @@ import { aiSearchQueryOptions } from "./ai-search.ts";
 import { attachmentsArtifactsQueryOptions } from "./attachments-artifacts.ts";
 import { collaborationQueryOptions } from "./collaboration.ts";
 import { documentQueryOptions } from "./documents.ts";
+import { entityQueryOptions } from "./entities.ts";
 import { outlineTaskQueryOptions } from "./outline-tasks.ts";
+import { projectQueryOptions } from "./projects.ts";
+import { taskQueryOptions } from "./tasks.ts";
+import { workflowQueryOptions } from "./workflows.ts";
 import { workspaceQueryOptions } from "./workspace.ts";
-import { workspaceHighlightsQueryOptions } from "./workspace-highlights.ts";
 import { workspaceAccountQueryOptions } from "./workspaces-account.ts";
 
 /**
@@ -14,11 +17,14 @@ import { workspaceAccountQueryOptions } from "./workspaces-account.ts";
 export const inkadeQueries = {
   ...workspaceQueryOptions,
   ...workspaceAccountQueryOptions,
-  ...workspaceHighlightsQueryOptions,
   ...adminQueryOptions,
   ...documentQueryOptions,
   ...attachmentsArtifactsQueryOptions,
   ...outlineTaskQueryOptions,
+  ...taskQueryOptions,
+  ...projectQueryOptions,
+  ...workflowQueryOptions,
+  ...entityQueryOptions,
   ...collaborationQueryOptions,
   ...aiSearchQueryOptions,
 };
@@ -49,13 +55,6 @@ export {
   type UseInfiniteInkadeDocumentsResult,
 } from "./infinite-documents.ts";
 export {
-  DEFAULT_WORKSPACE_HIGHLIGHTS_LIMIT,
-  normalizeWorkspaceHighlightsFilter,
-  readReplicaWorkspaceHighlights,
-  useInkadeWorkspaceHighlights,
-  type WorkspaceHighlightsQueryParams,
-} from "./workspace-highlights.ts";
-export {
   useInkadeUnifiedSearch,
   type LocalUnifiedSearchFn,
   type UseInkadeUnifiedSearchOptions,
@@ -73,13 +72,39 @@ export {
   useInkadeCalendarSubscriptions,
   useInkadeDailyOutline,
   useInkadeOutlineNodes,
-  useInkadeTasks,
 } from "./outline-tasks.ts";
 export {
+  useInkadeFocusSessions,
+  useInkadeTask,
+  useInkadeTaskAssignments,
+  useInkadeTaskReminders,
+  useInkadeTaskSubtasks,
+  useInkadeTasks,
+} from "./tasks.ts";
+export {
+  useInkadeProject,
+  useInkadeProjectGuidance,
+  useInkadeProjectMilestones,
+  useInkadeProjects,
+} from "./projects.ts";
+export {
+  useInkadeWorkflowState,
+  useInkadeWorkflowStates,
+} from "./workflows.ts";
+export {
+  useInkadeEntitiesQuery,
+  useInkadeEntityAttachments,
+  useInkadeEntityComment,
+  useInkadeEntityComments,
+  useInkadeEntityCommentThreads,
+  useInkadeEntityLinks,
+  useInkadeEntityTags,
+  useInkadeGuidance,
+  useInkadePropertySchemas,
+  useInkadeSchemaDiscovery,
+} from "./entities.ts";
+export {
   useInkadeBridgeSessions,
-  useInkadeCommentThreads,
-  useInkadeHighlightComments,
-  useInkadeHighlights,
   useInkadePublicShare,
   useInkadePublicSite,
   useInkadePublicSiteDoc,
@@ -102,8 +127,6 @@ export {
   useInkadeInboxFeed,
   useInkadePreferences,
   useInkadeSavedViews,
-  useInkadeSpaceSchema,
-  useInkadeSpaceSchemas,
   useInkadeSpaces,
   useInkadeSpaceSummary,
   useInkadeStorageBuckets,

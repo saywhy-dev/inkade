@@ -172,7 +172,8 @@ export function useLocalFirstPatchDocumentMeta(
             buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              documentId: updatedDoc.id,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
             }),
@@ -271,7 +272,8 @@ export function useLocalFirstTrashRestoreDocument(
             buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              documentId: updatedDoc.id,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
             }),

@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   computeSyncEntityChecksum,
+  ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type DocumentId,
@@ -15,6 +16,7 @@ import {
   extractErrorMessage,
   extractErrorStatus,
   SyncEngineOperationError,
+  UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
 import {
   applyHydratedPullBatch,
@@ -80,13 +82,38 @@ async function repairDriftedEntityTypeBuckets(
       ),
     );
 
+    if (
+      pullRes.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH ||
+      pullRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION
+    ) {
+      await ctx.recordDiagnostic(
+        "warn",
+        "checksum",
+        "Manifest or protocol mismatch during checksum repair; resetting replica",
+      );
+      await ctx.replicaStore.selfHealReset();
+      await ctx.searchIndex?.clear();
+      return;
+    }
+
     for (const entry of pullRes.entries) {
       if (entry.op === "put") {
         serverSeenIds.add(entry.entityId);
       }
     }
 
-    const hydrated = await hydratePullEntries(ctx, pullRes.entries);
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, pullRes.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await ctx.recordDiagnostic("warn", "checksum", `${err.message}; resetting replica`);
+        await ctx.replicaStore.selfHealReset();
+        await ctx.searchIndex?.clear();
+        return;
+      }
+      throw err;
+    }
     await applyHydratedPullBatch(ctx, hydrated);
 
     if (!pullRes.hasMore || pullRes.nextCursor === null) {

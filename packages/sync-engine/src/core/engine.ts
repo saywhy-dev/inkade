@@ -6,7 +6,7 @@ import type {
   SyncDiagnosticEntry,
   SyncEngineState,
 } from "../types/index.ts";
-import { enqueueWithCompaction } from "./compactor.ts";
+import { enqueueGroupWithCompaction, enqueueWithCompaction } from "./compactor.ts";
 import { verifyAndRepairReplica as runVerifyAndRepairReplica } from "./engine-checksum-phase.ts";
 import {
   resolveConflictAcceptServer as runResolveConflictAcceptServer,
@@ -71,7 +71,7 @@ export class SyncEngine {
       refreshState: () =>
         refreshEngineState(this.ctx, this.listeners, () => this.getState()),
       flushLocalDraftsNow: () => this.flushLocalDraftsNow(),
-      enqueueMutation: (op) => this.enqueueMutation(op),
+      enqueueMutation: (op, opts) => this.enqueueMutation(op, opts),
       syncNow: () => this.syncNow(),
     });
   }
@@ -128,18 +128,44 @@ export class SyncEngine {
    * Immediately writes a semantic mutation into the durable outbox with compaction
    * and schedules a background push on the leader.
    */
-  async enqueueMutation(op: SyncMutationOp): Promise<OutboxMutationRecord> {
+  async enqueueMutation(
+    op: SyncMutationOp,
+    options?: { readonly groupId?: string | undefined },
+  ): Promise<OutboxMutationRecord> {
     const record = await this.serializeOutboxOp(() =>
       enqueueWithCompaction(this.ctx.outboxStore, {
         clientId: this.ctx.clientId,
         op,
         nowIso: this.ctx.nowIso(),
         nowMs: this.ctx.now(),
+        groupId: options?.groupId,
       }),
     );
     await this.ctx.refreshState();
     this.ctx.schedulePushOrPoke();
     return record;
+  }
+
+  /**
+   * Atomically writes a group of related mutations sharing one `groupId` into the durable outbox
+   * so they ship together in causal order and block together if any member fails.
+   */
+  async enqueueMutationGroup(
+    ops: readonly SyncMutationOp[],
+    groupId?: string,
+  ): Promise<readonly OutboxMutationRecord[]> {
+    const records = await this.serializeOutboxOp(() =>
+      enqueueGroupWithCompaction(this.ctx.outboxStore, {
+        clientId: this.ctx.clientId,
+        ops,
+        groupId,
+        nowIso: this.ctx.nowIso(),
+        nowMs: this.ctx.now(),
+      }),
+    );
+    await this.ctx.refreshState();
+    this.ctx.schedulePushOrPoke();
+    return records;
   }
 
   /** Buffers editor markdown edits locally and flushes to the outbox within `<= localDebounceMs`. */

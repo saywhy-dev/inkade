@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
   ANY_HOST_KIND,
-  asDocumentId,
+  asEntityCommentId,
   asWakeEventId,
   asWorkspaceId,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
@@ -46,13 +46,18 @@ afterEach(() => {
 
 function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
   const id = overrides.id ?? asWakeEventId("wke_test_1");
-  const documentId = overrides.documentId ?? asDocumentId("doc_test_1");
+  const target = overrides.target ?? { entityType: "document", entityId: "doc_test_1" };
+  const targetTitle = overrides.targetTitle ?? "Spec";
   const createdAt = overrides.createdAt ?? "2026-11-26T10:00:00.000Z";
   return {
     id,
     workspaceId: asWorkspaceId("ws_default"),
-    bindingId: null,
-    documentId,
+    bindingId: overrides.bindingId ?? null,
+    target,
+    targetTitle,
+    commentId: overrides.commentId ?? null,
+    rootWakeId: overrides.rootWakeId ?? null,
+    hop: overrides.hop ?? 0,
     targetAdeKind: overrides.targetAdeKind ?? "codex",
     targetExternalThreadId: overrides.targetExternalThreadId ?? "thr_codex_1",
     targetWorkspacePath: overrides.targetWorkspacePath ?? "/repo/inkade",
@@ -63,13 +68,16 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
     formattedPromptText:
       overrides.formattedPromptText ?? "From: Euan (owner)\nCheck output",
     sourcePayload: overrides.sourcePayload ?? {
-      kind: "inkade.wake.v1",
+      kind: "inkade.wake.v2",
       wakeId: id,
       reason: overrides.reason ?? "steering",
       senderKind: overrides.senderKind ?? "owner",
       senderName: overrides.senderName ?? "Euan",
-      documentId,
-      documentTitle: "Spec",
+      target,
+      targetTitle,
+      commentId: overrides.commentId ?? null,
+      rootWakeId: overrides.rootWakeId ?? null,
+      hop: overrides.hop ?? 0,
       summary: overrides.summary ?? "Check output",
       createdAt,
     },
@@ -441,9 +449,20 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
 
     const anyAckIds: string[] = [];
     const monitorOut = new PassThrough();
+    const emittedChunks: string[] = [];
+    monitorOut.on("data", (chunk) => emittedChunks.push(String(chunk)));
     const claudeProfile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
     const action = await processWatchWakeEvent({
-      wake: makeWake({ targetAdeKind: ANY_HOST_KIND, targetExternalThreadId: "cc_any" }),
+      wake: makeWake({
+        targetAdeKind: ANY_HOST_KIND,
+        targetExternalThreadId: "cc_any",
+        reason: "comment_mention",
+        target: { entityType: "task", entityId: "tsk_watch_1" },
+        targetTitle: "Fix watch telemetry",
+        commentId: asEntityCommentId("cmt_watch_1"),
+        rootWakeId: asWakeEventId("wke_root_1"),
+        hop: 1,
+      }),
       target: { profile: claudeProfile, sessionId: "cc_any" },
       client: {
         threadBindings: {
@@ -457,5 +476,32 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     });
     expect(action).toEqual({ action: "monitor_emitted", wakeId: "wke_test_1" });
     expect(anyAckIds).toEqual(["wke_test_1"]);
+    const emitted = JSON.parse(emittedChunks.join("").trim()) as Record<string, unknown>;
+    expect(emitted.type).toBe("inkade.wake.v2");
+    expect(emitted.target).toEqual({ entityType: "task", entityId: "tsk_watch_1" });
+    expect(emitted.commentId).toBe("cmt_watch_1");
+    expect(emitted.rootWakeId).toBe("wke_root_1");
+    expect(emitted.hop).toBe(1);
+
+    const cancelOut = new PassThrough();
+    const cancelChunks: string[] = [];
+    cancelOut.on("data", (chunk) => cancelChunks.push(String(chunk)));
+    await processWatchWakeEvent({
+      wake: makeWake({
+        id: asWakeEventId("wke_cancel_1"),
+        reason: "cancel_requested",
+        targetAdeKind: "claude-code",
+        targetExternalThreadId: "cc_any",
+      }),
+      target: { profile: claudeProfile, sessionId: "cc_any" },
+      client: {
+        threadBindings: {
+          ackWakeEvent: () => Promise.resolve({ acked: true }),
+        } as unknown as InkadeClient["threadBindings"],
+      },
+      output: cancelOut,
+    });
+    const cancelEmitted = JSON.parse(cancelChunks.join("").trim()) as Record<string, unknown>;
+    expect(cancelEmitted.cancelAckTimeoutMs).toBe(30_000);
   });
 });

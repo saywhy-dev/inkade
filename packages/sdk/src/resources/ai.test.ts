@@ -23,11 +23,13 @@ function makeChunkedSseResponse(chunks: readonly string[]): Response {
 describe("packages/sdk resources/ai streaming", () => {
   test("askStream parses chunked SSE stage, meta, delta, done, and [DONE] events", async () => {
     const citation: AskCitation = {
+      kind: "text",
       index: 1,
-      docId: asDocumentId("doc_cite_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_cite_1") },
       title: "Architecture",
       spaceId: asSpaceId("spc_1"),
-      kind: "article",
+      docKind: "article",
+      trustTier: "owner_authored",
       headingPath: "Search > FTS5",
       nodeId: null,
       excerpt: "Uses SQLite FTS5",

@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   mergeUnifiedSearchHits,
   type DocumentKind,
+  type EntityType,
+  type ProjectId,
   type SearchHit,
   type SpaceId,
   type UnifiedSearchHitInput,
@@ -32,6 +34,8 @@ export interface UseInkadeUnifiedSearchParams {
   readonly query: string;
   readonly spaceId?: SpaceId | null | undefined;
   readonly matchingSpaceIds?: ReadonlySet<SpaceId> | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly entityType?: EntityType | undefined;
   readonly kind?: DocumentKind | "all" | undefined;
   readonly tag?: string | undefined;
   readonly limit?: number | undefined;
@@ -108,6 +112,8 @@ async function runRemoteSearchQuery(args: {
       {
         q: filter.query,
         ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
+        ...(filter.projectId ? { projectId: filter.projectId } : {}),
+        ...(filter.entityType ? { entityType: filter.entityType } : {}),
         ...(filter.kind ? { kind: filter.kind } : {}),
         ...(filter.tag ? { tag: filter.tag } : {}),
         ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
@@ -140,6 +146,8 @@ export function useInkadeUnifiedSearch(
   const minQueryLength = Math.max(1, options?.minQueryLength ?? 1);
   const kindFilter = params.kind && params.kind !== "all" ? params.kind : undefined;
   const spaceIdFilter = params.spaceId ?? undefined;
+  const projectIdFilter = params.projectId ?? undefined;
+  const entityTypeFilter = params.entityType;
   const tagFilter = params.tag?.trim() || undefined;
   const isActive = (options?.enabled ?? true) && trimmedQuery.length >= minQueryLength;
 
@@ -147,11 +155,13 @@ export function useInkadeUnifiedSearch(
     () => ({
       query: trimmedQuery,
       ...(spaceIdFilter ? { spaceId: spaceIdFilter } : {}),
+      ...(projectIdFilter ? { projectId: projectIdFilter } : {}),
+      ...(entityTypeFilter ? { entityType: entityTypeFilter } : {}),
       ...(kindFilter ? { kind: kindFilter } : {}),
       ...(tagFilter ? { tag: tagFilter } : {}),
       ...(params.limit !== undefined ? { limit: params.limit } : {}),
     }),
-    [kindFilter, params.limit, spaceIdFilter, tagFilter, trimmedQuery],
+    [entityTypeFilter, kindFilter, params.limit, projectIdFilter, spaceIdFilter, tagFilter, trimmedQuery],
   );
 
   const searchLocal = options?.searchLocal;

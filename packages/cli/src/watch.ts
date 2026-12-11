@@ -3,6 +3,7 @@ import { resolve, sep } from "node:path";
 import {
   ANY_HOST_KIND,
   normalizeHostKind,
+  resolveCancelAckTimeoutMs,
   truncateText,
   type HarnessWakeProfile,
   type InkadeEvent,
@@ -87,6 +88,27 @@ export type WatchWakeAction =
   | { readonly action: "nudged"; readonly wakeId: string }
   | { readonly action: "nudge_failed"; readonly wakeId: string; readonly error: string };
 
+export function buildWatchMonitorPayload(
+  wake: WakeEnvelope,
+  target: WatchSessionTarget,
+): Record<string, unknown> {
+  return {
+    type: "inkade.wake.v2",
+    wakeId: wake.id,
+    reason: wake.reason,
+    summary: wake.summary,
+    target: wake.target,
+    targetTitle: wake.targetTitle,
+    commentId: wake.commentId ?? null,
+    rootWakeId: wake.rootWakeId ?? null,
+    hop: wake.hop,
+    ...(wake.reason === "cancel_requested"
+      ? { cancelAckTimeoutMs: resolveCancelAckTimeoutMs(target.profile.name) }
+      : {}),
+    formattedPromptText: wake.formattedPromptText,
+  };
+}
+
 export async function processWatchWakeEvent(options: {
   readonly wake: WakeEnvelope;
   readonly target: WatchSessionTarget;
@@ -138,16 +160,7 @@ export async function processWatchWakeEvent(options: {
   }
 
   const out = options.output ?? process.stdout;
-  out.write(
-    `${JSON.stringify({
-      type: "inkade.wake",
-      wakeId: wake.id,
-      reason: wake.reason,
-      summary: wake.summary,
-      documentId: wake.documentId,
-      formattedPromptText: wake.formattedPromptText,
-    })}\n`,
-  );
+  out.write(`${JSON.stringify(buildWatchMonitorPayload(wake, target))}\n`);
   await client.threadBindings
     .ackWakeEvent(wake.id, { status: "acked" })
     .catch((ackErr) => options.onNonFatalError?.(ackErr));

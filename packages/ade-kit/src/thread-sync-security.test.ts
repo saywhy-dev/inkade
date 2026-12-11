@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asDocumentId,
+  asSpaceId,
   asSteeringNoteId,
   asThreadBindingId,
   asWorkspaceId,
@@ -18,9 +18,10 @@ function makeBindingWithSteering(notes: readonly AgentSteeringNote[]): AdeThread
   return {
     id: asThreadBindingId("bnd_sec_1"),
     workspaceId: asWorkspaceId("ws_default"),
-    documentId: asDocumentId("doc_sec_1"),
-    nodeId: null,
-    selectionAnchor: null,
+    spaceId: asSpaceId("spc_default"),
+    target: { entityType: "document", entityId: "doc_sec_1" },
+    targetTitle: "Security Review",
+    anchor: null,
     adeKind: "codex",
     externalWorkspaceId: null,
     externalThreadId: "thr_sec_1",
@@ -29,6 +30,11 @@ function makeBindingWithSteering(notes: readonly AgentSteeringNote[]): AdeThread
     deepLink: null,
     lastSummary: null,
     unreadResult: false,
+    activities: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
     lastSyncedAt: "2026-12-01T00:00:00.000Z",
     createdAt: "2026-12-01T00:00:00.000Z",
     steeringQueue: [...notes],

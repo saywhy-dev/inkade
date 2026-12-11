@@ -1,7 +1,23 @@
-import { isPlainRecord, sha256Hex, type SyncMutationOp } from "@inkade/core";
+import { isPlainRecord, sha256Hex, type SyncEntityType, type SyncMutationOp } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
+
+const OPTIMISTIC_CREATE_ENTITY_TYPES: Partial<Record<SyncMutationOp["kind"], SyncEntityType>> = {
+  "project.create": "project",
+  "project_milestone.upsert": "project_milestone",
+  "workflow_state.upsert": "workflow_state",
+  "task.create": "task",
+  "entity_comment.create": "entity_comment",
+  "entity_link.create": "entity_link",
+  "tag.attach": "entity_tag",
+  "attachment.bind_entity": "entity_attachment",
+  "entity_property_schema.upsert": "entity_property_schema",
+  "document_template.upsert": "document_template",
+  "saved_view.upsert": "saved_view",
+};
+
+const ROOT_DELETE_ENTITY_TYPES = new Set<SyncEntityType>(["document", "space", "project", "task"]);
 
 async function pruneDiscardedOptimisticEntity(
   ctx: EngineRuntimeContext,
@@ -24,24 +40,22 @@ async function pruneDiscardedOptimisticEntity(
     }
     return;
   }
-  if (op.kind === "highlight.create") {
-    const existing = await ctx.replicaStore.getEntity("document_highlight", op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      await ctx.replicaStore.deleteEntity("document_highlight", op.entityId);
-    }
-    return;
-  }
-  if (op.kind === "highlight_comment.create") {
-    const existing = await ctx.replicaStore.getEntity("highlight_comment", op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      await ctx.replicaStore.deleteEntity("highlight_comment", op.entityId);
-    }
-    return;
-  }
   if (op.kind === "daily.append") {
     const existing = await ctx.replicaStore.getEntity("outline_node", op.nodeId);
     if (existing && existing.syncSeq === 0) {
       await ctx.replicaStore.deleteEntity("outline_node", op.nodeId);
+    }
+    return;
+  }
+  const entityType = OPTIMISTIC_CREATE_ENTITY_TYPES[op.kind];
+  if (entityType && "entityId" in op) {
+    const existing = await ctx.replicaStore.getEntity(entityType, op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      if (ROOT_DELETE_ENTITY_TYPES.has(entityType)) {
+        await ctx.replicaStore.deleteByRoot(entityType, op.entityId);
+      } else {
+        await ctx.replicaStore.deleteEntity(entityType, op.entityId);
+      }
     }
   }
 }

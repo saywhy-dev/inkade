@@ -2,11 +2,7 @@ import { keepPreviousData, queryOptions, useQuery, type UseQueryResult } from "@
 import type {
   AdeThreadBinding,
   BridgeSessionRecord,
-  DocumentHighlight,
   DocumentId,
-  HighlightCommentThread,
-  HighlightId,
-  HighlightStatus,
   ListBridgeSessionsInput,
   PublicSharedDocument,
   PublicSite,
@@ -14,20 +10,10 @@ import type {
   PublicSitePayload,
   ShareLink,
 } from "@inkade/core";
-import type {
-  HighlightCommentsResponse,
-  InkadeClient,
-  ListThreadBindingsParams,
-} from "../../client.ts";
+import type { InkadeClient, ListThreadBindingsParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
-import { useOptionalSyncEngine } from "../sync-provider.tsx";
-import {
-  executeQueryWithReplicaFallback,
-  usePrimeQueryFromReplica,
-} from "../replica/replica-fallback.ts";
-import { readReplicaHighlights } from "../replica/replica-readers.ts";
-import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
+import { useInkadeClient } from "../provider.tsx";
+import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const collaborationQueryOptions = {
   threadBindings: (client: InkadeClient, params: ListThreadBindingsParams = {}) =>
@@ -40,28 +26,6 @@ export const collaborationQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.bridgeSessions(params),
       queryFn: () => client.threadBindings.listBridgeSessions(params),
-    }),
-
-  highlights: (client: InkadeClient, documentId: DocumentId) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.highlights(documentId),
-      queryFn: () => client.highlights.list(documentId),
-    }),
-
-  commentThreads: (
-    client: InkadeClient,
-    documentId: DocumentId,
-    status: HighlightStatus | "all" = "all",
-  ) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.commentThreads(documentId, status),
-      queryFn: () => client.highlights.listCommentThreads(documentId, status),
-    }),
-
-  highlightComments: (client: InkadeClient, highlightId: HighlightId) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.highlightComments(highlightId),
-      queryFn: () => client.highlights.listComments(highlightId),
     }),
 
   shareLinks: (client: InkadeClient, documentId?: DocumentId) =>
@@ -135,88 +99,6 @@ export function useInkadeShareLinks(
     ...collaborationQueryOptions.shareLinks(client, documentId),
     ...applyBaseOptions(options),
   });
-}
-
-export function useInkadeHighlights(
-  documentId: DocumentId | undefined,
-  options?: BaseQueryOptions,
-): UseQueryResult<readonly DocumentHighlight[]> {
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
-  const client = sdkCtx?.client ?? null;
-  if (!client && !syncCtx?.replicaStore) {
-    throw new Error("useInkadeHighlights must be used inside <InkadeSdkProvider>");
-  }
-
-  const queryKey = documentId
-    ? inkadeQueryKeys.highlights(documentId)
-    : [...inkadeQueryKeys.highlightsPrefix(), null];
-  const enabled = Boolean(documentId) && (options?.enabled ?? true);
-
-  usePrimeQueryFromReplica({
-    queryKey,
-    enabled,
-    syncCtx,
-    readReplica: (replicaStore) =>
-      documentId ? readReplicaHighlights(replicaStore, documentId) : Promise.resolve([]),
-    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
-  });
-
-  return useQuery<readonly DocumentHighlight[]>({
-    queryKey,
-    queryFn: () => {
-      if (!documentId) {
-        return Promise.reject(new Error("documentId is required"));
-      }
-      return executeQueryWithReplicaFallback<readonly DocumentHighlight[]>({
-        syncCtx,
-        fetchRemote: () => {
-          if (!client) {
-            return Promise.reject(new Error("InkadeClient is unavailable"));
-          }
-          return client.highlights.list(documentId);
-        },
-        readReplica: (replicaStore) => readReplicaHighlights(replicaStore, documentId),
-      });
-    },
-    ...applyBaseOptions({
-      ...options,
-      enabled,
-    }),
-  });
-}
-
-export function useInkadeCommentThreads(
-  documentId: DocumentId | undefined,
-  status: HighlightStatus | "all" = "all",
-  options?: BaseQueryOptions,
-): UseQueryResult<readonly HighlightCommentThread[]> {
-  const client = useInkadeClient();
-  return useQuery<readonly HighlightCommentThread[]>(
-    nullableIdQuery<readonly HighlightCommentThread[], DocumentId>(
-      documentId,
-      inkadeQueryKeys.commentThreadsPrefix(),
-      "documentId is required",
-      (id) => collaborationQueryOptions.commentThreads(client, id, status),
-      options,
-    ),
-  );
-}
-
-export function useInkadeHighlightComments(
-  highlightId: HighlightId | undefined,
-  options?: BaseQueryOptions,
-): UseQueryResult<HighlightCommentsResponse> {
-  const client = useInkadeClient();
-  return useQuery<HighlightCommentsResponse>(
-    nullableIdQuery<HighlightCommentsResponse, HighlightId>(
-      highlightId,
-      inkadeQueryKeys.highlightCommentsPrefix(),
-      "highlightId is required",
-      (id) => collaborationQueryOptions.highlightComments(client, id),
-      options,
-    ),
-  );
 }
 
 export function useInkadePublicShare(
