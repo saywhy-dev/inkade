@@ -16,6 +16,7 @@ export interface McpToolSsotDescriptor {
   readonly requiredPermission?: string;
   readonly actionCategory?: string;
   readonly inputShape?: Readonly<Record<string, unknown>>;
+  readonly inputSchema?: unknown;
   readonly outputSchema?: unknown;
 }
 
@@ -33,29 +34,27 @@ export interface McpSsotAuditResult {
   readonly prefixCount: number;
 }
 
-function extractZodDescription(schema: unknown): string | undefined {
-  let curr = schema as
-    | {
-        readonly description?: unknown;
-        readonly unwrap?: () => unknown;
-        readonly _def?: { readonly innerType?: unknown };
-        readonly def?: { readonly innerType?: unknown };
-      }
-    | undefined;
-  for (let depth = 0; depth < 8 && curr; depth += 1) {
-    if (typeof curr.description === "string" && curr.description.trim().length > 0) {
-      return curr.description.trim();
-    }
-    const next = curr.unwrap?.() ?? curr._def?.innerType ?? curr.def?.innerType;
-    curr = next as typeof curr;
-  }
-  return undefined;
-}
+export const MAX_MCP_TOOL_COUNT = 42;
+export const MAX_OPTIONAL_PARAMS_PER_TOOL = 12;
+export const MAX_TOOL_SCHEMA_JSON_BYTES = 4000;
 
-const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string[]>> = {
+export const LEGACY_MCP_BLOAT_BASELINE: Readonly<
+  Record<string, { readonly maxOptionalParams: number; readonly maxSchemaBytes: number }>
+> = {
+  upsert_document: { maxOptionalParams: 17, maxSchemaBytes: 2171 },
+  append_outline_node: { maxOptionalParams: 14, maxSchemaBytes: 2415 },
+  batch_mutate_outline: { maxOptionalParams: 1, maxSchemaBytes: 5033 },
+  list_tasks: { maxOptionalParams: 13, maxSchemaBytes: 1667 },
+  upsert_task: { maxOptionalParams: 15, maxSchemaBytes: 2328 },
+  manage_thread_binding: { maxOptionalParams: 16, maxSchemaBytes: 5927 },
+};
+
+export const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string[]>> = {
   spaceId: ["space"],
   parentId: ["space"],
   documentId: ["document"],
+  docId: ["document"],
+  sourceDocId: ["document"],
   nodeId: ["outlineNode"],
   parentNodeId: ["outlineNode"],
   afterNodeId: ["outlineNode"],
@@ -65,17 +64,108 @@ const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string[]>> = 
   sourceBindingId: ["threadBinding"],
   templateId: ["template"],
   highlightId: ["highlight"],
+  sourceHighlightId: ["highlight"],
   artifactId: ["documentArtifact"],
   tokenId: ["apiToken"],
   taskId: ["outlineNode", "documentTask"],
 };
 
-export function auditMcpSsot(input: McpSsotAuditInput): McpSsotAuditResult {
-  const errors: string[] = [];
+export const NON_PREFIXED_ID_PARAMS: ReadonlySet<string> = new Set([
+  "externalWorkspaceId",
+  "externalThreadId",
+  "targetPendingId",
+]);
 
-  // 1. Unique non-empty entity ID prefixes
+interface ZodLikeNode {
+  readonly description?: unknown;
+  readonly optional?: unknown;
+  readonly isOptional?: (() => unknown) | undefined;
+  readonly unwrap?: (() => unknown) | undefined;
+  readonly _def?: {
+    readonly typeName?: unknown;
+    readonly type?: unknown;
+    readonly innerType?: unknown;
+  };
+  readonly def?: {
+    readonly type?: unknown;
+    readonly innerType?: unknown;
+  };
+}
+
+function asZodLike(schema: unknown): ZodLikeNode | undefined {
+  return schema && typeof schema === "object" ? schema : undefined;
+}
+
+function extractZodDescription(schema: unknown): string | undefined {
+  let curr = asZodLike(schema);
+  for (let depth = 0; depth < 8 && curr; depth += 1) {
+    if (typeof curr.description === "string" && curr.description.trim().length > 0) {
+      return curr.description.trim();
+    }
+    curr = asZodLike(curr.unwrap?.() ?? curr._def?.innerType ?? curr.def?.innerType);
+  }
+  return undefined;
+}
+
+export function isZodOptional(schema: unknown): boolean {
+  const root = asZodLike(schema);
+  if (!root) return false;
+  if (typeof root.isOptional === "function") {
+    return Boolean(root.isOptional());
+  }
+  let curr: ZodLikeNode | undefined = root;
+  for (let depth = 0; depth < 8 && curr; depth += 1) {
+    if (curr.optional === true) return true;
+    const defType = curr.def?.type ?? curr._def?.type;
+    if (defType === "optional" || defType === "default") return true;
+    const typeName = curr._def?.typeName;
+    if (typeName === "ZodOptional" || typeName === "ZodDefault") return true;
+    curr = asZodLike(curr.unwrap?.() ?? curr._def?.innerType ?? curr.def?.innerType);
+  }
+  return false;
+}
+
+function serializeShapeFallback(schema: unknown, depth = 0): unknown {
+  if (depth >= 6 || !schema || typeof schema !== "object") {
+    return typeof schema;
+  }
+  const node = asZodLike(schema);
+  if (!node) return null;
+  const out: Record<string, unknown> = {};
+  if (typeof node.description === "string") out.description = node.description;
+  if (node.optional === true) out.optional = true;
+  const defType = node.def?.type ?? node._def?.type ?? node._def?.typeName;
+  if (typeof defType === "string") out.type = defType;
+  const inner = node.unwrap?.() ?? node._def?.innerType ?? node.def?.innerType;
+  if (inner) out.inner = serializeShapeFallback(inner, depth + 1);
+  return out;
+}
+
+export function measureToolSchemaBytes(tool: McpToolSsotDescriptor): number {
+  const schemaObj = tool.inputSchema as { readonly toJSONSchema?: () => unknown } | undefined;
+  if (schemaObj && typeof schemaObj.toJSONSchema === "function") {
+    let jsonText: string | null = null;
+    try {
+      jsonText = JSON.stringify(schemaObj.toJSONSchema());
+    } catch {
+      /* intentional-fallback: deterministic shape serialization when toJSONSchema cannot represent a node */
+      jsonText = null;
+    }
+    if (jsonText !== null) return jsonText.length;
+  }
+  const shape = tool.inputShape ?? {};
+  const entries = Object.keys(shape)
+    .sort()
+    .map((key) => [key, serializeShapeFallback(shape[key])] as const);
+  return JSON.stringify(Object.fromEntries(entries)).length;
+}
+
+function auditIdPrefixes(idPrefixes: Readonly<Record<string, string>>, errors: string[]): {
+  readonly knownPrefixes: Set<string>;
+  readonly prefixCount: number;
+} {
   const seenPrefixes = new Map<string, string>();
-  const prefixEntries = Object.entries(input.idPrefixes);
+  const prefixEntries = Object.entries(idPrefixes);
   for (const [key, prefix] of prefixEntries) {
     if (!/^[a-z]{2,6}$/.test(prefix)) {
       errors.push(`ID_PREFIXES.${key} has invalid prefix "${prefix}" (expected 2-6 lowercase ASCII letters).`);
@@ -88,9 +178,86 @@ export function auditMcpSsot(input: McpSsotAuditInput): McpSsotAuditResult {
       seenPrefixes.set(prefix, key);
     }
   }
-  const knownPrefixes = new Set(seenPrefixes.keys());
+  return { knownPrefixes: new Set(seenPrefixes.keys()), prefixCount: prefixEntries.length };
+}
 
-  // 2. Tool definitions completeness & parameter descriptions
+function auditToolParams(
+  tool: McpToolSsotDescriptor,
+  idPrefixes: Readonly<Record<string, string>>,
+  knownPrefixes: ReadonlySet<string>,
+  errors: string[],
+): void {
+  for (const [paramName, paramSchema] of Object.entries(tool.inputShape ?? {})) {
+    if (paramName.endsWith("Id") && !(paramName in EXPECTED_PARAM_ID_PREFIXES) && !NON_PREFIXED_ID_PARAMS.has(paramName)) {
+      errors.push(
+        `MCP tool "${tool.mcpName}" parameter "${paramName}" ends with "Id" but is missing from EXPECTED_PARAM_ID_PREFIXES and NON_PREFIXED_ID_PARAMS.`,
+      );
+    }
+
+    const desc = extractZodDescription(paramSchema);
+    if (!desc) {
+      errors.push(`MCP tool "${tool.mcpName}" parameter "${paramName}" is missing .describe(...).`);
+      continue;
+    }
+
+    const mentionedPrefixes = [...desc.matchAll(/\b([a-z]{2,8})_\*/g)].flatMap((m) => (m[1] ? [m[1]] : []));
+    for (const prefix of mentionedPrefixes) {
+      if (!knownPrefixes.has(prefix)) {
+        errors.push(
+          `MCP tool "${tool.mcpName}" parameter "${paramName}" cites unknown ID prefix "${prefix}_*" missing from ID_PREFIXES.`,
+        );
+      }
+    }
+
+    const expectedKeys = EXPECTED_PARAM_ID_PREFIXES[paramName];
+    if (expectedKeys) {
+      const expectedPrefixValues: string[] = [];
+      for (const key of expectedKeys) {
+        const val = idPrefixes[key];
+        if (typeof val !== "string") {
+          errors.push(`EXPECTED_PARAM_ID_PREFIXES.${paramName} references missing ID_PREFIXES key "${key}".`);
+        } else {
+          expectedPrefixValues.push(val);
+        }
+      }
+      if (
+        expectedPrefixValues.length > 0 &&
+        !expectedPrefixValues.some((prefix) => mentionedPrefixes.includes(prefix))
+      ) {
+        errors.push(
+          `MCP tool "${tool.mcpName}" parameter "${paramName}" description "${desc}" must cite ID_PREFIXES token (${expectedPrefixValues.map((p) => `${p}_*`).join(" or ")}).`,
+        );
+      }
+    }
+  }
+}
+
+function auditToolBloatBounds(tool: McpToolSsotDescriptor, errors: string[]): void {
+  const shapeValues = Object.values(tool.inputShape ?? {});
+  const optionalCount = shapeValues.filter((paramSchema) => isZodOptional(paramSchema)).length;
+  const schemaBytes = measureToolSchemaBytes(tool);
+  const baseline = LEGACY_MCP_BLOAT_BASELINE[tool.mcpName];
+  const optLimit = baseline?.maxOptionalParams ?? MAX_OPTIONAL_PARAMS_PER_TOOL;
+  const byteLimit = baseline?.maxSchemaBytes ?? MAX_TOOL_SCHEMA_JSON_BYTES;
+  if (optionalCount > optLimit) {
+    errors.push(
+      `MCP tool "${tool.mcpName}" has ${optionalCount} optional parameters, exceeding limit ${optLimit}.`,
+    );
+  }
+  if (schemaBytes > byteLimit) {
+    errors.push(
+      `MCP tool "${tool.mcpName}" input schema size ${schemaBytes} bytes exceeds limit ${byteLimit}.`,
+    );
+  }
+}
+
+export function auditMcpSsot(input: McpSsotAuditInput): McpSsotAuditResult {
+  const errors: string[] = [];
+
+  // 1. Unique non-empty entity ID prefixes
+  const { knownPrefixes, prefixCount } = auditIdPrefixes(input.idPrefixes, errors);
+
+  // 2. Tool definitions completeness, bloat caps & parameter descriptions
   const definedNames = new Set<string>();
   for (const tool of input.tools) {
     if (definedNames.has(tool.mcpName)) {
@@ -98,53 +265,18 @@ export function auditMcpSsot(input: McpSsotAuditInput): McpSsotAuditResult {
     }
     definedNames.add(tool.mcpName);
 
-    if (!tool.description?.trim()) {
-      errors.push(`MCP tool "${tool.mcpName}" is missing a non-empty description.`);
-    }
-    if (!tool.toolset?.trim()) {
-      errors.push(`MCP tool "${tool.mcpName}" is missing a valid toolset.`);
-    }
-    if (!tool.requiredPermission?.trim()) {
-      errors.push(`MCP tool "${tool.mcpName}" is missing requiredPermission.`);
-    }
-    if (!tool.actionCategory?.trim()) {
-      errors.push(`MCP tool "${tool.mcpName}" is missing actionCategory.`);
-    }
-    if (!tool.outputSchema) {
-      errors.push(`MCP tool "${tool.mcpName}" is missing outputSchema.`);
-    }
+    if (!tool.description?.trim()) errors.push(`MCP tool "${tool.mcpName}" is missing a non-empty description.`);
+    if (!tool.toolset?.trim()) errors.push(`MCP tool "${tool.mcpName}" is missing a valid toolset.`);
+    if (!tool.requiredPermission?.trim()) errors.push(`MCP tool "${tool.mcpName}" is missing requiredPermission.`);
+    if (!tool.actionCategory?.trim()) errors.push(`MCP tool "${tool.mcpName}" is missing actionCategory.`);
+    if (!tool.outputSchema) errors.push(`MCP tool "${tool.mcpName}" is missing outputSchema.`);
 
-    for (const [paramName, paramSchema] of Object.entries(tool.inputShape ?? {})) {
-      const desc = extractZodDescription(paramSchema);
-      if (!desc) {
-        errors.push(`MCP tool "${tool.mcpName}" parameter "${paramName}" is missing .describe(...).`);
-        continue;
-      }
+    auditToolParams(tool, input.idPrefixes, knownPrefixes, errors);
+    auditToolBloatBounds(tool, errors);
+  }
 
-      const mentionedPrefixes = [...desc.matchAll(/\b([a-z]{2,8})_\*/g)].map((m) => m[1]!);
-      for (const prefix of mentionedPrefixes) {
-        if (!knownPrefixes.has(prefix)) {
-          errors.push(
-            `MCP tool "${tool.mcpName}" parameter "${paramName}" cites unknown ID prefix "${prefix}_*" missing from ID_PREFIXES.`,
-          );
-        }
-      }
-
-      const expectedKeys = EXPECTED_PARAM_ID_PREFIXES[paramName];
-      if (expectedKeys) {
-        const expectedPrefixValues = expectedKeys
-          .map((key) => input.idPrefixes[key])
-          .filter((val): val is string => typeof val === "string");
-        if (
-          expectedPrefixValues.length > 0 &&
-          !expectedPrefixValues.some((prefix) => mentionedPrefixes.includes(prefix))
-        ) {
-          errors.push(
-            `MCP tool "${tool.mcpName}" parameter "${paramName}" description "${desc}" must cite ID_PREFIXES token (${expectedPrefixValues.map((p) => `${p}_*`).join(" or ")}).`,
-          );
-        }
-      }
-    }
+  if (definedNames.size > MAX_MCP_TOOL_COUNT) {
+    errors.push(`MCP tool count ${definedNames.size} exceeds MAX_MCP_TOOL_COUNT (${MAX_MCP_TOOL_COUNT}).`);
   }
 
   // 3. Exact 1:1 parity between @inkade/core tool definitions and apps/server MCP handlers
@@ -177,7 +309,7 @@ export function auditMcpSsot(input: McpSsotAuditInput): McpSsotAuditResult {
   return {
     errors,
     toolCount: definedNames.size,
-    prefixCount: prefixEntries.length,
+    prefixCount,
   };
 }
 

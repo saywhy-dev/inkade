@@ -12,6 +12,8 @@ export interface CoverageThreshold {
   readonly minTrueSourceLinePct: number;
   /** Floor for the share of real source files that are instrumented at all. */
   readonly minInstrumentedFilePct: number;
+  /** Critical files that must appear in LCOV instrumentation with LF > 0. */
+  readonly requireInstrumentedFiles?: readonly string[] | undefined;
 }
 
 export interface CoverageBucketResult {
@@ -48,7 +50,17 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "packages/db/src/repositories/", minLinePct: 85, minTrueSourceLinePct: 91, minInstrumentedFilePct: 98 },
   { prefix: "apps/server/src/auth/", minLinePct: 85, minTrueSourceLinePct: 88, minInstrumentedFilePct: 100 },
   { prefix: "apps/server/src/routes/", minLinePct: 87, minTrueSourceLinePct: 87, minInstrumentedFilePct: 95 },
-  { prefix: "apps/server/src/services/", minLinePct: 82, minTrueSourceLinePct: 80, minInstrumentedFilePct: 90 },
+  {
+    prefix: "apps/server/src/services/",
+    minLinePct: 82,
+    minTrueSourceLinePct: 80,
+    minInstrumentedFilePct: 90,
+    requireInstrumentedFiles: [
+      "apps/server/src/services/scope-guard.ts",
+      "apps/server/src/services/ask-service.ts",
+      "apps/server/src/services/context-pack-service.ts",
+    ],
+  },
   { prefix: "apps/server/src/mcp/", minLinePct: 80, minTrueSourceLinePct: 82, minInstrumentedFilePct: 100 },
   { prefix: "apps/server/src/realtime/", minLinePct: 85, minTrueSourceLinePct: 94, minInstrumentedFilePct: 100 },
   { prefix: "packages/clipper-core/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 96 },
@@ -247,6 +259,12 @@ export function auditCoverageRatchet(
       failures.push(
         `trueSourceLinePct=${trueSourceLinePct}% < ${threshold.minTrueSourceLinePct}%`,
       );
+    }
+    for (const reqFile of threshold.requireInstrumentedFiles ?? []) {
+      const rec = records.get(normalizeSfPath(reqFile));
+      if (!rec || rec.lf === 0) {
+        failures.push(`required file "${reqFile}" is missing from LCOV instrumentation`);
+      }
     }
 
     return {

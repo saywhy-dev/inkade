@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  auditCeilingRegression,
   auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
@@ -10,6 +11,7 @@ import {
   hardMaxLogicFileLines,
   HEALTH_RATCHET_CEILINGS,
   MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
+  parseHealthRatchetCeilingsFromSource,
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
@@ -31,7 +33,15 @@ import {
 import { auditCssTokens } from "./check-css-tokens.ts";
 import { auditIcons } from "./check-icons.ts";
 import { auditLicenses } from "./check-licenses.ts";
-import { auditMcpSsot } from "./check-mcp-ssot.ts";
+import {
+  auditMcpSsot,
+  LEGACY_MCP_BLOAT_BASELINE,
+  MAX_MCP_TOOL_COUNT,
+  MAX_OPTIONAL_PARAMS_PER_TOOL,
+  MAX_TOOL_SCHEMA_JSON_BYTES,
+  NON_PREFIXED_ID_PARAMS,
+  type McpSsotAuditInput,
+} from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
 import { auditTestHygiene } from "./check-test-hygiene.ts";
 import { auditKnipExports, auditKnipReport, KNIP_BASELINE } from "./check-knip.ts";
@@ -42,6 +52,7 @@ import {
   isProtectedMutationSource,
   MAX_TARGET_TIMEOUT_RATE_PCT,
   runMutationAudit,
+  type MutationTargetConfig,
 } from "./run-mutation-tests.ts";
 
 const ZERO_CEILINGS: HealthRatchetCeilings = {
@@ -1237,5 +1248,368 @@ export function runBadScreenMotion(v: Animated.Value) {
       "apps/mobile/app/bloated-route.tsx",
     ]);
     expect(badAudit.diagnostics).toHaveLength(4);
+  });
+});
+
+describe("mutation hardening (M0-03)", () => {
+  test("fails closed on missing non-retired source or test files", async () => {
+    const repo = createTempRepo();
+    const targets: readonly MutationTargetConfig[] = [
+      {
+        file: "packages/core/src/missing-target.ts",
+        tests: ["packages/core/src/missing-target.test.ts"],
+        minKillRatePct: 85,
+      },
+    ];
+    const missingSrcRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: targets,
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(missingSrcRes.passed).toBe(false);
+    expect(missingSrcRes.failure).toEqual({
+      reason: "missing-target",
+      files: ["packages/core/src/missing-target.ts"],
+    });
+    expect(missingSrcRes.summaries).toHaveLength(1);
+    expect(missingSrcRes.summaries[0]).toMatchObject({
+      file: "packages/core/src/missing-target.ts",
+      passed: false,
+      failures: ["missing source or test files (not marked retired)"],
+    });
+
+    // Source exists, but test files are missing -> still fail closed.
+    writeRepoFile(repo, "packages/core/src/missing-target.ts", "export const x = 1;\n");
+    const missingTestsRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: targets,
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(missingTestsRes.passed).toBe(false);
+    expect(missingTestsRes.failure).toEqual({
+      reason: "missing-target",
+      files: ["packages/core/src/missing-target.ts"],
+    });
+  });
+
+  test("fails closed when retired target still exists on disk, and skips cleanly when deleted", async () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "packages/core/src/still-here.ts", "export const alive = true;\n");
+
+    const stillExistsRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [
+        {
+          file: "packages/core/src/still-here.ts",
+          tests: ["packages/core/src/still-here.test.ts"],
+          minKillRatePct: 85,
+          retired: true,
+        },
+      ],
+    });
+    expect(stillExistsRes.passed).toBe(false);
+    expect(stillExistsRes.failure).toEqual({
+      reason: "retired-target-still-exists",
+      files: ["packages/core/src/still-here.ts"],
+    });
+
+    const deletedRetiredRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [
+        {
+          file: "packages/core/src/physically-deleted.ts",
+          tests: ["packages/core/src/physically-deleted.test.ts"],
+          minKillRatePct: 85,
+          retired: true,
+        },
+      ],
+    });
+    expect(deletedRetiredRes.passed).toBe(true);
+    expect(deletedRetiredRes.summaries).toEqual([]);
+    expect(deletedRetiredRes.failure).toBeUndefined();
+  });
+
+  test("fails closed on partial --mutate containing 1 matched target and 1 unmatched protected source", async () => {
+    const repo = createTempRepo();
+    const res = await runMutationAudit({
+      repoRoot: repo,
+      mutateFiles: [
+        "packages/core/src/scope.ts",
+        "apps/server/src/routes/v1/unconfigured-partial.ts",
+      ],
+    });
+    expect(res.passed).toBe(false);
+    expect(res.summaries).toEqual([]);
+    expect(res.failure).toEqual({
+      reason: "unmatched-protected-sources",
+      files: ["apps/server/src/routes/v1/unconfigured-partial.ts"],
+    });
+  });
+});
+
+describe("coverage-ratchet hardening (M0-03)", () => {
+  test("requireInstrumentedFiles fails when required file is missing or has lf=0, and passes when instrumented", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/server/src/services/a.ts", "export const a = 1;\n");
+    writeRepoFile(repo, "apps/server/src/services/b.ts", "export const b = 2;\n");
+
+    const threshold: CoverageThreshold = {
+      prefix: "apps/server/src/services/",
+      minLinePct: 80,
+      minTrueSourceLinePct: 80,
+      minInstrumentedFilePct: 50,
+      requireInstrumentedFiles: ["apps/server/src/services/b.ts"],
+    };
+
+    const missingReqLcov = "SF:apps/server/src/services/a.ts\nLF:10\nLH:10\nend_of_record\n";
+    const missingRes = auditCoverageRatchet(missingReqLcov, repo, [threshold]);
+    expect(missingRes.passed).toBe(false);
+    expect(missingRes.results[0]?.failures).toContain(
+      'required file "apps/server/src/services/b.ts" is missing from LCOV instrumentation',
+    );
+
+    const zeroLfLcov =
+      "SF:apps/server/src/services/a.ts\nLF:10\nLH:10\nend_of_record\n" +
+      "SF:apps/server/src/services/b.ts\nLF:0\nLH:0\nend_of_record\n";
+    const zeroLfRes = auditCoverageRatchet(zeroLfLcov, repo, [threshold]);
+    expect(zeroLfRes.passed).toBe(false);
+    expect(zeroLfRes.results[0]?.failures).toContain(
+      'required file "apps/server/src/services/b.ts" is missing from LCOV instrumentation',
+    );
+
+    const validLcov =
+      "SF:apps/server/src/services/a.ts\nLF:10\nLH:10\nend_of_record\n" +
+      "SF:apps/server/src/services/b.ts\nLF:10\nLH:10\nend_of_record\n";
+    const validRes = auditCoverageRatchet(validLcov, repo, [threshold]);
+    expect(validRes.passed).toBe(true);
+    expect(validRes.results[0]?.failures).toEqual([]);
+  });
+
+  test("DEFAULT_COVERAGE_THRESHOLDS locks critical services in requireInstrumentedFiles without lowering floors", () => {
+    const servicesBucket = DEFAULT_COVERAGE_THRESHOLDS.find(
+      (t) => t.prefix === "apps/server/src/services/",
+    );
+    expect(servicesBucket).toBeDefined();
+    expect(servicesBucket?.minLinePct).toBeGreaterThanOrEqual(82);
+    expect(servicesBucket?.minTrueSourceLinePct).toBeGreaterThanOrEqual(80);
+    expect(servicesBucket?.minInstrumentedFilePct).toBeGreaterThanOrEqual(90);
+    expect(servicesBucket?.requireInstrumentedFiles).toEqual([
+      "apps/server/src/services/scope-guard.ts",
+      "apps/server/src/services/ask-service.ts",
+      "apps/server/src/services/context-pack-service.ts",
+    ]);
+  });
+});
+
+describe("code-health ceiling regression (M0-03)", () => {
+  test("parseHealthRatchetCeilingsFromSource parses AST ceilings and auditCeilingRegression blocks any increase", () => {
+    const liveSource = readFileSync(join(import.meta.dir, "check-code-health.ts"), "utf8");
+    const parsedLive = parseHealthRatchetCeilingsFromSource(liveSource);
+    expect(parsedLive).toEqual(HEALTH_RATCHET_CEILINGS);
+    expect(auditCeilingRegression(parsedLive, parsedLive)).toEqual([]);
+
+    const lowered: HealthRatchetCeilings = {
+      ...parsedLive,
+      oversizedFiles: parsedLive.oversizedFiles - 1,
+      maxCyclomaticComplexity: parsedLive.maxCyclomaticComplexity - 2,
+    };
+    expect(auditCeilingRegression(parsedLive, lowered)).toEqual([]);
+
+    const syntheticSource = `
+      // HEALTH_RATCHET_CEILINGS = { oversizedFiles: 999 }
+      export const HEALTH_RATCHET_CEILINGS = {
+        oversizedFiles: 10,
+        oversizedFunctions: 20,
+        oversizedHooks: 3,
+        silentCatches: 40,
+        hardcodedCjkStrings: 5,
+        typeAssertionEscapes: 60,
+        highComplexityFunctions: 7,
+        maxCyclomaticComplexity: 35,
+      } as const;
+    `;
+    const base = parseHealthRatchetCeilingsFromSource(syntheticSource);
+    expect(base.oversizedFiles).toBe(10);
+    expect(base.maxCyclomaticComplexity).toBe(35);
+
+    const increased: HealthRatchetCeilings = {
+      ...base,
+      oversizedFiles: 11,
+      highComplexityFunctions: 8,
+    };
+    const regressions = auditCeilingRegression(base, increased);
+    expect(regressions).toHaveLength(2);
+    expect(regressions.some((r) => r.includes("oversizedFiles") && r.includes("10 to 11"))).toBe(true);
+    expect(regressions.some((r) => r.includes("highComplexityFunctions") && r.includes("7 to 8"))).toBe(true);
+  });
+});
+
+describe("mcp-ssot hardening (M0-03)", () => {
+  function makeValidMcpInput(overrides?: Partial<McpSsotAuditInput>): McpSsotAuditInput {
+    return {
+      tools: [
+        {
+          mcpName: "inkade_ping",
+          description: "Ping",
+          toolset: "core",
+          requiredPermission: "read",
+          actionCategory: "read",
+          inputShape: { bindingId: { description: "Binding ID (bnd_*)" } },
+          outputSchema: { ok: true },
+        },
+      ],
+      handlerNames: ["inkade_ping"],
+      idPrefixes: { document: "doc", space: "spc", threadBinding: "bnd" },
+      skillTemplateText: "Total {{TOOL_COUNT}} tools:\n{{TOOL_CATALOG_LIST}}",
+      manifestHarnessProfiles: ["claude-code"],
+      ...overrides,
+    };
+  }
+
+  test("rejects > MAX_MCP_TOOL_COUNT (42) tools", () => {
+    const tools = Array.from({ length: MAX_MCP_TOOL_COUNT + 1 }, (_, i) => ({
+      mcpName: `tool_${i}`,
+      description: `Tool ${i}`,
+      toolset: "core",
+      requiredPermission: "read",
+      actionCategory: "read",
+      inputShape: {},
+      outputSchema: { ok: true },
+    }));
+    const res = auditMcpSsot(
+      makeValidMcpInput({
+        tools,
+        handlerNames: tools.map((t) => t.mcpName),
+      }),
+    );
+    expect(res.errors.some((e) => e.includes("MAX_MCP_TOOL_COUNT"))).toBe(true);
+  });
+
+  test("rejects > 12 optional params and > 4000 schema bytes on non-baseline tools while keeping baseline locked", () => {
+    const tooManyOptionalShape: Record<string, unknown> = {};
+    for (let i = 0; i < MAX_OPTIONAL_PARAMS_PER_TOOL + 1; i += 1) {
+      tooManyOptionalShape[`opt${i}`] = { description: `Opt ${i}`, optional: true };
+    }
+    const bloatedBytesShape: Record<string, unknown> = {
+      payload: { description: "x".repeat(MAX_TOOL_SCHEMA_JSON_BYTES + 100) },
+    };
+    const res = auditMcpSsot(
+      makeValidMcpInput({
+        tools: [
+          {
+            mcpName: "new_many_opts",
+            description: "Many opts",
+            toolset: "core",
+            requiredPermission: "read",
+            actionCategory: "read",
+            inputShape: tooManyOptionalShape,
+            outputSchema: { ok: true },
+          },
+          {
+            mcpName: "new_huge_schema",
+            description: "Huge schema",
+            toolset: "core",
+            requiredPermission: "read",
+            actionCategory: "read",
+            inputShape: bloatedBytesShape,
+            outputSchema: { ok: true },
+          },
+        ],
+        handlerNames: ["new_many_opts", "new_huge_schema"],
+      }),
+    );
+    expect(
+      res.errors.some((e) => e.includes('"new_many_opts"') && e.includes("optional parameters")),
+    ).toBe(true);
+    expect(
+      res.errors.some((e) => e.includes('"new_huge_schema"') && e.includes("input schema size")),
+    ).toBe(true);
+
+    // Baseline tool cannot exceed its exact pre-M1 cap by even 1 optional param.
+    const baselineExceededShape: Record<string, unknown> = {};
+    const limit = LEGACY_MCP_BLOAT_BASELINE.upsert_task?.maxOptionalParams ?? 15;
+    for (let i = 0; i <= limit; i += 1) {
+      baselineExceededShape[`opt${i}`] = { description: `Opt ${i}`, optional: true };
+    }
+    const baselineRes = auditMcpSsot(
+      makeValidMcpInput({
+        tools: [
+          {
+            mcpName: "upsert_task",
+            description: "Task",
+            toolset: "outline",
+            requiredPermission: "write",
+            actionCategory: "write",
+            inputShape: baselineExceededShape,
+            outputSchema: { ok: true },
+          },
+        ],
+        handlerNames: ["upsert_task"],
+      }),
+    );
+    expect(
+      baselineRes.errors.some((e) => e.includes('"upsert_task"') && e.includes("optional parameters")),
+    ).toBe(true);
+  });
+
+  test("fails closed when EXPECTED_PARAM_ID_PREFIXES references a missing ID_PREFIXES key", () => {
+    const res = auditMcpSsot(
+      makeValidMcpInput({
+        idPrefixes: { document: "doc", space: "spc" },
+      }),
+    );
+    expect(
+      res.errors.some((e) =>
+        e.includes('EXPECTED_PARAM_ID_PREFIXES.bindingId references missing ID_PREFIXES key "threadBinding"'),
+      ),
+    ).toBe(true);
+  });
+
+  test("fails closed on unmapped *Id parameter and allows NON_PREFIXED_ID_PARAMS", () => {
+    const nonPrefixedParam = [...NON_PREFIXED_ID_PARAMS][0] ?? "externalThreadId";
+    const okRes = auditMcpSsot(
+      makeValidMcpInput({
+        tools: [
+          {
+            mcpName: "inkade_ping",
+            description: "Ping",
+            toolset: "core",
+            requiredPermission: "read",
+            actionCategory: "read",
+            inputShape: {
+              [nonPrefixedParam]: { description: "External thread ID." },
+            },
+            outputSchema: { ok: true },
+          },
+        ],
+      }),
+    );
+    expect(okRes.errors).toEqual([]);
+
+    const badRes = auditMcpSsot(
+      makeValidMcpInput({
+        tools: [
+          {
+            mcpName: "inkade_ping",
+            description: "Ping",
+            toolset: "core",
+            requiredPermission: "read",
+            actionCategory: "read",
+            inputShape: {
+              unmappedEntityId: { description: "Some entity ID." },
+            },
+            outputSchema: { ok: true },
+          },
+        ],
+      }),
+    );
+    expect(
+      badRes.errors.some(
+        (e) =>
+          e.includes('parameter "unmappedEntityId"') &&
+          e.includes("EXPECTED_PARAM_ID_PREFIXES") &&
+          e.includes("NON_PREFIXED_ID_PARAMS"),
+      ),
+    ).toBe(true);
   });
 });

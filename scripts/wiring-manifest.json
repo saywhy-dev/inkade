@@ -1,0 +1,49 @@
+{
+  "entries": [
+    {
+      "symbol": "createMcpToolHandlers",
+      "sourceFile": "apps/server/src/mcp/handlers.ts",
+      "expectedConsumers": [
+        "apps/server/src/mcp/server.ts"
+      ]
+    },
+    {
+      "symbol": "evaluateScopeAccess",
+      "sourceFile": "packages/core/src/scope.ts",
+      "expectedConsumers": [
+        "apps/server/src/mcp/server.ts",
+        "apps/server/src/realtime/sse-hub.ts",
+        "apps/server/src/services/context-pack-service.ts"
+      ]
+    },
+    {
+      "symbol": "buildSqlDocumentScopePushdown",
+      "sourceFile": "packages/db/src/repositories/sqlite/scope-pushdown.ts",
+      "expectedConsumers": [
+        "packages/db/src/repositories/sqlite/search-fts.repo.ts",
+        "packages/db/src/repositories/sqlite/storage-stats.repo.ts"
+      ]
+    },
+    {
+      "symbol": "computeSyncNamespace",
+      "sourceFile": "packages/sync-engine/src/core/namespace.ts",
+      "expectedConsumers": [
+        "apps/web/src/lib/sync-runtime/env-and-namespace.ts"
+      ]
+    },
+    {
+      "symbol": "createInkadeApp",
+      "sourceFile": "apps/server/src/app.ts",
+      "expectedConsumers": [
+        "apps/server/src/index.ts"
+      ]
+    },
+    {
+      "symbol": "createInkadeServices",
+      "sourceFile": "apps/server/src/services/index.ts",
+      "expectedConsumers": [
+        "apps/server/src/app.ts"
+      ]
+    }
+  ]
+}

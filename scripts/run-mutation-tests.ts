@@ -9,6 +9,7 @@ export interface MutationTargetConfig {
   readonly tests: readonly string[];
   readonly minKillRatePct: number;
   readonly sampleLimit?: number | undefined;
+  readonly retired?: boolean | undefined;
 }
 
 export interface AstMutant {
@@ -373,21 +374,30 @@ export const MUTATION_SKIP_ALLOWED_PREFIXES = [
 const MUTATION_SOURCE_RE = /\.[cm]?tsx?$/;
 const MUTATION_NON_SOURCE_RE = /\.(?:test|spec)\.[cm]?tsx?$|\.d\.[cm]?ts$/;
 
+function normalizeMutationRelPath(relPath: string): string {
+  return relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
 /** True when `relPath` is a protected, mutable production source file. */
 export function isProtectedMutationSource(relPath: string): boolean {
-  const normalized = relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  const normalized = normalizeMutationRelPath(relPath);
   if (!MUTATION_SOURCE_RE.test(normalized) || MUTATION_NON_SOURCE_RE.test(normalized)) {
     return false;
   }
   return PROTECTED_MUTATION_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 }
 
+export type MutationAuditFailureReason =
+  | "unmatched-protected-sources"
+  | "retired-target-still-exists"
+  | "missing-target";
+
 export interface MutationAuditResult {
   readonly summaries: readonly TargetMutationSummary[];
   readonly passed: boolean;
-  /** Populated when the gate failed closed before running any mutant. */
+  /** Populated when the gate failed closed before running any mutant or on missing/retired target errors. */
   readonly failure?: {
-    readonly reason: "unmatched-protected-sources";
+    readonly reason: MutationAuditFailureReason;
     readonly files: readonly string[];
   };
 }
@@ -574,25 +584,214 @@ if (targetAbs && mutantSrcPath) {
 }
 `;
 
+function buildMissingTargetSummary(
+  file: string,
+  minKillRatePct: number,
+): TargetMutationSummary {
+  return {
+    file,
+    total: 0,
+    killed: 0,
+    timeouts: 0,
+    survived: 0,
+    killRatePct: 0,
+    minKillRatePct,
+    timeoutRatePct: 0,
+    maxTimeoutRatePct: MAX_TARGET_TIMEOUT_RATE_PCT,
+    passed: false,
+    failures: ["missing source or test files (not marked retired)"],
+    survivors: [],
+  };
+}
+
+function logTargetMutationSummary(summary: TargetMutationSummary): void {
+  const tag = summary.passed ? "PASS" : "FAIL";
+  const evaluated = summary.total - summary.timeouts;
+  console.log(
+    `[mutation][${tag}] ${summary.file}: ${summary.killed}/${evaluated} killed (${summary.killRatePct}%, min ${summary.minKillRatePct}%)` +
+      (summary.timeouts > 0
+        ? ` [${summary.timeouts} timeout excluded from kill rate (${summary.timeoutRatePct}% <= ${MAX_TARGET_TIMEOUT_RATE_PCT}%)]`
+        : ""),
+  );
+  for (const failure of summary.failures) {
+    console.log(`    FAILURE: ${failure}`);
+  }
+  for (const s of summary.survivors.slice(0, 8)) {
+    console.log(
+      `    SURVIVED L${s.line}:${s.column} [${s.mutator}] \`${s.original}\` -> \`${s.replacement || "∅"}\``,
+    );
+  }
+  if (summary.survivors.length > 8) {
+    console.log(`    ... and ${summary.survivors.length - 8} more surviving mutants`);
+  }
+}
+
+async function runTargetMutationCheck(params: {
+  readonly target: MutationTargetConfig;
+  readonly existingTests: readonly string[];
+  readonly absTarget: string;
+  readonly baseRepoRoot: string;
+  readonly tmpRoot: string;
+  readonly preloadPath: string;
+  readonly targetIndex: number;
+  readonly concurrency: number;
+  readonly minKillRatePct: number;
+}): Promise<TargetMutationSummary> {
+  const {
+    target,
+    existingTests,
+    absTarget,
+    baseRepoRoot,
+    tmpRoot,
+    preloadPath,
+    targetIndex,
+    concurrency,
+    minKillRatePct,
+  } = params;
+
+  const baseline = await runCommandStep({
+    label: `baseline:${target.file}`,
+    cmd: ["bun", "test", ...existingTests],
+    cwd: baseRepoRoot,
+    timeoutMs: 30_000,
+  });
+  if (baseline.exitCode !== 0) {
+    throw new Error(
+      `[mutation] Baseline tests failed for ${target.file}:\n${baseline.stdout}\n${baseline.stderr}`,
+    );
+  }
+
+  const sourceText = readFileSync(absTarget, "utf8");
+  const mutants = collectAstMutants(target.file, sourceText, target.sampleLimit);
+  const specs = mutants.map((mutant, idx) => {
+    const mutPath = join(tmpRoot, `m-${targetIndex}-${idx}.ts`);
+    writeFileSync(mutPath, applyMutantToSource(sourceText, mutant), "utf8");
+    return {
+      label: `${mutant.file}:${mutant.line} (${mutant.original} -> ${mutant.replacement || "∅"})`,
+      cmd: ["bun", "test", "--bail", "--preload", preloadPath, ...existingTests],
+      cwd: baseRepoRoot,
+      env: {
+        INKADE_MUTANT_TARGET: absTarget,
+        INKADE_MUTANT_FILE: mutPath,
+      },
+      timeoutMs: 15_000,
+    };
+  });
+
+  const results = await runParallelSteps(specs, { maxConcurrency: concurrency });
+  let killed = 0;
+  let timeouts = 0;
+  let survived = 0;
+  const survivors: AstMutant[] = [];
+
+  for (let i = 0; i < results.length; i += 1) {
+    const res = results[i];
+    const mutant = mutants[i];
+    if (!res || !mutant) continue;
+    if (res.timedOut) {
+      timeouts += 1;
+    } else if (res.exitCode !== 0) {
+      killed += 1;
+    } else {
+      survived += 1;
+      survivors.push(mutant);
+    }
+  }
+
+  const verdict = evaluateMutationVerdict({
+    total: mutants.length,
+    killed,
+    timeouts,
+    minKillRatePct,
+  });
+  return {
+    file: target.file,
+    total: mutants.length,
+    killed,
+    timeouts,
+    survived,
+    killRatePct: verdict.killRatePct,
+    minKillRatePct,
+    timeoutRatePct: verdict.timeoutRatePct,
+    maxTimeoutRatePct: MAX_TARGET_TIMEOUT_RATE_PCT,
+    passed: verdict.passed,
+    failures: verdict.failures,
+    survivors,
+  };
+}
+
+async function executeActiveTargetsLoop(params: {
+  readonly activeTargets: readonly MutationTargetConfig[];
+  readonly baseRepoRoot: string;
+  readonly thresholdOverride: number | undefined;
+  readonly concurrency: number;
+}): Promise<{
+  readonly summaries: TargetMutationSummary[];
+  readonly missingTargetFiles: string[];
+}> {
+  const { activeTargets, baseRepoRoot, thresholdOverride, concurrency } = params;
+  const tmpRoot = mkdtempSync(join(tmpdir(), "inkade-mutation-"));
+  const preloadPath = join(tmpRoot, "mutant-preload.ts");
+  writeFileSync(preloadPath, PRELOAD_RUNNER_SOURCE, "utf8");
+  const summaries: TargetMutationSummary[] = [];
+  const missingTargetFiles: string[] = [];
+
+  try {
+    for (const target of activeTargets) {
+      const absTarget = resolve(baseRepoRoot, target.file);
+      const existingTests = target.tests.filter((t) => existsSync(resolve(baseRepoRoot, t)));
+      const minKillRatePct = thresholdOverride ?? target.minKillRatePct;
+      if (!existsSync(absTarget) || existingTests.length === 0) {
+        const missingSummary = buildMissingTargetSummary(target.file, minKillRatePct);
+        summaries.push(missingSummary);
+        missingTargetFiles.push(target.file);
+        logTargetMutationSummary(missingSummary);
+        continue;
+      }
+
+      const summary = await runTargetMutationCheck({
+        target,
+        existingTests,
+        absTarget,
+        baseRepoRoot,
+        tmpRoot,
+        preloadPath,
+        targetIndex: summaries.length,
+        concurrency,
+        minKillRatePct,
+      });
+      summaries.push(summary);
+      logTargetMutationSummary(summary);
+    }
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  return { summaries, missingTargetFiles };
+}
+
 export async function runMutationAudit(options?: {
   readonly mutateFiles?: readonly string[] | undefined;
   readonly thresholdOverride?: number | undefined;
   readonly maxConcurrency?: number | undefined;
   readonly reportJsonPath?: string | undefined;
+  readonly targetsOverride?: readonly MutationTargetConfig[] | undefined;
+  readonly repoRoot?: string | undefined;
 }): Promise<MutationAuditResult> {
+  const baseRepoRoot = options?.repoRoot ? resolve(options.repoRoot) : REPO_ROOT;
+  const configuredTargets = options?.targetsOverride ?? DEFAULT_MUTATION_TARGETS;
   const requestedFiles = options?.mutateFiles?.length
-    ? options.mutateFiles.map((f) => f.replace(/\\/g, "/"))
+    ? options.mutateFiles.map(normalizeMutationRelPath)
     : null;
   const filterSet = requestedFiles ? new Set(requestedFiles) : null;
 
-  const targets = DEFAULT_MUTATION_TARGETS.filter(
-    (t) => !filterSet || filterSet.has(t.file),
-  );
-
-  if (targets.length === 0) {
-    // Fail closed (DEF-04): a changed protected source file with no configured mutant target must
-    // never report a vacuous pass. Only docs/styles/assets/tests may skip without a target.
-    const unprotectedMisses = (requestedFiles ?? []).filter(isProtectedMutationSource);
+  if (requestedFiles && requestedFiles.length > 0) {
+    const activeTargetFiles = new Set(
+      configuredTargets.filter((t) => !t.retired).map((t) => normalizeMutationRelPath(t.file)),
+    );
+    const unprotectedMisses = requestedFiles.filter(
+      (file) => isProtectedMutationSource(file) && !activeTargetFiles.has(file),
+    );
     if (unprotectedMisses.length > 0) {
       console.error(
         `[mutation] FAIL: ${unprotectedMisses.length} changed protected source file(s) have no configured mutant target: ${unprotectedMisses.join(", ")}`,
@@ -606,131 +805,49 @@ export async function runMutationAudit(options?: {
         failure: { reason: "unmatched-protected-sources", files: unprotectedMisses },
       };
     }
-    console.log("[mutation] No configured mutation targets matched filter (only docs/styles/assets/tests changed).");
-    return { summaries: [], passed: true };
   }
 
-  const tmpRoot = mkdtempSync(join(tmpdir(), "inkade-mutation-"));
-  const preloadPath = join(tmpRoot, "mutant-preload.ts");
-  writeFileSync(preloadPath, PRELOAD_RUNNER_SOURCE, "utf8");
+  const targets = configuredTargets.filter(
+    (t) => !filterSet || filterSet.has(normalizeMutationRelPath(t.file)),
+  );
+  const retiredStillExisting = targets
+    .filter((t) => t.retired === true && existsSync(resolve(baseRepoRoot, t.file)))
+    .map((t) => t.file);
+  if (retiredStillExisting.length > 0) {
+    console.error(
+      `[mutation] FAIL: retired mutation target(s) still exist on disk: ${retiredStillExisting.join(", ")}`,
+    );
+    return {
+      summaries: [],
+      passed: false,
+      failure: { reason: "retired-target-still-exists", files: retiredStillExisting },
+    };
+  }
+
+  const activeTargets = targets.filter((t) => t.retired !== true);
+  if (activeTargets.length === 0) {
+    console.log(
+      "[mutation] No active mutation targets matched filter (docs/styles/tests or retired deleted targets).",
+    );
+    return { summaries: [], passed: true };
+  }
 
   const concurrency = Math.max(
     1,
     options?.maxConcurrency ?? Math.min(8, Math.max(2, availableParallelism())),
   );
+  const { summaries, missingTargetFiles } = await executeActiveTargetsLoop({
+    activeTargets,
+    baseRepoRoot,
+    thresholdOverride: options?.thresholdOverride,
+    concurrency,
+  });
 
-  const summaries: TargetMutationSummary[] = [];
-
-  try {
-    for (const target of targets) {
-      const absTarget = resolve(REPO_ROOT, target.file);
-      const existingTests = target.tests.filter((t) => existsSync(resolve(REPO_ROOT, t)));
-      if (!existsSync(absTarget) || existingTests.length === 0) {
-        console.warn(`[mutation] Skipping ${target.file}: missing source or test files.`);
-        continue;
-      }
-
-      // 1. Baseline sanity check (must pass unmutated)
-      const baseline = await runCommandStep({
-        label: `baseline:${target.file}`,
-        cmd: ["bun", "test", ...existingTests],
-        timeoutMs: 30_000,
-      });
-      if (baseline.exitCode !== 0) {
-        throw new Error(
-          `[mutation] Baseline tests failed for ${target.file}:\n${baseline.stdout}\n${baseline.stderr}`,
-        );
-      }
-
-      const sourceText = readFileSync(absTarget, "utf8");
-      const mutants = collectAstMutants(target.file, sourceText, target.sampleLimit);
-      const minKillRatePct = options?.thresholdOverride ?? target.minKillRatePct;
-
-      const specs = mutants.map((mutant, idx) => {
-        const mutPath = join(tmpRoot, `m-${summaries.length}-${idx}.ts`);
-        writeFileSync(mutPath, applyMutantToSource(sourceText, mutant), "utf8");
-        return {
-          label: `${mutant.file}:${mutant.line} (${mutant.original} -> ${mutant.replacement || "∅"})`,
-          cmd: ["bun", "test", "--bail", "--preload", preloadPath, ...existingTests],
-          env: {
-            INKADE_MUTANT_TARGET: absTarget,
-            INKADE_MUTANT_FILE: mutPath,
-          },
-          timeoutMs: 15_000,
-        };
-      });
-
-      const results = await runParallelSteps(specs, { maxConcurrency: concurrency });
-
-      let killed = 0;
-      let timeouts = 0;
-      let survived = 0;
-      const survivors: AstMutant[] = [];
-
-      for (let i = 0; i < results.length; i += 1) {
-        const res = results[i]!;
-        const mutant = mutants[i]!;
-        if (res.timedOut) {
-          // DEF-18: a timeout is an inconclusive verdict, never a kill.
-          timeouts += 1;
-        } else if (res.exitCode !== 0) {
-          killed += 1;
-        } else {
-          survived += 1;
-          survivors.push(mutant);
-        }
-      }
-
-      // Kill rate is measured over mutants that reached a verdict, so a hanging mutant is never
-      // silently credited as a kill; the timeout share is then capped separately.
-      const verdict = evaluateMutationVerdict({
-        total: mutants.length,
-        killed,
-        timeouts,
-        minKillRatePct,
-      });
-      const { evaluated, killRatePct, timeoutRatePct, failures } = verdict;
-      const passed = verdict.passed;
-      summaries.push({
-        file: target.file,
-        total: mutants.length,
-        killed,
-        timeouts,
-        survived,
-        killRatePct,
-        minKillRatePct,
-        timeoutRatePct,
-        maxTimeoutRatePct: MAX_TARGET_TIMEOUT_RATE_PCT,
-        passed,
-        failures,
-        survivors,
-      });
-
-      const tag = passed ? "PASS" : "FAIL";
-      console.log(
-        `[mutation][${tag}] ${target.file}: ${killed}/${evaluated} killed (${killRatePct}%, min ${minKillRatePct}%)` +
-          (timeouts > 0
-            ? ` [${timeouts} timeout excluded from kill rate (${timeoutRatePct}% <= ${MAX_TARGET_TIMEOUT_RATE_PCT}%)]`
-            : ""),
-      );
-      for (const failure of failures) {
-        console.log(`    FAILURE: ${failure}`);
-      }
-      for (const s of survivors.slice(0, 8)) {
-        console.log(
-          `    SURVIVED L${s.line}:${s.column} [${s.mutator}] \`${s.original}\` -> \`${s.replacement || "∅"}\``,
-        );
-      }
-      if (survivors.length > 8) {
-        console.log(`    ... and ${survivors.length - 8} more surviving mutants`);
-      }
-    }
-  } finally {
-    rmSync(tmpRoot, { recursive: true, force: true });
-  }
-
-  const allPassed = summaries.every((s) => s.passed);
-  const reportPath = resolve(REPO_ROOT, options?.reportJsonPath ?? "coverage/mutation-report.json");
+  const allPassed = summaries.every((s) => s.passed) && missingTargetFiles.length === 0;
+  const reportPath = resolve(
+    baseRepoRoot,
+    options?.reportJsonPath ?? "coverage/mutation-report.json",
+  );
   mkdirSync(dirname(reportPath), { recursive: true });
   writeFileSync(
     reportPath,
@@ -738,6 +855,13 @@ export async function runMutationAudit(options?: {
     "utf8",
   );
 
+  if (missingTargetFiles.length > 0) {
+    return {
+      summaries,
+      passed: false,
+      failure: { reason: "missing-target", files: missingTargetFiles },
+    };
+  }
   return { summaries, passed: allPassed };
 }
 
@@ -782,7 +906,7 @@ if (import.meta.main) {
   );
   if (failure) {
     console.error(
-      `[mutation] FAIL-CLOSED: ${failure.reason} (${failure.files.length} file(s), zero mutants executed).`,
+      `[mutation] FAIL-CLOSED: ${failure.reason} (${failure.files.length} file(s): ${failure.files.join(", ")}).`,
     );
   }
   if (!passed) {

@@ -1,0 +1,10 @@
+{
+  "phase": "pre-v2",
+  "legacySerializerAllowlist": [
+    "apps/server/src/lib/outline-markdown.ts",
+    "packages/core/src/markdown-tasks.ts"
+  ],
+  "legacyMemoryPaginationAllowlist": [
+    "apps/server/src/services/inbox-feed-service.ts"
+  ]
+}

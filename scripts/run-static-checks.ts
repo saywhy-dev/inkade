@@ -13,6 +13,14 @@ const results = await runParallelSteps([
   { label: "check:deps", cmd: ["bun", "run", "check:deps"] },
   { label: "check:health:strict", cmd: ["bun", "run", "check:health:strict"] },
   { label: "check:artifacts", cmd: ["bun", "run", "check:artifacts"] },
+  { label: "check:production-wiring", cmd: ["bun", "run", "check:production-wiring"] },
+  { label: "check:ownership", cmd: ["bun", "run", "check:ownership"] },
+  { label: "check:serializers", cmd: ["bun", "run", "check:serializers"] },
+  { label: "check:persisted-shape", cmd: ["bun", "run", "check:persisted-shape"] },
+  { label: "check:gate-integrity", cmd: ["bun", "run", "check:gate-integrity"] },
+  { label: "check:orphans", cmd: ["bun", "run", "check:orphans"] },
+  { label: "check:fts-schema", cmd: ["bun", "run", "check:fts-schema"] },
+  { label: "check:tag-sites", cmd: ["bun", "run", "check:tag-sites"] },
 ]);
 
 const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);

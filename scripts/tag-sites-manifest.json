@@ -1,0 +1,284 @@
+{
+  "registeredFiles": [
+    {
+      "file": "apps/mobile/src/store/whoami-cache.ts",
+      "role": "mobile-session-cache",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/mcp/projections.ts",
+      "role": "server-mcp-projection",
+      "renameCoverage": "highlight-projection"
+    },
+    {
+      "file": "apps/server/src/realtime/sse-hub.ts",
+      "role": "server-realtime-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/attachment-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/briefing/evidence.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/clipper-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/context-pack-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/document/trust-and-props.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/export-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/graph-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/highlight-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/inbox-feed-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/outline/node-ops.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/scope-guard.ts",
+      "role": "server-scope-guard",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/search-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/semantic/search-helpers.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/sync/pull/scope.ts",
+      "role": "server-sync-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/sync/sync-push-tag-attachment.ts",
+      "role": "server-sync-tag-push",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/tag-service.ts",
+      "role": "server-tag-service",
+      "renameCoverage": "tag-crud-and-rename"
+    },
+    {
+      "file": "apps/server/src/services/task/listing.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/workspace-stats-service.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/verify-e2e.ts",
+      "role": "server-e2e-verify",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/features/agents/ScopeSentence.tsx",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/features/agents/ScopeTreePicker.tsx",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/features/agents/ScopeTreeSections.tsx",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/lib/session-snapshot.ts",
+      "role": "web-session-cache",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/pages/settings/AccountSettings.tsx",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/web/src/pages/settings/tokens/token-scope-utils.ts",
+      "role": "web-scope-ui",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/ade-kit/src/prompts.ts",
+      "role": "ade-kit-prompt",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/core/src/scope.ts",
+      "role": "core-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/core/src/sync/scope-hash.ts",
+      "role": "core-sync-scope-hash",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/core/src/types/highlights.ts",
+      "role": "core-types",
+      "renameCoverage": "highlight-projection"
+    },
+    {
+      "file": "packages/core/src/types/scope.ts",
+      "role": "core-types",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/migrations-inline.ts",
+      "role": "db-migration",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/document.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/outline.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/revision-link.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/search-fts.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/storage-stats.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/sync.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/document-helpers.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/document-repo-lookup.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/document.repo.ts",
+      "role": "db-repo-read-write",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/helpers.ts",
+      "role": "db-repo-read-write",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/highlights.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "highlight-projection"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/scope-pushdown.ts",
+      "role": "db-scope-pushdown",
+      "renameCoverage": "tag-table-storage-and-scope"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/storage-stats.repo.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-hydrate-metadata.ts",
+      "role": "db-sync-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-hydrate-scope.ts",
+      "role": "db-sync-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-tracker-lookups.ts",
+      "role": "db-sync-lookup",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync.repo.ts",
+      "role": "db-sync-scope",
+      "renameCoverage": "tag-table-storage-and-scope"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/tag-doc-mutation.ts",
+      "role": "db-tag-rename-mutation",
+      "renameCoverage": "tag-crud-and-rename"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/tag-rewrite.ts",
+      "role": "db-tag-rewrite",
+      "renameCoverage": "saved-view-and-markdown-rewrite"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/tag.repo.ts",
+      "role": "db-tag-repo",
+      "renameCoverage": "tag-crud-and-rename"
+    },
+    {
+      "file": "packages/db/src/schema/sqlite/documents.ts",
+      "role": "db-schema",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/sdk/src/react/queries/workspace-highlights.ts",
+      "role": "sdk-query",
+      "renameCoverage": "highlight-projection"
+    }
+  ]
+}

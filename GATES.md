@@ -54,8 +54,8 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   EXPECT: M0_G9_WORKSPACE_LINT_CLEAN
   EVIDENCE: pending
 
-- [ ] M0-G10: guardrail, i18n, and architecture ESLint unit and negative-control test suites succeed
-  CHECK: bun test scripts/static-guardrails.test.ts scripts/check-i18n.test.ts scripts/eslint-plugin-inkade-architecture.test.ts
+- [ ] M0-G10: guardrail, i18n, architecture ESLint, and new M0 gate unit and negative-control test suites succeed
+  CHECK: bun test scripts/static-guardrails.test.ts scripts/check-i18n.test.ts scripts/eslint-plugin-inkade-architecture.test.ts scripts/m0-structural-gates.test.ts scripts/m0-db-serializer-gates.test.ts
   EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
   EVIDENCE: pending
 
