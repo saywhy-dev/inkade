@@ -114,10 +114,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
 
     await page.keyboard.press(`${MOD_KEY}+.`);
-    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toBeVisible();
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="daily-focus-rail"]')).toHaveCount(0);
-    await page.getByRole("button", { name: "关闭 Inspector" }).click();
+    await page.getByRole("button", { name: "关闭检查器" }).click();
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
 
     await page.goto(`/docs/${docId}`);
@@ -128,9 +128,9 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       .poll(() => page.locator('[data-slot="app-right-rail"]').count())
       .toBeLessThanOrEqual(1);
     await page.keyboard.press(`${MOD_KEY}+.`);
-    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toBeVisible();
     await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
-    await page.getByRole("button", { name: "关闭 Inspector" }).click();
+    await page.getByRole("button", { name: "关闭检查器" }).click();
 
     // 3. Tasks List quiet defaults (QuickAdd collapsed, `n` reveals) & unboxed task rows
     await page.goto("/tasks");
@@ -453,10 +453,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await propPatch;
       await expect(hero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
 
-      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       const inspectorAside = page
         .locator("aside")
-        .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+        .filter({ has: page.getByRole("button", { name: "关闭检查器" }) });
       await expect(inspectorAside).toBeVisible();
 
       const outlineTab = inspectorAside.locator('[data-inspector-tab="outline"]');
@@ -480,7 +480,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       const reloadedHero = page.getByTestId("document-hero");
       await expect(reloadedHero.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
       await expect(reloadedHero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
-      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       await expect(inspectorAside).toBeVisible();
 
       // 3. Adaptive 3/4-Column Layout Gate
@@ -488,7 +488,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await page.goto(`/library?view=list&doc=${docId}`);
       await expect(page.getByTestId("document-header")).toBeVisible();
       if ((await page.locator('[data-slot="app-right-rail"]').count()) === 0) {
-        await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+        await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       }
       const sidebarAside = page
         .locator("aside")
@@ -635,8 +635,13 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         expect(btnBox).not.toBeNull();
         expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(vp.width - 1);
 
-        // 2. Library list defaults to clean full-width single column + unified Filter Builder
+        // 2. Library list defaults to split preview (LibrarySplitMasterDetail); toggling Display -> showSplitPreview reveals full-width single column
         await page.goto("/library?view=list");
+        await expect(page.getByTestId("library-list-pane")).toBeVisible();
+        await expect(page.getByTestId("library-full-width-list")).toHaveCount(0);
+        await page.getByTestId("view-display-trigger").click();
+        await page.getByRole("switch", { name: "开启分栏预览" }).click();
+        await page.keyboard.press("Escape");
         await expect(page.getByTestId("library-full-width-list")).toBeVisible();
         await page.getByTestId("library-filter-trigger").click();
         await page.locator('[data-filter-dimension="kind"]').click();
@@ -645,6 +650,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await expect(page.getByTestId("library-active-filter-chips")).toBeVisible();
         await page.locator('[data-filter-chip-remove="kind"]').click();
         await expect(page.getByTestId("library-active-filter-chips")).toHaveCount(0);
+        // Restore default split preview before the next viewport iteration
+        await page.getByTestId("view-display-trigger").click();
+        await page.getByRole("switch", { name: "开启分栏预览" }).click();
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("library-list-pane")).toBeVisible();
 
         // 3. Threads symmetric p-2 margins & zero horizontal shift on row selection
         await page.goto("/threads");
@@ -812,7 +822,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
 
       // Opening Inspector at 1280px must close split pane cleanly
-      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
       await expect(splitAside).toHaveCount(0);
 
@@ -1001,7 +1011,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       const docHeader = page.getByTestId("document-header");
       await expect(docHeader).toBeVisible();
       await expect(docHeader.getByRole("button", { name: "切换格式工具栏" })).toHaveCount(0);
-      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       const mainBox = await page.locator("main").first().boundingBox();
       expect(mainBox).not.toBeNull();
       expect(mainBox!.width).toBeGreaterThanOrEqual(620);

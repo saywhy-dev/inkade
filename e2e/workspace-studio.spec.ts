@@ -38,7 +38,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     // Open Inspector so all 3 panes (Sidebar, TopHeaderBar, Inspector) are mounted
     await page.keyboard.press(`${MOD_KEY}+.`);
-    const inspectorCloseBtn = page.getByRole("button", { name: "关闭 Inspector" });
+    const inspectorCloseBtn = page.getByRole("button", { name: "关闭检查器" });
     await expect(inspectorCloseBtn).toBeVisible();
 
     const assertTopbarAlignment = async (): Promise<void> => {
@@ -52,7 +52,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
         .filter({ has: page.locator('nav[aria-label="当前位置面包屑"]') });
       const inspectorHeader = page
         .locator("aside")
-        .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) })
+        .filter({ has: page.getByRole("button", { name: "关闭检查器" }) })
         .locator("> div > div")
         .first();
 
@@ -310,9 +310,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // Return to docA, open Inspector, then press Cmd+K -> search docB -> Shift+Enter opens Split-Pane and collapses Inspector
     await page.goto(`/docs/${docAId}`);
     await expect(page.getByRole("heading", { name: docATitle })).toBeVisible();
-    const workspaceInspectorBtn = page.getByRole("button", { name: "切换右侧上下文 Inspector" });
+    const workspaceInspectorBtn = page.getByRole("button", { name: "切换右侧上下文检查器" });
     await workspaceInspectorBtn.click();
-    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toBeVisible();
     await expect(workspaceInspectorBtn).toHaveAttribute("aria-pressed", "true");
 
     await page.keyboard.press(`${MOD_KEY}+k`);
@@ -324,7 +324,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.keyboard.press("Shift+Enter");
 
     // Inspector automatically collapsed and Split-Pane opened with docB
-    await expect(page.getByRole("button", { name: "关闭 Inspector" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toHaveCount(0);
     await expect(workspaceInspectorBtn).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByRole("button", { name: "关闭分栏" }).first()).toBeVisible();
     await expect(
@@ -546,7 +546,12 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.goto("/library");
     await expect(page.getByRole("heading", { name: "知识库" })).toBeVisible();
 
-    // Filter to isolate our 2 deterministic docs through the unified tag filter (full-width list default)
+    // Library list defaults to split preview (LibrarySplitMasterDetail); toggle Display -> showSplitPreview to test full-width list
+    await expect(page.getByTestId("library-list-pane")).toBeVisible();
+    await expect(page.getByTestId("library-full-width-list")).toHaveCount(0);
+    await page.getByTestId("view-display-trigger").click();
+    await page.getByRole("switch", { name: "开启分栏预览" }).click();
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("library-full-width-list")).toBeVisible();
     await page.getByTestId("library-filter-trigger").click();
     await page.locator('[data-filter-dimension="tag"]').click();
@@ -754,10 +759,10 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // The bottom document-status-bar is retired; reading stats + revision history now live in the Inspector
     await expect(page.getByTestId("document-status-bar")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     const inspectorAside = page
       .locator("aside")
-      .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+      .filter({ has: page.getByRole("button", { name: "关闭检查器" }) });
     await expect(inspectorAside).toBeVisible();
 
     // Activity tab carries the exact word/char count + reading time + real revision history + attachments
@@ -784,7 +789,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(inspectorAside.getByText(attachmentName)).toBeVisible();
 
     // Close Inspector before editing
-    await page.getByRole("button", { name: "关闭 Inspector" }).click();
+    await page.getByRole("button", { name: "关闭检查器" }).click();
 
     // Modeless editing: ProseMirror is directly active -> type @QuickLinkedDoc -> click "+ 新建文章并嵌入引用"
     const pm = page.locator(".ProseMirror");

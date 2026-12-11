@@ -43,6 +43,15 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     seeder,
   }) => {
     const suffix = uniqueSuffix("a11y");
+    await seeder.createToken({
+      name: `A11y Scope Token ${suffix}`,
+      scope: {
+        permission: "read",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
     const doc = await seeder.createDocument({
       spaceId: "spc_research",
       kind: "article",
@@ -78,6 +87,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       `/docs/${docId}`,
       "/library",
       "/library?view=table",
+      "/library?view=board",
       "/tasks",
       "/tasks?view=agenda",
       "/inbox",
@@ -86,6 +96,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       "/connect",
       "/settings/appearance",
       "/settings/tokens",
+      "/settings/tokens-scope",
     ] as const;
 
     const failures: Array<{ route: string; theme: string; violations: FormattedViolation[] }> = [];

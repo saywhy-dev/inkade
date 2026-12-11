@@ -358,8 +358,7 @@
 }
 
 .inkade-prose table:not(.not-typeset, .not-typeset *) {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   table-layout: auto;
   border-collapse: collapse;
   font-size: 0.875rem;

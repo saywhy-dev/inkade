@@ -38,7 +38,9 @@
    - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`，判别联合 `ViewDisplayWidthControl`）收口，文档阅读排版配置以锚定 `Popover` 挂在操作组下方不遮挡顶栏；
    - `Daily`：沉浸居中的每日大纲画布（支持完整 4 档 `readerMeasure`），纸面正文顶头嵌入轻量 `7 日快切条（DailyInlineWeekStrip）` 以严守 V8 `<= 48px` 单层顶栏不变式，按需展开 `AgentComposerPanel`（`RichMarkdownComposer`）与默认收起、分组可折叠的 `DailyFocusRail`；
    - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），行内前置多选复选框（桌面与触屏可达，无负偏移裁切），顶部集成 `SavedView.filter.target = "tasks"` 独立保存视图栏与可逐项清除的活跃筛选 Chip，任务文本经 `InkadeInlineMarkdown` 渲染（保留 `snake_case` 下划线），看板泳道与 `Library` 看板共享 `BoardTrack`/`BoardLane`；
-   - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或点击工具栏图标进入编辑态；
+   - `Library`：列表视图默认开启右侧实时分栏预览（`showSplitPreview: true` -> `LibrarySplitMasterDetail`），可在 `Display` 弹层按需切回单列全宽；属性表（`LibraryPowerTable`）默认隐藏低信息密度 `priority` 列（可通过「显示列」勾选开启）；文档打开默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或点击工具栏图标进入编辑态；
+   - `Space Hub`（`/spaces/$spaceId`）：由 `SpaceHubHeader` 单一拥有 `<h1>` 标题（嵌入式工具栏不再重复输出第二标题），正文区默认强制左 List 右正文分栏呈现；路由 `spaceId` 锁定后端查询边界，清除额外筛选条件时绝不泄漏全库文档；
+   - `Tasks`：桌面端单击任务行直接打开右侧 `TaskDetailDrawer`，行尾快捷操作组默认隐藏并在悬浮/聚焦时显现；分组底部 `+ 添加待办` 就地展开行内输入而不抢焦到顶部；`Agenda` 日程视图通过容器锁定高度 + `ResizeObserver` 消除首屏高度跳变（冷加载 CLS `< 0.05`）；
    - `Threads`：`340px` 精简列表栏配无框绑定详情与静态审计摘要。
 3. **右栏：互斥单轨上下文容器与四标签统一 Inspector（`DocumentInspectorPanel`，默认 `340px`）**
    - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector / Ask** 之间自动切换或让位；无宿主 `toggleInspector` 的 Mode B/C 嵌入场景自动降级为右滑 `Drawer` 打开同一 `DocumentInspectorPanel`；
@@ -195,6 +197,29 @@ packages/ui/src/
 - **字体栈**：每个非 inkade 皮肤显式重申 `"Inter", "PingFang SC", "Noto Sans SC"`，避免皮肤自带的 `--font-sans` 丢失中文回退。
 - **双层 Token 桥接与 Prose 分层**：`theme.css` 的 `:where(:root, [data-skin])` 为 0 特异性，Inkade `:root` 与 `[data-skin="inkade"]` 桥接始终生效；`prose.css` 通过 `@layer components` 声明 `.inkade-prose` 默认宽，允许外层 `resolveReaderMeasureClass` 工具类干净覆盖；Inkade 侧浮层层级统一使用 `--inkade-shadow-overlay`。
 - **设置入口**：`AppearanceSettings` 诚实区分「本设备外观（主题/壳层/表面/强调色/10 套皮肤悬浮预览/动效）」与「阅读与工作区偏好（跨设备同步：字体/字号/阅读版心/工作台画布宽度/标签页）」。
+
+### 4.5 Wave 0–4 收敛后的关键设计不变量（永久门禁基准）
+
+1. **10 皮肤 Card / Badge 与 Contrast 契约**：
+   - 卡片边界非零且单层内边距：`inkade`、`linear`、`mastra`、`sketch`、`cuicui` 等所有皮肤均禁止 `--cui-card-border-width: 0px`，统一锚定 `var(--control-rim-width, 1px)`（`sketch` 为 `1.5px`，`cuicui` 为 `1px`）；外层 `<Card className="p-0">` 只承担外框与圆角，内边距由 `<CardContent>` 独占，杜绝双倍 padding；
+   - `linear` 皮肤 Badge 防白底白字：`linear-surfaces.css` 按 `[data-color="neutral"][data-variant="default"]` 与 `[data-color="primary"][data-variant="default"]` 显式分流（`--cui-badge-foreground: var(--primary-foreground)`），保证 `/settings/tokens-scope` 权限徽章亮/暗模式均清晰可读；
+   - `xp` / `windows-98` 固定色板补全 9 种语义色 Badge（`neutral` / `primary` / `red` / `orange` / `yellow` / `green` / `blue` / `purple` / `pink`），通过 `--badge-*-foreground` 锁定 WCAG AA 对比度；`sketch` 皮肤显式覆盖 `[aria-current="page"]` 与 `.bg-surface-active` 选中态。
+2. **`inkade` 暗色 4 级景深阶梯**：
+   - `.dark[data-skin="inkade"]`（`inkade-skin.css`）严格保持从画布到浮层的 4 级渐进亮度阶梯：`--background: oklch(0.17 0 0)` < `--card: oklch(0.205 0 0)` < `--muted: oklch(0.225 0 0)` < `--popover: oklch(0.24 0 0)`，配合 `color-mix` 侧栏底色与半透明 `--border`，杜绝纯黑塌陷与同阶粘连。
+3. **动效时长体系 SSOT（`tokens-base.css`）**：
+   - 全站过渡与微交互时长统一绑定 `tokens-base.css` 语义令牌：`--duration-stagger: 40ms`、`--duration-micro: 80ms`、`--duration-quick: 150ms`、`--duration-fast: 150ms`、`--duration-normal: 220ms`、`--duration-slow: 300ms`、`--duration-medium: 320ms`（统一配合 `prefers-reduced-motion: reduce` 与 `html[data-motion="reduced-pulse"]` 全局降级至 `0.01ms`）。
+4. **Single Rim 唯一外框原则**：
+   - 任何单层交互表面（`[data-inkade-field="surface"]`、Marginalia 边注卡片、`BoardLane` 泳道、`TaskDetailDrawer` 及浮层面板）最多仅保留一层 `1px` / `0.5px` 轮廓或柔和投影（`--cui-field-border-width: 1px`），校验错态以单层 `--destructive` 边框取代双层外环，禁止外框嵌套与重装饰左侧彩条。
+5. **Space 默认左 List 右正文与作用域/错态/QuickCapture 收敛**：
+   - `SpaceHubView` 默认以 `LibrarySplitMasterDetail`（左 List 右正文预览）渲染且顶部唯一 `<h1>` 标题，路由 `spaceId` 不可被「清除筛选」破坏；不存在的 Space 渲染 `space-hub-not-found`（无「新建文章」入口），不存在的文档渲染 `document-not-found-card` 并提供主按钮「返回知识库」；
+   - 错误态通过 `ViewLoadErrorCard` 严格对齐领域文案（如 `/tasks` 500 展示「无法加载待办」而非「无法加载文档」）；
+   - `QuickCapture` 桌面待办模式支持原地 `data-expanded="true"` 放大（保留草稿、当前 Tab 与 URL），开启「创建后继续」提交后同步清稿且绝不触发 `data-resetting="true"` 闪烁。
+
+### 4.6 活视觉基线维护规范（`docs/ui-baseline/INDEX.md`）
+
+- **检索索引**：全站页面截图与源码对照索引归档于 [docs/ui-baseline/INDEX.md](./ui-baseline/INDEX.md) 与机器清单 [docs/ui-baseline/manifest.json](./ui-baseline/manifest.json)（详细采集规则见 [docs/ui-baseline/README.md](./ui-baseline/README.md)）。
+- **先查后采原则**：任何 UI/UX 审查、样式重构或缺陷排查启动前，必须先查阅 `INDEX.md` 已有基线；仅当 `manifest.json` 的 `commitSha` 落后于当前页面改动或目标状态标为 `⬜ 待补采` 时按需增量补采，避免盲目全站重拍。
+- **同波次刷新纪律**：凡修改页面布局、视觉样式、交互态、i18n 文案或皮肤 Token，必须在同一波次验收收口时重拍受影响页面的 `captures/<screen>/...` 截图并同步更新 `manifest.json`（`commitSha` / `capturedAt`）与 `INDEX.md`。
 
 ### 6.3 Control UI 上游升级常青 SOP（5 步标准流，锁定基线 `@ctrl-ui/react@0.15.0`）
 

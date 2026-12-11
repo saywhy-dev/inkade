@@ -91,7 +91,7 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await expect(page.locator(".inkade-prose")).toContainText(highlightQuote);
 
     // Ensure Inspector is closed so Marginalia outer right rail renders alongside prose
-    const inspectorClose = page.getByRole("button", { name: "关闭 Inspector" });
+    const inspectorClose = page.getByRole("button", { name: "关闭检查器" });
     if (await inspectorClose.isVisible()) {
       await inspectorClose.click();
     }
@@ -111,7 +111,7 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await expect(page.getByText(marginaliaNote).first()).toBeVisible();
 
     // 4. Open Inspector -> Relations -> Local Graph SVG
-    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
     await page.getByRole("tab", { name: /^关系/ }).click();
     await page.getByRole("button", { name: "局部图谱" }).click();
 

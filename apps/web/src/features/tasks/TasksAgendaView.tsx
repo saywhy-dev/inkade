@@ -60,7 +60,7 @@ function ensureAgendaScrollersFocusable(container: HTMLDivElement): void {
     if (scrollable && el.tabIndex < 0 && !el.querySelector('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')) {
       const cell = el.querySelector<HTMLElement>('[role="cell"], [role="gridcell"], td, th');
       if (cell) cell.tabIndex = 0;
-      else if (!el.closest('[role="grid"], [role="rowgroup"], [role="table"]')) el.tabIndex = 0;
+      else el.tabIndex = 0;
     }
   }
 }
@@ -147,6 +147,7 @@ export function TasksAgendaView({
     end: `${shiftDailyDate(todayDate, 7)}T23:59:59Z`,
   }));
   const [selectedExternal, setSelectedExternal] = useState<SelectedExternalEvent | null>(null);
+  const [calendarReady, setCalendarReady] = useState(false);
   // FullCalendar uses 0 = Sunday / 1 = Monday, matching `preferences.layout.weekStartDay`.
   const weekStartsOn = useUserPreferences().preferences.layout.weekStartDay === "sunday" ? 0 : 1;
 
@@ -158,6 +159,10 @@ export function TasksAgendaView({
     const nextCurrentDate = formatLocalIsoDate(info.view.currentStart);
     setActiveDate((prev) => (prev === nextCurrentDate ? prev : nextCurrentDate));
     setVisibleRange((prev) => (prev.start === info.startStr && prev.end === info.endStr ? prev : { start: info.startStr, end: info.endStr }));
+    const container = calendarContainerRef.current;
+    if (container) {
+      window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(container));
+    }
   };
 
   const handleEventClick = (info: EventClickInfo): void => {
@@ -177,8 +182,18 @@ export function TasksAgendaView({
     if (calendarHeight === null) return;
     const container = calendarContainerRef.current;
     if (!container) return;
-    const rafId = window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(container));
-    return () => window.cancelAnimationFrame(rafId);
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      ensureAgendaScrollersFocusable(container);
+      raf2 = window.requestAnimationFrame(() => {
+        ensureAgendaScrollersFocusable(container);
+        setCalendarReady(true);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
   }, [calendarView, isLgUp, isMdUp, activeDate, calendarHeight]);
 
   return (
@@ -214,19 +229,21 @@ export function TasksAgendaView({
           ref={calendarContainerRef}
         >
           {calendarHeight !== null ? (
-            <Calendar
-              allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
-              dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
-              eventClick={handleEventClick} eventContent={renderAgendaEventContent}
-              eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
-              events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
-              initialDate={todayDate} initialView={calendarView}
-              locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
-              nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
-              slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-              slotHeaderInterval="01:00:00" slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinHeight={22}
-              slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
-            />
+            <div className={calendarReady ? "h-full w-full visible" : "h-full w-full invisible"}>
+              <Calendar
+                allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
+                dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
+                eventClick={handleEventClick} eventContent={renderAgendaEventContent}
+                eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
+                events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
+                initialDate={todayDate} initialView={calendarView}
+                locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
+                nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
+                slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
+                slotHeaderInterval="01:00:00" slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinHeight={22}
+                slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
+              />
+            </div>
           ) : null}
         </div>
       </div>
