@@ -121,8 +121,15 @@ describe("@inkade/core EntityRegistry, protocol-lite & V2 foundation contracts",
     expect(entityTypePatternSchema.safeParse("custom:BAD!").success).toBe(false);
     expect(() => z.toJSONSchema(entityTypePatternSchema)).not.toThrow();
 
-    expect(TOKEN_SCOPE_FIELDS).toContain("allowedEntityTypes");
-    expect(TOKEN_SCOPE_FIELDS).not.toContain("allowedKinds");
+    expect(TOKEN_SCOPE_FIELDS).toEqual([
+      "permission",
+      "spaceIds",
+      "includeDescendants",
+      "tagAllowlist",
+      "allowedEntityTypes",
+      "denyHardDelete",
+      "allowGovernanceMutation",
+    ]);
     const parsedScope = tokenScopeSchema.parse({
       permission: "write",
       spaceIds: "*",
