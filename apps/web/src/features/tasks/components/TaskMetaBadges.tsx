@@ -129,7 +129,7 @@ function TaskTimingBadgesGroup({
   return (
     <>
       {workflowState ? (
-        <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium", wfStyle.pillClass)}>
+        <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium", wfStyle.pillClass)} data-slot="task-workflow-state-pill">
           <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", wfStyle.dotClass)} />
           <span className="truncate">{workflowState.name}</span>
         </span>
@@ -138,41 +138,41 @@ function TaskTimingBadgesGroup({
         <span className="inline-flex items-center gap-1"><RepeatIcon className="size-3 shrink-0" /><span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span></span>
       )}
       {task.dueDate && (
-        <span className={cn("inline-flex items-center font-mono tabular-nums", singleLine && "sm:w-24 sm:shrink-0 sm:justify-end", DEADLINE_TEXT_CLASS[timing.deadlineStatus])}>
+        <span className={cn("inline-flex items-center font-mono tabular-nums", singleLine && "xl:w-24 xl:shrink-0 xl:justify-end", DEADLINE_TEXT_CLASS[timing.deadlineStatus])}>
           {formatTaskDeadlineText(timing, task.dueDate, t)}
         </span>
       )}
       {effectivePriority !== "none" ? (
-        <span className={cn("inline-flex items-center gap-1 font-medium text-foreground/85", singleLine && "sm:w-8 sm:shrink-0")}>
+        <span className={cn("inline-flex items-center gap-1 font-medium text-foreground/85", singleLine && "xl:w-8 xl:shrink-0")}>
           <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", getTaskPriorityStyle(effectivePriority).dotClass)} />
           <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
         </span>
-      ) : singleLine ? <span aria-hidden="true" className="hidden sm:inline-flex sm:w-8 sm:shrink-0" /> : null}
+      ) : singleLine ? <span aria-hidden="true" className="hidden xl:inline-flex xl:w-8 xl:shrink-0" /> : null}
       {effectiveScheduledDate ? (
-        <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", singleLine && "sm:w-36 sm:shrink-0", dateToneClass)}>
+        <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", singleLine && "xl:w-36 xl:shrink-0", dateToneClass)}>
           <CalendarIcon className="size-3 shrink-0" />
           <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
           {isToday && <span>· {t("tasks.todayBadge")}</span>}
           {isTomorrow && <span>· {t("tasks.tomorrowBadge")}</span>}
         </span>
       ) : (
-        <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground", singleLine && "sm:w-36 sm:shrink-0")}>
+        <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground", singleLine && "xl:w-36 xl:shrink-0")}>
           <CircleDashedIcon className="size-3 shrink-0" />
           <span>{t("tasks.anytimeBadge")}</span>
         </span>
       )}
       {effectiveStartMin !== null || effectiveSlot !== null ? (
-        <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", singleLine && "md:w-24 md:shrink-0")}>
+        <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", singleLine && "xl:w-24 xl:shrink-0")}>
           {effectiveStartMin !== null && <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums"><ClockIcon className="size-3 shrink-0 text-primary" /><span>{formatScheduledStartMin(effectiveStartMin)}</span></span>}
           {effectiveSlot && <span className="inline-flex items-center gap-1 text-muted-foreground"><TaskSlotIcon slot={effectiveSlot} /><span>{effectiveSlot === "evening" && isToday ? t("tasks.eveningBadge") : t(getTaskSlotLabelKey(effectiveSlot))}</span></span>}
         </span>
-      ) : singleLine ? <span aria-hidden="true" className="hidden md:inline-flex md:w-24 md:shrink-0" /> : null}
+      ) : singleLine ? <span aria-hidden="true" className="hidden xl:inline-flex xl:w-24 xl:shrink-0" /> : null}
       {effectiveDuration !== null && effectiveDuration > 0 ? (
-        <span className={cn("inline-flex items-center gap-1 font-mono tabular-nums whitespace-nowrap", singleLine && "sm:w-12 sm:shrink-0 sm:justify-end")}>
+        <span className={cn("inline-flex items-center gap-1 font-mono tabular-nums whitespace-nowrap", singleLine && "xl:w-12 xl:shrink-0 xl:justify-end")}>
           <ClockIcon className="size-3 shrink-0" />
           <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
         </span>
-      ) : singleLine ? <span aria-hidden="true" className="hidden sm:inline-flex sm:w-12 sm:shrink-0" /> : null}
+      ) : singleLine ? <span aria-hidden="true" className="hidden xl:inline-flex xl:w-12 xl:shrink-0" /> : null}
     </>
   );
 }
@@ -254,13 +254,13 @@ function TaskContextBadgesGroup({
       )}
 
       {bindings.length > 0 ? (
-        <span className={cn("inline-flex flex-wrap items-center gap-1", singleLine && "md:w-44 md:shrink-0 md:justify-end")}>
+        <span className={cn("inline-flex flex-wrap items-center gap-1", singleLine && "xl:w-44 xl:shrink-0 xl:justify-end")}>
           {bindings.map((binding) => (
             <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} />
           ))}
         </span>
       ) : singleLine ? (
-        <span aria-hidden="true" className="hidden md:inline-flex md:w-44 md:shrink-0" />
+        <span aria-hidden="true" className="hidden xl:inline-flex xl:w-44 xl:shrink-0" />
       ) : null}
     </>
   );
@@ -273,7 +273,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
       className={cn(
         "flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground",
         singleLine
-          ? "mt-0 justify-end sm:flex-nowrap"
+          ? "mt-0 justify-start xl:justify-end"
           : compact
             ? "mt-0.5"
             : "mt-1",

@@ -460,13 +460,24 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
       `Agenda cold-load CLS was ${agendaCls.toFixed(4)} (${JSON.stringify(clsEntries)})`,
     ).toBeLessThan(0.05);
 
-    // Switching away from Agenda view must never throw null-ref rAF pageerror, and Tablet 1024 single-line task titles stay legible.
+    // Switching away from Agenda view must never throw null-ref rAF pageerror, and Tablet 1024 single-line task titles & status pills stay inside card bounds.
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.getByRole("button", { name: "清单", exact: true }).click();
-    const tabletTitle = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first().locator("p", { hasText: taskTitle }).first();
+    const tabletCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
+    const tabletTitle = tabletCard.locator("p", { hasText: taskTitle }).first();
     await expect(tabletTitle).toBeVisible();
+    const cardBox = await tabletCard.boundingBox();
     const titleBox = await tabletTitle.boundingBox();
     expect(titleBox?.width ?? 0, "Tablet 1024 single-line task title width").toBeGreaterThanOrEqual(120);
+    const workflowPill = tabletCard.locator('[data-slot="task-workflow-state-pill"]').first();
+    if ((await workflowPill.count()) > 0) {
+      const pillBox = await workflowPill.boundingBox();
+      expect(pillBox, "Tablet 1024 workflow pill boundingBox").not.toBeNull();
+      if (cardBox && pillBox) {
+        expect(pillBox.x, "Workflow pill must not overflow left edge of task card").toBeGreaterThanOrEqual(cardBox.x - 1);
+        expect(pillBox.x + pillBox.width, "Workflow pill must not overflow right edge of task card").toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+      }
+    }
     await page.getByRole("link", { name: /项目/ }).first().click();
     await waitForTwoFrames(page);
     expect(pageErrors, `Unexpected Agenda unmount pageerrors: ${pageErrors.join("; ")}`).toEqual([]);
