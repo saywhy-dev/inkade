@@ -12,9 +12,10 @@ import {
   EmptyTitle,
   TagPill,
 } from "@inkade/ui";
-import { AlertTriangleIcon, BookmarkIcon, FilePlusIcon, LibraryIcon } from "@inkade/ui/icons";
+import { BookmarkIcon, FilePlusIcon, LibraryIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
+import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
 
 export function LibraryPaginationBar({
   className,
@@ -56,31 +57,28 @@ export function LibraryErrorState({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Empty className="py-12" data-testid="library-error-state" role="alert">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <AlertTriangleIcon className="text-destructive-text" />
-        </EmptyMedia>
-        <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-        <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button onClick={onRetry} size="sm" variant="outline">
-          {t("common.retry")}
-        </Button>
-      </EmptyContent>
-    </Empty>
+    <ViewLoadErrorCard
+      description={t("library.loadFailedDesc")}
+      onRetry={onRetry}
+      testId="library-error-state"
+      title={t("library.loadFailedTitle")}
+    />
   );
 }
 
 export function LibraryEmptyState({
   onCreateArticle,
   isReadOnly = false,
+  canResetFilters = false,
+  onResetFilters,
 }: {
   readonly onCreateArticle: () => void;
   readonly isReadOnly?: boolean | undefined;
+  readonly canResetFilters?: boolean | undefined;
+  readonly onResetFilters?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const showReset = canResetFilters && Boolean(onResetFilters);
   return (
     <Empty className="py-12">
       <EmptyHeader>
@@ -90,17 +88,26 @@ export function LibraryEmptyState({
         <EmptyTitle>{t("library.emptyTitle")}</EmptyTitle>
         <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>
       </EmptyHeader>
-      {!isReadOnly ? (
+      {!isReadOnly || showReset ? (
         <EmptyContent>
-          <Button
-            className="active:scale-[0.985] transition-[transform,colors]"
-            onClick={onCreateArticle}
-            size="sm"
-            variant="outline"
-          >
-            <FilePlusIcon />
-            {t("library.createArticle")}
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {showReset ? (
+              <Button onClick={onResetFilters} size="sm" type="button" variant="outline">
+                {t("library.clearFilters")}
+              </Button>
+            ) : null}
+            {!isReadOnly ? (
+              <Button
+                className="active:scale-[0.985] transition-[transform,colors]"
+                onClick={onCreateArticle}
+                size="sm"
+                variant="outline"
+              >
+                <FilePlusIcon />
+                {t("library.createArticle")}
+              </Button>
+            ) : null}
+          </div>
         </EmptyContent>
       ) : null}
     </Empty>

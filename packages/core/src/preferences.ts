@@ -253,7 +253,7 @@ export const libraryDisplayOptionsPrefSchema = z.object({
   showAdeBadge: libraryDisplayOptionsBaseShape.showAdeBadge.default(true),
   showProperties: libraryDisplayOptionsBaseShape.showProperties.default(false),
   showEmptyDailies: libraryDisplayOptionsBaseShape.showEmptyDailies.default(false),
-  showSplitPreview: libraryDisplayOptionsBaseShape.showSplitPreview.default(false),
+  showSplitPreview: libraryDisplayOptionsBaseShape.showSplitPreview.default(true),
   density: libraryDisplayOptionsBaseShape.density.default("comfortable"),
 });
 

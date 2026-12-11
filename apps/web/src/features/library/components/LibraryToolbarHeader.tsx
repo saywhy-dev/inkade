@@ -19,6 +19,7 @@ import {
   MoreHorizontalIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  StructureIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { ViewHeaderBar } from "../../shell/ViewHeaderBar.tsx";
@@ -55,6 +56,7 @@ function openAskForViewScope({
 
 export interface LibraryToolbarHeaderProps {
   readonly state: LibraryWorkspaceState;
+  readonly embeddedInSpaceHub?: boolean | undefined;
   readonly surfaceTab: "documents" | "highlights";
   readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
   readonly filterSlot?: React.ReactNode | undefined;
@@ -65,6 +67,7 @@ export interface LibraryToolbarHeaderProps {
 }
 
 function LibraryHeaderTitleHeading({
+  embeddedInSpaceHub = false,
   activeSavedView,
   activeSpace,
   filteredCount,
@@ -73,6 +76,7 @@ function LibraryHeaderTitleHeading({
   surfaceTab,
   onSurfaceTabChange,
 }: {
+  readonly embeddedInSpaceHub?: boolean | undefined;
   readonly activeSavedView: SavedView | null;
   readonly activeSpace: Space | null;
   readonly filteredCount: number;
@@ -83,26 +87,36 @@ function LibraryHeaderTitleHeading({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const headingTitle = activeSavedView?.name ?? activeSpace?.name ?? t("library.title");
+  const hideHeadingOnCompact = !activeSavedView && !activeSpace;
 
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
-      {activeSpace && (
-        <SpaceIcon color={activeSpace.color} icon={activeSpace.icon} size="sm" withChip />
-      )}
-      <h1
-        className={cn(
-          "shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground",
-          !activeSavedView && !activeSpace && "sr-only md:not-sr-only",
-        )}
-      >
-        {headingTitle}
-      </h1>
-      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-        {formatLibraryCountLabel({ loadedCount: filteredCount, hasNextPage, total: totalCount })}
-      </span>
+      {!embeddedInSpaceHub ? (
+        <>
+          {activeSpace && (
+            <SpaceIcon color={activeSpace.color} icon={activeSpace.icon} size="sm" withChip />
+          )}
+          <h1
+            className={cn(
+              "shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground",
+              hideHeadingOnCompact && "sr-only md:not-sr-only",
+            )}
+          >
+            {headingTitle}
+          </h1>
+          <span
+            className={cn(
+              "shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums",
+              hideHeadingOnCompact && "sr-only md:not-sr-only",
+            )}
+          >
+            {formatLibraryCountLabel({ loadedCount: filteredCount, hasNextPage, total: totalCount })}
+          </span>
+        </>
+      ) : null}
       <SegmentedControl
         aria-label={t("library.surfaceSwitchAria")}
-        className="ml-1 shrink-0"
+        className={cn("shrink-0", !embeddedInSpaceHub && "ml-1")}
         data-testid="library-surface-toggle"
         size="sm"
       >
@@ -140,6 +154,7 @@ function LibraryHeaderMoreMenu({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const {
+    navigation,
     isReadOnly,
     activeSavedView,
     activeSpace,
@@ -149,6 +164,7 @@ function LibraryHeaderMoreMenu({
     handleResetFilters,
     saveViewLayoutMutation,
   } = state;
+  const canOpenGraph = typeof navigation.openGraph === "function";
 
   return (
     <Menu>
@@ -172,6 +188,15 @@ function LibraryHeaderMoreMenu({
           <SparklesIcon />
           <span>{t("library.askCurrentView")}</span>
         </MenuItem>
+        {canOpenGraph ? (
+          <MenuItem
+            data-testid="library-menu-open-graph"
+            onClick={() => navigation.openGraph()}
+          >
+            <StructureIcon />
+            <span>{t("library.openGraphLink")}</span>
+          </MenuItem>
+        ) : null}
         {!isReadOnly && (
           <MenuItem data-testid="library-menu-health-audit" onClick={onOpenHealthAudit}>
             <ShieldCheckIcon />
@@ -214,6 +239,7 @@ function LibraryHeaderMoreMenu({
 
 export function LibraryToolbarHeader({
   state,
+  embeddedInSpaceHub = false,
   surfaceTab,
   onSurfaceTabChange,
   filterSlot,
@@ -245,18 +271,23 @@ export function LibraryToolbarHeader({
   } = state;
 
   const showActionsMenu =
-    !isReadOnly || (Boolean(activeSavedView) && isSavedViewModified) || hasExtraFilters;
+    !isReadOnly ||
+    typeof navigation.openGraph === "function" ||
+    (Boolean(activeSavedView) && isSavedViewModified) ||
+    hasExtraFilters;
 
   return (
     <ViewHeaderBar
       actions={
         <div className="flex shrink-0 items-center gap-1.5">
           {filterSlot}
-          <LibraryViewSwitcher
-            compact
-            onViewModeChange={handleViewModeChange}
-            viewMode={viewMode}
-          />
+          {surfaceTab === "documents" ? (
+            <LibraryViewSwitcher
+              compact
+              onViewModeChange={handleViewModeChange}
+              viewMode={viewMode}
+            />
+          ) : null}
           <LibraryDisplayOptionsPopover
             canvasWidth={canvasWidth}
             displayOptions={displayOptions}
@@ -264,7 +295,6 @@ export function LibraryToolbarHeader({
               updatePreferences({ layout: { workspaceCanvasWidth: next } })
             }
             onOpenChange={setDisplayPopoverOpen}
-            onOpenGraph={navigation.openGraph ? () => navigation.openGraph?.() : undefined}
             onSortByChange={setSortBy}
             onSortDirChange={setSortDir}
             onUpdateDisplayOptions={updateDisplayOptions}
@@ -289,6 +319,7 @@ export function LibraryToolbarHeader({
         <LibraryHeaderTitleHeading
           activeSavedView={activeSavedView}
           activeSpace={activeSpace}
+          embeddedInSpaceHub={embeddedInSpaceHub}
           filteredCount={filteredDocs.length}
           hasNextPage={Boolean(state.docsQuery.hasNextPage)}
           totalCount={resolveLibraryTotalCount(state.docsQuery.data?.pages)}

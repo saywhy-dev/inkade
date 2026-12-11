@@ -1,5 +1,4 @@
-import { StructureIcon } from "@inkade/ui/icons";
-import type { ViewDisplayActionItem, ViewDisplayToggleItem } from "../shell/ViewDisplayPopover.tsx";
+import type { ViewDisplayToggleItem } from "../shell/ViewDisplayPopover.tsx";
 import type { LibraryDisplayOptions } from "./types.ts";
 
 export type LibraryPropertyToggleKey =
@@ -35,24 +34,4 @@ export function buildLibraryPropertyToggles(params: {
     checked: Boolean(displayOptions[key]),
     onCheckedChange: (checked: boolean) => onUpdateDisplayOptions({ [key]: checked }),
   }));
-}
-
-export function buildLibraryDisplayFooterActions(params: {
-  readonly onOpenGraph: (() => void) | undefined;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly label: string;
-}): readonly ViewDisplayActionItem[] | undefined {
-  const { label, onOpenChange, onOpenGraph } = params;
-  if (!onOpenGraph) return undefined;
-  return [
-    {
-      key: "open-graph",
-      label,
-      icon: <StructureIcon className="size-3.5" />,
-      onClick: () => {
-        onOpenChange(false);
-        onOpenGraph();
-      },
-    },
-  ];
 }

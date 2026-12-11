@@ -61,6 +61,7 @@ export function processLibraryKeyDown({
     if (bulkTagPopoverOpen) setBulkTagPopoverOpen(false);
     else if (displayPopoverOpen) setDisplayPopoverOpen(false);
     else if (selectedDocIds.size > 0) setSelectedDocIds(new Set());
+    else if (activeCursorDocId !== null) setActiveCursorDocId(null);
     return;
   }
   const lower = event.key.toLowerCase();

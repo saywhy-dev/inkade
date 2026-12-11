@@ -31,6 +31,8 @@ export interface BoardColumnSpec {
   readonly value: string | null;
   readonly label: string;
   readonly color?: PropertyOptionColor | undefined;
+  readonly spaceColor?: string | null | undefined;
+  readonly spaceIcon?: string | null | undefined;
 }
 
 function renderCardSchemaProperty(
@@ -121,11 +123,13 @@ function DraggableBoardCard({
       tabIndex={0}
     >
       <div className="flex items-start justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <DocumentKindIcon kind={doc.kind} size="xs" />
-          <span className="line-clamp-2 text-xs font-semibold text-foreground">{doc.title}</span>
+        <div className="flex min-w-0 flex-1 items-start gap-1.5">
+          <DocumentKindIcon className="mt-0.5 shrink-0" kind={doc.kind} size="xs" />
+          <span className="line-clamp-2 min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-semibold text-foreground">
+            {doc.title}
+          </span>
         </div>
-        {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-warning" />}
+        {doc.pinned && <PinIcon className="mt-0.5 size-3 shrink-0 text-amber-500 dark:text-warning" />}
       </div>
 
       {cleanExcerpt && (
@@ -226,6 +230,17 @@ export function LibraryBoardColumn({
       title={
         column.color ? (
           <PropertyOptionPill color={column.color} label={column.label} />
+        ) : column.spaceColor !== undefined || column.spaceIcon !== undefined ? (
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <SpaceIcon
+              color={column.spaceColor ?? undefined}
+              icon={column.spaceIcon ?? undefined}
+              size="xs"
+            />
+            <span className="truncate text-xs font-semibold tracking-tight text-foreground">
+              {column.label}
+            </span>
+          </span>
         ) : (
           <span className="truncate text-xs font-semibold tracking-tight text-foreground">
             {column.label}

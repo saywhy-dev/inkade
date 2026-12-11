@@ -143,27 +143,55 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
 
   const snoozeItemBase = useInkadeMutation<
-    { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string },
+    {
+      readonly item: UnifiedInboxEntry;
+      readonly untilIso: string | null;
+      readonly prevSnoozedUntil: string | null;
+      readonly itemId: string;
+    },
     { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string }
   >(
     {
       mutationFn: async (_client, v) => {
+        const prevSnoozedUntil = v.item.snoozedUntil;
         if (isDocBackedInboxItem(v.item)) {
           await patchDocMeta.mutateAsync({ documentId: v.item.doc.id, triagePatch: { snoozedUntil: v.untilIso } });
         } else {
           setBindingInboxSnooze(v.item.id, v.untilIso);
         }
-        return v;
+        return { ...v, prevSnoozedUntil };
       },
     },
     {
       networkMode: "always",
-      onSuccess: ({ item, untilIso, itemId }) => {
+      onSuccess: ({ item, untilIso, prevSnoozedUntil, itemId }) => {
         ctx.setSnoozePopoverOpen(false);
         helpers.advanceSelectionIfActive(itemId);
         if (isDocBackedInboxItem(item)) helpers.animateTriageExit(itemId, item.doc.id);
-        inkadeNotifier.success(
-          untilIso ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) }) : t("inbox.wokenToast"),
+        const toastTitle = untilIso
+          ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) })
+          : t("inbox.wokenToast");
+        notifyWithUndo(
+          toastTitle,
+          async () => {
+            if (isDocBackedInboxItem(item)) {
+              await patchDocMeta.mutateAsync({
+                documentId: item.doc.id,
+                triagePatch: { snoozedUntil: prevSnoozedUntil },
+              });
+              helpers.invalidateAllTriageQueries(item.doc.id);
+            } else {
+              setBindingInboxSnooze(item.id, prevSnoozedUntil);
+            }
+            helpers.setSelectedItemId(itemId);
+            inkadeNotifier.success(
+              prevSnoozedUntil
+                ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(prevSnoozedUntil) })
+                : t("inbox.wokenToast"),
+              item.title,
+            );
+          },
+          item.title,
         );
       },
       onError: (err) => inkadeNotifier.error(t("inbox.snoozeFailed"), err),

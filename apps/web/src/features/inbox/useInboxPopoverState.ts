@@ -77,15 +77,14 @@ export function notifyWithUndo(title: string, onUndo: () => Promise<void>, descr
 
 /** Manages transient inbox popovers, dialogs, rollback conflict prompts, and item exit animations. */
 export function useInboxPopoverState({
-  todayStr,
   invalidateAllTriageQueries,
 }: {
-  readonly todayStr: string;
+  readonly todayStr?: string | undefined;
   readonly invalidateAllTriageQueries: (docId?: DocumentId) => void;
 }) {
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
   const [snoozePopoverOpen, setSnoozePopoverOpen] = useState(false);
-  const [customSnoozeDate, setCustomSnoozeDate] = useState(todayStr);
+  const [customSnoozeDate, setCustomSnoozeDate] = useState("");
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [rollbackConflictPrompt, setRollbackConflictPrompt] =
     useState<RollbackConflictPrompt | null>(null);

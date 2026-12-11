@@ -12,6 +12,7 @@ import {
   LibraryTableHeader,
   LibraryTableToolbar,
 } from "./table/sections.tsx";
+import { getTableStickyColumnClass } from "./table/column-registry.ts";
 import { useLibraryCsvExport } from "./table/useLibraryCsvExport.ts";
 import { useLibraryTableState } from "./table/useLibraryTableState.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
@@ -59,7 +60,8 @@ function LibraryPowerDataRow({
     <EntityContextMenu items={contextMenuItems}>
     <TableRow
       className={cn(
-        "cursor-pointer",
+        "group/row cursor-pointer",
+        state.isCompact ? "h-9" : "h-11",
         isLastRow && "border-b-0",
         isHighlighted && "bg-accent/40",
       )}
@@ -73,7 +75,11 @@ function LibraryPowerDataRow({
     >
       {row.getVisibleCells().map((cell) => (
         <TableCell
-          className={cn(state.isCompact && "py-1.5")}
+          className={cn(
+            "align-middle",
+            state.isCompact ? "py-1" : "py-1.5",
+            getTableStickyColumnClass(cell.column.id, { isHighlighted }),
+          )}
           key={cell.id}
           style={{ width: cell.column.getSize() }}
         >
@@ -140,10 +146,10 @@ export function LibraryPowerTable({
       <div ref={tableContainerRef}>
         <Table
           className="border-t border-[var(--inkade-divider)]"
-          containerClassName="overflow-visible"
+          containerClassName="overflow-visible overflow-x-visible"
           style={{
             minWidth: "100%",
-            ...(table.getTotalSize() > 1280 ? { width: table.getTotalSize() } : {}),
+            ...(table.getTotalSize() > 1100 ? { width: table.getTotalSize() } : {}),
           }}
           variant="default"
         >

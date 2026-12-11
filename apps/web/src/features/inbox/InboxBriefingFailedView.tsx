@@ -41,9 +41,11 @@ function InboxBriefingFailedHeaderActions(props: InboxBriefingFailedViewProps): 
       <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
       {props.onRetryBriefing ? (
         <Button
+          aria-label={t("inbox.retryBriefing")}
           loading={props.retryBriefingPending}
           onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
           size="xs"
+          title={t("inbox.retryBriefing")}
           variant="secondary"
         >
           <RotateCcwIcon />
@@ -142,9 +144,11 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
         <div className="flex flex-wrap items-center gap-2">
           {props.onRetryBriefing ? (
             <Button
+              aria-label={t("inbox.retryBriefing")}
               loading={props.retryBriefingPending}
               onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
               size="xs"
+              title={t("inbox.retryBriefing")}
               variant="default"
             >
               <RotateCcwIcon />

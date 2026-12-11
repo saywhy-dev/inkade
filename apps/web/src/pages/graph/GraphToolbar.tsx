@@ -1,10 +1,16 @@
 import type { DocumentKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, FilterSelect, Input, Switch } from "@inkade/ui";
+import { Button, FilterSelect, Input, Switch, type SwitchProps } from "@inkade/ui";
 import { MaximizeIcon, RefreshIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { getDocumentKindOptions } from "../../components/shell/domain-labels.ts";
+
+const GRAPH_SWITCH_STYLE: NonNullable<SwitchProps["style"]> = {
+  "--cui-switch-inline-size": "1.75rem",
+  "--cui-switch-height": "1rem",
+  "--cui-switch-thumb-inline-size": "0.75rem",
+};
 
 export interface GraphToolbarProps {
   readonly searchQuery: string;
@@ -25,6 +31,42 @@ export interface GraphToolbarProps {
   readonly onIncludeIsolatedChange: (next: boolean) => void;
   readonly onRunLayout: () => void;
   readonly onResetCamera: () => void;
+}
+
+function GraphToolbarHeader({
+  nodeCount,
+  edgeCount,
+  onRunLayout,
+  onResetCamera,
+}: {
+  readonly nodeCount: number;
+  readonly edgeCount: number;
+  readonly onRunLayout: () => void;
+  readonly onResetCamera: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+          {t("graph.pageTitle")}
+        </h1>
+        <span className="hidden text-xs text-muted-foreground sm:inline">
+          {t("graph.statsSummary", { nodes: nodeCount, edges: edgeCount })}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <Button onClick={onRunLayout} size="xs" variant="outline">
+          <RefreshIcon />
+          <span>{t("graph.runLayout")}</span>
+        </Button>
+        <Button onClick={onResetCamera} size="xs" variant="ghost">
+          <MaximizeIcon />
+          <span>{t("graph.resetCamera")}</span>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
@@ -64,9 +106,16 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
   );
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background/95 px-3 py-2 sm:px-4">
-      <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:flex-1">
-        <div className="w-full sm:w-56 lg:w-64 sm:flex-none">
+    <div className="flex flex-col border-b bg-background/95">
+      <GraphToolbarHeader
+        edgeCount={edgeCount}
+        nodeCount={nodeCount}
+        onResetCamera={onResetCamera}
+        onRunLayout={onRunLayout}
+      />
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/50 px-3 py-1.5 sm:px-4">
+        <div className="w-full sm:w-52 lg:w-60 sm:flex-none">
           <Input
             aria-label={t("graph.searchPlaceholder")}
             className="h-8 text-xs"
@@ -109,37 +158,27 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
           />
         ) : null}
 
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-foreground">
-          <Switch
-            aria-label={t("graph.toggleSemantic")}
-            checked={includeSemantic}
-            onCheckedChange={onIncludeSemanticChange}
-          />
-          <span className="whitespace-nowrap">{t("graph.toggleSemantic")}</span>
-        </label>
+        <div className="flex flex-wrap items-center gap-3 pl-0.5">
+          <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 py-0.5 text-xs font-medium text-foreground select-none">
+            <Switch
+              aria-label={t("graph.toggleSemantic")}
+              checked={includeSemantic}
+              onCheckedChange={onIncludeSemanticChange}
+              style={GRAPH_SWITCH_STYLE}
+            />
+            <span className="whitespace-nowrap">{t("graph.toggleSemantic")}</span>
+          </label>
 
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-foreground">
-          <Switch
-            aria-label={t("graph.toggleIsolated")}
-            checked={includeIsolated}
-            onCheckedChange={onIncludeIsolatedChange}
-          />
-          <span className="whitespace-nowrap">{t("graph.toggleIsolated")}</span>
-        </label>
-      </div>
-
-      <div className="flex w-full shrink-0 items-center justify-end gap-1.5 sm:w-auto sm:gap-2">
-        <span className="hidden text-xs text-muted-foreground xl:inline">
-          {t("graph.statsSummary", { nodes: nodeCount, edges: edgeCount })}
-        </span>
-        <Button onClick={onRunLayout} size="xs" variant="outline">
-          <RefreshIcon />
-          <span>{t("graph.runLayout")}</span>
-        </Button>
-        <Button onClick={onResetCamera} size="xs" variant="ghost">
-          <MaximizeIcon />
-          <span>{t("graph.resetCamera")}</span>
-        </Button>
+          <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 py-0.5 text-xs font-medium text-foreground select-none">
+            <Switch
+              aria-label={t("graph.toggleIsolated")}
+              checked={includeIsolated}
+              onCheckedChange={onIncludeIsolatedChange}
+              style={GRAPH_SWITCH_STYLE}
+            />
+            <span className="whitespace-nowrap">{t("graph.toggleIsolated")}</span>
+          </label>
+        </div>
       </div>
     </div>
   );

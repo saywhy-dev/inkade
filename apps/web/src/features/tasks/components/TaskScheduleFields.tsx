@@ -238,7 +238,7 @@ export function TaskScheduleDeadlineField({
         className="w-full"
         disabled={disabled}
         onChange={onChangeDue}
-        placeholder={t("tasks.deadlineSectionTitle")}
+        placeholder={t("tasks.whenCustomDate")}
         size="xs"
         value={dueDate ?? ""}
       />

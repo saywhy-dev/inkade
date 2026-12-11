@@ -19,6 +19,7 @@ import {
   SpaceIcon,
 } from "@inkade/ui";
 import {
+  ArrowUpRightIcon,
   DatabaseIcon,
   PanelRightOpenIcon,
   PencilIcon,
@@ -28,6 +29,7 @@ import {
 import type React from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { resolveSpaceCollaborationTotal } from "./space-collaboration-groups.ts";
 import type { SpaceHubTab } from "./types.ts";
 
 export interface SpaceOverviewDrawerProps {
@@ -61,6 +63,44 @@ function SpaceStatTile({
       <span className="text-[11px] text-muted-foreground">{label}</span>
       <span className="font-mono text-lg font-semibold tabular-nums text-foreground">{value}</span>
     </button>
+  );
+}
+
+function SpaceCollaborationStatCard({
+  activeThreadCount,
+  openHighlightCount,
+  totalCount,
+  onSelectCollab,
+}: {
+  readonly activeThreadCount: number;
+  readonly openHighlightCount: number;
+  readonly totalCount: number;
+  readonly onSelectCollab: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card/50 p-2.5">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <span className="text-xs font-medium text-foreground">{t("spaceHub.tabCollaboration")}</span>
+        <Badge data-testid="space-overview-stat-collab-total" size="sm" variant="secondary">
+          {totalCount}
+        </Badge>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <SpaceStatTile
+          label={t("spaceHub.statActiveThreads")}
+          onClick={onSelectCollab}
+          testId="space-overview-stat-threads"
+          value={activeThreadCount}
+        />
+        <SpaceStatTile
+          label={t("spaceHub.statOpenAnnotations")}
+          onClick={onSelectCollab}
+          testId="space-overview-stat-annotations"
+          value={openHighlightCount}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -177,15 +217,18 @@ function SpaceOverviewActions({
         </>
       ) : null}
       <Button
-        className="justify-start gap-2"
+        className="justify-between gap-2"
         data-testid="space-overview-settings-btn"
         onClick={onOpenSpaceSettings}
         size="sm"
         type="button"
         variant="ghost"
       >
-        <SettingsIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("nav.openWorkspaceSettings")}</span>
+        <span className="flex items-center gap-2">
+          <SettingsIcon className="size-3.5 text-muted-foreground" />
+          <span>{t("nav.openWorkspaceSettings")}</span>
+        </span>
+        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
       </Button>
     </section>
   );
@@ -234,30 +277,26 @@ export function SpaceOverviewDrawer({
         </DrawerHeader>
 
         <DrawerPanel className="flex flex-col gap-5 p-4">
-          <div className="grid grid-cols-2 gap-2.5">
-            <SpaceStatTile
-              label={t("spaceHub.statDocuments")}
-              onClick={() => handleJumpTab("docs")}
-              testId="space-overview-stat-docs"
-              value={summary?.documentCount ?? 0}
-            />
-            <SpaceStatTile
-              label={t("spaceHub.statOpenTasks")}
-              onClick={() => handleJumpTab("tasks")}
-              testId="space-overview-stat-tasks"
-              value={summary?.openTaskCount ?? 0}
-            />
-            <SpaceStatTile
-              label={t("spaceHub.statActiveThreads")}
-              onClick={() => handleJumpTab("collab")}
-              testId="space-overview-stat-threads"
-              value={summary?.activeThreadCount ?? 0}
-            />
-            <SpaceStatTile
-              label={t("spaceHub.statOpenAnnotations")}
-              onClick={() => handleJumpTab("collab")}
-              testId="space-overview-stat-annotations"
-              value={summary?.openHighlightCount ?? 0}
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <SpaceStatTile
+                label={t("spaceHub.statDocuments")}
+                onClick={() => handleJumpTab("docs")}
+                testId="space-overview-stat-docs"
+                value={summary?.documentCount ?? 0}
+              />
+              <SpaceStatTile
+                label={t("spaceHub.statOpenTasks")}
+                onClick={() => handleJumpTab("tasks")}
+                testId="space-overview-stat-tasks"
+                value={summary?.openTaskCount ?? 0}
+              />
+            </div>
+            <SpaceCollaborationStatCard
+              activeThreadCount={summary?.activeThreadCount ?? 0}
+              onSelectCollab={() => handleJumpTab("collab")}
+              openHighlightCount={summary?.openHighlightCount ?? 0}
+              totalCount={resolveSpaceCollaborationTotal(summary) ?? 0}
             />
           </div>
 

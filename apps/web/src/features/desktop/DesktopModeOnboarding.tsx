@@ -266,7 +266,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
 
   if (props.bare) {
     return (
-      <div className="space-y-4 p-4 sm:p-5" data-testid="desktop-mode-onboarding">
+      <div className="flex flex-col gap-3.5 px-4 py-3.5 sm:px-5" data-testid="desktop-mode-onboarding">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <MonitorIcon className="size-4 text-muted-foreground" />

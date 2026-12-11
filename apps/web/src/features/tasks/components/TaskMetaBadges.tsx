@@ -103,11 +103,12 @@ export interface TaskMetaBadgesProps {
 
 function TaskTimingBadgesGroup({
   item,
+  singleLine = false,
   isOverdue,
   isToday,
   isTomorrow,
   timing,
-}: Pick<TaskMetaBadgesProps, "item" | "isOverdue" | "isToday" | "isTomorrow" | "timing">): React.ReactElement {
+}: Pick<TaskMetaBadgesProps, "item" | "singleLine" | "isOverdue" | "isToday" | "isTomorrow" | "timing">): React.ReactElement {
   const { t } = useInkadeTranslation();
   const effectivePriority = item.node.priority ?? "none";
   const effectiveScheduledDate = item.node.scheduledDate ?? null;
@@ -119,50 +120,11 @@ function TaskTimingBadgesGroup({
   if (isOverdue) dateToneClass = "font-medium text-warning-text";
   else if (isToday) dateToneClass = "font-medium text-primary";
 
+  const hasTimeOrSlot =
+    effectiveStartMin !== null || (effectiveSlot !== null && effectiveSlot !== "today");
+
   return (
     <>
-      {effectivePriority !== "none" && (
-        <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
-          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", getTaskPriorityStyle(effectivePriority).dotClass)} />
-          <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
-        </span>
-      )}
-
-      {effectiveScheduledDate ? (
-        <span className={cn("inline-flex items-center gap-1", dateToneClass)}>
-          <CalendarIcon className="size-3 shrink-0" />
-          <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
-          {isToday && <span>· {t("tasks.todayBadge")}</span>}
-          {isTomorrow && <span>· {t("tasks.tomorrowBadge")}</span>}
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-1 text-muted-foreground">
-          <CircleDashedIcon className="size-3 shrink-0" />
-          <span>{t("tasks.anytimeBadge")}</span>
-        </span>
-      )}
-
-      {effectiveStartMin !== null && (
-        <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums">
-          <ClockIcon className="size-3 shrink-0 text-primary" />
-          <span>{formatScheduledStartMin(effectiveStartMin)}</span>
-        </span>
-      )}
-
-      {effectiveSlot && effectiveSlot !== "today" && (
-        <span className="inline-flex items-center gap-1 text-muted-foreground">
-          <TaskSlotIcon slot={effectiveSlot} />
-          <span>{effectiveSlot === "evening" && isToday ? t("tasks.eveningBadge") : t(getTaskSlotLabelKey(effectiveSlot))}</span>
-        </span>
-      )}
-
-      {effectiveDuration !== null && effectiveDuration > 0 && (
-        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-          <ClockIcon className="size-3 shrink-0" />
-          <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
-        </span>
-      )}
-
       {item.node.recurrenceRule && (
         <span className="inline-flex items-center gap-1">
           <RepeatIcon className="size-3 shrink-0" />
@@ -171,10 +133,88 @@ function TaskTimingBadgesGroup({
       )}
 
       {item.node.dueDate && (
-        <span className={cn("inline-flex items-center font-mono tabular-nums", DEADLINE_TEXT_CLASS[timing.deadlineStatus])}>
+        <span
+          className={cn(
+            "inline-flex items-center font-mono tabular-nums",
+            singleLine && "sm:w-24 sm:shrink-0 sm:justify-end",
+            DEADLINE_TEXT_CLASS[timing.deadlineStatus],
+          )}
+        >
           {formatTaskDeadlineText(timing, item.node.dueDate, t)}
         </span>
       )}
+
+      {effectivePriority !== "none" ? (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 font-medium text-foreground/85",
+            singleLine && "sm:w-8 sm:shrink-0",
+          )}
+        >
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", getTaskPriorityStyle(effectivePriority).dotClass)} />
+          <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
+        </span>
+      ) : singleLine ? (
+        <span aria-hidden="true" className="hidden sm:inline-flex sm:w-8 sm:shrink-0" />
+      ) : null}
+
+      {effectiveScheduledDate ? (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap",
+            singleLine && "sm:w-36 sm:shrink-0",
+            dateToneClass,
+          )}
+        >
+          <CalendarIcon className="size-3 shrink-0" />
+          <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
+          {isToday && <span>· {t("tasks.todayBadge")}</span>}
+          {isTomorrow && <span>· {t("tasks.tomorrowBadge")}</span>}
+        </span>
+      ) : (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground",
+            singleLine && "sm:w-36 sm:shrink-0",
+          )}
+        >
+          <CircleDashedIcon className="size-3 shrink-0" />
+          <span>{t("tasks.anytimeBadge")}</span>
+        </span>
+      )}
+
+      {hasTimeOrSlot ? (
+        <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", singleLine && "md:w-24 md:shrink-0")}>
+          {effectiveStartMin !== null && (
+            <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums">
+              <ClockIcon className="size-3 shrink-0 text-primary" />
+              <span>{formatScheduledStartMin(effectiveStartMin)}</span>
+            </span>
+          )}
+          {effectiveSlot && effectiveSlot !== "today" && (
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <TaskSlotIcon slot={effectiveSlot} />
+              <span>{effectiveSlot === "evening" && isToday ? t("tasks.eveningBadge") : t(getTaskSlotLabelKey(effectiveSlot))}</span>
+            </span>
+          )}
+        </span>
+      ) : singleLine ? (
+        <span aria-hidden="true" className="hidden md:inline-flex md:w-24 md:shrink-0" />
+      ) : null}
+
+      {effectiveDuration !== null && effectiveDuration > 0 ? (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 font-mono tabular-nums whitespace-nowrap",
+            singleLine && "sm:w-12 sm:shrink-0 sm:justify-end",
+          )}
+        >
+          <ClockIcon className="size-3 shrink-0" />
+          <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
+        </span>
+      ) : singleLine ? (
+        <span aria-hidden="true" className="hidden sm:inline-flex sm:w-12 sm:shrink-0" />
+      ) : null}
     </>
   );
 }
@@ -184,6 +224,7 @@ function TaskContextBadgesGroup({
   space,
   compact,
   showDetails,
+  singleLine = false,
   mergedTags,
   activeTagFilter,
   subtasksCount,
@@ -254,9 +295,15 @@ function TaskContextBadgesGroup({
         </span>
       )}
 
-      {item.bindings.map((binding) => (
-        <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} />
-      ))}
+      {item.bindings.length > 0 ? (
+        <span className={cn("inline-flex flex-wrap items-center gap-1", singleLine && "md:w-28 md:shrink-0 md:justify-end")}>
+          {item.bindings.map((binding) => (
+            <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} />
+          ))}
+        </span>
+      ) : singleLine ? (
+        <span aria-hidden="true" className="hidden md:inline-flex md:w-28 md:shrink-0" />
+      ) : null}
     </>
   );
 }
@@ -274,8 +321,8 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
             : "mt-1",
       )}
     >
-      <TaskTimingBadgesGroup isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow} item={rest.item} timing={timing} />
-      <TaskContextBadgesGroup {...rest} compact={compact} showDetails={showDetails} />
+      <TaskTimingBadgesGroup isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow} item={rest.item} singleLine={singleLine} timing={timing} />
+      <TaskContextBadgesGroup {...rest} compact={compact} showDetails={showDetails} singleLine={singleLine} />
     </div>
   );
 }

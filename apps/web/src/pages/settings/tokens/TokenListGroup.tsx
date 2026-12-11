@@ -67,7 +67,7 @@ export function TokenListGroup({
                   <Badge size="sm" variant="outline">
                     <span className="font-mono">{tok.tokenPrefix}…</span>
                   </Badge>
-                  <Badge size="sm" variant="default">
+                  <Badge size="sm" variant="secondary">
                     {getPermissionLabel(tok.scope.permission, t)}
                   </Badge>
                   {tok.scope.spaceIds === "*" ? (

@@ -339,6 +339,7 @@ export function UnifiedFilterTrigger({
             aria-label={t("common.filterAddAria")}
             className="gap-1.5"
             data-testid={testId}
+            data-touch-expand="true"
             size="sm"
             title={t("common.filterAddAria")}
             variant={activeCount > 0 ? "secondary" : "ghost"}

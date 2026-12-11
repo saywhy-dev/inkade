@@ -36,14 +36,16 @@ interface SearchTextOverride {
 export function resolveLibraryFilterSeedValues(
   options: LibraryFilterSeedOptions,
 ): LibraryFilterSeedValues {
-  const spaceProp = options.spaceId ?? options.initialSpaceId;
+  // Route-owned `options.spaceId` (/spaces/$spaceId) is enforced outside chip rules so
+  // removing chips or clicking Clear can never strip the route's space boundary (L2-01).
+  const spaceProp = options.spaceId ? undefined : options.initialSpaceId;
   const savedFilter = options.isSavedViewSession ? options.activeSavedView?.filter : undefined;
   const url = options.isUrlSearchControlled && options.urlState ? options.urlState : undefined;
 
   return {
     kindFilter: url?.kind ?? options.initialKind ?? savedFilter?.kind ?? "all",
     tagFilter: url?.tag ?? options.initialTag ?? savedFilter?.tag ?? null,
-    spaceFilterId: spaceProp ?? url?.spaceId ?? savedFilter?.spaceId,
+    spaceFilterId: options.spaceId ? undefined : (spaceProp ?? url?.spaceId ?? savedFilter?.spaceId),
     pinnedOnly: Boolean(url?.pinnedOnly) || Boolean(options.initialPinnedOnly) || Boolean(savedFilter?.pinnedOnly),
     unreadOnly: Boolean(url?.unreadOnly) || Boolean(options.initialUnreadOnly) || Boolean(savedFilter?.unreadOnly),
     filterParam: url?.filter,
@@ -108,13 +110,14 @@ export function useLibrarySearchText(params: {
 
 export function buildLibraryRuleUrlPatch(
   rules: readonly FilterRuleInput[],
+  options?: { readonly omitSpaceId?: boolean | undefined },
 ): Partial<LibraryViewUrlState> {
   const singles = deriveLibraryFilterSingles(rules);
   return {
     filter: encodeViewFilterParam(rules),
     kind: singles.kindFilter === "all" ? undefined : singles.kindFilter,
     tag: singles.tagFilter ?? undefined,
-    spaceId: singles.spaceFilterId,
+    ...(options?.omitSpaceId ? {} : { spaceId: singles.spaceFilterId }),
     pinnedOnly: singles.pinnedOnly ? true : undefined,
     unreadOnly: singles.unreadOnly ? true : undefined,
   };

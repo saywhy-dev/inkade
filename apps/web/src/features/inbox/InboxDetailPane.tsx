@@ -150,7 +150,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       customSnoozeDate={triage.customSnoozeDate}
       item={selectedItem}
       onCustomSnoozeDateChange={triage.setCustomSnoozeDate}
-      onResetCustomSnoozeDate={() => triage.setCustomSnoozeDate(triage.todayStr)}
+      onResetCustomSnoozeDate={() => triage.setCustomSnoozeDate("")}
       onSnooze={(untilIso) => triage.snoozeItemMutation.mutate({ item: selectedItem, untilIso })}
       onSnoozePopoverOpenChange={triage.setSnoozePopoverOpen}
       onToggleUnread={() => triage.toggleUnreadMutation.mutate(selectedItem)}

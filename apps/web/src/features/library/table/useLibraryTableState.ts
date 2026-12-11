@@ -139,8 +139,15 @@ export function useLibraryTableState({
     [bindingsByDocId, filteredDocs],
   );
   const columnVisibility = useMemo(
-    () => buildColumnVisibility({ displayOptions, hasAnyAde, dynamicFields, tableVisibleColumns }),
-    [displayOptions, dynamicFields, hasAnyAde, tableVisibleColumns],
+    () =>
+      buildColumnVisibility({
+        displayOptions,
+        hasAnyAde,
+        dynamicFields,
+        schemaPriorityField,
+        tableVisibleColumns,
+      }),
+    [displayOptions, dynamicFields, hasAnyAde, schemaPriorityField, tableVisibleColumns],
   );
   const allVisibleSelected =
     filteredDocs.length > 0 && filteredDocs.every((d) => selectedDocIds.has(d.id));

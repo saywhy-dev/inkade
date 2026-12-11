@@ -10,6 +10,7 @@ import {
 } from "@inkade/ui";
 import { BookmarkPlusIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { BOARD_GROUP_SPACE_FIELD } from "../library-board-columns.ts";
 
 export interface LibraryBoardToolbarProps {
   readonly isReadOnly: boolean;
@@ -20,6 +21,16 @@ export interface LibraryBoardToolbarProps {
   readonly savingView: boolean;
   readonly onChangeGroupField: (field: string) => void;
   readonly onSaveAsView: () => void;
+}
+
+function resolveGroupByDisplayLabel(
+  effectiveGroupField: string,
+  activeFieldDef: PropertyFieldDefinition | null,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (effectiveGroupField === BOARD_GROUP_SPACE_FIELD) return t("library.boardGroupBySpace");
+  if (effectiveGroupField === "priority") return t("library.groupByPriority");
+  return activeFieldDef?.label ?? effectiveGroupField;
 }
 
 /**
@@ -52,12 +63,13 @@ export function LibraryBoardToolbar({
         >
           <SelectTrigger className="w-44" size="sm">
             <SelectValue>
-              {effectiveGroupField === "priority"
-                ? t("library.groupByPriority")
-                : (activeFieldDef?.label ?? effectiveGroupField)}
+              {resolveGroupByDisplayLabel(effectiveGroupField, activeFieldDef, t)}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
+            <SelectItem value={BOARD_GROUP_SPACE_FIELD}>
+              {t("library.boardGroupBySpace")}
+            </SelectItem>
             <SelectItem value="priority">{t("library.groupByPriority")}</SelectItem>
             {selectFields.map((field) => (
               <SelectItem key={field.key} value={field.key}>
@@ -67,7 +79,7 @@ export function LibraryBoardToolbar({
           </SelectPopup>
         </Select>
 
-        {selectFields.length === 0 && (
+        {selectFields.length === 0 && effectiveGroupField !== BOARD_GROUP_SPACE_FIELD && (
           <span className="text-[11px] text-muted-foreground">
             {activeSpace ? t("board.noSelectFieldDesc") : t("board.noSelectFieldNoSpaceDesc")}
           </span>

@@ -72,7 +72,7 @@ function DescriptorControl({
       }}
       value={currentVal}
     >
-      <SelectTrigger aria-label={t(descriptor.labelKey)} className="min-w-52 max-w-56" size="sm">
+      <SelectTrigger aria-label={t(descriptor.labelKey)} className="min-w-52 sm:min-w-60" size="sm">
         <SelectValue>{currentOption ? t(currentOption.labelKey) : currentVal}</SelectValue>
       </SelectTrigger>
       <SelectPopup>

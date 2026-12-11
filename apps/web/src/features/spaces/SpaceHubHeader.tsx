@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, SpaceIcon } from "@inkade/ui";
 import { InfoCircleIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { resolveSpaceCollaborationTotal } from "./space-collaboration-groups.ts";
 import type { SpaceHubTab } from "./types.ts";
 
 export interface SpaceHubHeaderProps {
@@ -18,12 +19,14 @@ function SpaceHubTabButton({
   label,
   count,
   active,
+  title,
   onSelect,
 }: {
   readonly tabKey: SpaceHubTab;
   readonly label: string;
   readonly count: number | undefined;
   readonly active: boolean;
+  readonly title?: string | undefined;
   readonly onSelect: (tab: SpaceHubTab) => void;
 }): React.ReactElement {
   return (
@@ -38,6 +41,7 @@ function SpaceHubTabButton({
       data-testid={`space-hub-tab-${tabKey}`}
       onClick={() => onSelect(tabKey)}
       role="tab"
+      title={title}
       type="button"
     >
       <span>{label}</span>
@@ -68,8 +72,9 @@ export function SpaceHubHeader({
 }: SpaceHubHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const spaceTitle = space?.name ?? t("nav.spaces");
-  const collabCount = summary
-    ? summary.activeThreadCount + summary.openHighlightCount
+  const collabCount = resolveSpaceCollaborationTotal(summary);
+  const collabBreakdownTitle = summary
+    ? `${t("spaceHub.statActiveThreads")}: ${summary.activeThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openHighlightCount}`
     : undefined;
 
   return (
@@ -121,6 +126,7 @@ export function SpaceHubHeader({
           label={t("spaceHub.tabCollaboration")}
           onSelect={onTabChange}
           tabKey="collab"
+          title={collabBreakdownTitle}
         />
       </div>
     </div>

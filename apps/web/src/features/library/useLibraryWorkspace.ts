@@ -124,6 +124,8 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
 
   const viewState = useLibraryViewState({
     activeViewId: options.activeViewId,
+    embeddedInSpaceHub: options.embeddedInSpaceHub,
+    spaceId: options.spaceId,
     urlState: options.urlState,
     onUrlStateChange: options.onUrlStateChange,
     onResetStudioDoc: () => resetStudioRef.current(),

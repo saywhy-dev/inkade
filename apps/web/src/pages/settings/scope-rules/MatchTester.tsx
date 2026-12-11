@@ -59,7 +59,7 @@ export function MatchTester({
           <div className="flex flex-col gap-2.5 rounded-md bg-success/[0.07] p-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-foreground">{t("settings.topMatchLabel")}</span>
-              <Badge size="sm" variant="default">
+              <Badge size="sm" variant="outline">
                 {topMatch.matchType}
               </Badge>
               <code className="font-mono font-semibold text-foreground">{topMatch.pattern}</code>

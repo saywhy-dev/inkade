@@ -10,13 +10,16 @@ import {
   EmptyTitle,
   Skeleton,
 } from "@inkade/ui";
-import { AlertTriangleIcon, CheckSquareIcon } from "@inkade/ui/icons";
+import { CheckSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
+import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
+import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
 import { TasksAgendaView } from "../TasksAgendaView.tsx";
 import { TasksBoardView } from "../TasksBoardView.tsx";
 import { TasksVirtualList } from "../TasksVirtualList.tsx";
+import { TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
 import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
 
 function TasksLoadingSkeleton(): React.ReactElement {
@@ -45,27 +48,35 @@ function TasksLoadingSkeleton(): React.ReactElement {
 
 function TasksErrorState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <Empty
-        className="w-full max-w-md rounded-xl border border-destructive/30 bg-card py-12"
-        data-testid="tasks-error-state"
-        role="alert"
-      >
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <AlertTriangleIcon className="text-destructive-text" />
-          </EmptyMedia>
-          <EmptyTitle>{state.t("document.loadFailedTitle")}</EmptyTitle>
-          <EmptyDescription>{state.t("document.loadFailedDesc")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => void state.tasksQuery.refetch()} size="sm" variant="outline">
-            {state.t("common.retry")}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </div>
+    <ViewLoadErrorCard
+      description={state.t("tasks.loadFailedDesc")}
+      onRetry={() => void state.tasksQuery.refetch()}
+      testId="tasks-error-state"
+      title={state.t("tasks.loadFailedTitle")}
+    />
   );
+}
+
+function resolveTasksEmptyStateSignals(state: TasksWorkspaceState): {
+  readonly hasFilters: boolean;
+  readonly hasQuery: boolean;
+} {
+  const hasNonSpaceRule = state.embeddedInSpaceHub
+    ? state.filterRules.some((r) => r.dimensionId !== TASK_RULE_SPACE)
+    : state.filterRules.length > 0;
+  const hasScalarFilter =
+    state.priorityFilter !== null ||
+    state.sourceEngineFilter !== null ||
+    state.tagFilter.length > 0 ||
+    (!state.embeddedInSpaceHub && state.spaceFilter !== null);
+  return {
+    hasFilters:
+      state.groupFilter !== "all" ||
+      state.statusFilter !== "open" ||
+      hasNonSpaceRule ||
+      hasScalarFilter,
+    hasQuery: state.searchQuery.trim().length > 0,
+  };
 }
 
 function TasksPaginationFooter({
@@ -207,6 +218,12 @@ export function TasksWorkspaceContent({
   }
 
   if (state.filteredTasks.length === 0) {
+    const emptySignals = resolveTasksEmptyStateSignals(state);
+    const emptyKind = resolveEmptyKind({
+      hasData: false,
+      hasFilters: emptySignals.hasFilters,
+      hasQuery: emptySignals.hasQuery,
+    });
     return (
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
         <Empty className="rounded-xl border border-dashed py-12">
@@ -217,6 +234,19 @@ export function TasksWorkspaceContent({
             <EmptyTitle>{state.t("tasks.emptyTitle")}</EmptyTitle>
             <EmptyDescription>{state.t("tasks.emptyDesc")}</EmptyDescription>
           </EmptyHeader>
+          {canResetEmptyKind(emptyKind) ? (
+            <EmptyContent>
+              <Button
+                data-testid="tasks-empty-clear-filters"
+                onClick={state.clearAllTaskFilters}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {state.t("inbox.clearFilter")}
+              </Button>
+            </EmptyContent>
+          ) : null}
         </Empty>
       </div>
     );

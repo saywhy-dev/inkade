@@ -11,6 +11,7 @@ import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/u
 import { ArrowLeftIcon, ExternalLinkIcon, MoreHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
+import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
 
@@ -104,6 +105,29 @@ export function InboxBlockingQuestionView({
           <InkadeRichText compact markdown={binding.lastSummary} />
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/80 bg-card/60 px-4 py-3">
+        {targetDoc ? (
+          <Button
+            onClick={() => onOpenDocument(targetDoc.id)}
+            size="xs"
+            title={t("inbox.openDocForConflict")}
+            variant="outline"
+          >
+            <ExternalLinkIcon />
+            <span>{t("inbox.openDocForConflict")}</span>
+          </Button>
+        ) : null}
+        <Button
+          onClick={() => onOpenThreads(false)}
+          size="xs"
+          title={t("inbox.openThreadsConsole")}
+          variant="ghost"
+        >
+          <ExternalLinkIcon />
+          <span>{t("inbox.openThreadsConsole")}</span>
+        </Button>
+      </div>
+      <InboxBindingContextList binding={binding} documentTitle={targetDoc?.title ?? binding.documentTitle ?? undefined} />
     </InboxDetailShell>
   );
 }

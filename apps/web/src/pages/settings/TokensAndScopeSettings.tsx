@@ -106,6 +106,67 @@ function TokensAndScopeDialogs({
 
 const SCOPE_MATCHER_SETTING_IDS = ["scope-matcher"] as const;
 
+function QuickAutonomyGroup({
+  s,
+  highlightedSettingId,
+  registry,
+}: {
+  readonly s: ReturnType<typeof useTokensAndScopeState>;
+  readonly highlightedSettingId: string | null;
+  readonly registry: ReturnType<typeof useSettingsSearchRegistry>;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const token = s.quickTargetToken;
+  const summary = s.quickTargetSummary;
+  if (!token || !summary) return null;
+
+  return (
+    <div className="[&>section>div:first-child]:flex-col [&>section>div:first-child]:items-stretch [&>section>div:first-child]:gap-2.5 sm:[&>section>div:first-child]:flex-row sm:[&>section>div:first-child]:items-end sm:[&>section>div:first-child]:justify-between sm:[&>section>div:first-child]:gap-3">
+      <SettingsGroup
+        action={
+          <Select
+            onValueChange={(val) => s.patchUi({ quickTokenId: val ?? "" })}
+            value={token.id}
+          >
+            <SelectTrigger aria-label={t("settings.tokensAutonomyTargetLabel")} className="w-full sm:w-56 sm:min-w-48" size="sm">
+              <SelectValue>{token.name}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {s.activeTokens.map((tok) => (
+                <SelectItem key={tok.id} value={tok.id}>{tok.name}</SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+        description={t("settings.tokensAutonomySectionDesc")}
+        title={t("settings.tokensAutonomySectionTitle")}
+      >
+        <div ref={(el) => registry?.registerSettingAnchor("scope-autonomy", el)}>
+          <SettingRow
+            highlighted={highlightedSettingId === "scope-autonomy"}
+            layout="vertical"
+            settingId="scope-autonomy"
+            title={token.name}
+          >
+            <AutonomyDial
+              disabled={s.updateTokenMutation.isPending}
+              onChange={(mode: ExecutionMode) =>
+                s.updateTokenMutation.mutate({
+                  id: token.id,
+                  scope: { ...token.scope, ...quietModeToScopePatch(mode) },
+                })
+              }
+              summary={summary}
+              value={summary.mode}
+              variant="embedded"
+            />
+          </SettingRow>
+        </div>
+      </SettingsGroup>
+    </div>
+  );
+}
+
 export function TokensAndScopeSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const s = useTokensAndScopeState();
@@ -138,50 +199,7 @@ export function TokensAndScopeSettings(): React.ReactElement {
         tokens={s.tokens}
       />
 
-      {s.quickTargetToken && s.quickTargetSummary ? (
-        <SettingsGroup
-          action={
-            <Select
-              onValueChange={(val) => s.patchUi({ quickTokenId: val ?? "" })}
-              value={s.quickTargetToken.id}
-            >
-              <SelectTrigger aria-label={t("settings.tokensAutonomyTargetLabel")} className="w-48" size="sm">
-                <SelectValue>{s.quickTargetToken.name}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {s.activeTokens.map((tok) => (
-                  <SelectItem key={tok.id} value={tok.id}>{tok.name}</SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-          description={t("settings.tokensAutonomySectionDesc")}
-          title={t("settings.tokensAutonomySectionTitle")}
-        >
-          <div ref={(el) => registry?.registerSettingAnchor("scope-autonomy", el)}>
-            <SettingRow
-              highlighted={highlightedSettingId === "scope-autonomy"}
-              layout="vertical"
-              settingId="scope-autonomy"
-              title={s.quickTargetToken.name}
-            >
-              <AutonomyDial
-                disabled={s.updateTokenMutation.isPending}
-                onChange={(mode: ExecutionMode) =>
-                  s.quickTargetToken &&
-                  s.updateTokenMutation.mutate({
-                    id: s.quickTargetToken.id,
-                    scope: { ...s.quickTargetToken.scope, ...quietModeToScopePatch(mode) },
-                  })
-                }
-                summary={s.quickTargetSummary}
-                value={s.quickTargetSummary.mode}
-                variant="embedded"
-              />
-            </SettingRow>
-          </div>
-        </SettingsGroup>
-      ) : null}
+      <QuickAutonomyGroup highlightedSettingId={highlightedSettingId} registry={registry} s={s} />
 
       <ScopeRuleRowList
         action={

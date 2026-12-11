@@ -40,12 +40,12 @@ export function InboxCustomSnoozeDialog({
     () => parseIsoToLocalCalendarDate(tomorrowStr) ?? new Date(),
     [tomorrowStr],
   );
-  const [selectedDay, setSelectedDay] = useState<Date>(defaultDate);
+  const [selectedDay, setSelectedDay] = useState<Date | undefined>(undefined);
   const [month, setMonth] = useState<Date>(defaultDate);
 
   useEffect(() => {
     if (!item) return;
-    setSelectedDay(defaultDate);
+    setSelectedDay(undefined);
     setMonth(defaultDate);
   }, [defaultDate, item]);
 
@@ -70,6 +70,7 @@ export function InboxCustomSnoozeDialog({
         <DialogPanel className="flex justify-center pt-1 pb-2">
           <Calendar
             className="p-0"
+            disabled={{ before: defaultDate }}
             formatters={formatters}
             mode="single"
             month={month}

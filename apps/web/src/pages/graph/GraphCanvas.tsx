@@ -1,13 +1,14 @@
 import type {
   DocumentId,
+  Space,
   SpaceId,
   WorkspaceGraphEdge,
   WorkspaceGraphNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeSpaces, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Button,
-  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -16,6 +17,7 @@ import {
   EmptyTitle,
   Skeleton,
 } from "@inkade/ui";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   SigmaContainer,
   useCamera,
@@ -28,15 +30,26 @@ import { StructureIcon } from "@inkade/ui/icons";
 import { MultiUndirectedGraph } from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import type React from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   buildGraphologyInstance,
   type GraphEdgeAttr,
   type GraphNodeAttr,
   resolveEdgeColorByKind,
 } from "./graph-layout.ts";
+import { GraphLegend } from "./GraphLegend.tsx";
 import { buildGraphSigmaOptions } from "./graph-sigma.ts";
 import type { GraphThemePalette } from "./graph-theme.ts";
+
+function GraphLegendWithQuerySpaces(props: {
+  readonly nodes: readonly WorkspaceGraphNode[];
+  readonly spaceColorMap: ReadonlyMap<SpaceId, string>;
+  readonly palette: GraphThemePalette;
+  readonly hasSelectedNode: boolean;
+}): React.ReactElement {
+  const spacesQuery = useInkadeSpaces();
+  return <GraphLegend {...props} spaces={spacesQuery.data ?? []} />;
+}
 
 interface GraphCanvasControllerProps {
   readonly nodes: readonly WorkspaceGraphNode[];
@@ -159,11 +172,14 @@ export interface GraphCanvasProps extends GraphCanvasControllerProps {
   readonly isError: boolean;
   readonly onRetry?: (() => void) | undefined;
   readonly hasSelectedNode: boolean;
+  readonly spaces?: readonly Space[] | undefined;
 }
 
 export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { isPending, isError, onRetry, nodes, palette, hasSelectedNode } = props;
+  const { isPending, isError, onRetry, nodes, palette, hasSelectedNode, spaceColorMap, spaces } = props;
+  const hasQueryClient = Boolean(useContext(QueryClientContext));
+  const hasSdkClient = Boolean(useOptionalInkadeSdkContext());
   const paletteRef = useRef(palette);
   useLayoutEffect(() => {
     paletteRef.current = palette;
@@ -220,24 +236,30 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
     <div className="relative min-h-0 flex-1 overflow-hidden">
       {renderStage()}
       {nodes.length > 0 ? (
-        <div
-          className={cn(
-            "pointer-events-none absolute bottom-3 left-3 z-[var(--z-graph-legend)] flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/85 bg-background/95 px-3 py-1.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm",
-            hasSelectedNode && "hidden sm:flex",
-          )}
-          data-slot="graph-legend"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="inline-flex items-center -space-x-1">
-              <span className="inline-block size-2 rounded-full bg-primary ring-1 ring-background" />
-              <span className="inline-block size-2 rounded-full bg-success ring-1 ring-background" />
-            </span>
-            <span>{t("graph.legendNodeSpace")}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: palette.explicitEdge }} /><span>{t("graph.legendExplicit")}</span></span>
-          <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: palette.mirrorEdge }} /><span>{t("graph.legendMirror")}</span></span>
-          <span className="inline-flex items-center gap-1.5"><span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: palette.semanticEdge }} /><span>{t("graph.legendSemantic")}</span></span>
-        </div>
+        spaces !== undefined ? (
+          <GraphLegend
+            hasSelectedNode={hasSelectedNode}
+            nodes={nodes}
+            palette={palette}
+            spaceColorMap={spaceColorMap}
+            spaces={spaces}
+          />
+        ) : hasQueryClient && hasSdkClient ? (
+          <GraphLegendWithQuerySpaces
+            hasSelectedNode={hasSelectedNode}
+            nodes={nodes}
+            palette={palette}
+            spaceColorMap={spaceColorMap}
+          />
+        ) : (
+          <GraphLegend
+            hasSelectedNode={hasSelectedNode}
+            nodes={nodes}
+            palette={palette}
+            spaceColorMap={spaceColorMap}
+            spaces={[]}
+          />
+        )
       ) : null}
     </div>
   );

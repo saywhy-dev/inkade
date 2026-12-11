@@ -5,9 +5,18 @@ import type {
   DocumentKind,
   DocumentSummary,
   SpaceId,
+  SpaceSummaryResponse,
   WorkspaceHighlightItem,
 } from "@inkade/core";
 import type { SpaceCollabDocumentGroup } from "./types.ts";
+
+/** Single source of truth for Space Collaboration count across SpaceHubHeader and SpaceOverviewDrawer. */
+export function resolveSpaceCollaborationTotal(
+  summary: Pick<SpaceSummaryResponse, "activeThreadCount" | "openHighlightCount"> | undefined,
+): number | undefined {
+  if (!summary) return undefined;
+  return summary.activeThreadCount + summary.openHighlightCount;
+}
 
 const ACTIVE_THREAD_STATUSES = new Set<AdeThreadStatus>(["queued", "running", "waiting_input"]);
 

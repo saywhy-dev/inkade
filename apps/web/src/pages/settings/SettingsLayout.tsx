@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
-import { ArrowLeftIcon, ArrowRightIcon, CloseIcon, SearchIcon } from "@inkade/ui/icons";
+import { ArrowLeftIcon, CloseIcon, ExternalLinkIcon, LayersIcon, SearchIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -38,6 +38,39 @@ export interface SettingsLayoutProps {
   readonly onOpenWorkspaceSettings?: (() => void) | undefined;
 }
 
+function SettingsSearchMatchesList({
+  matchingItems,
+  highlightedSettingId,
+  onSelectMatchedItem,
+}: {
+  readonly matchingItems: readonly SettingsItemMeta[];
+  readonly highlightedSettingId: string | null;
+  readonly onSelectMatchedItem: (item: SettingsItemMeta) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (matchingItems.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-border/60 pb-2" data-testid="settings-matched-items">
+      <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.matchedSettingsTitle")}</div>
+      {matchingItems.slice(0, 8).map((item) => {
+        const itemLabel = t(item.labelKey);
+        const sectionLabel = t(getSettingsSectionEntry(item.sectionId).labelKey);
+        return (
+          <button
+            className={cn("flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent", highlightedSettingId === item.id && "bg-primary/10 text-primary")}
+            data-testid={`settings-search-hit-${item.id}`} key={item.id} onClick={() => onSelectMatchedItem(item)} type="button"
+          >
+            <span className="truncate text-xs font-medium text-foreground">{itemLabel}</span>
+            {sectionLabel !== itemLabel ? (
+              <span className="truncate text-[10px] text-muted-foreground">{sectionLabel}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function SettingsDesktopSidebarRail({
   isModal,
   activeSection,
@@ -67,7 +100,7 @@ function SettingsDesktopSidebarRail({
       aria-label={t("settings.settingsNavAria")}
       className={cn(
         "hidden shrink-0 flex-col border-r border-border bg-sidebar/60 md:flex",
-        isModal ? "h-full min-h-0 w-[184px]" : "w-[236px] md:sticky md:top-0 md:h-svh",
+        isModal ? "h-full min-h-0 w-52 sm:w-56" : "w-[236px] md:sticky md:top-0 md:h-svh",
       )}
     >
       <div className={cn("flex shrink-0 flex-col px-2.5", isModal ? "gap-2.5 py-2.5" : "gap-3 py-3")}>
@@ -99,26 +132,11 @@ function SettingsDesktopSidebarRail({
       </div>
       <ScrollArea className="min-h-0 flex-1" scrollFade>
         <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">
-          {searchVm.matchingItems.length > 0 ? (
-            <div className="flex flex-col gap-0.5 border-b border-border/60 pb-2" data-testid="settings-matched-items">
-              <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.matchedSettingsTitle")}</div>
-              {searchVm.matchingItems.slice(0, 8).map((item) => {
-                const itemLabel = t(item.labelKey);
-                const sectionLabel = t(getSettingsSectionEntry(item.sectionId).labelKey);
-                return (
-                  <button
-                    className={cn("flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent", highlightedSettingId === item.id && "bg-primary/10 text-primary")}
-                    data-testid={`settings-search-hit-${item.id}`} key={item.id} onClick={() => onSelectMatchedItem(item)} type="button"
-                  >
-                    <span className="truncate text-xs font-medium text-foreground">{itemLabel}</span>
-                    {sectionLabel !== itemLabel ? (
-                      <span className="truncate text-[10px] text-muted-foreground">{sectionLabel}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+          <SettingsSearchMatchesList
+            highlightedSettingId={highlightedSettingId}
+            matchingItems={searchVm.matchingItems}
+            onSelectMatchedItem={onSelectMatchedItem}
+          />
           {searchVm.groupedSections.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-muted-foreground">{t("settings.noMatchingSections")}</p>
           ) : (
@@ -145,10 +163,13 @@ function SettingsDesktopSidebarRail({
             onClick={onOpenWorkspaceSettings}
             size="sm"
             type="button"
-            variant="ghost"
+            variant="outline"
           >
-            <span>{t("settings.goToWorkspaceSettingsLink")}</span>
-            <ArrowRightIcon className="size-3.5" />
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{t("settings.goToWorkspaceSettingsLink")}</span>
+            </span>
+            <ExternalLinkIcon className="size-3.5 shrink-0 text-muted-foreground" />
           </Button>
         </div>
       ) : (
@@ -167,7 +188,7 @@ export function SettingsLayout({
   const [highlightRequest, setHighlightRequest] = useState<SettingsHighlightRequest | null>(null);
   const highlightedSettingId = highlightRequest?.id ?? null;
   const isModal = mode === "modal";
-  const resolvedTrack: SettingsTrack | undefined = isModal ? (track ?? "personal") : track;
+  const resolvedTrack: SettingsTrack | undefined = isModal ? (track ?? "personal") : undefined;
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
   const lastScrollResetKeyRef = useRef("");
 

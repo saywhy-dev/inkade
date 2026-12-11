@@ -53,7 +53,7 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
     [setDetailNodeId],
   );
 
-  /** Header `+` and every group footer `+` open the in-place task composer (target: task). */
+  /** Opens the header quick-add composer (used by keyboard `n` shortcut). */
   const openQuickAdd = useCallback((): void => {
     setQuickAddExpanded(true);
     window.setTimeout(() => quickAddInputRef.current?.focus(), 0);

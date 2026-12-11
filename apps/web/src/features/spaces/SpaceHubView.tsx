@@ -6,8 +6,11 @@ import type React from "react";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { lazyNamed } from "../../router/lazy-named.ts";
+import { SpaceHubEmbedProvider } from "../library/space-hub-embed-context.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
+import { useAppNavigation } from "../shell/navigation.ts";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
@@ -94,6 +97,7 @@ function SpaceHubBody({
       <Suspense fallback={<LibraryListSkeleton />}>
         <LazyDocumentListView
           activeViewId={activeViewId}
+          embeddedInSpaceHub
           spaceId={spaceId}
           urlState={urlState}
         />
@@ -121,6 +125,7 @@ function SpaceHubBody({
     return (
       <Suspense fallback={<LibraryListSkeleton />}>
         <LazyTasksView
+          embeddedInSpaceHub
           onUrlStateChange={onTaskUrlStateChange}
           urlState={effectiveTaskUrlState}
         />
@@ -133,6 +138,65 @@ function SpaceHubBody({
       <SpaceCollaborationTab pinnedDocuments={pinnedDocuments} spaceId={spaceId} />
     </WorkspaceLayout>
   );
+}
+
+function SpaceHubStatusShell({
+  status,
+  spaceId,
+  onBackToLibrary,
+  onRetry,
+}: {
+  readonly status: "not-found" | "error";
+  readonly spaceId: SpaceHubViewProps["spaceId"];
+  readonly onBackToLibrary: () => void;
+  readonly onRetry: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <WorkspaceLayout paneManaged>
+      <div
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+        data-testid="space-hub-view"
+      >
+        {status === "not-found" ? (
+          <ViewLoadErrorCard
+            description={t("spaceHub.notFoundDesc")}
+            detail={spaceId}
+            kind="not-found"
+            primaryAction={{
+              label: t("spaceHub.backToLibrary"),
+              onClick: onBackToLibrary,
+              testId: "space-hub-not-found-back",
+            }}
+            testId="space-hub-not-found"
+            title={t("spaceHub.notFoundTitle")}
+          />
+        ) : (
+          <ViewLoadErrorCard
+            description={t("spaceHub.loadFailedDesc")}
+            onRetry={onRetry}
+            testId="space-hub-error"
+            title={t("spaceHub.loadFailedTitle")}
+          />
+        )}
+      </div>
+    </WorkspaceLayout>
+  );
+}
+
+function useSpaceHubTaskFilters(spaceId: SpaceHubViewProps["spaceId"]) {
+  const [taskFilters, setTaskFilters] = useState<Omit<TasksViewUrlState, "space">>({});
+  const effectiveTaskUrlState = useMemo<TasksViewUrlState>(
+    () => ({ ...taskFilters, space: spaceId }),
+    [spaceId, taskFilters],
+  );
+  const handleTaskUrlStateChange = useCallback((patch: Partial<TasksViewUrlState>) => {
+    setTaskFilters((prev) => {
+      const { space: _ignored, ...rest } = { ...prev, ...patch };
+      return rest;
+    });
+  }, []);
+  return { effectiveTaskUrlState, handleTaskUrlStateChange };
 }
 
 /**
@@ -148,13 +212,14 @@ export function SpaceHubView({
   renderDocsTab,
   renderTasksTab,
 }: SpaceHubViewProps): React.ReactElement {
+  const navigation = useAppNavigation();
   const isReadOnly = useReadOnlyMode();
   const spacesQuery = useInkadeSpaces();
   const summaryQuery = useInkadeSpaceSummary(spaceId);
   const [localTab, setLocalTab] = useState<SpaceHubTab>("docs");
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
-  const [taskFilters, setTaskFilters] = useState<Omit<TasksViewUrlState, "space">>({});
+  const { effectiveTaskUrlState, handleTaskUrlStateChange } = useSpaceHubTaskFilters(spaceId);
 
   const activeTab: SpaceHubTab = tab ?? localTab;
   const currentSpace = useMemo(
@@ -174,21 +239,36 @@ export function SpaceHubView({
     [onTabChange],
   );
 
-  const effectiveTaskUrlState = useMemo<TasksViewUrlState>(
-    () => ({ ...taskFilters, space: spaceId }),
-    [spaceId, taskFilters],
-  );
-
-  const handleTaskUrlStateChange = useCallback((patch: Partial<TasksViewUrlState>) => {
-    setTaskFilters((prev) => {
-      const { space: _ignored, ...rest } = { ...prev, ...patch };
-      return rest;
-    });
-  }, []);
-
   const showEmptyTasksState = Boolean(
     summary && summary.openTaskCount + summary.completedTaskCount === 0,
   );
+
+  if (!spacesQuery.isPending && spacesQuery.isSuccess && !currentSpace) {
+    return (
+      <SpaceHubStatusShell
+        onBackToLibrary={() => navigation.openLibrary()}
+        onRetry={() => {
+          void spacesQuery.refetch();
+        }}
+        spaceId={spaceId}
+        status="not-found"
+      />
+    );
+  }
+
+  if (!spacesQuery.isPending && spacesQuery.isError && !currentSpace) {
+    return (
+      <SpaceHubStatusShell
+        onBackToLibrary={() => navigation.openLibrary()}
+        onRetry={() => {
+          void spacesQuery.refetch();
+          void summaryQuery.refetch();
+        }}
+        spaceId={spaceId}
+        status="error"
+      />
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden" data-testid="space-hub-view">
@@ -200,21 +280,23 @@ export function SpaceHubView({
         summary={summary}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <SpaceHubBody
-          activeTab={activeTab}
-          activeViewId={activeViewId}
-          effectiveTaskUrlState={effectiveTaskUrlState}
-          isReadOnly={isReadOnly}
-          onTaskUrlStateChange={handleTaskUrlStateChange}
-          pinnedDocuments={summary?.pinnedDocuments}
-          renderDocsTab={renderDocsTab}
-          renderTasksTab={renderTasksTab}
-          showEmptyTasksState={showEmptyTasksState}
-          spaceId={spaceId}
-          urlState={urlState}
-        />
-      </div>
+      <SpaceHubEmbedProvider value>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <SpaceHubBody
+            activeTab={activeTab}
+            activeViewId={activeViewId}
+            effectiveTaskUrlState={effectiveTaskUrlState}
+            isReadOnly={isReadOnly}
+            onTaskUrlStateChange={handleTaskUrlStateChange}
+            pinnedDocuments={summary?.pinnedDocuments}
+            renderDocsTab={renderDocsTab}
+            renderTasksTab={renderTasksTab}
+            showEmptyTasksState={showEmptyTasksState}
+            spaceId={spaceId}
+            urlState={urlState}
+          />
+        </div>
+      </SpaceHubEmbedProvider>
 
       <SpaceOverviewDrawer
         isReadOnly={isReadOnly}

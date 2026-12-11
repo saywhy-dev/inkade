@@ -17,9 +17,9 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
+import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { AGENDA_CONFIG } from "../shared/task-presenters.ts";
 import { shiftDailyDate } from "../shell/dates.ts";
@@ -81,6 +81,48 @@ function renderAgendaDayHeader(info: {
   );
 }
 
+const AGENDA_FALLBACK_DESKTOP_HEIGHT = 620;
+const AGENDA_MOBILE_HEIGHT = 540;
+const AGENDA_MIN_DESKTOP_HEIGHT = 420;
+
+function measureCalendarInnerHeight(container: HTMLElement): number | null {
+  const cs = window.getComputedStyle(container);
+  const padY =
+    (Number.parseFloat(cs.paddingTop) || 0) +
+    (Number.parseFloat(cs.paddingBottom) || 0);
+  const inner = Math.floor(container.clientHeight - padY);
+  return inner > 0 ? Math.max(AGENDA_MIN_DESKTOP_HEIGHT, inner) : null;
+}
+
+export function useAgendaCalendarHeight(
+  calendarContainerRef: React.RefObject<HTMLDivElement | null>,
+  isLgUp: boolean,
+  isMdUp: boolean,
+): number | null {
+  const [measuredDesktopHeight, setMeasuredDesktopHeight] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isLgUp) {
+      setMeasuredDesktopHeight(null);
+      return;
+    }
+    const container = calendarContainerRef.current;
+    if (!container) return;
+    const syncHeight = (): void => {
+      const next = measureCalendarInnerHeight(container) ?? AGENDA_FALLBACK_DESKTOP_HEIGHT;
+      setMeasuredDesktopHeight((prev) => (prev === next ? prev : next));
+    };
+    syncHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => syncHeight());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [calendarContainerRef, isLgUp]);
+
+  if (isLgUp) return measuredDesktopHeight;
+  return isMdUp ? AGENDA_FALLBACK_DESKTOP_HEIGHT : AGENDA_MOBILE_HEIGHT;
+}
+
 export function TasksAgendaView({
   tasks,
   todayDate,
@@ -110,6 +152,7 @@ export function TasksAgendaView({
 
   const projection = useAgendaEventProjection({ tasks, activeDate, calendarView, visibleRange, readonly });
   const dnd = useAgendaDragDrop({ anytimeRef, readonly, tasksByTargetId: projection.tasksByTargetId, onUpdateSchedule });
+  const calendarHeight = useAgendaCalendarHeight(calendarContainerRef, isLgUp, isMdUp);
 
   const handleDatesSet = (info: DatesSetInfo): void => {
     const nextCurrentDate = formatLocalIsoDate(info.view.currentStart);
@@ -131,15 +174,12 @@ export function TasksAgendaView({
   };
 
   useEffect(() => {
+    if (calendarHeight === null) return;
     const container = calendarContainerRef.current;
     if (!container) return;
     const rafId = window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(container));
     return () => window.cancelAnimationFrame(rafId);
-  }, [calendarView, isLgUp, isMdUp, activeDate]);
-
-  let calendarHeight: "100%" | number | "auto" = "auto";
-  if (isLgUp) calendarHeight = "100%";
-  else if (isMdUp) calendarHeight = 620;
+  }, [calendarView, isLgUp, isMdUp, activeDate, calendarHeight]);
 
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch" data-testid="tasks-agenda-view">
@@ -164,19 +204,30 @@ export function TasksAgendaView({
         />
         {!isMdUp && <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">{t("tasks.agendaTapHint")}</p>}
         <SelectedExternalEventBanner onClose={() => setSelectedExternal(null)} selectedExternal={selectedExternal} />
-        <div className="inkade-fc-container min-w-0 p-2 sm:p-3 lg:min-h-0 lg:flex-1" ref={calendarContainerRef}>
-          <Calendar
-            allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
-            dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
-            eventClick={handleEventClick} eventContent={renderAgendaEventContent}
-            eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
-            events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
-            initialDate={todayDate} initialView={calendarView}
-            locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
-            nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
-            slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-            slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
-          />
+        <div
+          className={cn(
+            "inkade-fc-container h-[556px] min-w-0 overflow-hidden p-2 sm:h-[564px] sm:p-3 md:h-[644px] lg:h-auto lg:min-h-0 lg:flex-1",
+            "[&_[data-time$=':30:00']]:border-t-[color-mix(in_srgb,var(--border)_42%,transparent)]",
+            "[&_[data-time$=':15:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
+            "[&_[data-time$=':45:00']]:border-t-[color-mix(in_srgb,var(--border)_18%,transparent)]",
+          )}
+          ref={calendarContainerRef}
+        >
+          {calendarHeight !== null ? (
+            <Calendar
+              allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
+              dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
+              eventClick={handleEventClick} eventContent={renderAgendaEventContent}
+              eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
+              events={projection.calendarEvents} firstDay={weekStartsOn} headerToolbar={false} height={calendarHeight}
+              initialDate={todayDate} initialView={calendarView}
+              locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
+              nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
+              slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
+              slotHeaderInterval="01:00:00" slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinHeight={22}
+              slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
+            />
+          ) : null}
         </div>
       </div>
     </div>

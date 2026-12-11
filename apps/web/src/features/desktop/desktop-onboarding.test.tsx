@@ -444,4 +444,87 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     expect(container.textContent).toContain("定时纯 Markdown 逃生镜像");
     expect(container.textContent).toContain("立即镜像");
   });
+
+  it("renders bare desktop onboarding, migration wizard, and markdown mirror panel without double p-4 padding", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <>
+        <MarkdownMirrorPanel
+          bare
+          initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
+          onRunMirrorNow={({ targetDir }) =>
+            Promise.resolve({
+              mirroredAt: "2026-12-07T02:15:00.000Z",
+              targetDir,
+              documentCount: 0,
+              writtenFiles: [],
+              skippedFiles: [],
+              removedFiles: [],
+              manifest: {
+                mirroredAt: "2026-12-07T02:15:00.000Z",
+                documentCount: 0,
+                sha256ByDocId: {},
+                relativePathByDocId: {},
+              },
+            })
+          }
+        />
+        <DesktopModeOnboarding
+          bare
+          initialStatus={{
+            running: false,
+            url: null,
+            port: null,
+            pid: null,
+            secret: null,
+            dataDir: null,
+            serverInstanceId: null,
+            cloudSyncWarning: null,
+          }}
+        />
+        <LocalToRemoteMigrationWizard bare localClient={makeFakeMigrationClient()} />
+      </>,
+      { container },
+    );
+    await flushUi();
+
+    const mirrorPanel = container.querySelector<HTMLElement>('[data-testid="desktop-markdown-mirror-panel"]');
+    expect(mirrorPanel).not.toBeNull();
+    expect(mirrorPanel!.className).toContain("divide-y");
+    expect(mirrorPanel!.className).not.toContain("p-4");
+    expect(mirrorPanel!.className).not.toContain("sm:p-5");
+    expect(mirrorPanel!.className).not.toContain("space-y-4");
+    const mirrorRows = Array.from(mirrorPanel!.children) as HTMLElement[];
+    expect(mirrorRows).toHaveLength(3);
+    expect(mirrorRows[0]?.getAttribute("data-control-family")).toBe("item");
+    expect(mirrorRows[0]?.getAttribute("data-slot")).toBe("root");
+    expect(mirrorRows[0]?.className).toContain("px-4");
+    expect(mirrorRows[0]?.className).not.toContain("p-4");
+    expect(mirrorRows[1]?.getAttribute("data-control-family")).toBe("item");
+    expect(mirrorRows[1]?.getAttribute("data-slot")).toBe("root");
+    expect(mirrorRows[1]?.className).toContain("px-4");
+    expect(mirrorRows[1]?.className).not.toContain("p-4");
+    const mirrorFooterRow = mirrorRows[2] ?? null;
+    expect(mirrorFooterRow?.className).toContain("px-4");
+    expect(mirrorFooterRow?.className).toContain("py-3.5");
+    expect(mirrorFooterRow?.className).toContain("sm:px-5");
+    expect(mirrorFooterRow?.className).not.toContain("p-4");
+
+    const onboardingPanel = container.querySelector<HTMLElement>('[data-testid="desktop-mode-onboarding"]');
+    expect(onboardingPanel).not.toBeNull();
+    expect(onboardingPanel!.className).toContain("px-4");
+    expect(onboardingPanel!.className).toContain("py-3.5");
+    expect(onboardingPanel!.className).toContain("sm:px-5");
+    expect(onboardingPanel!.className).not.toContain("p-4");
+    expect(onboardingPanel!.className).not.toContain("sm:p-5");
+
+    const migrationPanel = container.querySelector<HTMLElement>('[data-testid="desktop-migration-wizard"]');
+    expect(migrationPanel).not.toBeNull();
+    expect(migrationPanel!.className).toContain("px-4");
+    expect(migrationPanel!.className).toContain("py-3.5");
+    expect(migrationPanel!.className).toContain("sm:px-5");
+    expect(migrationPanel!.className).not.toContain("p-4");
+    expect(migrationPanel!.className).not.toContain("sm:p-5");
+  });
 });

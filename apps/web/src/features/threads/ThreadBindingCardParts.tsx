@@ -24,7 +24,6 @@ import {
   ShieldWarningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { formatShortId } from "../shared/formatters.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
 import type { ThreadScopePosture } from "./thread-projections.ts";
@@ -288,11 +287,11 @@ export function ThreadBindingCardFooter({
         <span className="max-w-44 truncate">
           {binding.documentTitle ?? sourceDocTitle ?? binding.documentId}
         </span>
-        {binding.nodeId && (
-          <span className="font-mono text-[10px] text-muted-foreground">
-            #{formatShortId(binding.nodeId)}
+        {binding.selectionAnchor?.headingSlug ? (
+          <span className="max-w-36 truncate font-mono text-[10px] text-muted-foreground">
+            #{binding.selectionAnchor.headingSlug}
           </span>
-        )}
+        ) : null}
       </button>
 
       <div className="flex items-center gap-1.5">

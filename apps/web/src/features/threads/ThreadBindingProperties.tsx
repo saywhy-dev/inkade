@@ -33,18 +33,47 @@ const THREAD_STATUS_DETAILS: Readonly<
   archived: { headingKey: "threads.groupArchivedHeading", descKey: "threads.groupArchivedDesc" },
 };
 
+function maskOpaqueNodeId(nodeId: string): string {
+  const stripped = nodeId.replace(/^nod_/, "");
+  const tail = stripped.slice(-4);
+  return tail ? `••••${tail}` : "••••";
+}
+
+export function formatBoundTargetDisplay(
+  binding: Pick<AdeThreadBinding, "nodeId" | "selectionAnchor" | "documentTitle">,
+  documentTitle?: string,
+): string {
+  const title = (documentTitle ?? binding.documentTitle ?? "").trim();
+  const headingSlug = binding.selectionAnchor?.headingSlug?.trim();
+  const quote = binding.selectionAnchor?.quote?.trim();
+  if (headingSlug) {
+    return title ? `${title} · #${headingSlug}` : `#${headingSlug}`;
+  }
+  if (quote) {
+    const compact = quote.length > 48 ? `${quote.slice(0, 48)}…` : quote;
+    return title ? `${title} · “${compact}”` : `“${compact}”`;
+  }
+  if (binding.nodeId) {
+    return title || maskOpaqueNodeId(binding.nodeId);
+  }
+  return "—";
+}
+
 export function ThreadBindingProperties({
   binding,
+  documentTitle,
 }: {
   readonly binding: AdeThreadBinding;
+  readonly documentTitle?: string | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const statusDetail = THREAD_STATUS_DETAILS[binding.status];
+  const boundTargetLabel = formatBoundTargetDisplay(binding, documentTitle);
   const rows: readonly (readonly [string, string])[] = [
     [t(statusDetail.headingKey), t(statusDetail.descKey)],
     [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
     [t("threads.propExternalId"), binding.externalThreadId],
-    [t("threads.propNode"), binding.nodeId ?? "—"],
+    [t("threads.propNode"), boundTargetLabel],
     [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "local-short" })],
     [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "local-short" })],
   ];

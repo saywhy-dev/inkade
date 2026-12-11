@@ -206,7 +206,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
               }}
               value={field.value}
             >
-              <SelectTrigger aria-label={t("settings.embProviderLabel")} className="w-52" size="sm">
+              <SelectTrigger aria-label={t("settings.embProviderLabel")} className="min-w-52 sm:min-w-60" size="sm">
                 <SelectValue>{embeddingProviderLabels[field.value]}</SelectValue>
               </SelectTrigger>
               <SelectPopup>

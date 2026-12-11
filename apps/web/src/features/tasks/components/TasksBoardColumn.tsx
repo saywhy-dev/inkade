@@ -19,6 +19,52 @@ import { TaskItemCard } from "../TaskItemCard.tsx";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import type { BoardColumnDef } from "../tasks-board-helpers.ts";
 
+interface BoardTaskCardWrapperProps {
+  readonly item: WorkspaceTaskItem;
+  readonly todayDate: string;
+  readonly space?: Space | undefined;
+  readonly readonly: boolean;
+  readonly selected: boolean;
+  readonly priorityPickerOpen: boolean;
+  readonly schedulePopoverOpen: boolean;
+  readonly activeTagFilter?: string | undefined;
+  readonly schedulePending: boolean;
+  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
+  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
+  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
+  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
+  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
+  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
+  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onClickTag?: ((tag: string) => void) | undefined;
+  readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
+}
+
+function handleBoardCardClick(
+  e: React.MouseEvent<HTMLDivElement>,
+  item: WorkspaceTaskItem,
+  onSelectTask?: (nodeId: OutlineNodeId) => void,
+  onOpenDetail?: (item: WorkspaceTaskItem) => void,
+): void {
+  e.currentTarget.focus({ preventScroll: true });
+  onSelectTask?.(item.node.id);
+  if (
+    !e.defaultPrevented &&
+    !(
+      e.target instanceof Element &&
+      e.target.closest("button, a, input, [role='checkbox'], [role='button'], [aria-haspopup]")
+    )
+  ) {
+    onOpenDetail?.(item);
+  }
+}
+
 function BoardTaskCardWrapper({
   item,
   todayDate,
@@ -44,32 +90,7 @@ function BoardTaskCardWrapper({
   onClickTag,
   onOpenBinding,
   onMarkBindingRead,
-}: {
-  readonly item: WorkspaceTaskItem;
-  readonly todayDate: string;
-  readonly space?: Space | undefined;
-  readonly readonly: boolean;
-  readonly selected: boolean;
-  readonly priorityPickerOpen: boolean;
-  readonly schedulePopoverOpen: boolean;
-  readonly activeTagFilter?: string | undefined;
-  readonly schedulePending: boolean;
-  readonly rowRefs?: React.RefObject<Map<OutlineNodeId, HTMLDivElement>> | undefined;
-  readonly onSelectTask?: ((nodeId: OutlineNodeId) => void) | undefined;
-  readonly onPriorityPickerOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
-  readonly onSchedulePopoverOpenChange?: ((nodeId: OutlineNodeId, open: boolean) => void) | undefined;
-  readonly onToggleComplete: (item: WorkspaceTaskItem, nextChecked: boolean) => void;
-  readonly onToggleSubtask?: ((subtaskId: OutlineNodeId, nextChecked: boolean) => void) | undefined;
-  readonly onUpdateSchedule: (item: WorkspaceTaskItem, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onConvertToDoc?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onDeleteTask?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
-  readonly onClickTag?: ((tag: string) => void) | undefined;
-  readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
-}): React.ReactElement {
+}: BoardTaskCardWrapperProps): React.ReactElement {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -117,10 +138,7 @@ function BoardTaskCardWrapper({
           ? (open) => onSchedulePopoverOpenChange(item.node.id, open)
           : undefined
       }
-      onSelectCard={(e) => {
-        e.currentTarget.focus({ preventScroll: true });
-        onSelectTask?.(item.node.id);
-      }}
+      onSelectCard={(e) => handleBoardCardClick(e, item, onSelectTask, onOpenDetail)}
       onToggleComplete={onToggleComplete}
       onToggleSubtask={onToggleSubtask}
       onUpdateSchedule={onUpdateSchedule}

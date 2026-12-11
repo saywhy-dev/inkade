@@ -71,7 +71,7 @@ function AccountEffectivePermissionsGroup({
         title={t("scope.permissionLevel")}
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge size="sm" variant="default">
+          <Badge size="sm" variant="secondary">
             {getPermissionLabel(data.scope.permission, t)}
           </Badge>
           {data.scope.spaceIds === "*" ? (

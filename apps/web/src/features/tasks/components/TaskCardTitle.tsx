@@ -20,7 +20,7 @@ export function TaskCardTitle({
     <>
       <p
         className={cn(
-          "text-sm leading-snug",
+          "cursor-pointer text-sm leading-snug [text-wrap:pretty]",
           isCompleted ? "text-muted-foreground line-through" : "font-medium text-foreground",
           singleLine
             ? "max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-words sm:truncate"

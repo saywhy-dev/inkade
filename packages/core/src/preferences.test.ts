@@ -21,6 +21,7 @@ describe("UserPreferences domain schema & helpers", () => {
       "typesetPreset",
     ]);
     expect(parseUserPreferences(null)).toEqual(DEFAULT_USER_PREFERENCES);
+    expect(DEFAULT_USER_PREFERENCES.library.displayOptions.showSplitPreview).toBe(true);
     expect(parseUserPreferences("not-an-object")).toEqual(DEFAULT_USER_PREFERENCES);
     expect(
       parseUserPreferences({

@@ -38,6 +38,7 @@ export interface LibraryViewUrlState {
 
 export interface DocumentListViewProps {
   readonly spaceId?: SpaceId | undefined;
+  readonly embeddedInSpaceHub?: boolean | undefined;
   readonly initialSpaceId?: SpaceId | undefined;
   readonly initialTag?: string | undefined;
   readonly initialKind?: DocumentKind | undefined;

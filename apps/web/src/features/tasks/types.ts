@@ -30,6 +30,7 @@ export interface TasksViewUrlState {
 
 export interface TasksViewProps {
   readonly readonly?: boolean | undefined;
+  readonly embeddedInSpaceHub?: boolean | undefined;
   readonly initialViewMode?: TasksWorkspaceMode | undefined;
   readonly urlState?: TasksViewUrlState | undefined;
   readonly onUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
@@ -84,6 +85,7 @@ export type TasksFlatVirtualRow =
       readonly kind: "group-add";
       readonly key: string;
       readonly bucket: TaskBucket;
+      readonly scheduledSlot?: "evening" | undefined;
     }
   | {
       readonly kind: "task";

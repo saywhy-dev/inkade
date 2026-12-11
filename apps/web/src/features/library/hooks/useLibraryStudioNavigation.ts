@@ -191,7 +191,9 @@ export function useLibraryStudioNavigation({
         }
         useWorkspaceShellStore.getState().openSplitDocument(doc.id);
       }
-      setActiveCursorDocId(doc.id);
+      if (!event) {
+        setActiveCursorDocId(doc.id);
+      }
       if (onSelectDocument) {
         setSelectedDocId(doc.id);
         onSelectDocument(doc);

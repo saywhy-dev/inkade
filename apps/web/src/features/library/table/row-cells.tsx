@@ -47,7 +47,12 @@ export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.Rea
           <span className="sr-only">{t("library.unreadAgentUpdate")}</span>
         </>
       )}
-      {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-warning" />}
+      {doc.pinned && (
+        <PinIcon
+          aria-label={t("library.pinnedFilterBadge")}
+          className="size-3 shrink-0 text-amber-500 dark:text-warning"
+        />
+      )}
     </div>
   );
 }
@@ -253,21 +258,26 @@ export function RowActionsCell({
       {!isReadOnly && (
         <Button
           aria-label={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
+          className="group/pin opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={() => onTogglePin(doc)}
           size="icon-xs"
           title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
           variant="ghost"
         >
           {doc.pinned ? (
-            <PinOffIcon className="text-muted-foreground" />
+            <>
+              <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
+              <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
+            </>
           ) : (
-            <PinIcon className="text-muted-foreground/70" />
+            <PinIcon className="text-muted-foreground" />
           )}
         </Button>
       )}
       {isLgUp && (
         <Button
           aria-label={t("library.openInSplitPane")}
+          className="opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={() => onSplit(doc)}
           size="icon-xs"
           title={t("library.openInSplitPane")}

@@ -1,4 +1,4 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, SpaceId } from "@inkade/core";
 import { useInkadeDocument } from "@inkade/sdk/react";
 import { FloatingBulkActionBar } from "@inkade/ui";
 import type React from "react";
@@ -17,6 +17,7 @@ import { LibrarySplitMasterDetail } from "./components/LibrarySplitMasterDetail.
 import { LibraryStudioContentPane } from "./components/LibraryStudioContentPane.tsx";
 import { LibraryStudioPreviewShell } from "./components/LibraryStudioPreviewShell.tsx";
 import { LibraryToolbarHeader } from "./components/LibraryToolbarHeader.tsx";
+import { useIsEmbeddedInSpaceHub } from "./space-hub-embed-context.ts";
 import {
   useSaveContextPackMutation,
   useUploadLibraryPdfMutation,
@@ -204,6 +205,33 @@ function useLibraryUnifiedFilterModel(state: LibraryWorkspaceState): {
   };
 }
 
+function LibraryPdfFileInput({
+  isReadOnly,
+  pdfInputRef,
+  activeSpaceId,
+  onUploadPdf,
+}: {
+  readonly isReadOnly: boolean;
+  readonly pdfInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly activeSpaceId: SpaceId | undefined;
+  readonly onUploadPdf: (file: File, spaceId: SpaceId | undefined) => void;
+}): React.ReactElement | null {
+  if (isReadOnly) return null;
+  return (
+    <input
+      accept=".pdf,application/pdf"
+      className="hidden"
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) onUploadPdf(file, activeSpaceId);
+      }}
+      ref={pdfInputRef}
+      type="file"
+    />
+  );
+}
+
 export function DocumentListView(props: DocumentListViewProps = {}): React.ReactElement {
   const scrollToDocIdRef = useRef<((docId: DocumentId) => void) | null>(null);
   const studioScrollRef = useRef<HTMLDivElement>(null);
@@ -211,8 +239,10 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const [healthAuditOpen, setHealthAuditOpen] = useState(false);
   const [surfaceTab, setSurfaceTab] = useState<"documents" | "highlights">("documents");
+  const isEmbeddedInSpaceHubContext = useIsEmbeddedInSpaceHub();
+  const embeddedInSpaceHub = props.embeddedInSpaceHub ?? isEmbeddedInSpaceHubContext;
 
-  const state = useLibraryWorkspace({ ...props, scrollToDocIdRef });
+  const state = useLibraryWorkspace({ ...props, embeddedInSpaceHub, scrollToDocIdRef });
   const { t, navigation, isReadOnly, viewMode, selectedDocId, setSelectedDocIds, studioDocId,
     handleCloseStudioDoc, spaces, allDocs, activeSpace, selectedDocs, handleViewModeChange } = state;
   const { filterDimensions, filterRules, handleFilterRulesChange } = useLibraryUnifiedFilterModel(state);
@@ -243,6 +273,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     <WorkspaceLayout
       header={
         <LibraryToolbarHeader
+          embeddedInSpaceHub={embeddedInSpaceHub}
           filterSlot={
             surfaceTab === "documents" ? (
               <UnifiedFilterTrigger
@@ -281,19 +312,12 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             testId="library-active-filter-chips"
           />
         ) : null}
-        {!isReadOnly && (
-          <input
-            accept=".pdf,application/pdf"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) uploadPdfMutation.mutate({ file, spaceId: activeSpace?.id });
-            }}
-            ref={pdfInputRef}
-            type="file"
-          />
-        )}
+        <LibraryPdfFileInput
+          activeSpaceId={activeSpace?.id}
+          isReadOnly={isReadOnly}
+          onUploadPdf={(file, spaceId) => uploadPdfMutation.mutate({ file, spaceId })}
+          pdfInputRef={pdfInputRef}
+        />
         <LibraryMainSurface
           explicitDocParam={Boolean(props.urlState?.doc)}
           onOpenSchemaDialog={() => setSchemaDialogOpen(true)}

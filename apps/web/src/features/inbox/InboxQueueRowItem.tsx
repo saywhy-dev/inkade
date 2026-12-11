@@ -19,7 +19,7 @@ import {
   EmptyTitle,
   TagList,
 } from "@inkade/ui";
-import { AlertTriangleIcon, ArrowUpRightIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
+import { ArrowUpRightIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { MasterListRow } from "../shell/MasterListPane.tsx";
@@ -28,6 +28,7 @@ import {
   type InboxSnoozePreset,
 } from "../shell/EntityContextMenus.tsx";
 import { EntityContextMenu } from "../shell/EntityContextMenu.tsx";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
@@ -117,34 +118,25 @@ export function InboxQueueEmptyState({
   const { t } = useInkadeTranslation();
   if (isError) {
     return (
-      <Empty className="py-8" density="compact" role="alert">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <AlertTriangleIcon className="text-destructive-text" />
-          </EmptyMedia>
-          <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
-          <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
-        </EmptyHeader>
-        {onRetry ? (
-          <EmptyContent>
-            <Button onClick={onRetry} size="sm" variant="outline">
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
+      <ViewLoadErrorCard
+        className="py-8"
+        description={t("inbox.loadFailedDesc")}
+        onRetry={onRetry}
+        testId="inbox-list-error-state"
+        title={t("inbox.loadFailedTitle")}
+      />
     );
   }
   const isInboxZeroWithSnoozed = activeTab === "exceptions" && !filterText && snoozedCount > 0;
   if (unreadOnly && onClearUnreadOnly) {
     return (
-      <Empty className="py-8" density="compact" data-testid="inbox-unread-only-empty">
+      <Empty className="min-h-[15rem] py-8" density="compact" data-testid="inbox-unread-only-empty">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <InboxIcon />
           </EmptyMedia>
           <EmptyTitle>{t("inbox.unreadOnlyEmptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("inbox.unreadOnlyEmptyDesc")}</EmptyDescription>
+          <EmptyDescription className="min-h-10">{t("inbox.unreadOnlyEmptyDesc")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button onClick={onClearUnreadOnly} size="sm" variant="outline">
@@ -155,7 +147,7 @@ export function InboxQueueEmptyState({
     );
   }
   return (
-    <Empty className="py-8" density="compact">
+    <Empty className="min-h-[15rem] py-8" density="compact">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <InboxIcon />
@@ -167,7 +159,7 @@ export function InboxQueueEmptyState({
               ? t("inbox.inboxZeroTitle")
               : t("inbox.inboxZeroFilteredTitle")}
         </EmptyTitle>
-        <EmptyDescription>
+        <EmptyDescription className="min-h-10">
           {firstNonEmptyOtherTab
             ? t("inbox.emptyBucketDesc")
             : isInboxZeroWithSnoozed

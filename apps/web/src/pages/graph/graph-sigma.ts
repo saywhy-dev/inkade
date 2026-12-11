@@ -37,6 +37,8 @@ export function buildGraphSigmaOptions(paletteRef: React.RefObject<GraphThemePal
         labelPosition: "below" as const,
         labelSize: isNarrow ? 11 : 12,
         labelColor: () => paletteRef.current.labelColor,
+        labelBackgroundColor: () => paletteRef.current.labelBg,
+        labelBackgroundPadding: isNarrow ? 2 : 3,
         backdropColor: () => paletteRef.current.backdropBg,
         backdropShadowColor: () => paletteRef.current.backdropShadow,
       },

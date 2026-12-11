@@ -17,6 +17,18 @@ import {
 } from "../../shared/task-presenters.ts";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
+const PRIORITY_SEMANTIC_KEYS: Readonly<
+  Record<
+    Exclude<TaskPriority, "none">,
+    "tasks.priorityUrgent" | "tasks.priorityHigh" | "tasks.priorityMedium" | "tasks.priorityLow"
+  >
+> = {
+  p1: "tasks.priorityUrgent",
+  p2: "tasks.priorityHigh",
+  p3: "tasks.priorityMedium",
+  p4: "tasks.priorityLow",
+};
+
 export function TaskPriorityButtonsList({
   value,
   layout = "grid",
@@ -34,20 +46,44 @@ export function TaskPriorityButtonsList({
       {TASK_PRIORITIES.map((priority) => {
         const active = value === priority;
         const style = TASK_PRIORITY_STYLES[priority];
+        const fullLabel = t(getTaskPriorityLabelKey(priority, false));
+        const shortLabel =
+          priority === "none" ? t("tasks.priorityShortNone") : t(getTaskPriorityLabelKey(priority, true));
+        const semanticLabel = priority === "none" ? null : t(PRIORITY_SEMANTIC_KEYS[priority]);
         return (
           <Button
-            className={layout === "grid" ? "px-1.5 text-[11px]" : "justify-start gap-2 text-xs"}
+            aria-label={fullLabel}
+            className={
+              layout === "grid"
+                ? "h-auto flex-col gap-0.5 px-1 py-1 text-[11px]"
+                : "justify-start gap-2 text-xs"
+            }
             disabled={disabled}
             key={priority}
             onClick={() => onSelect(priority)}
             size="xs"
+            title={fullLabel}
             type="button"
             variant={active ? "secondary" : "ghost"}
           >
-            <span className={cn("size-2 shrink-0 rounded-full", style.dotClass)} />
-            <span className="truncate">
-              {priority === "none" ? t("tasks.priorityShortNone") : t(getTaskPriorityLabelKey(priority, true))}
-            </span>
+            {layout === "grid" ? (
+              <>
+                <span className="inline-flex items-center gap-1">
+                  <span className={cn("size-2 shrink-0 rounded-full", style.dotClass)} />
+                  <span className="truncate font-medium">{shortLabel}</span>
+                </span>
+                {semanticLabel ? (
+                  <span className="max-w-full truncate text-[10px] leading-none text-muted-foreground">
+                    {semanticLabel}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <span className={cn("size-2 shrink-0 rounded-full", style.dotClass)} />
+                <span className="truncate">{shortLabel}</span>
+              </>
+            )}
           </Button>
         );
       })}

@@ -1,5 +1,4 @@
 import {
-  classifyTaskBucket,
   type AdeThreadBinding,
   type OutlineNodeId,
   type Space,
@@ -15,6 +14,7 @@ import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import {
   buildTasksBoardColumns,
+  computeBoardDropSchedulePatch,
   resolveQuickAddColumnOptions,
   type BoardColumnDef,
 } from "./tasks-board-helpers.ts";
@@ -58,33 +58,6 @@ export interface TasksBoardViewProps {
   readonly onClickTag?: ((tag: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
-}
-
-function computeBoardDropSchedulePatch(
-  item: WorkspaceTaskItem,
-  column: BoardColumnDef,
-  groupBy: TasksBoardGroupMode,
-  todayDate: string,
-): TaskSchedulePatch | null {
-  if (groupBy === "priority" && column.targetPriority) {
-    if ((item.node.priority ?? "none") === column.targetPriority) return null;
-    return { priority: column.targetPriority };
-  }
-  if (groupBy === "schedule" && column.targetScheduledDate !== undefined) {
-    const currentBucket = classifyTaskBucket(
-      {
-        checked: item.node.checked,
-        scheduledDate: item.node.scheduledDate ?? null,
-        dueDate: item.node.dueDate ?? null,
-      },
-      todayDate,
-    );
-    if (currentBucket === column.id.replace("schedule:", "")) return null;
-    return column.targetScheduledDate === null
-      ? { scheduledDate: null, scheduledSlot: null }
-      : { scheduledDate: column.targetScheduledDate };
-  }
-  return null;
 }
 
 export function TasksBoardView({

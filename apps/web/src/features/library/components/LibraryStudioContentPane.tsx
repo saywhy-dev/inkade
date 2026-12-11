@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { BookmarkCheckIcon, DatabaseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { resolveWidthContainerClass } from "../../shell/geometry.ts";
 import {
   LibraryBoardSkeleton,
@@ -175,6 +176,13 @@ function LibraryStudioNonBoardBody({
   readonly onCreateDefaultDoc: () => void;
 }): React.ReactElement {
   const { docsQuery, viewMode, isCompact, isReadOnly, filteredDocs } = state;
+  const canResetFilters = canResetEmptyKind(
+    resolveEmptyKind({
+      hasData: filteredDocs.length > 0,
+      hasFilters: state.hasExtraFilters,
+      hasQuery: state.searchText.trim().length > 0,
+    }),
+  );
 
   if (docsQuery.isPending) {
     return viewMode === "table" ? (
@@ -187,7 +195,14 @@ function LibraryStudioNonBoardBody({
     return <LibraryErrorState onRetry={() => void docsQuery.refetch()} />;
   }
   if (filteredDocs.length === 0) {
-    return <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={onCreateDefaultDoc} />;
+    return (
+      <LibraryEmptyState
+        canResetFilters={canResetFilters}
+        isReadOnly={isReadOnly}
+        onCreateArticle={onCreateDefaultDoc}
+        onResetFilters={state.handleResetFilters}
+      />
+    );
   }
   if (viewMode === "grid") {
     return (
@@ -234,12 +249,26 @@ function LibraryStudioBoardBody({
   readonly onCreateDefaultDoc: () => void;
 }): React.ReactElement {
   const { docsQuery, filteredDocs, isReadOnly } = state;
+  const canResetFilters = canResetEmptyKind(
+    resolveEmptyKind({
+      hasData: filteredDocs.length > 0,
+      hasFilters: state.hasExtraFilters,
+      hasQuery: state.searchText.trim().length > 0,
+    }),
+  );
   if (docsQuery.isPending) return <LibraryBoardSkeleton />;
   if (docsQuery.isError && filteredDocs.length === 0) {
     return <LibraryErrorState onRetry={() => void docsQuery.refetch()} />;
   }
   if (filteredDocs.length === 0) {
-    return <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={onCreateDefaultDoc} />;
+    return (
+      <LibraryEmptyState
+        canResetFilters={canResetFilters}
+        isReadOnly={isReadOnly}
+        onCreateArticle={onCreateDefaultDoc}
+        onResetFilters={state.handleResetFilters}
+      />
+    );
   }
   return (
     <>
@@ -295,7 +324,7 @@ export function LibraryStudioContentPane({
         <ScrollArea
           className="min-h-0 flex-1"
           scrollFade
-          viewportClassName={viewMode === "table" ? "overflow-x-auto" : undefined}
+          viewportClassName={viewMode === "table" ? "overflow-x-auto inkade-scroll-fade-x" : undefined}
           viewportRef={studioScrollRef}
         >
           <div

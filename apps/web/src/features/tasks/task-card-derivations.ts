@@ -108,12 +108,12 @@ const CARD_MODES: Readonly<Record<CardMode, Readonly<Record<CardState, string>>>
   compact: {
     recent: "border-border/60 bg-background opacity-55",
     batch: "border-primary/65 bg-primary/[0.04]",
-    selected: "border-primary/70 bg-surface-active ring-2 ring-primary/25",
+    selected: "border-primary/65 bg-surface-active shadow-xs",
     default: "border-border/65 bg-background hover:border-foreground/20",
   },
   list: {
     recent: "bg-transparent opacity-55",
-    batch: "bg-primary/[0.05] ring-1 ring-inset ring-primary/35",
+    batch: "bg-primary/[0.06]",
     selected: "bg-surface-active",
     default: "bg-transparent hover:bg-accent",
   },
@@ -164,7 +164,7 @@ export function resolveTaskCardShellClass(params: {
     base,
     shape,
     resolveTaskCardSurfaceClass(params),
-    params.draggable && !params.readonly ? "cursor-grab active:cursor-grabbing" : "",
+    params.draggable && !params.readonly ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
     params.isDragging ? "border-primary/60 opacity-45" : "",
   ]
     .filter(Boolean)

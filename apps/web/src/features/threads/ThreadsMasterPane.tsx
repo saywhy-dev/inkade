@@ -3,14 +3,7 @@ import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
-  Button,
   cn,
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
   HostBrandIcon,
   Input,
   ScrollArea,
@@ -18,7 +11,7 @@ import {
   SegmentedControlItem,
   Skeleton,
 } from "@inkade/ui";
-import { CalendarIcon, ChatCodeIcon, ExternalLinkIcon, PlugIcon, SearchIcon } from "@inkade/ui/icons";
+import { ChatCodeIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
@@ -31,10 +24,12 @@ import {
   MasterListRow,
 } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
+import { ThreadsEmptyState } from "./ThreadsEmptyState.tsx";
 import { ThreadsFilterPopover } from "./ThreadsFilterPopover.tsx";
 import {
   hasLiveAsk,
   PRIMARY_ASK_VIEWS,
+  resolveThreadsEmptyState,
   type ThreadsAskView,
 } from "./thread-projections.ts";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
@@ -135,59 +130,6 @@ function ThreadsMasterListRow({
   );
 }
 
-function ThreadsMasterEmptyState({ state }: { readonly state: ThreadsWorkspaceState }): React.ReactElement {
-  const { t } = state;
-  const isFiltered =
-    state.kindFilter !== "all" || state.searchText.trim().length > 0 || state.askView !== "all";
-  if (isFiltered) {
-    return (
-      <Empty className="mx-3 my-4 py-6" density="compact">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ChatCodeIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("threadsContext.filteredEmptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("threadsContext.filteredEmptyDesc")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button
-            onClick={() => {
-              state.setKindFilter("all");
-              state.setSearchText("");
-              state.setAskView("all");
-            }}
-            size="xs"
-            variant="outline"
-          >
-            {t("threadsContext.resetFiltersCta")}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
-  return (
-    <Empty className="mx-3 my-4 py-6" density="compact">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ChatCodeIcon />
-        </EmptyMedia>
-        <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
-        <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center gap-1.5">
-        <Button onClick={() => state.navigation.openDaily()} size="xs" variant="outline">
-          <CalendarIcon />
-          {t("threadsContext.startFromDailyCta")}
-        </Button>
-        <Button onClick={() => state.navigation.openConnect()} size="xs" variant="ghost">
-          <PlugIcon />
-          {t("threadsContext.connectAiGuideCta")}
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-}
-
 function ThreadsMasterListBody({
   state,
   listViewportRef,
@@ -195,7 +137,17 @@ function ThreadsMasterListBody({
   readonly state: ThreadsWorkspaceState;
   readonly listViewportRef: React.RefObject<HTMLDivElement | null>;
 }): React.ReactElement {
-  const { t, bindingsQuery, visibleBindings, flatRows, selectedBinding, setSelectedId } = state;
+  const {
+    t,
+    bindingsQuery,
+    visibleBindings,
+    flatRows,
+    selectedBinding,
+    setSelectedId,
+    kindFilter,
+    askView,
+    searchText,
+  } = state;
   const virtualizer = useListVirtualizer({
     count: flatRows.length,
     getScrollElement: () => listViewportRef.current,
@@ -219,8 +171,15 @@ function ThreadsMasterListBody({
       </MasterListBody>
     );
   }
-  if (visibleBindings.length === 0) {
-    return <ThreadsMasterEmptyState state={state} />;
+  const emptyKind = resolveThreadsEmptyState({
+    totalBindingsCount: bindingsQuery.data?.length ?? 0,
+    visibleBindingsCount: visibleBindings.length,
+    kindFilter,
+    askView,
+    searchText,
+  });
+  if (emptyKind !== "none") {
+    return <ThreadsEmptyState emptyKind={emptyKind} state={state} variant="master" />;
   }
 
   return (

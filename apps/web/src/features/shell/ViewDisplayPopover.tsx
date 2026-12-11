@@ -284,6 +284,7 @@ export function ViewDisplayPopover({
             aria-label={resolvedAriaLabel}
             className="gap-1.5"
             data-testid="view-display-trigger"
+            data-touch-expand="true"
             size={compact ? "icon-sm" : "sm"}
             title={triggerTitle ?? resolvedAriaLabel}
             variant="ghost"

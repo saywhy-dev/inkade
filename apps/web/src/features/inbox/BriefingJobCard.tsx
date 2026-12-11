@@ -1,10 +1,11 @@
 import type { AgentBriefingJobRecord, AgentBriefingRunRecord, AuditBatchId, DocumentId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Switch } from "@inkade/ui";
 import { PencilIcon, PlayIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { BriefingRunHistory, BriefingStatusBadge } from "./BriefingRunHistory.tsx";
+import { formatCronHumanReadable } from "./cron-format.ts";
 
 export interface BriefingJobCardProps {
   readonly job: AgentBriefingJobRecord;
@@ -36,6 +37,8 @@ export function BriefingJobCard({
   onUndoBatch,
 }: BriefingJobCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const scheduleLabel = formatCronHumanReadable(job.cronExpr, t, locale);
   const nextRunFormatted = job.nextRunAt ? formatTimestamp(job.nextRunAt, { variant: "short" }) : null;
   const lastRunFormatted = job.lastRunAt ? formatTimestamp(job.lastRunAt, { variant: "short" }) : null;
 
@@ -64,8 +67,8 @@ export function BriefingJobCard({
             <p className="mt-1 text-xs text-muted-foreground">{job.description}</p>
           ) : null}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-            <span className="font-mono">
-              {t("briefings.cronLabel")}: {job.cronExpr} · {job.timezone}
+            <span title={job.cronExpr}>
+              {t("briefings.cronLabel")}: {scheduleLabel} · {job.timezone}
             </span>
             <span>
               {t("briefings.nextRunLabel")}:{" "}

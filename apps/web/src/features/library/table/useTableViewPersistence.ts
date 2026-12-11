@@ -12,7 +12,11 @@ import type React from "react";
 import { useEffect, useMemo } from "react";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../../shell/use-list-virtualizer.ts";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
-import { TOGGLEABLE_BUILTIN_COLS } from "./column-registry.ts";
+import {
+  BUILTIN_COLUMN_IDS,
+  DEFAULT_HIDDEN_BUILTIN_COLS,
+  TOGGLEABLE_BUILTIN_COLS,
+} from "./column-registry.ts";
 import { PROPERTY_FIELD_STRATEGIES } from "./property-field-strategies.ts";
 
 function partitionPinnedFirst(rows: Row<DocumentSummary>[]): Row<DocumentSummary>[] {
@@ -62,17 +66,22 @@ export function buildColumnVisibility({
   displayOptions,
   hasAnyAde,
   dynamicFields,
+  schemaPriorityField,
   tableVisibleColumns,
 }: {
   readonly displayOptions: LibraryWorkspaceState["displayOptions"];
   readonly hasAnyAde: boolean;
   readonly dynamicFields: readonly PropertyFieldDefinition[];
+  readonly schemaPriorityField?: PropertyFieldDefinition | null | undefined;
   readonly tableVisibleColumns: LibraryWorkspaceState["tableVisibleColumns"];
 }): VisibilityState {
   const stateMap: VisibilityState = {
     properties: displayOptions.showProperties,
     tags: displayOptions.showTags,
     ade: displayOptions.showAdeBadge && hasAnyAde,
+    [BUILTIN_COLUMN_IDS.priority]:
+      !DEFAULT_HIDDEN_BUILTIN_COLS.has(BUILTIN_COLUMN_IDS.priority) ||
+      Boolean(schemaPriorityField?.showInTable),
   };
   if (tableVisibleColumns) {
     const visibleSet = new Set(tableVisibleColumns);
@@ -146,7 +155,7 @@ export function useTableVirtualWindow({
   const virtualizer = useListVirtualizer<HTMLElement, HTMLTableRowElement>({
     count: tableRows.length,
     getScrollElement: () => scrollViewportRef.current ?? scrollElement,
-    estimateSize: () => (state.isCompact ? 38 : 48),
+    estimateSize: () => (state.isCompact ? 36 : 44),
     overscan: 10,
     scrollMargin,
     getItemKey: (index) => tableRows[index]?.id ?? index,

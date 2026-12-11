@@ -24,8 +24,18 @@ function appendTaskRows(rows: TasksFlatVirtualRow[], items: readonly WorkspaceTa
 }
 
 /** Appends the Linear-style inline `+ Add task` footer that closes a task group. */
-function appendGroupAddRow(rows: TasksFlatVirtualRow[], bucket: TaskBucket): void {
-  rows.push({ kind: "group-add", key: `group-add:${bucket}`, bucket });
+function appendGroupAddRow(
+  rows: TasksFlatVirtualRow[],
+  bucket: TaskBucket,
+  options?: { readonly keySuffix?: string | undefined; readonly scheduledSlot?: "evening" | undefined },
+): void {
+  const suffix = options?.keySuffix ?? bucket;
+  rows.push({
+    kind: "group-add",
+    key: `group-add:${suffix}`,
+    bucket,
+    ...(options?.scheduledSlot ? { scheduledSlot: options.scheduledSlot } : {}),
+  });
 }
 
 function buildTodaySlotRows(
@@ -50,7 +60,7 @@ function buildTodaySlotRows(
       count: regularTodayTasks.length,
     });
     appendTaskRows(rows, regularTodayTasks);
-    appendGroupAddRow(rows, "today");
+    appendGroupAddRow(rows, "today", { keySuffix: "today-anytime" });
   }
   rows.push({
     kind: "header",
@@ -60,7 +70,7 @@ function buildTodaySlotRows(
     count: eveningTasks.length,
   });
   appendTaskRows(rows, eveningTasks);
-  appendGroupAddRow(rows, "today");
+  appendGroupAddRow(rows, "today", { keySuffix: "today-evening", scheduledSlot: "evening" });
   return rows;
 }
 

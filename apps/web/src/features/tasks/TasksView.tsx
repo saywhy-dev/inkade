@@ -295,6 +295,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       activeSavedViewId={state.activeSavedViewId}
       boardGroupBy={state.boardGroupBy}
       canvasWidth={state.canvasWidth}
+      embeddedInSpaceHub={state.embeddedInSpaceHub}
       filterSlot={
         <UnifiedFilterTrigger
           compact
