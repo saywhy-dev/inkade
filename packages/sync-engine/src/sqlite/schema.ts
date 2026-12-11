@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS local_dead_letters (
   client_id TEXT NOT NULL,
   client_seq INTEGER NOT NULL,
   partition_key TEXT NOT NULL,
+  group_id TEXT,
   depends_on_json TEXT NOT NULL,
+  derived_from_mutation_id TEXT,
   op_json TEXT NOT NULL,
   error_code TEXT NOT NULL,
   error_message TEXT NOT NULL,
@@ -156,8 +158,24 @@ const initializedExecutors = new WeakMap<SqliteExecutor, Promise<void>>();
  * Initializes both strictly separated SQLite zones (Outbox Zone + Replica Zone + FTS5)
  * idempotently. Safe to call repeatedly across `expo-sqlite` and `bun:sqlite`.
  */
+async function ensureDeadLetterGroupColumns(executor: SqliteExecutor): Promise<void> {
+  const columns = await executor.all<{ readonly name: string }>(
+    "PRAGMA table_info(local_dead_letters)",
+  );
+  const existing = new Set(columns.map((c) => c.name));
+  if (!existing.has("group_id")) {
+    await executor.exec("ALTER TABLE local_dead_letters ADD COLUMN group_id TEXT;");
+  }
+  if (!existing.has("derived_from_mutation_id")) {
+    await executor.exec(
+      "ALTER TABLE local_dead_letters ADD COLUMN derived_from_mutation_id TEXT;",
+    );
+  }
+}
+
 export async function initializeSqliteSyncSchema(executor: SqliteExecutor): Promise<void> {
   await executor.exec(OUTBOX_ZONE_SCHEMA_SQL);
+  await ensureDeadLetterGroupColumns(executor);
   await executor.exec(REPLICA_ZONE_SCHEMA_SQL);
 }
 

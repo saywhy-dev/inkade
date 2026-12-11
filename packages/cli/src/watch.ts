@@ -103,7 +103,11 @@ export function buildWatchMonitorPayload(
     rootWakeId: wake.rootWakeId ?? null,
     hop: wake.hop,
     ...(wake.reason === "cancel_requested"
-      ? { cancelAckTimeoutMs: resolveCancelAckTimeoutMs(target.profile.name) }
+      ? {
+          cancelAckTimeoutMs: resolveCancelAckTimeoutMs(target.profile.name, {
+            [normalizeHostKind(target.profile.name)]: target.profile,
+          }),
+        }
       : {}),
     formattedPromptText: wake.formattedPromptText,
   };

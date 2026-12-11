@@ -109,19 +109,53 @@ function addAnchorNodeDeps(
   }
 }
 
+const CREATE_OP_KINDS = new Set<SyncMutationOp["kind"]>(Object.values(CREATE_KIND_BY_ENTITY));
+
+export function addEntityCreateByIdDeps(
+  deps: Set<string>,
+  entityId: string,
+  candidates: readonly OutboxMutationRecord[],
+): void {
+  addOutlineNodeCreateDeps(deps, entityId, candidates);
+  for (const m of candidates) {
+    if (CREATE_OP_KINDS.has(m.op.kind) && "entityId" in m.op && m.op.entityId === entityId) {
+      deps.add(m.mutationId);
+    }
+  }
+}
+
 export function addOutlineDeps(
   deps: Set<string>,
   op: Extract<SyncMutationOp, { kind: "outline.batch" }>,
   candidates: readonly OutboxMutationRecord[],
 ): void {
   addDocumentCreateDeps(deps, op.entityId, candidates);
+  const createdInBatch = new Set<string>();
+  for (const subOp of op.operations) {
+    if (subOp.op === "create" && subOp.id) {
+      createdInBatch.add(subOp.id);
+    }
+  }
+  const addExternalNodeDep = (nodeId: string | null | undefined): void => {
+    if (nodeId && !createdInBatch.has(nodeId)) {
+      addOutlineNodeCreateDeps(deps, nodeId, candidates);
+    }
+  };
   for (const subOp of op.operations) {
     if (subOp.documentId) addDocumentCreateDeps(deps, subOp.documentId, candidates);
+    if (subOp.op === "update" || subOp.op === "move" || subOp.op === "delete") {
+      addExternalNodeDep(subOp.nodeId);
+    }
+    if (subOp.op === "create" || subOp.op === "move") {
+      addExternalNodeDep(subOp.parentNodeId);
+      addExternalNodeDep(subOp.afterNodeId);
+      addExternalNodeDep(subOp.beforeNodeId);
+    }
     if (subOp.op === "update" && subOp.rolledOverToDocId) {
       addDocumentCreateDeps(deps, subOp.rolledOverToDocId, candidates);
     }
     if ((subOp.op === "create" || subOp.op === "update") && subOp.mirrorOfNodeId) {
-      addOutlineNodeCreateDeps(deps, subOp.mirrorOfNodeId, candidates);
+      addExternalNodeDep(subOp.mirrorOfNodeId);
     }
     if ((subOp.op === "create" || subOp.op === "update") && subOp.embeddedEntity) {
       addTargetRefDeps(deps, subOp.embeddedEntity.entityType, subOp.embeddedEntity.entityId, candidates);
@@ -243,6 +277,7 @@ export function addCollabAndSchemaDeps(
       return;
     case "entity_link.update":
       addMatchingKindEntityDeps(deps, candidates, "entity_link.create", op.entityId);
+      if (op.patch.dstId) addEntityCreateByIdDeps(deps, op.patch.dstId, candidates);
       addAnchorNodeDeps(deps, op.patch.anchor, candidates);
       return;
     case "entity_link.delete":
@@ -268,6 +303,8 @@ export function addCollabAndSchemaDeps(
       if (op.scopeType === "space" && op.scopeId) addSpaceDeps(deps, op.scopeId as SpaceId, candidates, false);
       else if (op.scopeType === "project" && op.scopeId) {
         addMatchingKindEntityDeps(deps, candidates, "project.create", op.scopeId);
+      } else if (op.scopeType === "template" && op.scopeId) {
+        addMatchingKindEntityDeps(deps, candidates, "document_template.upsert", op.scopeId);
       }
       return;
     case "entity_property_schema.delete":

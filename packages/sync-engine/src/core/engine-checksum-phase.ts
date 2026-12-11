@@ -23,6 +23,7 @@ import {
   handleAuthError,
   hydratePullEntries,
 } from "./engine-pull-apply.ts";
+import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
 import { runPullPhase } from "./engine-pull-phase.ts";
 import { runPushPhase } from "./engine-push-phase.ts";
 import { runAttachmentUploadPhase } from "./engine-push-wire.ts";
@@ -54,13 +55,24 @@ async function removePhantomBucketEntities(
   }
 }
 
+async function resetAndRebootstrapFromChecksum(
+  ctx: EngineRuntimeContext,
+  reason: string,
+): Promise<{ readonly rebootstrapped: true }> {
+  await ctx.recordDiagnostic("warn", "checksum", reason);
+  await ctx.replicaStore.selfHealReset();
+  await ctx.searchIndex?.clear();
+  await runTwoStageBootstrap(ctx, 0);
+  return { rebootstrapped: true };
+}
+
 async function repairDriftedEntityTypeBuckets(
   ctx: EngineRuntimeContext,
   meta: ReplicaSyncMeta,
   checksumEpoch: string,
   entityType: SyncEntityType,
   buckets: readonly number[],
-): Promise<void> {
+): Promise<{ readonly rebootstrapped: boolean }> {
   const bucketSet = new Set(buckets);
   const serverSeenIds = new Set<string>();
   let cursor: string | null = null;
@@ -83,17 +95,16 @@ async function repairDriftedEntityTypeBuckets(
     );
 
     if (
+      pullRes.rebootstrapRequired ||
       pullRes.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH ||
-      pullRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION
+      pullRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      pullRes.syncEpoch !== checksumEpoch ||
+      (meta.scopeHash !== null && pullRes.scopeHash !== meta.scopeHash)
     ) {
-      await ctx.recordDiagnostic(
-        "warn",
-        "checksum",
-        "Manifest or protocol mismatch during checksum repair; resetting replica",
+      return resetAndRebootstrapFromChecksum(
+        ctx,
+        "Checksum bucket pull invalidated by rebootstrap/epoch/scope/manifest drift; resetting replica",
       );
-      await ctx.replicaStore.selfHealReset();
-      await ctx.searchIndex?.clear();
-      return;
     }
 
     for (const entry of pullRes.entries) {
@@ -107,10 +118,7 @@ async function repairDriftedEntityTypeBuckets(
       hydrated = await hydratePullEntries(ctx, pullRes.entries);
     } catch (err) {
       if (err instanceof UnknownSyncEntityTypeError) {
-        await ctx.recordDiagnostic("warn", "checksum", `${err.message}; resetting replica`);
-        await ctx.replicaStore.selfHealReset();
-        await ctx.searchIndex?.clear();
-        return;
+        return resetAndRebootstrapFromChecksum(ctx, `${err.message}; resetting replica`);
       }
       throw err;
     }
@@ -128,6 +136,7 @@ async function repairDriftedEntityTypeBuckets(
     "checksum",
     `Repaired drifted ${entityType} buckets [${buckets.join(", ")}]`,
   );
+  return { rebootstrapped: false };
 }
 
 export async function runChecksumRepairPhase(
@@ -195,13 +204,30 @@ export async function runChecksumRepairPhase(
     return { driftedBuckets: 0 };
   }
 
+  if (!checksumRes.stale && checksumRes.syncEpoch !== checksumEpoch) {
+    await resetAndRebootstrapFromChecksum(
+      ctx,
+      `Checksum syncEpoch changed (${checksumEpoch} -> ${checksumRes.syncEpoch}); resetting replica`,
+    );
+    return { driftedBuckets: 0 };
+  }
+
   const localBuckets = await ctx.replicaStore.computeLocalBucketChecksums();
   const driftedByType = extractBucketDrift(localBuckets, checksumRes.buckets);
   let totalDriftedBuckets = 0;
 
   for (const [entityType, buckets] of driftedByType) {
     totalDriftedBuckets += buckets.length;
-    await repairDriftedEntityTypeBuckets(ctx, meta, checksumEpoch, entityType, buckets);
+    const repairOutcome = await repairDriftedEntityTypeBuckets(
+      ctx,
+      meta,
+      checksumEpoch,
+      entityType,
+      buckets,
+    );
+    if (repairOutcome.rebootstrapped) {
+      return { driftedBuckets: totalDriftedBuckets };
+    }
   }
 
   const latestMeta = (await ctx.replicaStore.getMeta()) ?? meta;

@@ -10,8 +10,10 @@ EXTENDS Naturals
  *   Two-stage boot:    packages/sync-engine/src/core/engine-bootstrap.ts
  *   Push phase:        packages/sync-engine/src/core/engine-push-phase.ts
  *   Pull + CVR phase:  packages/sync-engine/src/core/engine-pull-phase.ts
+ *   Checksum phase:    packages/sync-engine/src/core/engine-checksum-phase.ts
  *   Hydrate + apply:   packages/sync-engine/src/core/engine-pull-apply.ts
  *   Replica helpers:   packages/sync-engine/src/core/engine-helpers.ts
+ *   Push rebase:       packages/sync-engine/src/core/rebase-replica.ts
  *   Monotonic guards:  packages/sync-engine/src/core/replica-consistency.ts
  *   Replica store:     packages/sync-engine/src/core/memory-replica-store.ts
  *   Server bootstrap:  apps/server/src/services/sync/pull/bootstrap.ts
@@ -31,7 +33,7 @@ VARIABLES
   srvManifest,         \* 1..2: server entityTypeManifestHash (1 = matches client, 2 = mismatch)
 
   \* --- Client durable state (LocalReplicaStore + LocalOutboxStore) ---
-  pc,                  \* "boot_hot" | "boot_full" | "idle" | "pushing" | "pull_delta" | "pull_cvr"
+  pc,                  \* "boot_hot" | "boot_full" | "idle" | "pushing" | "pull_delta" | "pull_cvr_p1" | "pull_cvr_p2" | "checksum"
   cEpoch,              \* 0..2: meta.syncEpoch (0 = null)
   cScope,              \* "none" | "wide" | "narrow": meta.scopeHash
   cLastSeq,            \* 0..2: meta.lastSeq
@@ -40,19 +42,21 @@ VARIABLES
   cHasE1Phantom,       \* BOOLEAN: replicaStore holds entity e1_phantom (exists ONLY when srvEpoch = 1)
   cScopedReplica,      \* SUBSET ScopedEntities: cached revocable entities across Class A roots & cascades
   cHasGapDoc,          \* BOOLEAN: replicaStore holds an in-scope doc revoked during the bootstrap gap
-  cSeenManifest,       \* 0..2: manifest version of last accepted pull response without self-heal (0 = none)
+  cSeenManifest,       \* 0..2: manifest version of last accepted server response without self-heal (0 = none)
   cOutbox,             \* BOOLEAN: pending offline mutation in outboxStore
 
   \* --- Cycle-local + network/history variables ---
-  cvrDone,             \* BOOLEAN: cvrReconciledThisCycle in engine-pull-phase.ts:126
+  cvrDone,             \* BOOLEAN: cvrReconciledThisCycle in engine-pull-phase.ts
   everAdoptedE2,       \* BOOLEAN: client adopted cEpoch = 2 since its last selfHealReset()
-  staleDelta           \* "none" | "e1_wide_d2_seq1": delayed pre-CVR / pre-rotation delta response
+  staleDelta,          \* "none" | "e1_wide_d2_seq1": delayed pre-CVR / pre-rotation delta response
+  cCvrEpoch,           \* 0..2: epoch locked on CVR page 1 until final page commits
+  cCvrScope            \* "none" | "wide" | "narrow": scopeHash locked on CVR page 1 until final page commits
 
 vars == <<
   srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest,
   pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
   cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest, cOutbox,
-  cvrDone, everAdoptedE2, staleDelta
+  cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope
 >>
 
 ClientManifest == 1
@@ -71,7 +75,11 @@ RootTypeOf(e) ==
     [] OTHER        -> "task"
 
 \* Client-driven CVR request sends roots derived solely from CvrRootTypes (CVR_ROOT_ENTITY_TYPES),
-\* and client replica cascade cleanup purges all children belonging to deleted roots in CvrRootTypes.
+\* and multi-page CVR splits root reconciliation across pages before committing scopeHash/lastSeq.
+Page1CvrRoots == {"space", "project"}
+Page2CvrRoots == {"document", "task"}
+P1CvrCascadePurgeSet == { e \in cScopedReplica : RootTypeOf(e) \in (CvrRootTypes \cap Page1CvrRoots) }
+P2CvrCascadePurgeSet == { e \in cScopedReplica : RootTypeOf(e) \in (CvrRootTypes \cap Page2CvrRoots) }
 CvrCascadePurgeSet == { e \in cScopedReplica : RootTypeOf(e) \in CvrRootTypes }
 
 Max(a, b) == IF a >= b THEN a ELSE b
@@ -96,9 +104,11 @@ Init ==
   /\ cvrDone = FALSE
   /\ everAdoptedE2 = FALSE
   /\ staleDelta = "none"
+  /\ cCvrEpoch = 0
+  /\ cCvrScope = "none"
 
 \* Helper: replicaStore.selfHealReset() + restart runTwoStageBootstrap(ctx, 0)
-\* Mirrors engine-bootstrap.ts:31-42, engine-pull-phase.ts:43-52, memory-replica-store.ts:235
+\* Mirrors engine-bootstrap.ts, engine-pull-phase.ts, engine-push-phase.ts, engine-checksum-phase.ts
 SelfHealResetToBoot ==
   /\ pc' = "boot_hot"
   /\ cEpoch' = 0
@@ -112,6 +122,8 @@ SelfHealResetToBoot ==
   /\ cSeenManifest' = 0
   /\ cvrDone' = FALSE
   /\ everAdoptedE2' = FALSE
+  /\ cCvrEpoch' = 0
+  /\ cCvrScope' = "none"
 
 \* --- Environment / Server events (can interleave between any client RPCs) ---
 
@@ -122,7 +134,7 @@ ServerRotateEpoch ==
   /\ srvSeq' = 1
   /\ UNCHANGED <<srvScope, srvManifest, pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cSeenManifest, cOutbox, cvrDone, everAdoptedE2,
-                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
+                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Admin revokes scoped access across Class A roots & cascade subtrees ("wide" -> "narrow"),
 \* changing scopeHash.
@@ -131,7 +143,7 @@ ServerShrinkScope ==
   /\ srvScope' = "narrow"
   /\ UNCHANGED <<srvEpoch, srvSeq, srvManifest, pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cSeenManifest, cOutbox, cvrDone, everAdoptedE2,
-                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
+                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Server schema/registry evolves so entityTypeManifestHash differs from client build
 \* (also models rolling back / client catching up to restored manifest = 1).
@@ -140,14 +152,14 @@ ServerBumpManifest ==
   /\ srvManifest' = 2
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, pc, cEpoch, cScope, cLastSeq,
                  cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc,
-                 cSeenManifest, cOutbox, cvrDone, everAdoptedE2, staleDelta>>
+                 cSeenManifest, cOutbox, cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope>>
 
 ServerAlignManifest ==
   /\ srvManifest = 2
   /\ srvManifest' = 1
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, pc, cEpoch, cScope, cLastSeq,
                  cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc,
-                 cSeenManifest, cOutbox, cvrDone, everAdoptedE2, staleDelta>>
+                 cSeenManifest, cOutbox, cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope>>
 
 \* Client queues an offline mutation into outboxStore while idle.
 ClientQueueOfflineEdit ==
@@ -157,7 +169,7 @@ ClientQueueOfflineEdit ==
   /\ cOutbox' = TRUE
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvManifest, pc, cEpoch, cScope, cLastSeq,
                  cBootComplete, cHasE1Phantom, cScopedReplica, cSeenManifest, cvrDone, everAdoptedE2,
-                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
+                 staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Network delays an in-flight delta response built before epoch rotation / CVR shrink
 \* (epoch=1, scope="wide", entry: put scoped entities @ seq=1, appliedSeq=1).
@@ -170,7 +182,7 @@ CapturePreCvrDeltaPage ==
   /\ staleDelta' = "e1_wide_d2_seq1"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvManifest, pc, cEpoch, cScope, cLastSeq,
                  cBootComplete, cHasE1Phantom, cScopedReplica, cSeenManifest, cOutbox, cvrDone,
-                 everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq>>
+                 everAdoptedE2, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Deletes and tag revocations in the hot-to-full gap advance seq without changing scopeHash.
 ServerRevokeDocInBootstrapGap ==
@@ -179,13 +191,13 @@ ServerRevokeDocInBootstrapGap ==
   /\ ~srvGapRevoked
   /\ srvGapRevoked' = TRUE
   /\ srvSeq' = srvSeq + 1
-  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvManifest, pc, cEpoch, cScope, cBootStartSeq,
+  /\ UNCHANGED <<srvEpoch, srvScope, srvManifest, pc, cEpoch, cScope, cLastSeq, cBootStartSeq,
                  cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest, cOutbox,
-                 cvrDone, everAdoptedE2, staleDelta>>
+                 cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope>>
 
 \* --- Client Two-Stage Bootstrap (engine-bootstrap.ts + pull/bootstrap.ts) ---
 
-\* runHotBootstrapStage (engine-bootstrap.ts:45-123):
+\* runHotBootstrapStage (engine-bootstrap.ts):
 \* Rejects manifest_mismatch / incompatible protocolVersion via resetReplicaForBootstrapRetry
 \* (SelfHealResetToBoot); otherwise merges hot entities and enters boot_full.
 BootstrapHotStep ==
@@ -203,9 +215,10 @@ BootstrapHotStep ==
           /\ cScopedReplica' = IF srvScope = "wide" THEN ScopedEntities ELSE cScopedReplica
           /\ cHasGapDoc' = (cHasGapDoc \/ ~srvGapRevoked)
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cLastSeq, cOutbox, cvrDone, staleDelta>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cLastSeq, cOutbox,
+                         cvrDone, staleDelta, cCvrEpoch, cCvrScope>>
 
-\* runFullBootstrapStage (engine-bootstrap.ts:125-212):
+\* runFullBootstrapStage (engine-bootstrap.ts):
 \* Checks entityTypeManifestHash = ClientManifest, res.syncEpoch = metaBeforeFull.syncEpoch,
 \* and res.scopeHash = metaBeforeFull.scopeHash; on any mismatch calls selfHealReset & restarts.
 BootstrapFullStep ==
@@ -225,11 +238,12 @@ BootstrapFullStep ==
           /\ cScopedReplica' = IF srvScope = "wide" THEN ScopedEntities ELSE cScopedReplica
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
           /\ cvrDone' = FALSE
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta, cHasGapDoc, cBootStartSeq>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta,
+                         cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
-\* --- Client Sync Cycle: Push -> Pull -> CVR (engine-cycle.ts) ---
+\* --- Client Sync Cycle: Push -> Pull -> CVR -> Checksum (engine-cycle.ts) ---
 
-\* executeSingleSyncCycle (engine-cycle.ts:17-42)
+\* executeSingleSyncCycle (engine-cycle.ts)
 StartSyncCycle ==
   /\ pc = "idle"
   /\ cBootComplete
@@ -237,36 +251,43 @@ StartSyncCycle ==
   /\ cvrDone' = FALSE
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                  cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest, cOutbox,
-                 everAdoptedE2, staleDelta, cBootStartSeq>>
+                 everAdoptedE2, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
-\* runPushPhase (engine-push-phase.ts:243-253): outbox empty -> proceed to runPullPhase.
+\* runPushPhase (engine-push-phase.ts): outbox empty -> proceed to runPullPhase.
 PushPhaseSkipEmpty ==
   /\ pc = "pushing"
   /\ ~cOutbox
   /\ pc' = "pull_delta"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                  cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest, cOutbox,
-                 cvrDone, everAdoptedE2, staleDelta, cBootStartSeq>>
+                 cvrDone, everAdoptedE2, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
-\* runPushPhase (engine-push-phase.ts:255-305) + SyncPushService.push:
-\* Preserves local meta.syncEpoch on epoch rotation so runPullPhase triggers epoch_mismatch rebootstrap.
+\* runPushPhase (engine-push-phase.ts) + SyncPushService.push:
+\* Checks protocolVersion / entityTypeManifestHash fail-closed before settling;
+\* preserves cOutbox + triggers SelfHealResetToBoot on mismatch, and preserves local
+\* meta.syncEpoch on epoch rotation so runPullPhase triggers epoch_mismatch rebootstrap.
 PushPhaseCommit ==
   /\ pc = "pushing"
   /\ cOutbox
-  /\ srvSeq' = IF srvSeq < 2 THEN srvSeq + 1 ELSE srvSeq
-  /\ cOutbox' = FALSE
-  /\ LET nextEpoch == IF cEpoch /= 0 /\ srvEpoch /= cEpoch THEN cEpoch ELSE srvEpoch
-     IN /\ cEpoch' = nextEpoch
-        /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
-  /\ pc' = "pull_delta"
-  /\ UNCHANGED <<srvEpoch, srvScope, srvGapRevoked, srvManifest, cScope, cLastSeq, cBootComplete,
-                 cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest, cvrDone, staleDelta, cBootStartSeq>>
+  /\ IF srvManifest /= ClientManifest
+     THEN /\ SelfHealResetToBoot
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta>>
+     ELSE /\ srvSeq' = IF srvSeq < 2 THEN srvSeq + 1 ELSE srvSeq
+          /\ cOutbox' = FALSE
+          /\ cSeenManifest' = srvManifest
+          /\ LET nextEpoch == IF cEpoch /= 0 /\ srvEpoch /= cEpoch THEN cEpoch ELSE srvEpoch
+             IN /\ cEpoch' = nextEpoch
+                /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
+          /\ pc' = "pull_delta"
+          /\ UNCHANGED <<srvEpoch, srvScope, srvGapRevoked, srvManifest, cScope, cLastSeq, cBootComplete,
+                         cHasE1Phantom, cScopedReplica, cHasGapDoc, cvrDone, staleDelta, cBootStartSeq,
+                         cCvrEpoch, cCvrScope>>
 
-\* runPullPhase (engine-pull-phase.ts:124-237) + pullDeltaCore:
-\* First checks compatibility (engine-pull-phase.ts:32-41): rebootstrapRequired, protocolVersion < 2,
+\* runPullPhase (engine-pull-phase.ts) + pullDeltaCore:
+\* First checks compatibility: rebootstrapRequired, protocolVersion < 2,
 \* or entityTypeManifestHash /= ENTITY_TYPE_MANIFEST_HASH triggers fail-closed SelfHealResetToBoot.
-\* Also models UnknownSyncEntityTypeError inside hydratePullEntries (engine-pull-apply.ts:100)
-\* which triggers resetAndRebootstrapFromPull (engine-pull-phase.ts:210-213) before lastSeq advances.
+\* Also models UnknownSyncEntityTypeError inside hydratePullEntries
+\* which triggers resetAndRebootstrapFromPull before lastSeq advances.
 PullDeltaLive ==
   /\ pc = "pull_delta"
   /\ IF (srvManifest /= ClientManifest) \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch) \/ (cLastSeq > srvSeq)
@@ -275,14 +296,14 @@ PullDeltaLive ==
      ELSE IF cScope /= "none" /\ srvScope /= cScope
           THEN IF ~cvrDone
                THEN /\ cvrDone' = TRUE
-                    /\ pc' = "pull_cvr"
+                    /\ pc' = "pull_cvr_p1"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                                    cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest,
-                                   cOutbox, everAdoptedE2, staleDelta, cBootStartSeq>>
+                                   cOutbox, everAdoptedE2, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
                ELSE /\ pc' = "idle"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                                    cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest,
-                                   cOutbox, cvrDone, everAdoptedE2, staleDelta, cBootStartSeq>>
+                                   cOutbox, cvrDone, everAdoptedE2, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ cEpoch' = srvEpoch
                /\ cScope' = srvScope
                /\ cLastSeq' = Max(cLastSeq, srvSeq)
@@ -290,9 +311,9 @@ PullDeltaLive ==
                /\ cScopedReplica' = IF srvScope = "wide" THEN ScopedEntities ELSE cScopedReplica
                /\ cHasGapDoc' = IF srvGapRevoked /\ cLastSeq < srvSeq THEN FALSE ELSE cHasGapDoc
                /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
-               /\ pc' = "idle"
+               /\ pc' = "checksum"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cBootComplete,
-                              cHasE1Phantom, cOutbox, cvrDone, staleDelta, cBootStartSeq>>
+                              cHasE1Phantom, cOutbox, cvrDone, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* runPullPhase receiving delayed pre-CVR delta response (epoch=1, scope="wide", seq=1).
 PullDeltaReceiveStale ==
@@ -302,47 +323,98 @@ PullDeltaReceiveStale ==
   /\ IF cScope /= "none" /\ "wide" /= cScope
      THEN IF ~cvrDone
           THEN /\ cvrDone' = TRUE
-               /\ pc' = "pull_cvr"
+               /\ pc' = "pull_cvr_p1"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                               cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest,
-                              cOutbox, everAdoptedE2, cBootStartSeq>>
+                              cOutbox, everAdoptedE2, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                               cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest,
-                              cOutbox, cvrDone, everAdoptedE2, cBootStartSeq>>
+                              cOutbox, cvrDone, everAdoptedE2, cBootStartSeq, cCvrEpoch, cCvrScope>>
      ELSE IF cEpoch /= 0 /\ 1 /= cEpoch
           THEN /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope, cLastSeq,
                               cBootComplete, cHasE1Phantom, cScopedReplica, cHasGapDoc, cSeenManifest,
-                              cOutbox, cvrDone, everAdoptedE2, cBootStartSeq>>
+                              cOutbox, cvrDone, everAdoptedE2, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ cScopedReplica' = IF 1 <= cLastSeq THEN cScopedReplica ELSE ScopedEntities
                /\ cEpoch' = 1
                /\ cScope' = "wide"
                /\ cLastSeq' = Max(cLastSeq, 1)
                /\ cSeenManifest' = ClientManifest
-               /\ pc' = "idle"
+               /\ pc' = "checksum"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cBootComplete,
-                              cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone, everAdoptedE2, cBootStartSeq>>
+                              cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone, everAdoptedE2, cBootStartSeq,
+                              cCvrEpoch, cCvrScope>>
 
-\* runCvrReconcile (engine-pull-phase.ts:54-121):
-\* Sends roots strictly from CvrRootTypes (= CVR_ROOT_ENTITY_TYPES), checks compatibility
-\* (manifest_mismatch / epoch_mismatch -> SelfHealResetToBoot), then deletes revoked roots
-\* plus all cascade children via collectCascadeDeleteKeys (replica-consistency.ts:224).
-PullCvrStep ==
-  /\ pc = "pull_cvr"
+\* runCvrReconcile (engine-pull-phase.ts):
+\* Page 1 sends all CvrRootTypes (= CVR_ROOT_ENTITY_TYPES), checks manifest + syncEpoch,
+\* applies only page-1 purges, locks cCvrEpoch/cCvrScope, and NEVER commits cScope/cLastSeq early.
+PullCvrPage1 ==
+  /\ pc = "pull_cvr_p1"
   /\ IF (srvManifest /= ClientManifest) \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta>>
      ELSE /\ cScopedReplica' = IF srvScope = "wide"
                                THEN cScopedReplica
-                               ELSE cScopedReplica \ CvrCascadePurgeSet
+                               ELSE cScopedReplica \ P1CvrCascadePurgeSet
+          /\ cSeenManifest' = srvManifest
+          /\ cCvrEpoch' = srvEpoch
+          /\ cCvrScope' = srvScope
+          /\ pc' = "pull_cvr_p2"
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope,
+                         cLastSeq, cBootComplete, cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone,
+                         everAdoptedE2, staleDelta, cBootStartSeq>>
+
+\* Network drop between CVR pages leaves durable cScope/cLastSeq uncommitted so next sync reruns full CVR.
+PullCvrAbortMidway ==
+  /\ pc = "pull_cvr_p2"
+  /\ pc' = "idle"
+  /\ cvrDone' = FALSE
+  /\ cCvrEpoch' = 0
+  /\ cCvrScope' = "none"
+  /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope,
+                 cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
+                 cHasGapDoc, cSeenManifest, cOutbox, everAdoptedE2, staleDelta>>
+
+\* Final CVR page checks cross-page epoch & scope consistency before purging remaining roots
+\* and atomically committing cScope/cEpoch.
+PullCvrPage2 ==
+  /\ pc = "pull_cvr_p2"
+  /\ IF (srvManifest /= ClientManifest)
+        \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
+        \/ (cCvrEpoch /= 0 /\ srvEpoch /= cCvrEpoch)
+        \/ (cCvrScope /= "none" /\ srvScope /= cCvrScope)
+     THEN /\ SelfHealResetToBoot
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta>>
+     ELSE /\ cScopedReplica' = IF srvScope = "wide"
+                               THEN cScopedReplica
+                               ELSE cScopedReplica \ P2CvrCascadePurgeSet
           /\ cScope' = srvScope
           /\ cEpoch' = srvEpoch
           /\ cSeenManifest' = srvManifest
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
+          /\ cCvrEpoch' = 0
+          /\ cCvrScope' = "none"
           /\ pc' = "pull_delta"
-          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cLastSeq, cBootComplete,
-                         cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone, staleDelta, cBootStartSeq>>
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cLastSeq,
+                         cBootComplete, cHasE1Phantom, cHasGapDoc, cOutbox, cvrDone,
+                         staleDelta, cBootStartSeq>>
+
+\* runChecksumRepairPhase + repairDriftedEntityTypeBuckets (engine-checksum-phase.ts):
+\* Fail-closed on rebootstrapRequired / manifest / syncEpoch / scopeHash drift without wiping buckets.
+ChecksumRepairStep ==
+  /\ pc = "checksum"
+  /\ IF (srvManifest /= ClientManifest)
+        \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
+        \/ (cScope /= "none" /\ cScope /= srvScope)
+     THEN /\ SelfHealResetToBoot
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cOutbox, staleDelta>>
+     ELSE /\ cSeenManifest' = srvManifest
+          /\ pc' = "idle"
+          /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, cEpoch, cScope,
+                         cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
+                         cHasGapDoc, cOutbox, cvrDone, everAdoptedE2, staleDelta,
+                         cCvrEpoch, cCvrScope>>
 
 Next ==
   \/ ServerRotateEpoch
@@ -359,7 +431,10 @@ Next ==
   \/ PushPhaseCommit
   \/ PullDeltaLive
   \/ PullDeltaReceiveStale
-  \/ PullCvrStep
+  \/ PullCvrPage1
+  \/ PullCvrAbortMidway
+  \/ PullCvrPage2
+  \/ ChecksumRepairStep
 
 \* ==================== Safety Invariants (All Unconditional) ====================
 
@@ -407,8 +482,8 @@ NoCvrRootOmissionLeak ==
   (pc = "idle" /\ cBootComplete /\ srvScope = "narrow" /\ cScope = "narrow" /\ cEpoch = srvEpoch) =>
     (\A e \in cScopedReplica : RootTypeOf(e) \notin AllExpectedCvrRoots)
 
-\* INV-9 (Manifest hash mismatch fail-closed safety): Client never accepts pull/bootstrap state
-\* from a mismatched entityTypeManifestHash without triggering SelfHealResetToBoot.
+\* INV-9 (Manifest hash mismatch fail-closed safety): Client never accepts push/pull/bootstrap/cvr/checksum
+\* responses from a mismatched entityTypeManifestHash without triggering SelfHealResetToBoot.
 NoManifestMismatchBypass ==
   (cSeenManifest /= 0) => (cSeenManifest = ClientManifest)
 ====

@@ -65,6 +65,8 @@ export async function runCvrReconcile(
 
   let cursor: string | null = null;
   let watermark = currentMeta.lastSeq;
+  let expectedEpoch: string | null = currentMeta.syncEpoch;
+  let expectedScopeHash: string | null = null;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -87,6 +89,14 @@ export async function runCvrReconcile(
     if (compatReason !== null) {
       return resetAndRebootstrapFromPull(ctx, `cvr:${compatReason}`);
     }
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      return resetAndRebootstrapFromPull(ctx, "cvr:epoch_mismatch");
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      return resetAndRebootstrapFromPull(ctx, "cvr:scope_hash_mismatch");
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
 
     let hydrated;
     try {
@@ -98,15 +108,20 @@ export async function runCvrReconcile(
       throw err;
     }
     watermark = Math.max(watermark, res.appliedSeq);
+    const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
-      syncEpoch: res.syncEpoch,
-      scopeHash: res.scopeHash,
       serverInstanceId: res.serverInstanceId,
       lastPullAt: ctx.now(),
-      lastSeq: watermark,
+      ...(isFinalPage
+        ? {
+            syncEpoch: res.syncEpoch,
+            scopeHash: res.scopeHash,
+            lastSeq: watermark,
+          }
+        : {}),
     });
 
-    if (!res.hasMore || res.nextCursor === null) {
+    if (isFinalPage) {
       break;
     }
     cursor = res.nextCursor;

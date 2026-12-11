@@ -127,7 +127,7 @@ function doesSchemaMatchContext(
     return Boolean(ctx.projectId) && schema.scopeId === ctx.projectId;
   }
   if (schema.scopeType === "template") {
-    return ctx.templateId !== undefined ? schema.scopeId === ctx.templateId : true;
+    return Boolean(ctx.templateId) && schema.scopeId === ctx.templateId;
   }
   return false;
 }

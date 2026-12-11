@@ -16,7 +16,9 @@ export const state = (v) => {
     return v.cOutbox ? "Pushing offline edits" : "Starting sync cycle";
   }
   if (v.pc === "pull_delta") return "Pulling delta pages";
-  if (v.pc === "pull_cvr") return "Reconciling CVR roots";
+  if (v.pc === "pull_cvr_p1") return "Reconciling CVR roots (page 1)";
+  if (v.pc === "pull_cvr_p2") return "Reconciling CVR roots (page 2)";
+  if (v.pc === "checksum") return "Verifying checksum buckets";
   if (v.cBootComplete && v.cEpoch === v.srvEpoch && v.srvGapRevoked && v.cLastSeq >= v.srvSeq && v.cHasGapDoc) {
     return "Synced past gap revocation with phantom";
   }
@@ -32,7 +34,8 @@ export const state = (v) => {
 export const group = (v) => {
   if (v.pc === "boot_hot" || v.pc === "boot_full") return "Bootstrap";
   if (v.pc === "pushing") return "Push";
-  if (v.pc === "pull_delta" || v.pc === "pull_cvr") return "Pull and CVR";
+  if (v.pc === "pull_delta" || v.pc === "pull_cvr_p1" || v.pc === "pull_cvr_p2") return "Pull and CVR";
+  if (v.pc === "checksum") return "Checksum";
   return "Idle";
 };
 
@@ -40,6 +43,7 @@ export const colors = {
   Bootstrap: "blue",
   Push: "orange",
   "Pull and CVR": "teal",
+  Checksum: "yellow",
   Idle: "purple",
 };
 
@@ -60,17 +64,27 @@ export const step = (action, from, to) => {
       return "full bootstrap finishes";
     case "StartSyncCycle": return "sync cycle starts";
     case "PushPhaseSkipEmpty": return "outbox is empty";
-    case "PushPhaseCommit": return "push commits (preserves local epoch on drift)";
+    case "PushPhaseCommit":
+      if (to.pc === "boot_hot") return "push hits manifest mismatch, self-heal reset";
+      return "push commits (preserves local epoch on drift)";
     case "PullDeltaLive":
       if (to.pc === "boot_hot") return "rebootstrap or manifest/epoch self-heal reset";
-      if (to.pc === "pull_cvr") return "scope changed, start CVR across all roots";
-      return "delta pull finishes";
+      if (to.pc === "pull_cvr_p1") return "scope changed, start multi-page CVR";
+      return "delta pull finishes, entering checksum verify";
     case "PullDeltaReceiveStale":
-      if (to.pc === "pull_cvr") return "stale delta triggers CVR";
+      if (to.pc === "pull_cvr_p1") return "stale delta triggers multi-page CVR";
       return "delayed delta checked";
-    case "PullCvrStep":
-      if (to.pc === "boot_hot") return "CVR hits epoch/manifest mismatch, reset";
-      return "CVR + cascade closure cleans revoked entities";
+    case "PullCvrPage1":
+      if (to.pc === "boot_hot") return "CVR page 1 hits epoch/manifest mismatch, reset";
+      return "CVR page 1 purges space/project roots without committing scope";
+    case "PullCvrAbortMidway":
+      return "network disconnect aborts CVR before page 2 commits";
+    case "PullCvrPage2":
+      if (to.pc === "boot_hot") return "CVR page 2 detects epoch/scope/manifest drift, reset";
+      return "CVR final page commits scope & epoch with cascade cleanup";
+    case "ChecksumRepairStep":
+      if (to.pc === "boot_hot") return "checksum detects epoch/scope/manifest drift, reset";
+      return "checksum verification completes cleanly";
     default: return action;
   }
 };

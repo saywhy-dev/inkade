@@ -274,7 +274,7 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
     await store.applyEntriesMonotonic([
       { key: `workflow_state:${openState.id}`, entityType: "workflow_state", entityId: openState.id, spaceId: null, scopeRootType: "workspace", scopeRootId: openState.workspaceId, syncSeq: 1, version: null, updatedAt: FIXED_TEST_ISO, data: openState },
       { key: `workflow_state:${doneState.id}`, entityType: "workflow_state", entityId: doneState.id, spaceId: null, scopeRootType: "workspace", scopeRootId: doneState.workspaceId, syncSeq: 2, version: null, updatedAt: FIXED_TEST_ISO, data: doneState },
-      { key: `task:${taskOpen.id}`, entityType: "task", entityId: taskOpen.id, spaceId: taskOpen.spaceId, scopeRootType: "project", scopeRootId: projectId, syncSeq: 3, version: 1, updatedAt: FIXED_TEST_ISO, data: taskOpen },
+      { key: `task:${taskOpen.id}`, entityType: "task", entityId: taskOpen.id, spaceId: taskOpen.spaceId, scopeRootType: "task", scopeRootId: taskOpen.id, syncSeq: 3, version: 1, updatedAt: FIXED_TEST_ISO, data: taskOpen },
       { key: `entity_link:${derivedLink.id}`, entityType: "entity_link", entityId: derivedLink.id, spaceId: taskOpen.spaceId, scopeRootType: "task", scopeRootId: taskOpen.id, syncSeq: 4, version: 1, updatedAt: FIXED_TEST_ISO, data: derivedLink },
     ]);
 

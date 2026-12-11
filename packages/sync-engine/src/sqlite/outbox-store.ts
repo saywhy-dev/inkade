@@ -35,6 +35,7 @@ import {
 } from "./outbox-mappers.ts";
 import {
   nextClientSeqSql,
+  SELECT_DEAD_LETTER_COLUMNS,
   SELECT_OUTBOX_MUTATION_COLUMNS,
   SELECT_PENDING_BLOB_COLUMNS,
   updatePendingBlobSql,
@@ -172,8 +173,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
   async listDeadLetters(): Promise<DeadLetterRecord[]> {
     await ensureSqliteSyncSchema(this.executor);
     const rows = await this.executor.all<DeadLetterRow>(
-      `SELECT mutation_id, client_id, client_seq, partition_key, depends_on_json,
-              op_json, error_code, error_message, failed_at, retryable
+      `SELECT ${SELECT_DEAD_LETTER_COLUMNS}
        FROM local_dead_letters
        ORDER BY client_seq ASC, failed_at ASC`,
     );

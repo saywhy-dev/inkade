@@ -17,8 +17,14 @@ import {
   type TaskRecord,
   type WorkflowStateRecord,
 } from "@inkade/core";
-import { MemoryReplicaStore } from "@inkade/sync-engine";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  settlePushResult,
+  type OutboxMutationRecord,
+} from "@inkade/sync-engine";
 import { FIXED_TEST_ISO } from "../../test-helpers.ts";
+import { resolveTaskScopeRoot } from "../sync/local-first-task-helpers.ts";
 import {
   buildReplicaEntityRecord,
   readReplicaEntityComments,
@@ -161,15 +167,15 @@ describe("V2 replica entity readers", () => {
       }),
       buildReplicaEntityRecord("task", tParent.id, tParent, {
         spaceId: spcA,
-        scopeRootType: "project",
-        scopeRootId: prjA,
+        scopeRootType: "task",
+        scopeRootId: tParent.id,
         version: 1,
         updatedAt: FIXED_TEST_ISO,
       }),
       buildReplicaEntityRecord("task", tSubDone.id, tSubDone, {
         spaceId: spcA,
-        scopeRootType: "project",
-        scopeRootId: prjA,
+        scopeRootType: "task",
+        scopeRootId: tSubDone.id,
         version: 1,
         updatedAt: FIXED_TEST_ISO,
       }),
@@ -341,5 +347,164 @@ describe("V2 replica entity readers", () => {
     expect((await readReplicaEntityComments(store, { targetType: "project", targetId: prjA.id })).map((c) => c.id)).toEqual([cmt.id]);
     expect((await readReplicaEntityLinks(store, { dstType: "space", dstId: spcB })).map((l) => l.id)).toEqual([link.id]);
     expect((await readReplicaPropertySchemas(store, { entityType: "task", scopeType: "space", scopeId: spcA })).map((s) => s.id)).toEqual([schema.id]);
+  });
+
+  test("P1-6: resolveTaskScopeRoot and applySettledEntityToReplica agree on scopeRootType='task' so project filter & project delete stay consistent", async () => {
+    const store = new MemoryReplicaStore("rep_p1_6_task_scope");
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
+
+    const prjId = asProjectId("prj_p1_6");
+    const taskId = asTaskId("tsk_p1_6");
+    const prjRec: ProjectRecord = {
+      id: prjId,
+      workspaceId: wsId,
+      spaceId: spcA,
+      slug: "p16",
+      keyPrefix: "P16",
+      name: "Project 16",
+      summary: "",
+      icon: null,
+      color: "indigo",
+      status: "in_progress",
+      leadId: null,
+      descriptionDocId: null,
+      guidanceDocId: null,
+      startDate: null,
+      targetDate: null,
+      properties: null,
+      sortOrder: 0,
+      version: 1,
+      archivedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const optimisticTask: TaskRecord = {
+      id: taskId,
+      workspaceId: wsId,
+      spaceId: spcA,
+      projectId: prjId,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: null,
+      taskKey: null,
+      orderKey: "a0",
+      title: "Offline task",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("wst_open"),
+      cancelRevertStatusId: null,
+      priority: "p2",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 1,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+
+    const scopeRoot = resolveTaskScopeRoot(optimisticTask);
+    expect(scopeRoot).toEqual({ scopeRootType: "task", scopeRootId: taskId });
+
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", prjId, prjRec, {
+        spaceId: spcA,
+        scopeRootType: "space",
+        scopeRootId: spcA,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("task", taskId, optimisticTask, {
+        spaceId: spcA,
+        ...scopeRoot,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    expect((await readReplicaTasks(store, { projectId: prjId, includeCompleted: true }))?.map((t) => t.id)).toEqual([
+      taskId,
+    ]);
+
+    // Push settlement writes scopeRootType: "task", scopeRootId: taskId via SyncEngine rebase-replica
+    const outbox = new MemoryOutboxStore("rep_tasks_v2_outbox");
+    const taskMutation: OutboxMutationRecord = {
+      mutationId: "mut_tsk_p1_6",
+      clientId: "cli_tasks_p1_6",
+      clientSeq: 1,
+      partitionKey: `task:${taskId}`,
+      dependsOn: [],
+      op: {
+        kind: "task.create",
+        entityId: taskId,
+        input: { spaceId: spcA, projectId: prjId, title: "Offline task" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    await outbox.enqueue(taskMutation);
+    await settlePushResult({
+      replicaStore: store,
+      outboxStore: outbox,
+      mutation: taskMutation,
+      result: {
+        mutationId: "mut_tsk_p1_6",
+        status: "applied",
+        entityType: "task",
+        canonicalEntityId: taskId,
+        newVersion: 2,
+        syncSeq: 5,
+        entity: { ...optimisticTask, version: 2, taskKey: "P16-1", sequenceNumber: 1 },
+      },
+      nowIso: FIXED_TEST_ISO,
+    });
+
+    const storedAfterPush = await store.getEntity("task", taskId);
+    expect(storedAfterPush?.scopeRootType).toBe("task");
+    expect(storedAfterPush?.scopeRootId).toBe(taskId);
+    expect((await readReplicaTasks(store, { projectId: prjId, includeCompleted: true }))?.map((t) => t.id)).toEqual([
+      taskId,
+    ]);
+
+    // Deleting project locally (like useLocalFirstProjectMutations().remove) MUST NOT wipe the task!
+    await store.deleteByRoot("project", prjId);
+    await store.deleteEntity("project", prjId);
+    expect((await readReplicaTasks(store, { projectId: prjId, includeCompleted: true }))?.map((t) => t.id)).toEqual([
+      taskId,
+    ]);
   });
 });

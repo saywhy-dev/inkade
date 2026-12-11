@@ -15,6 +15,10 @@ export const SELECT_OUTBOX_MUTATION_COLUMNS = `mutation_id, client_id, client_se
 export const SELECT_PENDING_BLOB_COLUMNS = `attachment_id, document_id, filename, mime_type, byte_size,
               sha256, bytes_blob, status, created_at, orphaned_at, last_error`;
 
+export const SELECT_DEAD_LETTER_COLUMNS = `mutation_id, client_id, client_seq, partition_key, group_id,
+              depends_on_json, derived_from_mutation_id, op_json, error_code, error_message,
+              failed_at, retryable`;
+
 export async function upsertOutboxMutationSql(
   executor: SqliteExecutor,
   record: OutboxMutationRecord,
@@ -71,14 +75,16 @@ export async function upsertDeadLetterSql(
 ): Promise<void> {
   await executor.run(
     `INSERT INTO local_dead_letters (
-       mutation_id, client_id, client_seq, partition_key, depends_on_json,
-       op_json, error_code, error_message, failed_at, retryable
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       mutation_id, client_id, client_seq, partition_key, group_id, depends_on_json,
+       derived_from_mutation_id, op_json, error_code, error_message, failed_at, retryable
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(mutation_id) DO UPDATE SET
        client_id = excluded.client_id,
        client_seq = excluded.client_seq,
        partition_key = excluded.partition_key,
+       group_id = excluded.group_id,
        depends_on_json = excluded.depends_on_json,
+       derived_from_mutation_id = excluded.derived_from_mutation_id,
        op_json = excluded.op_json,
        error_code = excluded.error_code,
        error_message = excluded.error_message,
@@ -89,7 +95,9 @@ export async function upsertDeadLetterSql(
       record.clientId,
       record.clientSeq,
       record.partitionKey,
+      record.groupId ?? null,
       JSON.stringify(record.dependsOn),
+      record.derivedFromMutationId ?? null,
       JSON.stringify(record.op),
       record.errorCode,
       record.errorMessage,

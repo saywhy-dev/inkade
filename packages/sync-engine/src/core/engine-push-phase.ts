@@ -1,9 +1,11 @@
 import {
+  ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPushResponse,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
+import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
 import {
   buildSearchDocInputFromRecord,
   createInitialMeta,
@@ -12,8 +14,10 @@ import {
   isSessionExpiredError,
   isTokenRevokedError,
   isValidationBadRequestError,
+  KNOWN_ENTITY_TYPES,
   measureJsonUtf8Bytes,
   SINGLE_MUTATION_413_DLQ_MIN_BYTES,
+  UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
 import {
   markBatchInFlight,
@@ -22,7 +26,7 @@ import {
   revertInFlightBatch,
 } from "./engine-push-wire.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
-import { packPushBatch } from "./partitioner.ts";
+import { findOversizedAtomicGroup, packPushBatch } from "./partitioner.ts";
 import { settlePushResult } from "./rebase.ts";
 
 async function deadLetterBatchAsRejected(
@@ -33,8 +37,21 @@ async function deadLetterBatchAsRejected(
   diagnosticMessage: string,
 ): Promise<void> {
   const nowIso = ctx.nowIso();
+  const blockedInBatch = new Set<string>();
   for (const mutation of frozenBatch) {
-    await ctx.serializeOutboxOp(() =>
+    if (blockedInBatch.has(mutation.mutationId)) {
+      await ctx.serializeOutboxOp(() =>
+        ctx.outboxStore.updateMutation(mutation.mutationId, (prev) => ({
+          ...prev,
+          status: "blocked_by_dependency",
+          lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+          lastErrorMessage: "Blocked by dead-lettered upstream dependency",
+          updatedAt: nowIso,
+        })),
+      );
+      continue;
+    }
+    const outcome = await ctx.serializeOutboxOp(() =>
       settlePushResult({
         replicaStore: ctx.replicaStore,
         outboxStore: ctx.outboxStore,
@@ -48,6 +65,9 @@ async function deadLetterBatchAsRejected(
         nowIso,
       }),
     );
+    for (const blockedId of outcome.blockedMutationIds ?? []) {
+      blockedInBatch.add(blockedId);
+    }
   }
   ctx.state.lastError = errorMessage;
   await ctx.recordDiagnostic("error", "push", diagnosticMessage);
@@ -136,17 +156,34 @@ async function handlePushTransportError(
   return "rethrow";
 }
 
+async function resetAndRebootstrapFromPush(
+  ctx: EngineRuntimeContext,
+  remainingInFlight: readonly OutboxMutationRecord[],
+  reason: string,
+): Promise<void> {
+  if (remainingInFlight.length > 0) {
+    await revertInFlightBatch(ctx, remainingInFlight, { incrementRetry: false });
+  }
+  await ctx.recordDiagnostic("warn", "push", reason);
+  await ctx.replicaStore.selfHealReset();
+  await ctx.searchIndex?.clear();
+  await runTwoStageBootstrap(ctx, 0);
+  await ctx.refreshState();
+}
+
 async function settlePushBatchResults(
   ctx: EngineRuntimeContext,
   frozenBatch: readonly OutboxMutationRecord[],
   pushRes: SyncPushResponse,
-): Promise<void> {
+): Promise<"ok" | "rebootstrapped"> {
   const resultById = new Map(pushRes.results.map((r) => [r.mutationId, r]));
   const unsettled: OutboxMutationRecord[] = [];
   const cascadeBlockedInBatch = new Set<string>();
   const nowIso = ctx.nowIso();
 
-  for (const mutation of frozenBatch) {
+  for (let i = 0; i < frozenBatch.length; i += 1) {
+    const mutation = frozenBatch[i];
+    if (!mutation) continue;
     const res = resultById.get(mutation.mutationId);
     if (!res) {
       unsettled.push(mutation);
@@ -165,15 +202,29 @@ async function settlePushBatchResults(
       continue;
     }
 
-    const outcome = await ctx.serializeOutboxOp(() =>
-      settlePushResult({
-        replicaStore: ctx.replicaStore,
-        outboxStore: ctx.outboxStore,
-        mutation,
-        result: res,
-        nowIso,
-      }),
-    );
+    let outcome;
+    try {
+      outcome = await ctx.serializeOutboxOp(() =>
+        settlePushResult({
+          replicaStore: ctx.replicaStore,
+          outboxStore: ctx.outboxStore,
+          mutation,
+          result: res,
+          nowIso,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        const remaining = [...frozenBatch.slice(i), ...unsettled];
+        await resetAndRebootstrapFromPush(
+          ctx,
+          remaining,
+          `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
+        );
+        return "rebootstrapped";
+      }
+      throw err;
+    }
     for (const blockedId of outcome.blockedMutationIds ?? []) {
       cascadeBlockedInBatch.add(blockedId);
     }
@@ -238,6 +289,7 @@ async function settlePushBatchResults(
   if (unsettled.length > 0) {
     await revertInFlightBatch(ctx, unsettled, { incrementRetry: true });
   }
+  return "ok";
 }
 
 export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
@@ -249,6 +301,17 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       maxItems: ctx.state.currentPushBatchSize,
     });
     if (batch.length === 0) {
+      const oversizedGroup = findOversizedAtomicGroup(allMutations, ctx.now());
+      if (oversizedGroup) {
+        await deadLetterBatchAsRejected(
+          ctx,
+          oversizedGroup,
+          "PAYLOAD_TOO_LARGE",
+          "Atomic mutation group exceeds maximum single-batch sync protocol limit",
+          `Atomic group ${oversizedGroup[0]?.groupId ?? "unknown"} (${oversizedGroup.length} ops) exceeds hard protocol limits; moved to dead-letter queue`,
+        );
+        continue;
+      }
       break;
     }
 
@@ -281,7 +344,28 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       throw err;
     }
 
-    await settlePushBatchResults(ctx, frozenBatch, pushRes);
+    const unknownEntity = pushRes.results.find(
+      (r) => r.entityType !== undefined && !KNOWN_ENTITY_TYPES.has(r.entityType),
+    );
+    if (
+      pushRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      pushRes.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH ||
+      unknownEntity !== undefined
+    ) {
+      await resetAndRebootstrapFromPush(
+        ctx,
+        frozenBatch,
+        unknownEntity
+          ? `Push response contained unknown entity type "${unknownEntity.entityType}"; resetting replica`
+          : `Push response protocol/manifest mismatch (v${pushRes.protocolVersion}, ${pushRes.entityTypeManifestHash}); resetting replica`,
+      );
+      return;
+    }
+
+    const settleStatus = await settlePushBatchResults(ctx, frozenBatch, pushRes);
+    if (settleStatus === "rebootstrapped") {
+      return;
+    }
 
     const meta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
     const epochRotatedDuringPush =

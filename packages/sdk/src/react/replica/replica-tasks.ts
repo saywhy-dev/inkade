@@ -106,15 +106,10 @@ export async function readReplicaTasks(
   replicaStore: LocalReplicaStore,
   params: ListTasksParams = {},
 ): Promise<TaskRecord[] | null> {
-  const listFilter = {
-    ...(params.spaceId !== undefined ? { spaceId: params.spaceId } : {}),
-    ...(params.projectId !== undefined
-      ? { scopeRootType: "project" as const, scopeRootId: params.projectId }
-      : {}),
-  };
+  const listFilter = params.spaceId !== undefined ? { spaceId: params.spaceId } : undefined;
   const [meta, taskEntities, stateEntities, entityTagEntities] = await Promise.all([
     replicaStore.getMeta(),
-    replicaStore.listEntities("task", Object.keys(listFilter).length > 0 ? listFilter : undefined),
+    replicaStore.listEntities("task", listFilter),
     replicaStore.listEntities("workflow_state"),
     replicaStore.listEntities("entity_tag", { scopeRootType: "task" }),
   ]);

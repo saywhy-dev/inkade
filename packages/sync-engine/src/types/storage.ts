@@ -109,7 +109,9 @@ export interface DeadLetterRecord {
   readonly clientId: string;
   readonly clientSeq: number;
   readonly partitionKey: string;
+  readonly groupId?: string | null | undefined;
   readonly dependsOn: readonly string[];
+  readonly derivedFromMutationId?: string | null | undefined;
   readonly op: SyncMutationOp;
   readonly errorCode: string;
   readonly errorMessage: string;

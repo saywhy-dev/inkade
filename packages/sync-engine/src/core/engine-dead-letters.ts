@@ -70,27 +70,37 @@ export async function retryDeadLetter(
     if (!target) {
       throw new Error(`Dead letter ${mutationId} not found`);
     }
-    const remainingDeadIds = new Set(
-      deadLetters.filter((d) => d.mutationId !== mutationId).map((d) => d.mutationId),
-    );
+    const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
+    const remainingDeadIds = new Set(remainingDeadList.map((d) => d.mutationId));
+    const remainingDeadGroupIds = target.groupId
+      ? remainingDeadList.filter((d) => d.groupId === target.groupId).map((d) => d.mutationId)
+      : [];
     const nowIso = ctx.nowIso();
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       await tx.deleteDeadLetter(mutationId);
+      const mergedDependsOn = [...new Set([...target.dependsOn, ...remainingDeadGroupIds])];
+      const hasDeadBlocker = mergedDependsOn.some((depId) => remainingDeadIds.has(depId));
       const retriedRecord: OutboxMutationRecord = {
         mutationId: target.mutationId,
         clientId: target.clientId,
         clientSeq: target.clientSeq,
         partitionKey: target.partitionKey,
-        dependsOn: target.dependsOn,
+        ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
+        dependsOn: mergedDependsOn,
+        ...(target.derivedFromMutationId !== undefined
+          ? { derivedFromMutationId: target.derivedFromMutationId }
+          : {}),
         op: target.op,
-        status: "pending",
+        status: hasDeadBlocker ? "blocked_by_dependency" : "pending",
         retryCount: 0,
         nextRetryAt: 0,
         createdAt: target.failedAt,
         updatedAt: nowIso,
-        lastErrorCode: null,
-        lastErrorMessage: null,
+        lastErrorCode: hasDeadBlocker ? "DEPENDENCY_DEAD_LETTERED" : null,
+        lastErrorMessage: hasDeadBlocker
+          ? "Waiting for remaining dead-lettered group/upstream dependency"
+          : null,
       };
       await tx.putMutation(retriedRecord);
 
@@ -107,9 +117,11 @@ export async function retryDeadLetter(
         changed = false;
         for (const m of all) {
           if (!blockedSet.has(m.mutationId)) continue;
-          const stillBlocked = m.dependsOn.some(
-            (depId) => remainingDeadIds.has(depId) || blockedSet.has(depId),
-          );
+          const stillBlocked =
+            m.dependsOn.some((depId) => remainingDeadIds.has(depId) || blockedSet.has(depId)) ||
+            (m.derivedFromMutationId != null &&
+              (remainingDeadIds.has(m.derivedFromMutationId) ||
+                blockedSet.has(m.derivedFromMutationId)));
           if (!stillBlocked) {
             blockedSet.delete(m.mutationId);
             await tx.putMutation({

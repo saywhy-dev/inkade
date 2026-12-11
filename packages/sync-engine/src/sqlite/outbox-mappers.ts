@@ -45,7 +45,9 @@ export interface DeadLetterRow {
   readonly client_id: string;
   readonly client_seq: number;
   readonly partition_key: string;
+  readonly group_id: string | null;
   readonly depends_on_json: string;
+  readonly derived_from_mutation_id: string | null;
   readonly op_json: string;
   readonly error_code: string;
   readonly error_message: string;
@@ -158,7 +160,11 @@ export function mapDeadLetterRow(row: DeadLetterRow): DeadLetterRecord {
     clientId: row.client_id,
     clientSeq: Number(row.client_seq),
     partitionKey: row.partition_key,
+    ...(row.group_id !== null ? { groupId: row.group_id } : {}),
     dependsOn,
+    ...(row.derived_from_mutation_id !== null
+      ? { derivedFromMutationId: row.derived_from_mutation_id }
+      : {}),
     op,
     errorCode: row.error_code,
     errorMessage: row.error_message,

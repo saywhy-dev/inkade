@@ -369,7 +369,18 @@ describe("@inkade/sync-engine/idb", () => {
 
       // Outbox remained 100% intact across replica deletion
       expect(await outbox.getMutation(mut1.mutationId)).toEqual(mut1);
-      expect(await outbox.listDeadLetters()).toEqual([dl1]);
+      const fetchedDl = await outbox.listDeadLetters();
+      expect(fetchedDl).toEqual([dl1]);
+      // P1-3: DeadLetterRecord preserves optional groupId & derivedFromMutationId in IndexedDB
+      const groupedDl: DeadLetterRecord = {
+        ...makeDeadLetter("002_grp", 3),
+        groupId: "grp_idb_1",
+        derivedFromMutationId: "mut_parent_idb",
+      };
+      await outbox.putDeadLetter(groupedDl);
+      const afterGroupDl = await outbox.listDeadLetters();
+      expect(afterGroupDl.find((d) => d.mutationId === groupedDl.mutationId)).toEqual(groupedDl);
+      await outbox.deleteDeadLetter(groupedDl.mutationId);
       const fetchedBlob = await outbox.getPendingBlob(blob1.attachmentId);
       expect(fetchedBlob?.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
       expect(await outbox.listDiagnostics()).toEqual([diag1]);
@@ -426,10 +437,10 @@ describe("@inkade/sync-engine/idb", () => {
       expect(strictThrowsCount).toBeGreaterThan(0);
       expect(await outbox.getMutation(mut.mutationId)).toEqual(mut);
 
-      // A sibling tab opening a higher schema version (native IDB version 30 = Dexie verno 3)
+      // A sibling tab opening a higher schema version (native IDB version 40 = Dexie verno 4)
       // triggers versionchange and closes the old handle cleanly.
       await new Promise<void>((resolve, reject) => {
-        const upgradeReq = baseFactory.open(outbox.dbName, 30);
+        const upgradeReq = baseFactory.open(outbox.dbName, 40);
         upgradeReq.onupgradeneeded = () => {
           // Schema upgrade simulated by sibling tab
         };

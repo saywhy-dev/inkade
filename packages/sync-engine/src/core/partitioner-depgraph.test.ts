@@ -16,12 +16,15 @@ import {
   asTaskId,
   asTemplateId,
   asWorkflowStateId,
+  SYNC_MAX_BATCH_BYTES,
+  SYNC_MAX_PUSH_BATCH_SIZE,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
 import {
   derivePartitionKey,
+  findOversizedAtomicGroup,
   getOpTier,
   packPushBatch,
   toSyncMutationEnvelope,
@@ -187,11 +190,13 @@ describe("partitioner.ts boundary & branch coverage", () => {
     ];
     expect(packPushBatch(blockedStatus, { now: 1000 })).toEqual([]);
 
-    // Mixed tiers inside group: higher-priority tier 2 (clientSeq=10) must sort BEFORE tier 4 (clientSeq=1)
+    // Mixed tiers inside group: higher-priority tier 2 (clientSeq=10) must sort BEFORE tier 4 (clientSeq=1),
+    // and atomic group is NEVER split when maxItems=1 and batchIsEmpty=true (ships whole group cleanly!).
     const mixedTierLate = makeRec("mt_t4", 1, { kind: "task.update", entityId: TSK_A, patch: { title: "T4" } }, { groupId: "grp_mix" });
     const mixedTierEarly = makeRec("mt_t2", 10, opG1, { groupId: "grp_mix" });
     expect(packPushBatch([mixedTierLate, mixedTierEarly], { now: 0, maxItems: 1 }).map((r) => r.mutationId)).toEqual([
       "mt_t2",
+      "mt_t4",
     ]);
 
     // nextRetryAt === now is READY (> now blocks, === now must proceed!)
@@ -261,9 +266,10 @@ describe("partitioner.ts boundary & branch coverage", () => {
     expect(packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxItems: 2 }).map((r) => r.mutationId)).toEqual([
       "head1",
     ]);
-    // batchIsEmpty = true with maxItems: 1 slices >= 1 item from group instead of returning []
+    // batchIsEmpty = true with maxItems: 1 keeps atomic group intact instead of splitting via .slice()
     expect(packPushBatch(twoItemGrp, { now: 100, maxItems: 1, maxBytes: 1 }).map((r) => r.mutationId)).toEqual([
       "gm1",
+      "gm2",
     ]);
     // Exact byte boundary with batchIsEmpty = false
     expect(
@@ -276,6 +282,56 @@ describe("partitioner.ts boundary & branch coverage", () => {
         (r) => r.mutationId,
       ),
     ).toEqual(["head1"]);
+  });
+
+  test("P1-2: refuses over-limit atomic groups without splitting and detects oversized groups cleanly", () => {
+    // 1. Atomic group at exact SYNC_MAX_PUSH_BATCH_SIZE commits intact; +1 member is refused & flagged oversized
+    const exactCapGroup = Array.from({ length: SYNC_MAX_PUSH_BATCH_SIZE }, (_, idx) =>
+      makeRec(
+        `cap_${idx}`,
+        idx + 1,
+        { kind: "task.update", entityId: asTaskId(`tsk_cap_${idx}`), patch: { title: "x" } },
+        { groupId: "grp_cap" },
+      ),
+    );
+    expect(packPushBatch(exactCapGroup, { now: 0, maxItems: 1 })).toHaveLength(SYNC_MAX_PUSH_BATCH_SIZE);
+    expect(findOversizedAtomicGroup(exactCapGroup, 0)).toBeNull();
+
+    const overCapGroup = [
+      ...exactCapGroup,
+      makeRec(
+        "cap_overflow",
+        SYNC_MAX_PUSH_BATCH_SIZE + 1,
+        { kind: "task.update", entityId: asTaskId("tsk_cap_over"), patch: { title: "x" } },
+        { groupId: "grp_cap" },
+      ),
+    ];
+    expect(packPushBatch(overCapGroup, { now: 0, maxItems: 1 })).toEqual([]);
+    expect(findOversizedAtomicGroup(overCapGroup, 0)).toHaveLength(SYNC_MAX_PUSH_BATCH_SIZE + 1);
+
+    // 2. Multi-member group exceeding SYNC_MAX_BATCH_BYTES (512 KB) is refused & flagged oversized (never split!)
+    const halfMax = Math.floor(SYNC_MAX_BATCH_BYTES / 2) + 512;
+    const hugeA = makeRec(
+      "hb_a",
+      1,
+      { kind: "document.update_content", entityId: DOC_A, baseVersion: 1, contentMarkdown: "a".repeat(halfMax), contentSha256: "a".repeat(64) },
+      { groupId: "grp_huge" },
+    );
+    const hugeB = makeRec(
+      "hb_b",
+      2,
+      { kind: "document.update_content", entityId: DOC_B, baseVersion: 1, contentMarkdown: "b".repeat(halfMax), contentSha256: "b".repeat(64) },
+      { groupId: "grp_huge" },
+    );
+    expect(packPushBatch([hugeA, hugeB], { now: 0 })).toEqual([]);
+    expect(findOversizedAtomicGroup([hugeA, hugeB], 0)?.map((m) => m.mutationId)).toEqual(["hb_a", "hb_b"]);
+
+    // Blocked oversized group is ignored by findOversizedAtomicGroup until unblocked
+    expect(findOversizedAtomicGroup([{ ...hugeA, status: "blocked_by_dependency" }, hugeB], 0)).toBeNull();
+
+    // Single oversized member group is NOT split or flagged as multi-member group overflow (413 handler handles it)
+    expect(packPushBatch([hugeA], { now: 0 })).toHaveLength(1);
+    expect(findOversizedAtomicGroup([hugeA], 0)).toBeNull();
   });
 });
 
@@ -433,5 +489,89 @@ describe("dependency-graph.ts full op & option boundary coverage", () => {
     expect(deriveMutationDependencies({ kind: "tag.upsert_meta", entityId: "t", input: { displayName: "T" } }, pool)).toEqual([]);
     expect(deriveMutationDependencies({ kind: "entity_property_schema.upsert", entityId: asEntityPropertySchemaId("eps_1"), entityType: "task", scopeType: "project", scopeId: PRJ_A, fields: [] }, pool)).toEqual(["d_prjA"]);
     expect(deriveMutationDependencies({ kind: "project_milestone.upsert", entityId: MS_A, projectId: PRJ_A, input: { name: "M" } }, pool)).toEqual(["d_prjA"]);
+
+    // P1-8 Edge 1: template-scoped entity_property_schema depends on document_template.upsert & tier is not inverted
+    const schemaTemplateOp: SyncMutationOp = {
+      kind: "entity_property_schema.upsert",
+      entityId: asEntityPropertySchemaId("eps_tpl_1"),
+      entityType: "document",
+      scopeType: "template",
+      scopeId: TPL_A,
+      fields: [],
+    };
+    expect(deriveMutationDependencies(schemaTemplateOp, pool)).toEqual(["d_tplA"]);
+    expect(getOpTier(schemaTemplateOp)).toBeGreaterThanOrEqual(getOpTier(tplUpsert.op));
+
+    // P1-8 Edge 2: cross-partition daily.append -> outline.batch node references (update/move/delete/parent/after/before)
+    const dailyNode = asOutlineNodeId("nod_daily_created");
+    const siblingNode = asOutlineNodeId("nod_sibling");
+    const dailyAppend = makeRec("d_daily_app", 12, {
+      kind: "daily.append",
+      entityId: "daily:2026-12-11",
+      date: "2026-12-11",
+      nodeId: dailyNode,
+      input: { contentMarkdown: "From daily" },
+    });
+    const poolWithDaily = [...pool, dailyAppend];
+    expect(
+      [...deriveMutationDependencies(
+        {
+          kind: "outline.batch",
+          entityId: DOC_A,
+          operations: [{ op: "update", nodeId: dailyNode, contentMarkdown: "Updated" }],
+        },
+        poolWithDaily,
+      )].sort(),
+    ).toEqual(["d_daily_app", "d_docA"]);
+    expect(
+      [...deriveMutationDependencies(
+        {
+          kind: "outline.batch",
+          entityId: DOC_A,
+          operations: [
+            { op: "create", id: siblingNode, parentNodeId: dailyNode, afterNodeId: dailyNode, beforeNodeId: dailyNode, contentMarkdown: "Child" },
+            { op: "update", nodeId: siblingNode, contentMarkdown: "Self edit must not self-dep" },
+          ],
+        },
+        poolWithDaily,
+      )].sort(),
+    ).toEqual(["d_daily_app", "d_docA"]);
+    expect(
+      [...deriveMutationDependencies(
+        {
+          kind: "outline.batch",
+          entityId: DOC_A,
+          operations: [{ op: "move", nodeId: dailyNode, parentNodeId: NOD_A, afterNodeId: NOD_A, beforeNodeId: NOD_A }],
+        },
+        poolWithDaily,
+      )].sort(),
+    ).toEqual(["d_daily_app", "d_docA", "d_nodA"]);
+    expect(
+      [...deriveMutationDependencies(
+        {
+          kind: "outline.batch",
+          entityId: DOC_A,
+          operations: [{ op: "delete", nodeId: dailyNode }],
+        },
+        poolWithDaily,
+      )].sort(),
+    ).toEqual(["d_daily_app", "d_docA"]);
+
+    // P1-8 Edge 3: entity_link.update patch.dstId depends on target entity create (entityId or outline node)
+    const lnkCreate = makeRec("d_lnkA", 13, {
+      kind: "entity_link.create",
+      entityId: LNK_A,
+      input: { srcType: "document", srcId: DOC_A, dstType: "document", dstId: DOC_B },
+    });
+    expect(
+      [...deriveMutationDependencies(
+        {
+          kind: "entity_link.update",
+          entityId: LNK_A,
+          patch: { dstId: TSK_A, anchor: { nodeId: dailyNode } },
+        },
+        [...poolWithDaily, lnkCreate],
+      )].sort(),
+    ).toEqual(["d_daily_app", "d_lnkA", "d_tskA"]);
   });
 });

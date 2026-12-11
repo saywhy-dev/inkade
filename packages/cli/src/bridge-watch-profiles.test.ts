@@ -420,6 +420,48 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
       },
     ]);
 
+    // P2-2: custom non-nudge L1/L2 harness profile passes its own level to resolveCancelAckTimeoutMs
+    const l1CustomProfile = {
+      name: "custom-l1-monitor",
+      title: "Custom L1",
+      agentName: "Custom",
+      level: "L1" as const,
+      sessionEnv: "CUSTOM_SESSION",
+      markers: ["CUSTOM_MARKER"],
+      wakesIdle: true,
+      source: "user" as const,
+    };
+    const l2CustomProfile = { ...l1CustomProfile, name: "custom-l2-monitor", level: "L2" as const };
+    for (const [profile, expectedTimeoutMs] of [
+      [l1CustomProfile, 30_000],
+      [l2CustomProfile, 120_000],
+    ] as const) {
+      let stdoutText = "";
+      const mockOut = new PassThrough();
+      mockOut.on("data", (chunk) => {
+        stdoutText += String(chunk);
+      });
+      const cancelWake = makeWake({
+        id: asWakeEventId(`wke_cancel_${profile.level}`),
+        targetAdeKind: profile.name,
+        targetExternalThreadId: "thr_custom_1",
+        reason: "cancel_requested",
+      });
+      const watchRes = await processWatchWakeEvent({
+        wake: cancelWake,
+        target: { profile, sessionId: "thr_custom_1" },
+        client: {
+          threadBindings: {
+            ackWakeEvent: () => Promise.resolve(cancelWake),
+          } as unknown as InkadeClient["threadBindings"],
+        },
+        output: mockOut,
+      });
+      expect(watchRes.action).toBe("monitor_emitted");
+      const emitted = JSON.parse(stdoutText.trim()) as { cancelAckTimeoutMs?: number };
+      expect(emitted.cancelAckTimeoutMs).toBe(expectedTimeoutMs);
+    }
+
     // startWatchBridge resolves `done` immediately when AbortSignal aborts
     const ac = new AbortController();
     const watcher = startWatchBridge({

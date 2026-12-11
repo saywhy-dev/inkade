@@ -92,8 +92,8 @@ const OP_TIERS: { readonly [K in SyncMutationOp["kind"]]: SyncOpTier } = {
   "space.delete": 1,
   "workflow_state.upsert": 1,
   "workflow_state.delete": 1,
-  "entity_property_schema.upsert": 1,
-  "entity_property_schema.delete": 1,
+  "entity_property_schema.upsert": 2,
+  "entity_property_schema.delete": 2,
   "document_template.upsert": 2,
   "document_template.delete": 2,
   "project.create": 2,
@@ -204,7 +204,11 @@ function canCommitAtomicGroup(
 ): OutboxMutationRecord[] | null {
   const pendingMembers = members.filter((m) => !includedIds.has(m.mutationId));
   if (pendingMembers.length === 0 || remainingSlots <= 0) return null;
-  if (pendingMembers.length > remainingSlots && !batchIsEmpty) return null;
+  if (batchIsEmpty) {
+    if (pendingMembers.length > SYNC_MAX_PUSH_BATCH_SIZE) return null;
+  } else if (pendingMembers.length > remainingSlots) {
+    return null;
+  }
 
   const groupIds = new Set(pendingMembers.map((m) => m.mutationId));
   for (const member of pendingMembers) {
@@ -221,8 +225,14 @@ function canCommitAtomicGroup(
   const ordered = topologicalSortGroup(pendingMembers, knownIds, includedIds);
   if (!ordered) return null;
   const totalBytes = ordered.reduce((sum, r) => sum + measureRecordBytes(r), 0);
-  if (!batchIsEmpty && totalBytes > remainingBytes) return null;
-  return ordered.slice(0, remainingSlots);
+  if (batchIsEmpty) {
+    if (ordered.length > 1 && REQUEST_ENVELOPE_OVERHEAD_BYTES + totalBytes > SYNC_MAX_BATCH_BYTES) {
+      return null;
+    }
+  } else if (totalBytes > remainingBytes) {
+    return null;
+  }
+  return ordered;
 }
 
 function topologicalSortGroup(
@@ -351,4 +361,28 @@ export function packPushBatch(
   }
 
   return batch;
+}
+
+/**
+ * Returns the first ready `groupId` atomic group that exceeds hard protocol caps
+ * (`SYNC_MAX_PUSH_BATCH_SIZE` items or `SYNC_MAX_BATCH_BYTES` across >= 2 members)
+ * so the push phase can dead-letter it atomically instead of splitting or starving.
+ */
+export function findOversizedAtomicGroup(
+  allMutations: readonly OutboxMutationRecord[],
+  now: number,
+): OutboxMutationRecord[] | null {
+  const knownIds = new Set<string>(allMutations.map((m) => m.mutationId));
+  const { blockedGroupIds, membersByGroup } = buildGroupIndex(allMutations, now);
+  for (const [groupId, members] of membersByGroup) {
+    if (blockedGroupIds.has(groupId)) continue;
+    const totalBytes = members.reduce((sum, r) => sum + measureRecordBytes(r), 0);
+    const tooManyItems = members.length > SYNC_MAX_PUSH_BATCH_SIZE;
+    const tooManyBytes =
+      members.length > 1 && REQUEST_ENVELOPE_OVERHEAD_BYTES + totalBytes > SYNC_MAX_BATCH_BYTES;
+    if (!tooManyItems && !tooManyBytes) continue;
+    const ordered = topologicalSortGroup(members, knownIds, new Set());
+    if (ordered) return ordered;
+  }
+  return null;
 }

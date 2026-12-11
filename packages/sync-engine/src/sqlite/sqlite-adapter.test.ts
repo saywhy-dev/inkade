@@ -148,7 +148,9 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
       clientId: "cli_mobile_1",
       clientSeq: await outbox.nextClientSeq(),
       partitionKey: "doc:doc_outbox_1",
+      groupId: "grp_mobile_1",
       dependsOn: [],
+      derivedFromMutationId: "mut_prev_1",
       op: mutation.op,
       errorCode: "CONFLICT",
       errorMessage: "Version mismatch",
@@ -217,9 +219,12 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
     expect(await replica.loadSearchIndexChunks()).toBeNull();
     expect(await search.search("离线同步")).toEqual([]);
 
-    // Outbox Zone must remain 100% intact
+    // Outbox Zone must remain 100% intact (including dead-letter groupId & derivedFromMutationId)
     expect(await outbox.getMutation("mut_1")).toEqual(mutation);
-    expect((await outbox.listDeadLetters()).length).toBe(1);
+    const deadLetters = await outbox.listDeadLetters();
+    expect(deadLetters.length).toBe(1);
+    expect(deadLetters[0]?.groupId).toBe("grp_mobile_1");
+    expect(deadLetters[0]?.derivedFromMutationId).toBe("mut_prev_1");
     expect((await outbox.getPendingBlob(asAttachmentId("att_1")))?.bytes).toEqual(blobBytes);
     expect((await outbox.listDiagnostics()).length).toBe(1);
     expect((await outbox.listMergeReviews()).length).toBe(1);

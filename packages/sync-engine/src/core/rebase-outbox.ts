@@ -169,6 +169,94 @@ export async function settleRedirectedInTx(
   return { entityType, oldId, canonicalId };
 }
 
+export interface BlockTransitiveDependentsOptions {
+  readonly seeds: readonly OutboxMutationRecord[];
+  readonly nowIso: string;
+  readonly errorCode: string;
+  readonly errorMessage: string;
+  readonly includeInFlight?: boolean | undefined;
+}
+
+/**
+ * Computes transitive dependency + atomic-group closure from failed/dropped seed mutations
+ * and pauses all reachable downstream/sibling outbox entries as `blocked_by_dependency`.
+ */
+export async function blockTransitiveDependentsInTx(
+  tx: OutboxTxContext,
+  all: readonly OutboxMutationRecord[],
+  options: BlockTransitiveDependentsOptions,
+): Promise<string[]> {
+  if (options.seeds.length === 0) return [];
+  const seedIds = new Set(options.seeds.map((s) => s.mutationId));
+  const blockedIds = new Set<string>(seedIds);
+  const blockedGroupIds = new Set<string>();
+  const seedGroupToMutationId = new Map<string, string>();
+  for (const seed of options.seeds) {
+    if (seed.groupId) {
+      blockedGroupIds.add(seed.groupId);
+      if (!seedGroupToMutationId.has(seed.groupId)) {
+        seedGroupToMutationId.set(seed.groupId, seed.mutationId);
+      }
+    }
+  }
+
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const m of all) {
+      if (blockedIds.has(m.mutationId)) continue;
+      const inBlockedGroup = Boolean(m.groupId && blockedGroupIds.has(m.groupId));
+      const dependsOnBlocked =
+        inBlockedGroup ||
+        m.dependsOn.some((depId) => blockedIds.has(depId)) ||
+        (m.derivedFromMutationId !== undefined &&
+          m.derivedFromMutationId !== null &&
+          blockedIds.has(m.derivedFromMutationId));
+      if (dependsOnBlocked) {
+        blockedIds.add(m.mutationId);
+        if (m.groupId) blockedGroupIds.add(m.groupId);
+        expanded = true;
+      }
+    }
+  }
+  for (const id of seedIds) {
+    blockedIds.delete(id);
+  }
+
+  for (const m of all) {
+    if (!blockedIds.has(m.mutationId)) continue;
+    const isBlockable =
+      m.status === "pending" ||
+      m.status === "blocked_by_dependency" ||
+      (options.includeInFlight === true && m.status === "in_flight");
+    if (!isBlockable) continue;
+
+    let nextDependsOn = m.dependsOn;
+    const groupSeedId = m.groupId ? seedGroupToMutationId.get(m.groupId) : undefined;
+    if (groupSeedId && !nextDependsOn.includes(groupSeedId)) {
+      nextDependsOn = [...nextDependsOn, groupSeedId];
+    }
+    if (
+      m.derivedFromMutationId &&
+      seedIds.has(m.derivedFromMutationId) &&
+      !nextDependsOn.includes(m.derivedFromMutationId)
+    ) {
+      nextDependsOn = [...nextDependsOn, m.derivedFromMutationId];
+    }
+
+    await tx.putMutation({
+      ...m,
+      dependsOn: nextDependsOn,
+      status: "blocked_by_dependency",
+      lastErrorCode: options.errorCode,
+      lastErrorMessage: options.errorMessage,
+      updatedAt: options.nowIso,
+    });
+  }
+
+  return [...blockedIds];
+}
+
 export async function settleRejectedInTx(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
@@ -186,7 +274,11 @@ export async function settleRejectedInTx(
     clientId: mutation.clientId,
     clientSeq: mutation.clientSeq,
     partitionKey: mutation.partitionKey,
+    ...(mutation.groupId !== undefined ? { groupId: mutation.groupId } : {}),
     dependsOn: mutation.dependsOn,
+    ...(mutation.derivedFromMutationId !== undefined
+      ? { derivedFromMutationId: mutation.derivedFromMutationId }
+      : {}),
     op: mutation.op,
     errorCode,
     errorMessage,
@@ -194,50 +286,10 @@ export async function settleRejectedInTx(
     retryable,
   });
 
-  // Compute transitive dependency + atomic-group closure so sibling/downstream ops pause as blocked.
-  const blockedIds = new Set<string>([mutation.mutationId]);
-  const failedGroupId = mutation.groupId ?? null;
-  let expanded = true;
-  while (expanded) {
-    expanded = false;
-    for (const m of all) {
-      if (m.mutationId === mutation.mutationId || blockedIds.has(m.mutationId)) {
-        continue;
-      }
-      const inSameGroup = failedGroupId !== null && m.groupId === failedGroupId;
-      const dependsOnDead =
-        inSameGroup ||
-        m.dependsOn.some((depId) => blockedIds.has(depId)) ||
-        (m.derivedFromMutationId !== undefined &&
-          m.derivedFromMutationId !== null &&
-          blockedIds.has(m.derivedFromMutationId));
-      if (dependsOnDead) {
-        blockedIds.add(m.mutationId);
-        expanded = true;
-      }
-    }
-  }
-  blockedIds.delete(mutation.mutationId);
-
-  for (const m of all) {
-    if (!blockedIds.has(m.mutationId)) continue;
-    if (m.status === "pending" || m.status === "blocked_by_dependency") {
-      const nextDependsOn =
-        failedGroupId !== null &&
-        m.groupId === failedGroupId &&
-        !m.dependsOn.includes(mutation.mutationId)
-          ? [...m.dependsOn, mutation.mutationId]
-          : m.dependsOn;
-      await tx.putMutation({
-        ...m,
-        dependsOn: nextDependsOn,
-        status: "blocked_by_dependency",
-        lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
-        lastErrorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,
-        updatedAt: nowIso,
-      });
-    }
-  }
-
-  return [...blockedIds];
+  return blockTransitiveDependentsInTx(tx, all, {
+    seeds: [mutation],
+    nowIso,
+    errorCode: "DEPENDENCY_DEAD_LETTERED",
+    errorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,
+  });
 }

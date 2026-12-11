@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import {
   asAttachmentId,
+  asDocumentAssetId,
   asDocumentId,
   asEntityCommentId,
   asEntityPropertySchemaId,
@@ -23,6 +24,7 @@ import type { LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 import { DexieReplicaStore } from "../idb/replica-db.ts";
 import { SqliteReplicaStore } from "../sqlite/replica-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import { resolveScopeRootForRecord } from "./rebase-replica.ts";
 import {
   buildCascadeCandidateFilters,
   collectCascadeDeleteKeys,
@@ -298,7 +300,7 @@ function buildFullGraphEntities(): StoredSyncEntity[] {
       "ast_graph_a",
       24,
       1,
-      { id: "ast_graph_a", documentId: docA, attachmentId: attA },
+      { id: "ast_graph_a", companionDocumentId: docA, attachmentId: attA },
       "document",
       docA,
       null,
@@ -634,6 +636,52 @@ describe("shared replica consistency core (M3-01a registry-driven)", () => {
     expect(resolveAppliedReplicaSyncSeq({ version: 1, syncSeq: 0 }, { version: 1, syncSeq: 0 })).toBe(0);
     expect(resolveAppliedReplicaSyncSeq({ version: 1, syncSeq: 0 }, null)).toBe(0);
     expect(resolveAppliedReplicaSyncSeq({ version: 1, syncSeq: 9 }, { version: 1, syncSeq: 7 })).toBe(9);
+  });
+
+  test("P1-5: resolveScopeRootForRecord maps document_asset companionDocumentId so document deletion cascades across Memory, SQLite, and Dexie", async () => {
+    const docId = asDocumentId("doc_asset_parent");
+    const astId = asDocumentAssetId("ast_companion_1");
+    const spcId = asSpaceId("spc_asset_1");
+    const assetData = {
+      id: astId,
+      companionDocumentId: docId,
+      attachmentId: asAttachmentId("att_asset_1"),
+      spaceId: spcId,
+    };
+    const resolvedDocScope = resolveScopeRootForRecord("document_asset", astId, assetData);
+    expect(resolvedDocScope).toEqual({ scopeRootType: "document", scopeRootId: docId });
+
+    // Space-level standalone asset (companionDocumentId: null) falls back to space scope
+    expect(
+      resolveScopeRootForRecord("document_asset", "ast_space_only", {
+        id: "ast_space_only",
+        companionDocumentId: null,
+        spaceId: spcId,
+      }),
+    ).toEqual({ scopeRootType: "space", scopeRootId: spcId });
+
+    const bundles = await createBundles(uniqueNamespace("doc_asset_cascade"));
+    for (const bundle of bundles) {
+      await bundle.store.applyEntriesMonotonic([
+        makeEntity("document", docId, 1, 1, { id: docId, spaceId: spcId }, "document", docId, spcId),
+        {
+          key: `document_asset:${astId}`,
+          entityType: "document_asset",
+          entityId: astId,
+          spaceId: spcId,
+          scopeRootType: resolvedDocScope.scopeRootType,
+          scopeRootId: resolvedDocScope.scopeRootId,
+          syncSeq: 2,
+          version: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          data: assetData,
+        },
+      ]);
+
+      await bundle.store.applyEntriesMonotonic([], [{ entityType: "document", entityId: docId }]);
+      expect(await bundle.store.getEntity("document", docId), bundle.name).toBeNull();
+      expect(await bundle.store.getEntity("document_asset", astId), bundle.name).toBeNull();
+    }
   });
 
   test("resolveCascadeDeleteKeysWithLoader multi-hop filters deduplicate and enforce space vs non-space vs attachment rules", async () => {

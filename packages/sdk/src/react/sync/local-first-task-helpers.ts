@@ -16,13 +16,11 @@ import {
   resolveWorkspaceId,
 } from "./sync-hook-helpers.ts";
 
-export function resolveTaskScopeRoot(task: Pick<TaskRecord, "spaceId" | "projectId">): {
-  readonly scopeRootType: "space" | "project";
+export function resolveTaskScopeRoot(task: Pick<TaskRecord, "id">): {
+  readonly scopeRootType: "task";
   readonly scopeRootId: string;
 } {
-  return task.projectId
-    ? { scopeRootType: "project", scopeRootId: task.projectId }
-    : { scopeRootType: "space", scopeRootId: task.spaceId };
+  return { scopeRootType: "task", scopeRootId: task.id };
 }
 
 export async function syncTaskListCaches(

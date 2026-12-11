@@ -2,20 +2,28 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
   asWorkspaceId,
+  computeSyncEntityChecksum,
   ENTITY_TYPE_MANIFEST_HASH,
+  sha256Hex,
   type DocumentId,
   type DocumentRecord,
   type SpaceId,
+  type SyncEntityType,
   type SyncPullRequest,
   type SyncPullResponse,
   type SyncPushRequest,
   type SyncPushResponse,
+  type TaskRecord,
 } from "@inkade/core";
-import type { SyncTransport } from "../types/index.ts";
+import type { OutboxMutationRecord, SyncTransport } from "../types/index.ts";
 import { SyncEngine } from "./engine.ts";
+import { UnknownSyncEntityTypeError } from "./engine-helpers.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import { packPushBatch } from "./partitioner.ts";
+import { applySettledEntityToReplica } from "./rebase-replica.ts";
 
 /**
  * Regression tests for the 3 cross-stage protocol invariants discovered by
@@ -747,4 +755,610 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     await expectGapTombstoneDelivered("fv-boot-delete-gap", DOC_GAP_DELETE, "trash");
   });
 
+  test("P0-1: checksum repair aborts outer loop and triggers selfHealReset + rebootstrap on rebootstrapRequired or syncEpoch/scope drift without phantom wipe", async () => {
+    for (const driftKind of ["rebootstrapRequired", "syncEpoch", "scopeHash"] as const) {
+      const replica = new MemoryReplicaStore(`p0-1-chk-${driftKind}`);
+      const outbox = new MemoryOutboxStore(`p0-1-chk-${driftKind}`);
+      const docKeep = asDocumentId("doc_keep_p0_1");
+      const tskDrift = asTaskId("tsk_drift_p0_1");
+      const docChk = computeSyncEntityChecksum(docKeep, 10);
+      const tskChk = computeSyncEntityChecksum(tskDrift, 10);
+      const taskRecord: TaskRecord = {
+        id: tskDrift,
+        workspaceId: WS_ID,
+        spaceId: SPC_A,
+        projectId: null,
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: 1,
+        taskKey: "TSK-1",
+        orderKey: "a0",
+        title: "Drift task",
+        descriptionMarkdown: "",
+        descriptionText: "",
+        statusId: "wst_1" as never,
+        cancelRevertStatusId: null,
+        priority: "none",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: [],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: "2026-12-09T00:00:00.000Z",
+        updatedAt: "2026-12-09T00:00:00.000Z",
+      };
+
+      await replica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${docKeep}`,
+            entityType: "document",
+            entityId: docKeep,
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: docKeep,
+            syncSeq: 10,
+            version: 1,
+            updatedAt: "2026-12-09T00:00:00.000Z",
+            data: makeDoc(docKeep, SPC_A, "Keep Me"),
+          },
+          {
+            key: `task:${tskDrift}`,
+            entityType: "task",
+            entityId: tskDrift,
+            spaceId: SPC_A,
+            scopeRootType: "task",
+            scopeRootId: tskDrift,
+            syncSeq: 10,
+            version: 1,
+            updatedAt: "2026-12-09T00:00:00.000Z",
+            data: taskRecord,
+          },
+        ],
+        [],
+        {
+          syncEpoch: EPOCH_1,
+          lastSeq: 10,
+          scopeHash: SCOPE_WIDE,
+          bootstrapComplete: true,
+          bootstrapPhase: "ready",
+          bootstrapStartSeq: 10,
+          bootstrapCursor: null,
+          lastChecksumAt: 0,
+          lastPullAt: 1000,
+          lastPushAt: 1000,
+          serverInstanceId: "srv_1",
+        },
+      );
+
+      const bucketPulledTypes: SyncEntityType[] = [];
+      let bootstrapCalls = 0;
+      let clock = 2_000_000;
+
+      const transport: SyncTransport = {
+        ...createBaseTransport({
+          pull: (req) => {
+            if (req.bucketFilter) {
+              bucketPulledTypes.push(req.bucketFilter.entityType);
+              return Promise.resolve({
+                protocolVersion: 2,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                serverInstanceId: "srv_1",
+                syncEpoch: driftKind === "syncEpoch" ? EPOCH_2 : EPOCH_1,
+                serverCurrentSeq: 10,
+                scopeHash: driftKind === "scopeHash" ? SCOPE_NARROW : SCOPE_WIDE,
+                ...(driftKind === "rebootstrapRequired"
+                  ? { rebootstrapRequired: true, rebootstrapReason: "epoch_mismatch" as const }
+                  : {}),
+                entries: [],
+                hasMore: false,
+                nextCursor: null,
+                appliedSeq: 10,
+              });
+            }
+            if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
+              bootstrapCalls += 1;
+              clock = 3_000_000;
+              return Promise.resolve({
+                protocolVersion: 2,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                serverInstanceId: "srv_1",
+                syncEpoch: driftKind === "scopeHash" ? EPOCH_1 : EPOCH_2,
+                serverCurrentSeq: 20,
+                bootstrapStartSeq: 20,
+                scopeHash: driftKind === "scopeHash" ? SCOPE_NARROW : SCOPE_WIDE,
+                entries:
+                  req.mode === "bootstrap_full"
+                    ? [makeDocPut(docKeep, SPC_A, "Keep Me", 20)]
+                    : [],
+                hasMore: false,
+                nextCursor: null,
+                appliedSeq: req.mode === "bootstrap_full" ? 20 : 0,
+              });
+            }
+            return Promise.resolve({
+              protocolVersion: 2,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_1",
+              syncEpoch: EPOCH_1,
+              serverCurrentSeq: 10,
+              scopeHash: SCOPE_WIDE,
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 10,
+            });
+          },
+        }),
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: 10,
+            stale: false,
+            buckets: [
+              // Both document & task buckets diverge so outer loop would run 2 iterations if not aborted!
+              { entityType: "document", bucket: docChk.bucket, count: 2, hashHiSum: 1, hashLoSum: 1 },
+              { entityType: "task", bucket: tskChk.bucket, count: 2, hashHiSum: 2, hashLoSum: 2 },
+            ],
+          }),
+      };
+
+      const engine = new SyncEngine({
+        namespace: `p0-1-chk-${driftKind}`,
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport,
+        now: () => clock,
+        fallbackPullIntervalMs: 0,
+      });
+      await engine.start();
+      try {
+        await engine.verifyAndRepairReplica();
+        // Outer driftedByType loop MUST stop immediately after the 1st bucket triggered rebootstrap
+        expect(bucketPulledTypes).toHaveLength(1);
+        expect(bootstrapCalls).toBe(2);
+        const meta = await replica.getMeta();
+        expect(meta?.bootstrapComplete).toBe(true);
+        // lastChecksumAt must NOT be overwritten by pre-bootstrap `currentNow` (2_000_000)
+        expect(meta?.lastChecksumAt).toBe(3_000_000);
+        expect(await replica.getEntity("document", docKeep)).not.toBeNull();
+      } finally {
+        await engine.stop();
+      }
+    }
+  });
+
+  test("P1-1: push response manifest mismatch and unknown entityType fail closed into selfHealReset + rebootstrap without settling", async () => {
+    for (const mode of ["manifest_mismatch", "protocol_downgrade", "unknown_entity"] as const) {
+      const replica = new MemoryReplicaStore(`p1-1-${mode}`);
+      const outbox = new MemoryOutboxStore(`p1-1-${mode}`);
+      const docId = asDocumentId("doc_p1_1_keep");
+      let injectBadPush = true;
+      let bootstrapRuns = 0;
+
+      const transport = createBaseTransport({
+        pull: (req) => {
+          if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
+            bootstrapRuns += 1;
+            return Promise.resolve({
+              protocolVersion: 2,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_1",
+              syncEpoch: EPOCH_2,
+              serverCurrentSeq: 5,
+              bootstrapStartSeq: 5,
+              scopeHash: SCOPE_WIDE,
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 5,
+            });
+          }
+          if (injectBadPush) {
+            return Promise.reject(new Error("Offline during pull after bad push"));
+          }
+          return Promise.resolve({
+            protocolVersion: 2,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            serverInstanceId: "srv_1",
+            syncEpoch: EPOCH_2,
+            serverCurrentSeq: 5,
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 5,
+          });
+        },
+        push: (req) => {
+          const bad = injectBadPush;
+          injectBadPush = false;
+          return Promise.resolve({
+            protocolVersion: bad && mode === "protocol_downgrade" ? 1 : 2,
+            entityTypeManifestHash: bad && mode === "manifest_mismatch" ? "stale_server_manifest" : ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_2,
+            serverCurrentSeq: 5,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              ...(bad && mode === "unknown_entity"
+                ? { entityType: "future_unknown_kind" as unknown as SyncEntityType }
+                : {}),
+              canonicalEntityId: m.op.entityId,
+              newVersion: 1,
+              syncSeq: 5,
+            })),
+          });
+        },
+      });
+
+      const engine = new SyncEngine({
+        namespace: `p1-1-${mode}`,
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport,
+        fallbackPullIntervalMs: 0,
+      });
+      await engine.start();
+      await engine.syncNow();
+      const beforeMut = await engine.enqueueMutation({
+        kind: "document.create",
+        entityId: docId,
+        input: { spaceId: SPC_A, kind: "article", title: "P1-1" },
+      });
+
+      await engine.syncNow();
+      expect(bootstrapRuns).toBe(4);
+      // Bad push MUST revert the mutation back to pending rather than settling & losing it!
+      expect((await outbox.getMutation(beforeMut.mutationId))?.status).toBe("pending");
+      await engine.stop();
+    }
+
+    // Direct applySettledEntityToReplica check rejects unknown entityType with UnknownSyncEntityTypeError
+    const directReplica = new MemoryReplicaStore("p1-1-direct");
+    let directCaught: unknown = null;
+    try {
+      await applySettledEntityToReplica(
+        directReplica,
+        { kind: "task.delete", entityId: asTaskId("tsk_unk") },
+        {
+          mutationId: "mut_unk",
+          status: "applied",
+          entityType: "future_entity_x" as unknown as SyncEntityType,
+          assignedFields: { foo: "bar" },
+        },
+        "2026-12-09T00:00:00.000Z",
+      );
+    } catch (err) {
+      directCaught = err;
+    }
+    expect(directCaught).toBeInstanceOf(UnknownSyncEntityTypeError);
+  });
+
+  test("P1-2 & P1-3: 413 halving keeps atomic group intact, dead-letter preserves groupId & derivedFromMutationId, and retryDeadLetter restores atomic group", async () => {
+    const replica = new MemoryReplicaStore("p1-2-3-grp");
+    const outbox = new MemoryOutboxStore("p1-2-3-grp");
+    const tId1 = asTaskId("tsk_grp_a1");
+    const tId2 = asTaskId("tsk_grp_a2");
+    const fillerDoc = asDocumentId("doc_grp_filler");
+    let trigger413Once = true;
+    let rejectM1Once = true;
+    const pushedBatches: string[][] = [];
+
+    const transport = createBaseTransport({
+      pull: (req) =>
+        Promise.resolve({
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          serverInstanceId: "srv_1",
+          syncEpoch: EPOCH_1,
+          serverCurrentSeq: 2,
+          bootstrapStartSeq: 2,
+          scopeHash: SCOPE_WIDE,
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: req.mode === "bootstrap_full" ? 2 : 0,
+        }),
+      push: (req) => {
+        pushedBatches.push(req.mutations.map((m) => `${m.mutationId}:${m.groupId ?? ""}`));
+        if (trigger413Once && req.mutations.length >= 2) {
+          trigger413Once = false;
+          return Promise.reject(Object.assign(new Error("Payload too large"), { status: 413 }));
+        }
+        return Promise.resolve({
+          protocolVersion: 2,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          syncEpoch: EPOCH_1,
+          serverCurrentSeq: 3,
+          results: req.mutations.map((m) => {
+            if (rejectM1Once && m.op.entityId === tId1) {
+              rejectM1Once = false;
+              return {
+                mutationId: m.mutationId,
+                status: "rejected" as const,
+                errorCode: "VALIDATION_ERROR",
+                errorMessage: "bad task",
+              };
+            }
+            if (m.groupId && m.op.entityId === tId2 && !rejectM1Once) {
+              return {
+                mutationId: m.mutationId,
+                status: "rejected" as const,
+                errorCode: "GROUP_ABORTED",
+                errorMessage: "group aborted",
+              };
+            }
+            return {
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: m.op.entityId,
+              newVersion: 1,
+              syncSeq: 3,
+            };
+          }),
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "p1-2-3-grp",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      fallbackPullIntervalMs: 0,
+    });
+    await engine.start();
+    await engine.syncNow();
+
+    // Enqueue 1 standalone item + 2-member atomic group (3 items total). 413 halves batch size 3 -> 1.
+    await engine.enqueueMutation({
+      kind: "document.create",
+      entityId: fillerDoc,
+      input: { spaceId: SPC_A, kind: "article", title: "Filler" },
+    });
+    const [m1, m2] = await engine.enqueueMutationGroup(
+      [
+        { kind: "task.create", entityId: tId1, input: { spaceId: SPC_A, title: "G1" } },
+        { kind: "task.create", entityId: tId2, input: { spaceId: SPC_A, title: "G2" } },
+      ],
+      "grp_atomic_p1_3",
+    );
+    // Attach derivedFromMutationId to verify DeadLetterRecord + retryDeadLetter roundtrip
+    await outbox.updateMutation(m1!.mutationId, (prev) => ({
+      ...prev,
+      derivedFromMutationId: "mut_origin_1",
+    }));
+
+    await engine.syncNow();
+
+    // Even after 413 reduced maxItems to 1, [m1, m2] were shipped TOGETHER (never split!)
+    expect(pushedBatches[0]).toHaveLength(3);
+    expect(pushedBatches[1]).toHaveLength(1);
+    expect(pushedBatches[2]).toEqual([`${m1!.mutationId}:grp_atomic_p1_3`, `${m2!.mutationId}:grp_atomic_p1_3`]);
+
+    const deadLetters = await outbox.listDeadLetters();
+    expect(deadLetters).toHaveLength(1);
+    expect(deadLetters[0]?.groupId).toBe("grp_atomic_p1_3");
+    expect(deadLetters[0]?.derivedFromMutationId).toBe("mut_origin_1");
+
+    // retryDeadLetter restores groupId + derivedFromMutationId and unblocks sibling m2 for atomic pack!
+    await engine.retryDeadLetter(m1!.mutationId);
+    const restoredM1 = await outbox.getMutation(m1!.mutationId);
+    const restoredM2 = await outbox.getMutation(m2!.mutationId);
+    expect(restoredM1?.status).toBe("pending");
+    expect(restoredM1?.groupId).toBe("grp_atomic_p1_3");
+    expect(restoredM1?.derivedFromMutationId).toBe("mut_origin_1");
+    expect(restoredM2?.status).toBe("pending");
+    expect(restoredM2?.groupId).toBe("grp_atomic_p1_3");
+
+    const repacked = packPushBatch(await outbox.listMutations(), { now: Date.now() });
+    expect(repacked.map((r) => r.mutationId)).toEqual([m1!.mutationId, m2!.mutationId]);
+    await engine.stop();
+  });
+
+  test("P1-4 & P1-7: legacy outbox dead-lettering and resolveConflictAcceptServer cascade-block dependents and group siblings instead of unblocking", async () => {
+    // Part A (P1-4): corrupt non-object op + legacy op cascade-blocking pending/in_flight/group/transitive dependents
+    const repA = new MemoryReplicaStore("p1-4-legacy-block");
+    const outA = new MemoryOutboxStore("p1-4-legacy-block");
+    const docChild = asDocumentId("doc_p1_4_child");
+    const docSibling = asDocumentId("doc_p1_4_sib");
+    const docGrand = asDocumentId("doc_p1_4_grand");
+    const docInflight = asDocumentId("doc_p1_4_inflight");
+
+    await outA.enqueue({
+      mutationId: "leg_1",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: "legacy:1",
+      groupId: "grp_leg",
+      dependsOn: [],
+      op: { kind: "legacy.v1.op", entityId: "x" } as never,
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outA.enqueue({
+      mutationId: "leg_corrupt",
+      clientId: "cli_1",
+      clientSeq: 2,
+      partitionKey: "legacy:corrupt",
+      dependsOn: [],
+      op: null as never,
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outA.enqueue({
+      mutationId: "v2_dep",
+      clientId: "cli_1",
+      clientSeq: 3,
+      partitionKey: `doc:${docChild}`,
+      dependsOn: ["leg_1"],
+      op: { kind: "document.create", entityId: docChild, input: { spaceId: SPC_A, kind: "article", title: "Dep" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outA.enqueue({
+      mutationId: "v2_grp",
+      clientId: "cli_1",
+      clientSeq: 4,
+      partitionKey: `doc:${docSibling}`,
+      groupId: "grp_leg",
+      dependsOn: [],
+      op: { kind: "document.create", entityId: docSibling, input: { spaceId: SPC_A, kind: "article", title: "Sib" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outA.enqueue({
+      mutationId: "v2_grand",
+      clientId: "cli_1",
+      clientSeq: 5,
+      partitionKey: `doc:${docGrand}`,
+      dependsOn: ["v2_grp"],
+      op: { kind: "document.create", entityId: docGrand, input: { spaceId: SPC_A, kind: "article", title: "Grand" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outA.enqueue({
+      mutationId: "v2_inflight",
+      clientId: "cli_1",
+      clientSeq: 6,
+      partitionKey: `doc:${docInflight}`,
+      dependsOn: ["leg_corrupt"],
+      op: { kind: "document.create", entityId: docInflight, input: { spaceId: SPC_A, kind: "article", title: "InFlight" } },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+
+    const engA = new SyncEngine({
+      namespace: "p1-4-legacy-block",
+      replicaStore: repA,
+      outboxStore: outA,
+      initialOnline: false,
+      transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
+    });
+    await engA.start();
+    expect(engA.getState().droppedLegacyMutationsCount).toBe(2);
+    expect((await outA.listDeadLetters()).map((d) => d.mutationId)).toEqual(["leg_1", "leg_corrupt"]);
+    for (const id of ["v2_dep", "v2_grp", "v2_grand", "v2_inflight"]) {
+      expect((await outA.getMutation(id))?.status).toBe("blocked_by_dependency");
+    }
+    expect(packPushBatch(await outA.listMutations(), { now: Date.now() })).toEqual([]);
+    await engA.stop();
+
+    // Part B (P1-7): resolveConflictAcceptServer cascade-blocks dependents & group siblings
+    const repB = new MemoryReplicaStore("p1-7-conflict-block");
+    const outB = new MemoryOutboxStore("p1-7-conflict-block");
+    const conflictDoc = asDocumentId("doc_p1_7_conflict");
+    const childTask = asTaskId("tsk_p1_7_child");
+    const sibDoc = asDocumentId("doc_p1_7_sib");
+
+    const baseMut: OutboxMutationRecord = {
+      mutationId: "mut_conflict_root",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: `doc:${conflictDoc}`,
+      groupId: "grp_conflict_1",
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: conflictDoc,
+        baseVersion: 1,
+        contentMarkdown: "local",
+        contentSha256: sha256Hex("local"),
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+      conflictDetail: {
+        entityId: conflictDoc,
+        serverVersion: 2,
+        serverContentMarkdown: "server",
+        localContentMarkdown: "local",
+        baseVersion: 1,
+        reason: "overlapping_changes",
+        detectedAt: "2026-12-09T00:00:00.000Z",
+      },
+    };
+    await outB.enqueue(baseMut);
+    await outB.enqueue({
+      mutationId: "mut_conflict_child",
+      clientId: "cli_1",
+      clientSeq: 2,
+      partitionKey: `tsk:${childTask}`,
+      dependsOn: ["mut_conflict_root"],
+      op: { kind: "task.create", entityId: childTask, input: { spaceId: SPC_A, title: "Depends on conflict" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    await outB.enqueue({
+      mutationId: "mut_conflict_sib",
+      clientId: "cli_1",
+      clientSeq: 3,
+      partitionKey: `doc:${sibDoc}`,
+      groupId: "grp_conflict_1",
+      dependsOn: [],
+      op: { kind: "document.create", entityId: sibDoc, input: { spaceId: SPC_A, kind: "article", title: "Sib" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-09T00:00:00.000Z",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+
+    const engB = new SyncEngine({
+      namespace: "p1-7-conflict-block",
+      replicaStore: repB,
+      outboxStore: outB,
+      initialOnline: false,
+      transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
+    });
+    await engB.start();
+    await engB.resolveConflictAcceptServer("mut_conflict_root");
+    expect((await outB.getMutation("mut_conflict_child"))?.status).toBe("blocked_by_dependency");
+    expect((await outB.getMutation("mut_conflict_child"))?.lastErrorCode).toBe("CONFLICT_DISCARDED_DEPENDENCY");
+    expect((await outB.getMutation("mut_conflict_sib"))?.status).toBe("blocked_by_dependency");
+    expect(packPushBatch(await outB.listMutations(), { now: Date.now() })).toEqual([]);
+    await engB.stop();
+  });
 });

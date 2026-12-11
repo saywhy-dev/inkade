@@ -10,6 +10,7 @@ import {
 } from "@inkade/core";
 import type { EntityDeleteRef, LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
+import { KNOWN_ENTITY_TYPES, UnknownSyncEntityTypeError } from "./engine-helpers.ts";
 
 const DELETE_REPLICA_KINDS = new Set<SyncMutationOp["kind"]>([
   "document.trash",
@@ -52,10 +53,16 @@ export function resolveScopeRootForRecord(
   if (SCOPE_ROOT_ENTITY_TYPES.has(entityType)) {
     return { scopeRootType: entityType, scopeRootId: entityId };
   }
+  if (entityType === "document_asset") {
+    if (typeof data.companionDocumentId === "string" && data.companionDocumentId.length > 0) {
+      return { scopeRootType: "document", scopeRootId: data.companionDocumentId };
+    }
+    if (typeof data.spaceId === "string" && data.spaceId.length > 0) {
+      return { scopeRootType: "space", scopeRootId: data.spaceId };
+    }
+  }
   if (
-    (entityType === "outline_node" ||
-      entityType === "document_asset" ||
-      entityType === "document_artifact") &&
+    (entityType === "outline_node" || entityType === "document_artifact") &&
     typeof data.documentId === "string"
   ) {
     return { scopeRootType: "document", scopeRootId: data.documentId };
@@ -206,12 +213,18 @@ export async function applySettledEntityToReplica(
   readonly searchUpsertDoc?: Record<string, unknown> | undefined;
   readonly searchDeleteDocId?: DocumentId | undefined;
 }> {
+  if (result.entityType !== undefined && !KNOWN_ENTITY_TYPES.has(result.entityType)) {
+    throw new UnknownSyncEntityTypeError(String(result.entityType), result.entityId ?? op.entityId);
+  }
   if (op.kind === "pdf_annotation.upsert" || op.kind === "pdf_annotation.delete") {
     await applyPdfAnnotationPushResult(replicaStore, op, result, nowIso);
     return {};
   }
 
   const entityType = result.entityType ?? inferSyncEntityTypeFromOp(op);
+  if (!KNOWN_ENTITY_TYPES.has(entityType)) {
+    throw new UnknownSyncEntityTypeError(String(entityType), result.entityId ?? op.entityId);
+  }
   const entityId =
     result.canonicalEntityId ??
     (isPlainRecord(result.entity) && typeof result.entity.id === "string"

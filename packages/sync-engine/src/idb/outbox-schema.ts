@@ -136,6 +136,20 @@ export class OutboxDexieDb extends Dexie {
         }
       });
 
+    // v3 indexes groupId on dead_letters so atomic group retries/inspections preserve group metadata.
+    this.version(3).stores({
+      outbox_mutations:
+        "mutationId, clientSeq, status, partitionKey, [partitionKey+clientSeq], nextRetryAt",
+      dead_letters: "mutationId, failedAt, partitionKey, groupId",
+      local_pending_blobs: "attachmentId, documentId, status, orphanedAt, createdAt",
+      pending_blob_summaries: "attachmentId, status, createdAt",
+      sync_diagnostics_log: "++seq, id, timestamp, phase",
+      merge_reviews: "id, documentId, dismissed, mergedAt",
+      merge_review_summaries: "id, documentId, mergedAt",
+      client_aliases: "[entityType+clientEntityId], entityType, canonicalEntityId",
+      outbox_meta: "key",
+    });
+
     this.outboxMutations = this.table<OutboxMutationRecord, string>("outbox_mutations");
     this.deadLetters = this.table<DeadLetterRecord, string>("dead_letters");
     this.localPendingBlobs = this.table<LocalPendingBlobRecord, AttachmentId>(
