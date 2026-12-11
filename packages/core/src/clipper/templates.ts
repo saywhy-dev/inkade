@@ -3,9 +3,9 @@ import { isSafeGlobPattern, matchGlob } from "../glob.ts";
 import { spaceIdSchema } from "../ids.ts";
 import type {
   AdeThreadBinding,
-  DocumentHighlight,
   DocumentRecord,
   DocumentTemplate,
+  EntityCommentRecord,
 } from "../types/index.ts";
 import { compileSafeRegex, isSafeRegexPattern } from "../url.ts";
 
@@ -82,7 +82,7 @@ export interface ClipLookupResult {
   readonly found: boolean;
   readonly normalizedUrl: string;
   readonly document: DocumentRecord | null;
-  readonly highlights: readonly DocumentHighlight[];
+  readonly comments: readonly EntityCommentRecord[];
   readonly threadBindings: readonly AdeThreadBinding[];
 }
 

@@ -1,25 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import {
-  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
-  asSpaceId,
-  batchOutlineNodesInputSchema,
   clipperTemplateTriggerSchema,
-  compileSafeRegex,
+  matchClipperTrigger,
+} from "./clipper/templates.ts";
+import {
+  isSafeGlobPattern,
+  matchGlob,
+} from "./glob.ts";
+import { asSpaceId } from "./ids.ts";
+import {
+  batchOutlineNodesInputSchema,
   createDocumentInputSchema,
   createOutlineNodeInputSchema,
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  updateDocumentInputSchema,
+  updateOutlineNodeInputSchema,
+} from "./types/index.ts";
+import {
+  compileSafeRegex,
   isSafeExportHref,
   isSafeExportSrc,
   isSafeExternalDeepLink,
   isSafeExternalUrl,
-  isSafeGlobPattern,
   isSafeRegexPattern,
-  matchClipperTrigger,
-  matchGlob,
   safeDecodeUriComponent,
   safeExternalUrlSchema,
-  updateDocumentInputSchema,
-  updateOutlineNodeInputSchema,
-} from "./index.ts";
+} from "./url.ts";
 
 describe("glob ReDoS elimination", () => {
   test("pathological `*a` globs are refused as unsafe and return false", () => {

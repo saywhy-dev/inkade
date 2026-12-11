@@ -1,32 +1,37 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { InkadeError } from "./errors.ts";
+import { asProjectRuleId, asSpaceId, type SpaceId } from "./ids.ts";
 import {
-  ADMIN_USER_SCOPE,
-  asProjectRuleId,
-  asSpaceId,
-  assertGovernanceAllowed,
-  DOCUMENT_KINDS,
   evaluateProjectScopeRule,
-  evaluateScopeAccess,
-  InkadeError,
-  intersectTokenScopes,
   matchProjectScopeRule,
   matchProjectScopeRules,
   normalizeGitRemote,
-  PERMISSION_RANK,
-  resolveAllowedSpaceIds,
-  SCOPE_ACTIONS,
-  summarizeEffectiveScope,
-  TOKEN_PERMISSIONS,
-  type DocumentKind,
   type ProjectScopeRuleCandidate,
+} from "./scope-rules.ts";
+import {
+  ADMIN_USER_SCOPE,
+  PERMISSION_RANK,
+  assertGovernanceAllowed,
+  evaluateScopeAccess,
+  intersectEntityTypePatterns,
+  intersectTokenScopes,
+  matchesEntityTypePattern,
+  resolveAllowedSpaceIds,
+  summarizeEffectiveScope,
+} from "./scope.ts";
+import {
+  CORE_ENTITY_TYPES,
+  SCOPE_ACTIONS,
+  TOKEN_PERMISSIONS,
+  type EntityType,
+  type EntityTypePattern,
   type ScopeAction,
   type ScopeTarget,
   type Space,
-  type SpaceId,
   type TokenPermission,
   type TokenScope,
-} from "./index.ts";
+} from "./types/index.ts";
 
 const FC_OPTIONS = { seed: 42, numRuns: 100 } as const;
 
@@ -46,6 +51,27 @@ const DANGLING_PARENTS: readonly SpaceId[] = [
 
 const OUTSIDE_SPACE: SpaceId = asSpaceId("spc_outside");
 const TAG_POOL: readonly string[] = ["public", "project/inkade", "ai", "draft", "secret"];
+
+const PATTERN_POOL: readonly EntityTypePattern[] = [
+  "*",
+  "custom:*",
+  "document",
+  "outline_node",
+  "task",
+  "project",
+  "space",
+  "entity_comment",
+  "workspace",
+  "custom:invoice",
+  "custom:spec",
+];
+
+const CONCRETE_ENTITY_POOL: readonly string[] = [
+  ...CORE_ENTITY_TYPES,
+  "custom:invoice",
+  "custom:spec",
+  "custom:other_item",
+];
 
 type SpaceNode = Pick<Space, "id" | "parentId">;
 
@@ -69,22 +95,28 @@ const arbSpaceGraph: fc.Arbitrary<readonly SpaceNode[]> = fc
 
 const arbPermission: fc.Arbitrary<TokenPermission> = fc.constantFrom(...TOKEN_PERMISSIONS);
 const arbAction: fc.Arbitrary<ScopeAction> = fc.constantFrom(...SCOPE_ACTIONS);
+const arbPatternList: fc.Arbitrary<EntityTypePattern[]> = fc.subarray([...PATTERN_POOL]);
 
 const arbScope: fc.Arbitrary<TokenScope> = fc.record({
   permission: arbPermission,
   spaceIds: fc.oneof(fc.constant("*" as const), fc.subarray([...SPACE_POOL])),
   includeDescendants: fc.boolean(),
   tagAllowlist: fc.option(fc.subarray([...TAG_POOL]), { nil: undefined }),
-  allowedKinds: fc.option(fc.subarray([...DOCUMENT_KINDS]), { nil: undefined }),
+  allowedEntityTypes: fc.option(arbPatternList, { nil: undefined }),
   denyHardDelete: fc.boolean(),
   allowGovernanceMutation: fc.constantFrom<boolean | undefined>(undefined, false, true),
 });
 
 const arbTarget: fc.Arbitrary<ScopeTarget> = fc.record({
-  spaceId: fc.constantFrom<SpaceId | "*">("*", ...SPACE_POOL, OUTSIDE_SPACE),
-  kind: fc.option(fc.constantFrom<DocumentKind>(...DOCUMENT_KINDS), { nil: undefined }),
+  spaceId: fc.constantFrom<SpaceId | null>(null, ...SPACE_POOL, OUTSIDE_SPACE),
+  entityType: fc.constantFrom<EntityType>(...CORE_ENTITY_TYPES),
+  entitySubtype: fc.constantFrom<string | null | undefined>(
+    undefined,
+    null,
+    "custom:invoice",
+    "custom:spec",
+  ),
   tags: fc.option(fc.subarray([...TAG_POOL]), { nil: undefined }),
-  resourceType: fc.constantFrom<"document" | "space" | undefined>(undefined, "document", "space"),
 });
 
 interface CanonicalEffectiveScope {
@@ -92,9 +124,16 @@ interface CanonicalEffectiveScope {
   readonly resolvedSpaces: "*" | readonly SpaceId[];
   readonly includeDescendants: boolean;
   readonly tagAllowlist: readonly string[] | undefined;
-  readonly allowedKinds: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes: readonly EntityTypePattern[] | undefined;
   readonly denyHardDelete: boolean;
   readonly allowGovernanceMutation: boolean;
+}
+
+function canonicalizePatterns(
+  patterns: readonly EntityTypePattern[] | undefined,
+): readonly EntityTypePattern[] | undefined {
+  if (patterns === undefined) return undefined;
+  return intersectEntityTypePatterns(patterns, ["*"]);
 }
 
 function canonicalizeScope(
@@ -108,8 +147,7 @@ function canonicalizeScope(
     includeDescendants: scope.spaceIds === "*" ? scope.includeDescendants : false,
     tagAllowlist:
       scope.tagAllowlist !== undefined ? [...new Set(scope.tagAllowlist)].sort() : undefined,
-    allowedKinds:
-      scope.allowedKinds !== undefined ? [...new Set(scope.allowedKinds)].sort() : undefined,
+    allowedEntityTypes: canonicalizePatterns(scope.allowedEntityTypes),
     denyHardDelete: scope.denyHardDelete,
     allowGovernanceMutation: scope.allowGovernanceMutation === true,
   };
@@ -136,6 +174,40 @@ function computeExpectedReachable(
 }
 
 describe("scope & scope-rules property invariants (fast-check)", () => {
+  test("intersectEntityTypePatterns satisfies commutativity, associativity, idempotence, and subset soundness", () => {
+    fc.assert(
+      fc.property(arbPatternList, arbPatternList, arbPatternList, (a, b, c) => {
+        const ab = intersectEntityTypePatterns(a, b);
+        const ba = intersectEntityTypePatterns(b, a);
+
+        // Commutativity
+        expect(ab).toEqual(ba);
+
+        // Associativity
+        expect(intersectEntityTypePatterns(ab, c)).toEqual(
+          intersectEntityTypePatterns(a, intersectEntityTypePatterns(b, c)),
+        );
+
+        // Idempotence
+        expect(intersectEntityTypePatterns(ab, b)).toEqual(ab);
+        expect(intersectEntityTypePatterns(a, a)).toEqual([...(canonicalizePatterns(a) ?? [])]);
+
+        // Identity & zero elements
+        expect(intersectEntityTypePatterns(a, ["*"])).toEqual([...(canonicalizePatterns(a) ?? [])]);
+        expect(intersectEntityTypePatterns(a, [])).toEqual([]);
+
+        // Subset soundness on concrete entity types & custom:* subtypes
+        for (const concrete of CONCRETE_ENTITY_POOL) {
+          const matchesAb = ab.some((pattern) => matchesEntityTypePattern(concrete, pattern));
+          const matchesA = a.some((pattern) => matchesEntityTypePattern(concrete, pattern));
+          const matchesB = b.some((pattern) => matchesEntityTypePattern(concrete, pattern));
+          expect(matchesAb).toBe(matchesA && matchesB);
+        }
+      }),
+      FC_OPTIONS,
+    );
+  });
+
   test("resolveAllowedSpaceIds terminates on arbitrary cyclic/orphan graphs, is stable across permutations, and equals the least descendant fixpoint", () => {
     fc.assert(
       fc.property(arbSpaceGraph, arbScope, (spaces, scope) => {
@@ -236,79 +308,77 @@ describe("scope & scope-rules property invariants (fast-check)", () => {
     );
   });
 
-  test("evaluateScopeAccess is strictly fail-closed on missing metadata and monotone under scope narrowing", () => {
+  test("evaluateScopeAccess is strictly fail-closed on empty/missing metadata and monotone under scope narrowing", () => {
     fc.assert(
-      fc.property(arbSpaceGraph, arbScope, arbScope, arbAction, arbTarget, (spaces, base, overlay, action, target) => {
-        // 1. Fail-closed on missing metadata for non-space resources
-        if (target.resourceType !== "space") {
-          if (base.allowedKinds !== undefined) {
-            const noKind = evaluateScopeAccess(
-              base,
-              action,
-              { ...target, kind: undefined },
-              spaces,
-            );
-            expect(noKind.allowed).toBe(false);
-          }
-          if (base.tagAllowlist !== undefined) {
-            const noTags = evaluateScopeAccess(
-              base,
-              action,
-              { ...target, tags: undefined },
-              spaces,
-            );
+      fc.property(
+        arbSpaceGraph,
+        arbScope,
+        arbScope,
+        arbAction,
+        arbTarget,
+        (spaces, base, overlay, action, target) => {
+          // 1. Fail-closed when allowedEntityTypes is explicitly empty [] (denies ALL entities incl. spaces)
+          const emptyEntityScope: TokenScope = { ...base, allowedEntityTypes: [] };
+          expect(evaluateScopeAccess(emptyEntityScope, action, target, spaces).allowed).toBe(false);
+
+          // 2. Fail-closed on missing/empty tags for non-space entities
+          if (target.entityType !== "space" && base.tagAllowlist !== undefined) {
+            const noTags = evaluateScopeAccess(base, action, { ...target, tags: undefined }, spaces);
             const emptyTags = evaluateScopeAccess(base, action, { ...target, tags: [] }, spaces);
             expect(noTags.allowed).toBe(false);
             expect(emptyTags.allowed).toBe(false);
           }
-        }
 
-        // 2. Wildcard target space fails closed whenever scope is restricted to concrete space IDs
-        if (base.spaceIds !== "*") {
-          const wildcardTarget = evaluateScopeAccess(
-            base,
-            action,
-            { ...target, spaceId: "*" },
-            spaces,
-          );
-          expect(wildcardTarget.allowed).toBe(false);
-        }
+          // 3. Null target spaceId fails closed whenever scope is restricted to concrete space IDs
+          if (base.spaceIds !== "*") {
+            const nullSpaceTarget = evaluateScopeAccess(
+              base,
+              action,
+              { ...target, spaceId: null },
+              spaces,
+            );
+            expect(nullSpaceTarget.allowed).toBe(false);
+          }
 
-        // 3. hard_delete is always blocked when denyHardDelete is true
-        if (base.denyHardDelete) {
-          expect(evaluateScopeAccess(base, "hard_delete", target, spaces).allowed).toBe(false);
-        }
+          // 4. hard_delete is always blocked when denyHardDelete is true
+          if (base.denyHardDelete) {
+            expect(evaluateScopeAccess(base, "hard_delete", target, spaces).allowed).toBe(false);
+          }
 
-        // 4. Narrowing via intersection NEVER turns denied -> allowed
-        const baseDecision = evaluateScopeAccess(base, action, target, spaces);
-        const overlayDecision = evaluateScopeAccess(overlay, action, target, spaces);
-        const narrowed = intersectTokenScopes(base, overlay, spaces);
-        const narrowedDecision = evaluateScopeAccess(narrowed, action, target, spaces);
+          // 5. Narrowing via intersection NEVER turns denied -> allowed
+          const baseDecision = evaluateScopeAccess(base, action, target, spaces);
+          const overlayDecision = evaluateScopeAccess(overlay, action, target, spaces);
+          const narrowed = intersectTokenScopes(base, overlay, spaces);
+          const narrowedDecision = evaluateScopeAccess(narrowed, action, target, spaces);
 
-        if (!baseDecision.allowed || !overlayDecision.allowed) {
-          expect(narrowedDecision.allowed).toBe(false);
-        }
+          if (!baseDecision.allowed || !overlayDecision.allowed) {
+            expect(narrowedDecision.allowed).toBe(false);
+          }
 
-        // 5. Direct field narrowing (disabling descendants, tightening denyHardDelete) never turns denied -> allowed
-        const stricter: TokenScope = {
-          ...base,
-          includeDescendants: false,
-          denyHardDelete: true,
-        };
-        if (!baseDecision.allowed) {
-          expect(evaluateScopeAccess(stricter, action, target, spaces).allowed).toBe(false);
-        }
+          // 6. Direct field narrowing never turns denied -> allowed
+          const stricter: TokenScope = {
+            ...base,
+            includeDescendants: false,
+            denyHardDelete: true,
+            allowGovernanceMutation: false,
+          };
+          if (!baseDecision.allowed) {
+            expect(evaluateScopeAccess(stricter, action, target, spaces).allowed).toBe(false);
+          }
 
-        // 6. Summary and governance gate invariants
-        const summary = summarizeEffectiveScope(base, spaces);
-        expect(summary.allowGovernanceMutation).toBe(base.allowGovernanceMutation === true);
-        expect(() => assertGovernanceAllowed("user", base, "token.create")).not.toThrow();
-        if (base.allowGovernanceMutation === true) {
-          expect(() => assertGovernanceAllowed("token", base, "token.create")).not.toThrow();
-        } else {
-          expect(() => assertGovernanceAllowed("token", base, "token.create")).toThrow(InkadeError);
-        }
-      }),
+          // 7. Summary and governance gate invariants
+          const summary = summarizeEffectiveScope(base, spaces);
+          expect(summary.allowGovernanceMutation).toBe(base.allowGovernanceMutation === true);
+          expect(() => assertGovernanceAllowed("user", base, "token.create")).not.toThrow();
+          if (base.allowGovernanceMutation === true) {
+            expect(() => assertGovernanceAllowed("token", base, "token.create")).not.toThrow();
+          } else {
+            expect(() => assertGovernanceAllowed("token", base, "token.create")).toThrow(
+              InkadeError,
+            );
+          }
+        },
+      ),
       FC_OPTIONS,
     );
   });
@@ -341,7 +411,6 @@ describe("scope & scope-rules property invariants (fast-check)", () => {
           for (const raw of variants) {
             const normalized = normalizeGitRemote(raw);
             expect(normalized).toBe(expected);
-            // Idempotence
             expect(normalizeGitRemote(normalized)).toBe(normalized);
             expect(normalized).toBe(normalized.toLowerCase());
             expect(normalized.includes("\\")).toBe(false);
@@ -404,25 +473,25 @@ describe("scope & scope-rules property invariants (fast-check)", () => {
           const winner = matchProjectScopeRule(ctx, rules);
           expect(winner).toEqual(matches[0] ?? null);
 
-          // Fail-closed on blank/empty contexts
           for (const rule of rules) {
             expect(evaluateProjectScopeRule(rule, "")).toBe(false);
             expect(evaluateProjectScopeRule(rule, "   ")).toBe(false);
             expect(evaluateProjectScopeRule(rule, {})).toBe(false);
           }
 
-          // Priority non-increasing and tie-breaking by declaration index
           const indexByRule = new Map(rules.map((r, i) => [r, i]));
           for (let i = 1; i < matches.length; i += 1) {
-            const prev = matches[i - 1]!;
-            const curr = matches[i]!;
+            const prev = matches[i - 1];
+            const curr = matches[i];
+            if (!prev || !curr) continue;
             expect(prev.rule.priority).toBeGreaterThanOrEqual(curr.rule.priority);
             if (prev.rule.priority === curr.rule.priority) {
-              expect(indexByRule.get(prev.rule)!).toBeLessThan(indexByRule.get(curr.rule)!);
+              expect(indexByRule.get(prev.rule) ?? -1).toBeLessThan(
+                indexByRule.get(curr.rule) ?? -1,
+              );
             }
           }
 
-          // Strict per-rule boundary: no deduplicated space outside rule's own declaration
           for (const m of matches) {
             const rawWritable = new Set(m.rule.writableSpaceIds);
             const rawReadonly = new Set(m.rule.readonlySpaceIds);
@@ -438,7 +507,6 @@ describe("scope & scope-rules property invariants (fast-check)", () => {
             expect([...m.allReadableSpaceIds].sort()).toEqual(expectedReadable.sort());
           }
 
-          // Adding a strictly lower-priority broad-write rule must NEVER escalate the winning rule
           if (winner) {
             const minPriority = Math.min(...rules.map((r) => r.priority));
             const lowerBroadRule: ProjectScopeRuleCandidate = {

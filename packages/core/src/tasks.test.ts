@@ -6,13 +6,12 @@ import {
   parseQuickTaskSyntax,
   resolveEffectiveScheduledDate,
 } from "./tasks.ts";
-import { outlineSnapshotSchema } from "./json.ts";
-import { parseJsonWithSchema } from "./json.ts";
+import { createTaskInputSchema } from "./types/task.ts";
 
-describe("Enterprise Todo Core Helpers (Phase 31)", () => {
+describe("Enterprise Task Core Helpers (V2 First-Class Task)", () => {
   const refFriday = new Date(2026, 10, 27); // 2026-11-27 (Friday)
 
-  it("parses mixed EN/ZH quick syntax for priority, date, slot, duration, and recurrence", () => {
+  it("parses mixed EN/ZH quick syntax for priority, date, slot, duration, recurrence, dueTimeMin, and tags", () => {
     const parsed = parseQuickTaskSyntax("Submit Q4 architecture RFC !1 明天 下午 1.5h weekly", refFriday);
     expect(parsed).toEqual({
       title: "Submit Q4 architecture RFC",
@@ -21,6 +20,22 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
       scheduledSlot: "afternoon",
       durationMin: 90,
       recurrenceRule: "weekly",
+    });
+
+    const full = parseQuickTaskSyntax(
+      "Launch v2 kernel #release #kernel/v2 @2026-12-01 09:30 due:2026-12-05T18:00 !p2 45m",
+      refFriday,
+    );
+    expect(full).toEqual({
+      title: "Launch v2 kernel",
+      priority: "p2",
+      scheduledDate: "2026-12-01",
+      scheduledStartMin: 9 * 60 + 30,
+      scheduledSlot: "morning",
+      durationMin: 45,
+      dueDate: "2026-12-05",
+      dueTimeMin: 18 * 60,
+      tags: ["release", "kernel/v2"],
     });
   });
 
@@ -61,82 +76,62 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     expect(computeNextRecurrenceDate("2026-11-25", "weekly")).toBe("2026-12-02");
   });
 
-  it("resolves Anytime vs scheduled dates and classifies buckets cleanly", () => {
+  it("resolves Anytime vs scheduled dates and classifies buckets cleanly using Task completedAt/canceledAt", () => {
     expect(resolveEffectiveScheduledDate({ scheduledDate: null }, "2026-11-25")).toBeNull();
     expect(resolveEffectiveScheduledDate({ scheduledDate: "2026-11-28" }, "2026-11-25")).toBe("2026-11-28");
     expect(resolveEffectiveScheduledDate({}, "2026-11-25")).toBe("2026-11-25");
 
-    expect(classifyTaskBucket({ checked: true, scheduledDate: "2026-11-25" }, "2026-11-25")).toBe("completed");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: null }, "2026-11-25")).toBe("anytime");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-24" }, "2026-11-25")).toBe("overdue");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-25" }, "2026-11-25")).toBe("today");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe("tomorrow");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-30" }, "2026-11-25")).toBe("week");
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-10" }, "2026-11-25")).toBe("upcoming");
+    expect(
+      classifyTaskBucket({ completedAt: "2026-11-25T10:00:00.000Z", scheduledDate: "2026-11-25" }, "2026-11-25"),
+    ).toBe("completed");
+    expect(
+      classifyTaskBucket({ canceledAt: "2026-11-25T10:00:00.000Z", scheduledDate: "2026-11-25" }, "2026-11-25"),
+    ).toBe("completed");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: null }, "2026-11-25")).toBe("anytime");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-11-24" }, "2026-11-25")).toBe("overdue");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-11-25" }, "2026-11-25")).toBe("today");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe("tomorrow");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-11-30" }, "2026-11-25")).toBe("week");
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-12-10" }, "2026-11-25")).toBe("upcoming");
   });
 
-  it("preserves scheduledStartMin and custom RRULE strings in outlineSnapshotSchema", () => {
-    const raw = JSON.stringify([
-      {
-        id: "nod_sched_1",
-        documentId: "doc_daily_1",
-        parentNodeId: null,
-        orderKey: "a0",
-        contentMarkdown: "- [ ] Standup",
-        contentText: "Standup",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: null,
-        sourceBindingId: null,
-        scheduledDate: "2026-11-27",
-        scheduledSlot: "morning",
-        scheduledStartMin: 540,
-        durationMin: 30,
-        recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,WE",
-        createdAt: "2026-11-27T00:00:00.000Z",
-        updatedAt: "2026-11-27T00:00:00.000Z",
-        deletedAt: null,
-      },
-    ]);
-    const parsed = parseJsonWithSchema(raw, outlineSnapshotSchema, []);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0]?.scheduledStartMin).toBe(540);
-    expect(parsed[0]?.recurrenceRule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
+  it("validates scheduledStartMin, dueTimeMin, tags, and custom RRULE strings against createTaskInputSchema", () => {
+    const valid = createTaskInputSchema.safeParse({
+      spaceId: "spc_daily",
+      title: "Standup",
+      scheduledDate: "2026-11-27",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      dueTimeMin: 1080,
+      durationMin: 30,
+      recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,WE",
+      tags: ["ops"],
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.scheduledStartMin).toBe(540);
+      expect(valid.data.dueTimeMin).toBe(1080);
+      expect(valid.data.recurrenceRule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
+      expect(valid.data.tags).toEqual(["ops"]);
+    }
 
-    const invalid = parseJsonWithSchema(
-      JSON.stringify([
-        {
-          id: "nod_bad",
-          documentId: "doc_daily_1",
-          parentNodeId: null,
-          orderKey: "a0",
-          contentMarkdown: "- [ ] Bad",
-          contentText: "Bad",
-          checked: false,
-          collapsed: false,
-          authorType: "human",
-          authorId: null,
-          sourceBindingId: null,
-          recurrenceRule: "NOT_AN_RRULE",
-          createdAt: "2026-11-27T00:00:00.000Z",
-          updatedAt: "2026-11-27T00:00:00.000Z",
-          deletedAt: null,
-        },
-      ]),
-      outlineSnapshotSchema,
-      null,
-    );
-    expect(invalid).toBeNull();
+    const invalid = createTaskInputSchema.safeParse({
+      spaceId: "spc_daily",
+      title: "Bad task",
+      recurrenceRule: "NOT_AN_RRULE",
+    });
+    expect(invalid.success).toBe(false);
   });
 
   it("preserves rejected or out-of-range quick syntax tokens in task title instead of silently deleting them", () => {
     const ref = new Date(2026, 10, 27);
-    const badDate = parseQuickTaskSyntax("Fix milestone @due:not-a-date @2026-02-31", ref);
+    const badDate = parseQuickTaskSyntax("Fix milestone @due:not-a-date @2026-02-31 #42", ref);
     expect(badDate.dueDate).toBeUndefined();
     expect(badDate.scheduledDate).toBeUndefined();
+    expect(badDate.tags).toBeUndefined();
     expect(badDate.title).toContain("@due:not-a-date");
     expect(badDate.title).toContain("@2026-02-31");
+    expect(badDate.title).toContain("#42");
 
     const badDuration = parseQuickTaskSyntax("Read spec 0h 9999m FREQ=BOGUS", ref);
     expect(badDuration.durationMin).toBeUndefined();
@@ -146,7 +141,7 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     expect(badDuration.title).toContain("FREQ=BOGUS");
   });
 
-  it("parses chrono-node NLP date/time phrases, analyzes all 4 timing quadrants, and enforces 7/8 day bucket boundaries", () => {
+  it("parses chrono-node NLP date/time phrases, analyzes all 4 quadrants, and enforces 7/8 day bucket boundaries", () => {
     const ref = new Date(2026, 10, 27, 9, 0, 0); // 2026-11-27 (Friday)
 
     const zhNlp = parseQuickTaskSyntax("评审系统架构 后天下午3点", ref);
@@ -160,21 +155,19 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     expect(enNlp.scheduledStartMin).toBe(15 * 60);
     expect(enNlp.title).toBe("Publish release notes");
 
-    // 7-day vs 8-day bucket boundary relative to todayIso = 2026-11-25
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe(
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe(
       "tomorrow",
     );
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-02" }, "2026-11-25")).toBe(
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-12-02" }, "2026-11-25")).toBe(
       "week",
     );
-    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-03" }, "2026-11-25")).toBe(
+    expect(classifyTaskBucket({ completedAt: null, scheduledDate: "2026-12-03" }, "2026-11-25")).toBe(
       "upcoming",
     );
 
-    // analyzeTaskTiming covers all 4 quadrants and forces deadlineStatus="none" when completed
     expect(
       analyzeTaskTiming(
-        { checked: false, scheduledDate: "2026-11-25", dueDate: "2026-11-24" },
+        { completedAt: null, scheduledDate: "2026-11-25", dueDate: "2026-11-24" },
         "2026-11-25",
       ),
     ).toEqual({
@@ -185,7 +178,7 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     });
 
     expect(
-      analyzeTaskTiming({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25"),
+      analyzeTaskTiming({ completedAt: null, scheduledDate: "2026-11-26" }, "2026-11-25"),
     ).toEqual({
       bucket: "tomorrow",
       deadlineStatus: "none",
@@ -194,7 +187,7 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     });
 
     expect(
-      analyzeTaskTiming({ checked: false, dueDate: "2026-11-28" }, "2026-11-25"),
+      analyzeTaskTiming({ completedAt: null, dueDate: "2026-11-28" }, "2026-11-25"),
     ).toEqual({
       bucket: "week",
       deadlineStatus: "due_soon",
@@ -202,9 +195,7 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
       quadrant: "due_only",
     });
 
-    expect(
-      analyzeTaskTiming({ checked: false }, "2026-11-25"),
-    ).toEqual({
+    expect(analyzeTaskTiming({ completedAt: null }, "2026-11-25")).toEqual({
       bucket: "anytime",
       deadlineStatus: "none",
       daysUntilDue: null,
@@ -213,7 +204,7 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
 
     expect(
       analyzeTaskTiming(
-        { checked: true, scheduledDate: "2026-11-25", dueDate: "2026-11-20" },
+        { completedAt: "2026-11-25T11:00:00.000Z", scheduledDate: "2026-11-25", dueDate: "2026-11-20" },
         "2026-11-25",
       ),
     ).toMatchObject({
@@ -223,7 +214,6 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
       quadrant: "scheduled_and_due",
     });
 
-    // computeNextRecurrenceDate falls back safely on invalid base date and supports RFC 5545 RRULE
     expect(computeNextRecurrenceDate("2026-11-27", "FREQ=WEEKLY;BYDAY=MO,WE")).toBe("2026-11-30");
     expect(computeNextRecurrenceDate("invalid-date", "daily")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });

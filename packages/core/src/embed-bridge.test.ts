@@ -38,9 +38,24 @@ describe("embed-bridge postMessage protocol & URL boundary validation", () => {
     const gotoAnchor = parseHostToInkadeMessage({
       protocol: INKADE_EMBED_PROTOCOL,
       type: "host.goto_anchor",
-      payload: { documentId: "doc_1", headingSlug: "architecture" },
+      payload: { documentId: "doc_1", headingSlug: "architecture", commentId: "cmt_1" },
     });
     expect(gotoAnchor?.type).toBe("host.goto_anchor");
+
+    const gotoTaskComment = parseHostToInkadeMessage({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "host.goto_anchor",
+      payload: { entityType: "task", entityId: "tsk_1", commentId: "cmt_2" },
+    });
+    expect(gotoTaskComment?.type).toBe("host.goto_anchor");
+
+    expect(
+      parseHostToInkadeMessage({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "host.goto_anchor",
+        payload: { commentId: "cmt_missing_target" },
+      }),
+    ).toBeNull();
 
     const themeChanged = parseHostToInkadeMessage({
       protocol: INKADE_EMBED_PROTOCOL,

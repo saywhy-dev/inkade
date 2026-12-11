@@ -5,6 +5,7 @@ import { enUSCommon } from "./common.ts";
 import { enUSControlUi } from "./control-ui.ts";
 import { enUSDesktop } from "./desktop.ts";
 import { enUSEditor } from "./editor.ts";
+import { enUSEntities } from "./entities.ts";
 import { mobileEnUS } from "./mobile.ts";
 import { enUSSettings } from "./settings.ts";
 import { enUSSync } from "./sync.ts";
@@ -21,6 +22,7 @@ export const enUS: InkadeTranslationSchema = {
   ...enUSAgent,
   ...enUSClipper,
   ...enUSControlUi,
+  ...enUSEntities,
   desktop: {
     ...enUSCommon.desktop,
     ...enUSDesktop.desktop,

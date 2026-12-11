@@ -1,34 +1,15 @@
-import type {
-  AttachmentId,
-  DocumentAssetId,
-  DocumentId,
-  HighlightCommentId,
-  HighlightId,
-  OutlineNodeId,
-  PdfAnnotationId,
-  SavedViewId,
-  SpaceId,
-  SpacePropertySchemaId,
-  TemplateId,
-} from "../ids.ts";
-import type { UserPreferencesPatch } from "../preferences.ts";
-import type { TaskScheduleSlot } from "../schedule.ts";
-import type { TaskPriority, TaskRecurrenceRule } from "../task-schemas.ts";
-import type { CreateDocumentInput, DocumentStatus, DocumentTriagePatch } from "./document.ts";
-import type {
-  CreateDocumentHighlightInput,
-  UpdateDocumentHighlightInput,
-} from "./highlights.ts";
-import type { OutlineBatchOperation, UpdateTaskInput } from "./outline.ts";
-import type { CreatePdfAnnotationInput, UpdatePdfAnnotationInput } from "./pdf.ts";
-import type { PropertyFieldDefinitionInput } from "./property-schema.ts";
-import type { CreateSavedViewInput, UpdateSavedViewInput } from "./saved-view.ts";
-import type { CreateSpaceInput, UpdateSpaceInput } from "./space.ts";
-import type { UpsertWorkspaceTagInput } from "./tag.ts";
-import type { CreateDocumentTemplateInput, UpdateDocumentTemplateInput } from "./template.ts";
+import type { DocumentId, EntityCommentId, SpaceId } from "../ids.ts";
+import {
+  PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
+  PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+} from "../protocol-lite.ts";
+import type { SyncMutationOp } from "./sync-ops.ts";
 
-export const SYNC_MIN_PROTOCOL_VERSION = 1 as const;
-export const SYNC_MAX_PROTOCOL_VERSION = 1 as const;
+export * from "./sync-ops.ts";
+
+export const SYNC_MIN_PROTOCOL_VERSION = 2 as const;
+export const SYNC_MAX_PROTOCOL_VERSION = 2 as const;
+export const SYNC_SCHEMA_VERSION = 2 as const;
 
 export const SYNC_MAX_PUSH_BATCH_SIZE = 100 as const;
 export const SYNC_MAX_BATCH_BYTES = 512 * 1024;
@@ -36,28 +17,9 @@ export const SYNC_OVERSIZE_ENTITY_BYTES = 400 * 1024;
 export const SYNC_BLOB_CHUNK_MAX_BYTES = 384 * 1024;
 export const SYNC_CHECKSUM_BUCKET_COUNT = 64 as const;
 
-export const SYNC_CLASS_A_ENTITY_TYPES = [
-  "workspace",
-  "space",
-  "document",
-  "outline_node",
-  "document_highlight",
-  "highlight_comment",
-  "document_template",
-  "saved_view",
-  "workspace_tag",
-  "space_property_schema",
-  "user_preferences",
-] as const;
-
-export const SYNC_CLASS_B_ENTITY_TYPES = [
-  "attachment_meta",
-  "document_asset",
-  "document_artifact",
-  "thread_binding",
-  "calendar_event",
-  "context_pack",
-] as const;
+export const SYNC_CLASS_A_ENTITY_TYPES = PROTOCOL_LITE_CLASS_A_ENTITY_TYPES;
+export const SYNC_CLASS_B_ENTITY_TYPES = PROTOCOL_LITE_CLASS_B_ENTITY_TYPES;
+export const SYNC_DERIVED_ENTITY_TYPES = ["entity_property_index"] as const;
 
 export const SYNC_ENTITY_TYPES = [
   ...SYNC_CLASS_A_ENTITY_TYPES,
@@ -65,6 +27,7 @@ export const SYNC_ENTITY_TYPES = [
 ] as const;
 
 export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
+export type SyncDerivedEntityType = (typeof SYNC_DERIVED_ENTITY_TYPES)[number];
 
 export const SYNC_CHANGELOG_OPS = ["put", "del"] as const;
 export type SyncChangelogOp = (typeof SYNC_CHANGELOG_OPS)[number];
@@ -86,194 +49,12 @@ export const SYNC_PULL_MODES = [
 ] as const;
 export type SyncPullMode = (typeof SYNC_PULL_MODES)[number];
 
-export type SyncOutlineBatchOperation =
-  | (Extract<OutlineBatchOperation, { readonly op: "create" }> & {
-      readonly id?: OutlineNodeId | undefined;
-      readonly explicitOrderKey?: string | undefined;
-    })
-  | Extract<OutlineBatchOperation, { readonly op: "update" }>
-  | (Extract<OutlineBatchOperation, { readonly op: "move" }> & {
-      readonly explicitOrderKey?: string | undefined;
-    })
-  | Extract<OutlineBatchOperation, { readonly op: "delete" }>;
-
-export interface SyncDailyAppendInput {
-  readonly contentMarkdown: string;
-  readonly noteMarkdown?: string | undefined;
-  readonly checked?: boolean | null | undefined;
-  readonly collapsed?: boolean | undefined;
-  readonly parentNodeId?: OutlineNodeId | null | undefined;
-  readonly orderKey?: string | undefined;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-}
-
-export type SyncUpsertSpaceInput = CreateSpaceInput | UpdateSpaceInput;
-export type SyncUpsertTemplateInput = CreateDocumentTemplateInput | UpdateDocumentTemplateInput;
-export type SyncUpsertSavedViewInput = CreateSavedViewInput | UpdateSavedViewInput;
-export type SyncPdfAnnotationUpsertInput = CreatePdfAnnotationInput | UpdatePdfAnnotationInput;
-
-export type SyncMutationOp =
-  | {
-      readonly kind: "document.create";
-      readonly entityId: DocumentId;
-      readonly dailyDate?: string | undefined;
-      readonly singletonKind?: "tasks_inbox" | undefined;
-      readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
-      readonly contentBlobSha256?: string | undefined;
-      readonly input: CreateDocumentInput;
-    }
-  | {
-      readonly kind: "document.update_content";
-      readonly entityId: DocumentId;
-      readonly baseVersion: number;
-      readonly contentMarkdown?: string | undefined;
-      readonly contentBlobSha256?: string | undefined;
-      readonly contentSha256: string;
-      readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
-    }
-  | {
-      readonly kind: "document.patch_meta";
-      readonly entityId: DocumentId;
-      readonly patch: {
-        readonly title?: string | undefined;
-        readonly icon?: string | null | undefined;
-        readonly docStatus?: DocumentStatus | null | undefined;
-        readonly spaceId?: SpaceId | undefined;
-        readonly pinned?: boolean | undefined;
-        readonly addTags?: readonly string[] | undefined;
-        readonly removeTags?: readonly string[] | undefined;
-        readonly propertiesPatch?: Readonly<Record<string, unknown>> | undefined;
-        readonly triagePatch?: DocumentTriagePatch | undefined;
-        readonly syncBacklinks?: boolean | undefined;
-      };
-    }
-  | { readonly kind: "document.trash"; readonly entityId: DocumentId }
-  | { readonly kind: "document.restore"; readonly entityId: DocumentId }
-  | {
-      readonly kind: "markdown_task.patch";
-      readonly entityId: DocumentId;
-      readonly selector: {
-        readonly blockKey: string;
-        readonly title: string;
-        readonly lineIndex?: number | undefined;
-      };
-      readonly patch: UpdateTaskInput;
-    }
-  | {
-      readonly kind: "outline.batch";
-      readonly entityId: DocumentId;
-      readonly dailyDate?: string | undefined;
-      readonly operations: readonly SyncOutlineBatchOperation[];
-    }
-  | {
-      readonly kind: "daily.append";
-      readonly entityId: string;
-      readonly date: string;
-      readonly nodeId: OutlineNodeId;
-      readonly input: SyncDailyAppendInput;
-    }
-  | {
-      readonly kind: "highlight.create";
-      readonly entityId: HighlightId;
-      readonly documentId: DocumentId;
-      readonly baseDocVersion: number;
-      readonly input: CreateDocumentHighlightInput;
-    }
-  | {
-      readonly kind: "highlight.patch";
-      readonly entityId: HighlightId;
-      readonly documentId: DocumentId;
-      readonly patch: UpdateDocumentHighlightInput;
-    }
-  | {
-      readonly kind: "highlight.delete";
-      readonly entityId: HighlightId;
-      readonly documentId: DocumentId;
-    }
-  | {
-      readonly kind: "highlight_comment.create";
-      readonly entityId: HighlightCommentId;
-      readonly highlightId: HighlightId;
-      readonly documentId: DocumentId;
-      readonly bodyMarkdown: string;
-    }
-  | {
-      readonly kind: "highlight_comment.delete";
-      readonly entityId: HighlightCommentId;
-      readonly highlightId: HighlightId;
-      readonly documentId: DocumentId;
-    }
-  | {
-      readonly kind: "space.upsert";
-      readonly entityId: SpaceId;
-      readonly input: SyncUpsertSpaceInput;
-    }
-  | {
-      readonly kind: "space.archive";
-      readonly entityId: SpaceId;
-      readonly archived: boolean;
-    }
-  | { readonly kind: "space.delete"; readonly entityId: SpaceId }
-  | {
-      readonly kind: "space_property_schema.upsert";
-      readonly entityId: SpacePropertySchemaId;
-      readonly spaceId?: SpaceId | undefined;
-      readonly templateId?: TemplateId | undefined;
-      readonly fields: readonly PropertyFieldDefinitionInput[];
-    }
-  | {
-      readonly kind: "document_template.upsert";
-      readonly entityId: TemplateId;
-      readonly input: SyncUpsertTemplateInput;
-    }
-  | { readonly kind: "document_template.delete"; readonly entityId: TemplateId }
-  | {
-      readonly kind: "saved_view.upsert";
-      readonly entityId: SavedViewId;
-      readonly input: SyncUpsertSavedViewInput;
-    }
-  | { readonly kind: "saved_view.delete"; readonly entityId: SavedViewId }
-  | {
-      readonly kind: "preferences.patch";
-      readonly entityId: string;
-      readonly patch: UserPreferencesPatch;
-    }
-  | {
-      readonly kind: "pdf_annotation.upsert";
-      readonly entityId: PdfAnnotationId;
-      readonly assetId: DocumentAssetId;
-      readonly documentId: DocumentId;
-      readonly noteNodeId?: OutlineNodeId | undefined;
-      readonly input: SyncPdfAnnotationUpsertInput;
-    }
-  | {
-      readonly kind: "pdf_annotation.delete";
-      readonly entityId: PdfAnnotationId;
-      readonly assetId: DocumentAssetId;
-      readonly documentId: DocumentId;
-    }
-  | {
-      readonly kind: "tag.upsert_meta";
-      readonly entityId: string;
-      readonly input: UpsertWorkspaceTagInput;
-    }
-  | {
-      readonly kind: "attachment.bind_document";
-      readonly entityId: AttachmentId;
-      readonly documentId: DocumentId;
-    };
-
 export interface SyncMutationEnvelope {
   readonly mutationId: string;
   readonly clientId: string;
   readonly clientSeq: number;
   readonly partitionKey: string;
+  readonly groupId?: string | undefined;
   readonly derivedFromMutationId?: string | undefined;
   readonly dependsOn?: readonly string[] | undefined;
   readonly createdAt: string;
@@ -305,7 +86,7 @@ export interface SyncDocumentMergeReviewMeta {
   readonly mergedRevisionId?: string | undefined;
   readonly mergedByAgentOrMultiSection: boolean;
   readonly autoMergedSections: number;
-  readonly orphanedHighlightIds: readonly HighlightId[];
+  readonly orphanedCommentIds: readonly EntityCommentId[];
   readonly serverLastEditedByType?: "human" | "agent" | undefined;
   readonly mergedAt: string;
 }
@@ -316,11 +97,11 @@ export interface SyncPushMutationResult {
   readonly entityType?: SyncEntityType | undefined;
   readonly entityId?: string | undefined;
   readonly canonicalEntityId?: string | undefined;
-  readonly canonicalDocumentId?: DocumentId | undefined;
   readonly newVersion?: number | undefined;
   readonly syncSeq?: number | undefined;
   readonly idempotentReplay?: boolean | undefined;
   readonly entity?: unknown;
+  readonly assignedFields?: Readonly<Record<string, unknown>> | undefined;
   readonly conflict?: SyncPushConflictDetail | undefined;
   readonly mergeReview?: SyncDocumentMergeReviewMeta | undefined;
   readonly warnings?: readonly string[] | undefined;
@@ -330,14 +111,19 @@ export interface SyncPushMutationResult {
 
 export interface SyncPushResponse {
   readonly protocolVersion: number;
+  readonly entityTypeManifestHash: string;
   readonly syncEpoch: string;
   readonly serverCurrentSeq: number;
   readonly results: readonly SyncPushMutationResult[];
 }
 
+export interface SyncPullCvrRootSlice {
+  readonly entityType: SyncEntityType;
+  readonly entityIds: readonly string[];
+}
+
 export interface SyncPullCvrRoots {
-  readonly spaceIds: readonly SpaceId[];
-  readonly documentIds: readonly DocumentId[];
+  readonly roots: readonly SyncPullCvrRootSlice[];
 }
 
 export interface SyncPullBucketFilter {
@@ -366,14 +152,22 @@ export interface SyncPullOversizeMeta {
   readonly kind?: string | undefined;
 }
 
+export interface SyncEntityChecksumMeta {
+  readonly entityType: SyncEntityType;
+  readonly entityId: string;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
+}
+
 export type SyncPullEntityRecord =
   | {
       readonly entityType: SyncEntityType;
       readonly entityId: string;
       readonly op: "put";
       readonly syncSeq: number;
+      readonly scopeRootType: SyncEntityType;
+      readonly scopeRootId: string;
       readonly spaceId?: SpaceId | null | undefined;
-      readonly documentId?: DocumentId | null | undefined;
       readonly oversize?: false | undefined;
       readonly data: unknown;
     }
@@ -382,8 +176,9 @@ export type SyncPullEntityRecord =
       readonly entityId: string;
       readonly op: "put";
       readonly syncSeq: number;
+      readonly scopeRootType: SyncEntityType;
+      readonly scopeRootId: string;
       readonly spaceId?: SpaceId | null | undefined;
-      readonly documentId?: DocumentId | null | undefined;
       readonly oversize: true;
       readonly contentUrl: string;
       readonly contentSha256: string;
@@ -395,12 +190,14 @@ export type SyncPullEntityRecord =
       readonly entityId: string;
       readonly op: "del";
       readonly syncSeq: number;
+      readonly scopeRootType: SyncEntityType;
+      readonly scopeRootId: string;
       readonly spaceId?: SpaceId | null | undefined;
-      readonly documentId?: DocumentId | null | undefined;
     };
 
 export interface SyncPullResponse {
   readonly protocolVersion: number;
+  readonly entityTypeManifestHash: string;
   readonly serverInstanceId: string;
   readonly syncEpoch: string;
   readonly serverCurrentSeq: number;
@@ -411,6 +208,7 @@ export interface SyncPullResponse {
     | "epoch_mismatch"
     | "seq_ahead_of_server"
     | "seq_pruned"
+    | "manifest_mismatch"
     | undefined;
   readonly entries: readonly SyncPullEntityRecord[];
   readonly hasMore: boolean;

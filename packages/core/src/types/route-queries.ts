@@ -10,10 +10,15 @@ import {
   documentArtifactIdSchema,
   documentAssetIdSchema,
   documentIdSchema,
-  highlightIdSchema,
+  entityCommentIdSchema,
+  entityPropertySchemaIdSchema,
+  focusSessionIdSchema,
   ingestWebhookIdSchema,
+  linkIdSchema,
   outlineNodeIdSchema,
   pdfAnnotationIdSchema,
+  projectIdSchema,
+  projectMilestoneIdSchema,
   projectRuleIdSchema,
   publicSiteIdSchema,
   rssFeedIdSchema,
@@ -21,15 +26,27 @@ import {
   shareLinkIdSchema,
   singleIdParamSchema,
   spaceIdSchema,
+  taskIdSchema,
+  taskReminderIdSchema,
   templateIdSchema,
   threadBindingIdSchema,
   wakeEventIdSchema,
+  workflowStateIdSchema,
 } from "../ids.ts";
 import { coercedBooleanSchema, emptyStringToUndefined } from "../normalizers.ts";
-import { bridgeSessionStatusSchema } from "../wake.ts";
+import { entityAttachmentRoleSchema } from "./attachment.ts";
 import { briefingRunStatusSchema } from "./briefing.ts";
-import { adeKindSchema, adeThreadStatusSchema, documentKindSchema } from "./common.ts";
+import {
+  adeKindSchema,
+  adeThreadStatusSchema,
+  documentKindSchema,
+  entityTypeSchema,
+} from "./common.ts";
+import { projectStatusSchema } from "./project.ts";
+import { propertySchemaScopeTypeSchema } from "./property-schema.ts";
 import { searchQueryInputSchema } from "./search.ts";
+import { contentTrustTierSchema } from "./trust.ts";
+import { workflowScopeTypeSchema } from "./workflow.ts";
 
 export const optionalBooleanQuerySchema = z.preprocess(
   emptyStringToUndefined,
@@ -40,15 +57,28 @@ export const listSpacesQuerySchema = z.object({
   includeArchived: optionalBooleanQuerySchema,
 });
 
+export const listProjectsQuerySchema = z.object({
+  spaceId: spaceIdSchema.optional(),
+  status: projectStatusSchema.optional(),
+  includeArchived: optionalBooleanQuerySchema,
+});
+
+export const listWorkflowStatesQuerySchema = z.object({
+  scopeType: workflowScopeTypeSchema.optional(),
+  scopeId: z.string().trim().min(1).max(128).optional(),
+});
+
 export const listDocumentsQuerySchema = z.object({
   spaceId: spaceIdSchema.optional(),
   kind: documentKindSchema.optional(),
+  trustTier: contentTrustTierSchema.optional(),
   tag: z.string().min(1).optional(),
   pinnedOnly: optionalBooleanQuerySchema,
   includeTrashed: optionalBooleanQuerySchema,
   trashedOnly: optionalBooleanQuerySchema,
   unreadOnly: optionalBooleanQuerySchema,
   q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
+  cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -67,16 +97,20 @@ export const revisionDiffQuerySchema = z.object({
 });
 
 export const listThreadBindingsQuerySchema = z.object({
-  documentId: documentIdSchema.optional(),
-  nodeId: outlineNodeIdSchema.optional(),
+  targetType: entityTypeSchema.optional(),
+  targetId: z.string().trim().min(1).max(160).optional(),
+  spaceId: spaceIdSchema.optional(),
   status: adeThreadStatusSchema.optional(),
 });
 
 export const searchRouteQuerySchema = z.object({
   q: searchQueryInputSchema.shape.q,
   spaceId: spaceIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  entityType: entityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
+  cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
@@ -100,7 +134,9 @@ export const setupOwnerBodySchema = z.object({
 });
 
 export const attachmentJsonBodySchema = z.object({
-  documentId: documentIdSchema.nullable().optional(),
+  entityType: entityTypeSchema.optional(),
+  entityId: z.string().trim().min(1).max(160).optional(),
+  role: entityAttachmentRoleSchema.optional(),
   filename: z.string().trim().min(1).max(255),
   mimeType: z.string().trim().min(1).max(160).default("application/octet-stream"),
   contentBase64: z.string().min(1),
@@ -112,7 +148,8 @@ export const attachmentExtractTextBodySchema = z.object({
 });
 
 export const listAttachmentsQuerySchema = z.object({
-  documentId: documentIdSchema.optional(),
+  entityType: entityTypeSchema.optional(),
+  entityId: z.string().trim().min(1).max(160).optional(),
   orphanOnly: optionalBooleanQuerySchema,
 });
 
@@ -132,12 +169,14 @@ export const listShareLinksQuerySchema = z.object({
   documentId: documentIdSchema.optional(),
 });
 
-export const spaceSchemaQuerySchema = z.object({
-  templateId: templateIdSchema.optional(),
+export const entityPropertySchemaQuerySchema = z.object({
+  entityType: entityTypeSchema.optional(),
+  scopeType: propertySchemaScopeTypeSchema.optional(),
+  scopeId: z.string().trim().min(1).max(128).optional(),
 });
 
 export const listBridgeSessionsQuerySchema = z.object({
-  status: bridgeSessionStatusSchema.optional(),
+  status: z.enum(["online", "offline"]).optional(),
   harnessName: z.string().trim().min(1).max(120).optional(),
   adeKind: adeKindSchema.optional(),
   includeOffline: optionalBooleanQuerySchema,
@@ -148,9 +187,10 @@ export const waitWakeEventsQuerySchema = z.object({
   externalThreadId: z.string().trim().min(1).max(300).optional(),
   workspacePath: z.string().trim().min(1).max(1000).optional(),
   bindingId: threadBindingIdSchema.optional(),
-  documentId: documentIdSchema.optional(),
+  targetType: entityTypeSchema.optional(),
+  targetId: z.string().trim().min(1).max(160).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
-  timeoutMs: z.coerce.number().int().min(0).max(30000).optional(),
+  timeoutMs: z.coerce.number().int().min(0).max(30_000).optional(),
   markDelivered: optionalBooleanQuerySchema,
 });
 
@@ -194,8 +234,16 @@ export const documentRevisionRestoreParamSchema = z.object({
   version: z.coerce.number().int().positive(),
 });
 export const spaceIdParamSchema = singleIdParamSchema(spaceIdSchema);
+export const taskIdParamSchema = singleIdParamSchema(taskIdSchema);
+export const projectIdParamSchema = singleIdParamSchema(projectIdSchema);
+export const milestoneIdParamSchema = singleIdParamSchema(projectMilestoneIdSchema);
+export const workflowStateIdParamSchema = singleIdParamSchema(workflowStateIdSchema);
+export const taskReminderIdParamSchema = singleIdParamSchema(taskReminderIdSchema);
+export const focusSessionIdParamSchema = singleIdParamSchema(focusSessionIdSchema);
+export const entityLinkIdParamSchema = singleIdParamSchema(linkIdSchema);
+export const entityCommentIdParamSchema = singleIdParamSchema(entityCommentIdSchema);
+export const entityPropertySchemaIdParamSchema = singleIdParamSchema(entityPropertySchemaIdSchema);
 export const outlineNodeIdParamSchema = singleIdParamSchema(outlineNodeIdSchema);
-export const highlightIdParamSchema = singleIdParamSchema(highlightIdSchema);
 export const documentArtifactIdParamSchema = singleIdParamSchema(documentArtifactIdSchema);
 export const attachmentIdParamSchema = singleIdParamSchema(attachmentIdSchema);
 export const apiTokenIdParamSchema = singleIdParamSchema(apiTokenIdSchema);

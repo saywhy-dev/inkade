@@ -1,24 +1,31 @@
 import { z } from "zod";
 import { slugifyTitle } from "./markdown/ast.ts";
 import { encodeUtf8 } from "./sync/utf8.ts";
-import { normalizeBaseUrl } from "./url.ts";
 import {
-  documentIdSchema,
+  projectIdSchema,
   savedViewIdSchema,
   spaceIdSchema,
   type ContextPackId,
-  type DocumentId,
+  type LinkId,
   type SpaceId,
   type WorkspaceId,
 } from "./ids.ts";
 import {
-  documentKindSchema,
+  contentTrustTierSchema,
+  entityRefSchema,
+  entityTypeSchema,
   type ContentTrustTier,
   type DocumentKind,
+  type EntityRef,
   type TokenScope,
 } from "./types/index.ts";
 
 export const DEFAULT_CONTEXT_PACK_MAX_TOKENS = 12_000;
+
+export const DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS = [
+  "owner_authored",
+  "agent_authored",
+] as const;
 
 export const contextPackSlugSchema = z
   .string()
@@ -31,13 +38,21 @@ export const contextPackSlugSchema = z
 
 export const contextPackRulesSchema = z.object({
   spaceIds: z.array(spaceIdSchema).max(50).optional(),
+  projectIds: z.array(projectIdSchema).max(50).optional(),
+  entityTypes: z.array(entityTypeSchema).max(30).optional(),
   savedViewId: savedViewIdSchema.nullable().optional(),
   recentDays: z.number().int().min(1).max(3650).nullable().optional(),
-  pinnedDocIds: z.array(documentIdSchema).max(100).optional(),
-  summaryOnlyDocIds: z.array(documentIdSchema).max(100).optional(),
-  excludedDocIds: z.array(documentIdSchema).max(100).optional(),
+  pinnedEntities: z.array(entityRefSchema).max(100).default([]),
+  summaryOnlyEntities: z.array(entityRefSchema).max(100).default([]),
+  excludedEntities: z.array(entityRefSchema).max(100).default([]),
   tags: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
-  allowedKinds: z.array(documentKindSchema).max(5).optional(),
+  includeLinkHops: z.union([z.literal(0), z.literal(1)]).default(0),
+  allowedTrustTiers: z
+    .array(contentTrustTierSchema)
+    .max(5)
+    .default([...DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS]),
+  includeOpenTasks: z.boolean().default(false),
+  includeRecentComments: z.boolean().default(false),
   excludeSystem: z.boolean().default(true),
 });
 export type ContextPackRules = z.infer<typeof contextPackRulesSchema>;
@@ -59,7 +74,7 @@ export const createContextPackInputSchema = z.object({
   slug: contextPackSlugSchema.optional(),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(500).default(""),
-  rules: contextPackRulesSchema.default({ excludeSystem: true }),
+  rules: contextPackRulesSchema.default(() => contextPackRulesSchema.parse({})),
   maxTokens: z.number().int().min(500).max(200_000).default(DEFAULT_CONTEXT_PACK_MAX_TOKENS),
 });
 export type CreateContextPackInput = z.input<typeof createContextPackInputSchema>;
@@ -74,10 +89,10 @@ export const updateContextPackInputSchema = z.object({
 });
 export type UpdateContextPackInput = z.infer<typeof updateContextPackInputSchema>;
 
-export interface ContextPackDocItem {
-  readonly docId: DocumentId;
+export interface ContextPackItem {
+  readonly target: EntityRef;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | null | undefined;
   readonly spaceId: SpaceId;
   readonly updatedAt: string;
   readonly pinned: boolean;
@@ -85,28 +100,37 @@ export interface ContextPackDocItem {
   readonly tokens: number;
   readonly content: string;
   readonly trustTier: ContentTrustTier;
+  readonly hop: 0 | 1;
+  readonly viaLinkId?: LinkId | null | undefined;
 }
 
 export type ContextPackBreakdownStatus =
   | "included"
   | "summary_only"
   | "truncated"
-  | "excluded";
+  | "excluded"
+  | "excluded_by_trust"
+  | "excluded_by_scope";
 
 export type ContextPackInclusionReason =
   | "pinned"
   | "rule"
+  | "link_hop"
   | "summary_only"
   | "excluded"
+  | "excluded_by_trust"
+  | "excluded_by_scope"
   | "truncated_budget";
 
-export interface ContextPackDocBreakdownItem {
-  readonly docId: DocumentId;
+export interface ContextPackBreakdownItem {
+  readonly target: EntityRef;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | null | undefined;
   readonly spaceId: SpaceId;
   readonly tokens: number;
   readonly trustTier: ContentTrustTier;
+  readonly hop: 0 | 1;
+  readonly viaLinkId?: LinkId | null | undefined;
   readonly inclusionReason: ContextPackInclusionReason;
   readonly status: ContextPackBreakdownStatus;
 }
@@ -119,9 +143,26 @@ export interface RenderedContextPack {
   readonly truncated: boolean;
   readonly omittedCount: number;
   readonly truncatedCount: number;
-  readonly breakdown: readonly ContextPackDocBreakdownItem[];
-  readonly items: readonly ContextPackDocItem[];
+  readonly breakdown: readonly ContextPackBreakdownItem[];
+  readonly items: readonly ContextPackItem[];
   readonly renderedMarkdown: string;
+}
+
+/**
+ * Checks whether a candidate entity's `trustTier` is allowed under `ContextPackRules`,
+ * defaulting strictly to `DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS`.
+ */
+export function isContextPackTrustAllowed(
+  trustTier: ContentTrustTier,
+  rules: Pick<ContextPackRules, "allowedTrustTiers">,
+): boolean {
+  const allowlist = rules.allowedTrustTiers ?? DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS;
+  return allowlist.includes(trustTier);
+}
+
+/** Canonical lookup key for `EntityRef` sets inside Context Pack assembly. */
+export function formatContextPackEntityKey(target: EntityRef): string {
+  return `${target.entityType}:${target.entityId}`;
 }
 
 function fnv1a32Hex(input: string): string {
@@ -190,7 +231,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
       permission: "write",
       spaceIds: "*",
       includeDescendants: true,
-      allowedKinds: ["outline"],
+      allowedEntityTypes: ["document", "outline_node", "task"],
       denyHardDelete: true,
     },
     quietAutonomy: true,
@@ -228,7 +269,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
       permission: "append",
       spaceIds: "*",
       includeDescendants: true,
-      allowedKinds: ["clip", "article"],
+      allowedEntityTypes: ["document", "entity_tag", "entity_comment"],
       denyHardDelete: true,
     },
     quietAutonomy: true,
@@ -258,139 +299,3 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     ],
   },
 ];
-
-export const CONNECT_HOST_KINDS = [
-  "claude_code",
-  "cursor",
-  "codex",
-  "antigravity",
-  "copilot",
-  "opencode",
-  "pi",
-  "bb_paseo",
-  "http_url",
-] as const;
-export type ConnectHostKind = (typeof CONNECT_HOST_KINDS)[number];
-
-export interface HostConnectDescriptor {
-  readonly harnessName: string;
-  readonly formatConfig: (ctx: {
-    readonly mcpUrl: string;
-    readonly token: string;
-    readonly name: string;
-  }) => string;
-}
-
-const formatMcpServersJson = (entry: Record<string, unknown>, name: string): string =>
-  JSON.stringify({ mcpServers: { [name]: entry } }, null, 2);
-
-const formatHttpMcpServerConfig = ({
-  mcpUrl,
-  token,
-  name,
-}: {
-  readonly mcpUrl: string;
-  readonly token: string;
-  readonly name: string;
-}): string =>
-  formatMcpServersJson(
-    {
-      type: "http",
-      url: mcpUrl,
-      headers: { Authorization: `Bearer ${token}` },
-    },
-    name,
-  );
-
-export const HOST_CONNECT_REGISTRY: Readonly<Record<ConnectHostKind, HostConnectDescriptor>> = {
-  claude_code: {
-    harnessName: "claude-code",
-    formatConfig: ({ mcpUrl, token, name }) =>
-      `claude mcp add --transport http ${name} ${mcpUrl} --header "Authorization: Bearer ${token}"`,
-  },
-  cursor: {
-    harnessName: "cursor",
-    formatConfig: ({ mcpUrl, token, name }) =>
-      formatMcpServersJson(
-        { url: mcpUrl, headers: { Authorization: `Bearer ${token}` } },
-        name,
-      ),
-  },
-  codex: {
-    harnessName: "codex",
-    formatConfig: ({ mcpUrl, token, name }) =>
-      [
-        `[mcp_servers.${name}]`,
-        `url = "${mcpUrl}"`,
-        `http_headers = { Authorization = "Bearer ${token}" }`,
-      ].join("\n"),
-  },
-  antigravity: {
-    harnessName: "antigravity",
-    formatConfig: ({ mcpUrl, token, name }) =>
-      formatMcpServersJson(
-        { serverUrl: mcpUrl, headers: { Authorization: `Bearer ${token}` } },
-        name,
-      ),
-  },
-  copilot: { harnessName: "copilot", formatConfig: formatHttpMcpServerConfig },
-  opencode: {
-    harnessName: "opencode",
-    formatConfig: ({ mcpUrl, token, name }) =>
-      JSON.stringify(
-        {
-          $schema: "https://opencode.ai/config.json",
-          mcp: {
-            [name]: {
-              type: "remote",
-              url: mcpUrl,
-              headers: { Authorization: `Bearer ${token}` },
-            },
-          },
-        },
-        null,
-        2,
-      ),
-  },
-  pi: { harnessName: "pi", formatConfig: formatHttpMcpServerConfig },
-  bb_paseo: { harnessName: "any", formatConfig: formatHttpMcpServerConfig },
-  http_url: {
-    harnessName: "any",
-    formatConfig: ({ mcpUrl }) => mcpUrl,
-  },
-};
-
-export function connectHostToHarnessName(host: ConnectHostKind): string {
-  return HOST_CONNECT_REGISTRY[host].harnessName;
-}
-
-export function buildHostConnectConfig(options: {
-  readonly host: ConnectHostKind;
-  readonly baseUrl: string;
-  readonly token: string;
-  readonly serverName?: string | undefined;
-}): string {
-  const cleanBase = normalizeBaseUrl(options.baseUrl);
-  const mcpUrl = `${cleanBase}/mcp`;
-  const token = options.token || "<YOUR_INKADE_TOKEN>";
-  const name = options.serverName?.trim() || "inkade";
-  return HOST_CONNECT_REGISTRY[options.host].formatConfig({ mcpUrl, token, name });
-}
-
-export interface ConnectPingStatus {
-  readonly ok: boolean;
-  readonly serverVersion: string;
-  readonly mcpEndpoint: string;
-  readonly totalTools: number;
-  readonly principalKind: "user" | "token";
-  readonly activeTokensCount: number;
-  readonly contextPacksCount: number;
-  readonly recentMcpCalls: readonly {
-    readonly id: string;
-    readonly action: string;
-    readonly resource: string;
-    readonly decision: "allowed" | "denied";
-    readonly tokenName: string | null;
-    readonly createdAt: string;
-  }[];
-}

@@ -156,6 +156,10 @@ export function evaluateProjectScopeRule(
       if (!target || !pattern) return false;
       return matchGlob(pattern, target);
     }
+    default: {
+      const _exhaustive: never = rule.matchType;
+      return _exhaustive;
+    }
   }
 }
 

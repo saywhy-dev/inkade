@@ -146,6 +146,11 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "packages/core/src/entity-registry.ts",
+      "role": "core-entity-registry",
+      "renameCoverage": "entity-tag-registry-declaration"
+    },
+    {
       "file": "packages/core/src/scope.ts",
       "role": "core-scope",
       "renameCoverage": "scope-tag-allowlist"
@@ -154,11 +159,6 @@
       "file": "packages/core/src/sync/scope-hash.ts",
       "role": "core-sync-scope-hash",
       "renameCoverage": "scope-tag-allowlist"
-    },
-    {
-      "file": "packages/core/src/types/highlights.ts",
-      "role": "core-types",
-      "renameCoverage": "highlight-projection"
     },
     {
       "file": "packages/core/src/types/scope.ts",

@@ -1,4 +1,17 @@
 import type { InkadeErrorCode } from "../errors.ts";
+import {
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+} from "../types/sync.ts";
+
+export const SYNC_REBOOTSTRAP_REASONS = [
+  "epoch_mismatch",
+  "seq_ahead_of_server",
+  "seq_pruned",
+  "manifest_mismatch",
+] as const;
+
+export type SyncRebootstrapReason = (typeof SYNC_REBOOTSTRAP_REASONS)[number];
 
 /**
  * Exhaustive set of wire error codes emitted by `POST /api/v1/sync/push` mutation results.
@@ -53,4 +66,20 @@ export const SYNC_PERMANENT_REJECTION_ERROR_CODES = new Set<SyncPushErrorCode>([
 
 export function isPermanentSyncRejectionCode(code: string | undefined | null): boolean {
   return typeof code === "string" && SYNC_PERMANENT_REJECTION_ERROR_CODES.has(code as SyncPushErrorCode);
+}
+
+/**
+ * Negotiates the highest mutually supported sync protocol version in `[minVersion, maxVersion]`,
+ * strictly hard-rejecting V1-only clients when `SYNC_MIN_PROTOCOL_VERSION === 2`.
+ */
+export function negotiateSyncProtocolVersion(
+  minVersion: number,
+  maxVersion: number,
+): number | null {
+  if (!Number.isInteger(minVersion) || !Number.isInteger(maxVersion) || minVersion > maxVersion) {
+    return null;
+  }
+  const overlapMin = Math.max(minVersion, SYNC_MIN_PROTOCOL_VERSION);
+  const overlapMax = Math.min(maxVersion, SYNC_MAX_PROTOCOL_VERSION);
+  return overlapMin <= overlapMax ? overlapMax : null;
 }

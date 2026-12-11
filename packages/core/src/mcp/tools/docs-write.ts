@@ -10,7 +10,6 @@ import {
   documentStatusSchema,
   scaffoldSectionInputSchema,
   sectionPatchModeSchema,
-  spacePropertySchemaFieldsArraySchema,
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
@@ -29,6 +28,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     whenToUse:
       "Create a doc, update by ID, or idempotently sync by `(spaceId, slug)`. Prefer `patch_document_section` for partial edits.",
     requiredPermission: "write",
+    requiredEntityTypes: ["document"],
     actionCategory: "write",
     mutating: true,
     idempotentHint: true,
@@ -56,7 +56,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       contentMarkdown: z.string().optional().describe("Canonical Markdown body."),
       tags: z.array(z.string().trim().min(1)).optional().describe("Full tag list (no '#')."),
       sourceUrl: z.string().url().nullable().optional().describe("Source HTTP(S) URL."),
-      properties: mcpGenericRecordSchema.nullable().optional().describe("Space-schema property map."),
+      properties: mcpGenericRecordSchema.nullable().optional().describe("Property schema map."),
       pinned: z.boolean().optional().describe("Pin state."),
       expectedVersion: z.number().int().positive().optional().describe("Optimistic lock version on update."),
       changeSummary: z.string().trim().max(500).nullable().optional().describe("Revision summary."),
@@ -78,7 +78,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       "Create an article skeleton with `inkade-pending` placeholders for progressive section authoring.",
     whenToUse: "Publish report outline first, then fill each block via `patch_document_section(targetPendingId)`.",
     requiredPermission: "write",
-    requiredKinds: ["article"],
+    requiredEntityTypes: ["document"],
     actionCategory: "write",
     mutating: true,
     openWorldHint: false,
@@ -91,7 +91,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       bindingId: threadBindingIdSchema
         .optional()
         .describe(`Linked ADE thread binding ID (${ID_PREFIXES.threadBinding}_*).`),
-      properties: mcpGenericRecordSchema.nullable().optional().describe("Space-schema properties."),
+      properties: mcpGenericRecordSchema.nullable().optional().describe("Entity property schema properties."),
       pinned: z.boolean().default(false).describe("Pin on create (default false)."),
       sections: z.array(scaffoldSectionInputSchema).min(1).max(50).describe("Ordered section skeletons (1–50)."),
       returnContent: z.boolean().default(false).describe("Echo `contentMarkdown` (default false)."),
@@ -111,6 +111,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       "Surgically patch one heading (`headingPath`) or replace an `inkade-pending` block (`targetPendingId`); returns compact receipt.",
     whenToUse: "Preferred edit tool for long articles and scaffolded pending blocks.",
     requiredPermission: "write",
+    requiredEntityTypes: ["document"],
     actionCategory: "write",
     mutating: true,
     openWorldHint: false,
@@ -150,6 +151,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     description: "Move an authorized document to trash (reversible soft delete).",
     whenToUse: "Soft-delete an obsolete document without permanent loss.",
     requiredPermission: "write",
+    requiredEntityTypes: ["document"],
     actionCategory: "remove",
     mutating: true,
     destructiveHint: true,
@@ -170,7 +172,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     description: "Fetch and extract a public HTTP(S) URL into a clean Markdown clip document.",
     whenToUse: "Save a web reference URL cleanly with optional image mirroring.",
     requiredPermission: "write",
-    requiredKinds: ["clip"],
+    requiredEntityTypes: ["document"],
     actionCategory: "write",
     mutating: true,
     openWorldHint: true,
@@ -190,32 +192,6 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     },
   }),
 
-  upsert_space_schema: defineToolDefinition({
-    mcpName: "upsert_space_schema",
-    title: "Upsert Space Property Schema",
-    toolset: "docs",
-    description:
-      "Create or replace typed property columns for a Space (or Template), powering PowerTable and inkade-view.",
-    whenToUse:
-      "Define or update structured fields (text, number, select, multi_select, date, checkbox, url, relation_doc).",
-    requiredPermission: "write",
-    actionCategory: "write",
-    mutating: true,
-    idempotentHint: true,
-    openWorldHint: false,
-    inputShape: {
-      spaceId: mcpSpaceRefSchema,
-      templateId: templateIdSchema
-        .nullable()
-        .optional()
-        .describe(`Template ID (${ID_PREFIXES.template}_*; admin only) or null.`),
-      fields: spacePropertySchemaFieldsArraySchema.describe("Ordered list of property field definitions."),
-    },
-    outputShape: {
-      schema: mcpGenericRecordSchema,
-    },
-  }),
-
   create_from_template: defineToolDefinition({
     mcpName: "create_from_template",
     title: "Create from Template",
@@ -223,6 +199,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     description: "Instantiate a document or populate a Daily outline from a saved template.",
     whenToUse: `Create standardized specs, reports, or daily structures from a \`${ID_PREFIXES.template}_*\` template.`,
     requiredPermission: "write",
+    requiredEntityTypes: ["document"],
     actionCategory: "write",
     mutating: true,
     openWorldHint: false,

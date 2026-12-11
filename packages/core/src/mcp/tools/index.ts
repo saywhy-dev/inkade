@@ -1,23 +1,33 @@
 import type { z } from "zod";
-import { ADE_MCP_TOOL_DEFINITIONS, manageThreadBindingStrictSchema, type ManageThreadBindingStrictInput } from "./ade.ts";
+import {
+  ADE_MCP_TOOL_DEFINITIONS,
+  manageThreadBindingStrictSchema,
+  type ManageThreadBindingStrictInput,
+} from "./ade.ts";
 import { ADMIN_MCP_TOOL_DEFINITIONS } from "./admin.ts";
 import {
   ARTIFACTS_MCP_TOOL_DEFINITIONS,
   upsertDocumentArtifactStrictSchema,
   type UpsertDocumentArtifactStrictInput,
 } from "./artifacts.ts";
+import { COMMENTS_MCP_TOOL_DEFINITIONS } from "./comments.ts";
 import { CORE_MCP_TOOL_DEFINITIONS } from "./core.ts";
 import { DOCS_READ_MCP_TOOL_DEFINITIONS } from "./docs-read.ts";
 import { DOCS_WRITE_MCP_TOOL_DEFINITIONS } from "./docs-write.ts";
-import { HIGHLIGHTS_MCP_TOOL_DEFINITIONS } from "./highlights.ts";
+import { ENTITIES_MCP_TOOL_DEFINITIONS } from "./entities.ts";
 import { OUTLINE_MCP_TOOL_DEFINITIONS } from "./outline.ts";
+import { PROJECTS_MCP_TOOL_DEFINITIONS } from "./projects.ts";
+import { TASKS_MCP_TOOL_DEFINITIONS } from "./tasks.ts";
 
 export const INKADE_TOOL_DEFINITIONS_BY_NAME = {
   ...CORE_MCP_TOOL_DEFINITIONS,
   ...DOCS_READ_MCP_TOOL_DEFINITIONS,
   ...DOCS_WRITE_MCP_TOOL_DEFINITIONS,
   ...OUTLINE_MCP_TOOL_DEFINITIONS,
-  ...HIGHLIGHTS_MCP_TOOL_DEFINITIONS,
+  ...TASKS_MCP_TOOL_DEFINITIONS,
+  ...PROJECTS_MCP_TOOL_DEFINITIONS,
+  ...COMMENTS_MCP_TOOL_DEFINITIONS,
+  ...ENTITIES_MCP_TOOL_DEFINITIONS,
   ...ADE_MCP_TOOL_DEFINITIONS,
   ...ARTIFACTS_MCP_TOOL_DEFINITIONS,
   ...ADMIN_MCP_TOOL_DEFINITIONS,

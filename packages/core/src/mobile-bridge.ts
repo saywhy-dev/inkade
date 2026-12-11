@@ -26,12 +26,14 @@ import {
   type TypesetPreset,
   type UiSkinIdPref,
 } from "./preferences.ts";
-import { taskPrioritySchema } from "./task-schemas.ts";
 import {
   adeKindSchema,
   adeThreadStatusSchema,
+  commentAnchorKindSchema,
+  commentColorSchema,
+  commentStatusSchema,
   documentKindSchema,
-  highlightColorSchema,
+  entityTypeSchema,
   outlineBatchOperationSchema,
 } from "./types/index.ts";
 
@@ -96,37 +98,11 @@ export type MobileSelectionIntent = (typeof MOBILE_SELECTION_INTENTS)[number];
 export const mobileSelectionIntentSchema = z.enum(MOBILE_SELECTION_INTENTS);
 
 export const MOBILE_EDITOR_COMMANDS = [
-  "bold",
-  "italic",
-  "strike",
-  "code",
-  "heading1",
-  "heading2",
-  "heading3",
-  "bulletList",
-  "orderedList",
-  "taskList",
-  "blockquote",
-  "codeBlock",
-  "horizontalRule",
-  "insert_date",
-  "insert_table",
-  "insert_callout",
-  "toggle_highlight",
-  "insert_divider",
-  "backspace",
-  "insert_newline",
-  "edit_link",
-  "indent",
-  "outdent",
-  "moveUp",
-  "moveDown",
-  "zoomIn",
-  "zoomOut",
-  "undo",
-  "redo",
-  "blur",
-  "focus",
+  "bold", "italic", "strike", "code", "heading1", "heading2", "heading3",
+  "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule",
+  "insert_date", "insert_table", "insert_callout", "toggle_highlight", "insert_divider",
+  "backspace", "insert_newline", "edit_link", "indent", "outdent",
+  "moveUp", "moveDown", "zoomIn", "zoomOut", "undo", "redo", "blur", "focus",
 ] as const;
 export type MobileEditorCommand = (typeof MOBILE_EDITOR_COMMANDS)[number];
 export const mobileEditorCommandSchema = z.enum(MOBILE_EDITOR_COMMANDS);
@@ -156,13 +132,15 @@ export type MobileCanvasThreadBindingSummary = z.infer<
   typeof mobileCanvasThreadBindingSummarySchema
 >;
 
-export const mobileCanvasHighlightSummarySchema = z.object({
+export const mobileCanvasCommentSummarySchema = z.object({
   id: z.string().min(1),
-  quote: z.string().min(1),
-  color: highlightColorSchema,
-  noteMarkdown: z.string(),
+  anchorKind: commentAnchorKindSchema.default("text_quote"),
+  quote: z.string().nullable().optional(),
+  color: commentColorSchema,
+  bodyMarkdown: z.string(),
+  status: commentStatusSchema.default("open"),
 });
-export type MobileCanvasHighlightSummary = z.infer<typeof mobileCanvasHighlightSummarySchema>;
+export type MobileCanvasCommentSummary = z.infer<typeof mobileCanvasCommentSummarySchema>;
 
 export const mobileCanvasOutlineNodeSummarySchema = z.object({
   id: z.string().min(1),
@@ -176,9 +154,6 @@ export const mobileCanvasOutlineNodeSummarySchema = z.object({
   collapsed: z.boolean().default(false),
   authorType: z.enum(["human", "agent"]).optional(),
   sourceBindingId: z.string().min(1).nullable().optional(),
-  priority: taskPrioritySchema.nullable().optional(),
-  scheduledDate: z.string().nullable().optional(),
-  dueDate: z.string().nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
   deletedAt: z.string().nullable().optional(),
@@ -249,7 +224,7 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     theme: mobileCanvasThemePayloadSchema,
     mode: mobileCanvasModeSchema,
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).default([]),
-    highlights: z.array(mobileCanvasHighlightSummarySchema).default([]),
+    comments: z.array(mobileCanvasCommentSummarySchema).default([]),
     outlineNodes: z.array(mobileCanvasOutlineNodeSummarySchema).optional(),
   }),
   z.object({
@@ -264,7 +239,7 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     version: z.number().int().positive(),
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).optional(),
-    highlights: z.array(mobileCanvasHighlightSummarySchema).optional(),
+    comments: z.array(mobileCanvasCommentSummarySchema).optional(),
     outlineNodes: z.array(mobileCanvasOutlineNodeSummarySchema).optional(),
   }),
   z.object({
@@ -384,7 +359,9 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("open_marginalia_sheet"),
     documentId: z.string().min(1),
-    highlightId: z.string().min(1).optional(),
+    entityType: entityTypeSchema.optional(),
+    entityId: z.string().min(1).optional(),
+    commentId: z.string().min(1).optional(),
   }),
   z.object({
     kind: z.literal("outline_batch"),
@@ -405,72 +382,3 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
 ]);
 export type MobileCanvasToHostMessage = z.infer<typeof mobileCanvasToHostMessageSchema>;
 export type MobileCanvasToHostMessageInput = z.input<typeof mobileCanvasToHostMessageSchema>;
-
-function unwrapBridgePayload(raw: unknown): unknown {
-  if (typeof raw === "string") {
-    try {
-      return JSON.parse(raw) as unknown;
-    } catch {
-      return null;
-    }
-  }
-  return raw;
-}
-
-/**
- * Validates an incoming host-to-WebView canvas message at the bridge boundary.
- */
-export function parseMobileHostMessage(raw: unknown): MobileHostToCanvasMessage | null {
-  const parsed = mobileHostToCanvasMessageSchema.safeParse(unwrapBridgePayload(raw));
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Validates an incoming WebView-to-host canvas message at the RN bridge boundary.
- */
-export function parseMobileCanvasMessage(raw: unknown): MobileCanvasToHostMessage | null {
-  const parsed = mobileCanvasToHostMessageSchema.safeParse(unwrapBridgePayload(raw));
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Single trusted transport for canvas-to-host messages.
- */
-export interface MobileCanvasMessageSink {
-  readonly postMessage: (payload: string) => void;
-}
-
-let registeredCanvasSink: MobileCanvasMessageSink | null = null;
-
-/**
- * Installs the one transport every canvas surface (`mobile-editor` HUD, reader stages, embedded
- * `inkade-view` blocks) must post through. Hosts register the native WebView bridge once per
- * canvas page mount and clear it on unmount, so no surface ever reaches into
- * `window.ReactNativeWebView` behind the session-token boundary.
- */
-export function registerMobileCanvasMessageSink(sink: MobileCanvasMessageSink | null): void {
-  registeredCanvasSink = sink;
-}
-
-/**
- * Posts a `MobileCanvasToHostMessage` through the registered sink (or the explicit override used
- * by host adapters and unit tests). Returns `false` when no canvas host is attached, which is the
- * normal case for desktop/web rendering of the same editor blocks.
- */
-export function postMobileCanvasBridgeMessage(
-  message: MobileCanvasToHostMessageInput,
-  sink?: MobileCanvasMessageSink | null,
-): boolean {
-  const target = sink ?? registeredCanvasSink;
-  if (!target) return false;
-  try {
-    target.postMessage(JSON.stringify(message));
-    return true;
-  } catch {
-    /* Host teardown or a rejected sink must never throw inside a UI event handler. */
-    return false;
-  }
-}
-
-export const MOBILE_CAPTURE_TARGETS = ["daily", "inbox", "clip"] as const;
-export type MobileCaptureTarget = (typeof MOBILE_CAPTURE_TARGETS)[number];

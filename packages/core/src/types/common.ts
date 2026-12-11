@@ -1,8 +1,37 @@
 import { z } from "zod";
 import { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind } from "../hosts.ts";
 import { isValidDailyDate } from "../ids.ts";
+import {
+  PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
+  PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+} from "../protocol-lite.ts";
 
 export { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind };
+
+export const CORE_ENTITY_TYPES = [
+  ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
+  ...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+  "entity_property_index",
+] as const;
+export type EntityType = (typeof CORE_ENTITY_TYPES)[number];
+export const entityTypeSchema = z.enum(CORE_ENTITY_TYPES);
+
+export const entityRefSchema = z.object({
+  entityType: entityTypeSchema,
+  entityId: z.string().trim().min(1).max(160),
+});
+export interface EntityRef {
+  readonly entityType: EntityType;
+  readonly entityId: string;
+}
+
+export type EntityTypePattern = EntityType | "*" | "custom:*" | `custom:${string}`;
+export const entityTypePatternSchema = z.union([
+  entityTypeSchema,
+  z.literal("*"),
+  z.literal("custom:*"),
+  z.templateLiteral(["custom:", z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)]),
+]);
 
 export const DOCUMENT_KINDS = ["outline", "article", "clip"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
@@ -24,6 +53,8 @@ export const ADE_THREAD_STATUSES = [
   "completed",
   "failed",
   "archived",
+  "canceled",
+  "expired",
 ] as const;
 export type AdeThreadStatus = (typeof ADE_THREAD_STATUSES)[number];
 export const adeThreadStatusSchema = z.enum(ADE_THREAD_STATUSES);

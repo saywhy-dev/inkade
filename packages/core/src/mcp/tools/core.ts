@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ID_PREFIXES } from "../../ids.ts";
+import { ID_PREFIXES, documentIdSchema } from "../../ids.ts";
 import { DOCUMENT_KINDS, documentKindSchema } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
@@ -95,6 +95,10 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
         .optional()
         .describe("Color token for leaf Space (e.g. 'emerald')."),
       defaultKind: documentKindSchema.optional().describe(`Default doc kind: ${DOCUMENT_KINDS_LABEL}.`),
+      guidanceDocId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Owner-attested guidance Doc ID (${ID_PREFIXES.document}_*) or null.`),
       sortOrder: z
         .number()
         .int()
@@ -130,6 +134,10 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
       icon: z.string().trim().min(1).max(64).nullable().optional().describe("Icon name or null to clear."),
       color: z.string().trim().min(1).max(32).nullable().optional().describe("Color token or null to clear."),
       defaultKind: documentKindSchema.nullable().optional().describe("Default doc kind or null to clear."),
+      guidanceDocId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Owner-attested guidance Doc ID (${ID_PREFIXES.document}_*) or null.`),
       sortOrder: z.number().int().optional().describe("Sibling sort weight."),
     },
     outputShape: {

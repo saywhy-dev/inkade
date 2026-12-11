@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DocumentKind, TokenPermission } from "../types/index.ts";
+import type { EntityType, TokenPermission } from "../types/index.ts";
 import { mcpOutputObject } from "./schemas.ts";
 import type { McpToolset } from "./toolsets.ts";
 
@@ -31,7 +31,7 @@ export interface InkadeToolDefinition<
   readonly description: string;
   readonly whenToUse: string;
   readonly requiredPermission: TokenPermission;
-  readonly requiredKinds?: readonly DocumentKind[] | undefined;
+  readonly requiredEntityTypes?: readonly EntityType[] | undefined;
   readonly actionCategory: InkadeToolActionCategory;
   readonly mutating: boolean;
   readonly inputShape: TShape;
@@ -51,7 +51,7 @@ export function defineToolDefinition<
   readonly description: string;
   readonly whenToUse: string;
   readonly requiredPermission: TokenPermission;
-  readonly requiredKinds?: readonly DocumentKind[] | undefined;
+  readonly requiredEntityTypes?: readonly EntityType[] | undefined;
   readonly actionCategory: InkadeToolActionCategory;
   readonly mutating: boolean;
   readonly inputShape: TShape;
@@ -72,7 +72,7 @@ export function defineToolDefinition<
     description: spec.description,
     whenToUse: spec.whenToUse,
     requiredPermission: spec.requiredPermission,
-    ...(spec.requiredKinds ? { requiredKinds: spec.requiredKinds } : {}),
+    ...(spec.requiredEntityTypes ? { requiredEntityTypes: spec.requiredEntityTypes } : {}),
     actionCategory: spec.actionCategory,
     mutating: spec.mutating,
     inputShape: spec.inputShape,

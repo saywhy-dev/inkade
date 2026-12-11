@@ -2,16 +2,24 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import {
   asDocumentId,
-  asOutlineNodeId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
   asWorkspaceId,
-  buildDailyActivityGrid,
+} from "../ids.ts";
+import type {
+  DocumentSummary,
+  RelatedDocumentHit,
+  Space,
+} from "../types/index.ts";
+import { buildDailyActivityGrid, extractLocalIsoDate } from "./daily-activity-grid.ts";
+import {
   buildHighlightSegments,
   buildMatchingSpaceIds,
   classifyTaskDateTone,
   computeTaskProjectionStats,
   computeTomorrowMorningIso,
-  extractLocalIsoDate,
   filterAndSortLibraryDocuments,
   formatHighlightSegmentsAsMarkdown,
   getDocumentInboxSnoozedUntil,
@@ -30,11 +38,8 @@ import {
   resolveInboxSpaceId,
   selectResurfacingCandidates,
   tagMatchesHierarchyFilter,
-  type DocumentSummary,
-  type RelatedDocumentHit,
-  type Space,
-  type WorkspaceTaskItem,
-} from "../index.ts";
+  type TaskProjectionItem,
+} from "./index.ts";
 
 const WS_ID = asWorkspaceId("ws_proj");
 const SPC_INBOX = asSpaceId("spc_inbox");
@@ -69,55 +74,65 @@ function makeDoc(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
 function makeTask(
   overrides: {
     readonly id?: string;
-    readonly docId?: string;
     readonly spaceId?: ReturnType<typeof asSpaceId>;
-    readonly checked?: boolean | null;
+    readonly projectId?: ReturnType<typeof asProjectId> | null;
+    readonly statusId?: ReturnType<typeof asWorkflowStateId>;
+    readonly statusCategory?: "backlog" | "unstarted" | "started" | "completed" | "canceled";
     readonly scheduledDate?: string | null;
     readonly dueDate?: string | null;
-    readonly dailyDate?: string | null;
-    readonly priority?: "p1" | "p2" | "p3" | "p4" | "none" | null;
-    readonly rolledOverToDocId?: ReturnType<typeof asDocumentId> | null;
+    readonly priority?: "p1" | "p2" | "p3" | "p4" | "none";
     readonly updatedAt?: string;
     readonly completedAt?: string | null;
-    readonly contentText?: string;
-    readonly sourceEngine?: "outline" | "markdown";
+    readonly canceledAt?: string | null;
+    readonly title?: string;
+    readonly sourceKind?: "native" | "markdown_mirror";
+    readonly assignedBindingCount?: number;
   } = {},
-): WorkspaceTaskItem {
-  const nodeId = asOutlineNodeId(overrides.id ?? "nod_1");
-  const docId = asDocumentId(overrides.docId ?? "doc_t1");
-  const text = overrides.contentText ?? "Ship projection module";
+): TaskProjectionItem {
+  const id = asTaskId(overrides.id ?? "tsk_1");
   return {
-    sourceEngine: overrides.sourceEngine ?? "outline",
-    node: {
-      id: nodeId,
-      documentId: docId,
-      parentNodeId: null,
-      orderKey: "a0",
-      contentMarkdown: text,
-      contentText: text,
-      checked: overrides.checked === undefined ? false : overrides.checked,
-      collapsed: false,
-      authorType: "human",
-      authorId: null,
-      sourceBindingId: null,
-      priority: overrides.priority ?? "none",
-      scheduledDate: overrides.scheduledDate,
-      dueDate: overrides.dueDate,
-      rolledOverToDocId: overrides.rolledOverToDocId ?? null,
-      completedAt: overrides.completedAt ?? null,
-      createdAt: "2026-12-01T08:00:00.000Z",
-      updatedAt: overrides.updatedAt ?? "2026-12-05T08:00:00.000Z",
-      deletedAt: null,
-    },
-    document: {
-      id: docId,
-      title: "Project Plan",
-      kind: "outline",
-      spaceId: overrides.spaceId ?? SPC_ROOT,
-      dailyDate: overrides.dailyDate ?? null,
-      tags: ["work"],
-    },
-    bindings: [],
+    id,
+    workspaceId: WS_ID,
+    spaceId: overrides.spaceId ?? SPC_ROOT,
+    projectId: overrides.projectId ?? null,
+    milestoneId: null,
+    parentTaskId: null,
+    treeDepth: 0,
+    sequenceNumber: null,
+    taskKey: null,
+    orderKey: "a0",
+    title: overrides.title ?? "Ship projection module",
+    descriptionMarkdown: "",
+    descriptionText: "",
+    statusId: overrides.statusId ?? asWorkflowStateId("wst_open"),
+    cancelRevertStatusId: null,
+    priority: overrides.priority ?? "none",
+    assigneeId: null,
+    delegatedBindingId: null,
+    reporterId: null,
+    estimate: null,
+    scheduledDate: overrides.scheduledDate === undefined ? null : overrides.scheduledDate,
+    scheduledSlot: null,
+    scheduledStartMin: null,
+    durationMin: null,
+    dueDate: overrides.dueDate === undefined ? null : overrides.dueDate,
+    dueTimeMin: null,
+    timezone: "UTC",
+    recurrenceRule: null,
+    recurrenceMode: "schedule",
+    spawnedNextTaskId: null,
+    sourceKind: overrides.sourceKind ?? "native",
+    trustTier: "owner_authored",
+    properties: null,
+    tags: ["work"],
+    version: 1,
+    completedAt: overrides.completedAt === undefined ? null : overrides.completedAt,
+    canceledAt: overrides.canceledAt === undefined ? null : overrides.canceledAt,
+    trashedAt: null,
+    createdAt: "2026-12-01T08:00:00.000Z",
+    updatedAt: overrides.updatedAt ?? "2026-12-05T08:00:00.000Z",
+    statusCategory: overrides.statusCategory,
+    assignedBindingCount: overrides.assignedBindingCount,
   };
 }
 
@@ -176,7 +191,7 @@ describe("projections/inbox-rules", () => {
     const hiddenDoc = makeDoc({
       id: asDocumentId("doc_hidden"),
       spaceId: SPC_INBOX,
-      visibility: "tasks_inbox",
+      visibility: "system_hidden",
     });
     const trashedDoc = makeDoc({
       id: asDocumentId("doc_trashed"),
@@ -463,42 +478,42 @@ describe("projections/daily-projection", () => {
 });
 
 describe("projections/task-projection", () => {
-  test("groups tasks deterministically, honors explicit Anytime null, and computes overdue/stats", () => {
+  test("groups first-class TaskRecords deterministically, honors Anytime null, projectId/statusId filters, and stats", () => {
     const overdue = makeTask({
-      id: "nod_overdue",
+      id: "tsk_overdue",
       scheduledDate: "2026-12-05",
       priority: "p2",
-      contentText: "Fix overdue regression",
+      title: "Fix overdue regression",
     });
-    const rolledOver = makeTask({
-      id: "nod_rolled",
+    const canceled = makeTask({
+      id: "tsk_canceled",
       scheduledDate: "2026-12-05",
-      rolledOverToDocId: asDocumentId("doc_today"),
+      canceledAt: "2026-12-06T00:00:00.000Z",
     });
     const todayP1 = makeTask({
-      id: "nod_today",
+      id: "tsk_today",
+      projectId: asProjectId("prj_kernel"),
       scheduledDate: "2026-12-08",
       priority: "p1",
+      assignedBindingCount: 1,
     });
     const upcoming = makeTask({
-      id: "nod_upcoming",
+      id: "tsk_upcoming",
       scheduledDate: "2026-12-10",
       priority: "p3",
     });
     const anytimeExplicit = makeTask({
-      id: "nod_anytime",
+      id: "tsk_anytime",
       scheduledDate: null,
-      dailyDate: "2026-12-08",
     });
     const completed = makeTask({
-      id: "nod_done",
-      checked: true,
+      id: "tsk_done",
       completedAt: "2026-12-08T11:00:00.000Z",
     });
 
     expect(getTaskEffectiveDate(anytimeExplicit)).toBeNull();
     expect(isTaskOverdue(overdue, "2026-12-08")).toBe(true);
-    expect(isTaskOverdue(rolledOver, "2026-12-08")).toBe(false);
+    expect(isTaskOverdue(canceled, "2026-12-08")).toBe(false);
     expect(isTaskOverdue(completed, "2026-12-08")).toBe(false);
     expect(classifyTaskDateTone("2026-12-05", "2026-12-08", false)).toBe("overdue");
     expect(classifyTaskDateTone("2026-12-08", "2026-12-08", false)).toBe("today");
@@ -509,10 +524,16 @@ describe("projections/task-projection", () => {
       { todayIso: "2026-12-08" },
     );
     expect(sections.map((s) => s.key)).toEqual(["today", "upcoming", "no_date", "completed"]);
-    expect(sections[0]?.items.map((t) => t.node.id)).toEqual([
-      asOutlineNodeId("nod_overdue"),
-      asOutlineNodeId("nod_today"),
+    expect(sections[0]?.items.map((t) => t.id)).toEqual([
+      asTaskId("tsk_overdue"),
+      asTaskId("tsk_today"),
     ]);
+
+    const projectFiltered = groupProjectionTasks([overdue, todayP1], {
+      todayIso: "2026-12-08",
+      projectId: asProjectId("prj_kernel"),
+    });
+    expect(projectFiltered.flatMap((s) => s.items.map((t) => t.id))).toEqual([asTaskId("tsk_today")]);
 
     const buckets = groupProjectionTasksByBucket(
       [overdue, todayP1, upcoming, anytimeExplicit, completed],
@@ -536,7 +557,7 @@ describe("projections/task-projection", () => {
       today: 1,
       overdue: 1,
       anytime: 1,
-      ade: 0,
+      ade: 1,
     });
   });
 });

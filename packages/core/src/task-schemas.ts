@@ -1,23 +1,27 @@
 import { z } from "zod";
-import type { OutlineNodeId } from "./ids.ts";
+import type { TaskId } from "./ids.ts";
+import {
+  TASK_PRIORITIES,
+  TASK_RECURRENCE_RULES,
+  TASK_RRULE_STRING_REGEX,
+  taskPrioritySchema,
+  taskRecurrenceRuleSchema,
+  type TaskPriority,
+  type TaskRecurrencePreset,
+  type TaskRecurrenceRule,
+} from "./types/task.ts";
 
-export const TASK_PRIORITIES = ["p1", "p2", "p3", "p4", "none"] as const;
-export type TaskPriority = (typeof TASK_PRIORITIES)[number];
-export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
+export {
+  TASK_PRIORITIES,
+  TASK_RECURRENCE_RULES,
+  taskPrioritySchema,
+  taskRecurrenceRuleSchema,
+  type TaskPriority,
+  type TaskRecurrencePreset,
+  type TaskRecurrenceRule,
+};
 
-export const TASK_RECURRENCE_RULES = ["daily", "weekdays", "weekly", "monthly"] as const;
-export type TaskRecurrencePreset = (typeof TASK_RECURRENCE_RULES)[number];
-export type TaskRecurrenceRule = TaskRecurrencePreset | (string & {});
-
-export const RRULE_STRING_REGEX =
-  /^(?:RRULE:)?FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;[A-Z0-9_]+=[A-Z0-9_,+-]+)*$/i;
-
-export const taskRecurrenceRuleSchema = z.union([
-  z.enum(TASK_RECURRENCE_RULES),
-  z.string().trim().regex(RRULE_STRING_REGEX, {
-    message: "Invalid RFC 5545 recurrence rule string",
-  }),
-]) as unknown as z.ZodType<TaskRecurrenceRule, TaskRecurrenceRule>;
+export const RRULE_STRING_REGEX = TASK_RRULE_STRING_REGEX;
 
 export const TASK_BUCKETS = [
   "overdue",
@@ -28,6 +32,7 @@ export const TASK_BUCKETS = [
   "anytime",
   "completed",
 ] as const;
+
 export type TaskBucket = (typeof TASK_BUCKETS)[number];
 export const taskBucketSchema = z.enum(TASK_BUCKETS);
 
@@ -39,8 +44,7 @@ export type TaskScheduleQuadrant =
   | "unscheduled";
 
 export interface WorkspaceTaskSubtask {
-  readonly id: OutlineNodeId;
-  readonly contentMarkdown: string;
-  readonly contentText: string;
-  readonly checked: boolean;
+  readonly id: TaskId;
+  readonly title: string;
+  readonly completedAt: string | null;
 }

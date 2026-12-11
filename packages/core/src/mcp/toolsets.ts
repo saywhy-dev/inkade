@@ -5,7 +5,10 @@ export const MCP_TOOLSETS = [
   "core",
   "docs",
   "outline",
-  "highlights",
+  "tasks",
+  "projects",
+  "comments",
+  "entities",
   "ade",
   "artifacts",
   "admin",
@@ -16,9 +19,10 @@ export type McpToolset = (typeof MCP_TOOLSETS)[number];
 export const mcpToolsetSchema = z.enum(MCP_TOOLSETS);
 
 export const MCP_TOOLSET_PROFILES = {
-  knowledge: ["core", "docs", "highlights"],
-  daily: ["core", "docs", "outline", "highlights"],
-  ade: ["core", "docs", "outline", "ade"],
+  knowledge: ["core", "docs", "comments", "entities"],
+  daily: ["core", "docs", "outline", "tasks", "comments"],
+  execution: ["core", "tasks", "projects", "comments", "entities", "ade"],
+  ade: ["core", "docs", "outline", "tasks", "projects", "comments", "entities", "ade", "artifacts"],
   all: [...MCP_TOOLSETS],
 } as const satisfies Readonly<Record<string, readonly McpToolset[]>>;
 
@@ -39,8 +43,8 @@ const PROFILE_NAMES = Object.keys(MCP_TOOLSET_PROFILES) as readonly McpToolsetPr
  * Parses a comma-separated `?toolsets=` query parameter or `X-Inkade-Toolsets` header
  * into a deduplicated, canonical-order list of McpToolsets.
  *
- * Accepts profile presets (`knowledge`, `daily`, `ade`, `all`) and individual toolset
- * names (`core`, `docs`, `outline`, `highlights`, `ade`, `artifacts`, `admin`).
+ * Accepts profile presets (`knowledge`, `daily`, `execution`, `ade`, `all`) and individual toolset
+ * names (`core`, `docs`, `outline`, `tasks`, `projects`, `comments`, `entities`, `ade`, `artifacts`, `admin`).
  * Defaults to `all` when omitted or blank.
  */
 export function parseMcpToolsets(raw?: string | null): readonly McpToolset[] {

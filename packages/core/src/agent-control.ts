@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   asAuditLogId,
+  asOutlineNodeId,
   type ApiTokenId,
   type AuditBatchId,
   type AuditLogId,
@@ -13,14 +14,19 @@ import {
 import {
   agentApprovalDecisionSchema,
   agentSteeringModeSchema,
+  auditUndoPayloadSchema,
+  selectionAnchorSchema,
   type AdeThreadBinding,
   type AuditLogRecord,
+  type AuditUndoPayload,
   type DocumentRecord,
+  type EntityRef,
+  type EntityType,
   type ExecutionMode,
   type OutlineNode,
   type SelectionAnchor,
 } from "./types/index.ts";
-import { INKADE_TOOL_DEFINITIONS } from "./mcp/tools/index.ts";
+import { isPlainRecord } from "./utils/object.ts";
 
 export {
   deriveQuietGovernanceSummary,
@@ -46,11 +52,18 @@ export const steerThreadBindingInputSchema = z.object({
 export type SteerThreadBindingInput = z.infer<typeof steerThreadBindingInputSchema>;
 export type SteerThreadBindingRequestInput = z.input<typeof steerThreadBindingInputSchema>;
 
-export const THREAD_CONFLICT_SCOPES = ["node", "selection", "document"] as const;
+export const THREAD_CONFLICT_SCOPES = [
+  "delegate_race",
+  "node",
+  "selection",
+  "entity",
+  "document",
+] as const;
 export type ThreadConflictScope = (typeof THREAD_CONFLICT_SCOPES)[number];
 
 export interface ThreadConflictItem {
-  readonly documentId: DocumentId;
+  readonly entityKey: string;
+  readonly target: EntityRef;
   readonly scope: ThreadConflictScope;
   readonly nodeId: OutlineNodeId | null;
   readonly bindingIds: readonly ThreadBindingId[];
@@ -90,21 +103,33 @@ export interface StorageBucketsResponse {
   readonly buckets: readonly StorageBucketStats[];
 }
 
-export interface LedgerCascadePreview {
+export interface ComputeEntityCascadeOptions {
+  readonly currentEntityVersion?: number | null | undefined;
+  readonly currentDocumentRevisionId?: RevisionId | null | undefined;
+}
+
+export interface EntityCascadePreview {
   readonly targetId: AuditLogId;
-  readonly documentId: DocumentId | null;
+  readonly target: EntityRef | null;
   readonly targetFound: boolean;
   readonly reversible: boolean;
+  readonly versionConflict: boolean;
+  readonly expectedVersionAfter: number | null;
+  readonly currentEntityVersion: number | null;
+  readonly expectedRevisionAfter: RevisionId | null;
+  readonly currentDocumentRevisionId: RevisionId | null;
   readonly affectedAuditIds: readonly AuditLogId[];
   readonly affectedEntries: readonly AuditLogRecord[];
   readonly totalAffectedCount: number;
 }
 
 export interface AuditRollbackResult {
-  readonly restoredRevisionId: RevisionId;
+  readonly target: EntityRef;
+  readonly restoredRevisionId?: RevisionId | null | undefined;
+  readonly restoredVersion?: number | null | undefined;
   readonly rollbackAuditLog: AuditLogRecord;
   readonly affectedAuditIds: readonly AuditLogId[];
-  readonly document: DocumentRecord;
+  readonly document?: DocumentRecord | undefined;
   readonly nodes?: readonly OutlineNode[] | undefined;
 }
 
@@ -114,8 +139,8 @@ export const batchRollbackInputSchema = z.object({
 export type BatchRollbackInput = z.infer<typeof batchRollbackInputSchema>;
 
 export interface BatchRollbackConflict {
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
+  readonly target: EntityRef;
+  readonly targetTitle: string;
   readonly conflictReason: string;
   readonly conflictingAuditIds: readonly AuditLogId[];
   readonly latestHumanEditAt: string | null;
@@ -123,10 +148,11 @@ export interface BatchRollbackConflict {
 
 export interface BatchRollbackItemResult {
   readonly auditLogId: AuditLogId;
-  readonly documentId: DocumentId;
-  readonly restoredRevisionId: RevisionId;
+  readonly target: EntityRef;
+  readonly restoredRevisionId?: RevisionId | null | undefined;
+  readonly restoredVersion?: number | null | undefined;
   readonly rollbackAuditLog: AuditLogRecord;
-  readonly document: DocumentRecord;
+  readonly document?: DocumentRecord | undefined;
   readonly nodes?: readonly OutlineNode[] | undefined;
 }
 
@@ -148,7 +174,7 @@ export interface AuditBatchDigestSummary {
   readonly tokenName: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
-  readonly documentIds: readonly DocumentId[];
+  readonly targets: readonly EntityRef[];
   readonly mutationCount: number;
   readonly reversible: boolean;
   readonly reversed: boolean;
@@ -161,7 +187,7 @@ export interface RenderOutlineMarkdownOptions {
 }
 
 /**
- * Renders active outline nodes deterministically into indented Markdown bullets.
+ * Renders pure outline nodes deterministically into indented Markdown bullets without any legacy task columns.
  */
 export function renderOutlineNodesToMarkdown(
   nodes: readonly OutlineNode[],
@@ -172,28 +198,37 @@ export function renderOutlineNodesToMarkdown(
 
   const childrenMap = new Map<OutlineNodeId | null, OutlineNode[]>();
   for (const node of activeNodes) {
-    const key = node.parentNodeId;
-    const list = childrenMap.get(key);
+    const list = childrenMap.get(node.parentNodeId);
     if (list) list.push(node);
-    else childrenMap.set(key, [node]);
+    else childrenMap.set(node.parentNodeId, [node]);
   }
 
   for (const list of childrenMap.values()) {
-    list.sort((a, b) => (a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id.localeCompare(b.id)));
+    list.sort((a, b) => {
+      if (a.orderKey !== b.orderKey) {
+        return a.orderKey < b.orderKey ? -1 : 1;
+      }
+      return a.id.localeCompare(b.id);
+    });
   }
 
   const lines: string[] = [];
   const visited = new Set<OutlineNodeId>();
   const notePrefix = options?.notePrefix ?? "> ";
 
-  const walk = (parentId: OutlineNodeId | null, depth: number) => {
+  const walk = (parentId: OutlineNodeId | null, depth: number): void => {
     const children = childrenMap.get(parentId) ?? [];
     for (const child of children) {
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       const indent = "  ".repeat(depth);
       const bullet = child.checked === null ? "-" : child.checked ? "- [x]" : "- [ ]";
-      const body = child.contentMarkdown.trimEnd();
+      const rawBody = child.contentMarkdown.trimEnd();
+      const body =
+        rawBody ||
+        (child.embeddedEntity
+          ? `[${child.embeddedEntity.entityType}:${child.embeddedEntity.entityId}]`
+          : "");
       lines.push(`${indent}${bullet} ${body}`);
       if (child.noteMarkdown && child.noteMarkdown.trim().length > 0) {
         const noteIndent = "  ".repeat(depth + 1);
@@ -232,130 +267,279 @@ function selectionsOverlap(a: SelectionAnchor, b: SelectionAnchor): boolean {
   return qa === qb || qa.includes(qb) || qb.includes(qa);
 }
 
+function extractAnchorNodeId(anchor: Record<string, unknown> | null | undefined): OutlineNodeId | null {
+  if (!isPlainRecord(anchor)) return null;
+  const raw = anchor.nodeId;
+  if (typeof raw !== "string" || raw.trim().length === 0) return null;
+  return asOutlineNodeId(raw);
+}
+
+function extractSelectionAnchor(
+  anchor: Record<string, unknown> | null | undefined,
+): SelectionAnchor | null {
+  if (!isPlainRecord(anchor)) return null;
+  const direct = selectionAnchorSchema.safeParse(anchor);
+  if (direct.success) return direct.data;
+  if (isPlainRecord(anchor.selectionAnchor)) {
+    const nested = selectionAnchorSchema.safeParse(anchor.selectionAnchor);
+    if (nested.success) return nested.data;
+  }
+  return null;
+}
+
+function classifyConflictScope(
+  target: EntityRef,
+  sortedBindings: readonly AdeThreadBinding[],
+): { readonly scope: ThreadConflictScope; readonly nodeId: OutlineNodeId | null } {
+  if (target.entityType === "task") {
+    return { scope: "delegate_race", nodeId: null };
+  }
+
+  const nodeCounts = new Map<OutlineNodeId, number>();
+  for (const b of sortedBindings) {
+    const nodeId = extractAnchorNodeId(b.anchor);
+    if (nodeId) {
+      nodeCounts.set(nodeId, (nodeCounts.get(nodeId) ?? 0) + 1);
+    }
+  }
+  const collidingNodeIds = [...nodeCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([nodeId]) => nodeId)
+    .sort();
+  if (collidingNodeIds.length > 0) {
+    return { scope: "node", nodeId: collidingNodeIds[0] ?? null };
+  }
+
+  for (let i = 0; i < sortedBindings.length; i += 1) {
+    const left = extractSelectionAnchor(sortedBindings[i]?.anchor);
+    if (!left) continue;
+    for (let j = i + 1; j < sortedBindings.length; j += 1) {
+      const right = extractSelectionAnchor(sortedBindings[j]?.anchor);
+      if (right && selectionsOverlap(left, right)) {
+        return { scope: "selection", nodeId: null };
+      }
+    }
+  }
+
+  return {
+    scope: target.entityType === "document" ? "document" : "entity",
+    nodeId: null,
+  };
+}
+
+function formatConflictReason(
+  target: EntityRef,
+  scope: ThreadConflictScope,
+  nodeId: OutlineNodeId | null,
+  bindingCount: number,
+): string {
+  if (scope === "delegate_race") {
+    return `${bindingCount} active bindings claim task "${target.entityId}" (delegate_race)`;
+  }
+  if (scope === "node") {
+    return `${bindingCount} active threads target outline node "${nodeId}"`;
+  }
+  if (scope === "selection") {
+    return `${bindingCount} active threads overlap on a text selection in ${target.entityType} "${target.entityId}"`;
+  }
+  return `${bindingCount} active threads are concurrently active on ${target.entityType} "${target.entityId}"`;
+}
+
 /**
- * Detects concurrent active (`running` or `waiting_input`) thread bindings targeting the same document,
- * classifying node-level and selection-level overlaps ahead of document-level concurrency.
+ * Detects concurrent active (`running` or `waiting_input`, unreleased) thread bindings grouped by
+ * `entityKey = "${target.entityType}:${target.entityId}"`, flagging `delegate_race` on tasks ahead
+ * of node, selection, and entity-level concurrency.
  */
 export function detectBindingConflicts(
   bindings: readonly AdeThreadBinding[],
 ): ThreadConflictItem[] {
-  const byDoc = new Map<DocumentId, AdeThreadBinding[]>();
+  const byEntity = new Map<string, { readonly target: EntityRef; readonly list: AdeThreadBinding[] }>();
 
   for (const binding of bindings) {
+    if (binding.releasedAt !== null) continue;
     if (binding.status !== "running" && binding.status !== "waiting_input") continue;
-    const list = byDoc.get(binding.documentId);
-    if (list) list.push(binding);
-    else byDoc.set(binding.documentId, [binding]);
+    const entityKey = `${binding.target.entityType}:${binding.target.entityId}`;
+    const existing = byEntity.get(entityKey);
+    if (existing) {
+      existing.list.push(binding);
+    } else {
+      byEntity.set(entityKey, { target: binding.target, list: [binding] });
+    }
   }
 
   const conflicts: ThreadConflictItem[] = [];
 
-  for (const [documentId, docBindings] of byDoc.entries()) {
-    if (docBindings.length < 2) continue;
+  for (const [entityKey, group] of byEntity.entries()) {
+    if (group.list.length < 2) continue;
 
-    const sortedBindings = [...docBindings].sort((a, b) => {
+    const sortedBindings = [...group.list].sort((a, b) => {
       const timeCmp = Date.parse(a.createdAt) - Date.parse(b.createdAt);
       if (Number.isFinite(timeCmp) && timeCmp !== 0) return timeCmp;
       return a.id.localeCompare(b.id);
     });
 
-    const nodeCounts = new Map<OutlineNodeId, number>();
-    for (const b of sortedBindings) {
-      if (b.nodeId) {
-        nodeCounts.set(b.nodeId, (nodeCounts.get(b.nodeId) ?? 0) + 1);
-      }
-    }
-    const collidingNodeIds = [...nodeCounts.entries()]
-      .filter(([, count]) => count >= 2)
-      .map(([nodeId]) => nodeId)
-      .sort();
-
-    let hasSelectionOverlap = false;
-    if (collidingNodeIds.length === 0) {
-      for (let i = 0; i < sortedBindings.length; i++) {
-        const left = sortedBindings[i];
-        if (!left?.selectionAnchor) continue;
-        for (let j = i + 1; j < sortedBindings.length; j++) {
-          const right = sortedBindings[j];
-          if (!right?.selectionAnchor) continue;
-          if (selectionsOverlap(left.selectionAnchor, right.selectionAnchor)) {
-            hasSelectionOverlap = true;
-            break;
-          }
-        }
-        if (hasSelectionOverlap) break;
-      }
-    }
-
-    const scope: ThreadConflictScope =
-      collidingNodeIds.length > 0
-        ? "node"
-        : hasSelectionOverlap
-          ? "selection"
-          : "document";
-    const nodeId = collidingNodeIds[0] ?? null;
+    const { scope, nodeId } = classifyConflictScope(group.target, sortedBindings);
     const bindingIds = sortedBindings.map((b) => b.id);
-
-    const reason =
-      scope === "node"
-        ? `${bindingIds.length} active threads target outline node "${nodeId}"`
-        : scope === "selection"
-          ? `${bindingIds.length} active threads overlap on a text selection in document "${documentId}"`
-          : `${bindingIds.length} active threads are concurrently editing document "${documentId}"`;
-
     conflicts.push({
-      documentId,
+      entityKey,
+      target: group.target,
       scope,
       nodeId,
       bindingIds,
       bindings: sortedBindings,
-      reason,
+      reason: formatConflictReason(group.target, scope, nodeId, bindingIds.length),
     });
   }
 
-  conflicts.sort((a, b) => a.documentId.localeCompare(b.documentId));
+  conflicts.sort((a, b) => a.entityKey.localeCompare(b.entityKey));
   return conflicts;
 }
 
-const READ_ONLY_MCP_ACTIONS = new Set<string>([
-  ...INKADE_TOOL_DEFINITIONS.filter((tool) => !tool.mutating).map((tool) => tool.mcpName),
-  "list_revisions",
-  "get_revision_diff",
-  "semantic_search",
-  "list_comment_threads",
-  "list_context_packs",
-  "read_context_pack",
-  "document.export.markdown",
-  "workspace.export.zip",
-  "thread.binding.approve",
-  "thread.binding.steer",
+export const REVERSIBLE_MUTATION_ACTIONS: ReadonlySet<string> = new Set([
+  "created",
+  "updated",
+  "deleted",
+  "trashed",
+  "restored",
+  "moved",
+  "batch_mutated",
+  "rolled_over",
+  "archived",
+  "upsert_document",
+  "update_document",
+  "create_document",
+  "scaffold_document",
+  "patch_document_section",
+  "trash_document",
+  "restore_document",
+  "append_outline_node",
+  "batch_mutate_outline",
+  "rollover_outline_nodes",
+  "promote_outline_node",
+  "document.create",
+  "document.update",
+  "document.update_content",
+  "document.patch_meta",
+  "document.trash",
+  "document.restore",
+  "document.scaffold",
+  "document.patch_section",
+  "outline.batch",
+  "daily.append",
+  "import.document.create",
+  "import.document.update",
+  "briefing.document.create",
+  "maintenance.document.create",
+  "manage_task",
+  "create_task",
+  "update_task",
+  "delete_task",
+  "delegate_task",
+  "cancel_task",
+  "task.create",
+  "task.update",
+  "task.delete",
+  "task.delegate",
+  "task.cancel",
+  "manage_project",
+  "create_project",
+  "update_project",
+  "delete_project",
+  "project.create",
+  "project.update",
+  "project.delete",
+  "project_milestone.upsert",
+  "project_milestone.delete",
+  "workflow_state.upsert",
+  "workflow_state.delete",
+  "workflow_state.create",
+  "workflow_state.update",
+  "manage_entity_link",
+  "entity_link.create",
+  "entity_link.update",
+  "entity_link.delete",
+  "manage_comment",
+  "entity_comment.create",
+  "entity_comment.update",
+  "entity_comment.delete",
+  "reply_comment_thread",
+  "entity_property_schema.upsert",
+  "entity_property_schema.delete",
+  "upsert_property_schema",
+  "manage_property_schema",
+  "ensure_space_path",
+  "update_space",
+  "space.create",
+  "space.update",
+  "space.upsert",
+  "space.archive",
+  "import.space.create",
+  "import.schema.update",
 ]);
 
-function isDocumentMutationAuditEntry(entry: AuditLogRecord): boolean {
+const REST_MUTATION_ACTION_RE = /^(?:POST|PATCH|PUT|DELETE)\s+\/api\/v1\//;
+
+const UNDO_KIND_ENTITY_TYPE_MAP: Readonly<Record<AuditUndoPayload["kind"], EntityType>> = {
+  entity_property_schema_restore: "entity_property_schema",
+  task_restore: "task",
+  task_delete: "task",
+  project_restore: "project",
+  project_delete: "project",
+  workflow_state_restore: "workflow_state",
+  workflow_state_delete: "workflow_state",
+  entity_link_restore: "entity_link",
+  entity_link_delete: "entity_link",
+  entity_comment_restore: "entity_comment",
+  entity_comment_delete: "entity_comment",
+};
+
+function isExplicitMutationAction(action: string): boolean {
+  const trimmed = action.trim();
+  if (!trimmed) return false;
+  return REVERSIBLE_MUTATION_ACTIONS.has(trimmed) || REST_MUTATION_ACTION_RE.test(trimmed);
+}
+
+function hasValidUndoPayloadForEntity(
+  entityType: EntityType,
+  undoPayload: AuditUndoPayload | null | undefined,
+): boolean {
+  if (undoPayload == null) return false;
+  const parsed = auditUndoPayloadSchema.safeParse(undoPayload);
+  if (!parsed.success) return false;
+  return UNDO_KIND_ENTITY_TYPE_MAP[parsed.data.kind] === entityType;
+}
+
+/**
+ * Strictly classifies whether an audit log entry is eligible for rollback by requiring:
+ * allowed decision, unreversed state, `reversible === true`, explicit entity coordinates,
+ * an action in `REVERSIBLE_MUTATION_ACTIONS` (or explicit REST mutation route), and either
+ * a document revision chain or a validated entity-matching `undoPayload`.
+ */
+export function isReversibleEntityAuditEntry(entry: AuditLogRecord): boolean {
   if (entry.decision !== "allowed") return false;
-  const action = entry.action.trim();
-  if (!action) return false;
-  const upper = action.toUpperCase();
-  if (upper.startsWith("GET ") || upper.startsWith("HEAD ") || upper.startsWith("OPTIONS ")) {
-    return false;
+  if (entry.reversedByAuditId != null) return false;
+  if (entry.reversible !== true) return false;
+  if (!entry.entityType || !entry.entityId?.trim()) return false;
+  if (!isExplicitMutationAction(entry.action)) return false;
+
+  if (entry.entityType === "document") {
+    return (
+      entry.beforeRevisionId != null ||
+      entry.afterRevisionId != null ||
+      hasValidUndoPayloadForEntity("document", entry.undoPayload)
+    );
   }
-  if (READ_ONLY_MCP_ACTIONS.has(action)) {
-    return false;
-  }
-  if (
-    entry.beforeRevisionId != null ||
-    entry.afterRevisionId != null ||
-    entry.reversible === true ||
-    entry.action === "audit.rollback"
-  ) {
-    return true;
-  }
+  return hasValidUndoPayloadForEntity(entry.entityType, entry.undoPayload);
+}
+
+function isCascadeDownstreamMutation(entry: AuditLogRecord): boolean {
+  if (entry.decision !== "allowed") return false;
+  if (isReversibleEntityAuditEntry(entry)) return true;
+  if (!isExplicitMutationAction(entry.action)) return false;
   return (
-    upper.startsWith("POST ") ||
-    upper.startsWith("PATCH ") ||
-    upper.startsWith("PUT ") ||
-    upper.startsWith("DELETE ") ||
-    !action.startsWith("get_")
+    entry.entityVersionAfter != null ||
+    entry.afterRevisionId != null ||
+    entry.beforeRevisionId != null
   );
 }
 
@@ -371,25 +555,35 @@ function extractRollbackTargetId(entry: AuditLogRecord): AuditLogId | null {
   return null;
 }
 
-function sortDocumentEntriesChronologically(entries: readonly AuditLogRecord[]): AuditLogRecord[] {
-  if (entries.length <= 1) return [...entries];
-
+function sortEntityEntriesChronologically(entries: readonly AuditLogRecord[]): AuditLogRecord[] {
   const firstEntry = entries[0];
   const lastEntry = entries.at(-1);
-  if (!firstEntry || !lastEntry) return [...entries];
-  const firstTs = Date.parse(firstEntry.createdAt);
-  const lastTs = Date.parse(lastEntry.createdAt);
+  const firstTs = firstEntry ? Date.parse(firstEntry.createdAt) : Number.NaN;
+  const lastTs = lastEntry ? Date.parse(lastEntry.createdAt) : Number.NaN;
   const inputLooksDescending = Number.isFinite(firstTs) && Number.isFinite(lastTs) && firstTs > lastTs;
 
-  // Build revision link precedence (afterRevisionId -> beforeRevisionId) to break same-ms ties cleanly.
   const indexById = new Map<string, number>();
   entries.forEach((entry, idx) => indexById.set(entry.id, idx));
 
-  const sorted = [...entries].sort((a, b) => {
+  return [...entries].sort((a, b) => {
     if (a.afterRevisionId && b.beforeRevisionId && a.afterRevisionId === b.beforeRevisionId) {
       return -1;
     }
     if (b.afterRevisionId && a.beforeRevisionId && b.afterRevisionId === a.beforeRevisionId) {
+      return 1;
+    }
+    if (
+      a.entityVersionAfter != null &&
+      b.entityVersionBefore != null &&
+      a.entityVersionAfter === b.entityVersionBefore
+    ) {
+      return -1;
+    }
+    if (
+      b.entityVersionAfter != null &&
+      a.entityVersionBefore != null &&
+      b.entityVersionAfter === a.entityVersionBefore
+    ) {
       return 1;
     }
     const ta = Date.parse(a.createdAt);
@@ -401,61 +595,12 @@ function sortDocumentEntriesChronologically(entries: readonly AuditLogRecord[]):
     const ib = indexById.get(b.id) ?? 0;
     return inputLooksDescending ? ib - ia : ia - ib;
   });
-
-  return sorted;
 }
 
-/**
- * Computes downstream mutation entries on the same document that follow `targetId`
- * and may require human review when rolling back `targetId`.
- */
-export function computeLedgerCascade(
-  entries: readonly AuditLogRecord[],
+function collectRolledBackAuditIds(
+  laterEntries: readonly AuditLogRecord[],
   targetId: AuditLogId,
-): LedgerCascadePreview {
-  const target = entries.find((e) => e.id === targetId);
-  if (!target) {
-    return {
-      targetId,
-      documentId: null,
-      targetFound: false,
-      reversible: false,
-      affectedAuditIds: [],
-      affectedEntries: [],
-      totalAffectedCount: 0,
-    };
-  }
-
-  const reversible = Boolean(target.reversible && target.beforeRevisionId);
-  if (!target.documentId) {
-    return {
-      targetId,
-      documentId: null,
-      targetFound: true,
-      reversible,
-      affectedAuditIds: [],
-      affectedEntries: [],
-      totalAffectedCount: 0,
-    };
-  }
-
-  const sameDocEntries = sortDocumentEntriesChronologically(
-    entries.filter((e) => e.documentId === target.documentId),
-  );
-  const targetIdx = sameDocEntries.findIndex((e) => e.id === targetId);
-  if (targetIdx < 0) {
-    return {
-      targetId,
-      documentId: target.documentId,
-      targetFound: true,
-      reversible,
-      affectedAuditIds: [],
-      affectedEntries: [],
-      totalAffectedCount: 0,
-    };
-  }
-
-  const laterEntries = sameDocEntries.slice(targetIdx + 1);
+): { readonly rolledBackIds: Set<AuditLogId>; readonly cancelledRollbackIds: Set<AuditLogId> } {
   const rolledBackIds = new Set<AuditLogId>();
   const cancelledRollbackIds = new Set<AuditLogId>();
 
@@ -465,8 +610,7 @@ export function computeLedgerCascade(
     if (!rolledTargetId) continue;
 
     if (rolledTargetId === targetId) {
-      // Target itself was rolled back at `entry`; earlier post-target edits before `entry` were already reverted.
-      for (let j = 0; j <= i; j++) {
+      for (let j = 0; j <= i; j += 1) {
         const rolledEntry = laterEntries.at(j);
         if (rolledEntry) rolledBackIds.add(rolledEntry.id);
       }
@@ -476,13 +620,98 @@ export function computeLedgerCascade(
 
     const rolledIdx = laterEntries.findIndex((candidate) => candidate.id === rolledTargetId);
     if (rolledIdx >= 0 && rolledIdx < i) {
-      for (let j = rolledIdx; j < i; j++) {
+      for (let j = rolledIdx; j < i; j += 1) {
         const rolledEntry = laterEntries.at(j);
         if (rolledEntry) rolledBackIds.add(rolledEntry.id);
       }
       cancelledRollbackIds.add(entry.id);
     }
   }
+
+  return { rolledBackIds, cancelledRollbackIds };
+}
+
+function buildMissingCascadePreview(
+  targetId: AuditLogId,
+  options?: ComputeEntityCascadeOptions,
+): EntityCascadePreview {
+  return {
+    targetId,
+    target: null,
+    targetFound: false,
+    reversible: false,
+    versionConflict: false,
+    expectedVersionAfter: null,
+    currentEntityVersion: options?.currentEntityVersion ?? null,
+    expectedRevisionAfter: null,
+    currentDocumentRevisionId: options?.currentDocumentRevisionId ?? null,
+    affectedAuditIds: [],
+    affectedEntries: [],
+    totalAffectedCount: 0,
+  };
+}
+
+/**
+ * Computes downstream entity mutations following `targetId` and detects optimistic-version /
+ * document-revision conflicts cleanly via `currentEntityVersion !== entry.entityVersionAfter`
+ * and revision chain parity.
+ */
+export function computeEntityCascade(
+  entries: readonly AuditLogRecord[],
+  targetId: AuditLogId,
+  options?: ComputeEntityCascadeOptions,
+): EntityCascadePreview {
+  const target = entries.find((e) => e.id === targetId);
+  if (!target) {
+    return buildMissingCascadePreview(targetId, options);
+  }
+
+  const reversible = isReversibleEntityAuditEntry(target);
+  const targetRef: EntityRef | null =
+    target.entityType && target.entityId?.trim()
+      ? { entityType: target.entityType, entityId: target.entityId }
+      : null;
+
+  const expectedVersionAfter = target.entityVersionAfter ?? null;
+  const currentEntityVersion = options?.currentEntityVersion ?? null;
+  const expectedRevisionAfter = target.afterRevisionId ?? null;
+  const currentDocumentRevisionId = options?.currentDocumentRevisionId ?? null;
+
+  const hasVersionMismatch =
+    currentEntityVersion !== null &&
+    expectedVersionAfter !== null &&
+    currentEntityVersion !== expectedVersionAfter;
+  const hasRevisionMismatch =
+    targetRef?.entityType === "document" &&
+    currentDocumentRevisionId !== null &&
+    expectedRevisionAfter !== null &&
+    currentDocumentRevisionId !== expectedRevisionAfter;
+
+  if (!targetRef) {
+    return {
+      targetId,
+      target: null,
+      targetFound: true,
+      reversible,
+      versionConflict: hasVersionMismatch || hasRevisionMismatch,
+      expectedVersionAfter,
+      currentEntityVersion,
+      expectedRevisionAfter,
+      currentDocumentRevisionId,
+      affectedAuditIds: [],
+      affectedEntries: [],
+      totalAffectedCount: 0,
+    };
+  }
+
+  const sameEntityEntries = sortEntityEntriesChronologically(
+    entries.filter(
+      (e) => e.entityType === targetRef.entityType && e.entityId === targetRef.entityId,
+    ),
+  );
+  const targetIdx = sameEntityEntries.findIndex((e) => e.id === targetId);
+  const laterEntries = targetIdx >= 0 ? sameEntityEntries.slice(targetIdx + 1) : [];
+  const { rolledBackIds, cancelledRollbackIds } = collectRolledBackAuditIds(laterEntries, targetId);
 
   const affectedEntries = laterEntries.filter((entry) => {
     if (
@@ -492,14 +721,19 @@ export function computeLedgerCascade(
     ) {
       return false;
     }
-    return isDocumentMutationAuditEntry(entry);
+    return isCascadeDownstreamMutation(entry);
   });
 
   return {
     targetId,
-    documentId: target.documentId,
+    target: targetRef,
     targetFound: true,
     reversible,
+    versionConflict: hasVersionMismatch || hasRevisionMismatch || affectedEntries.length > 0,
+    expectedVersionAfter,
+    currentEntityVersion,
+    expectedRevisionAfter,
+    currentDocumentRevisionId,
     affectedAuditIds: affectedEntries.map((e) => e.id),
     affectedEntries,
     totalAffectedCount: affectedEntries.length,

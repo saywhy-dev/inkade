@@ -1,0 +1,92 @@
+import { z } from "zod";
+import { outlineNodeIdSchema, type LinkId, type SpaceId, type WorkspaceId } from "../ids.ts";
+import { entityTypeSchema, type EntityType } from "./common.ts";
+
+export const ENTITY_LINK_RELATION_KINDS = [
+  "wikilink",
+  "embeds",
+  "derived_from",
+  "blocks",
+  "duplicate",
+  "relates_to",
+  "mirrors_block",
+  "governs",
+] as const;
+export type EntityLinkRelationKind = (typeof ENTITY_LINK_RELATION_KINDS)[number];
+export const entityLinkRelationKindSchema = z.enum(ENTITY_LINK_RELATION_KINDS);
+
+export const ENTITY_LINK_REANCHOR_STATUSES = ["anchored", "reanchored", "orphaned"] as const;
+export type EntityLinkReanchorStatus = (typeof ENTITY_LINK_REANCHOR_STATUSES)[number];
+export const entityLinkReanchorStatusSchema = z.enum(ENTITY_LINK_REANCHOR_STATUSES);
+
+export const entityLinkAnchorSchema = z.object({
+  anchorText: z.string().max(400).nullable().optional(),
+  contextSnippet: z.string().max(1000).nullable().optional(),
+  lineNumber: z.number().int().nonnegative().nullable().optional(),
+  blockKey: z.string().max(200).nullable().optional(),
+  nodeId: outlineNodeIdSchema.nullable().optional(),
+  quote: z.string().max(4000).nullable().optional(),
+});
+export type EntityLinkAnchor = z.infer<typeof entityLinkAnchorSchema>;
+
+export interface EntityLinkRecord {
+  readonly id: LinkId;
+  readonly workspaceId: WorkspaceId;
+  readonly srcType: EntityType;
+  readonly srcId: string;
+  readonly srcSpaceId: SpaceId;
+  readonly dstType: EntityType;
+  readonly dstId: string | null;
+  readonly dstSpaceId: SpaceId | null;
+  readonly dstUnresolvedKey: string | null;
+  readonly relationKind: EntityLinkRelationKind;
+  readonly anchor: EntityLinkAnchor | null;
+  readonly reanchorStatus: EntityLinkReanchorStatus;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export const createEntityLinkInputSchema = z
+  .object({
+    srcType: entityTypeSchema,
+    srcId: z.string().trim().min(1).max(160),
+    dstType: entityTypeSchema,
+    dstId: z.string().trim().min(1).max(160).nullable().optional(),
+    dstUnresolvedKey: z.string().trim().min(1).max(300).nullable().optional(),
+    relationKind: entityLinkRelationKindSchema.default("relates_to"),
+    anchor: entityLinkAnchorSchema.nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.dstId && !data.dstUnresolvedKey) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["dstId"],
+        message: "Either dstId or dstUnresolvedKey must be provided",
+      });
+    }
+  });
+export type CreateEntityLinkInput = z.input<typeof createEntityLinkInputSchema>;
+export type ParsedCreateEntityLinkInput = z.infer<typeof createEntityLinkInputSchema>;
+
+export const updateEntityLinkInputSchema = z.object({
+  dstId: z.string().trim().min(1).max(160).nullable().optional(),
+  dstUnresolvedKey: z.string().trim().min(1).max(300).nullable().optional(),
+  relationKind: entityLinkRelationKindSchema.optional(),
+  anchor: entityLinkAnchorSchema.nullable().optional(),
+  reanchorStatus: entityLinkReanchorStatusSchema.optional(),
+  expectedVersion: z.number().int().positive().optional(),
+});
+export type UpdateEntityLinkInput = z.infer<typeof updateEntityLinkInputSchema>;
+
+export const listEntityLinksQuerySchema = z.object({
+  srcType: entityTypeSchema.optional(),
+  srcId: z.string().trim().min(1).max(160).optional(),
+  dstType: entityTypeSchema.optional(),
+  dstId: z.string().trim().min(1).max(160).optional(),
+  relationKind: entityLinkRelationKindSchema.optional(),
+  includeUnresolved: z.coerce.boolean().default(true),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+export type ListEntityLinksQuery = z.input<typeof listEntityLinksQuerySchema>;
+export type ParsedListEntityLinksQuery = z.infer<typeof listEntityLinksQuerySchema>;

@@ -2,18 +2,17 @@ import { z } from "zod";
 import {
   spaceIdSchema,
   type ApiTokenId,
-  type AttachmentId,
-  type DocumentId,
   type ProjectRuleId,
   type SpaceId,
   type WorkspaceId,
 } from "../ids.ts";
 import {
-  documentKindSchema,
+  entityTypePatternSchema,
   isoTimestampSchema,
   projectScopeRuleMatchTypeSchema,
   tokenPermissionSchema,
-  type DocumentKind,
+  type EntityType,
+  type EntityTypePattern,
   type ProjectScopeRuleMatchType,
   type TokenPermission,
 } from "./common.ts";
@@ -23,18 +22,39 @@ export const tokenScopeSchema = z.object({
   spaceIds: z.union([z.literal("*"), z.array(spaceIdSchema)]),
   includeDescendants: z.boolean().default(true),
   tagAllowlist: z.array(z.string().min(1)).optional(),
-  allowedKinds: z.array(documentKindSchema).optional(),
+  allowedEntityTypes: z.array(entityTypePatternSchema).optional(),
   denyHardDelete: z.boolean().default(true),
   allowGovernanceMutation: z.boolean().optional(),
 });
 export type TokenScope = z.infer<typeof tokenScopeSchema>;
 export type TokenScopeInput = z.input<typeof tokenScopeSchema>;
 
+export const TOKEN_SCOPE_FIELDS = [
+  "permission",
+  "spaceIds",
+  "includeDescendants",
+  "tagAllowlist",
+  "allowedEntityTypes",
+  "denyHardDelete",
+  "allowGovernanceMutation",
+] as const;
+export type TokenScopeField = (typeof TOKEN_SCOPE_FIELDS)[number];
+
+type _MissingTokenScopeField = Exclude<keyof TokenScope, TokenScopeField>;
+type _ExtraTokenScopeField = Exclude<TokenScopeField, keyof TokenScope>;
+const _assertTokenScopeFieldsExhaustive: [
+  _MissingTokenScopeField,
+  _ExtraTokenScopeField,
+] extends [never, never]
+  ? true
+  : never = true;
+void _assertTokenScopeFieldsExhaustive;
+
 export interface ScopeTarget {
-  readonly spaceId: SpaceId | "*";
-  readonly kind?: DocumentKind | undefined;
+  readonly entityType: EntityType;
+  readonly entitySubtype?: string | null | undefined;
+  readonly spaceId: SpaceId | null;
   readonly tags?: readonly string[] | undefined;
-  readonly resourceType?: "document" | "space" | undefined;
 }
 
 export interface ScopeDecision {
@@ -47,7 +67,7 @@ export interface ScopeEffectiveSummary {
   readonly allowedSpaceIds: readonly SpaceId[] | "*";
   readonly includeDescendants: boolean;
   readonly tagAllowlist: readonly string[] | null;
-  readonly allowedKinds: readonly DocumentKind[] | null;
+  readonly allowedEntityTypes: readonly EntityTypePattern[] | null;
   readonly denyHardDelete: boolean;
   readonly allowGovernanceMutation?: boolean | undefined;
 }
@@ -78,23 +98,6 @@ export interface ProjectScopeRule {
   readonly priority: number;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-export const ATTACHMENT_EXTRACTION_STATUSES = ["none", "pending", "ready", "failed"] as const;
-export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES)[number];
-
-export interface AttachmentRecord {
-  readonly id: AttachmentId;
-  readonly workspaceId: WorkspaceId;
-  readonly documentId: DocumentId | null;
-  readonly mimeType: string;
-  readonly byteSize: number;
-  readonly sha256: string;
-  readonly storageKey: string;
-  readonly filename: string;
-  readonly extractedText?: string | null | undefined;
-  readonly extractionStatus?: AttachmentExtractionStatus | undefined;
-  readonly createdAt: string;
 }
 
 export const createApiTokenInputSchema = z.object({

@@ -120,12 +120,28 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
       "packages/core/src/markdown-tasks.test.ts",
       "packages/core/src/markdown-tasks.property.test.ts",
     ],
-    // DEF-18 honest floor: this target previously reported exactly 85% only because a hanging
-    // mutant (the `maskInlineCode` backtick scan) was credited as a kill. With timeouts excluded
-    // from the kill rate the truthful value is 84.75%, so the ratchet floor is the rounded-down
-    // honest value until a dedicated kill-detecting test lands (then it must only increase).
+    retired: true,
+    // Retired in M1: markdown-tasks.ts physically deleted per Zero-Legacy Kill List.
     minKillRatePct: 84,
     sampleLimit: 60,
+  },
+  {
+    file: "packages/core/src/agent-control.ts",
+    tests: ["packages/core/src/agent-control.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
+    file: "packages/core/src/guidance.ts",
+    tests: ["packages/core/src/guidance.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
+    file: "packages/core/src/entity-registry.ts",
+    tests: ["packages/core/src/entity-registry.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 50,
   },
   {
     file: "apps/server/src/lib/ssrf-fetch.ts",

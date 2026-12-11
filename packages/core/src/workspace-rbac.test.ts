@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { InkadeError } from "./errors.ts";
+import { asSpaceId, asUserId, asWorkspaceId } from "./ids.ts";
 import {
   ADMIN_USER_SCOPE,
-  asSpaceId,
-  asUserId,
-  asWorkspaceId,
   assertWorkspaceRole,
-  changePasswordInputSchema,
-  createWorkspaceInvitationInputSchema,
-  createWorkspaceRequestSchema,
   evaluateScopeAccess,
-  InkadeError,
   intersectTokenScopes,
   PERMISSION_RANK,
   resolveScopeForWorkspaceRole,
-  SCOPE_ACTIONS,
   summarizeEffectiveScope,
+  WORKSPACE_ROLE_RANK,
+} from "./scope.ts";
+import {
+  changePasswordInputSchema,
+  createWorkspaceInvitationInputSchema,
+  createWorkspaceRequestSchema,
+  SCOPE_ACTIONS,
   updateWorkspaceMemberRoleInputSchema,
   updateWorkspaceRequestSchema,
   WORKSPACE_INVITATION_STATUSES,
-  WORKSPACE_ROLE_RANK,
   WORKSPACE_ROLES,
   workspaceInvitationStatusSchema,
   workspaceRoleSchema,
@@ -27,7 +27,7 @@ import {
   type Space,
   type WhoAmIResponse,
   type WorkspaceRole,
-} from "./index.ts";
+} from "./types/index.ts";
 
 const TEST_SPACES: readonly Pick<Space, "id" | "parentId">[] = [
   { id: asSpaceId("spc_root"), parentId: null },
@@ -75,7 +75,7 @@ describe("Workspace RBAC domain model & scope mapping", () => {
       allowGovernanceMutation: false,
     });
 
-    const target = { spaceId: asSpaceId("spc_child"), kind: "article" as const };
+    const target = { spaceId: asSpaceId("spc_child"), entityType: "document" as const };
     expect(evaluateScopeAccess(editorScope, "read", target, TEST_SPACES).allowed).toBe(true);
     expect(evaluateScopeAccess(editorScope, "write", target, TEST_SPACES).allowed).toBe(true);
     expect(evaluateScopeAccess(editorScope, "soft_delete", target, TEST_SPACES).allowed).toBe(true);
@@ -130,7 +130,7 @@ describe("Workspace RBAC domain model & scope mapping", () => {
           PERMISSION_RANK[highScope.permission],
         );
 
-        const target = { spaceId: asSpaceId("spc_root"), kind: "outline" as const };
+        const target = { spaceId: asSpaceId("spc_root"), entityType: "outline_node" as const };
         const lowAllowed = evaluateScopeAccess(lowScope, action, target, TEST_SPACES).allowed;
         const highAllowed = evaluateScopeAccess(highScope, action, target, TEST_SPACES).allowed;
         if (lowAllowed) {

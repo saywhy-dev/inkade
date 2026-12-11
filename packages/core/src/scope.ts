@@ -1,7 +1,12 @@
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
 import {
-  type DocumentKind,
+  CORE_ENTITY_TYPES,
+  TOKEN_SCOPE_FIELDS,
+  entityTypePatternSchema,
+  tokenScopeSchema,
+  type EntityType,
+  type EntityTypePattern,
   type ExecutionMode,
   type ScopeAction,
   type ScopeDecision,
@@ -10,8 +15,145 @@ import {
   type Space,
   type TokenPermission,
   type TokenScope,
+  type TokenScopeField,
   type WorkspaceRole,
 } from "./types/index.ts";
+
+/**
+ * Exhaustive compile-time guard ensuring every field of `TokenScope` is registered and handled
+ * in both `evaluateScopeAccess` and `intersectTokenScopes`.
+ */
+export const SCOPE_FIELDS = {
+  permission: true,
+  spaceIds: true,
+  includeDescendants: true,
+  tagAllowlist: true,
+  allowedEntityTypes: true,
+  denyHardDelete: true,
+  allowGovernanceMutation: true,
+} as const satisfies Record<(typeof TOKEN_SCOPE_FIELDS)[number], true>;
+
+// Mutual key check: rejects any divergence between TOKEN_SCOPE_FIELDS and keyof TokenScope.
+type _AssertScopeFieldsExact = Exclude<keyof TokenScope, TokenScopeField> extends never
+  ? Exclude<TokenScopeField, keyof TokenScope> extends never
+    ? true
+    : never
+  : never;
+const _SCOPE_FIELDS_EXACT: _AssertScopeFieldsExact = true;
+void _SCOPE_FIELDS_EXACT;
+
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES);
+const CUSTOM_ENTITY_TYPE_RE = /^custom:[a-z][a-z0-9_]{0,63}$/;
+const GOVERNANCE_MUTATION_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
+  "workspace",
+]);
+
+function isValidConcreteEntityType(value: string): boolean {
+  return CORE_ENTITY_TYPE_SET.has(value) || CUSTOM_ENTITY_TYPE_RE.test(value);
+}
+
+/**
+ * Evaluates whether a concrete entity type (`"document"`, `"task"`, `"custom:invoice"`, etc.)
+ * satisfies a single `EntityTypePattern` (`"*"`, `"custom:*"`, exact core type, or `"custom:<slug>"`).
+ * Fails closed on unrecognized or malformed entity type / pattern strings.
+ */
+export function matchesEntityTypePattern(
+  entityType: string,
+  pattern: EntityTypePattern,
+): boolean {
+  if (!isValidConcreteEntityType(entityType)) {
+    return false;
+  }
+  if (!entityTypePatternSchema.safeParse(pattern).success) {
+    return false;
+  }
+  if (pattern === "*") {
+    return true;
+  }
+  if (pattern === "custom:*") {
+    return CUSTOM_ENTITY_TYPE_RE.test(entityType);
+  }
+  return entityType === pattern;
+}
+
+function intersectPatternPair(
+  a: EntityTypePattern,
+  b: EntityTypePattern,
+): EntityTypePattern | null {
+  if (a === "*") return b;
+  if (b === "*") return a;
+  if (a === b) return a;
+  if (a === "custom:*" && CUSTOM_ENTITY_TYPE_RE.test(b)) return b;
+  if (b === "custom:*" && CUSTOM_ENTITY_TYPE_RE.test(a)) return a;
+  return null;
+}
+
+function canonicalizeEntityTypePatterns(
+  patterns: readonly EntityTypePattern[],
+): EntityTypePattern[] {
+  const valid = new Set<EntityTypePattern>();
+  for (const pattern of patterns) {
+    if (entityTypePatternSchema.safeParse(pattern).success) {
+      valid.add(pattern);
+    }
+  }
+  if (valid.has("*")) {
+    return ["*"];
+  }
+  const hasCustomWildcard = valid.has("custom:*");
+  const normalized: EntityTypePattern[] = [];
+  for (const pattern of valid) {
+    if (hasCustomWildcard && pattern !== "custom:*" && pattern.startsWith("custom:")) {
+      continue;
+    }
+    normalized.push(pattern);
+  }
+  return normalized.sort();
+}
+
+/**
+ * Computes the canonical intersection of two `EntityTypePattern` lists, supporting wildcards
+ * (`"*" ∩ X = X`, `"custom:*" ∩ "custom:invoice" = ["custom:invoice"]`, `"custom:*" ∩ "task" = []`).
+ * An empty result array represents strict deny-all.
+ */
+export function intersectEntityTypePatterns(
+  a: readonly EntityTypePattern[],
+  b: readonly EntityTypePattern[],
+): EntityTypePattern[] {
+  if (a.length === 0 || b.length === 0) {
+    return [];
+  }
+  const combined: EntityTypePattern[] = [];
+  for (const pa of a) {
+    if (!entityTypePatternSchema.safeParse(pa).success) continue;
+    for (const pb of b) {
+      if (!entityTypePatternSchema.safeParse(pb).success) continue;
+      const match = intersectPatternPair(pa, pb);
+      if (match !== null) {
+        combined.push(match);
+      }
+    }
+  }
+  return canonicalizeEntityTypePatterns(combined);
+}
+
+/**
+ * Fail-closed decoder for persisted or deserialized `TokenScope` payloads.
+ * Rejects non-objects, unknown properties (including retired legacy keys), and invalid patterns.
+ */
+export function assertScopeDecoded(raw: unknown): TokenScope {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new InkadeError("VALIDATION_ERROR", "Decoded scope must be a plain object");
+  }
+  const parsed = tokenScopeSchema.strict().safeParse(raw);
+  if (!parsed.success) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Invalid token scope payload: ${parsed.error.issues[0]?.message ?? "validation failed"}`,
+    );
+  }
+  return parsed.data;
+}
 
 export interface QuietGovernanceSummary {
   readonly mode: ExecutionMode;
@@ -146,6 +288,67 @@ export function resolveAllowedSpaceIds(
   return allowed;
 }
 
+function resolveTargetEntityTypeString(target: ScopeTarget): string {
+  return target.entitySubtype ? target.entitySubtype : target.entityType;
+}
+
+function checkScopeSpaceIds(
+  scope: TokenScope,
+  target: ScopeTarget,
+): ScopeDecision | null {
+  if (scope.spaceIds === "*") return null;
+  if (target.spaceId === null) {
+    return { allowed: false, reason: 'space "null" is outside token whitelist' };
+  }
+  if (scope.includeDescendants) return null;
+  if (!scope.spaceIds.includes(target.spaceId)) {
+    return {
+      allowed: false,
+      reason: `space "${target.spaceId}" is outside token whitelist`,
+    };
+  }
+  return null;
+}
+
+function checkScopeDescendants(
+  scope: TokenScope,
+  target: ScopeTarget,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): ScopeDecision | null {
+  if (scope.spaceIds === "*" || !scope.includeDescendants) return null;
+  const allowedSpaces = resolveAllowedSpaceIds(scope, allSpaces);
+  if (allowedSpaces !== "*" && (target.spaceId === null || !allowedSpaces.has(target.spaceId))) {
+    return {
+      allowed: false,
+      reason: `space "${target.spaceId}" is outside token whitelist`,
+    };
+  }
+  return null;
+}
+
+function checkScopeTagAllowlist(
+  scope: TokenScope,
+  target: ScopeTarget,
+): ScopeDecision | null {
+  if (target.entityType === "space" || scope.tagAllowlist === undefined) return null;
+  if (scope.tagAllowlist.length === 0) {
+    return {
+      allowed: false,
+      reason: "entity tags do not match empty token tag allowlist",
+    };
+  }
+  const targetTags = target.tags ?? [];
+  const hasMatch =
+    targetTags.length > 0 && targetTags.some((tag) => scope.tagAllowlist?.includes(tag));
+  if (!hasMatch) {
+    return {
+      allowed: false,
+      reason: "entity tags do not match token tag allowlist",
+    };
+  }
+  return null;
+}
+
 /**
  * Pure server-side scope evaluator shared by REST API, /mcp, FTS5 search, SSE, and ADE adapters.
  */
@@ -155,51 +358,49 @@ export function evaluateScopeAccess(
   target: ScopeTarget,
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
 ): ScopeDecision {
-  if (action === "hard_delete" && scope.denyHardDelete) {
-    return { allowed: false, reason: "hard_delete is blocked by token policy" };
-  }
+  const effectiveEntityType = resolveTargetEntityTypeString(target);
+  const fieldChecks = {
+    denyHardDelete: () =>
+      action === "hard_delete" && scope.denyHardDelete
+        ? { allowed: false, reason: "hard_delete is blocked by token policy" }
+        : null,
+    permission: () =>
+      PERMISSION_RANK[scope.permission] < ACTION_REQUIRED_RANK[action]
+        ? {
+            allowed: false,
+            reason: `token permission "${scope.permission}" cannot perform "${action}"`,
+          }
+        : null,
+    allowGovernanceMutation: () =>
+      GOVERNANCE_MUTATION_ENTITY_TYPES.has(target.entityType) &&
+      action !== "read" &&
+      scope.allowGovernanceMutation !== true
+        ? {
+            allowed: false,
+            reason: `governance mutation on "${target.entityType}" requires allowGovernanceMutation`,
+          }
+        : null,
+    spaceIds: () => checkScopeSpaceIds(scope, target),
+    includeDescendants: () => checkScopeDescendants(scope, target, allSpaces),
+    allowedEntityTypes: () => {
+      if (scope.allowedEntityTypes === undefined) return null;
+      const permitted = scope.allowedEntityTypes.some((pattern) =>
+        matchesEntityTypePattern(effectiveEntityType, pattern),
+      );
+      return permitted
+        ? null
+        : {
+            allowed: false,
+            reason: `entity type "${effectiveEntityType}" is not permitted by token`,
+          };
+    },
+    tagAllowlist: () => checkScopeTagAllowlist(scope, target),
+  } satisfies Record<TokenScopeField, () => ScopeDecision | null>;
 
-  if (PERMISSION_RANK[scope.permission] < ACTION_REQUIRED_RANK[action]) {
-    return {
-      allowed: false,
-      reason: `token permission "${scope.permission}" cannot perform "${action}"`,
-    };
-  }
-
-  const allowedSpaces = resolveAllowedSpaceIds(scope, allSpaces);
-  if (allowedSpaces !== "*" && (target.spaceId === "*" || !allowedSpaces.has(target.spaceId))) {
-    return {
-      allowed: false,
-      reason: `space "${target.spaceId}" is outside token whitelist`,
-    };
-  }
-
-  const resourceType = target.resourceType ?? "document";
-
-  if (resourceType !== "space" && scope.allowedKinds !== undefined) {
-    if (target.kind === undefined || !scope.allowedKinds.includes(target.kind)) {
-      return {
-        allowed: false,
-        reason: `document kind "${target.kind ?? "unknown"}" is not permitted by token`,
-      };
-    }
-  }
-
-  if (resourceType !== "space" && scope.tagAllowlist !== undefined) {
-    if (scope.tagAllowlist.length === 0) {
-      return {
-        allowed: false,
-        reason: "document tags do not match empty token tag allowlist",
-      };
-    }
-    const targetTags = target.tags ?? [];
-    const hasMatch =
-      targetTags.length > 0 && targetTags.some((tag) => scope.tagAllowlist?.includes(tag));
-    if (!hasMatch) {
-      return {
-        allowed: false,
-        reason: "document tags do not match token tag allowlist",
-      };
+  for (const field of TOKEN_SCOPE_FIELDS) {
+    const decision = fieldChecks[field]();
+    if (decision) {
+      return decision;
     }
   }
 
@@ -216,7 +417,7 @@ export function summarizeEffectiveScope(
     allowedSpaceIds: resolved === "*" ? "*" : [...resolved],
     includeDescendants: scope.includeDescendants,
     tagAllowlist: scope.tagAllowlist ? [...scope.tagAllowlist] : null,
-    allowedKinds: scope.allowedKinds ? [...scope.allowedKinds] : null,
+    allowedEntityTypes: scope.allowedEntityTypes ? [...scope.allowedEntityTypes] : null,
     denyHardDelete: scope.denyHardDelete,
     allowGovernanceMutation: scope.allowGovernanceMutation === true,
   };
@@ -241,6 +442,71 @@ export function assertGovernanceAllowed(
 
 const PERMISSION_BY_RANK: readonly TokenPermission[] = ["read", "append", "write", "admin"];
 
+function intersectAllowedSpaceSets(
+  base: TokenScope,
+  overlay: TokenScope,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): { readonly spaceIds: "*" | SpaceId[]; readonly includeDescendants: boolean } {
+  const baseSpaces = resolveAllowedSpaceIds(base, allSpaces);
+  const overlaySpaces = resolveAllowedSpaceIds(overlay, allSpaces);
+
+  if (baseSpaces === "*") {
+    if (overlaySpaces === "*") {
+      return {
+        spaceIds: "*",
+        includeDescendants: base.includeDescendants && overlay.includeDescendants,
+      };
+    }
+    return {
+      spaceIds: [...overlaySpaces],
+      includeDescendants: false,
+    };
+  }
+  if (overlaySpaces === "*") {
+    return {
+      spaceIds: [...baseSpaces],
+      includeDescendants: false,
+    };
+  }
+  return {
+    spaceIds: [...baseSpaces].filter((id) => overlaySpaces.has(id)),
+    includeDescendants: false,
+  };
+}
+
+function intersectTagAllowlist(
+  baseTags: readonly string[] | undefined,
+  overlayTags: readonly string[] | undefined,
+): string[] | undefined {
+  if (baseTags !== undefined && overlayTags !== undefined) {
+    const overlayTagSet = new Set(overlayTags);
+    return baseTags.filter((t) => overlayTagSet.has(t));
+  }
+  if (baseTags !== undefined) {
+    return [...baseTags];
+  }
+  if (overlayTags !== undefined) {
+    return [...overlayTags];
+  }
+  return undefined;
+}
+
+function intersectOptionalEntityTypes(
+  baseTypes: readonly EntityTypePattern[] | undefined,
+  overlayTypes: readonly EntityTypePattern[] | undefined,
+): EntityTypePattern[] | undefined {
+  if (baseTypes !== undefined && overlayTypes !== undefined) {
+    return intersectEntityTypePatterns(baseTypes, overlayTypes);
+  }
+  if (baseTypes !== undefined) {
+    return canonicalizeEntityTypePatterns(baseTypes);
+  }
+  if (overlayTypes !== undefined) {
+    return canonicalizeEntityTypePatterns(overlayTypes);
+  }
+  return undefined;
+}
+
 /**
  * Computes the strict intersection of two TokenScopes so scheduled/delegated executions
  * can never exceed either the caller principal or an assigned token scope policy.
@@ -251,55 +517,37 @@ export function intersectTokenScopes(
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
   options?: { readonly forceDenyHardDelete?: boolean | undefined },
 ): TokenScope {
-  const minRank = Math.min(PERMISSION_RANK[base.permission], PERMISSION_RANK[overlay.permission]);
-  const permission = PERMISSION_BY_RANK[Math.max(0, minRank - 1)] ?? "read";
+  const intersectedSpaces = intersectAllowedSpaceSets(base, overlay, allSpaces);
+  const fieldIntersectors = {
+    permission: () => {
+      const minRank = Math.min(PERMISSION_RANK[base.permission], PERMISSION_RANK[overlay.permission]);
+      return PERMISSION_BY_RANK[Math.max(0, minRank - 1)] ?? "read";
+    },
+    spaceIds: () => intersectedSpaces.spaceIds,
+    includeDescendants: () => intersectedSpaces.includeDescendants,
+    tagAllowlist: () => intersectTagAllowlist(base.tagAllowlist, overlay.tagAllowlist),
+    allowedEntityTypes: () =>
+      intersectOptionalEntityTypes(base.allowedEntityTypes, overlay.allowedEntityTypes),
+    denyHardDelete: () =>
+      options?.forceDenyHardDelete === true || base.denyHardDelete || overlay.denyHardDelete,
+    allowGovernanceMutation: () =>
+      base.allowGovernanceMutation === true && overlay.allowGovernanceMutation === true
+        ? true
+        : undefined,
+  } as const satisfies { readonly [K in TokenScopeField]: () => TokenScope[K] };
 
-  const baseSpaces = resolveAllowedSpaceIds(base, allSpaces);
-  const overlaySpaces = resolveAllowedSpaceIds(overlay, allSpaces);
-
-  let spaceIds: "*" | SpaceId[];
-  let includeDescendants = false;
-  if (baseSpaces === "*" && overlaySpaces === "*") {
-    spaceIds = "*";
-    includeDescendants = base.includeDescendants && overlay.includeDescendants;
-  } else if (baseSpaces === "*") {
-    spaceIds = overlaySpaces === "*" ? "*" : [...overlaySpaces];
-  } else if (overlaySpaces === "*") {
-    spaceIds = [...baseSpaces];
-  } else {
-    spaceIds = [...baseSpaces].filter((id) => overlaySpaces.has(id));
-  }
-
-  let tagAllowlist: string[] | undefined;
-  if (base.tagAllowlist !== undefined && overlay.tagAllowlist !== undefined) {
-    const overlayTagSet = new Set(overlay.tagAllowlist);
-    tagAllowlist = base.tagAllowlist.filter((t) => overlayTagSet.has(t));
-  } else if (base.tagAllowlist !== undefined) {
-    tagAllowlist = [...base.tagAllowlist];
-  } else if (overlay.tagAllowlist !== undefined) {
-    tagAllowlist = [...overlay.tagAllowlist];
-  }
-
-  let allowedKinds: DocumentKind[] | undefined;
-  if (base.allowedKinds && overlay.allowedKinds) {
-    const overlayKindSet = new Set(overlay.allowedKinds);
-    allowedKinds = base.allowedKinds.filter((k) => overlayKindSet.has(k));
-  } else if (base.allowedKinds) {
-    allowedKinds = [...base.allowedKinds];
-  } else if (overlay.allowedKinds) {
-    allowedKinds = [...overlay.allowedKinds];
-  }
+  const tagAllowlist = fieldIntersectors.tagAllowlist();
+  const allowedEntityTypes = fieldIntersectors.allowedEntityTypes();
+  const allowGovernanceMutation = fieldIntersectors.allowGovernanceMutation();
 
   return {
-    permission,
-    spaceIds,
-    includeDescendants,
+    permission: fieldIntersectors.permission(),
+    spaceIds: fieldIntersectors.spaceIds(),
+    includeDescendants: fieldIntersectors.includeDescendants(),
     ...(tagAllowlist !== undefined ? { tagAllowlist } : {}),
-    ...(allowedKinds !== undefined ? { allowedKinds } : {}),
-    denyHardDelete: options?.forceDenyHardDelete === true || base.denyHardDelete || overlay.denyHardDelete,
-    ...(base.allowGovernanceMutation === true && overlay.allowGovernanceMutation === true
-      ? { allowGovernanceMutation: true }
-      : {}),
+    ...(allowedEntityTypes !== undefined ? { allowedEntityTypes } : {}),
+    denyHardDelete: fieldIntersectors.denyHardDelete(),
+    ...(allowGovernanceMutation === true ? { allowGovernanceMutation: true } : {}),
   };
 }
 

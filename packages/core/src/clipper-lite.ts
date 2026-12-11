@@ -7,11 +7,15 @@
  */
 export {
   asDocumentId,
-  asHighlightId,
+  asEntityCommentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   type DocumentId,
-  type HighlightId,
+  type EntityCommentId,
+  type ProjectId,
   type SpaceId,
+  type TaskId,
 } from "./ids-pure.ts";
 export {
   DEFAULT_HOST_KIND,
@@ -60,8 +64,13 @@ export {
   type ReadingStats,
 } from "./text.ts";
 
-export type { DocumentHighlight } from "./types/highlights.ts";
-export type { HighlightColor } from "./types/common.ts";
+export type { EntityRef, EntityType, HighlightColor } from "./types/common.ts";
+export type {
+  CommentAnchorKind,
+  CommentColor,
+  CommentStatus,
+  EntityCommentRecord,
+} from "./types/entity-comment.ts";
 export type { Space } from "./types/space.ts";
 export type {
   ClipLookupResult,

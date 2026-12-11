@@ -1,26 +1,31 @@
 import { z } from "zod";
 import type {
   DocumentId,
-  HighlightCommentId,
-  HighlightId,
+  EntityCommentId,
   SpaceId,
   ThreadBindingId,
 } from "../ids.ts";
 import { coercedBooleanSchema } from "../normalizers.ts";
-import type { AdeKind, AdeThreadStatus, DocumentKind } from "./common.ts";
+import type {
+  AdeKind,
+  AdeThreadStatus,
+  DocumentKind,
+  EntityRef,
+  EntityType,
+} from "./common.ts";
 import type { DocumentSummary } from "./document.ts";
 import type {
-  HighlightAnchorKind,
-  HighlightCommentAuthorType,
-  HighlightStatus,
-} from "./highlights.ts";
+  CommentAnchorKind,
+  CommentAuthorType,
+  CommentStatus,
+} from "./entity-comment.ts";
 import type { AdeThreadBinding, AgentPendingApproval } from "./thread.ts";
 
 export const INBOX_FEED_KINDS = [
   "triage",
   "agent_update",
   "thread_waiting",
-  "highlight_reply",
+  "comment_reply",
 ] as const;
 export type InboxFeedKind = (typeof INBOX_FEED_KINDS)[number];
 export const inboxFeedKindSchema = z.enum(INBOX_FEED_KINDS);
@@ -68,10 +73,9 @@ export interface InboxFeedThreadWaitingItem {
   readonly kind: "thread_waiting";
   readonly id: string;
   readonly bindingId: ThreadBindingId;
-  readonly documentId: DocumentId;
+  readonly target: EntityRef;
+  readonly targetTitle: string;
   readonly spaceId: SpaceId;
-  readonly documentTitle: string;
-  readonly documentKind: DocumentKind;
   readonly title: string;
   readonly adeKind: AdeKind;
   readonly status: AdeThreadStatus;
@@ -82,21 +86,21 @@ export interface InboxFeedThreadWaitingItem {
   readonly binding: AdeThreadBinding;
 }
 
-export interface InboxFeedHighlightReplyItem {
-  readonly kind: "highlight_reply";
+export interface InboxFeedCommentReplyItem {
+  readonly kind: "comment_reply";
   readonly id: string;
-  readonly highlightId: HighlightId;
-  readonly commentId: HighlightCommentId;
-  readonly documentId: DocumentId;
+  readonly commentId: EntityCommentId;
+  readonly parentId: EntityCommentId | null;
+  readonly targetType: EntityType;
+  readonly targetId: string;
+  readonly targetTitle: string;
   readonly spaceId: SpaceId;
-  readonly documentTitle: string;
-  readonly documentKind: DocumentKind;
-  readonly anchorKind: HighlightAnchorKind;
+  readonly anchorKind: CommentAnchorKind;
   readonly quote: string;
-  readonly authorType: HighlightCommentAuthorType;
+  readonly authorType: CommentAuthorType;
   readonly authorName: string;
   readonly bodyMarkdown: string;
-  readonly highlightStatus: HighlightStatus;
+  readonly commentStatus: CommentStatus;
   readonly updatedAt: string;
   readonly isRead: boolean;
 }
@@ -105,7 +109,7 @@ export type InboxFeedItem =
   | InboxFeedTriageItem
   | InboxFeedAgentUpdateItem
   | InboxFeedThreadWaitingItem
-  | InboxFeedHighlightReplyItem;
+  | InboxFeedCommentReplyItem;
 
 export interface InboxFeedCounts {
   readonly total: number;
@@ -113,7 +117,7 @@ export interface InboxFeedCounts {
   readonly triage: number;
   readonly agent_update: number;
   readonly thread_waiting: number;
-  readonly highlight_reply: number;
+  readonly comment_reply: number;
 }
 
 export interface InboxFeedResponse {

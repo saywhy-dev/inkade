@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { isPlainRecord } from "./utils/index.ts";
-import { selectionAnchorSchema } from "./types/index.ts";
+import { entityRefSchema, entityTypeSchema, selectionAnchorSchema } from "./types/index.ts";
 import { safeExternalUrlSchema } from "./url.ts";
+import { isPlainRecord } from "./utils/index.ts";
 
 export const INKADE_EMBED_PROTOCOL = "inkade.embed.v1" as const;
 
@@ -56,12 +56,19 @@ export const hostResponsePayloadSchema = z.object({
 });
 export type HostResponsePayload = z.infer<typeof hostResponsePayloadSchema>;
 
-export const hostGotoAnchorPayloadSchema = z.object({
-  documentId: z.string().trim().min(1),
-  headingSlug: z.string().trim().min(1).optional(),
-  nodeId: z.string().trim().min(1).optional(),
-  highlightId: z.string().trim().min(1).optional(),
-});
+export const hostGotoAnchorPayloadSchema = z
+  .object({
+    documentId: z.string().trim().min(1).optional(),
+    entityType: entityTypeSchema.optional(),
+    entityId: z.string().trim().min(1).optional(),
+    headingSlug: z.string().trim().min(1).optional(),
+    nodeId: z.string().trim().min(1).optional(),
+    commentId: z.string().trim().min(1).optional(),
+  })
+  .refine(
+    (payload) => Boolean(payload.documentId) || Boolean(payload.entityType && payload.entityId),
+    { message: "host.goto_anchor requires documentId or (entityType, entityId)" },
+  );
 export type HostGotoAnchorPayload = z.infer<typeof hostGotoAnchorPayloadSchema>;
 
 export const hostToInkadeMessageSchema = z.discriminatedUnion("type", [
@@ -125,29 +132,40 @@ export const inkadeStatusChangedPayloadSchema = z.object({
 });
 export type InkadeStatusChangedPayload = z.infer<typeof inkadeStatusChangedPayloadSchema>;
 
-export const inkadeRequestSpawnThreadPayloadSchema = z.object({
-  documentId: z.string().min(1),
-  documentTitle: z.string().min(1),
-  nodeId: z.string().nullable().optional(),
-  selectionAnchor: selectionAnchorSchema.nullable().optional(),
-  prompt: z.string().min(1),
-  title: z.string().min(1),
-  projectRuleId: z.string().optional(),
-});
+export const inkadeRequestSpawnThreadPayloadSchema = z
+  .object({
+    documentId: z.string().min(1).optional(),
+    documentTitle: z.string().min(1).optional(),
+    target: entityRefSchema.optional(),
+    entityTitle: z.string().min(1).optional(),
+    nodeId: z.string().nullable().optional(),
+    selectionAnchor: selectionAnchorSchema.nullable().optional(),
+    prompt: z.string().min(1),
+    title: z.string().min(1),
+    projectRuleId: z.string().optional(),
+  })
+  .refine((payload) => Boolean(payload.documentId) || Boolean(payload.target), {
+    message: "inkade.request.spawn_thread requires documentId or target",
+  });
 export type InkadeRequestSpawnThreadPayload = z.infer<typeof inkadeRequestSpawnThreadPayloadSchema>;
 
-export const inkadeBridgeBindingRefSchema = z.object({
-  id: z.string().min(1),
-  workspaceId: z.string().optional(),
-  documentId: z.string().min(1),
-  nodeId: z.string().nullable().optional(),
-  adeKind: z.string().min(1),
-  externalWorkspaceId: z.string().nullable().optional(),
-  externalThreadId: z.string().min(1),
-  deepLink: z.string().nullable().optional(),
-  title: z.string().min(1),
-  status: z.string().min(1),
-});
+export const inkadeBridgeBindingRefSchema = z
+  .object({
+    id: z.string().min(1),
+    workspaceId: z.string().optional(),
+    documentId: z.string().min(1).optional(),
+    target: entityRefSchema.optional(),
+    nodeId: z.string().nullable().optional(),
+    adeKind: z.string().min(1),
+    externalWorkspaceId: z.string().nullable().optional(),
+    externalThreadId: z.string().min(1),
+    deepLink: z.string().nullable().optional(),
+    title: z.string().min(1),
+    status: z.string().min(1),
+  })
+  .refine((payload) => Boolean(payload.documentId) || Boolean(payload.target), {
+    message: "inkadeBridgeBindingRefSchema requires documentId or target",
+  });
 export type InkadeBridgeBindingRef = z.infer<typeof inkadeBridgeBindingRefSchema>;
 
 export const inkadeRequestOpenThreadPayloadSchema = z.object({
@@ -183,12 +201,19 @@ export const inkadeSaveStateChangedPayloadSchema = z.object({
 });
 export type InkadeSaveStateChangedPayload = z.infer<typeof inkadeSaveStateChangedPayloadSchema>;
 
-export const inkadePlaceChangedPayloadSchema = z.object({
-  documentId: z.string().min(1),
-  headingSlug: z.string().min(1).optional(),
-  nodeId: z.string().min(1).optional(),
-  highlightId: z.string().min(1).optional(),
-});
+export const inkadePlaceChangedPayloadSchema = z
+  .object({
+    documentId: z.string().trim().min(1).optional(),
+    entityType: entityTypeSchema.optional(),
+    entityId: z.string().trim().min(1).optional(),
+    headingSlug: z.string().trim().min(1).optional(),
+    nodeId: z.string().trim().min(1).optional(),
+    commentId: z.string().trim().min(1).optional(),
+  })
+  .refine(
+    (payload) => Boolean(payload.documentId) || Boolean(payload.entityType && payload.entityId),
+    { message: "inkade.place_changed requires documentId or (entityType, entityId)" },
+  );
 export type InkadePlaceChangedPayload = z.infer<typeof inkadePlaceChangedPayloadSchema>;
 
 export const inkadeToHostMessageSchema = z.discriminatedUnion("type", [

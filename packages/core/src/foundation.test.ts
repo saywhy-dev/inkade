@@ -1,69 +1,86 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import {
+  buildTimeSlots,
+  formatRelativeTime,
+  formatUtcWeekdayName,
+  normalizeTimeHmInput,
+  parseClockTimeHm,
+  parseLocalIsoDate,
+  parseTimeRangeHm,
+} from "./dates.ts";
+import {
+  buildEntityCommentDeepLink,
+  buildOutlineBlockDeepLink,
+  buildPdfCitationUri,
+  parseEntityCommentDeepLink,
+  parseOutlineBlockDeepLink,
+  parsePdfCitationUri,
+} from "./deep-link-citations.ts";
+import {
+  formatInkadeDeepLink,
+  parseInternalDocumentHref,
+} from "./deep-link-format.ts";
+import {
+  parseInkadeDeepLink,
+  sanitizeRelativeWebPath,
+} from "./deep-link.ts";
+import {
+  DOCUMENT_KIND_CAPABILITIES,
+  getDocumentKindCapabilities,
+} from "./document-kind-registry.ts";
+import { formatBytes, formatClockSeconds, formatDurationMs } from "./format.ts";
+import {
   ANY_HOST_KIND,
   DEFAULT_SPACE_SLUGS,
-  DOCUMENT_KIND_CAPABILITIES,
-  HIGHLIGHT_COLORS,
-  FORBIDDEN_SPACE_ICON_KEYS,
   ID_PREFIXES,
-  INKADE_FENCE_LANGS,
-  INKADE_TOOL_DEFINITIONS_BY_NAME,
   PENDING_THREAD_PREFIX,
-  SUPPORTED_LOCALES,
   SYSTEM_SPACE_ID,
   SYSTEM_SPACE_ID_PREFIX,
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
-  audioTranscribeJsonInputSchema,
-  briefingCitationSchema,
-  buildOutlineBlockDeepLink,
-  buildPdfCitationUri,
-  buildTimeSlots,
-  classifyInkadeFenceLang,
-  createSpaceInputSchema,
-  coercedBooleanSchema,
-  computeReadingStats,
-  containsCjk,
-  extractSourceDomain,
-  extractTypedFenceBlocks,
-  formatBytes,
-  formatClockSeconds,
-  formatDurationMs,
-  formatInkadeDeepLink,
-  formatRelativeTime,
-  formatUtcWeekdayName,
-  getDocumentKindCapabilities,
   isPendingExternalThreadId,
   isPrefixedId,
   isSystemSpaceId,
-  localeSchema,
-  manageThreadBindingStrictSchema,
-  normalizeBaseUrl,
-  normalizeLineEndings,
+} from "./ids.ts";
+import {
+  INKADE_FENCE_LANGS,
+  classifyInkadeFenceLang,
+  extractTypedFenceBlocks,
+  parseFenceYamlOrKv,
+} from "./markdown/fence.ts";
+import { manageThreadBindingStrictSchema } from "./mcp/tools/ade.ts";
+import { upsertDocumentArtifactStrictSchema } from "./mcp/tools/artifacts.ts";
+import {
+  coercedBooleanSchema,
   normalizeTagKey,
-  normalizeTimeHmInput,
   normalizedTagSchema,
   normalizedTagsArraySchema,
   parseBooleanLike,
-  parseClockTimeHm,
-  parseFenceYamlOrKv,
-  parseInkadeDeepLink,
-  parseInternalDocumentHref,
-  parseLocalIsoDate,
-  parseOutlineBlockDeepLink,
-  parsePdfCitationUri,
   parseTagListInput,
-  parseTimeRangeHm,
-  sanitizeRelativeWebPath,
-  stripMarkdownToExcerpt,
   stripTagPrefix,
+} from "./normalizers.ts";
+import { validatePropertiesAgainstSchema } from "./property-validation.ts";
+import {
+  computeReadingStats,
+  containsCjk,
+  normalizeLineEndings,
+  stripMarkdownToExcerpt,
   truncateText,
+} from "./text.ts";
+import {
+  COMMENT_COLORS,
+  FORBIDDEN_SPACE_ICON_KEYS,
+  HIGHLIGHT_COLORS,
+  SUPPORTED_LOCALES,
+  audioTranscribeJsonInputSchema,
+  briefingCitationSchema,
+  createSpaceInputSchema,
+  localeSchema,
   updateSpaceInputSchema,
-  upsertDocumentArtifactStrictSchema,
-  validatePropertiesAgainstSchema,
-} from "./index.ts";
+} from "./types/index.ts";
+import { extractSourceDomain, normalizeBaseUrl } from "./url.ts";
 
 describe("core foundation modules, deep links, normalizers & schema invariants", () => {
   test("formatBytes, formatDurationMs, and formatClockSeconds format edge cases cleanly", () => {
@@ -213,6 +230,39 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     });
     expect(parseOutlineBlockDeepLink("inkade://doc/bad_doc#node=nod_1")).toBeNull();
     expect(parseOutlineBlockDeepLink("inkade://doc/doc_1#node=bad_node")).toBeNull();
+
+    // V2 task, project, and generic entity deep-link & comment citation roundtrips
+    const taskLink = formatInkadeDeepLink({ kind: "task", taskId: "tsk_1", commentId: "cmt_1" });
+    expect(taskLink).toBe("inkade://task/tsk_1#comment=cmt_1");
+    expect(parseInkadeDeepLink(taskLink)).toEqual({
+      kind: "task",
+      taskId: "tsk_1",
+      commentId: "cmt_1",
+      webPath: "/tasks/tsk_1?commentId=cmt_1",
+    });
+    expect(parseInkadeDeepLink("inkade://task/not_a_task")).toBeNull();
+
+    const projectLink = formatInkadeDeepLink({ kind: "project", projectId: "prj_core" });
+    expect(parseInkadeDeepLink(projectLink)).toEqual({
+      kind: "project",
+      projectId: "prj_core",
+      webPath: "/projects/prj_core",
+    });
+
+    const entityCommentUri = buildEntityCommentDeepLink(
+      { entityType: "project", entityId: "prj_core" },
+      "cmt_99",
+    );
+    expect(parseEntityCommentDeepLink(entityCommentUri)).toEqual({
+      target: { entityType: "project", entityId: "prj_core" },
+      commentId: "cmt_99" as ReturnType<typeof parseEntityCommentDeepLink> extends infer R
+        ? R extends { readonly commentId: infer C }
+          ? C
+          : never
+        : never,
+    });
+    expect(parseEntityCommentDeepLink("inkade://entity/unknown_type/id#comment=cmt_1")).toBeNull();
+    expect(parseEntityCommentDeepLink("inkade://entity/task/tsk_1#comment=bad_prefix")).toBeNull();
   });
 
   test("document kind registry and markdown fence helpers return canonical metadata", () => {
@@ -222,9 +272,11 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(getDocumentKindCapabilities("clip").supportsConvertToArticle).toBe(true);
 
     expect(INKADE_FENCE_LANGS.view).toBe("inkade-view");
+    expect(INKADE_FENCE_LANGS.task).toBe("inkade-task");
     expect(classifyInkadeFenceLang("inkade_view")).toBe("view");
     expect(classifyInkadeFenceLang("INKADE-PENDING")).toBe("pending");
     expect(classifyInkadeFenceLang("inkade_artifact")).toBe("artifact");
+    expect(classifyInkadeFenceLang("inkade-task")).toBe("task");
     expect(classifyInkadeFenceLang("typescript")).toBeNull();
 
     expect(parseFenceYamlOrKv("id: art_1\ntitle: Demo")).toEqual({ id: "art_1", title: "Demo" });
@@ -367,53 +419,21 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(propInvalidDate.valid).toBe(false);
     expect(propInvalidDate.errors[0]?.code).toBe("invalid_date");
 
-    const patchTool = INKADE_TOOL_DEFINITIONS_BY_NAME.patch_document_section;
+    expect(HIGHLIGHT_COLORS).toContain("amber");
+    expect(COMMENT_COLORS).toEqual(["amber", "rose", "emerald", "sky", "violet", "slate"]);
+
     expect(
-      patchTool.inputSchema.safeParse({
-        documentId: "doc_1",
-        markdown: "Updated",
+      manageThreadBindingStrictSchema.safeParse({
+        action: "bind",
+        targetType: "task",
+        targetId: "tsk_1",
       }).success,
-    ).toBe(false);
-    expect(
-      patchTool.inputSchema.safeParse({
-        documentId: "doc_1",
-        targetPendingId: "sec_1",
-        markdown: "Updated",
-      }).success,
-    ).toBe(true);
-
-    const listHighlightsJson = z.toJSONSchema(
-      INKADE_TOOL_DEFINITIONS_BY_NAME.list_highlights.inputSchema,
-    ) as { properties?: Record<string, { description?: string }> };
-    expect(listHighlightsJson.properties?.color?.description).not.toContain("'sky'");
-    for (const color of HIGHLIGHT_COLORS) {
-      expect(listHighlightsJson.properties?.color?.description).toContain(`'${color}'`);
-    }
-
-    const auditLogsJson = z.toJSONSchema(
-      INKADE_TOOL_DEFINITIONS_BY_NAME.get_audit_logs.inputSchema,
-    ) as { properties?: Record<string, { description?: string }> };
-    expect(auditLogsJson.properties?.transport?.description).not.toContain("'ws'");
-
-    for (const tool of Object.values(INKADE_TOOL_DEFINITIONS_BY_NAME)) {
-      const json = z.toJSONSchema(tool.inputSchema) as {
-        properties?: Record<string, { description?: string }>;
-      };
-      for (const [param, prop] of Object.entries(json.properties ?? {})) {
-        if (param.toLowerCase().includes("bindingid")) {
-          expect(prop.description).toContain("bnd_*");
-          expect(prop.description).not.toContain("thr_*");
-        }
-      }
-    }
-
-    expect(
-      manageThreadBindingStrictSchema.safeParse({ action: "bind", documentId: "doc_1" }).success,
     ).toBe(false);
     expect(
       manageThreadBindingStrictSchema.safeParse({
         action: "bind",
-        documentId: "doc_1",
+        targetType: "task",
+        targetId: "tsk_1",
         externalThreadId: "ext_1",
         title: "Work",
       }).success,

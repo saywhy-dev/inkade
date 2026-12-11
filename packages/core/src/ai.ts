@@ -1,21 +1,29 @@
 import { z } from "zod";
 import {
   documentIdSchema,
-  highlightIdSchema,
+  entityChunkIdSchema,
+  linkIdSchema,
+  outlineNodeIdSchema,
+  projectIdSchema,
   savedViewIdSchema,
   spaceIdSchema,
-  type DocumentId,
-  type HighlightId,
+  type EntityChunkId,
+  type LinkId,
   type OutlineNodeId,
   type SpaceId,
   type WorkspaceId,
 } from "./ids.ts";
 import {
+  contentTrustTierSchema,
   documentKindSchema,
+  entityRefSchema,
+  entityTypeSchema,
   localeSchema,
   semanticSearchModeSchema,
+  type ContentTrustTier,
   type DocumentKind,
-} from "./types/common.ts";
+  type EntityRef,
+} from "./types/index.ts";
 import type { AgentStepItem } from "./types/thread.ts";
 
 export const AI_PROVIDER_PRESETS = [
@@ -206,7 +214,8 @@ export type AiRewriteStreamEvent =
 export const ASK_CONTEXT_MODES = [
   "all",
   "space",
-  "documents",
+  "project",
+  "entities",
   "savedView",
   "tag",
 ] as const;
@@ -219,10 +228,12 @@ export const askSynthesisDepthSchema = z.enum(ASK_SYNTHESIS_DEPTHS);
 export const askContextScopeSchema = z.object({
   mode: z.enum(ASK_CONTEXT_MODES).default("all"),
   spaceId: spaceIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  entities: z.array(entityRefSchema).max(50).optional(),
   documentIds: z.array(documentIdSchema).max(50).optional(),
-  highlightIds: z.array(highlightIdSchema).max(50).optional(),
   savedViewId: savedViewIdSchema.optional(),
   tag: z.string().trim().min(1).max(120).optional(),
+  entityType: entityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
 });
 export type AskContextScope = z.input<typeof askContextScopeSchema>;
@@ -236,27 +247,72 @@ export const askRequestInputSchema = z.object({
   targetLanguage: localeSchema.optional(),
   strictGrounded: z.boolean().optional(),
   depth: askSynthesisDepthSchema.optional(),
-  highlightIds: z.array(highlightIdSchema).max(50).optional(),
 });
 export type AskRequestInput = z.input<typeof askRequestInputSchema>;
 export type ParsedAskRequestInput = z.infer<typeof askRequestInputSchema>;
 
-export interface AskHighlightEvidence {
-  readonly highlightId: HighlightId;
-  readonly documentId: DocumentId;
+export interface AskCitationBase {
+  readonly index: number;
+  readonly target: EntityRef;
+  readonly title: string;
+  readonly spaceId: SpaceId;
+  readonly trustTier: ContentTrustTier;
+  readonly score: number;
+  readonly hop?: 0 | 1 | undefined;
+  readonly viaLinkId?: LinkId | undefined;
 }
 
-export interface AskCitation {
-  readonly index: number;
-  readonly docId: DocumentId;
-  readonly title: string;
-  readonly kind: DocumentKind;
-  readonly spaceId: SpaceId;
+export interface AskTextCitation extends AskCitationBase {
+  readonly kind: "text";
+  readonly chunkId?: EntityChunkId | undefined;
+  readonly docKind?: DocumentKind | null | undefined;
   readonly headingPath: string | null;
   readonly nodeId: OutlineNodeId | null;
   readonly excerpt: string;
-  readonly score: number;
 }
+
+export interface AskRecordCitation extends AskCitationBase {
+  readonly kind: "record";
+  readonly fieldKeys: readonly string[];
+  readonly summary: string;
+  readonly excerpt?: string | undefined;
+}
+
+export type AskCitation = AskTextCitation | AskRecordCitation;
+
+const askCitationBaseShape = {
+  index: z.number().int().positive(),
+  target: entityRefSchema,
+  title: z.string().min(1),
+  spaceId: spaceIdSchema,
+  trustTier: contentTrustTierSchema,
+  score: z.number(),
+  hop: z.union([z.literal(0), z.literal(1)]).optional(),
+  viaLinkId: linkIdSchema.optional(),
+};
+
+export const askTextCitationSchema = z.object({
+  ...askCitationBaseShape,
+  kind: z.literal("text"),
+  chunkId: entityChunkIdSchema.optional(),
+  docKind: documentKindSchema.nullable().optional(),
+  headingPath: z.string().nullable(),
+  nodeId: outlineNodeIdSchema.nullable(),
+  excerpt: z.string(),
+});
+
+export const askRecordCitationSchema = z.object({
+  ...askCitationBaseShape,
+  kind: z.literal("record"),
+  fieldKeys: z.array(z.string().min(1)),
+  summary: z.string(),
+  excerpt: z.string().optional(),
+});
+
+export const askCitationSchema = z.discriminatedUnion("kind", [
+  askTextCitationSchema,
+  askRecordCitationSchema,
+]);
 
 export type AskStreamEvent =
   | {

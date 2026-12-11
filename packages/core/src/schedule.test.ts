@@ -11,7 +11,7 @@ import {
 
 describe("task schedule constants and time calculations", () => {
   it("exposes supported schedule slots and preset durations", () => {
-    expect(TASK_SCHEDULE_SLOTS).toEqual(["today", "morning", "afternoon", "evening"]);
+    expect(TASK_SCHEDULE_SLOTS).toEqual(["morning", "afternoon", "evening"]);
     expect(TASK_DURATION_MINUTES).toEqual([15, 30, 45, 60, 90, 120]);
   });
 
@@ -28,7 +28,6 @@ describe("task schedule constants and time calculations", () => {
     expect(defaultStartMinForSlot("morning")).toBe(9 * 60);
     expect(defaultStartMinForSlot("afternoon")).toBe(14 * 60);
     expect(defaultStartMinForSlot("evening")).toBe(19 * 60 + 30);
-    expect(defaultStartMinForSlot("today")).toBe(9 * 60);
   });
 
   it("formatScheduledStartMin clamps to [0, 1439] and round-trips symmetrically with parseScheduledTimeHm", () => {

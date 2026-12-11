@@ -4,6 +4,7 @@ import {
   contextPackIdSchema,
   documentIdSchema,
   outlineNodeIdSchema,
+  projectIdSchema,
   spaceIdSchema,
   threadBindingIdSchema,
   type ApiTokenId,
@@ -13,12 +14,20 @@ import {
   type ContextPackId,
   type DocumentId,
   type OutlineNodeId,
+  type ProjectId,
   type SpaceId,
   type ThreadBindingId,
+  type UserId,
   type WorkspaceId,
 } from "../ids.ts";
-import { documentKindSchema, type DocumentKind } from "./common.ts";
+import {
+  documentKindSchema,
+  entityTypeSchema,
+  type DocumentKind,
+  type EntityType,
+} from "./common.ts";
 import type { TokenScope } from "./scope.ts";
+import type { WorkspaceRole } from "./workspace-saas.ts";
 
 export const BRIEFING_EXECUTION_PATHS = ["builtin_rag", "external_ade"] as const;
 export type BriefingExecutionPath = (typeof BRIEFING_EXECUTION_PATHS)[number];
@@ -38,6 +47,7 @@ export const briefingTriggerKindSchema = z.enum(BRIEFING_TRIGGER_KINDS);
 
 export const DEFAULT_BRIEFING_SOURCES_CONFIG = {
   spaceIds: "*" as const,
+  projectIds: [] as ProjectId[],
   includeClipsLastDays: 1,
   includeRssFeeds: true,
   includeTasks: true,
@@ -47,6 +57,7 @@ export const DEFAULT_BRIEFING_SOURCES_CONFIG = {
 
 export const briefingSourcesConfigSchema = z.object({
   spaceIds: z.union([z.literal("*"), z.array(spaceIdSchema).max(50)]).default("*"),
+  projectIds: z.array(projectIdSchema).max(50).default([]),
   includeClipsLastDays: z.number().int().min(0).max(365).default(1),
   includeRssFeeds: z.boolean().default(true),
   includeTasks: z.boolean().default(true),
@@ -76,9 +87,12 @@ export type BriefingTargetConfigInput = z.input<typeof briefingTargetConfigSchem
 
 export const briefingCitationSchema = z.object({
   index: z.number().int().positive(),
-  docId: documentIdSchema,
+  entityType: entityTypeSchema.default("document"),
+  entityId: z.string().trim().min(1).max(160).optional(),
+  docId: documentIdSchema.optional(),
+  projectId: projectIdSchema.nullable().optional(),
   title: z.string().min(1),
-  kind: documentKindSchema,
+  kind: documentKindSchema.optional(),
   spaceId: spaceIdSchema,
   nodeId: outlineNodeIdSchema.nullable().optional(),
   excerpt: z.string(),
@@ -89,9 +103,12 @@ export const briefingCitationsArraySchema = z.array(briefingCitationSchema);
 
 export interface BriefingCitation {
   readonly index: number;
-  readonly docId: DocumentId;
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly docId?: DocumentId | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly title: string;
-  readonly kind: DocumentKind;
+  readonly kind?: DocumentKind | undefined;
   readonly spaceId: SpaceId;
   readonly nodeId?: OutlineNodeId | null | undefined;
   readonly excerpt: string;
@@ -108,6 +125,10 @@ export interface AgentBriefingJobRecord {
   readonly executionPath: BriefingExecutionPath;
   readonly bindingId: ThreadBindingId | null;
   readonly tokenRuleId: ApiTokenId | null;
+  readonly targetEntityType: EntityType | null;
+  readonly targetEntityId: string | null;
+  readonly creatorPrincipalId: UserId | ApiTokenId | null;
+  readonly creatorRole?: WorkspaceRole | null | undefined;
   readonly promptTemplate: string;
   readonly sources: BriefingSourcesConfig;
   readonly target: BriefingTargetConfig;
@@ -115,7 +136,6 @@ export interface AgentBriefingJobRecord {
   readonly lastRunAt: string | null;
   readonly lastStatus: BriefingRunStatus | null;
   readonly nextRunAt: string | null;
-  /** Audit hardening: the API token that created the job, and the scope it was created under. */
   readonly createdByTokenId?: ApiTokenId | null | undefined;
   readonly creatorScope?: TokenScope | null | undefined;
   readonly createdAt: string;
@@ -148,6 +168,8 @@ export const createBriefingJobInputSchema = z.object({
   executionPath: briefingExecutionPathSchema.default("builtin_rag"),
   bindingId: threadBindingIdSchema.nullable().optional(),
   tokenRuleId: apiTokenIdSchema.nullable().optional(),
+  targetEntityType: entityTypeSchema.nullable().optional(),
+  targetEntityId: z.string().trim().min(1).max(160).nullable().optional(),
   promptTemplate: z.string().trim().min(1).max(8000),
   sources: briefingSourcesConfigSchema.default(DEFAULT_BRIEFING_SOURCES_CONFIG),
   target: briefingTargetConfigSchema.default(DEFAULT_BRIEFING_TARGET_CONFIG),
@@ -164,6 +186,8 @@ export const updateBriefingJobInputSchema = z.object({
   executionPath: briefingExecutionPathSchema.optional(),
   bindingId: threadBindingIdSchema.nullable().optional(),
   tokenRuleId: apiTokenIdSchema.nullable().optional(),
+  targetEntityType: entityTypeSchema.nullable().optional(),
+  targetEntityId: z.string().trim().min(1).max(160).nullable().optional(),
   promptTemplate: z.string().trim().min(1).max(8000).optional(),
   sources: briefingSourcesConfigSchema.optional(),
   target: briefingTargetConfigSchema.optional(),
@@ -197,6 +221,7 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
       "Synthesize yesterday's captured web clips, RSS articles, and open tasks due today into a concise morning briefing with inline citations [1], [2] and clear action items.",
     sources: {
       spaceIds: "*",
+      projectIds: [],
       includeClipsLastDays: 1,
       includeRssFeeds: true,
       includeTasks: true,
@@ -219,6 +244,7 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
       "Compile a weekly knowledge synthesis across recent notes, clips, RSS feeds, and remaining open tasks with inline citations [1], [2] and next-week priorities.",
     sources: {
       spaceIds: "*",
+      projectIds: [],
       includeClipsLastDays: 7,
       includeRssFeeds: true,
       includeTasks: true,

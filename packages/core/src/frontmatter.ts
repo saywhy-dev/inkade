@@ -46,7 +46,6 @@ export const CONTROL_PLANE_PROPERTY_KEYS = new Set([
 
 export const INTERNAL_HIDDEN_PROPERTY_KEYS = new Set([
   ...CONTROL_PLANE_PROPERTY_KEYS,
-  "taskScheduleByNodeId",
   "pdfAssetId",
   "pdfAttachmentId",
   "pdfPageCount",
@@ -165,32 +164,21 @@ export interface SerializeFrontmatterOptions {
   readonly removeAbsentKeys?: boolean | undefined;
 }
 
-/**
- * Serializes Markdown with standard YAML Frontmatter using Eemeli Aro's `yaml` AST,
- * preserving existing comments, key order, and user annotations when `existingMarkdown` is given.
- */
-export function serializeMarkdownWithFrontmatter({
-  bodyMarkdown,
-  frontmatter,
-  existingMarkdown,
-  keyOrder = [],
-  removeAbsentKeys = false,
-}: SerializeFrontmatterOptions): string {
-  const cleanBody = existingMarkdown
-    ? parseMarkdownWithFrontmatter(bodyMarkdown).bodyMarkdown
-    : bodyMarkdown;
+function createYamlAstDocument(existingMarkdown: string | undefined): YamlDocument {
   const existingParsed = existingMarkdown ? parseMarkdownWithFrontmatter(existingMarkdown) : null;
-
-  let yamlDoc: YamlDocument;
   if (existingParsed?.hasFrontmatter && existingParsed.rawYaml !== null) {
-    yamlDoc = parseDocument(existingParsed.rawYaml);
-    if (!isMap(yamlDoc.contents)) {
-      yamlDoc = new YamlDocument({});
+    const yamlDoc = parseDocument(existingParsed.rawYaml);
+    if (isMap(yamlDoc.contents)) {
+      return yamlDoc;
     }
-  } else {
-    yamlDoc = new YamlDocument({});
   }
+  return new YamlDocument({});
+}
 
+function collectOrderedFrontmatterKeys(
+  frontmatter: Readonly<Record<string, unknown>>,
+  keyOrder: readonly string[],
+): string[] {
   const orderedKeys: string[] = [];
   const seen = new Set<string>();
   for (const key of keyOrder) {
@@ -205,22 +193,49 @@ export function serializeMarkdownWithFrontmatter({
       seen.add(key);
     }
   }
+  return orderedKeys;
+}
 
-  if (removeAbsentKeys && isMap(yamlDoc.contents)) {
-    const existingKeys = yamlDoc.contents.items
-      .map((pair) => {
-        const k = pair.key;
-        if (k && typeof k === "object" && "value" in k) {
-          return formatPropertyScalar(k.value);
-        }
-        return formatPropertyScalar(k);
-      })
-      .filter(Boolean);
-    for (const k of existingKeys) {
-      if (!(k in frontmatter)) {
-        yamlDoc.delete(k);
+function pruneAbsentYamlKeys(
+  yamlDoc: YamlDocument,
+  frontmatter: Readonly<Record<string, unknown>>,
+): void {
+  if (!isMap(yamlDoc.contents)) return;
+  const existingKeys = yamlDoc.contents.items
+    .map((pair) => {
+      const k = pair.key;
+      if (k && typeof k === "object" && "value" in k) {
+        return formatPropertyScalar(k.value);
       }
+      return formatPropertyScalar(k);
+    })
+    .filter(Boolean);
+  for (const key of existingKeys) {
+    if (!(key in frontmatter)) {
+      yamlDoc.delete(key);
     }
+  }
+}
+
+/**
+ * Serializes Markdown with standard YAML Frontmatter using Eemeli Aro's `yaml` AST,
+ * preserving existing comments, key order, and user annotations when `existingMarkdown` is given.
+ */
+export function serializeMarkdownWithFrontmatter({
+  bodyMarkdown,
+  frontmatter,
+  existingMarkdown,
+  keyOrder = [],
+  removeAbsentKeys = false,
+}: SerializeFrontmatterOptions): string {
+  const cleanBody = existingMarkdown
+    ? parseMarkdownWithFrontmatter(bodyMarkdown).bodyMarkdown
+    : bodyMarkdown;
+  const yamlDoc = createYamlAstDocument(existingMarkdown);
+  const orderedKeys = collectOrderedFrontmatterKeys(frontmatter, keyOrder);
+
+  if (removeAbsentKeys) {
+    pruneAbsentYamlKeys(yamlDoc, frontmatter);
   }
 
   for (const key of orderedKeys) {
@@ -366,27 +381,21 @@ function normalizeImportedIsoTimestamp(value: unknown): string | undefined {
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
 }
 
-/**
- * Extracts document metadata, custom structured properties, and clean body from raw Markdown + YAML Frontmatter.
- */
-export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMarkdownDocumentData {
-  const parsed = parseMarkdownWithFrontmatter(rawMarkdown);
-  const fm = parsed.frontmatter;
+function extractImportedTags(rawTags: unknown): readonly string[] {
+  const candidates = Array.isArray(rawTags)
+    ? rawTags.filter((item): item is string => typeof item === "string")
+    : typeof rawTags === "string"
+      ? rawTags.split(",")
+      : [];
   const tags: string[] = [];
-  if (Array.isArray(fm.tags)) {
-    for (const item of fm.tags) {
-      if (typeof item === "string") {
-        const clean = stripTagPrefix(item);
-        if (clean) tags.push(clean);
-      }
-    }
-  } else if (typeof fm.tags === "string") {
-    for (const item of fm.tags.split(",")) {
-      const clean = stripTagPrefix(item);
-      if (clean) tags.push(clean);
-    }
+  for (const item of candidates) {
+    const clean = stripTagPrefix(item);
+    if (clean) tags.push(clean);
   }
+  return [...new Set(tags)];
+}
 
+function extractImportedProperties(fm: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(fm)) {
     if (SYSTEM_META_SET.has(key) || INTERNAL_HIDDEN_PROPERTY_KEYS.has(key)) continue;
@@ -394,35 +403,49 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
       properties[key] = value instanceof Date ? formatUtcIsoDate(value) : value;
     }
   }
+  return properties;
+}
 
-  const kindRaw = typeof fm.kind === "string" ? fm.kind.trim().toLowerCase() : undefined;
-  const parsedKind = documentKindSchema.safeParse(kindRaw);
+function readOptionalTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/**
+ * Extracts document metadata, custom structured properties, and clean body from raw Markdown + YAML Frontmatter.
+ */
+export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMarkdownDocumentData {
+  const parsed = parseMarkdownWithFrontmatter(rawMarkdown);
+  const fm = parsed.frontmatter;
+  const tags = extractImportedTags(fm.tags);
+  const properties = extractImportedProperties(fm);
+
+  const parsedKind = documentKindSchema.safeParse(readOptionalTrimmedString(fm.kind)?.toLowerCase());
   const kind: DocumentKind | undefined = parsedKind.success ? parsedKind.data : undefined;
 
-  const iconRaw = typeof fm.icon === "string" ? fm.icon.trim() : "";
+  const iconRaw = readOptionalTrimmedString(fm.icon) ?? "";
   const icon = iconRaw.length >= 1 && iconRaw.length <= 32 ? iconRaw : undefined;
 
-  const docStatusRaw =
-    typeof fm.docStatus === "string" ? fm.docStatus.trim().toLowerCase() : undefined;
-  const parsedDocStatus = documentStatusSchema.safeParse(docStatusRaw);
+  const parsedDocStatus = documentStatusSchema.safeParse(
+    readOptionalTrimmedString(fm.docStatus)?.toLowerCase(),
+  );
   const docStatus: DocumentStatus | undefined = parsedDocStatus.success
     ? parsedDocStatus.data
     : undefined;
 
   return {
-    title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : undefined,
+    title: readOptionalTrimmedString(fm.title),
     kind,
     ...(icon !== undefined ? { icon } : {}),
     ...(docStatus !== undefined ? { docStatus } : {}),
     createdAt: normalizeImportedIsoTimestamp(fm.createdAt),
     updatedAt: normalizeImportedIsoTimestamp(fm.updatedAt),
-    space: typeof fm.space === "string" && fm.space.trim() ? fm.space.trim() : undefined,
-    slug: typeof fm.slug === "string" && fm.slug.trim() ? fm.slug.trim() : undefined,
-    dailyDate:
-      typeof fm.dailyDate === "string" && fm.dailyDate.trim() ? fm.dailyDate.trim() : undefined,
-    tags: [...new Set(tags)],
-    sourceUrl:
-      typeof fm.sourceUrl === "string" && fm.sourceUrl.trim() ? fm.sourceUrl.trim() : undefined,
+    space: readOptionalTrimmedString(fm.space),
+    slug: readOptionalTrimmedString(fm.slug),
+    dailyDate: readOptionalTrimmedString(fm.dailyDate),
+    tags,
+    sourceUrl: readOptionalTrimmedString(fm.sourceUrl),
     properties,
     bodyMarkdown: parsed.bodyMarkdown,
     rawYaml: parsed.rawYaml,
@@ -477,7 +500,9 @@ export function serializeInkadeViewBlock(spec: Partial<InkadeViewSpec>): string 
   const clean: Record<string, unknown> = {
     mode: spec.mode ?? "table",
   };
+  if (spec.entityType) clean.entityType = spec.entityType;
   if (spec.spaceId) clean.spaceId = spec.spaceId;
+  if (spec.projectId) clean.projectId = spec.projectId;
   if (spec.kind) clean.kind = spec.kind;
   if (spec.tag) clean.tag = spec.tag;
   if (spec.query) clean.query = spec.query;

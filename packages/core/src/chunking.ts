@@ -11,7 +11,13 @@ import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
 import { parseAst } from "./markdown/ast.ts";
 import { classifyInkadeFenceLang } from "./markdown/fence.ts";
 import { trimReadableExcerpt } from "./markdown/parse-once.ts";
-import type { DocumentKind, OutlineNode } from "./types/index.ts";
+import type {
+  ContentTrustTier,
+  DocumentKind,
+  EntityRef,
+  EntityType,
+  OutlineNode,
+} from "./types/index.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
 
 interface BpeCodecApi {
@@ -81,7 +87,10 @@ export interface ChunkingOptions {
   readonly overlapRatio?: number | undefined;
 }
 
-export interface DocumentChunkDraft {
+export interface EntityChunkDraft extends EntityRef {
+  readonly scopeRootType: EntityType;
+  readonly scopeRootId: string;
+  readonly trustTier: ContentTrustTier;
   readonly chunkIndex: number;
   readonly headingPath: string | null;
   readonly nodeId: OutlineNodeId | null;
@@ -90,6 +99,8 @@ export interface DocumentChunkDraft {
   readonly contentText: string;
   readonly contentHash: string;
 }
+
+export type DocumentChunkDraft = EntityChunkDraft;
 
 /**
  * Counts exact BPE tokens using `cl100k_base` (via lazy `gpt-tokenizer` loading on Node/Bun),
@@ -529,50 +540,26 @@ function packSectionIntoChunks(
   return chunks;
 }
 
-/**
- * Splits an Inkade document (Markdown article/clip or Outline subtree) into semantic BPE-bounded chunks
- * targeting 400–700 tokens with ~15% overlap while preserving `headingPath` and `nodeId` anchors.
- */
-export function chunkDocumentContent(
-  input: {
-    readonly docId?: DocumentId | undefined;
-    readonly title: string;
-    readonly kind: DocumentKind;
-    readonly contentMarkdown: string;
-    readonly contentText?: string | undefined;
-    readonly tags?: readonly string[] | undefined;
-    readonly outlineNodes?: readonly OutlineNode[] | undefined;
-    readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
-  },
-  options?: ChunkingOptions,
-): readonly DocumentChunkDraft[] {
-  const minTokens = Math.max(64, options?.minTokens ?? DEFAULT_CHUNK_MIN_TOKENS);
-  const maxTokens = Math.max(minTokens, options?.maxTokens ?? DEFAULT_CHUNK_MAX_TOKENS);
-  const overlapRatio = Math.min(0.4, Math.max(0, options?.overlapRatio ?? DEFAULT_CHUNK_OVERLAP_RATIO));
-  const overlapTokens = Math.round(maxTokens * overlapRatio);
-  const tags = input.tags ?? [];
+export interface ChunkEntityInput {
+  readonly entityType: EntityType;
+  readonly entityId: string;
+  readonly scopeRootType?: EntityType | undefined;
+  readonly scopeRootId?: string | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
+  readonly title: string;
+  readonly kind?: DocumentKind | undefined;
+  readonly contentMarkdown: string;
+  readonly contentText?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
+  readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
+}
 
-  let rawSections: RawSemanticSection[] = [];
-  if (input.kind === "outline" && input.outlineNodes && input.outlineNodes.length > 0) {
-    rawSections = extractOutlineSubtreeSections(input.outlineNodes);
-  }
-  if (rawSections.length === 0) {
-    const mdSource = input.contentMarkdown.trim() || (input.contentText ?? "").trim();
-    rawSections = extractMarkdownSections(mdSource, input.title);
-  }
-  if (input.pdfPages && input.pdfPages.length > 0) {
-    for (const pdfPage of input.pdfPages) {
-      const clean = pdfPage.text.replace(/\s+/g, " ").trim();
-      if (!clean) continue;
-      rawSections.push({
-        headingPath: `Page ${pdfPage.page}`,
-        nodeId: null,
-        blocks: [clean],
-      });
-    }
-  }
-
-  // Coalesce consecutive tiny sections (keeping distinct sections if combining would exceed minTokens..maxTokens).
+function coalesceTinySections(
+  rawSections: readonly RawSemanticSection[],
+  minTokens: number,
+  maxTokens: number,
+): RawSemanticSection[] {
   const coalesced: RawSemanticSection[] = [];
   for (const sec of rawSections) {
     const secText = sec.blocks.join("\n");
@@ -600,7 +587,44 @@ export function chunkDocumentContent(
       coalesced.push(sec);
     }
   }
+  return coalesced;
+}
 
+/**
+ * Splits any Inkade entity (document, task, project, comment, etc.) into semantic BPE-bounded
+ * chunks carrying `EntityRef`, `scopeRootType`/`scopeRootId`, and `trustTier`.
+ */
+export function chunkEntityContent(
+  input: ChunkEntityInput,
+  options?: ChunkingOptions,
+): readonly EntityChunkDraft[] {
+  const minTokens = Math.max(64, options?.minTokens ?? DEFAULT_CHUNK_MIN_TOKENS);
+  const maxTokens = Math.max(minTokens, options?.maxTokens ?? DEFAULT_CHUNK_MAX_TOKENS);
+  const overlapRatio = Math.min(0.4, Math.max(0, options?.overlapRatio ?? DEFAULT_CHUNK_OVERLAP_RATIO));
+  const overlapTokens = Math.round(maxTokens * overlapRatio);
+  const tags = input.tags ?? [];
+
+  let rawSections: RawSemanticSection[] = [];
+  if (input.kind === "outline" && input.outlineNodes && input.outlineNodes.length > 0) {
+    rawSections = extractOutlineSubtreeSections(input.outlineNodes);
+  }
+  if (rawSections.length === 0) {
+    const mdSource = input.contentMarkdown.trim() || (input.contentText ?? "").trim();
+    rawSections = extractMarkdownSections(mdSource, input.title);
+  }
+  if (input.pdfPages && input.pdfPages.length > 0) {
+    for (const pdfPage of input.pdfPages) {
+      const clean = pdfPage.text.replace(/\s+/g, " ").trim();
+      if (!clean) continue;
+      rawSections.push({
+        headingPath: `Page ${pdfPage.page}`,
+        nodeId: null,
+        blocks: [clean],
+      });
+    }
+  }
+
+  const coalesced = coalesceTinySections(rawSections, minTokens, maxTokens);
   const expanded: Array<{
     readonly headingPath: string | null;
     readonly nodeId: OutlineNodeId | null;
@@ -622,7 +646,16 @@ export function chunkDocumentContent(
     });
   }
 
+  const scopeRootType = input.scopeRootType ?? input.entityType;
+  const scopeRootId = input.scopeRootId ?? input.entityId;
+  const trustTier = input.trustTier ?? "owner_authored";
+
   return expanded.map((item, chunkIndex) => ({
+    entityType: input.entityType,
+    entityId: input.entityId,
+    scopeRootType,
+    scopeRootId,
+    trustTier,
     chunkIndex,
     headingPath: item.headingPath,
     nodeId: item.nodeId,
@@ -631,4 +664,41 @@ export function chunkDocumentContent(
     contentText: item.contentText,
     contentHash: hashTextForEmbedding(item.contentText),
   }));
+}
+
+/**
+ * Splits an Inkade document (Markdown article/clip or Outline subtree) into semantic BPE-bounded chunks
+ * targeting 400–700 tokens with ~15% overlap while preserving `headingPath`, `nodeId`, and `EntityRef`.
+ */
+export function chunkDocumentContent(
+  input: {
+    readonly docId?: DocumentId | undefined;
+    readonly entityType?: EntityType | undefined;
+    readonly entityId?: string | undefined;
+    readonly scopeRootType?: EntityType | undefined;
+    readonly scopeRootId?: string | undefined;
+    readonly trustTier?: ContentTrustTier | undefined;
+    readonly title: string;
+    readonly kind: DocumentKind;
+    readonly contentMarkdown: string;
+    readonly contentText?: string | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly outlineNodes?: readonly OutlineNode[] | undefined;
+    readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
+  },
+  options?: ChunkingOptions,
+): readonly EntityChunkDraft[] {
+  const entityType = input.entityType ?? "document";
+  const entityId = input.entityId ?? input.docId ?? "";
+  return chunkEntityContent(
+    {
+      ...input,
+      entityType,
+      entityId,
+      scopeRootType: input.scopeRootType ?? entityType,
+      scopeRootId: input.scopeRootId ?? entityId,
+      trustTier: input.trustTier ?? "owner_authored",
+    },
+    options,
+  );
 }
