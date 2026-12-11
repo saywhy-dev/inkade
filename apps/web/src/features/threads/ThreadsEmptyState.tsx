@@ -34,7 +34,7 @@ export function ThreadsEmptyState({
   if (emptyKind === "empty-filter") {
     return (
       <Empty
-        className={variant === "master" ? "mx-3 my-4 py-6" : "max-w-md py-10"}
+        className={variant === "master" ? "mx-3 my-4 py-6 md:hidden" : "max-w-md py-10"}
         data-testid={`threads-${variant}-filtered-empty`}
         density="compact"
       >
@@ -63,7 +63,7 @@ export function ThreadsEmptyState({
 
   if (variant === "master") {
     return (
-      <Empty className="mx-3 my-4 py-6" data-testid="threads-master-clean-empty" density="compact">
+      <Empty className="mx-3 my-4 py-6 md:hidden" data-testid="threads-master-clean-empty" density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <ChatCodeIcon />

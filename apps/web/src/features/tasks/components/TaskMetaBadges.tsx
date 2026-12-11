@@ -296,13 +296,13 @@ function TaskContextBadgesGroup({
       )}
 
       {item.bindings.length > 0 ? (
-        <span className={cn("inline-flex flex-wrap items-center gap-1", singleLine && "md:w-28 md:shrink-0 md:justify-end")}>
+        <span className={cn("inline-flex flex-wrap items-center gap-1", singleLine && "md:w-40 md:shrink-0 md:justify-end")}>
           {item.bindings.map((binding) => (
             <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} />
           ))}
         </span>
       ) : singleLine ? (
-        <span aria-hidden="true" className="hidden md:inline-flex md:w-28 md:shrink-0" />
+        <span aria-hidden="true" className="hidden md:inline-flex md:w-40 md:shrink-0" />
       ) : null}
     </>
   );
