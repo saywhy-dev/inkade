@@ -22,12 +22,12 @@ import { LocalToRemoteMigrationWizard } from "../../features/desktop/index.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
 import { BackupExportRow } from "./BackupExportTab.tsx";
-import { BackupImportTab } from "./BackupImportTab.tsx";
+import { BackupImportContent } from "./BackupImportTab.tsx";
 import {
   useHighlightedSettingId,
   useSettingsDisclosureAutoExpand,
 } from "./settings-search-context.tsx";
-import { StorageSettings } from "./StorageSettings.tsx";
+import { StorageOverviewSections } from "./StorageSettings.tsx";
 
 const MIGRATION_SETTING_IDS = ["storage-migration"] as const;
 
@@ -53,7 +53,7 @@ export function StorageAndDataSettings(): React.ReactElement {
         title={t("settings.sectionStorageDataLabel")}
       />
 
-      <StorageSettings embedded />
+      <StorageOverviewSections />
 
       <SettingsGroup
         description={t("settings.sectionBackupDesc")}
@@ -78,16 +78,15 @@ export function StorageAndDataSettings(): React.ReactElement {
         settingId="storage-migration"
         title={t("settings.migrationDisclosureTitle")}
       >
-        <div className="p-4 sm:p-5 [&_[data-control-ui=card][data-slot=content]]:p-0 [&_[data-control-ui=card][data-slot=header]]:hidden [&_[data-control-ui=card][data-slot=root]]:rounded-none [&_[data-control-ui=card][data-slot=root]]:border-0 [&_[data-control-ui=card][data-slot=root]]:bg-transparent [&_[data-control-ui=card][data-slot=root]]:shadow-none">
-          <LocalToRemoteMigrationWizard
-            initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
-            localClient={client}
-            onCompleted={() => {
-              inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
-            }}
-          />
-        </div>
+        <LocalToRemoteMigrationWizard
+          bare
+          initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
+          localClient={client}
+          onCompleted={() => {
+            inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+          }}
+        />
       </SettingsDisclosure>
 
       <Dialog onOpenChange={setImportDialogOpen} open={importDialogOpen}>
@@ -97,7 +96,7 @@ export function StorageAndDataSettings(): React.ReactElement {
             <DialogDescription>{t("importHub.sectionDesc")}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <BackupImportTab activeSpaces={activeSpaces} embedded />
+            <BackupImportContent activeSpaces={activeSpaces} />
           </DialogPanel>
         </DialogPopup>
       </Dialog>

@@ -16,8 +16,10 @@ async function createScopedClient(
   ownerClient: ReturnType<typeof createInkadeClient>,
   input: {
     readonly name: string;
-    readonly permission: "read" | "write" | "admin";
+    readonly permission: "read" | "append" | "write" | "admin";
     readonly spaceIds: "*" | readonly ReturnType<typeof asSpaceId>[];
+    readonly allowedKinds?: readonly ("article" | "outline" | "clip")[] | undefined;
+    readonly tagAllowlist?: readonly string[] | undefined;
   },
 ): Promise<ReturnType<typeof createInkadeClient>> {
   const created = await ownerClient.tokens.create({
@@ -25,6 +27,8 @@ async function createScopedClient(
     scope: {
       permission: input.permission,
       spaceIds: input.spaceIds === "*" ? "*" : [...input.spaceIds],
+      ...(input.allowedKinds ? { allowedKinds: [...input.allowedKinds] } : {}),
+      ...(input.tagAllowlist ? { tagAllowlist: [...input.tagAllowlist] } : {}),
       includeDescendants: true,
       denyHardDelete: true,
     },
@@ -188,6 +192,68 @@ describe("Wave 0A HTTP routes: attachments bind, tags, document metadata, and sp
     expect(deleted.affectedDocumentCount).toBe(2);
     const docAfterDelete = await owner.documents.get(rDoc.id);
     expect(docAfterDelete.tags).toEqual(["keep"]);
+
+    // Security boundaries: read/append tokens denied; write token allowed on exclusively in-scope tag;
+    // tagAllowlist & allowedKinds restrictions strictly enforced on update/rename/delete.
+    const researchReader = await createScopedClient(harness.baseUrl, owner, {
+      name: "tag-reader",
+      permission: "read",
+      spaceIds: "*",
+    });
+    await expectInkadeError(
+      researchReader.tags.update("keep", { color: "blue" }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      researchReader.tags.delete("keep"),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // Same-tag renameTo is treated as metadata-only update (no renamedFrom)
+    const noopRename = await researchOnlyWriter.tags.update("keep", {
+      renameTo: "keep",
+      color: "emerald",
+      description: "Kept tag",
+    });
+    expect(noopRename.renamedFrom).toBeUndefined();
+    expect(noopRename.tag.color).toBe("emerald");
+
+    // tagAllowlist permits matching tag, rejects disallowed source or target tag
+    const tagRestrictedWriter = await createScopedClient(harness.baseUrl, owner, {
+      name: "tag-allowlist-writer",
+      permission: "write",
+      spaceIds: "*",
+      tagAllowlist: ["keep"],
+    });
+    const allowedMeta = await tagRestrictedWriter.tags.update("keep", { description: "Allowed" });
+    expect(allowedMeta.tag.description).toBe("Allowed");
+    await expectInkadeError(
+      tagRestrictedWriter.tags.update("blocked-tag", { description: "No" }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      tagRestrictedWriter.tags.update("keep", { renameTo: "disallowed-target" }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // allowedKinds restriction blocks mutating a tag also attached to a disallowed kind (clip)
+    await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "clip",
+      title: "Clip With Keep Tag",
+      contentMarkdown: "Clipped",
+      tags: ["keep"],
+    });
+    const articleOnlyWriter = await createScopedClient(harness.baseUrl, owner, {
+      name: "article-only-writer",
+      permission: "write",
+      spaceIds: "*",
+      allowedKinds: ["article"],
+    });
+    await expectInkadeError(
+      articleOnlyWriter.tags.update("keep", { renameTo: "keep-renamed" }),
+      { status: 403, code: "FORBIDDEN" },
+    );
   });
 
   test("document icon/docStatus roundtrips and GET /api/v1/spaces/:id/summary returns scoped stats", async () => {

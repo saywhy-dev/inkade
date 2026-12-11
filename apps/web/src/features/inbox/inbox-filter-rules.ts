@@ -1,10 +1,7 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
 import { useCallback, useMemo } from "react";
-import { matchesFilterValueRule, type ActiveFilterRule } from "../shell/unified-filter-logic.ts";
+import { indexFilterRules, matchesFilterValueRule } from "../shell/unified-filter-logic.ts";
 import {
-  toActiveFilterRules,
-  toCanonicalFilterRule,
-  toCanonicalFilterRules,
   useViewFilterController,
   type FilterRuleInput,
   type ViewFilterControllerCommit,
@@ -30,12 +27,12 @@ export const INBOX_CATEGORY_VALUES = [
   "clip",
 ] as const;
 
-function resolveEntrySpaceId(item: UnifiedInboxEntry): SpaceId | null {
-  return item.kind === "digest" || item.kind === "clip" ? item.doc.spaceId : null;
-}
-
-function resolveEntryKind(item: UnifiedInboxEntry): DocumentKind | null {
-  return item.kind === "digest" || item.kind === "clip" ? item.doc.kind : null;
+function resolveEntryDocMeta(
+  item: UnifiedInboxEntry,
+): { readonly spaceId: SpaceId | null; readonly kind: DocumentKind | null } {
+  return item.kind === "digest" || item.kind === "clip"
+    ? { spaceId: item.doc.spaceId, kind: item.doc.kind }
+    : { spaceId: null, kind: null };
 }
 
 /**
@@ -48,30 +45,17 @@ export function matchesInboxFilterRules(
   rules: readonly FilterRuleInput[],
 ): boolean {
   if (rules.length === 0) return true;
-  const canonicalRules = rules.map(toCanonicalFilterRule);
-  const ruleById = new Map(canonicalRules.map((rule) => [rule.dimId, rule]));
-
-  const unreadRule = ruleById.get(INBOX_RULE_UNREAD);
-  if (unreadRule && unreadRule.values.length > 0) {
-    const wantsUnread = unreadRule.values.includes(INBOX_UNREAD_VALUE);
-    const wantsRead = unreadRule.values.includes(INBOX_READ_VALUE);
-    const match = (wantsUnread && item.unread) || (wantsRead && !item.unread);
-    if (unreadRule.operator === "is_not") {
-      if (match) return false;
-    } else if (!match) {
-      return false;
-    }
-  }
-
-  const toActive = (dimId: string): ActiveFilterRule | undefined => {
-    const rule = ruleById.get(dimId);
-    return rule ? { dimensionId: rule.dimId, operator: rule.operator, values: rule.values } : undefined;
-  };
-
-  if (!matchesFilterValueRule(toActive(INBOX_RULE_SPACE), resolveEntrySpaceId(item))) return false;
-  if (!matchesFilterValueRule(toActive(INBOX_RULE_KIND), resolveEntryKind(item))) return false;
-  if (!matchesFilterValueRule(toActive(INBOX_RULE_CATEGORY), item.kind)) return false;
-  return true;
+  const ruleById = indexFilterRules(rules);
+  const { spaceId, kind } = resolveEntryDocMeta(item);
+  return (
+    matchesFilterValueRule(
+      ruleById.get(INBOX_RULE_UNREAD),
+      item.unread ? INBOX_UNREAD_VALUE : INBOX_READ_VALUE,
+    ) &&
+    matchesFilterValueRule(ruleById.get(INBOX_RULE_SPACE), spaceId) &&
+    matchesFilterValueRule(ruleById.get(INBOX_RULE_KIND), kind) &&
+    matchesFilterValueRule(ruleById.get(INBOX_RULE_CATEGORY), item.kind)
+  );
 }
 
 /** Independent "unread only" projection — never repurposes the active bucket/tab. */
@@ -97,9 +81,7 @@ export function useInboxFilterController(options: {
   const legacyScalars = useMemo(() => ({ spaceId, kind }), [kind, spaceId]);
   const handleSyncUrl = useCallback(
     (commit: ViewFilterControllerCommit) => {
-      if (isUrlControlled) {
-        onUrlPatch?.({ filter: commit.encodedFilterParam || undefined });
-      }
+      if (isUrlControlled) onUrlPatch?.({ filter: commit.encodedFilterParam || undefined });
     },
     [isUrlControlled, onUrlPatch],
   );
@@ -111,17 +93,9 @@ export function useInboxFilterController(options: {
     onSyncUrl: handleSyncUrl,
   });
 
-  const filterRules = useMemo(() => toActiveFilterRules(controller.rules), [controller.rules]);
-  const setFilterRules = useCallback(
-    (next: readonly ActiveFilterRule[]) => {
-      controller.replaceRules(toCanonicalFilterRules(next));
-    },
-    [controller],
-  );
-
   return {
     ...controller,
-    filterRules,
-    setFilterRules,
+    filterRules: controller.activeRules,
+    setFilterRules: controller.replaceRules,
   };
 }

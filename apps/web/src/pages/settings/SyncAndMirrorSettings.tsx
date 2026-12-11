@@ -10,7 +10,7 @@ import {
   readPersistedMirrorState,
   writePersistedMirrorState,
 } from "./backup/desktop-mirror-adapter.ts";
-import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
+import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
 export function SyncAndMirrorSettings(): React.ReactElement {
@@ -33,11 +33,11 @@ export function SyncAndMirrorSettings(): React.ReactElement {
       ref={(el) => registry?.registerSettingAnchor("sync-markdown-mirror", el)}
     >
       <SettingsGroup
-        className="[&_[data-control-ui=card][data-slot=content]]:p-4 [&_[data-control-ui=card][data-slot=content]]:sm:p-5 [&_[data-control-ui=card][data-slot=header]]:hidden [&_[data-control-ui=card][data-slot=root]]:rounded-none [&_[data-control-ui=card][data-slot=root]]:border-0 [&_[data-control-ui=card][data-slot=root]]:bg-transparent [&_[data-control-ui=card][data-slot=root]]:shadow-none"
         description={t("settings.itemsMarkdownMirrorDesc")}
         title={t("settings.itemsMarkdownMirrorTitle")}
       >
         <MarkdownMirrorPanel
+          bare
           initialEnabled={initialMirrorState.enabled}
           initialIntervalMinutes={initialMirrorState.intervalMinutes}
           initialLastMirroredAt={initialMirrorState.lastMirroredAt}
@@ -67,7 +67,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
         description={t("settings.sectionSyncDesc")}
         title={t("settings.sectionSyncLabel")}
       />
-      <OfflineSyncSettings afterPrimaryGroup={mirrorGroup} embedded />
+      <OfflineSyncSections afterPrimaryGroup={mirrorGroup} />
     </div>
   );
 }

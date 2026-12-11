@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   callMcpToolJson,
@@ -279,5 +279,70 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     expect(listedTasks.json.tasks.map((t) => t.id)).toEqual([taskRes.json.node.id]);
 
     await mcp.close();
+  });
+
+  test("GET /api/v1/inbox/feed returns older unread/inbox/triage docs buried behind 520 newer normal articles", async () => {
+    const harness = await startTestServer({ prefix: "inkade-w0-inbox-pushdown-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+
+    const buriedInboxDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Buried Inbox Triage Note",
+      contentMarkdown: "Older inbox note",
+    });
+    const buriedUnreadAgentDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Buried Unread Agent Update",
+      contentMarkdown: "Initial draft",
+    });
+    const agentToken = await owner.tokens.create({
+      name: "buried-agent-writer",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], includeDescendants: true, denyHardDelete: true },
+    });
+    const agentClient = createInkadeClient({ baseUrl: harness.baseUrl, token: agentToken.rawToken });
+    await agentClient.documents.update(buriedUnreadAgentDoc.id, {
+      expectedVersion: buriedUnreadAgentDoc.version,
+      contentMarkdown: "Updated by agent",
+    });
+
+    const createdMarkedUnreadDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Buried Marked Unread Article",
+      contentMarkdown: "Triage marked unread",
+    });
+    const buriedMarkedUnreadDoc = await owner.documents.update(createdMarkedUnreadDoc.id, {
+      expectedVersion: createdMarkedUnreadDoc.version,
+      triage: { markedUnread: true },
+    });
+
+    // Guarantee all three candidates are strictly older than the 520 newer normal articles.
+    harness.instance.sqlite
+      .query("UPDATE documents SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?, ?)")
+      .run(buriedInboxDoc.id, buriedUnreadAgentDoc.id, buriedMarkedUnreadDoc.id);
+
+    for (let i = 0; i < 520; i += 1) {
+      await harness.instance.repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: `Normal Research Note ${i}`,
+        contentMarkdown: `Body ${i}`,
+      });
+    }
+
+    const top500 = await harness.instance.repos.document.listDocuments(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    expect(top500.some((d) => d.id === buriedInboxDoc.id)).toBe(false);
+    expect(top500.some((d) => d.id === buriedUnreadAgentDoc.id)).toBe(false);
+    expect(top500.some((d) => d.id === buriedMarkedUnreadDoc.id)).toBe(false);
+
+    const feed = await owner.inbox.feed({ limit: 50 });
+    expect(feed.counts.total).toBe(3);
+    expect(feed.items.some((i) => i.kind === "triage" && i.documentId === buriedInboxDoc.id)).toBe(true);
+    expect(feed.items.some((i) => i.kind === "agent_update" && i.documentId === buriedUnreadAgentDoc.id)).toBe(true);
+    expect(feed.items.some((i) => i.kind === "triage" && i.documentId === buriedMarkedUnreadDoc.id)).toBe(true);
   });
 });

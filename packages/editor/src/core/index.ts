@@ -45,6 +45,21 @@ export {
   type MarginaliaBatchBarProps,
 } from "./MarginaliaBatchBar.tsx";
 export {
+  computeClampedInlinePopoverCoords,
+  MarginaliaInlineLayer,
+  MarginaliaInlinePopover,
+  resolveClickedHighlightMark,
+  type MarginaliaInlineAnchorTarget,
+  type MarginaliaInlineLayerProps,
+  type MarginaliaInlinePopoverProps,
+} from "./MarginaliaInlinePopover.tsx";
+export {
+  MarginaliaInlineAnchorBadges,
+  measureHighlightInlineBadges,
+  type MarginaliaInlineAnchorBadgesProps,
+  type MarginaliaInlineBadgeLayout,
+} from "./marginalia-surfaces.tsx";
+export {
   MarginaliaBatchHeaderToggle,
   MarginaliaFilterBar,
 } from "./MarginaliaStatusFilterBar.tsx";

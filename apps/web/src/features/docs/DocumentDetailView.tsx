@@ -105,6 +105,7 @@ function DetailScrollCanvas({
   onMarginRailFitChange,
   marginRailActive,
   canShowMarginRail,
+  shouldSubmitReplyOnKeyDown,
   onIssueArtifactTicket,
   onOpenSecuritySettings,
   onQueryInkadeView,
@@ -122,6 +123,7 @@ function DetailScrollCanvas({
   readonly onMarginRailFitChange: (fits: boolean) => void;
   readonly marginRailActive: boolean;
   readonly canShowMarginRail: boolean;
+  readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
   readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
@@ -154,12 +156,14 @@ function DetailScrollCanvas({
               doc={doc}
               hoveredHighlightId={hoveredHighlightId}
               linkedTasksByHighlightId={linkedTasksByHighlightId}
+              marginRailActive={marginRailActive}
               onHoverHighlight={setHoveredHighlightId}
               onIssueArtifactTicket={onIssueArtifactTicket}
               onOpenSecuritySettings={onOpenSecuritySettings}
               onQueryInkadeView={onQueryInkadeView}
               onReaderAnchorPositionsChange={setReaderAnchorPositions}
               onSubmitArtifactComment={onSubmitArtifactComment}
+              shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
               state={state}
             />
             {Boolean(state.documentId) && !stage.pdfAsset && (
@@ -255,6 +259,7 @@ function DocumentDetailBodyContent({
     stage.typographyPrefs.measure !== "full" &&
     (anchoredHighlights.length > 0 || sharedBindings.some((b) => Boolean(b.selectionAnchor?.quote)));
 
+  const effectiveMarginRailActive = canShowMarginRail && marginRailActive;
   const anchorPositions = stage.editing ? stage.editorAnchorPositions : readerAnchorPositions;
   const marginRailNode = canShowMarginRail ? (
     <MarginaliaOverlay
@@ -289,7 +294,7 @@ function DocumentDetailBodyContent({
           doc={doc}
           hoveredHighlightId={hoveredHighlightId}
           linkedTasksByHighlightId={linkedTasksByHighlightId}
-          marginRailActive={marginRailActive}
+          marginRailActive={effectiveMarginRailActive}
           marginRailNode={marginRailNode}
           onIssueArtifactTicket={onIssueArtifactTicket}
           onMarginRailFitChange={setMarginRailActive}
@@ -298,6 +303,7 @@ function DocumentDetailBodyContent({
           onSubmitArtifactComment={onSubmitArtifactComment}
           setHoveredHighlightId={setHoveredHighlightId}
           setReaderAnchorPositions={setReaderAnchorPositions}
+          shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
           state={state}
           supportsDirectMarkdown={supportsDirectMarkdown}
         />

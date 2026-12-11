@@ -14,7 +14,11 @@ import {
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import {
   buildLegacyScalarPatch,
+  countNonScalarRules,
   decodeViewFilterParam,
+  encodeViewFilterParam,
+  replaceSingleCanonicalRule,
+  resolveSingleInclusionValue,
   useViewFilterController,
   type ViewFilterController,
   type ViewFilterControllerCommit,
@@ -233,6 +237,14 @@ describe("useViewFilterController", () => {
     ).toEqual([{ dimId: "kind", operator: "is_not", values: ["clip"] }]);
 
     expect(decodeViewFilterParam("invalid-without-colon")).toEqual([]);
+    expect(encodeViewFilterParam(canonical)).toBe(encoded);
+    expect(encodeViewFilterParam([])).toBeUndefined();
+    expect(resolveSingleInclusionValue(canonical, "priority")).toBe("p1");
+    expect(resolveSingleInclusionValue(canonical, "tag")).toBeUndefined();
+    expect(countNonScalarRules(canonical, (dimId) => dimId === "priority")).toBe(1);
+    expect(replaceSingleCanonicalRule(canonical, "priority", null)).toEqual([
+      { dimId: "tag", operator: "is_any_of", values: ["a/b", "c:d"] },
+    ]);
     expect(buildLegacyScalarPatch(canonical)).toEqual({
       space: undefined,
       spaceId: undefined,

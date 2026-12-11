@@ -31,12 +31,13 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import { BackupImportTab } from "./BackupImportTab.tsx";
-import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
+import { OfflineSyncSections, OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
 import { resolveLegacyMirrorRedirect } from "../SettingsPage.tsx";
 import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
 import { ShareLinksSettings } from "./ShareLinksSettings.tsx";
 import { StorageAndDataSettings } from "./StorageAndDataSettings.tsx";
+import { StorageSettings } from "./StorageSettings.tsx";
 import { SyncAndMirrorSettings } from "./SyncAndMirrorSettings.tsx";
 import { SpacesSettings } from "./SpacesSettings.tsx";
 import { TagsTemplatesSettings } from "./TagsTemplatesSettings.tsx";
@@ -557,7 +558,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(<OfflineSyncSettings embedded />, { container, client });
+    mounted = await renderWithApp(<OfflineSyncSections />, { container, client });
     await flushUi(8);
 
     expect(container.textContent).not.toContain("inkade-yjs:");
@@ -800,6 +801,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     const mirrorPanel = container.querySelector('[data-testid="desktop-markdown-mirror-panel"]');
     const runMirrorBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-run-now-btn"]');
     expect(mirrorPanel).not.toBeNull();
+    expect(mirrorPanel?.getAttribute("data-control-ui")).toBeNull();
     expect(runMirrorBtn).not.toBeNull();
     // Embedded offline-sync block owns no page-level <h1> of its own.
     expect(container.querySelector('[data-setting-id="sync-clear-cache"]')).not.toBeNull();
@@ -943,6 +945,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       ["tags-templates", <TagsTemplatesSettings />],
       ["sync", <SyncAndMirrorSettings />],
       ["storage-data", <StorageAndDataSettings />],
+      ["storage-standalone", <StorageSettings />],
       ["integrations", <IntegrationsSettings />],
     ];
 
@@ -973,8 +976,10 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       expect({ page: label, h1: page!.querySelectorAll("h1").length }).toEqual({ page: label, h1: 1 });
     }
 
-    // Storage & Data keeps the migration wizard while owning a single page header.
-    expect(container.querySelector('[data-testid="desktop-migration-wizard"]')).not.toBeNull();
+    // Storage & Data keeps the bare migration wizard while owning a single page header.
+    const bareMigrationWizard = container.querySelector('[data-testid="desktop-migration-wizard"]');
+    expect(bareMigrationWizard).not.toBeNull();
+    expect(bareMigrationWizard?.getAttribute("data-control-ui")).toBeNull();
     expect(container.querySelector('[data-setting-id="security-audit-logs"]')).not.toBeNull();
     expect(container.querySelector('[data-setting-id="tags-management"]')).not.toBeNull();
     expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
@@ -1249,6 +1254,84 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     await flushUi(4);
     await confirmDialogAction(document.body, "Remove tag", "tag-governance-confirm");
     expect(requests.some((r) => r.method === "DELETE" && r.url.includes("/api/v1/tags/tag-1"))).toBe(true);
+  });
+
+  it("TagsTemplatesSettings switches tag sort order between count desc and name asc deterministically", async () => {
+    const unsortedTags: readonly WorkspaceTagEntry[] = [
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "zeta",
+        displayName: "zeta",
+        color: null,
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 15,
+      },
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "alpha",
+        displayName: "alpha",
+        color: "blue",
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 3,
+      },
+      {
+        workspaceId: asWorkspaceId("ws_default"),
+        tagKey: "middle",
+        displayName: "middle",
+        color: null,
+        icon: null,
+        description: "",
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        count: 8,
+      },
+    ];
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/tags")) return Promise.resolve(jsonResponse({ tags: unsortedTags }));
+      if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates: [] }));
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<TagsTemplatesSettings />), { container, client });
+    await flushUi(8);
+
+    const readTagNames = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-slot="tag-pill"]')).map((el) =>
+        (el.textContent ?? "").replace(/\d+$/, "").trim(),
+      );
+
+    expect(readTagNames()).toEqual(["zeta", "middle", "alpha"]);
+
+    const sortNameBtn = container.querySelector<HTMLButtonElement>('[data-testid="tags-sort-name"]');
+    expect(sortNameBtn).not.toBeNull();
+    await act(async () => {
+      sortNameBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(sortNameBtn!.getAttribute("aria-pressed")).toBe("true");
+    expect(readTagNames()).toEqual(["alpha", "middle", "zeta"]);
+
+    const sortCountBtn = container.querySelector<HTMLButtonElement>('[data-testid="tags-sort-count"]');
+    expect(sortCountBtn).not.toBeNull();
+    await act(async () => {
+      sortCountBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(sortCountBtn!.getAttribute("aria-pressed")).toBe("true");
+    expect(readTagNames()).toEqual(["zeta", "middle", "alpha"]);
   });
 
   it("ShareLinksSettings eliminates duplicate DangerZone list and revokes via row menu ConfirmActionDialog", async () => {

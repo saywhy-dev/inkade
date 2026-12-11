@@ -11,7 +11,6 @@ import {
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { Tabs } from "@inkade/ui";
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -28,7 +27,8 @@ import {
   createTestQueryClient,
   renderWithApp,
 } from "../../test-utils/render-with-app.tsx";
-import { InspectorPropertiesTab } from "../docs/inspector/InspectorPropertiesTab.tsx";
+import { DocumentPropertiesGrid } from "../docs/DocumentPropertiesGrid.tsx";
+import { InspectorSchemaPropertiesSection } from "../docs/inspector/InspectorSchemaPropertiesSection.tsx";
 import { SpaceSchemaEditor, validateSpaceSchemaDrafts } from "../shell/SpaceSchemaEditor.tsx";
 import { DocumentListView } from "./DocumentListView.tsx";
 import type { LibraryViewUrlState } from "./types.ts";
@@ -135,35 +135,28 @@ function PropertiesProbe() {
   };
 
   return (
-    <Tabs value="properties">
-      <InspectorPropertiesTab
-        activeShareLinks={[]}
-        attachmentBaseUrl=""
-        attachments={[]}
-        attachmentsOpen={false}
-        attachmentsPending={false}
-        buildShareUrl={(token) => `/share/${token}`}
-        creatingShare={false}
+    <div className="flex flex-col gap-4">
+      <DocumentPropertiesGrid
+        addComposerOpen={false}
         doc={doc}
-        onAttachmentsOpenChange={() => {}}
-        onCreateShare={() => {}}
-        onDownloadAttachment={() => {}}
-        onRevokeShare={() => {}}
-        onShareExpiryChange={() => {}}
-        onShareOpenChange={() => {}}
+        isReadOnly={false}
+        onAddComposerOpenChange={() => {}}
         onUpdateProps={() => {}}
-        readingStats={{ wordCount: 1, charCount: 5, minutes: 1 }}
         schemaFields={SAMPLE_SCHEMA_FIELDS}
-        shareExpiry="7d"
-        shareOpen={false}
-        spaces={[]}
         workspaceDocs={[]}
       />
-    </Tabs>
+      <InspectorSchemaPropertiesSection
+        doc={doc}
+        isReadOnly={false}
+        onUpdateProps={() => {}}
+        schemaFields={SAMPLE_SCHEMA_FIELDS}
+        workspaceDocs={[]}
+      />
+    </div>
   );
 }
 
-describe("Library views: SpaceSchemaEditor, InspectorPropertiesTab & interactive Board/Table switching", () => {
+describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive Board/Table switching", () => {
   let harness: WebDomHarness | null = null;
 
   beforeAll(() => {
@@ -214,13 +207,14 @@ describe("Library views: SpaceSchemaEditor, InspectorPropertiesTab & interactive
     });
   });
 
-  it("renders InspectorPropertiesTab with all typed Space Schema controls and requiredByAgent indicator", () => {
+  it("renders DocumentPropertiesGrid and InspectorSchemaPropertiesSection with typed Space Schema controls", () => {
     initInkadeI18n("en-US");
     const html = renderToStaticMarkup(
       <InkadeI18nProvider>
         <PropertiesProbe />
       </InkadeI18nProvider>,
     );
+    expect(html).toContain("doc-hero-properties-grid");
     expect(html).toContain("schema-prop-status");
     expect(html).toContain("Agent Required");
     expect(html).toContain("schema-prop-budget");

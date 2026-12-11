@@ -38,6 +38,8 @@ export interface DocumentDetailStageProps {
   readonly doc: DocumentRecord;
   readonly hoveredHighlightId?: HighlightId | null | undefined;
   readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
+  readonly marginRailActive?: boolean | undefined;
+  readonly shouldSubmitReplyOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
   readonly onHoverHighlight?: ((hlId: HighlightId | null) => void) | undefined;
   readonly onReaderAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
@@ -227,6 +229,7 @@ function DocumentArticleEditBridge(
         deliveryReceipts: review.deliveryReceipts,
         highlights: ctx.sharedHighlights,
         linkedTasksByHighlightId: props.linkedTasksByHighlightId,
+        marginRailActive: props.marginRailActive,
         replyingHighlightId: ctx.replyingHighlightId,
         sendingHighlightId: ctx.sendingHighlightId,
         statusFilter: stage.highlightStatusFilter,
@@ -333,6 +336,8 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
       }}
       highlights={ctx.sharedHighlights}
       hoveredHighlightId={hoveredHighlightId}
+      linkedTasksByHighlightId={props.linkedTasksByHighlightId}
+      marginRailActive={props.marginRailActive}
       navigationActions={{
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
         onExcerptToDaily: (anchor, mdQuote) => void review.handleExcerptToDaily(anchor, mdQuote),
@@ -341,10 +346,13 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
       }}
       onChangeTypographyPrefs={stage.handleTypographyChange}
+      onConvertToTask={(hl) => review.handleConvertHighlightToTask(hl, doc.spaceId)}
       onHoverHighlight={onHoverHighlight}
+      onToggleLinkedTask={review.handleToggleLinkedTask}
       readerFont={stage.typographyPrefs.fontFamily}
       readerFontSize={stage.typographyPrefs.fontSize} readerMeasure={stage.typographyPrefs.measure}
       readOnly={state.isReadOnly} replyingHighlightId={ctx.replyingHighlightId} sendingHighlightId={ctx.sendingHighlightId}
+      shouldSubmitReplyOnKeyDown={props.shouldSubmitReplyOnKeyDown}
       showMarginaliaRail={false} showToc={false}
       spaces={state.spaces} statusFilter={stage.highlightStatusFilter} suppressInnerSepiaBox
       theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}

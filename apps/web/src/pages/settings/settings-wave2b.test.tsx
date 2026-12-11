@@ -20,7 +20,7 @@ import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { ConnectAiPage } from "../ConnectAiPage.tsx";
 import { AuditLogsSettings, isReadOnlyAuditPollingEntry } from "./AuditLogsSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
-import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
+import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
 import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
 import { SecuritySettings } from "./SecuritySettings.tsx";
 import { SettingsLayout } from "./SettingsLayout.tsx";
@@ -230,8 +230,7 @@ describe("Wave 2B settings pages grammar convergence", () => {
     dom.reset();
 
     const healthyApp = await renderWithApp(
-      <OfflineSyncSettings
-        embedded
+      <OfflineSyncSections
         syncProps={makeSyncControlProps({}, [], [
           { id: "diag_1", timestamp: WEB_TEST_ISO, level: "info", phase: "pull", message: "sync-ok-probe" },
         ])}
@@ -251,8 +250,7 @@ describe("Wave 2B settings pages grammar convergence", () => {
     dom.reset();
 
     const pendingApp = await renderWithApp(
-      <OfflineSyncSettings
-        embedded
+      <OfflineSyncSections
         syncProps={makeSyncControlProps({ pendingCount: 4, conflictCount: 1 }, [
           {
             mutationId: "dl_1", clientId: "cli_test_abc", clientSeq: 1, partitionKey: "doc:doc_web_test_1",

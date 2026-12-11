@@ -266,4 +266,91 @@ describe("Wave 0A SQLite repositories", () => {
       bundle.sqlite.close();
     }
   });
+
+  it("emits sync_changelog entries for task-bearing outline nodes and markdown docs on atomic tag rename and delete", async () => {
+    const { bundle, repos } = createTestRepos();
+    try {
+      const wsId = asWorkspaceId("ws_task_sync");
+      await repos.workspace.createWorkspace({
+        id: wsId,
+        slug: "task-sync-ws",
+        name: "Task Sync",
+        ownerUserId: asUserId("usr_1"),
+      });
+      const space = await repos.space.createSpace(wsId, { name: "Work" });
+
+      const outline = await repos.document.createDocument(wsId, {
+        spaceId: space.id,
+        kind: "outline",
+        title: "Task Host Outline",
+        contentMarkdown: "",
+        tags: ["task-old"],
+      });
+      // Task node has NO inline #task-old in its text; it inherits the tag into document_tasks.tags_json.
+      const taskNode = await repos.outline.createOutlineNode(wsId, {
+        documentId: outline.id,
+        parentNodeId: null,
+        contentMarkdown: "Follow up without inline tag",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+      });
+
+      const mdDoc = await repos.document.createDocument(wsId, {
+        spaceId: space.id,
+        kind: "article",
+        title: "Markdown Task Host",
+        contentMarkdown: "- [ ] Sync markdown task",
+        tags: [],
+      });
+      // Seed task-only tag directly on document_tasks so rewriteTaggedDocumentsSync does not touch mdDoc.
+      bundle.sqlite
+        .query("UPDATE document_tasks SET tags_json = ? WHERE doc_id = ?")
+        .run(JSON.stringify(["task-old"]), mdDoc.id);
+
+      const seqBeforeRename = (await repos.sync.getWorkspaceState(wsId))?.currentSeq ?? 0;
+      await repos.tag.renameOrMergeTag(wsId, "task-old", "task-new");
+
+      const renameChanges = await repos.sync.listChangelogSince(wsId, seqBeforeRename);
+      expect(
+        renameChanges.some(
+          (c) => c.entityType === "outline_node" && c.entityId === taskNode.id && c.op === "put",
+        ),
+      ).toBe(true);
+      expect(
+        renameChanges.some(
+          (c) => c.entityType === "document" && c.entityId === mdDoc.id && c.op === "put",
+        ),
+      ).toBe(true);
+      const renamedOutlineTasks = await repos.outline.listDocumentTasks(wsId, {
+        documentId: outline.id,
+      });
+      expect(renamedOutlineTasks[0]?.task.tags).toEqual(["task-new"]);
+      const renamedMdTasks = await repos.outline.listDocumentTasks(wsId, { documentId: mdDoc.id });
+      expect(renamedMdTasks[0]?.task.tags).toEqual(["task-new"]);
+
+      const seqBeforeDelete = (await repos.sync.getWorkspaceState(wsId))?.currentSeq ?? 0;
+      await repos.tag.deleteTag(wsId, "task-new");
+
+      const deleteChanges = await repos.sync.listChangelogSince(wsId, seqBeforeDelete);
+      expect(
+        deleteChanges.some(
+          (c) => c.entityType === "outline_node" && c.entityId === taskNode.id && c.op === "put",
+        ),
+      ).toBe(true);
+      expect(
+        deleteChanges.some(
+          (c) => c.entityType === "document" && c.entityId === mdDoc.id && c.op === "put",
+        ),
+      ).toBe(true);
+      const deletedOutlineTasks = await repos.outline.listDocumentTasks(wsId, {
+        documentId: outline.id,
+      });
+      expect(deletedOutlineTasks[0]?.task.tags).toEqual([]);
+      const deletedMdTasks = await repos.outline.listDocumentTasks(wsId, { documentId: mdDoc.id });
+      expect(deletedMdTasks[0]?.task.tags).toEqual([]);
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
 });

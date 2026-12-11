@@ -1,16 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
   asDocumentId,
+  asHighlightCommentId,
   asHighlightId,
   asSpaceId,
   asWorkspaceId,
   type DocumentHighlight,
   type DocumentRecord,
+  type HighlightComment,
 } from "@inkade/core";
-import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
-import { JSDOM } from "jsdom";
+import { InkadeI18nProvider } from "@inkade/i18n";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  type EditorDomEnv,
+} from "../../test-utils/dom-env.ts";
 import { ArticleReader } from "../ArticleReader.tsx";
 
 const DOC: DocumentRecord = {
@@ -73,63 +79,40 @@ const HIGHLIGHTS: readonly DocumentHighlight[] = [
 ];
 
 describe("ArticleReader scroll hijack regression guard", () => {
-  let restoreDom: (() => void) | null = null;
+  let domEnv: EditorDomEnv | null = null;
+  let prevCss: typeof globalThis.CSS;
+  let prevIntersectionObserver: typeof globalThis.IntersectionObserver;
   let root: Root | null = null;
 
   beforeEach(() => {
-    initInkadeI18n("en-US");
-    const dom = new JSDOM("<!doctype html><html><body><div id='reader-root'></div></body></html>", {
-      url: "http://localhost/",
-    });
-    const win = dom.window;
-    const prev = {
-      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>)["IS_REACT_ACT_ENVIRONMENT"],
-      window: globalThis.window,
-      document: globalThis.document,
-      navigator: globalThis.navigator,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      NodeFilter: globalThis.NodeFilter,
-      CSS: globalThis.CSS,
-      IntersectionObserver: globalThis.IntersectionObserver,
-      requestAnimationFrame: globalThis.requestAnimationFrame,
-      cancelAnimationFrame: globalThis.cancelAnimationFrame,
-    };
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    prevCss = globalThis.CSS;
+    prevIntersectionObserver = globalThis.IntersectionObserver;
     const noopObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     };
     Object.assign(globalThis, {
-      IS_REACT_ACT_ENVIRONMENT: true,
-      window: win,
-      document: win.document,
-      navigator: win.navigator,
-      Node: win.Node,
-      Element: win.Element,
-      HTMLElement: win.HTMLElement,
-      NodeFilter: win.NodeFilter,
       CSS: { escape: (v: string) => v },
       IntersectionObserver: noopObserver,
-      requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-      cancelAnimationFrame: (id: number) => clearTimeout(id),
     });
-    restoreDom = () => {
-      Object.assign(globalThis, prev);
-      win.close();
-    };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     if (root) {
       act(() => {
         root?.unmount();
       });
       root = null;
     }
-    restoreDom?.();
-    restoreDom = null;
+    await flushEditorTasks();
+    Object.assign(globalThis, {
+      CSS: prevCss,
+      IntersectionObserver: prevIntersectionObserver,
+    });
+    domEnv?.cleanup();
+    domEnv = null;
   });
 
   it("jumps once when activeHighlightId changes and does not hijack scroll on unrelated re-renders", () => {
@@ -141,7 +124,8 @@ describe("ArticleReader scroll hijack regression guard", () => {
       },
     });
 
-    const mountNode = document.getElementById("reader-root")!;
+    const mountNode = domEnv?.container;
+    if (!mountNode) throw new Error("missing container");
     root = createRoot(mountNode);
 
     const renderReader = (activeId: typeof HIGHLIGHTS[0]["id"], className: string, hlList = HIGHLIGHTS) =>
@@ -170,5 +154,160 @@ describe("ArticleReader scroll hijack regression guard", () => {
 
     renderReader(asHighlightId("hl_2"), "render-4");
     expect(scrolledHighlightIds).toEqual(["hl_1", "hl_2"]);
+  });
+
+  it("closes 768px-1151px standalone dead zone with top drawer trigger, inline badge count, and in-place popover", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({
+        matches: true,
+        media: "(min-width: 768px)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+    Object.defineProperty(window.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value(this: HTMLElement) {
+        if (this.getAttribute("data-slot") === "document-canvas") {
+          return { left: 0, top: 0, right: 900, bottom: 700, width: 900, height: 700, x: 0, y: 0, toJSON() {} };
+        }
+        if (this.hasAttribute("data-highlight-id")) {
+          return { left: 80, top: 140, right: 240, bottom: 162, width: 160, height: 22, x: 80, y: 140, toJSON() {} };
+        }
+        return { left: 0, top: 0, right: 700, bottom: 500, width: 700, height: 500, x: 0, y: 0, toJSON() {} };
+      },
+    });
+
+    const commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>> = {
+      hl_1: [
+        {
+          id: asHighlightCommentId("cmt_1"),
+          workspaceId: DOC.workspaceId,
+          highlightId: asHighlightId("hl_1"),
+          documentId: DOC.id,
+          authorType: "human",
+          authorId: "usr_1",
+          authorName: "Euan",
+          bodyMarkdown: "Follow-up thread reply",
+          sentToAgentAt: null,
+          wakeEventId: null,
+          createdAt: "2026-12-06T01:00:00.000Z",
+        },
+        {
+          id: asHighlightCommentId("cmt_2"),
+          workspaceId: DOC.workspaceId,
+          highlightId: asHighlightId("hl_1"),
+          documentId: DOC.id,
+          authorType: "human",
+          authorId: "usr_1",
+          authorName: "Euan",
+          bodyMarkdown: "Second note",
+          sentToAgentAt: null,
+          wakeEventId: null,
+          createdAt: "2026-12-06T02:00:00.000Z",
+        },
+      ],
+    };
+    const onConvertToTask = mock(() => {});
+    const onResolve = mock(() => {});
+    const mountNode = domEnv?.container;
+    if (!mountNode) throw new Error("missing container");
+    root = createRoot(mountNode);
+
+    await act(async () => {
+      root?.render(
+        <InkadeI18nProvider locale="en-US">
+          <ArticleReader
+            commentsByHighlightId={commentsByHighlightId}
+            document={DOC}
+            highlightActions={{ onResolve }}
+            highlights={HIGHLIGHTS}
+            linkedTasksByHighlightId={{
+              hl_1: [{ id: "tsk_1", title: "Open task", completed: false }],
+            }}
+            onConvertToTask={onConvertToTask}
+            showMarginaliaRail
+            showToc={false}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(document.querySelector('[data-testid="document-canvas-margin-rail"]')).toBeNull();
+    expect(document.querySelector('[data-testid="reader-mobile-marginalia"]')).toBeNull();
+    const topTrigger = document.querySelector<HTMLButtonElement>('[data-testid="reader-top-marginalia-trigger"]');
+    expect(topTrigger).not.toBeNull();
+
+    const badge = document.querySelector<HTMLElement>('[data-testid="marginalia-inline-badge-hl_1"]');
+    expect(badge).not.toBeNull();
+    expect(document.querySelector('[data-testid="marginalia-inline-badge-count-hl_1"]')?.textContent).toBe("2");
+
+    const markEl = document.querySelector<HTMLElement>('mark[data-highlight-id="hl_1"]');
+    expect(markEl).not.toBeNull();
+
+    await act(async () => {
+      markEl?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    const popover = document.querySelector<HTMLElement>('[data-testid="marginalia-inline-popover"]');
+    expect(popover).not.toBeNull();
+    expect(popover?.textContent).toContain("Follow-up thread reply");
+    expect(popover?.closest('[data-slot="document-canvas"]')).toBeNull();
+
+    const convertBtn = popover?.querySelector<HTMLButtonElement>('[data-testid="marginalia-convert-task-hl_1"]');
+    expect(convertBtn).not.toBeNull();
+    const resolveBtn = popover?.querySelector<HTMLButtonElement>('button[aria-label="Mark resolved"]');
+    expect(resolveBtn).not.toBeNull();
+    await act(async () => {
+      resolveBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onResolve).toHaveBeenCalledWith(asHighlightId("hl_1"));
+
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-testid="marginalia-inline-popover"]')).toBeNull();
+
+    await act(async () => {
+      topTrigger?.click();
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector(
+        '[role="dialog"]:not([data-testid="marginalia-inline-popover"]) [data-marginalia-highlight-id="hl_1"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it("keeps mobile collapsible marginalia below 768px and hides top drawer bar", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({
+        matches: false,
+        media: "(min-width: 768px)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+    const mountNode = domEnv?.container;
+    if (!mountNode) throw new Error("missing container");
+    root = createRoot(mountNode);
+
+    await act(async () => {
+      root?.render(
+        <InkadeI18nProvider locale="en-US">
+          <ArticleReader document={DOC} highlights={HIGHLIGHTS} showMarginaliaRail showToc={false} />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(document.querySelector('[data-testid="reader-mobile-marginalia"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="reader-top-marginalia-trigger"]')).toBeNull();
   });
 });

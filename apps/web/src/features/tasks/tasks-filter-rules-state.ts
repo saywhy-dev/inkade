@@ -1,5 +1,4 @@
 import type {
-  CanonicalFilterRule,
   LegacyScalarFilterParams,
   SavedViewId,
   SpaceId,
@@ -9,10 +8,7 @@ import type {
 import { useCallback, useMemo } from "react";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import {
-  removeCanonicalFilterRule,
-  toActiveFilterRules,
-  toCanonicalFilterRules,
-  upsertCanonicalFilterRule,
+  replaceSingleCanonicalRule,
   useViewFilterController,
   type FilterRuleInput,
   type ViewFilterController,
@@ -22,8 +18,6 @@ import type { TaskFilterState } from "./task-filters.ts";
 import {
   deriveTaskRuleScalars,
   normalizeCanonicalTaskRules,
-  normalizeTaskRules,
-  serializeTaskFilterUrlParam,
   TASK_RULE_ENGINE,
   TASK_RULE_PRIORITY,
   TASK_RULE_SPACE,
@@ -34,32 +28,27 @@ import {
 import type { TaskStatusFilter, TasksViewUrlState } from "./types.ts";
 
 /** URL spelling is the persisted one (`done`), while the rule layer uses `completed`. */
-function toUrlStatus(status: TaskStatusFilter): TasksViewUrlState["status"] {
-  if (status === "completed") return "done";
-  if (status === "all") return "all";
-  return undefined;
-}
+const URL_STATUS_MAP: Record<TaskStatusFilter, TasksViewUrlState["status"]> = {
+  open: undefined,
+  completed: "done",
+  all: "all",
+};
 
 function fromUrlStatus(status: TasksViewUrlState["status"]): TaskStatusFilter {
   if (status === "done") return "completed";
-  if (status === "all") return "all";
-  return "open";
+  return status === "all" ? "all" : "open";
 }
 
-function buildTaskRulesUrlPatch(rules: readonly ActiveFilterRule[]): Partial<TasksViewUrlState> {
-  const scalars = deriveTaskRuleScalars(rules);
+function buildTaskRulesUrlPatch(commit: ViewFilterControllerCommit): Partial<TasksViewUrlState> {
+  const scalars = deriveTaskRuleScalars(commit.rules);
   return {
-    status: toUrlStatus(scalars.statusFilter),
+    status: URL_STATUS_MAP[scalars.statusFilter],
     priority: scalars.priorityFilter ?? undefined,
     engine: scalars.sourceEngineFilter ?? undefined,
     space: scalars.spaceFilter ?? undefined,
-    tag: scalars.tagFilter ? scalars.tagFilter : undefined,
-    filter: serializeTaskFilterUrlParam(rules),
+    tag: scalars.tagFilter || undefined,
+    filter: commit.encodedFilterParam || undefined,
   };
-}
-
-function encodeTaskCanonicalParam(rules: readonly CanonicalFilterRule[]): string {
-  return serializeTaskFilterUrlParam(toActiveFilterRules(rules)) ?? "";
 }
 
 export interface UseTaskFilterRulesOptions {
@@ -85,48 +74,38 @@ function useTaskRuleScalarSetters(params: {
 }) {
   const { controller, isUrlControlled, scalars, scalarSetters } = params;
 
-  const updateScalarRule = useCallback(
-    (dimId: string, value: string | null): void => {
-      const nextRules = value
-        ? upsertCanonicalFilterRule(controller.rules, { dimId, operator: "is", values: [value] })
-        : removeCanonicalFilterRule(controller.rules, dimId);
-      controller.replaceRules(nextRules, { syncUrl: isUrlControlled });
+  const applyScalar = useCallback(
+    <T extends string>(dimId: string, localSetter: (next: T | null) => void, next: T | null): void => {
+      if (!isUrlControlled) localSetter(next);
+      controller.replaceRules(replaceSingleCanonicalRule(controller.rules, dimId, next), {
+        syncUrl: isUrlControlled,
+      });
     },
     [controller, isUrlControlled],
   );
 
   const setPriorityFilter = useCallback(
-    (next: TaskPriority | null) => {
-      if (!isUrlControlled) scalarSetters.setPriorityFilter(next);
-      updateScalarRule(TASK_RULE_PRIORITY, next);
-    },
-    [isUrlControlled, scalarSetters, updateScalarRule],
+    (next: TaskPriority | null) => applyScalar(TASK_RULE_PRIORITY, scalarSetters.setPriorityFilter, next),
+    [applyScalar, scalarSetters],
   );
-
   const setSourceEngineFilter = useCallback(
-    (next: TaskSourceEngine | null) => {
-      if (!isUrlControlled) scalarSetters.setSourceEngineFilter(next);
-      updateScalarRule(TASK_RULE_ENGINE, next);
-    },
-    [isUrlControlled, scalarSetters, updateScalarRule],
+    (next: TaskSourceEngine | null) => applyScalar(TASK_RULE_ENGINE, scalarSetters.setSourceEngineFilter, next),
+    [applyScalar, scalarSetters],
   );
-
   const setSpaceFilter = useCallback(
-    (next: SpaceId | null) => {
-      if (!isUrlControlled) scalarSetters.setSpaceFilter(next);
-      updateScalarRule(TASK_RULE_SPACE, next);
-    },
-    [isUrlControlled, scalarSetters, updateScalarRule],
+    (next: SpaceId | null) => applyScalar(TASK_RULE_SPACE, scalarSetters.setSpaceFilter, next),
+    [applyScalar, scalarSetters],
   );
-
   const setTagFilter = useCallback(
     (updater: string | ((prev: string) => string)) => {
       const resolved = typeof updater === "function" ? updater(scalars.tagFilter) : updater;
       const nextTag = resolved.trim().length > 0 ? resolved.trim().replace(/^#/u, "") : null;
       if (!isUrlControlled) scalarSetters.setTagFilter(resolved);
-      updateScalarRule(TASK_RULE_TAG, nextTag);
+      controller.replaceRules(replaceSingleCanonicalRule(controller.rules, TASK_RULE_TAG, nextTag), {
+        syncUrl: isUrlControlled,
+      });
     },
-    [isUrlControlled, scalarSetters, scalars.tagFilter, updateScalarRule],
+    [controller, isUrlControlled, scalarSetters, scalars.tagFilter],
   );
 
   return { setPriorityFilter, setSourceEngineFilter, setSpaceFilter, setTagFilter };
@@ -148,11 +127,7 @@ export function useTaskFilterRules({
   const legacyScalars = useMemo<LegacyScalarFilterParams>(
     () =>
       isUrlControlled
-        ? {
-            priority: urlState?.priority,
-            space: urlState?.space,
-            tag: urlState?.tag,
-          }
+        ? { priority: urlState?.priority, space: urlState?.space, tag: urlState?.tag }
         : {
             priority: filterState.priority ?? undefined,
             space: filterState.spaceId ?? undefined,
@@ -172,13 +147,9 @@ export function useTaskFilterRules({
   const extraSeedRules = useMemo<readonly FilterRuleInput[]>(() => {
     const extras: FilterRuleInput[] = [];
     const status = isUrlControlled ? fromUrlStatus(urlState?.status) : filterState.status;
-    if (status !== "open") {
-      extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
-    }
+    if (status !== "open") extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
     const engine = isUrlControlled ? urlState?.engine : filterState.sourceEngine;
-    if (engine) {
-      extras.push({ dimId: TASK_RULE_ENGINE, operator: "is", values: [engine] });
-    }
+    if (engine) extras.push({ dimId: TASK_RULE_ENGINE, operator: "is", values: [engine] });
     return extras;
   }, [
     filterState.sourceEngine,
@@ -190,9 +161,7 @@ export function useTaskFilterRules({
 
   const handleSyncUrl = useCallback(
     (commit: ViewFilterControllerCommit) => {
-      if (isUrlControlled && onUrlStateChange) {
-        onUrlStateChange(buildTaskRulesUrlPatch(toActiveFilterRules(commit.rules)));
-      }
+      if (isUrlControlled && onUrlStateChange) onUrlStateChange(buildTaskRulesUrlPatch(commit));
     },
     [isUrlControlled, onUrlStateChange],
   );
@@ -204,12 +173,13 @@ export function useTaskFilterRules({
     extraSeedRules,
     seedKey: isUrlControlled ? "" : (activeSavedViewId ?? ""),
     normalize: normalizeCanonicalTaskRules,
-    encodeParam: encodeTaskCanonicalParam,
     onSyncUrl: handleSyncUrl,
   });
 
-  const filterRules = useMemo(() => toActiveFilterRules(controller.rules), [controller.rules]);
-  const scalars: TaskRuleScalars = useMemo(() => deriveTaskRuleScalars(filterRules), [filterRules]);
+  const scalars: TaskRuleScalars = useMemo(
+    () => deriveTaskRuleScalars(controller.rules),
+    [controller.rules],
+  );
 
   const resetTaskRules = useCallback(() => {
     controller.clearRules({ syncUrl: false });
@@ -217,17 +187,16 @@ export function useTaskFilterRules({
 
   const applySavedRuleSet = useCallback(
     (next: readonly ActiveFilterRule[]) => {
-      controller.replaceRules(toCanonicalFilterRules(next), { syncUrl: false });
+      controller.replaceRules(next, { syncUrl: false });
     },
     [controller],
   );
 
   const setFilterRules = useCallback(
     (next: readonly ActiveFilterRule[]) => {
-      const normalized = normalizeTaskRules(next);
-      controller.replaceRules(normalized);
+      controller.replaceRules(next);
       if (!isUrlControlled) {
-        scalarSetters.setStatusFilter(deriveTaskRuleScalars(normalized).statusFilter);
+        scalarSetters.setStatusFilter(deriveTaskRuleScalars(next).statusFilter);
       }
     },
     [controller, isUrlControlled, scalarSetters],
@@ -241,7 +210,7 @@ export function useTaskFilterRules({
   });
 
   return {
-    filterRules,
+    filterRules: controller.activeRules,
     setFilterRules,
     applySavedRuleSet,
     resetTaskRules,

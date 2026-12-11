@@ -1,4 +1,5 @@
 import {
+  asWorkspaceId,
   deduplicateTags,
   extractExcerpt,
   isPlainRecord,
@@ -11,6 +12,9 @@ import {
   type DocumentTemplate,
   type SavedView,
   type Space,
+  type WorkspaceId,
+  type WorkspaceTagEntry,
+  type WorkspaceTagMeta,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
@@ -67,6 +71,15 @@ function isStoredTemplate(data: unknown): data is DocumentTemplate {
     typeof data.id === "string" &&
     typeof data.name === "string" &&
     typeof data.kind === "string"
+  );
+}
+
+function isStoredWorkspaceTagMeta(data: unknown): data is WorkspaceTagMeta {
+  return (
+    isPlainRecord(data) &&
+    typeof data.tagKey === "string" &&
+    typeof data.workspaceId === "string" &&
+    typeof data.displayName === "string"
   );
 }
 
@@ -264,6 +277,63 @@ export async function readReplicaDailyOutline(
   if (!matchedDoc) return null;
   const nodes = await readReplicaOutlineNodes(replicaStore, matchedDoc.id);
   return { document: matchedDoc, nodes, created: false };
+}
+
+/** Reads workspace tag metadata merged with live per-tag counts from active user documents. */
+export async function readReplicaWorkspaceTags(
+  replicaStore: LocalReplicaStore,
+): Promise<WorkspaceTagEntry[]> {
+  const [tagEntities, docEntities] = await Promise.all([
+    replicaStore.listEntities("workspace_tag"),
+    replicaStore.listEntities("document"),
+  ]);
+
+  const metaByTag = new Map<string, WorkspaceTagMeta>();
+  let fallbackWorkspaceId: WorkspaceId | null = null;
+  for (const entity of tagEntities) {
+    if (!isStoredWorkspaceTagMeta(entity.data)) continue;
+    fallbackWorkspaceId ??= entity.data.workspaceId;
+    metaByTag.set(entity.data.tagKey, entity.data);
+  }
+
+  const countsByTag = new Map<string, number>();
+  const tagWorkspaceIds = new Map<string, WorkspaceId>();
+  for (const entity of docEntities) {
+    if (!isStoredDocumentRecord(entity.data)) continue;
+    const doc = entity.data;
+    if (typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) continue;
+    if (doc.visibility === "system_hidden" || doc.visibility === "tasks_inbox") continue;
+    fallbackWorkspaceId ??= doc.workspaceId;
+    const rawTags = Array.isArray(doc.tags)
+      ? doc.tags.filter((t): t is string => typeof t === "string")
+      : [];
+    for (const tagKey of deduplicateTags(rawTags)) {
+      countsByTag.set(tagKey, (countsByTag.get(tagKey) ?? 0) + 1);
+      if (!tagWorkspaceIds.has(tagKey)) tagWorkspaceIds.set(tagKey, doc.workspaceId);
+    }
+  }
+
+  const resolvedWorkspaceId = fallbackWorkspaceId ?? asWorkspaceId("ws_default");
+  const fallbackTs = new Date().toISOString();
+  const entries: WorkspaceTagEntry[] = [];
+  for (const tagKey of new Set([...countsByTag.keys(), ...metaByTag.keys()])) {
+    const meta = metaByTag.get(tagKey);
+    entries.push({
+      workspaceId: meta?.workspaceId ?? tagWorkspaceIds.get(tagKey) ?? resolvedWorkspaceId,
+      tagKey,
+      displayName: meta?.displayName ?? tagKey,
+      color: meta?.color ?? null,
+      icon: meta?.icon ?? null,
+      description: meta?.description ?? "",
+      createdAt: meta?.createdAt ?? fallbackTs,
+      updatedAt: meta?.updatedAt ?? fallbackTs,
+      count: countsByTag.get(tagKey) ?? 0,
+    });
+  }
+
+  return entries.sort((a, b) =>
+    b.count !== a.count ? b.count - a.count : compareLexicalAsc(a.tagKey, b.tagKey),
+  );
 }
 
 interface ReplicaEntityWriteMeta {

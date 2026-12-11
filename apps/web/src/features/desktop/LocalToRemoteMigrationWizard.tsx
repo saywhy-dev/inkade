@@ -36,6 +36,7 @@ import type React from "react";
 import { useState } from "react";
 
 export interface LocalToRemoteMigrationWizardProps {
+  readonly bare?: boolean | undefined;
   readonly localClient?: MigrationClientLike | undefined;
   readonly createRemoteClient?:
     | ((params: { readonly serverUrl: string; readonly token: string }) => MigrationClientLike)
@@ -167,6 +168,45 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
 
   const canSubmit = Boolean(resolvedLocalClient && state.remoteUrl.trim() && state.token.trim() && !state.running);
 
+  const controls = (
+    <>
+      <div className="space-y-2">
+        <span className="text-xs font-medium text-muted-foreground">{t("desktop.migrationModeLabel")}</span>
+        <SegmentedControl aria-label={t("desktop.migrationModeLabel")}>
+          <SegmentedControlItem data-testid="migration-mode-blank-btn" onClick={() => setState((p) => ({ ...p, strategy: "blank_remote" }))} pressed={state.strategy === "blank_remote"}>{t("desktop.modeBlankRemote")}</SegmentedControlItem>
+          <SegmentedControlItem data-testid="migration-mode-merge-btn" onClick={() => setState((p) => ({ ...p, strategy: "merge_existing" }))} pressed={state.strategy === "merge_existing"}>{t("desktop.modeMergeExisting")}</SegmentedControlItem>
+        </SegmentedControl>
+        <p className="text-xs text-muted-foreground">
+          {state.strategy === "blank_remote" ? t("desktop.modeBlankRemoteHint") : t("desktop.modeMergeExistingHint")}
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => setState((p) => ({ ...p, remoteUrl: e.target.value }))} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
+        <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => setState((p) => ({ ...p, token: e.target.value }))} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button data-testid="migration-start-btn" disabled={!canSubmit} onClick={() => void executeMigration(null)} size="sm">
+          {state.running ? <Spinner className="size-3.5" /> : <CloudUploadIcon className="size-3.5" />}
+          <span>{state.running ? t("desktop.migratingAction") : t("desktop.startMigrationAction")}</span>
+        </Button>
+        {state.checkpoint && !state.result ? (
+          <Button data-testid="migration-resume-btn" disabled={!canSubmit} onClick={() => void executeMigration(state.checkpoint)} size="sm" variant="outline">
+            <RefreshIcon className="size-3.5" /><span>{t("desktop.resumeMigrationAction")}</span>
+          </Button>
+        ) : null}
+      </div>
+      <MigrationOutcomeBanners checkpoint={state.checkpoint} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
+    </>
+  );
+
+  if (props.bare) {
+    return (
+      <div className="space-y-4 p-4 sm:p-5" data-testid="desktop-migration-wizard">
+        {controls}
+      </div>
+    );
+  }
+
   return (
     <Card data-testid="desktop-migration-wizard">
       <CardHeader>
@@ -177,32 +217,7 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
         <CardDescription>{t("desktop.migrationSubtitle")}</CardDescription>
       </CardHeader>
       <CardPanel className="space-y-4">
-        <div className="space-y-2">
-          <span className="text-xs font-medium text-muted-foreground">{t("desktop.migrationModeLabel")}</span>
-          <SegmentedControl aria-label={t("desktop.migrationModeLabel")}>
-            <SegmentedControlItem data-testid="migration-mode-blank-btn" onClick={() => setState((p) => ({ ...p, strategy: "blank_remote" }))} pressed={state.strategy === "blank_remote"}>{t("desktop.modeBlankRemote")}</SegmentedControlItem>
-            <SegmentedControlItem data-testid="migration-mode-merge-btn" onClick={() => setState((p) => ({ ...p, strategy: "merge_existing" }))} pressed={state.strategy === "merge_existing"}>{t("desktop.modeMergeExisting")}</SegmentedControlItem>
-          </SegmentedControl>
-          <p className="text-xs text-muted-foreground">
-            {state.strategy === "blank_remote" ? t("desktop.modeBlankRemoteHint") : t("desktop.modeMergeExistingHint")}
-          </p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => setState((p) => ({ ...p, remoteUrl: e.target.value }))} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
-          <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => setState((p) => ({ ...p, token: e.target.value }))} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button data-testid="migration-start-btn" disabled={!canSubmit} onClick={() => void executeMigration(null)} size="sm">
-            {state.running ? <Spinner className="size-3.5" /> : <CloudUploadIcon className="size-3.5" />}
-            <span>{state.running ? t("desktop.migratingAction") : t("desktop.startMigrationAction")}</span>
-          </Button>
-          {state.checkpoint && !state.result ? (
-            <Button data-testid="migration-resume-btn" disabled={!canSubmit} onClick={() => void executeMigration(state.checkpoint)} size="sm" variant="outline">
-              <RefreshIcon className="size-3.5" /><span>{t("desktop.resumeMigrationAction")}</span>
-            </Button>
-          ) : null}
-        </div>
-        <MigrationOutcomeBanners checkpoint={state.checkpoint} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
+        {controls}
       </CardPanel>
     </Card>
   );

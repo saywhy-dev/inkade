@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  cn,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -30,6 +31,7 @@ import {
   QuickCaptureDisclosure,
   useQuickCaptureActions,
   useQuickCaptureDraft,
+  useQuickCaptureResetting,
 } from "./quick-capture-context.tsx";
 
 function hasExternalFiles(transfer: DataTransfer | null): boolean {
@@ -242,14 +244,7 @@ function useQuickCaptureDropAndPaste(actions: ReturnType<typeof useQuickCaptureA
     },
     onPaste: (event: React.ClipboardEvent<HTMLFormElement>) => {
       const pastedFiles = [...(event.clipboardData?.files ?? [])];
-      if (pastedFiles.length === 0) return;
-      // SmartPaste inside ProseMirror handles pasted inline images; avoid double-uploading
-      // images when defaultPrevented, while still capturing pasted non-image files.
-      if (event.defaultPrevented) {
-        const nonImages = pastedFiles.filter((file) => !file.type.startsWith("image/"));
-        if (nonImages.length > 0) void actions.uploadFiles(nonImages);
-        return;
-      }
+      if (pastedFiles.length === 0 || event.defaultPrevented) return;
       event.preventDefault();
       void actions.uploadFiles(pastedFiles);
     },
@@ -268,7 +263,12 @@ export function QuickCaptureSurface({
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
+  const resetting = useQuickCaptureResetting();
   const dropAndPasteProps = useQuickCaptureDropAndPaste(actions);
+  const bodyTransitionClass = cn(
+    "flex flex-col gap-2.5 transition-[opacity,transform] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] motion-reduce:transition-none",
+    resetting ? "opacity-0 -translate-y-1" : "opacity-100 translate-y-0",
+  );
 
   const formProps = {
     ...dropAndPasteProps,
@@ -292,7 +292,11 @@ export function QuickCaptureSurface({
                 <QuickCaptureModeTabs />
                 <QuickCaptureTopBarActions guard={guard} />
               </div>
-              <DrawerPanel className="flex flex-col gap-2.5 pt-0">{fields}</DrawerPanel>
+              <DrawerPanel className="flex flex-col pt-0">
+                <div className={bodyTransitionClass} data-resetting={resetting ? "true" : undefined} data-testid="quick-capture-composer-body">
+                  {fields}
+                </div>
+              </DrawerPanel>
               <QuickCaptureDraftBar guard={guard} onOpenChange={onOpenChange} />
               <DrawerFooter><QuickCaptureFooterActions guard={guard} /></DrawerFooter>
             </Form>
@@ -323,8 +327,10 @@ export function QuickCaptureSurface({
               <QuickCaptureModeTabs />
               <QuickCaptureTopBarActions guard={guard} />
             </div>
-            <DialogPanel className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 pt-1 pb-3">
-              {fields}
+            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3">
+              <div className={bodyTransitionClass} data-resetting={resetting ? "true" : undefined} data-testid="quick-capture-composer-body">
+                {fields}
+              </div>
             </DialogPanel>
             <QuickCaptureDraftBar guard={guard} onOpenChange={onOpenChange} />
             <DialogFooter className="gap-2 px-4 py-2">

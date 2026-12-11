@@ -1,14 +1,18 @@
-import type { FilterRuleOperator } from "@inkade/core";
+import { tagMatchesHierarchyFilter, type CanonicalFilterRule, type FilterRuleOperator } from "@inkade/core";
 import type React from "react";
 import {
-  resolveCanonicalRuleOperator,
+  type FilterRuleInput,
+  type LegacyDimensionFilterRule,
   setCanonicalRuleOperator,
   toActiveFilterRules,
+  toCanonicalFilterRule,
   toCanonicalFilterRules,
+  toggleCanonicalRuleOperator,
   toggleCanonicalRuleValue,
 } from "./use-view-filter-controller.ts";
 
 export type { FilterRuleOperator };
+export type ActiveFilterRule = LegacyDimensionFilterRule;
 
 export interface FilterDimensionOption {
   readonly value: string;
@@ -26,17 +30,20 @@ export interface FilterDimensionDefinition {
   readonly options: readonly FilterDimensionOption[];
 }
 
-export interface ActiveFilterRule {
-  readonly dimensionId: string;
-  readonly operator: FilterRuleOperator;
-  readonly values: readonly string[];
-}
-
 export function findFilterRule(
   rules: readonly ActiveFilterRule[],
   dimensionId: string,
 ): ActiveFilterRule | undefined {
   return rules.find((rule) => rule.dimensionId === dimensionId);
+}
+
+export function indexFilterRules(
+  rules: readonly FilterRuleInput[],
+): ReadonlyMap<string, CanonicalFilterRule> {
+  return new Map(rules.map((rule) => {
+    const canonical = toCanonicalFilterRule(rule);
+    return [canonical.dimId, canonical] as const;
+  }));
 }
 
 export function toggleFilterRuleValue(
@@ -58,12 +65,7 @@ export function toggleFilterRuleOperator(
   rules: readonly ActiveFilterRule[],
   dimensionId: string,
 ): readonly ActiveFilterRule[] {
-  return rules.map((rule) => {
-    if (rule.dimensionId !== dimensionId) return rule;
-    const nextOp: FilterRuleOperator =
-      rule.operator === "is_not" ? resolveCanonicalRuleOperator(rule.values.length, "is") : "is_not";
-    return { ...rule, operator: nextOp };
-  });
+  return toActiveFilterRules(toggleCanonicalRuleOperator(toCanonicalFilterRules(rules), dimensionId));
 }
 
 /**
@@ -86,13 +88,22 @@ export function setFilterRuleOperator(
  * `is` / `is_any_of` require membership, `is_not` requires absence.
  */
 export function matchesFilterValueRule(
-  rule: ActiveFilterRule | undefined,
+  rule: FilterRuleInput | undefined,
   value: string | null | undefined,
 ): boolean {
   if (!rule || rule.values.length === 0) return true;
   const hasValue = typeof value === "string" && rule.values.includes(value);
-  if (rule.operator === "is_not") return !hasValue;
-  return hasValue;
+  return rule.operator === "is_not" ? !hasValue : hasValue;
+}
+
+export function matchesTagHierarchyRule(
+  tags: readonly string[],
+  rule: FilterRuleInput | undefined,
+): boolean {
+  if (!rule || rule.values.length === 0) return true;
+  const wanted = rule.values.map((value) => value.replace(/^#/u, "").trim()).filter(Boolean);
+  const hit = tags.some((tag) => wanted.some((value) => tagMatchesHierarchyFilter(tag, value)));
+  return rule.operator === "is_not" ? !hit : hit;
 }
 
 export function formatRuleValuesSummary(
@@ -104,11 +115,4 @@ export function formatRuleValuesSummary(
   );
   if (labels.length <= 2) return labels.join(", ");
   return `${labels[0]} +${labels.length - 1}`;
-}
-
-export function serializeFilterRules(rules: readonly ActiveFilterRule[]): string {
-  return rules
-    .filter((rule) => rule.values.length > 0)
-    .map((rule) => `${rule.dimensionId}:${rule.operator}:${rule.values.join(",")}`)
-    .join(";");
 }

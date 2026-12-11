@@ -1,4 +1,5 @@
 import {
+  FILTER_RULE_OPERATORS,
   type CanonicalFilterRule,
   decodeFilterRulesFromParam,
   encodeFilterRulesToParam,
@@ -47,12 +48,12 @@ export interface UseViewFilterControllerOptions {
   readonly seedKey?: string | undefined;
   readonly normalize?: ((rules: readonly CanonicalFilterRule[]) => CanonicalFilterRule[]) | undefined;
   readonly encodeParam?: ((rules: readonly CanonicalFilterRule[]) => string) | undefined;
-  readonly decodeParam?: ((raw: string | null | undefined) => CanonicalFilterRule[]) | undefined;
   readonly onSyncUrl?: ((commit: ViewFilterControllerCommit) => void) | undefined;
 }
 
 export interface ViewFilterController {
   readonly rules: readonly CanonicalFilterRule[];
+  readonly activeRules: readonly LegacyDimensionFilterRule[];
   readonly activeFilterCount: number;
   readonly addRule: (rule: FilterRuleInput) => void;
   readonly removeRule: (dimId: string) => void;
@@ -64,11 +65,14 @@ export interface ViewFilterController {
   readonly legacyScalarPatch: LegacyScalarUrlPatch;
 }
 
-const VALID_OPERATORS = new Set<string>(["is", "is_any_of", "is_not"]);
+const VALID_OPERATORS = new Set<string>(FILTER_RULE_OPERATORS);
+
+function getRuleDimId(rule: FilterRuleInput): string {
+  return "dimId" in rule ? rule.dimId : rule.dimensionId;
+}
 
 export function toCanonicalFilterRule(rule: FilterRuleInput): CanonicalFilterRule {
-  const dimId = "dimId" in rule ? rule.dimId : rule.dimensionId;
-  return { dimId, operator: rule.operator, values: [...rule.values] };
+  return { dimId: getRuleDimId(rule), operator: rule.operator, values: [...rule.values] };
 }
 
 export function toCanonicalFilterRules(rules: readonly FilterRuleInput[]): CanonicalFilterRule[] {
@@ -79,7 +83,25 @@ export function toActiveFilterRules(rules: readonly CanonicalFilterRule[]): Lega
   return rules.map((rule) => ({ dimensionId: rule.dimId, operator: rule.operator, values: [...rule.values] }));
 }
 
-export function resolveCanonicalRuleOperator(
+export function resolveSingleInclusionValue(rules: readonly FilterRuleInput[], dimId: string): string | undefined {
+  const rule = rules.find((entry) => getRuleDimId(entry) === dimId);
+  return rule && rule.operator === "is" && rule.values.length === 1 ? rule.values[0] : undefined;
+}
+
+export function countNonScalarRules(
+  rules: readonly FilterRuleInput[],
+  isScalarRule: (dimId: string, value: string) => boolean,
+): number {
+  let count = 0;
+  for (const rule of rules) {
+    if (rule.values.length === 0) continue;
+    const single = rule.operator === "is" && rule.values.length === 1 ? rule.values[0] : undefined;
+    if (!single || !isScalarRule(getRuleDimId(rule), single)) count += 1;
+  }
+  return count;
+}
+
+function resolveCanonicalRuleOperator(
   valuesCount: number,
   current: FilterRuleOperator = "is",
   allowMultiple = true,
@@ -87,6 +109,17 @@ export function resolveCanonicalRuleOperator(
   if (current === "is_not") return "is_not";
   if (!allowMultiple) return "is";
   return valuesCount > 1 ? "is_any_of" : "is";
+}
+
+export function toggleCanonicalRuleOperator(rules: readonly CanonicalFilterRule[], dimId: string): CanonicalFilterRule[] {
+  return rules.map((rule) =>
+    rule.dimId === dimId
+      ? {
+          ...rule,
+          operator: rule.operator === "is_not" ? resolveCanonicalRuleOperator(rule.values.length, "is") : "is_not",
+        }
+      : rule,
+  );
 }
 
 export function setCanonicalRuleOperator(
@@ -102,18 +135,14 @@ export function setCanonicalRuleOperator(
   );
 }
 
-export function removeCanonicalFilterRule(rules: readonly CanonicalFilterRule[], dimId: string): CanonicalFilterRule[] {
-  return rules.filter((rule) => rule.dimId !== dimId);
-}
-
-export function upsertCanonicalFilterRule(
+function upsertCanonicalFilterRule(
   rules: readonly CanonicalFilterRule[],
   nextRule: FilterRuleInput,
   allowMultiple = true,
 ): CanonicalFilterRule[] {
   const canonical = toCanonicalFilterRule(nextRule);
   const entry = normalizeFilterRules([canonical])[0];
-  if (!entry) return removeCanonicalFilterRule(rules, canonical.dimId);
+  if (!entry) return rules.filter((rule) => rule.dimId !== canonical.dimId);
   const resolved: CanonicalFilterRule = {
     ...entry,
     operator: resolveCanonicalRuleOperator(entry.values.length, entry.operator, allowMultiple),
@@ -121,6 +150,20 @@ export function upsertCanonicalFilterRule(
   return rules.some((rule) => rule.dimId === resolved.dimId)
     ? rules.map((rule) => (rule.dimId === resolved.dimId ? resolved : rule))
     : [...rules, resolved];
+}
+
+export function replaceSingleCanonicalRule(
+  rules: readonly CanonicalFilterRule[],
+  dimId: string,
+  value: string | null | undefined,
+): CanonicalFilterRule[] {
+  if (!value || !value.trim()) return rules.filter((rule) => rule.dimId !== dimId);
+  return upsertCanonicalFilterRule(rules, { dimId, operator: "is", values: [value] });
+}
+
+function nextRuleValues(existing: readonly string[], value: string, allowMulti: boolean): string[] {
+  if (!allowMulti) return existing[0] === value ? [] : [value];
+  return existing.includes(value) ? existing.filter((v) => v !== value) : [...existing, value];
 }
 
 export function toggleCanonicalRuleValue(
@@ -136,14 +179,8 @@ export function toggleCanonicalRuleValue(
       options.preferredOperator === "is_not" && options.allowExclude !== false ? "is_not" : "is";
     return normalizeFilterRules([...rules, { dimId, operator: op, values: [value] }]);
   }
-  const nextValues = allowMulti
-    ? existing.values.includes(value)
-      ? existing.values.filter((v) => v !== value)
-      : [...existing.values, value]
-    : existing.values[0] === value
-      ? []
-      : [value];
-  if (nextValues.length === 0) return removeCanonicalFilterRule(rules, dimId);
+  const nextValues = nextRuleValues(existing.values, value, allowMulti);
+  if (nextValues.length === 0) return rules.filter((rule) => rule.dimId !== dimId);
   const nextOp = resolveCanonicalRuleOperator(nextValues.length, existing.operator, allowMulti);
   return normalizeFilterRules(
     rules.map((rule) => (rule.dimId === dimId ? { ...rule, operator: nextOp, values: nextValues } : rule)),
@@ -186,6 +223,11 @@ function parseLegacySemicolonRules(trimmed: string): CanonicalFilterRule[] {
   return normalizeFilterRules(drafts);
 }
 
+/** Encodes rules using `@inkade/core`'s canonical base64url JSON codec, returning `undefined` when empty. */
+export function encodeViewFilterParam(rules: readonly FilterRuleInput[]): string | undefined {
+  return encodeFilterRulesToParam(rules.map(toCanonicalFilterRule)) || undefined;
+}
+
 /** Decodes `@inkade/core` base64url payloads first, falling back to legacy JSON/semicolon formats. */
 export function decodeViewFilterParam(raw: string | null | undefined): CanonicalFilterRule[] {
   const canonical = decodeFilterRulesFromParam(raw);
@@ -197,20 +239,15 @@ export function decodeViewFilterParam(raw: string | null | undefined): Canonical
   return trimmed.includes(":") ? parseLegacySemicolonRules(trimmed) : [];
 }
 
-function resolveSingleInclusion(rules: readonly CanonicalFilterRule[], dimId: string): string | undefined {
-  const rule = rules.find((entry) => entry.dimId === dimId);
-  return rule && rule.operator === "is" && rule.values.length === 1 ? rule.values[0] : undefined;
-}
-
 /** Computes synced legacy scalars, explicitly clearing multi-select/exclusion dimensions to `undefined`. */
 export function buildLegacyScalarPatch(rules: readonly CanonicalFilterRule[]): LegacyScalarUrlPatch {
-  const space = resolveSingleInclusion(rules, "space");
+  const space = resolveSingleInclusionValue(rules, "space");
   return {
     space,
     spaceId: space,
-    tag: resolveSingleInclusion(rules, "tag"),
-    kind: resolveSingleInclusion(rules, "kind"),
-    priority: resolveSingleInclusion(rules, "priority"),
+    tag: resolveSingleInclusionValue(rules, "tag"),
+    kind: resolveSingleInclusionValue(rules, "kind"),
+    priority: resolveSingleInclusionValue(rules, "priority"),
   };
 }
 
@@ -232,52 +269,8 @@ function buildSnapshotKey(params: {
   if (!params.isUrlControlled) return params.seedKey;
   const s = params.legacyScalars;
   const scalarPart = `${s?.space ?? ""}|${s?.spaceId ?? ""}|${s?.tag ?? ""}|${s?.kind ?? ""}|${s?.priority ?? ""}`;
-  const extraPart = params.extraSeedRules
-    ? encodeFilterRulesToParam(params.extraSeedRules.map(toCanonicalFilterRule))
-    : "";
+  const extraPart = params.extraSeedRules ? encodeFilterRulesToParam(params.extraSeedRules.map(toCanonicalFilterRule)) : "";
   return `${params.seedKey}|${params.filterParam ?? ""}|${scalarPart}|${extraPart}`;
-}
-
-function useViewFilterRuleActions(params: {
-  readonly rules: readonly CanonicalFilterRule[];
-  readonly snapshotKey: string;
-  readonly latestStateRef: { current: { readonly key: string; readonly rules: readonly CanonicalFilterRule[] } };
-  readonly commitRules: (next: readonly FilterRuleInput[], syncUrl?: boolean) => void;
-}) {
-  const { rules, snapshotKey, latestStateRef, commitRules } = params;
-  const currentRules = useCallback(
-    (): readonly CanonicalFilterRule[] =>
-      latestStateRef.current.key === snapshotKey ? latestStateRef.current.rules : rules,
-    [latestStateRef, rules, snapshotKey],
-  );
-  const replaceRules = useCallback(
-    (next: readonly FilterRuleInput[], opts?: { readonly syncUrl?: boolean }): void =>
-      commitRules(next, opts?.syncUrl ?? true),
-    [commitRules],
-  );
-  const clearRules = useCallback(
-    (opts?: { readonly syncUrl?: boolean }): void => commitRules([], opts?.syncUrl ?? true),
-    [commitRules],
-  );
-  const addRule = useCallback(
-    (rule: FilterRuleInput): void => commitRules(upsertCanonicalFilterRule(currentRules(), rule)),
-    [commitRules, currentRules],
-  );
-  const removeRule = useCallback(
-    (dimId: string): void => commitRules(removeCanonicalFilterRule(currentRules(), dimId)),
-    [commitRules, currentRules],
-  );
-  const setRuleOperator = useCallback(
-    (dimId: string, operator: FilterRuleOperator, allowMultiple = true): void =>
-      commitRules(setCanonicalRuleOperator(currentRules(), dimId, operator, allowMultiple)),
-    [commitRules, currentRules],
-  );
-  const toggleRuleValue = useCallback(
-    (dimId: string, value: string, toggleOpts?: ToggleRuleValueOptions): void =>
-      commitRules(toggleCanonicalRuleValue(currentRules(), dimId, value, toggleOpts)),
-    [commitRules, currentRules],
-  );
-  return { addRule, removeRule, setRuleOperator, toggleRuleValue, replaceRules, clearRules };
 }
 
 /**
@@ -292,12 +285,11 @@ export function useViewFilterController(options: UseViewFilterControllerOptions)
     seedKey = "",
     normalize,
     encodeParam = encodeFilterRulesToParam,
-    decodeParam = decodeViewFilterParam,
     onSyncUrl,
   } = options;
 
   const externalRules = useMemo<CanonicalFilterRule[]>(() => {
-    const merged = mergeLegacyScalarParams(decodeParam(filterParam), legacyScalars ?? {});
+    const merged = mergeLegacyScalarParams(decodeViewFilterParam(filterParam), legacyScalars ?? {});
     const existingDims = new Set(merged.map((rule) => rule.dimId));
     const combined = [...merged];
     for (const extra of extraSeedRules ?? []) {
@@ -308,7 +300,7 @@ export function useViewFilterController(options: UseViewFilterControllerOptions)
       }
     }
     return normalizeWithCustom(combined, normalize);
-  }, [decodeParam, extraSeedRules, filterParam, legacyScalars, normalize]);
+  }, [extraSeedRules, filterParam, legacyScalars, normalize]);
 
   const snapshotKey = buildSnapshotKey({ isUrlControlled, seedKey, filterParam, legacyScalars, extraSeedRules });
   const [localOverride, setLocalOverride] = useState<{
@@ -318,6 +310,7 @@ export function useViewFilterController(options: UseViewFilterControllerOptions)
 
   const rules: readonly CanonicalFilterRule[] =
     localOverride && localOverride.key === snapshotKey ? localOverride.rules : externalRules;
+  const activeRules = useMemo(() => toActiveFilterRules(rules), [rules]);
 
   const latestStateRef = useRef<{ readonly key: string; readonly rules: readonly CanonicalFilterRule[] }>({
     key: snapshotKey,
@@ -329,6 +322,12 @@ export function useViewFilterController(options: UseViewFilterControllerOptions)
 
   const encodedFilterParam = useMemo(() => encodeParam([...rules]), [encodeParam, rules]);
   const legacyScalarPatch = useMemo(() => buildLegacyScalarPatch(rules), [rules]);
+
+  const currentRules = useCallback(
+    (): readonly CanonicalFilterRule[] =>
+      latestStateRef.current.key === snapshotKey ? latestStateRef.current.rules : rules,
+    [rules, snapshotKey],
+  );
 
   const commitRules = useCallback(
     (next: readonly FilterRuleInput[], syncUrl = true): void => {
@@ -346,10 +345,24 @@ export function useViewFilterController(options: UseViewFilterControllerOptions)
     [encodeParam, normalize, onSyncUrl, snapshotKey],
   );
 
-  const actions = useViewFilterRuleActions({ rules, snapshotKey, latestStateRef, commitRules });
+  const actions = useMemo(
+    () => ({
+      replaceRules: (next: readonly FilterRuleInput[], opts?: { readonly syncUrl?: boolean }) =>
+        commitRules(next, opts?.syncUrl ?? true),
+      clearRules: (opts?: { readonly syncUrl?: boolean }) => commitRules([], opts?.syncUrl ?? true),
+      addRule: (rule: FilterRuleInput) => commitRules(upsertCanonicalFilterRule(currentRules(), rule)),
+      removeRule: (dimId: string) => commitRules(currentRules().filter((r) => r.dimId !== dimId)),
+      setRuleOperator: (dimId: string, operator: FilterRuleOperator, allowMultiple = true) =>
+        commitRules(setCanonicalRuleOperator(currentRules(), dimId, operator, allowMultiple)),
+      toggleRuleValue: (dimId: string, value: string, toggleOpts?: ToggleRuleValueOptions) =>
+        commitRules(toggleCanonicalRuleValue(currentRules(), dimId, value, toggleOpts)),
+    }),
+    [commitRules, currentRules],
+  );
 
   return {
     rules,
+    activeRules,
     activeFilterCount: rules.length,
     ...actions,
     encodedFilterParam,

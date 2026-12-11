@@ -1,6 +1,6 @@
 import type { DocumentKind, SavedView, SavedViewId, SpaceId } from "@inkade/core";
 import { useCallback, useEffect, useState } from "react";
-import { type ActiveFilterRule, serializeFilterRules } from "../shell/unified-filter-logic.ts";
+import { encodeViewFilterParam, type FilterRuleInput } from "../shell/use-view-filter-controller.ts";
 import { deriveLibraryFilterSingles } from "./library-filter-rules.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
@@ -40,24 +40,12 @@ export function resolveLibraryFilterSeedValues(
   const savedFilter = options.isSavedViewSession ? options.activeSavedView?.filter : undefined;
   const url = options.isUrlSearchControlled && options.urlState ? options.urlState : undefined;
 
-  const kindFilter: "all" | DocumentKind =
-    url?.kind ?? options.initialKind ?? savedFilter?.kind ?? "all";
-  const tagFilter = url?.tag ?? options.initialTag ?? savedFilter?.tag ?? null;
-  const pinnedOnly =
-    Boolean(url?.pinnedOnly) ||
-    Boolean(options.initialPinnedOnly) ||
-    Boolean(savedFilter?.pinnedOnly);
-  const unreadOnly =
-    Boolean(url?.unreadOnly) ||
-    Boolean(options.initialUnreadOnly) ||
-    Boolean(savedFilter?.unreadOnly);
-
   return {
-    kindFilter,
-    tagFilter,
+    kindFilter: url?.kind ?? options.initialKind ?? savedFilter?.kind ?? "all",
+    tagFilter: url?.tag ?? options.initialTag ?? savedFilter?.tag ?? null,
     spaceFilterId: spaceProp ?? url?.spaceId ?? savedFilter?.spaceId,
-    pinnedOnly,
-    unreadOnly,
+    pinnedOnly: Boolean(url?.pinnedOnly) || Boolean(options.initialPinnedOnly) || Boolean(savedFilter?.pinnedOnly),
+    unreadOnly: Boolean(url?.unreadOnly) || Boolean(options.initialUnreadOnly) || Boolean(savedFilter?.unreadOnly),
     filterParam: url?.filter,
   };
 }
@@ -119,30 +107,15 @@ export function useLibrarySearchText(params: {
 }
 
 export function buildLibraryRuleUrlPatch(
-  rules: readonly ActiveFilterRule[],
+  rules: readonly FilterRuleInput[],
 ): Partial<LibraryViewUrlState> {
   const singles = deriveLibraryFilterSingles(rules);
   return {
-    filter: rules.length > 0 ? serializeFilterRules(rules) : undefined,
+    filter: encodeViewFilterParam(rules),
     kind: singles.kindFilter === "all" ? undefined : singles.kindFilter,
     tag: singles.tagFilter ?? undefined,
     spaceId: singles.spaceFilterId,
     pinnedOnly: singles.pinnedOnly ? true : undefined,
     unreadOnly: singles.unreadOnly ? true : undefined,
-  };
-}
-
-export function buildLibraryResetUrlPatch(
-  spaceId: SpaceId | undefined,
-): Partial<LibraryViewUrlState> {
-  return {
-    filter: undefined,
-    kind: undefined,
-    q: undefined,
-    tag: undefined,
-    pinnedOnly: undefined,
-    unreadOnly: undefined,
-    viewId: undefined,
-    ...(!spaceId ? { spaceId: undefined } : {}),
   };
 }

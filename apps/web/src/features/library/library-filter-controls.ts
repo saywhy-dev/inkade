@@ -1,18 +1,11 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
 import { useCallback } from "react";
-import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import {
-  removeCanonicalFilterRule,
-  toActiveFilterRules,
-  upsertCanonicalFilterRule,
+  encodeViewFilterParam,
+  replaceSingleCanonicalRule,
   type ViewFilterController,
 } from "../shell/use-view-filter-controller.ts";
-import { buildLibraryResetUrlPatch } from "./library-filter-persistence.ts";
-import {
-  encodeLibraryFilterParam,
-  LIBRARY_RULE_KIND,
-  LIBRARY_RULE_TAG,
-} from "./library-filter-rules.ts";
+import { LIBRARY_RULE_KIND, LIBRARY_RULE_TAG } from "./library-filter-rules.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
 interface LibraryRuleControlsParams {
@@ -39,42 +32,22 @@ export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
     openLibrary,
   } = params;
 
-  const setFilterRules = useCallback(
-    (next: readonly ActiveFilterRule[]) => {
-      controller.replaceRules(next);
-    },
-    [controller],
-  );
-
   const setKindFilter = useCallback(
     (next: "all" | DocumentKind) => {
-      const nextRules =
-        next === "all"
-          ? removeCanonicalFilterRule(controller.rules, LIBRARY_RULE_KIND)
-          : upsertCanonicalFilterRule(controller.rules, {
-              dimId: LIBRARY_RULE_KIND,
-              operator: "is",
-              values: [next],
-            });
-      controller.replaceRules(nextRules);
+      controller.replaceRules(
+        replaceSingleCanonicalRule(controller.rules, LIBRARY_RULE_KIND, next === "all" ? null : next),
+      );
     },
     [controller],
   );
 
   const setTagFilter = useCallback(
     (next: string | null) => {
-      const nextRules = next
-        ? upsertCanonicalFilterRule(controller.rules, {
-            dimId: LIBRARY_RULE_TAG,
-            operator: "is",
-            values: [next],
-          })
-        : removeCanonicalFilterRule(controller.rules, LIBRARY_RULE_TAG);
+      const nextRules = replaceSingleCanonicalRule(controller.rules, LIBRARY_RULE_TAG, next);
       controller.replaceRules(nextRules, { syncUrl: false });
-      const activeNext = toActiveFilterRules(nextRules);
       onUrlStateChange?.({
         tag: next ?? undefined,
-        filter: activeNext.length > 0 ? encodeLibraryFilterParam(nextRules) : undefined,
+        filter: encodeViewFilterParam(nextRules),
       });
     },
     [controller, onUrlStateChange],
@@ -92,8 +65,20 @@ export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
     commitSearchText("");
     controller.clearRules({ syncUrl: false });
     resetDebouncedSearch();
-    if (onUrlStateChange) onUrlStateChange(buildLibraryResetUrlPatch(spaceId));
-    else if (!spaceId) openLibrary();
+    if (onUrlStateChange) {
+      onUrlStateChange({
+        filter: undefined,
+        kind: undefined,
+        q: undefined,
+        tag: undefined,
+        pinnedOnly: undefined,
+        unreadOnly: undefined,
+        viewId: undefined,
+        ...(!spaceId ? { spaceId: undefined } : {}),
+      });
+    } else if (!spaceId) {
+      openLibrary();
+    }
   }, [
     commitSearchText,
     controller,
@@ -103,5 +88,11 @@ export function useLibraryRuleControls(params: LibraryRuleControlsParams) {
     spaceId,
   ]);
 
-  return { setFilterRules, setKindFilter, setSearchText, setTagFilter, handleResetFilters };
+  return {
+    setFilterRules: controller.replaceRules,
+    setKindFilter,
+    setSearchText,
+    setTagFilter,
+    handleResetFilters,
+  };
 }

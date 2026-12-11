@@ -209,12 +209,11 @@ function useTemplatesMutations(
   return { saveMutation, setDefaultDailyMutation, deleteMutation };
 }
 
-export interface TemplatesSettingsProps {
-  /** Rendered inside a merged settings page that already owns the single page header. */
-  readonly embedded?: boolean | undefined;
-}
-
-export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps = {}): React.ReactElement {
+function TemplatesSectionBody({
+  showPageHeader,
+}: {
+  readonly showPageHeader: boolean;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const templatesQuery = useInkadeTemplates();
@@ -238,8 +237,8 @@ export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps =
         setEditingTemplate(null);
         setDialogOpen(true);
       }}
-      size={embedded ? "xs" : "sm"}
-      variant={embedded ? "outline" : "default"}
+      size={showPageHeader ? "sm" : "xs"}
+      variant={showPageHeader ? "default" : "outline"}
     >
       <PlusIcon />
       <span>{t("settings.createTemplate")}</span>
@@ -248,7 +247,7 @@ export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps =
 
   return (
     <div className="flex flex-col gap-6">
-      {!embedded ? (
+      {showPageHeader ? (
         <SettingsSectionHeader
           actions={createTemplateAction}
           description={t("settings.templatesDesc")}
@@ -257,8 +256,8 @@ export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps =
       ) : null}
 
       <TemplatesListGroup
-        groupDescription={embedded ? t("settings.templatesDesc") : undefined}
-        headerAction={embedded ? createTemplateAction : undefined}
+        groupDescription={showPageHeader ? undefined : t("settings.templatesDesc")}
+        headerAction={showPageHeader ? undefined : createTemplateAction}
         highlighted={highlightedSettingId === "delete-template"}
         isPending={templatesQuery.isPending}
         onEdit={(tpl) => {
@@ -296,4 +295,18 @@ export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps =
       />
     </div>
   );
+}
+
+/** Section component for merged settings pages; owns no standalone page header. */
+export function TemplatesGroupSection(): React.ReactElement {
+  return <TemplatesSectionBody showPageHeader={false} />;
+}
+
+export interface TemplatesSettingsProps {
+  /** @deprecated Prefer rendering `<TemplatesGroupSection />` directly inside merged pages. */
+  readonly embedded?: boolean | undefined;
+}
+
+export function TemplatesSettings({ embedded = false }: TemplatesSettingsProps = {}): React.ReactElement {
+  return <TemplatesSectionBody showPageHeader={!embedded} />;
 }

@@ -1,12 +1,25 @@
 import { GridDisclosure } from "@inkade/ui/primitives";
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type {
   QuickCaptureActionsSlice,
   QuickCaptureAttachmentsSlice,
   QuickCaptureContextValue,
   QuickCaptureDraftSlice,
 } from "./quick-capture-types.ts";
+
+const RESETTING_LISTENERS = new WeakMap<object, Set<() => void>>();
+const RESETTING_STATES = new WeakMap<object, boolean>();
+
+export function publishQuickCaptureResetting(key: object, resetting: boolean): void {
+  if (resetting) RESETTING_STATES.set(key, true);
+  else RESETTING_STATES.delete(key);
+  const listeners = RESETTING_LISTENERS.get(key);
+  if (!listeners) return;
+  for (const listener of listeners) {
+    listener();
+  }
+}
 
 const QuickCaptureContext = createContext<QuickCaptureContextValue | null>(null);
 
@@ -42,6 +55,30 @@ export function useQuickCaptureAttachments(): QuickCaptureAttachmentsSlice {
 
 export function useQuickCaptureActions(): QuickCaptureActionsSlice {
   return useQuickCaptureContextValue().actions;
+}
+
+export function useQuickCaptureResetting(): boolean {
+  const { composerRef } = useQuickCaptureActions();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      let listeners = RESETTING_LISTENERS.get(composerRef);
+      if (!listeners) {
+        listeners = new Set();
+        RESETTING_LISTENERS.set(composerRef, listeners);
+      }
+      listeners.add(onStoreChange);
+      return () => {
+        listeners.delete(onStoreChange);
+        if (listeners.size === 0) RESETTING_LISTENERS.delete(composerRef);
+      };
+    },
+    [composerRef],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => RESETTING_STATES.get(composerRef) ?? false,
+    () => false,
+  );
 }
 
 const QUICK_DISCLOSURE_EXIT_MS = 160;

@@ -95,11 +95,90 @@ describe("Wave 0A sync protocol extensions", () => {
     ]);
     expect(metaRes.results[0]?.status).toBe("applied");
 
-    // Scoped writer limited to research cannot rename tag used in projects
+    // Read-only principal is rejected for tag.upsert_meta
+    const readerPrincipal = makeScopedPrincipal({ permission: "read", spaceIds: "*" });
+    const readDenied = await pushSyncOps(service, readerPrincipal, "cli_tag_read", [
+      {
+        partitionKey: "tag:sync-src",
+        op: { kind: "tag.upsert_meta", entityId: "sync-src", input: { color: "rose" } },
+      },
+    ]);
+    expect(readDenied.results[0]?.status).toBe("rejected");
+    expect(readDenied.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    // tagAllowlist permits listed tag metadata update and blocks unlisted source/target
+    const allowlistWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: "*",
+      tagAllowlist: ["sync-src"],
+    });
+    const allowlistOk = await pushSyncOps(service, allowlistWriter, "cli_tag_allow", [
+      {
+        partitionKey: "tag:sync-src",
+        op: {
+          kind: "tag.upsert_meta",
+          entityId: "sync-src",
+          input: { description: "Allowlisted description" },
+        },
+      },
+    ]);
+    expect(allowlistOk.results[0]?.status).toBe("applied");
+    const allowlistTargetDenied = await pushSyncOps(service, allowlistWriter, "cli_tag_allow", [
+      {
+        partitionKey: "tag:sync-src",
+        op: { kind: "tag.upsert_meta", entityId: "sync-src", input: { renameTo: "blocked-dst" } },
+      },
+    ]);
+    expect(allowlistTargetDenied.results[0]?.status).toBe("rejected");
+    expect(allowlistTargetDenied.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    // allowedKinds restriction rejects renaming a tag attached to a clip doc
+    await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "clip",
+      title: "Clip With Sync Tag",
+      contentMarkdown: "Clipped #sync-src",
+      tags: ["sync-src"],
+    });
+    const articleOnlyWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: "*",
+      allowedKinds: ["article"],
+    });
+    const kindDenied = await pushSyncOps(service, articleOnlyWriter, "cli_tag_kind", [
+      {
+        partitionKey: "tag:sync-src",
+        op: { kind: "tag.upsert_meta", entityId: "sync-src", input: { renameTo: "sync-dst" } },
+      },
+    ]);
+    expect(kindDenied.results[0]?.status).toBe("rejected");
+    expect(kindDenied.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    // In-scope write principal can rename a tag used exclusively inside its accessible space
+    await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Research Local Tag Doc",
+      contentMarkdown: "Only in research",
+      tags: ["research-only"],
+    });
     const researchWriter = makeScopedPrincipal({
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
     });
+    const inScopeRename = await pushSyncOps(service, researchWriter, "cli_tag_2", [
+      {
+        partitionKey: "tag:research-only",
+        op: {
+          kind: "tag.upsert_meta",
+          entityId: "research-only",
+          input: { renameTo: "research-renamed", displayName: "Research Renamed" },
+        },
+      },
+    ]);
+    expect(inScopeRename.results[0]?.status).toBe("applied");
+
+    // Scoped writer limited to research cannot rename tag used in projects
     const denied = await pushSyncOps(service, researchWriter, "cli_tag_2", [
       {
         partitionKey: "tag:sync-src",
@@ -189,6 +268,19 @@ describe("Wave 0A sync protocol extensions", () => {
     );
     expect(reloaded?.documentId).toBe(docAId);
 
+    // Idempotent rebind to same doc succeeds cleanly with mutated=false
+    const sameDocRes = await pushSyncOps(service, owner, "cli_att_1", [
+      {
+        partitionKey: att.attachment.id,
+        op: {
+          kind: "attachment.bind_document",
+          entityId: att.attachment.id,
+          documentId: docAId,
+        },
+      },
+    ]);
+    expect(sameDocRes.results[0]?.status).toBe("applied");
+
     // Rebind attempt to a different doc rejects with CONFLICT
     const conflict = await pushSyncOps(service, owner, "cli_att_1", [
       {
@@ -202,6 +294,20 @@ describe("Wave 0A sync protocol extensions", () => {
     ]);
     expect(conflict.results[0]?.status).toBe("rejected");
     expect(conflict.results[0]?.errorCode).toBe("CONFLICT");
+
+    // Binding to a missing/trashed doc rejects with NOT_FOUND
+    const missingDocRes = await pushSyncOps(service, owner, "cli_att_1", [
+      {
+        partitionKey: att.attachment.id,
+        op: {
+          kind: "attachment.bind_document",
+          entityId: att.attachment.id,
+          documentId: asDocumentId("doc_missing_sync_01"),
+        },
+      },
+    ]);
+    expect(missingDocRes.results[0]?.status).toBe("rejected");
+    expect(missingDocRes.results[0]?.errorCode).toBe("NOT_FOUND");
   });
 
   test("/api/v1/sync/pull replicates document icon/docStatus, document highlights, and workspace_tag entities", async () => {

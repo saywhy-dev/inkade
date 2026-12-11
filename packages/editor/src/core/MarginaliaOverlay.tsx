@@ -38,6 +38,12 @@ export type {
 } from "./marginalia-overlay-props.ts";
 
 export {
+  MarginaliaInlineLayer,
+  resolveClickedHighlightMark,
+  type MarginaliaInlineAnchorTarget,
+} from "./MarginaliaInlinePopover.tsx";
+
+export {
   computeMarginaliaLayout,
   estimateMarginaliaCardHeight,
   filterMarginaliaHighlights,

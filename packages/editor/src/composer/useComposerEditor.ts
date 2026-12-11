@@ -3,6 +3,7 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, toastManager } from "@inkade/ui";
+import Image from "@tiptap/extension-image";
 import { type Editor, type Extensions, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useMemo } from "react";
@@ -136,6 +137,45 @@ function buildComposerEditorConfig(params: BuildEditorConfigParams) {
   };
 }
 
+const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+
+function isImageUploadFile(file: File, filename: string): boolean {
+  return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_EXT_RE.test(filename);
+}
+
+async function uploadAndInsertComposerFiles(params: {
+  readonly files: readonly File[];
+  readonly callbacksRef: React.RefObject<ComposerCallbacksSnapshot>;
+  readonly editorRef: React.MutableRefObject<Editor | null>;
+  readonly fallbackErrorMessage: string;
+}): Promise<void> {
+  const { files, callbacksRef, editorRef, fallbackErrorMessage } = params;
+  const upload = callbacksRef.current.onUploadFile;
+  const activeEd = editorRef.current;
+  if (!upload || !activeEd || activeEd.isDestroyed || callbacksRef.current.readOnly) return;
+  for (const file of files) {
+    try {
+      const uploaded = await upload(file);
+      if (activeEd.isDestroyed) return;
+      const safeUrl = normalizeExternalUrl(uploaded.url);
+      if (!safeUrl) continue;
+      const resolvedName = uploaded.filename.trim() || file.name.trim();
+      const content =
+        isImageUploadFile(file, resolvedName) && activeEd.schema.nodes.image
+          ? [{ type: "image", attrs: { src: safeUrl, alt: resolvedName || "image" } }, { type: "text", text: " " }]
+          : [
+              { type: "text", text: resolvedName || "attachment", marks: [{ type: "link", attrs: { href: safeUrl } }] },
+              { type: "text", text: " " },
+            ];
+      activeEd.chain().focus().insertContent(content).run();
+    } catch (err) {
+      console.warn("[RichMarkdownComposer] File upload failed:", err);
+      callbacksRef.current.onUploadError?.(err, file);
+      toastManager.add({ title: err instanceof Error ? err.message : fallbackErrorMessage, type: "error" });
+    }
+  }
+}
+
 export function useComposerEditor({ props, composerRef }: UseComposerEditorOptions) {
   const {
     id, value, onChange, preset = "composer", placeholder, readOnly = false, docId,
@@ -165,29 +205,13 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
   const { setBareUrlPrompt, setLinkEditOpen, setLinkError } = linkActions;
 
   const insertUploadedFiles = useCallback(
-    async (files: File[]): Promise<void> => {
-      const upload = callbacksRef.current.onUploadFile;
-      const activeEd = editorRef.current;
-      if (!upload || !activeEd || activeEd.isDestroyed || callbacksRef.current.readOnly) return;
-      for (const file of files) {
-        if (!file.type.startsWith("image/")) continue;
-        try {
-          const uploaded = await upload(file);
-          if (activeEd.isDestroyed) return;
-          const safeUrl = normalizeExternalUrl(uploaded.url);
-          if (!safeUrl) continue;
-          const label = uploaded.filename.trim() || "image";
-          activeEd.chain().focus().insertContent(`![${label}](${safeUrl}) `).run();
-        } catch (err) {
-          console.warn("[RichMarkdownComposer] Image upload failed:", err);
-          callbacksRef.current.onUploadError?.(err, file);
-          toastManager.add({
-            title: err instanceof Error ? err.message : t("common.unknownError"),
-            type: "error",
-          });
-        }
-      }
-    },
+    (files: File[]) =>
+      uploadAndInsertComposerFiles({
+        files,
+        callbacksRef,
+        editorRef,
+        fallbackErrorMessage: t("common.unknownError"),
+      }),
     [callbacksRef, editorRef, t],
   );
 
@@ -213,6 +237,7 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
         }),
         onOpenWikilink: (target, event) => callbacksRef.current.onOpenWikilink?.(target, event),
         extraExtensions: [
+          ...(isInline ? [] : [Image.configure({ inline: true, allowBase64: true })]),
           InkadeDocMentionExtension.configure({
             onOpenDocument: (targetDocId: DocumentId) =>
               callbacksRef.current.onOpenDocument?.(targetDocId),

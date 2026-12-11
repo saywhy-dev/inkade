@@ -1,6 +1,6 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asDocumentAssetId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asDocumentAssetId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -620,6 +620,157 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
 
       await waitForCondition(() => (pdfUploads.length === 1 ? true : null), { label: "pdf.upload called" });
       expect(pdfUploads).toEqual(["paper.pdf"]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders selected tags with TagPill workspace colors, loads candidates from useInkadeTags with doc fallback, and triggers 120ms lift-fade on Create more", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const createdTitles: string[] = [];
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.tags.list = () =>
+      Promise.resolve([
+        {
+          workspaceId: asWorkspaceId("ws_default"),
+          tagKey: "roadmap",
+          displayName: "roadmap",
+          color: "amber",
+          icon: null,
+          description: "",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          count: 9,
+        },
+      ]);
+    client.documents.create = (input) => {
+      createdTitles.push(input.title ?? "");
+      return Promise.resolve(makeTestDoc({ id: asDocumentId("doc_cm_1"), title: input.title ?? "Note" }));
+    };
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "space", text: "Initial body for reset" }}
+        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+
+      click(findButton(dialog, "Add tags"));
+      const tagsInput = await waitForCondition(
+        () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),
+        { label: "tags input revealed" },
+      );
+
+      // Verify candidate tags loaded from useInkadeTags() appear in the tag picker popover.
+      const tagPickerBtn = await waitForCondition(
+        () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Tag"]'),
+        { label: "tag picker button" },
+      );
+      click(tagPickerBtn);
+      await waitForCondition(
+        () => (harness!.document.body.textContent?.includes("roadmap") ? true : null),
+        { label: "workspace tag candidate from useInkadeTags" },
+      );
+      // Close picker and type tag into tags input to verify TagPill rendering + removal.
+      click(tagPickerBtn);
+      typeInto(tagsInput, "roadmap");
+
+      const pill = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-slot="tag-pill"]'),
+        { label: "selected tag rendered as TagPill" },
+      );
+      expect(pill.getAttribute("data-tag-color")).toBe("amber");
+      expect(pill.textContent).toContain("roadmap");
+
+      const removeTagBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Remove tag roadmap"]');
+      expect(removeTagBtn).not.toBeNull();
+      click(removeTagBtn);
+      await waitForCondition(
+        () => (dialog.querySelector('[data-slot="tag-pill"]') === null ? true : null),
+        { label: "TagPill removed on button click" },
+      );
+
+      // Enable Create more and verify the 120ms lift-fade resetting phase & cleanup.
+      click(dialog.querySelector<HTMLElement>("#quick-capture-create-more"));
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "Lift fade note");
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+
+      const bodyContainer = await waitForCondition(
+        () => {
+          const el = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]');
+          return el?.getAttribute("data-resetting") === "true" ? el : null;
+        },
+        { label: "composer body enters 120ms resetting lift-fade phase" },
+      );
+      expect(bodyContainer.className).toContain("opacity-0");
+      expect(bodyContainer.className).toContain("-translate-y-1");
+      expect(bodyContainer.className).toContain("duration-[var(--duration-micro)]");
+      expect(bodyContainer.className).toContain("motion-reduce:transition-none");
+
+      await waitForCondition(
+        () =>
+          bodyContainer.getAttribute("data-resetting") === null &&
+          titleInput?.value === "" &&
+          !dialog.textContent?.includes("Initial body for reset")
+            ? true
+            : null,
+        { label: "composer body resets after 120ms transition" },
+      );
+      expect(createdTitles).toEqual(["Lift fade note"]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("falls back to aggregateTagCounts from composerDocs when useInkadeTags returns empty", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.tags.list = () => Promise.resolve([]);
+    client.documents.list = () =>
+      Promise.resolve([makeTestDoc({ id: asDocumentId("doc_tag_fb"), tags: ["offline-tag"] })]);
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "space" }}
+        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+      click(findButton(dialog, "Add tags"));
+      const tagPickerBtn = await waitForCondition(
+        () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Tag"]'),
+        { label: "tag picker button" },
+      );
+      click(tagPickerBtn);
+      await waitForCondition(
+        () => (harness!.document.body.textContent?.includes("offline-tag") ? true : null),
+        { label: "fallback tag candidate from composerDocs" },
+      );
     } finally {
       await handle.unmount();
     }

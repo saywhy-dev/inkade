@@ -5,6 +5,8 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
+  decodeFilterRulesFromParam,
+  encodeFilterRulesToParam,
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
@@ -177,10 +179,18 @@ describe("document-presenters & useLibraryFilters", () => {
       act(() => {
         latest.setTagFilter("roadmap");
       });
-      expect(urlPatches.at(-1)).toMatchObject({
+      const lastPatch = urlPatches.at(-1);
+      expect(lastPatch).toMatchObject({
         tag: "roadmap",
-        filter: "space:is:spc_1;tag:is:roadmap",
+        filter: encodeFilterRulesToParam([
+          { dimId: "space", operator: "is", values: ["spc_1"] },
+          { dimId: "tag", operator: "is", values: ["roadmap"] },
+        ]),
       });
+      expect(decodeFilterRulesFromParam(lastPatch?.filter)).toEqual([
+        { dimId: "space", operator: "is", values: ["spc_1"] },
+        { dimId: "tag", operator: "is", values: ["roadmap"] },
+      ]);
 
       act(() => {
         latest.handleResetFilters();
@@ -438,9 +448,11 @@ describe("document-presenters & useLibraryFilters", () => {
       },
     ];
     let latest!: ReturnType<typeof useLibraryFilters>;
+    let latestFilterParam: string | undefined;
 
     function RouterRoundtripProbe({ initialUrl }: { readonly initialUrl: LibraryViewUrlState }) {
       const [urlState, setUrlState] = useState<LibraryViewUrlState>(initialUrl);
+      latestFilterParam = urlState.filter;
       latest = useLibraryFilters({
         activeSavedView: null,
         isSavedViewSession: false,
@@ -520,7 +532,7 @@ describe("document-presenters & useLibraryFilters", () => {
         { dimensionId: "tag", operator: "is", values: ["ux"] },
       ]);
 
-      // 2. Append #release -> router clears ?tag=undefined while preserving ?filter=tag:is_any_of:ux,release
+      // 2. Append #release -> router clears ?tag=undefined while preserving canonical base64url ?filter=
       act(() => {
         latest.setFilterRules([
           { dimensionId: "tag", operator: "is_any_of", values: ["ux", "release"] },
@@ -528,6 +540,9 @@ describe("document-presenters & useLibraryFilters", () => {
       });
       expect(latest.filterRules).toEqual([
         { dimensionId: "tag", operator: "is_any_of", values: ["ux", "release"] },
+      ]);
+      expect(decodeFilterRulesFromParam(latestFilterParam)).toEqual([
+        { dimId: "tag", operator: "is_any_of", values: ["ux", "release"] },
       ]);
 
       // 3. Switch operator to is_not -> stays preserved without clobbering
@@ -557,11 +572,14 @@ describe("document-presenters & useLibraryFilters", () => {
       await handle.unmount();
     }
 
-    // 5. Cold start with only ?filter=tag:is_not:ux restores 100% cleanly
+    // 5. Cold start with canonical @inkade/core encoded ?filter= restores 100% cleanly
     window.sessionStorage.clear();
     harness.reset();
+    const canonicalEncoded = encodeFilterRulesToParam([
+      { dimId: "tag", operator: "is_not", values: ["ux"] },
+    ]);
     const coldHandle = await renderWithApp(
-      <RouterRoundtripProbe initialUrl={{ filter: "tag:is_not:ux" }} />,
+      <RouterRoundtripProbe initialUrl={{ filter: canonicalEncoded }} />,
       {
         container: harness.container,
         client,
@@ -575,6 +593,25 @@ describe("document-presenters & useLibraryFilters", () => {
     } finally {
       await queryClient.cancelQueries();
       await coldHandle.unmount();
+    }
+
+    // 6. Legacy semicolon bookmark ?filter=tag:is_not:ux remains read-only backward compatible
+    harness.reset();
+    const legacyHandle = await renderWithApp(
+      <RouterRoundtripProbe initialUrl={{ filter: "tag:is_not:ux" }} />,
+      {
+        container: harness.container,
+        client,
+        queryClient,
+      },
+    );
+    try {
+      expect(latest.filterRules).toEqual([
+        { dimensionId: "tag", operator: "is_not", values: ["ux"] },
+      ]);
+    } finally {
+      await queryClient.cancelQueries();
+      await legacyHandle.unmount();
     }
   });
 });

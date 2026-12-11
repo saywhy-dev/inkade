@@ -295,11 +295,11 @@ function StorageQuotaGroup({
 
 const STORAGE_ATTACHMENT_SETTING_IDS = ["cleanup-orphans", "storage-attachments"] as const;
 
-export function StorageSettings({
-  embedded = false,
+function StorageOverviewView({
+  showSectionHeader,
 }: {
-  readonly embedded?: boolean | undefined;
-} = {}): React.ReactElement {
+  readonly showSectionHeader: boolean;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
@@ -317,7 +317,7 @@ export function StorageSettings({
 
   return (
     <div className="flex flex-col gap-6">
-      {!embedded ? (
+      {showSectionHeader ? (
         <SettingsSectionHeader
           actions={
             <CopyButton
@@ -374,4 +374,13 @@ export function StorageSettings({
       />
     </div>
   );
+}
+
+/** Section stack for merged Storage & Data pages; owns no standalone page header. */
+export function StorageOverviewSections(): React.ReactElement {
+  return <StorageOverviewView showSectionHeader={false} />;
+}
+
+export function StorageSettings(): React.ReactElement {
+  return <StorageOverviewView showSectionHeader />;
 }

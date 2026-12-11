@@ -9,6 +9,8 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
   Input,
+  SegmentedControl,
+  SegmentedControlItem,
   SettingsGroup,
   SettingsSectionHeader,
   Skeleton,
@@ -20,7 +22,25 @@ import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { TagGovernanceDialog } from "./tags/TagGovernanceDialog.tsx";
-import { TemplatesSettings } from "./TemplatesSettings.tsx";
+import { TemplatesGroupSection } from "./TemplatesSettings.tsx";
+
+type TagSortMode = "count" | "name";
+
+function sortWorkspaceTags(
+  entries: readonly WorkspaceTagEntry[],
+  sortMode: TagSortMode,
+): readonly WorkspaceTagEntry[] {
+  return [...entries].sort((a, b) => {
+    if (sortMode === "count" && b.count !== a.count) {
+      return b.count - a.count;
+    }
+    const aLabel = a.displayName || a.tagKey;
+    const bLabel = b.displayName || b.tagKey;
+    const labelDiff = aLabel.localeCompare(bLabel);
+    if (labelDiff !== 0) return labelDiff;
+    return a.tagKey.localeCompare(b.tagKey);
+  });
+}
 
 const TAG_SKELETON_WIDTHS = ["w-14", "w-20", "w-16", "w-24", "w-12", "w-18"] as const;
 const INITIAL_VISIBLE_TAGS = 40;
@@ -139,18 +159,21 @@ export function TagsTemplatesSettings(): React.ReactElement {
   const tagsQuery = useInkadeTags();
   const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
   const [tagQuery, setTagQuery] = useState("");
+  const [tagSort, setTagSort] = useState<TagSortMode>("count");
   const [showAllTags, setShowAllTags] = useState(false);
   const [governedTagKey, setGovernedTagKey] = useState<string | null>(null);
 
   const normalizedQuery = tagQuery.trim().toLowerCase();
   const filteredTags = useMemo(() => {
-    if (!normalizedQuery) return tags;
-    return tags.filter(
-      (entry) =>
-        entry.displayName.toLowerCase().includes(normalizedQuery) ||
-        entry.tagKey.toLowerCase().includes(normalizedQuery),
-    );
-  }, [normalizedQuery, tags]);
+    const matched = normalizedQuery
+      ? tags.filter(
+          (entry) =>
+            entry.displayName.toLowerCase().includes(normalizedQuery) ||
+            entry.tagKey.toLowerCase().includes(normalizedQuery),
+        )
+      : tags;
+    return sortWorkspaceTags(matched, tagSort);
+  }, [normalizedQuery, tagSort, tags]);
 
   const visibleTags = showAllTags ? filteredTags : filteredTags.slice(0, INITIAL_VISIBLE_TAGS);
   const hasMoreTags = !showAllTags && filteredTags.length > INITIAL_VISIBLE_TAGS;
@@ -170,30 +193,48 @@ export function TagsTemplatesSettings(): React.ReactElement {
         <SettingsGroup
           action={
             tags.length > 0 ? (
-              <Input
-                aria-label={t("settings.tagSearchPlaceholder")}
-                className="w-44"
-                endAddon={
-                  tagQuery ? (
-                    <button
-                      aria-label={t("settings.clearFilter")}
-                      className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-                      onClick={() => setTagQuery("")}
-                      type="button"
-                    >
-                      <CloseIcon className="size-3" />
-                    </button>
-                  ) : undefined
-                }
-                onChange={(e) => {
-                  setTagQuery(e.target.value);
-                  setShowAllTags(false);
-                }}
-                placeholder={t("settings.tagSearchPlaceholder")}
-                size="sm"
-                startAddon={<SearchIcon />}
-                value={tagQuery}
-              />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <SegmentedControl aria-label={t("library.sortLabel")} size="sm">
+                  <SegmentedControlItem
+                    data-testid="tags-sort-count"
+                    onClick={() => setTagSort("count")}
+                    pressed={tagSort === "count"}
+                  >
+                    {t("spaceHub.statDocuments")}
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    data-testid="tags-sort-name"
+                    onClick={() => setTagSort("name")}
+                    pressed={tagSort === "name"}
+                  >
+                    {t("dialogs.spaceNameLabel")}
+                  </SegmentedControlItem>
+                </SegmentedControl>
+                <Input
+                  aria-label={t("settings.tagSearchPlaceholder")}
+                  className="w-44"
+                  endAddon={
+                    tagQuery ? (
+                      <button
+                        aria-label={t("settings.clearFilter")}
+                        className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                        onClick={() => setTagQuery("")}
+                        type="button"
+                      >
+                        <CloseIcon className="size-3" />
+                      </button>
+                    ) : undefined
+                  }
+                  onChange={(e) => {
+                    setTagQuery(e.target.value);
+                    setShowAllTags(false);
+                  }}
+                  placeholder={t("settings.tagSearchPlaceholder")}
+                  size="sm"
+                  startAddon={<SearchIcon />}
+                  value={tagQuery}
+                />
+              </div>
             ) : undefined
           }
           description={t("settings.itemsTagsDesc")}
@@ -214,7 +255,7 @@ export function TagsTemplatesSettings(): React.ReactElement {
         </SettingsGroup>
       </div>
 
-      <TemplatesSettings embedded />
+      <TemplatesGroupSection />
 
       <TagGovernanceDialog
         availableTags={tags.map((entry) => entry.tagKey)}

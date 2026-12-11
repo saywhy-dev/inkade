@@ -47,12 +47,14 @@ const STANDBY_SYNC_STATE: SyncEngineState = {
   lastError: null, quotaDegradedLevel: 0,
 };
 
-export interface OfflineSyncSettingsProps {
+export interface OfflineSyncSectionsProps {
   readonly syncProps?: OfflineSyncControlProps | undefined;
-  /** Rendered inside a merged settings page that already owns the single page header. */
-  readonly embedded?: boolean | undefined;
   /** Optional group rendered between the primary sync group and technical diagnostics disclosure. */
   readonly afterPrimaryGroup?: React.ReactNode | undefined;
+}
+
+export interface OfflineSyncSettingsProps {
+  readonly syncProps?: OfflineSyncControlProps | undefined;
 }
 
 function useOfflineSyncActions(
@@ -173,29 +175,28 @@ function OfflineTechDiagnosticsDisclosure({
         latestDiagnostics={latestDiagnostics}
         syncDiagnosticsJson={syncDiagnosticsJson}
       />
-      <div className="p-4 sm:p-5 [&_[data-control-ui=card][data-slot=root]]:rounded-none [&_[data-control-ui=card][data-slot=root]]:border-0 [&_[data-control-ui=card][data-slot=root]]:bg-transparent [&_[data-control-ui=card][data-slot=root]]:shadow-none">
-        <DesktopModeOnboarding
-          initialDataDir={readDesktopDataDirPreference() ?? ""}
-          initialMode={readDesktopModePreference() ?? "local"}
-          initialRemoteUrl={/^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""}
-          onConnectedRemote={async (remoteUrl) => {
-            applyRemoteDesktopConnection(remoteUrl);
-            await onInvalidateQueries();
-          }}
-          onLocalStarted={onInvalidateQueries}
-        />
-      </div>
+      <DesktopModeOnboarding
+        bare
+        initialDataDir={readDesktopDataDirPreference() ?? ""}
+        initialMode={readDesktopModePreference() ?? "local"}
+        initialRemoteUrl={/^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""}
+        onConnectedRemote={async (remoteUrl) => {
+          applyRemoteDesktopConnection(remoteUrl);
+          await onInvalidateQueries();
+        }}
+        onLocalStarted={onInvalidateQueries}
+      />
     </SettingsDisclosure>
   );
 }
 
 const SYNC_DIAGNOSTICS_SETTING_IDS = ["sync-diagnostics"] as const;
 
-export function OfflineSyncSettings({
+/** Section stack for merged Sync & Mirror pages; owns no standalone page header. */
+export function OfflineSyncSections({
   syncProps: explicitSyncProps,
-  embedded = false,
   afterPrimaryGroup,
-}: OfflineSyncSettingsProps = {}): React.ReactElement {
+}: OfflineSyncSectionsProps = {}): React.ReactElement {
   const liveSyncProps = useOfflineSyncControlProps();
   const syncProps = explicitSyncProps ?? liveSyncProps;
   const { t } = useInkadeTranslation();
@@ -208,11 +209,7 @@ export function OfflineSyncSettings({
 
   useSettingsDisclosureAutoExpand(SYNC_DIAGNOSTICS_SETTING_IDS, expandTechDiagnostics);
 
-  const snapshotQuery = useQuery<BrowserStorageHealthSnapshot>({
-    queryKey: OFFLINE_SNAPSHOT_QUERY_KEY,
-    queryFn: readBrowserStorageHealth,
-    staleTime: 10_000,
-  });
+  const snapshotQuery = useQuery<BrowserStorageHealthSnapshot>({ queryKey: OFFLINE_SNAPSHOT_QUERY_KEY, queryFn: readBrowserStorageHealth, staleTime: 10_000 });
   const snapshot = snapshotQuery.data ?? EMPTY_BROWSER_STORAGE_HEALTH;
   const bucketsQuery = useInkadeStorageBuckets();
   const { persistMutation, verifyMutation, rebuildReplicaMutation } = useOfflineSyncActions(syncProps, setVerifyDone);
@@ -222,14 +219,8 @@ export function OfflineSyncSettings({
     verifyDone && engineState.online && engineState.lastError === null &&
     engineState.phase !== "paused_session_expired" && engineState.phase !== "revoked";
   const deadLetters = syncProps?.deadLetters ?? EMPTY_DEAD_LETTERS;
-  const latestDiagnostics = useMemo(
-    () => sliceLatestDiagnostics(syncProps?.diagnostics ?? EMPTY_DIAGNOSTICS),
-    [syncProps?.diagnostics],
-  );
-  const diagnosticsPlainText = useMemo(
-    () => formatDiagnosticsPlainText(latestDiagnostics),
-    [latestDiagnostics],
-  );
+  const latestDiagnostics = useMemo(() => sliceLatestDiagnostics(syncProps?.diagnostics ?? EMPTY_DIAGNOSTICS), [syncProps?.diagnostics]);
+  const diagnosticsPlainText = useMemo(() => formatDiagnosticsPlainText(latestDiagnostics), [latestDiagnostics]);
   const usagePercent = snapshot.quota > 0 ? Math.min(100, Math.max(0, Math.round((snapshot.usage / snapshot.quota) * 1000) / 10)) : 0;
 
   const fallbackSyncSegments = useMemo<readonly BucketMeterSegment[]>(
@@ -238,24 +229,13 @@ export function OfflineSyncSettings({
   );
   const syncBucketSegments = useStorageBucketSegments(bucketsQuery.data, fallbackSyncSegments);
   const bucketMeterCapacity = bucketsQuery.data?.quotaLimitBytes ?? snapshot.quota;
-
   const syncDiagnosticsJson = useMemo(
-    () =>
-      buildSyncDiagnosticsJson({
-        snapshot,
-        engineState,
-        deadLetters,
-        latestDiagnostics,
-        workspaceBuckets: bucketsQuery.data ?? null,
-      }),
+    () => buildSyncDiagnosticsJson({ snapshot, engineState, deadLetters, latestDiagnostics, workspaceBuckets: bucketsQuery.data ?? null }),
     [bucketsQuery.data, deadLetters, engineState, latestDiagnostics, snapshot],
   );
 
   return (
     <div className="flex flex-col gap-6">
-      {embedded ? null : (
-        <SettingsSectionHeader description={t("sync.settingsEngineDesc")} title={t("settings.sectionSyncLabel")} />
-      )}
       <SyncEngineStatusCard
         bucketMeterCapacity={bucketMeterCapacity}
         engineState={engineState}
@@ -273,19 +253,13 @@ export function OfflineSyncSettings({
         usagePercent={usagePercent}
         verifyPending={verifyMutation.isPending}
       />
-      <SyncDeadLettersCard
-        conflictCount={engineState.conflictCount}
-        deadLetters={deadLetters}
-        syncProps={syncProps}
-      />
+      <SyncDeadLettersCard conflictCount={engineState.conflictCount} deadLetters={deadLetters} syncProps={syncProps} />
       {afterPrimaryGroup}
       <OfflineTechDiagnosticsDisclosure
         diagnosticsPlainText={diagnosticsPlainText}
         engineState={engineState}
         latestDiagnostics={latestDiagnostics}
-        onInvalidateQueries={async () => {
-          await queryClient.invalidateQueries();
-        }}
+        onInvalidateQueries={async () => { await queryClient.invalidateQueries(); }}
         onOpenChange={setTechOpen}
         open={techOpen}
         syncDiagnosticsJson={syncDiagnosticsJson}
@@ -294,17 +268,23 @@ export function OfflineSyncSettings({
         confirmLabel={t("settings.syncRebuildConfirmAction")}
         description={t("settings.syncRebuildConfirmDesc")}
         destructive
-        onConfirm={() => {
-          rebuildReplicaMutation.mutate(undefined, {
-            onSettled: () => setConfirmRebuildOpen(false),
-          });
-        }}
+        onConfirm={() => { rebuildReplicaMutation.mutate(undefined, { onSettled: () => setConfirmRebuildOpen(false) }); }}
         onOpenChange={setConfirmRebuildOpen}
         open={confirmRebuildOpen}
         pending={rebuildReplicaMutation.isPending}
         testId="sync-rebuild-confirm"
         title={t("settings.syncRebuildConfirmTitle")}
       />
+    </div>
+  );
+}
+
+export function OfflineSyncSettings({ syncProps }: OfflineSyncSettingsProps = {}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSectionHeader description={t("sync.settingsEngineDesc")} title={t("settings.sectionSyncLabel")} />
+      <OfflineSyncSections syncProps={syncProps} />
     </div>
   );
 }

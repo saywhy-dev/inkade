@@ -112,4 +112,40 @@ describe("inbox-filter-rules & useInboxFilterController", () => {
       await handle.unmount();
     }
   });
+
+  it("hydrates legacy semicolon ?filter= bookmarks and re-emits canonical @inkade/core payloads on mutation", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let controller!: ReturnType<typeof useInboxFilterController>;
+
+    function Probe() {
+      const [filterParam, setFilterParam] = useState<string | undefined>(
+        "space:is_any_of:spc_eng,spc_design;unread:is_not:unread",
+      );
+      controller = useInboxFilterController({
+        isUrlControlled: true,
+        filterParam,
+        onUrlPatch: (patch) => setFilterParam(patch.filter),
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(createElement(Probe), { container: harness.container });
+    try {
+      expect(controller.filterRules).toEqual([
+        { dimensionId: INBOX_RULE_SPACE, operator: "is_any_of", values: ["spc_eng", "spc_design"] },
+        { dimensionId: INBOX_RULE_UNREAD, operator: "is_not", values: [INBOX_UNREAD_VALUE] },
+      ]);
+
+      act(() => {
+        controller.toggleRuleValue(INBOX_RULE_KIND, "clip");
+      });
+      expect(decodeFilterRulesFromParam(controller.encodedFilterParam)).toEqual([
+        { dimId: INBOX_RULE_SPACE, operator: "is_any_of", values: ["spc_eng", "spc_design"] },
+        { dimId: INBOX_RULE_UNREAD, operator: "is_not", values: [INBOX_UNREAD_VALUE] },
+        { dimId: INBOX_RULE_KIND, operator: "is", values: ["clip"] },
+      ]);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

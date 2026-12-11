@@ -309,6 +309,36 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     tests: ["apps/server/src/server.test.ts", "apps/server/src/routes/v1/sync.test.ts"],
     minKillRatePct: 85,
   },
+  {
+    file: "packages/core/src/filter-rules.ts",
+    tests: ["packages/core/src/filter-rules.test.ts"],
+    minKillRatePct: 80,
+    sampleLimit: 30,
+  },
+  {
+    file: "apps/server/src/services/tag-service.ts",
+    tests: [
+      "apps/server/src/routes/v1/wave0-routes.test.ts",
+      "apps/server/src/permission-matrix.test.ts",
+    ],
+    minKillRatePct: 75,
+    sampleLimit: 20,
+  },
+  {
+    file: "apps/server/src/services/inbox-feed-service.ts",
+    tests: [
+      "apps/server/src/routes/v1/wave0-inbox-tasks-mcp.test.ts",
+      "apps/server/src/permission-matrix.test.ts",
+    ],
+    minKillRatePct: 70,
+    sampleLimit: 20,
+  },
+  {
+    file: "apps/server/src/services/sync/sync-push-tag-attachment.ts",
+    tests: ["apps/server/src/services/sync/wave0-sync.test.ts"],
+    minKillRatePct: 75,
+    sampleLimit: 20,
+  },
 ];
 
 /**

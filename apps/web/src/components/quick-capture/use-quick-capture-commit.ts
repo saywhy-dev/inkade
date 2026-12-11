@@ -22,11 +22,13 @@ import {
   type QuickCaptureTemplateOption,
   type ReadyComposerAttachment,
 } from "./quick-capture-types.ts";
+import { publishQuickCaptureResetting } from "./quick-capture-context.tsx";
 import type { useQuickCaptureFormState } from "./use-quick-capture-form-state.ts";
 
 type FormApi = ReturnType<typeof useQuickCaptureFormState>;
 
 const CREATED_FEEDBACK_MS = 650;
+const CREATE_MORE_RESET_MS = 120;
 
 interface TaskCreateInput {
   readonly title: string;
@@ -271,6 +273,18 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   const { t } = useInkadeTranslation();
   const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
   const { createdFeedback, triggerFeedback } = useCreatedFeedback();
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+      publishQuickCaptureResetting(composerRef, false);
+    },
+    [composerRef],
+  );
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
     if (composerRef.current) {
@@ -310,14 +324,22 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   }, [expandInFlightRef]);
 
   const resetAfterCreate = useCallback(() => {
-    const values = getValues();
-    composerRef.current?.setContent("");
-    form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
-    clearAttachments();
-    onResetUiAfterCreate();
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
     triggerFeedback();
-    refocusComposerAfterReset(values.mode, titleInputRef, composerRef);
     inkadeNotifier.success(t("composer.createMoreDone"));
+    publishQuickCaptureResetting(composerRef, true);
+    resetTimerRef.current = window.setTimeout(() => {
+      resetTimerRef.current = null;
+      const values = getValues();
+      composerRef.current?.setContent("");
+      form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
+      clearAttachments();
+      onResetUiAfterCreate();
+      publishQuickCaptureResetting(composerRef, false);
+      refocusComposerAfterReset(values.mode, titleInputRef, composerRef);
+    }, CREATE_MORE_RESET_MS);
   }, [clearAttachments, composerRef, form, getValues, onResetUiAfterCreate, t, titleInputRef, triggerFeedback]);
 
   const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft });

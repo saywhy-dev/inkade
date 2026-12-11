@@ -1,5 +1,5 @@
 import {
-  tagMatchesHierarchyFilter,
+  encodeFilterRulesToParam,
   type CanonicalFilterRule,
   type DocumentId,
   type DocumentKind,
@@ -8,10 +8,15 @@ import {
 } from "@inkade/core";
 import {
   type ActiveFilterRule,
+  indexFilterRules,
   matchesFilterValueRule,
-  serializeFilterRules,
+  matchesTagHierarchyRule,
 } from "../shell/unified-filter-logic.ts";
-import { toActiveFilterRules } from "../shell/use-view-filter-controller.ts";
+import {
+  countNonScalarRules,
+  type FilterRuleInput,
+  resolveSingleInclusionValue,
+} from "../shell/use-view-filter-controller.ts";
 
 export const LIBRARY_RULE_KIND = "kind";
 export const LIBRARY_RULE_SPACE = "space";
@@ -26,6 +31,8 @@ export const LIBRARY_UNREAD_VALUE = "unread";
 export const LIBRARY_ADE_HAS_VALUE = "has";
 export const LIBRARY_ADE_NONE_VALUE = "none";
 
+const LIBRARY_SCALAR_DIMS = new Set([LIBRARY_RULE_KIND, LIBRARY_RULE_SPACE, LIBRARY_RULE_TAG]);
+
 export interface LibraryFilterSingles {
   readonly kindFilter: "all" | DocumentKind;
   readonly tagFilter: string | null;
@@ -36,97 +43,30 @@ export interface LibraryFilterSingles {
   readonly extraRuleCount: number;
 }
 
-function resolveSingle(rules: readonly ActiveFilterRule[], dimensionId: string): string | null {
-  const rule = rules.find((entry) => entry.dimensionId === dimensionId);
-  if (!rule || rule.operator !== "is" || rule.values.length !== 1) return null;
-  return rule.values[0] ?? null;
-}
-
-function resolveExcluded(rules: readonly ActiveFilterRule[], dimensionId: string): boolean {
-  const rule = rules.find((entry) => entry.dimensionId === dimensionId);
-  return Boolean(rule && rule.operator === "is_not" && rule.values.length > 0);
-}
-
 /**
  * Derives the scalar filter values the broader app still consumes (saved views, server pushdown,
  * URL params). Multi-select / exclusion rules intentionally collapse to their neutral value and
  * are enforced by {@link applyLibraryFilterRules} instead.
  */
 export function deriveLibraryFilterSingles(
-  rules: readonly ActiveFilterRule[],
+  rules: readonly FilterRuleInput[],
 ): LibraryFilterSingles {
-  const kindValue = resolveSingle(rules, LIBRARY_RULE_KIND);
-  const tagValue = resolveSingle(rules, LIBRARY_RULE_TAG);
-  const spaceValue = resolveSingle(rules, LIBRARY_RULE_SPACE);
-  const pinnedValue = resolveSingle(rules, LIBRARY_RULE_PINNED);
-  const unreadValue = resolveSingle(rules, LIBRARY_RULE_UNREAD);
-
-  const kindFilter: "all" | DocumentKind = (kindValue as DocumentKind | null) ?? "all";
-  const tagFilter = tagValue ? tagValue.replace(/^#/u, "") : null;
-  const spaceFilterId = (spaceValue as SpaceId | null) ?? undefined;
-  const pinnedOnly = pinnedValue === LIBRARY_PINNED_VALUE && !resolveExcluded(rules, LIBRARY_RULE_PINNED);
-  const unreadOnly = unreadValue === LIBRARY_UNREAD_VALUE && !resolveExcluded(rules, LIBRARY_RULE_UNREAD);
-
-  let extraRuleCount = 0;
-  for (const rule of rules) {
-    if (rule.values.length === 0) continue;
-    const expressible =
-      (rule.dimensionId === LIBRARY_RULE_KIND && rule.operator === "is" && rule.values.length === 1) ||
-      (rule.dimensionId === LIBRARY_RULE_SPACE && rule.operator === "is" && rule.values.length === 1) ||
-      (rule.dimensionId === LIBRARY_RULE_TAG && rule.operator === "is" && rule.values.length === 1) ||
-      (rule.dimensionId === LIBRARY_RULE_PINNED &&
-        rule.operator === "is" &&
-        rule.values[0] === LIBRARY_PINNED_VALUE) ||
-      (rule.dimensionId === LIBRARY_RULE_UNREAD &&
-        rule.operator === "is" &&
-        rule.values[0] === LIBRARY_UNREAD_VALUE);
-    if (!expressible) extraRuleCount += 1;
-  }
+  const kindFilter =
+    (resolveSingleInclusionValue(rules, LIBRARY_RULE_KIND) as DocumentKind | undefined) ?? "all";
+  const rawTag = resolveSingleInclusionValue(rules, LIBRARY_RULE_TAG);
+  const tagFilter = rawTag ? rawTag.replace(/^#/u, "") : null;
+  const spaceFilterId = resolveSingleInclusionValue(rules, LIBRARY_RULE_SPACE) as SpaceId | undefined;
+  const pinnedOnly = resolveSingleInclusionValue(rules, LIBRARY_RULE_PINNED) === LIBRARY_PINNED_VALUE;
+  const unreadOnly = resolveSingleInclusionValue(rules, LIBRARY_RULE_UNREAD) === LIBRARY_UNREAD_VALUE;
+  const extraRuleCount = countNonScalarRules(
+    rules,
+    (dimId, value) =>
+      LIBRARY_SCALAR_DIMS.has(dimId) ||
+      (dimId === LIBRARY_RULE_PINNED && value === LIBRARY_PINNED_VALUE) ||
+      (dimId === LIBRARY_RULE_UNREAD && value === LIBRARY_UNREAD_VALUE),
+  );
 
   return { kindFilter, tagFilter, spaceFilterId, pinnedOnly, unreadOnly, extraRuleCount };
-}
-
-function matchesTagRule(doc: DocumentSummary, rule: ActiveFilterRule | undefined): boolean {
-  if (!rule || rule.values.length === 0) return true;
-  const normalized = rule.values.map((value) => value.replace(/^#/u, "").trim()).filter(Boolean);
-  const hit = doc.tags.some((docTag) =>
-    normalized.some((value) => tagMatchesHierarchyFilter(docTag, value)),
-  );
-  return rule.operator === "is_not" ? !hit : hit;
-}
-
-function matchesPinnedRule(doc: DocumentSummary, rule: ActiveFilterRule | undefined): boolean {
-  if (!rule || rule.values.length === 0) return true;
-  const wantsPinned = rule.values.includes(LIBRARY_PINNED_VALUE);
-  const wantsUnpinned = rule.values.includes(LIBRARY_UNPINNED_VALUE);
-  const matches = (wantsPinned && doc.pinned) || (wantsUnpinned && !doc.pinned);
-  if (rule.operator === "is_not") return !matches;
-  if (!wantsPinned && !wantsUnpinned) return true;
-  return matches;
-}
-
-function matchesUnreadRule(doc: DocumentSummary, rule: ActiveFilterRule | undefined): boolean {
-  if (!rule || rule.values.length === 0) return true;
-  const isUnread = doc.unreadAgentUpdate || doc.triage?.markedUnread === true;
-  const matches = rule.values.includes(LIBRARY_UNREAD_VALUE) ? isUnread : true;
-  return rule.operator === "is_not" ? !isUnread : matches;
-}
-
-function matchesAdeRule(
-  doc: DocumentSummary,
-  rule: ActiveFilterRule | undefined,
-  docIdsWithBindings: ReadonlySet<DocumentId>,
-): boolean {
-  if (!rule || rule.values.length === 0) return true;
-  const hasBinding = docIdsWithBindings.has(doc.id);
-  const wantsHas = rule.values.includes(LIBRARY_ADE_HAS_VALUE);
-  const wantsNone = rule.values.includes(LIBRARY_ADE_NONE_VALUE);
-  if (rule.operator === "is_not") {
-    if (wantsHas && hasBinding) return false;
-    if (wantsNone && !hasBinding) return false;
-    return true;
-  }
-  return (wantsHas && hasBinding) || (wantsNone && !hasBinding);
 }
 
 /**
@@ -140,20 +80,30 @@ export function applyLibraryFilterRules<TDoc extends DocumentSummary>(
   options: { readonly docIdsWithBindings?: ReadonlySet<DocumentId> | undefined },
 ): readonly TDoc[] {
   if (rules.length === 0) return docs;
-  const ruleById = new Map(rules.map((rule) => [rule.dimensionId, rule]));
+  const ruleById = indexFilterRules(rules);
   const docIdsWithBindings = options.docIdsWithBindings ?? new Set<DocumentId>();
 
   return docs.filter((doc) => {
-    if (!matchesFilterValueRule(ruleById.get(LIBRARY_RULE_KIND), doc.kind)) return false;
-    if (!matchesFilterValueRule(ruleById.get(LIBRARY_RULE_SPACE), doc.spaceId)) return false;
-    if (!matchesTagRule(doc, ruleById.get(LIBRARY_RULE_TAG))) return false;
-    if (!matchesPinnedRule(doc, ruleById.get(LIBRARY_RULE_PINNED))) return false;
-    if (!matchesUnreadRule(doc, ruleById.get(LIBRARY_RULE_UNREAD))) return false;
-    if (!matchesAdeRule(doc, ruleById.get(LIBRARY_RULE_ADE), docIdsWithBindings)) return false;
-    return true;
+    const isUnread = doc.unreadAgentUpdate || doc.triage?.markedUnread === true;
+    return (
+      matchesFilterValueRule(ruleById.get(LIBRARY_RULE_KIND), doc.kind) &&
+      matchesFilterValueRule(ruleById.get(LIBRARY_RULE_SPACE), doc.spaceId) &&
+      matchesTagHierarchyRule(doc.tags, ruleById.get(LIBRARY_RULE_TAG)) &&
+      matchesFilterValueRule(
+        ruleById.get(LIBRARY_RULE_PINNED),
+        doc.pinned ? LIBRARY_PINNED_VALUE : LIBRARY_UNPINNED_VALUE,
+      ) &&
+      matchesFilterValueRule(
+        ruleById.get(LIBRARY_RULE_UNREAD),
+        isUnread ? LIBRARY_UNREAD_VALUE : null,
+      ) &&
+      matchesFilterValueRule(
+        ruleById.get(LIBRARY_RULE_ADE),
+        docIdsWithBindings.has(doc.id) ? LIBRARY_ADE_HAS_VALUE : LIBRARY_ADE_NONE_VALUE,
+      )
+    );
   });
 }
 
-export function encodeLibraryFilterParam(rules: readonly CanonicalFilterRule[]): string {
-  return serializeFilterRules(toActiveFilterRules(rules));
-}
+export const encodeLibraryFilterParam: (rules: readonly CanonicalFilterRule[]) => string =
+  encodeFilterRulesToParam;

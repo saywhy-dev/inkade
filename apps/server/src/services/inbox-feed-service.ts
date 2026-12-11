@@ -70,6 +70,96 @@ function isBindingWaiting(binding: AdeThreadBinding): boolean {
   return Boolean(binding.pendingApproval && !binding.pendingApproval.decision);
 }
 
+function collectDocumentInboxItems(
+  docs: Iterable<DocumentSummary>,
+  inboxSpaceId: string | undefined,
+  includeRead: boolean,
+  nowMs: number,
+  collected: InboxFeedItem[],
+): void {
+  for (const doc of docs) {
+    const inInboxOrClip =
+      (inboxSpaceId !== undefined && doc.spaceId === inboxSpaceId) ||
+      doc.kind === "clip" ||
+      doc.triage?.markedUnread === true;
+    if (inInboxOrClip) {
+      const archivedOrSnoozed =
+        isInboxArchivedDocument(doc) || isInboxSnoozeActive(doc.triage?.snoozedUntil, nowMs);
+      if (!archivedOrSnoozed || includeRead) {
+        collected.push({
+          kind: "triage",
+          id: `triage:${doc.id}`,
+          documentId: doc.id,
+          spaceId: doc.spaceId,
+          documentKind: doc.kind,
+          title: doc.title,
+          updatedAt: doc.updatedAt,
+          isRead: archivedOrSnoozed,
+          document: doc,
+        });
+      }
+    }
+
+    const isAgentUpdate = doc.unreadAgentUpdate || (includeRead && doc.lastEditedByType === "agent");
+    if (isAgentUpdate) {
+      collected.push({
+        kind: "agent_update",
+        id: `agent_update:${doc.id}`,
+        documentId: doc.id,
+        spaceId: doc.spaceId,
+        documentKind: doc.kind,
+        title: doc.title,
+        updatedAt: doc.updatedAt,
+        isRead: !doc.unreadAgentUpdate,
+        document: doc,
+      });
+    }
+  }
+}
+
+function collectThreadWaitingItems(
+  bindings: readonly AdeThreadBinding[],
+  visibleDocsById: ReadonlyMap<string, DocumentSummary>,
+  includeRead: boolean,
+  collected: InboxFeedItem[],
+): void {
+  for (const binding of bindings) {
+    const parentDoc = visibleDocsById.get(binding.documentId);
+    if (!parentDoc) continue;
+    const waiting = isBindingWaiting(binding);
+    const decidedRecently = Boolean(binding.pendingApproval?.decision);
+    if (!waiting && !(includeRead && decidedRecently)) continue;
+    collected.push({
+      kind: "thread_waiting",
+      id: `thread_waiting:${binding.id}`,
+      bindingId: binding.id,
+      documentId: parentDoc.id,
+      spaceId: parentDoc.spaceId,
+      documentTitle: parentDoc.title,
+      documentKind: parentDoc.kind,
+      title: binding.title,
+      adeKind: binding.adeKind,
+      status: binding.status,
+      lastSummary: binding.lastSummary,
+      pendingApproval: binding.pendingApproval ?? null,
+      updatedAt: binding.lastSyncedAt,
+      isRead: !waiting,
+      binding,
+    });
+  }
+}
+
+function computeInboxFeedCounts(collected: readonly InboxFeedItem[]): InboxFeedCounts {
+  return {
+    total: collected.length,
+    unread: collected.filter((item) => !item.isRead).length,
+    triage: collected.filter((item) => item.kind === "triage").length,
+    agent_update: collected.filter((item) => item.kind === "agent_update").length,
+    thread_waiting: collected.filter((item) => item.kind === "thread_waiting").length,
+    highlight_reply: collected.filter((item) => item.kind === "highlight_reply").length,
+  };
+}
+
 export class InboxFeedService {
   constructor(
     private readonly spaceRepo: SpaceRepo,
@@ -88,27 +178,18 @@ export class InboxFeedService {
       return {
         items: [],
         nextCursor: null,
-        counts: {
-          total: 0,
-          unread: 0,
-          triage: 0,
-          agent_update: 0,
-          thread_waiting: 0,
-          highlight_reply: 0,
-        },
+        counts: { total: 0, unread: 0, triage: 0, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
       };
     }
 
     const inboxSpaceId = resolveInboxSpaceId(allSpaces);
     const [docs, bindings, highlightReplies] = await Promise.all([
-      this.documentRepo.listDocuments(principal.workspaceId, {
+      this.documentRepo.listInboxCandidateDocuments(principal.workspaceId, {
+        inboxSpaceId,
         spaceIds: filter.spaceIds,
         allowedKinds: filter.allowedKinds,
         tagAllowlist: filter.tagAllowlist,
-        includeSystem: false,
-        includeTrashed: false,
-        limit: 500,
-        offset: 0,
+        includeRead: query.includeRead,
       }),
       this.threadBindingRepo.listThreadBindings(principal.workspaceId),
       this.revisionLinkRepo.listInboxHighlightReplies(principal.workspaceId, {
@@ -133,90 +214,16 @@ export class InboxFeedService {
       }
     }
 
-    const nowMs = Date.now();
     const collected: InboxFeedItem[] = [];
-
-    for (const doc of visibleDocsById.values()) {
-      const inInboxOrClip =
-        (inboxSpaceId !== undefined && doc.spaceId === inboxSpaceId) ||
-        doc.kind === "clip" ||
-        doc.triage?.markedUnread === true;
-      if (inInboxOrClip) {
-        const archivedOrSnoozed =
-          isInboxArchivedDocument(doc) || isInboxSnoozeActive(doc.triage?.snoozedUntil, nowMs);
-        if (!archivedOrSnoozed || query.includeRead) {
-          collected.push({
-            kind: "triage",
-            id: `triage:${doc.id}`,
-            documentId: doc.id,
-            spaceId: doc.spaceId,
-            documentKind: doc.kind,
-            title: doc.title,
-            updatedAt: doc.updatedAt,
-            isRead: archivedOrSnoozed,
-            document: doc,
-          });
-        }
-      }
-
-      const isAgentUpdate = doc.unreadAgentUpdate || (query.includeRead && doc.lastEditedByType === "agent");
-      if (isAgentUpdate) {
-        collected.push({
-          kind: "agent_update",
-          id: `agent_update:${doc.id}`,
-          documentId: doc.id,
-          spaceId: doc.spaceId,
-          documentKind: doc.kind,
-          title: doc.title,
-          updatedAt: doc.updatedAt,
-          isRead: !doc.unreadAgentUpdate,
-          document: doc,
-        });
-      }
-    }
-
-    for (const binding of bindings) {
-      const parentDoc = visibleDocsById.get(binding.documentId);
-      if (!parentDoc) continue;
-      const waiting = isBindingWaiting(binding);
-      const decidedRecently = Boolean(binding.pendingApproval?.decision);
-      if (!waiting && !(query.includeRead && decidedRecently)) continue;
-      collected.push({
-        kind: "thread_waiting",
-        id: `thread_waiting:${binding.id}`,
-        bindingId: binding.id,
-        documentId: parentDoc.id,
-        spaceId: parentDoc.spaceId,
-        documentTitle: parentDoc.title,
-        documentKind: parentDoc.kind,
-        title: binding.title,
-        adeKind: binding.adeKind,
-        status: binding.status,
-        lastSummary: binding.lastSummary,
-        pendingApproval: binding.pendingApproval ?? null,
-        updatedAt: binding.lastSyncedAt,
-        isRead: !waiting,
-        binding,
-      });
-    }
-
+    collectDocumentInboxItems(visibleDocsById.values(), inboxSpaceId, query.includeRead, Date.now(), collected);
+    collectThreadWaitingItems(bindings, visibleDocsById, query.includeRead, collected);
     for (const reply of highlightReplies) {
       if (reply.isRead && !query.includeRead) continue;
       collected.push(reply);
     }
 
-    const counts: InboxFeedCounts = {
-      total: collected.length,
-      unread: collected.filter((item) => !item.isRead).length,
-      triage: collected.filter((item) => item.kind === "triage").length,
-      agent_update: collected.filter((item) => item.kind === "agent_update").length,
-      thread_waiting: collected.filter((item) => item.kind === "thread_waiting").length,
-      highlight_reply: collected.filter((item) => item.kind === "highlight_reply").length,
-    };
-
-    const filteredByKind = query.kind
-      ? collected.filter((item) => item.kind === query.kind)
-      : collected;
+    const counts = computeInboxFeedCounts(collected);
+    const filteredByKind = query.kind ? collected.filter((item) => item.kind === query.kind) : collected;
     filteredByKind.sort(compareFeedItemsDesc);
 
     const parsedCursor = query.cursor ? decodeCursor(query.cursor) : null;
