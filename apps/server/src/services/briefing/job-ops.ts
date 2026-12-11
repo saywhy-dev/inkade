@@ -71,7 +71,7 @@ export async function resolveEffectiveJobTargetSpaceIdOp(
   return resolveTargetSpaceId(job, allSpaces, entitySpaceId);
 }
 
-export function assertJobTargetScopeOp(
+function assertJobTargetScopeOp(
   principal: Principal,
   jobId: BriefingJobId,
   action: "read" | "append" | "write",

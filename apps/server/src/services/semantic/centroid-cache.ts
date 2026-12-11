@@ -11,7 +11,7 @@ import type { CachedDocCentroid } from "./types.ts";
 
 const MAX_CENTROID_BUCKETS = 32;
 const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
-export const MAX_RELATED_CANDIDATES = 1500;
+const MAX_RELATED_CANDIDATES = 1500;
 
 export class CentroidLruCache {
   private readonly buckets = new BoundedLruCache<

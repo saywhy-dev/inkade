@@ -256,12 +256,13 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
       if (list.length === 0) return;
       const failures = await bindQuickCaptureAttachments(client, target, list, {
         syncEngine: syncCtx?.engine,
+        replicaStore: syncCtx?.replicaStore,
         queryClient,
         spaceId,
       });
       if (failures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
     },
-    [client, getReadyAttachments, queryClient, syncCtx?.engine, t],
+    [client, getReadyAttachments, queryClient, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   const uploading = useMemo(() => items.some((item) => item.status === "uploading"), [items]);

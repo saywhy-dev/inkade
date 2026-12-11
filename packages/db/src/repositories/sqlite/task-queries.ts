@@ -24,11 +24,11 @@ export interface DecodedTaskCursor {
   readonly id: string;
 }
 
-export function encodeTaskCursor(orderKey: string, id: string): string {
+function encodeTaskCursor(orderKey: string, id: string): string {
   return Buffer.from(JSON.stringify({ orderKey, id }), "utf8").toString("base64url");
 }
 
-export function decodeTaskCursor(cursor: string): DecodedTaskCursor {
+function decodeTaskCursor(cursor: string): DecodedTaskCursor {
   let raw = "";
   try {
     raw = Buffer.from(cursor, "base64url").toString("utf8");
@@ -71,7 +71,7 @@ export function hydrateTaskRowsSync(
   return rows.map((row) => mapTaskRow(row, tagsMap.get(row.id) ?? []));
 }
 
-export function buildTaskBaseConditionsSync(
+function buildTaskBaseConditionsSync(
   workspaceId: WorkspaceId,
   options?: ListTasksOptions,
 ): SQL[] | null {

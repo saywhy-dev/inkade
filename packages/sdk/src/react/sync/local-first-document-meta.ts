@@ -101,10 +101,7 @@ function applyOptimisticMetaPatch(
       ? { properties: mergeDocumentProperties(existingDoc.properties, vars.propertiesPatch) }
       : {}),
     ...(vars.triagePatch !== undefined
-      ? {
-          triage: mergeDocumentTriage(existingDoc.triage, vars.triagePatch),
-          unreadAgentUpdate: vars.triagePatch.markedUnread ?? existingDoc.unreadAgentUpdate,
-        }
+      ? { triage: mergeDocumentTriage(existingDoc.triage, vars.triagePatch) }
       : {}),
     updatedAt: nowIso,
   };

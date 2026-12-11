@@ -5,7 +5,7 @@ import { lazyNamed } from "./lazy-named.ts";
 import { rootRoute } from "./root-route.tsx";
 import { LazySettingsPage } from "./route-views.tsx";
 
-export const SETTINGS_ROUTE_STATIC_DATA: StaticDataRouteOption = {
+const SETTINGS_ROUTE_STATIC_DATA: StaticDataRouteOption = {
   hasViewHeader: false,
   paneManaged: false,
   isSettings: true,
@@ -26,7 +26,7 @@ const LazyMobileEditorCanvasPage = lazyNamed(
   "MobileEditorCanvasPage",
 );
 
-export const connectRoute = createRoute({
+const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/connect",
   staticData: SETTINGS_ROUTE_STATIC_DATA,

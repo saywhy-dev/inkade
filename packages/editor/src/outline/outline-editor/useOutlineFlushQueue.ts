@@ -33,7 +33,7 @@ function readFlightState(ref: React.RefObject<FlightSyncState>): FlightSyncState
 
 type OutlineMutationHandlers = Pick<OutlineLatestState, "documentId" | "onBatchMutate">;
 
-export function dispatchOutlineOpsWithHandlers(
+function dispatchOutlineOpsWithHandlers(
   ops: readonly OutlineBatchOperation[],
   handlers: OutlineMutationHandlers,
 ): void {

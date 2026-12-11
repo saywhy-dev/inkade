@@ -4,18 +4,24 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
-  type EntityType,
   type OutlineNode,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
-import type { DailyOutlineResponse, ListTasksParams } from "../../client.ts";
+import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
+import {
+  syncCommentCachesFromReplica,
+  syncNonDocCachesFromReplica,
+} from "./replica-cache-sync.ts";
 import {
   readReplicaDocumentSnapshot,
   readReplicaOutlineSnapshot,
 } from "./replica-document-readers.ts";
 import { shouldAcceptReplicaContent } from "./replica-hydrate-freshness.ts";
-import { invalidateOnlineDerivedCaches } from "./replica-hydrate-invalidations.ts";
+import {
+  collectChangedNonDocEntityTypes,
+  invalidateOnlineDerivedCaches,
+} from "./replica-hydrate-invalidations.ts";
 import { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
 import {
   hasBootstrappedReplica,
@@ -29,7 +35,6 @@ import {
   readReplicaWorkflowStates,
 } from "./replica-readers.ts";
 import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
-import { readReplicaTasks } from "./replica-tasks.ts";
 
 export { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
 
@@ -37,17 +42,7 @@ export interface HydrateQueryClientFromReplicaOptions {
   readonly changedDocumentIds?: readonly DocumentId[] | undefined;
   readonly online?: boolean | undefined;
   readonly updatedAt?: number | undefined;
-}
-
-function isTaskListFilterQueryKey(
-  queryKey: readonly unknown[],
-): queryKey is readonly ["inkade", "tasks", ListTasksParams] {
-  return (
-    queryKey.length === 3 &&
-    queryKey[0] === "inkade" &&
-    queryKey[1] === "tasks" &&
-    isPlainRecord(queryKey[2])
-  );
+  readonly hasPendingOutbox?: boolean | undefined;
 }
 
 function isTemplateListQueryKey(
@@ -57,17 +52,6 @@ function isTemplateListQueryKey(
     queryKey.length === 3 &&
     queryKey[0] === "inkade" &&
     queryKey[1] === "templates" &&
-    isPlainRecord(queryKey[2])
-  );
-}
-
-function isEntityCommentsQueryKey(
-  queryKey: readonly unknown[],
-): queryKey is readonly ["inkade", "entity-comments", { readonly targetType?: EntityType; readonly targetId?: string }] {
-  return (
-    queryKey.length === 3 &&
-    queryKey[0] === "inkade" &&
-    queryKey[1] === "entity-comments" &&
     isPlainRecord(queryKey[2])
   );
 }
@@ -192,14 +176,22 @@ async function hydrateDocumentDetailsFromReplica(
         }
       }
     }
+    const baseCommentsKey = inkadeQueryKeys.entityComments({
+      targetType: "document",
+      targetId: docId,
+    });
     const comments = await readReplicaEntityComments(replicaStore, {
       targetType: "document",
       targetId: docId,
     });
     if (hasBootstrap || comments.length > 0 || doc !== null) {
-      queryClient.setQueryData(
-        inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId }),
-        comments,
+      if (!queryClient.getQueryCache().find({ queryKey: baseCommentsKey })) {
+        queryClient.setQueryData(baseCommentsKey, comments, setDataOpts);
+      }
+      await syncCommentCachesFromReplica(
+        queryClient,
+        replicaStore,
+        { targetType: "document", targetId: docId },
         setDataOpts,
       );
     }
@@ -250,18 +242,7 @@ async function hydrateDailyAndOfflineDerivedCaches(
 
   if (!isOffline || (!hasBootstrap && !hasDocs)) return appliedDailyDocumentIds;
 
-  for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.tasksPrefix() })) {
-    if (!isTaskListFilterQueryKey(q.queryKey)) continue;
-    const tasks = await readReplicaTasks(replicaStore, q.queryKey[2]);
-    if (tasks !== null) queryClient.setQueryData(q.queryKey, tasks, setDataOpts);
-  }
-  for (const q of queryClient
-    .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.entityCommentsPrefix() })) {
-    if (!isEntityCommentsQueryKey(q.queryKey)) continue;
-    const comments = await readReplicaEntityComments(replicaStore, q.queryKey[2]);
-    queryClient.setQueryData(q.queryKey, comments, setDataOpts);
-  }
+  await syncNonDocCachesFromReplica(queryClient, replicaStore, undefined, setDataOpts);
   if (queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.workspaceSummary() })) {
     const summary = await readReplicaWorkspaceSummary(replicaStore);
     if (summary !== null) {
@@ -275,6 +256,43 @@ function isReplicaSteady(
   meta: { readonly bootstrapComplete?: boolean; readonly bootstrapPhase?: string } | null,
 ): boolean {
   return meta?.bootstrapComplete === true || meta?.bootstrapPhase === "ready";
+}
+
+async function hydrateOnlineNonDocDeltasAndInvalidate(params: {
+  readonly queryClient: QueryClient;
+  readonly replicaStore: LocalReplicaStore;
+  readonly meta: Parameters<typeof collectChangedNonDocEntityTypes>[2];
+  readonly hasBootstrap: boolean;
+  readonly options: HydrateQueryClientFromReplicaOptions;
+  readonly setDataOpts: { readonly updatedAt: number } | undefined;
+  readonly appliedDocumentIds: ReadonlySet<DocumentId>;
+}): Promise<void> {
+  const { queryClient, replicaStore, meta, hasBootstrap, options, setDataOpts, appliedDocumentIds } =
+    params;
+  const hasPendingOutbox = options.hasPendingOutbox === true;
+  const changedNonDocEntityTypes = await collectChangedNonDocEntityTypes(
+    queryClient,
+    replicaStore,
+    meta,
+    false,
+    hasPendingOutbox,
+  );
+  if (!hasPendingOutbox && changedNonDocEntityTypes.size > 0) {
+    await syncNonDocCachesFromReplica(
+      queryClient,
+      replicaStore,
+      changedNonDocEntityTypes,
+      setDataOpts,
+    );
+  }
+  invalidateOnlineDerivedCaches(queryClient, {
+    hasBootstrap,
+    replicaSteady: isReplicaSteady(meta),
+    ...(options.changedDocumentIds ? { changedDocumentIds: options.changedDocumentIds } : {}),
+    appliedDocumentIds,
+    changedNonDocEntityTypes,
+    hasPendingOutbox,
+  });
 }
 
 /** Pushes fresh V2 data from `LocalReplicaStore` into `QueryClient` without wiping offline views. */
@@ -366,10 +384,13 @@ export async function hydrateQueryClientFromReplica(
   for (const documentId of appliedDailyDocumentIds) appliedDocumentIds.add(documentId);
 
   if (!isOffline) {
-    invalidateOnlineDerivedCaches(queryClient, {
+    await hydrateOnlineNonDocDeltasAndInvalidate({
+      queryClient,
+      replicaStore,
+      meta,
       hasBootstrap,
-      replicaSteady: isReplicaSteady(meta),
-      ...(options.changedDocumentIds ? { changedDocumentIds: options.changedDocumentIds } : {}),
+      options,
+      setDataOpts,
       appliedDocumentIds,
     });
   }

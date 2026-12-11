@@ -140,7 +140,7 @@ export function sanitizeWikilinkScalar(value: string): string {
 }
 
 /** Block text: keeps line structure (transcripts, excerpts) while neutralizing raw HTML. */
-export function sanitizeBlockText(value: string): string {
+function sanitizeBlockText(value: string): string {
   return neutralizeRawHtmlTags(value).replace(/[ \t]+\n/g, "\n");
 }
 

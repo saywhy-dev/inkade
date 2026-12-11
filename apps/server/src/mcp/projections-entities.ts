@@ -87,7 +87,7 @@ export const PROJECT_MCP_FIELD_POLICY = {
   updatedAt: "concise",
 } satisfies Record<keyof ProjectRecord, McpFieldProjectionPolicy>;
 
-export const PROJECT_MILESTONE_MCP_FIELD_POLICY = {
+const PROJECT_MILESTONE_MCP_FIELD_POLICY = {
   id: "concise",
   workspaceId: "omitted:internal_tenant_id",
   projectId: "concise",

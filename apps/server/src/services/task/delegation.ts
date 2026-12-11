@@ -20,6 +20,7 @@ import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { assertNonEmptyWritePrincipal, loadAuthorizedTask } from "../scope-guard.ts";
 import {
+  buildTaskRestoreUndoPayload,
   pickApplicableWorkflowState,
   publishTaskEvent,
   recordTaskAudit,
@@ -165,7 +166,11 @@ export async function delegateToAgentOp(
       action: "task.delegate",
       spaceId: outcome.task.spaceId,
       summary: `Delegate task ${outcome.task.taskKey ?? outcome.task.id} to ${outcome.binding.id}`,
+      entityId: outcome.task.id,
+      entityVersionBefore: task.version,
+      entityVersionAfter: outcome.task.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(task),
     },
     ctx,
   );
@@ -228,7 +233,11 @@ export async function releaseDelegateOp(
       action: "task.release_delegate",
       spaceId: outcome.task.spaceId,
       summary: `Release delegate from task ${outcome.task.taskKey ?? outcome.task.id}`,
+      entityId: outcome.task.id,
+      entityVersionBefore: task.version,
+      entityVersionAfter: outcome.task.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(task),
     },
     ctx,
   );
@@ -327,7 +336,11 @@ export async function cancelDelegateOp(
       action: "task.cancel_delegate",
       spaceId: outcome.task.spaceId,
       summary: `Cancel delegate (${cancelState}) on task ${outcome.task.taskKey ?? outcome.task.id}`,
+      entityId: outcome.task.id,
+      entityVersionBefore: task.version,
+      entityVersionAfter: outcome.task.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(task),
     },
     ctx,
   );
@@ -372,6 +385,7 @@ export async function assignTaskOp(
     "write",
   );
 
+  const willDelegate = input.bindingId !== undefined;
   let currentTask: TaskRecord = task;
   if (input.assigneeId !== undefined) {
     currentTask = await deps.tx.runInTx(() =>
@@ -379,6 +393,22 @@ export async function assignTaskOp(
         assigneeId: input.assigneeId,
         ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
       }),
+    );
+    await recordTaskAudit(
+      deps,
+      principal,
+      {
+        action: "task.assign",
+        spaceId: currentTask.spaceId,
+        summary: `Assign task ${currentTask.taskKey ?? currentTask.id}`,
+        entityId: currentTask.id,
+        entityVersionBefore: task.version,
+        entityVersionAfter: currentTask.version,
+        reversible: true,
+        undoPayload: buildTaskRestoreUndoPayload(task),
+        ...(willDelegate ? { recordImmediately: true } : {}),
+      },
+      ctx,
     );
   }
   if (input.bindingId !== undefined) {
@@ -402,7 +432,7 @@ export async function unassignTaskOp(
   ctx?: ExecutionContext,
 ): Promise<TaskRecord> {
   assertNonEmptyWritePrincipal(principal, "unassign task");
-  await loadAuthorizedTask(
+  const { task: before } = await loadAuthorizedTask(
     { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
     principal,
     taskId,
@@ -414,8 +444,25 @@ export async function unassignTaskOp(
       ...(input?.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
     }),
   );
-  if (input?.releaseDelegate && updated.delegatedBindingId) {
-    const released = await releaseDelegateOp(deps, principal, taskId, { reason: input.reason }, ctx);
+  const willReleaseDelegate = Boolean(input?.releaseDelegate && updated.delegatedBindingId);
+  await recordTaskAudit(
+    deps,
+    principal,
+    {
+      action: "task.unassign",
+      spaceId: updated.spaceId,
+      summary: `Unassign task ${updated.taskKey ?? updated.id}`,
+      entityId: updated.id,
+      entityVersionBefore: before.version,
+      entityVersionAfter: updated.version,
+      reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(before),
+      ...(willReleaseDelegate ? { recordImmediately: true } : {}),
+    },
+    ctx,
+  );
+  if (willReleaseDelegate) {
+    const released = await releaseDelegateOp(deps, principal, taskId, { reason: input?.reason }, ctx);
     updated = released.task;
   } else if (!ctx?.suppressSse) {
     publishTaskEvent(deps, principal, "updated", updated);

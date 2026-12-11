@@ -22,7 +22,7 @@ import {
   ScopeSummaryBadges,
 } from "./ScopeTreeSections.tsx";
 
-export const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
+const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
   "document",
   "outline_node",
   "task",

@@ -18,7 +18,7 @@ export interface OutlineItemAttrs {
   readonly rolledOverToDocId: DocumentId | null;
 }
 
-export const DEFAULT_OUTLINE_ITEM_ATTRS: OutlineItemAttrs = {
+const DEFAULT_OUTLINE_ITEM_ATTRS: OutlineItemAttrs = {
   nodeId: null,
   checked: null,
   collapsed: false,

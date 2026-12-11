@@ -71,7 +71,7 @@ function useInboxQuickEditAndNoteMutations(helpers: TriageHelpers) {
     {
       networkMode: "always",
       onSuccess: (updated) => {
-        helpers.invalidateAllTriageQueries(updated.id);
+        if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(updated.id);
         inkadeNotifier.success(t("inbox.quickEditSavedToast"));
       },
       onError: (err) => inkadeNotifier.error(t("inbox.quickEditFailed"), err),
@@ -94,7 +94,7 @@ function useInboxQuickEditAndNoteMutations(helpers: TriageHelpers) {
     {
       networkMode: "always",
       onSuccess: (updated) => {
-        helpers.invalidateAllTriageQueries(updated.id);
+        if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(updated.id);
         inkadeNotifier.success(t("inbox.triageNoteSavedToast"));
       },
       onError: (err) => inkadeNotifier.error(t("inbox.triageNoteFailed"), err),
@@ -109,6 +109,7 @@ export function useInboxReviewAndBatchMutations(
   helpers: TriageHelpers,
 ) {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
   const trashRestore = useLocalFirstTrashRestoreDocument();
   const { advanceSelectionIfActive, animateTriageExit, invalidateAllTriageQueries, resolveDocItemId, setSelectedItemId } = helpers;
 
@@ -126,10 +127,10 @@ export function useInboxReviewAndBatchMutations(
       networkMode: "always",
       onSuccess: (trashed, v) => {
         advanceSelectionIfActive(v.itemId);
-        animateTriageExit(v.itemId, trashed.id);
+        animateTriageExit(v.itemId, trashed.id, { skipInvalidate: Boolean(syncCtx?.engine) });
         notifyWithUndo(t("inbox.removedClip", { title: trashed.title }), async () => {
           await trashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
-          invalidateAllTriageQueries(trashed.id);
+          if (!syncCtx?.engine) invalidateAllTriageQueries(trashed.id);
           setSelectedItemId(v.itemId);
           inkadeNotifier.success(t("inbox.restoredClip"), trashed.title);
         });

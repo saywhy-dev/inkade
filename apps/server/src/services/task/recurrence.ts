@@ -8,8 +8,6 @@ import {
 import type { TaskRepo, WorkflowStateRepo } from "@inkade/db";
 import { pickApplicableWorkflowState } from "./types.ts";
 
-export { computeNextRecurrenceDate };
-
 export interface ReconcileTaskRecurrenceResult {
   readonly task: TaskRecord;
   readonly spawnedTask: TaskRecord | null;

@@ -79,7 +79,7 @@ function matchesSavedViewFilter(
   return false;
 }
 
-export async function selectGardenDocsOp(
+async function selectGardenDocsOp(
   repos: PublicSiteServiceRepos,
   site: PublicSite,
 ): Promise<GardenDocsSelection> {

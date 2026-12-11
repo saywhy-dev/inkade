@@ -1,12 +1,8 @@
 import {
-  artifactCapabilitiesSchema,
-  artifactSourcesArraySchema,
   asActorId,
   asAttachmentId,
   asAuditBatchId,
   asAuditLogId,
-  asDocumentArtifactId,
-  asDocumentAssetId,
   asDocumentId,
   asEntityAttachmentId,
   asEntityChunkId,
@@ -24,13 +20,6 @@ import {
   entityLinkAnchorSchema,
   entityPropertySchemaFieldsArraySchema,
   parseJsonWithSchema,
-  pdfAnnotationArraySchema,
-  pdfExtractedPageArraySchema,
-  type AttachmentRecord,
-  type ChunkEmbeddingRecord,
-  type DocumentArtifact,
-  type DocumentArtifactSummary,
-  type DocumentAsset,
   type DocumentRevision,
   type EntityAttachmentRecord,
   type EntityChunkRecord,
@@ -43,10 +32,6 @@ import {
   type WorkspaceTagMeta,
 } from "@inkade/core";
 import type {
-  attachments,
-  chunkEmbeddings,
-  documentArtifacts,
-  documentAssets,
   documentRevisions,
   entityAttachments,
   entityChunks,
@@ -228,35 +213,6 @@ export function mapEntityChunkRow(row: typeof entityChunks.$inferSelect): Entity
   };
 }
 
-export function mapChunkEmbeddingRow(
-  row: typeof chunkEmbeddings.$inferSelect,
-): ChunkEmbeddingRecord {
-  return {
-    chunkId: asEntityChunkId(row.chunkId),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    modelKey: row.modelKey,
-    dimensions: row.dimensions,
-    vector: decodeFloat32Vector(row.vectorBlob),
-    updatedAt: row.updatedAt,
-  };
-}
-
-export function mapAttachmentRow(row: typeof attachments.$inferSelect): AttachmentRecord {
-  return {
-    id: asAttachmentId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    mimeType: row.mimeType,
-    byteSize: row.byteSize,
-    sha256: row.sha256,
-    storageKey: row.storageKey,
-    filename: row.filename,
-    extractedText: row.extractedText,
-    extractionStatus: row.extractionStatus,
-    uploadedByActorKey: row.uploadedByActorKey ?? null,
-    createdAt: row.createdAt,
-  };
-}
-
 export function mapDocumentRevisionRow(
   row: typeof documentRevisions.$inferSelect,
 ): DocumentRevision {
@@ -315,61 +271,10 @@ export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): Outlin
   };
 }
 
-export type DocumentArtifactSummaryRow = Omit<
-  typeof documentArtifacts.$inferSelect,
-  "deletedAt" | "htmlSource"
->;
-
-export function mapDocumentAssetRow(
-  row: typeof documentAssets.$inferSelect,
-  att?: typeof attachments.$inferSelect | null,
-): DocumentAsset {
-  return {
-    id: asDocumentAssetId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    attachmentId: asAttachmentId(row.attachmentId),
-    companionDocumentId: row.companionDocumentId ? asDocumentId(row.companionDocumentId) : null,
-    assetKind: row.assetKind,
-    pageCount: row.pageCount,
-    annotations: parseJsonWithSchema(row.annotationsJson, pdfAnnotationArraySchema, []),
-    extractedPages: parseJsonWithSchema(row.extractedPagesJson, pdfExtractedPageArraySchema, []),
-    ...(att
-      ? {
-          filename: att.filename,
-          mimeType: att.mimeType,
-          byteSize: att.byteSize,
-        }
-      : {}),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-export function mapDocumentArtifactSummaryRow(
-  row: DocumentArtifactSummaryRow,
-): DocumentArtifactSummary {
-  return {
-    id: asDocumentArtifactId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    documentId: asDocumentId(row.documentId),
-    title: row.title,
-    capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-    sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
-    fallbackMarkdown: row.fallbackMarkdown,
-    heightPx: row.heightPx,
-    sha256: row.sha256,
-    version: row.version,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-export function mapDocumentArtifactRow(
-  row: typeof documentArtifacts.$inferSelect,
-): DocumentArtifact {
-  return {
-    ...mapDocumentArtifactSummaryRow(row),
-    htmlSource: row.htmlSource,
-    deletedAt: row.deletedAt,
-  };
-}
+export {
+  mapAttachmentRow,
+  mapDocumentArtifactRow,
+  mapDocumentArtifactSummaryRow,
+  mapDocumentAssetRow,
+  type DocumentArtifactSummaryRow,
+} from "./assets.ts";

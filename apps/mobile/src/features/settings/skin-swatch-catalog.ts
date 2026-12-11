@@ -5,8 +5,6 @@ import {
 } from "@inkade/core";
 import type { UiSkinId } from "../../theme/tokens.ts";
 
-export const SKIN_OPTIONS: readonly UiSkinId[] = UI_SKIN_IDS;
-
 export type SkinNameKey =
   | "settings.uiSkinInkade"
   | "settings.uiSkinMinimal"

@@ -382,34 +382,44 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       contentMarkdown: "# Doc B\n\nClean partition line.",
     });
 
-    // Attach two open highlights on docA (Section One will be rewritten -> orphaned; Section Two survives -> anchored)
-    const hlAlphaRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+    // Attach two open comments on docA (Section One will be rewritten -> orphaned; Section Two survives -> anchored)
+    const hlAlphaRes = await apiJson<{ readonly comment: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${docA.id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          quote: "Alpha anchor quote",
-          prefixContext: "## Section One\n",
-          suffixContext: "",
+          targetType: "document",
+          targetId: docA.id,
+          anchorKind: "text_quote",
           color: "amber",
-          noteMarkdown: "Alpha highlight",
+          anchor: {
+            quote: "Alpha anchor quote",
+            prefixContext: "## Section One\n",
+            suffixContext: "",
+          },
+          bodyMarkdown: "Alpha highlight",
         },
       },
     );
     expect(hlAlphaRes.status).toBe(201);
 
-    const hlBetaRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+    const hlBetaRes = await apiJson<{ readonly comment: { readonly id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${docA.id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          quote: "Beta anchor quote",
-          prefixContext: "## Section Two\n",
-          suffixContext: "",
+          targetType: "document",
+          targetId: docA.id,
+          anchorKind: "text_quote",
           color: "emerald",
-          noteMarkdown: "Beta highlight",
+          anchor: {
+            quote: "Beta anchor quote",
+            prefixContext: "## Section Two\n",
+            suffixContext: "",
+          },
+          bodyMarkdown: "Beta highlight",
         },
       },
     );
@@ -467,7 +477,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -492,8 +502,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     expect(mergeItem?.newVersion).toBe(3);
     expect(mergeItem?.mergeReview).toBeDefined();
     expect(mergeItem?.mergeReview?.serverLastEditedByType).toBe("agent");
-    expect(mergeItem?.mergeReview?.orphanedHighlightIds).toContain(
-      hlAlphaRes.body.highlight.id,
+    expect(mergeItem?.mergeReview?.orphanedCommentIds).toContain(
+      hlAlphaRes.body.comment.id,
     );
 
     const afterMergeDoc = await apiJson<{
@@ -521,20 +531,20 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     ).toBe(true);
 
     const highlightsAfter = await apiJson<{
-      readonly highlights: readonly {
+      readonly comments: readonly {
         readonly id: string;
-        readonly anchorStatus: string;
+        readonly anchor?: { readonly anchorStatus?: string } | null;
       }[];
-    }>(request, "GET", `/api/v1/documents/${docA.id}/highlights`);
+    }>(request, "GET", `/api/v1/comments?targetType=document&targetId=${encodeURIComponent(docA.id)}`);
     expect(highlightsAfter.status).toBe(200);
-    const hlAlphaAfter = highlightsAfter.body.highlights.find(
-      (h) => h.id === hlAlphaRes.body.highlight.id,
+    const hlAlphaAfter = highlightsAfter.body.comments.find(
+      (h) => h.id === hlAlphaRes.body.comment.id,
     );
-    const hlBetaAfter = highlightsAfter.body.highlights.find(
-      (h) => h.id === hlBetaRes.body.highlight.id,
+    const hlBetaAfter = highlightsAfter.body.comments.find(
+      (h) => h.id === hlBetaRes.body.comment.id,
     );
-    expect(hlAlphaAfter?.anchorStatus).toBe("orphaned");
-    expect(hlBetaAfter?.anchorStatus).toBe("anchored");
+    expect(hlAlphaAfter?.anchor?.anchorStatus).toBe("orphaned");
+    expect(hlBetaAfter?.anchor?.anchorStatus).toBe("anchored");
 
     // 2B. Same-section overlap on docA + independent mutation on docB in same batch
     const conflictLocalMd = baselineMarkdown.replace(
@@ -549,7 +559,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -603,7 +613,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -636,8 +646,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: `cli_s2_reader_${uniqueSuffix("rd")}`,
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "bootstrap_full",
           lastSyncSeq: 0,
         },
@@ -703,7 +713,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: client1,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             makePushEnvelope(
               client1,
@@ -765,7 +775,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: client2,
-          protocolVersion: 1,
+          protocolVersion: 2,
           mutations: [
             makePushEnvelope(
               client2,
@@ -836,9 +846,9 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     expect(dev2Res.body.results[0]?.status).toBe("redirected");
     expect(dev2Res.body.results[0]?.canonicalEntityId).toBe(dev1DocId);
     expect(dev2Res.body.results[1]?.status).toBe("applied");
-    expect(dev2Res.body.results[1]?.canonicalDocumentId).toBe(dev1DocId);
+    expect(dev2Res.body.results[1]?.canonicalEntityId).toBe(dev1DocId);
     expect(dev2Res.body.results[2]?.status).toBe("applied");
-    expect(dev2Res.body.results[2]?.canonicalDocumentId).toBe(dev1DocId);
+    expect(dev2Res.body.results[2]?.canonicalEntityId).toBe(dev1DocId);
 
     const nodesRes = await apiJson<{
       readonly nodes: readonly {
@@ -920,7 +930,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: blobClientId,
-            protocolVersion: 1,
+            protocolVersion: 2,
             mutations: [
               makePushEnvelope(
                 blobClientId,
@@ -958,8 +968,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
             {
               data: {
                 clientId: `cli_blob_pull_${uniqueSuffix("p")}`,
-                minProtocolVersion: 1,
-                maxProtocolVersion: 1,
+                minProtocolVersion: 2,
+                maxProtocolVersion: 2,
                 mode: "bootstrap_full",
                 lastSyncSeq: 0,
                 ...(pullCursor ? { cursor: pullCursor } : {}),
@@ -1216,8 +1226,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           token: rawToken,
           data: {
             clientId,
-            minProtocolVersion: 1,
-            maxProtocolVersion: 1,
+            minProtocolVersion: 2,
+            maxProtocolVersion: 2,
             mode: "bootstrap_full",
             lastSyncSeq: 0,
           },
@@ -1254,16 +1264,18 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
               token: rawToken,
               data: {
                 clientId,
-                minProtocolVersion: 1,
-                maxProtocolVersion: 1,
+                minProtocolVersion: 2,
+                maxProtocolVersion: 2,
                 mode: "cvr_reconcile",
                 lastSyncSeq: bootPull.body.serverCurrentSeq,
                 ...(cvrCursor
                   ? { cursor: cvrCursor }
                   : {
                       cvrRoots: {
-                        spaceIds: [spKeepId, spDropId],
-                        documentIds: [docKeep.id, docDrop.id],
+                        roots: [
+                          { entityType: "space", entityIds: [spKeepId, spDropId] },
+                          { entityType: "document", entityIds: [docKeep.id, docDrop.id] },
+                        ],
                       },
                     }),
               },
@@ -1297,8 +1309,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         token: rawToken,
         data: {
           clientId,
-          minProtocolVersion: 1,
-          maxProtocolVersion: 1,
+          minProtocolVersion: 2,
+          maxProtocolVersion: 2,
           mode: "delta",
           lastSyncSeq: bootPull.body.serverCurrentSeq,
         },
@@ -1442,8 +1454,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: `cli_epoch_${uniqueSuffix("e")}`,
-            minProtocolVersion: 1,
-            maxProtocolVersion: 1,
+            minProtocolVersion: 2,
+            maxProtocolVersion: 2,
             mode: "bootstrap_hot",
             lastSyncSeq: 0,
           },
@@ -1459,8 +1471,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: `cli_epoch_${uniqueSuffix("e2")}`,
-            minProtocolVersion: 1,
-            maxProtocolVersion: 1,
+            minProtocolVersion: 2,
+            maxProtocolVersion: 2,
             mode: "delta",
             lastSyncSeq: bootRes.body.serverCurrentSeq,
             lastSyncEpoch: "evt_stale_epoch_000000000000",

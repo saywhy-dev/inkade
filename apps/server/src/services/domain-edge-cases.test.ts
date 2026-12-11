@@ -150,7 +150,7 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
     expect(mirrorAfterSkip?.contentMarkdown).toBe("Original mirror text");
   });
 
-  test("document-service: inline #tag triggers tagAllowlist 403; promote(keepLink:true) on read-only source 403; getOrCreateTasksInboxDocument fallback chain", async () => {
+  test("document-service: inline #tag triggers tagAllowlist 403; promote(keepLink:true) on read-only source 403; task creation respects space write scope boundaries", async () => {
     const { instance } = await createTestApp({
       prefix: "inkade-domain-document-",
       inMemory: true,

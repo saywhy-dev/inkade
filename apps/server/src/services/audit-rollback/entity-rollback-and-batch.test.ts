@@ -24,6 +24,7 @@ import { AuditRollbackService, CREATED_ENTITY_ACTIONS } from "../audit-rollback-
 import { AuditService } from "../audit-service.ts";
 import { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
+import { TaskService } from "../task-service.ts";
 
 const bundles: SqliteDatabaseBundle[] = [];
 
@@ -256,5 +257,106 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
     expect(postDoc?.contentMarkdown).toContain("Initial notes.");
     const deletedTask = await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, createdTask.id);
     expect(deletedTask).toBeNull();
+  });
+
+  test("records reversible task_delete/task_restore undoPayloads across TaskService write paths and atomically rolls back batchUpdateTasks", async () => {
+    const { repos, auditService, rollbackService, agent, sseHub } = await (async () => {
+      const base = await setupAuditFixture();
+      const extraSse = new SseHub({ spaceRepo: base.repos.space });
+      return { ...base, sseHub: extraSse };
+    })();
+    const taskService = new TaskService({
+      tx: repos.tx,
+      taskRepo: repos.task,
+      workflowStateRepo: repos.workflowState,
+      projectRepo: repos.project,
+      taskReminderRepo: repos.taskReminder,
+      focusSessionRepo: repos.focusSession,
+      taskAssignmentRepo: repos.taskAssignment,
+      threadBindingRepo: repos.threadBinding,
+      entityTagRepo: repos.entityTag,
+      entityLinkRepo: repos.entityLink,
+      spaceRepo: repos.space,
+      documentRepo: repos.document,
+      tagRepo: repos.tag,
+      sseHub,
+      auditService,
+    });
+
+    const ownerId = asUserId("usr_local_owner");
+    const owner: Principal = {
+      kind: "user",
+      userId: ownerId,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
+      scope: resolveScopeForWorkspaceRole("owner"),
+      actorType: "human",
+      actorId: ownerId,
+    };
+
+    const batchCreateId = asAuditBatchId(`bat_task_create_${Date.now()}`);
+    const t1 = await taskService.createTask(
+      agent,
+      { spaceId: DEFAULT_SPACE_IDS.inbox, title: "Batch Rollback One", priority: "p1", scheduledDate: "2026-12-15" },
+      createExecutionContext({ transport: "mcp", batchId: batchCreateId }),
+    );
+    const t2 = await taskService.createTask(
+      agent,
+      { spaceId: DEFAULT_SPACE_IDS.inbox, title: "Batch Rollback Two", priority: "p2", scheduledDate: null },
+      createExecutionContext({ transport: "mcp", batchId: batchCreateId }),
+    );
+
+    const createLogs = await repos.audit.listAuditLogs(DEFAULT_WORKSPACE_ID, { batchId: batchCreateId });
+    expect(createLogs.filter((l) => l.entityType === "task" && l.undoPayload?.kind === "task_delete")).toHaveLength(2);
+
+    const batchUpdateId = asAuditBatchId(`bat_task_multi_${Date.now()}`);
+    const batchResult = await taskService.batchUpdateTasks(
+      agent,
+      { taskIds: [t1.id, t2.id], priority: "p4", scheduledDate: "2026-12-22" },
+      createExecutionContext({ transport: "rest", batchId: batchUpdateId }),
+    );
+    expect(batchResult.updated).toHaveLength(2);
+
+    const batchUpdateLogs = await repos.audit.listAuditLogs(DEFAULT_WORKSPACE_ID, { batchId: batchUpdateId });
+    expect(batchUpdateLogs).toHaveLength(2);
+    expect(
+      batchUpdateLogs.every(
+        (l) => l.entityType === "task" && l.reversible === true && l.undoPayload?.kind === "task_restore",
+      ),
+    ).toBe(true);
+
+    const rolledMulti = await rollbackService.rollbackBatch(agent, batchUpdateId);
+    expect(rolledMulti.rolledBackCount).toBe(2);
+    const afterT1 = await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t1.id);
+    const afterT2 = await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t2.id);
+    expect(afterT1?.priority).toBe("p1");
+    expect(afterT1?.scheduledDate).toBe("2026-12-15");
+    expect(afterT2?.priority).toBe("p2");
+    expect(afterT2?.scheduledDate).toBeNull();
+
+    const rescheduleBatchId = asAuditBatchId(`bat_task_resched_${Date.now()}`);
+    await taskService.rescheduleTask(
+      agent,
+      { taskId: t1.id, scheduledDate: "2026-12-30" },
+      createExecutionContext({ transport: "rest", batchId: rescheduleBatchId }),
+    );
+    await rollbackService.rollbackBatch(agent, rescheduleBatchId);
+    expect((await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t1.id))?.scheduledDate).toBe("2026-12-15");
+
+    const trashBatchId = asAuditBatchId(`bat_task_trash_${Date.now()}`);
+    await taskService.deleteTask(agent, t2.id, undefined, createExecutionContext({ transport: "rest", batchId: trashBatchId }));
+    expect((await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t2.id))?.trashedAt).not.toBeNull();
+    await rollbackService.rollbackBatch(agent, trashBatchId);
+    expect((await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t2.id))?.trashedAt).toBeNull();
+
+    const driftGuard = await rollbackService.rollbackBatch(owner, batchCreateId);
+    expect(driftGuard.conflicts).toHaveLength(2);
+
+    const forcedCreateRollback = await rollbackService.rollbackBatch(owner, batchCreateId, {
+      force: true,
+    });
+    expect(forcedCreateRollback.rolledBackCount).toBe(2);
+    expect(await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t1.id)).toBeNull();
+    expect(await repos.task.getTaskById(DEFAULT_WORKSPACE_ID, t2.id)).toBeNull();
   });
 });

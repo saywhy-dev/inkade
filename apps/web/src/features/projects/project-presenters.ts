@@ -14,7 +14,7 @@ export interface ProjectStatusStyleSpec {
   readonly badgeClass: string;
 }
 
-export const PROJECT_STATUS_STYLES: Readonly<Record<ProjectStatus, ProjectStatusStyleSpec>> = {
+const PROJECT_STATUS_STYLES: Readonly<Record<ProjectStatus, ProjectStatusStyleSpec>> = {
   backlog: {
     dotClass: "bg-slate-400 dark:bg-slate-500",
     badgeClass: "bg-muted/70 text-muted-foreground",

@@ -18,6 +18,7 @@ import {
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import { syncEntityLinkCachesFromReplica } from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, toReplicaSyncEntityType } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
@@ -122,15 +123,8 @@ async function runCreateLink(
         updatedAt: nowIso,
       }),
     ]);
+    await syncEntityLinkCachesFromReplica(deps.queryClient, replicaStore);
   }
-  await Promise.all(
-    inkadeInvalidations.entityLinkChanged(
-      deps.queryClient,
-      optimistic.dstType === "document" && optimistic.dstId
-        ? (optimistic.dstId as DocumentId)
-        : undefined,
-    ),
-  );
 
   const record = await deps.syncCtx.engine.enqueueMutation({
     kind: "entity_link.create",
@@ -189,6 +183,7 @@ async function runUpdateLink(
         updatedAt: nowIso,
       }),
     ]);
+    await syncEntityLinkCachesFromReplica(deps.queryClient, replicaStore);
   }
 
   const baseVersion = vars.baseVersion ?? existing?.version;
@@ -211,7 +206,7 @@ async function runRemoveLink(
     return { mutationId: null };
   }
   await deps.syncCtx.replicaStore?.deleteEntity("entity_link", vars.linkId);
-  await Promise.all(inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.targetDocumentId));
+  await syncEntityLinkCachesFromReplica(deps.queryClient, deps.syncCtx.replicaStore ?? null);
   const record = await deps.syncCtx.engine.enqueueMutation({
     kind: "entity_link.delete",
     entityId: vars.linkId,

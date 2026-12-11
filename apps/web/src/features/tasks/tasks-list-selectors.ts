@@ -26,7 +26,7 @@ import type {
   TasksWorkspaceMode,
 } from "./types.ts";
 
-export function isTaskOverdueRecord(
+function isTaskOverdueRecord(
   task: TaskRecord,
   todayStr: string,
   workflowState?: WorkflowStateRecord,
@@ -52,7 +52,7 @@ export function isTaskOverdueRecord(
   );
 }
 
-export function isTaskDoneRecord(
+function isTaskDoneRecord(
   task: TaskRecord,
   workflowState?: WorkflowStateRecord,
 ): boolean {
@@ -63,7 +63,7 @@ export function isTaskDoneRecord(
   );
 }
 
-export function hasTaskAdeBinding(
+function hasTaskAdeBinding(
   task: TaskRecord,
   bindingsByTaskId: ReadonlyMap<TaskId, readonly AdeThreadBinding[]>,
 ): boolean {

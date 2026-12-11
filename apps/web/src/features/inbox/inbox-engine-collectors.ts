@@ -19,9 +19,9 @@ import type {
   UnifiedInboxEntry,
 } from "./inbox-engine.ts";
 
-export const ATTENTION_STALLED_MS = 45 * 60 * 1000;
-export const ATTENTION_STUCK_MS = 2 * 60 * 60 * 1000;
-export const ATTENTION_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
+const ATTENTION_STALLED_MS = 45 * 60 * 1000;
+const ATTENTION_STUCK_MS = 2 * 60 * 60 * 1000;
+const ATTENTION_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function deriveBindingAttention(
   bindings: readonly AdeThreadBinding[],

@@ -156,6 +156,7 @@ export const inkadeInvalidations = {
   taskChanged(sink: InvalidationSink, taskId?: TaskId): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("tasks"),
+      inkadeQueryKeys.taskSubtasksPrefix(),
       queryCollectionKey("entities-query"),
       queryCollectionKey("view-query"),
       queryCollectionKey("search"),
@@ -166,7 +167,6 @@ export const inkadeInvalidations = {
       ...(taskId
         ? [
             inkadeQueryKeys.task(taskId),
-            inkadeQueryKeys.taskSubtasks(taskId),
             inkadeQueryKeys.taskReminders(taskId),
             inkadeQueryKeys.taskFocusSessions(taskId),
             inkadeQueryKeys.taskAssignments(taskId),

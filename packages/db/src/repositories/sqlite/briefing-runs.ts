@@ -21,7 +21,7 @@ import type {
 } from "../ports/briefing.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
 
-export function mapBriefingRunRowLocal(
+function mapBriefingRunRowLocal(
   row: typeof agentBriefingRuns.$inferSelect,
   jobName: string,
 ): AgentBriefingRunRecord {

@@ -29,8 +29,6 @@ import {
   type SyncPullCursor,
 } from "./types.ts";
 
-export { isZeroSpaceScope } from "./types.ts";
-
 const GLOBAL_UNSPACED_ENTITY_TYPES: ReadonlySet<SyncEntityType> = new Set([
   "workspace",
   "document_template",

@@ -51,7 +51,7 @@ async function resetAndRebootstrapFromPull(
   return null;
 }
 
-export async function runCvrReconcile(
+async function runCvrReconcile(
   ctx: EngineRuntimeContext,
   currentMeta: ReplicaSyncMeta,
 ): Promise<ReplicaSyncMeta | null> {

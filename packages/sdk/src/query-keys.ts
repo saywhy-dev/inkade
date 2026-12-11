@@ -200,6 +200,7 @@ export const inkadeQueryKeys = {
   tasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter),
   taskPrefix: () => queryCollectionKey("task"),
   task: (taskId: TaskId) => queryCollectionKey("task", taskId),
+  taskSubtasksPrefix: () => queryCollectionKey("task-subtasks"),
   taskSubtasks: (taskId: TaskId) => queryCollectionKey("task-subtasks", taskId),
   taskReminders: (taskId: TaskId) => queryCollectionKey("task-reminders", taskId),
   taskFocusSessions: (taskId: TaskId) => queryCollectionKey("task-focus-sessions", taskId),

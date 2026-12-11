@@ -11,6 +11,13 @@ import {
   type Space,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { SyncEngineProvider } from "@inkade/sdk/react";
+import {
+  createSdkSyncTransport,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import { toastManager } from "@inkade/ui";
 import { act, useRef } from "react";
 import {
@@ -697,5 +704,163 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
     expect(
       resolveDefaultInboxTab("exceptions", { all: 0, exceptions: 0, digest: 0, clips: 0, snoozed: 0 }),
     ).toBe("exceptions");
+  });
+
+  it("syncs infinite inbox-feed cache immediately on toggleUnread/snooze/clearRead in SyncEngine mode with zero premature inbox-feed refetches", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inboxSpace = makeInboxSpace();
+    const researchSpace = makeInboxSpace("spc_research", "Research", "research");
+    const clipOne = makeClip("doc_inb_lf_1", "Snooze Clip One");
+    const clipTwo = makeClip("doc_inb_lf_2", "Clear Read Clip Two");
+
+    const replicaStore = new MemoryReplicaStore("ns_inbox_lf_reg");
+    const outboxStore = new MemoryOutboxStore("ns_inbox_lf_reg");
+    const nowIso = clipOne.updatedAt;
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `space:${inboxSpace.id}`,
+        entityType: "space",
+        entityId: inboxSpace.id,
+        spaceId: inboxSpace.id,
+        scopeRootType: "space",
+        scopeRootId: inboxSpace.id,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: nowIso,
+        data: inboxSpace,
+      },
+      {
+        key: `document:${clipOne.id}`,
+        entityType: "document",
+        entityId: clipOne.id,
+        spaceId: clipOne.spaceId,
+        scopeRootType: "document",
+        scopeRootId: clipOne.id,
+        syncSeq: 2,
+        version: 1,
+        updatedAt: nowIso,
+        data: clipOne,
+      },
+      {
+        key: `document:${clipTwo.id}`,
+        entityType: "document",
+        entityId: clipTwo.id,
+        spaceId: clipTwo.spaceId,
+        scopeRootType: "document",
+        scopeRootId: clipTwo.id,
+        syncSeq: 3,
+        version: 1,
+        updatedAt: nowIso,
+        data: clipTwo,
+      },
+    ]);
+
+    const feedGetCalls: string[] = [];
+    const baseFetch = createInboxMockFetch({ spaces: [inboxSpace, researchSpace] });
+    const feedItem = (doc: DocumentRecord) => ({
+      kind: "triage" as const,
+      id: `triage:${doc.id}`,
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      documentKind: doc.kind,
+      title: doc.title,
+      updatedAt: doc.updatedAt,
+      isRead: false,
+      document: doc,
+    });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/inbox/feed")) {
+        feedGetCalls.push(url);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [feedItem(clipOne), feedItem(clipTwo)],
+              nextCursor: null,
+              counts: { total: 2, unread: 0, triage: 2, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return baseFetch(input);
+    });
+    const engine = new SyncEngine({
+      namespace: "ns_inbox_lf_reg",
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(client),
+      initialOnline: true,
+      localDebounceMs: 5000,
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalId: "usr_1",
+      scope: { permission: "admin", spaceIds: "*", tagAllowlist: "*", denyHardDelete: false },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [inboxSpace, researchSpace]);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.briefingRuns({ limit: 50 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.auditBatches(20), []);
+
+    let latestTriage!: ReturnType<typeof useInboxTriage>;
+    function Harness() {
+      const scrollToIndexRef = useRef<((idx: number) => void) | null>(null);
+      latestTriage = useInboxTriage({ initialTab: "clips", scrollToIndexRef });
+      return null;
+    }
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <Harness />
+      </SyncEngineProvider>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(() => latestTriage.unifiedItems.length === 2, {
+        label: "initial two clips loaded from inbox-feed",
+      });
+      const feedCountAfterLoad = feedGetCalls.length;
+
+      // 1. Mark clipOne unread -> stays unread in cache immediately with 0 premature inbox-feed GETs.
+      const clipOneEntry = latestTriage.unifiedItems.find((e) => e.id === `clip:${clipOne.id}`)!;
+      await act(async () => {
+        await latestTriage.toggleUnreadMutation.mutateAsync(clipOneEntry);
+      });
+      expect(latestTriage.unifiedItems.find((e) => e.id === `clip:${clipOne.id}`)?.unread).toBe(true);
+      expect(feedGetCalls).toHaveLength(feedCountAfterLoad);
+
+      // 2. Snooze clipOne -> moves to snoozedItems; wait past animateTriageExit timer (180ms) -> still 0 premature GETs.
+      const unreadEntry = latestTriage.unifiedItems.find((e) => e.id === `clip:${clipOne.id}`)!;
+      await act(async () => {
+        await latestTriage.snoozeItemMutation.mutateAsync({
+          item: unreadEntry,
+          untilIso: "2027-01-01T09:00:00.000Z",
+        });
+      });
+      await new Promise((r) => setTimeout(r, 180));
+      expect(latestTriage.snoozedItems.some((e) => e.id === `clip:${clipOne.id}`)).toBe(true);
+      expect(feedGetCalls).toHaveLength(feedCountAfterLoad);
+
+      // 3. Wake clipOne -> returns to active clips tab immediately preserving unread: true.
+      const snoozedEntry = latestTriage.snoozedItems.find((e) => e.id === `clip:${clipOne.id}`)!;
+      await act(async () => {
+        await latestTriage.snoozeItemMutation.mutateAsync({ item: snoozedEntry, untilIso: null });
+      });
+      expect(latestTriage.unifiedItems.find((e) => e.id === `clip:${clipOne.id}`)?.unread).toBe(true);
+
+      // 4. Clear Read -> archives clipTwo immediately while clipOne remains, with 0 premature inbox-feed GETs!
+      await act(async () => {
+        await latestTriage.clearReadMutation.mutateAsync();
+      });
+      expect(latestTriage.unifiedItems.map((e) => e.id)).toEqual([`clip:${clipOne.id}`]);
+      expect(feedGetCalls).toHaveLength(feedCountAfterLoad);
+    } finally {
+      await engine.stop();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
   });
 });

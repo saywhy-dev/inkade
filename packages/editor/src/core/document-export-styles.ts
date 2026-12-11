@@ -5,7 +5,7 @@ import {
   type ReaderPaperModePref,
 } from "@inkade/core";
 
-export function resolveFontStack(font: ReaderFontFamilyPref): string {
+function resolveFontStack(font: ReaderFontFamilyPref): string {
   if (font === "serif") {
     return 'Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif';
   }
@@ -15,7 +15,7 @@ export function resolveFontStack(font: ReaderFontFamilyPref): string {
   return '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
 }
 
-export function resolveFontSizePx(fontSize: ReaderFontSizePref): string {
+function resolveFontSizePx(fontSize: ReaderFontSizePref): string {
   if (fontSize === "sm") return "15px";
   if (fontSize === "lg") return "18px";
   return "16px";

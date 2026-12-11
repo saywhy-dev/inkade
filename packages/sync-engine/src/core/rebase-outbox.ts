@@ -49,7 +49,7 @@ export async function settleAppliedInTx(
     if (
       m.status === "pending" &&
       m.derivedFromMutationId === mutation.mutationId &&
-      m.op.kind === "document.update_content" &&
+      (m.op.kind === "document.update_content" || m.op.kind === "task.update") &&
       result.newVersion !== undefined
     ) {
       nextOp = {

@@ -12,6 +12,7 @@ import {
   normalizeTagKey,
   type AttachEntityTagInput,
   type AttachmentId,
+  type AttachmentRecord,
   type BindEntityAttachmentInput,
   type DetachEntityTagInput,
   type EntityAttachmentId,
@@ -27,6 +28,10 @@ import {
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import {
+  applyOptimisticAttachmentBindToReplicaAndCaches,
+  removeOptimisticAttachmentBindFromReplicaAndCaches,
+} from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, toReplicaSyncEntityType } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
@@ -45,6 +50,7 @@ export interface LocalFirstBindAttachmentInput {
   readonly id?: EntityAttachmentId | undefined;
   readonly attachmentId: AttachmentId;
   readonly input: BindEntityAttachmentInput;
+  readonly attachment?: AttachmentRecord | undefined;
 }
 
 export interface LocalFirstUnbindAttachmentInput {
@@ -218,15 +224,14 @@ async function runBindAttachment(
     deletedAt: null,
   };
   if (replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("entity_attachment", bindingId, entityRecord, {
-        spaceId,
-        scopeRootType: syncRootType,
-        scopeRootId: vars.input.entityId,
-        version: null,
-        updatedAt: nowIso,
-      }),
-    ]);
+    await applyOptimisticAttachmentBindToReplicaAndCaches({
+      queryClient: deps.queryClient,
+      replicaStore,
+      binding: entityRecord,
+      spaceId,
+      nowIso,
+      attachment: vars.attachment,
+    });
   }
   const record = await deps.syncCtx.engine.enqueueMutation({
     kind: "attachment.bind_entity",
@@ -253,11 +258,21 @@ async function runUnbindAttachment(
     );
     return { mutationId: null };
   }
-  const bindingId = vars.id ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
-  await deps.syncCtx.replicaStore?.deleteEntity("entity_attachment", bindingId);
+  const replicaStore = deps.syncCtx.replicaStore;
+  const matchedId = replicaStore
+    ? await removeOptimisticAttachmentBindFromReplicaAndCaches({
+        queryClient: deps.queryClient,
+        replicaStore,
+        attachmentId: vars.attachmentId,
+        entityType: vars.input.entityType,
+        entityId: vars.input.entityId,
+        explicitId: vars.id,
+      })
+    : vars.id;
+  const resolvedBindingId = matchedId ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
   const record = await deps.syncCtx.engine.enqueueMutation({
     kind: "attachment.unbind_entity",
-    entityId: bindingId,
+    entityId: resolvedBindingId,
     attachmentId: vars.attachmentId,
     targetType: vars.input.entityType,
     targetId: vars.input.entityId,

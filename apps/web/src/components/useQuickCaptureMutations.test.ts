@@ -1,7 +1,15 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asAttachmentId, asDocumentId } from "@inkade/core";
-import type { InkadeClient } from "@inkade/sdk";
+import type { AttachmentRecord } from "@inkade/core";
+import { asAttachmentId, asDocumentId, asSpaceId } from "@inkade/core";
+import { createInkadeClient, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import {
+  createSdkSyncTransport,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SingleTabLeaderElector,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
@@ -137,5 +145,84 @@ describe("attachCaptureAdeBinding", () => {
     );
     expect(bound).toEqual(["att_1->document:doc_1", "att_2->document:doc_1"]);
     expect(failures).toBe(1);
+  });
+
+  test("bindQuickCaptureAttachments in SyncEngine mode populates both attachments and entityAttachments caches and invalidates attachmentsPrefix", async () => {
+    const docId = asDocumentId("doc_att_sync");
+    const spcId = asSpaceId("spc_att_sync");
+    const attId = asAttachmentId("att_sync_txt");
+    const replicaStore = new MemoryReplicaStore("qc_att_sync");
+    const outboxStore = new MemoryOutboxStore("qc_att_sync");
+    const syncClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4321",
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              protocolVersion: "v2",
+              entityTypeManifestHash: "h",
+              serverInstanceId: "srv_1",
+              syncEpoch: "ep_1",
+              workspaceId: "ws_1",
+              actorKey: "user:1",
+              scopeHash: "h",
+              currentSeq: 1,
+              serverCurrentSeq: 1,
+              cursor: "1",
+              latestSeq: 1,
+              hasMore: false,
+              bootstrapComplete: true,
+              entries: [],
+              results: [],
+              buckets: [],
+              stale: false,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        ),
+    });
+    const engine = new SyncEngine({
+      namespace: "qc_att_sync",
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(syncClient),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      localDebounceMs: 60_000,
+    });
+    const qc = new QueryClient();
+    const invalidated: string[] = [];
+    const origInv = qc.invalidateQueries.bind(qc);
+    qc.invalidateQueries = (filters, opts) => {
+      invalidated.push(JSON.stringify(filters?.queryKey));
+      return origInv(filters, opts);
+    };
+
+    const failures = await bindQuickCaptureAttachments(
+      createTestInkadeClient(),
+      { entityType: "document", entityId: docId },
+      [
+        {
+          localId: "l1",
+          attachmentId: attId,
+          filename: "capture.txt",
+          mimeType: "text/plain",
+          byteSize: 12,
+          downloadUrl: `/api/v1/attachments/${attId}/download`,
+          insertedInline: false,
+        },
+      ],
+      { syncEngine: engine, replicaStore, queryClient: qc, spaceId: spcId },
+    );
+
+    expect(failures).toBe(0);
+    const cachedAtts = qc.getQueryData<readonly AttachmentRecord[]>(
+      inkadeQueryKeys.attachments({ entityType: "document", entityId: docId }),
+    );
+    expect(cachedAtts?.map((a) => a.filename)).toEqual(["capture.txt"]);
+    expect(await replicaStore.getEntity("attachment_meta", attId)).not.toBeNull();
+    await engine.syncNow();
+    await Promise.resolve();
+    expect(invalidated).toContain(JSON.stringify(inkadeQueryKeys.attachmentsPrefix()));
   });
 });

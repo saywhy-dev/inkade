@@ -1,7 +1,9 @@
 import {
   isPlainRecord,
+  type AttachmentRecord,
   type DocumentRecord,
   type DocumentTemplate,
+  type EntityAttachmentRecord,
   type EntityCommentRecord,
   type EntityLinkRecord,
   type EntityPropertySchema,
@@ -123,6 +125,25 @@ export function isStoredEntityLinkRecord(data: unknown): data is EntityLinkRecor
     typeof data.srcType === "string" &&
     typeof data.srcId === "string" &&
     typeof data.dstType === "string"
+  );
+}
+
+export function isStoredEntityAttachmentRecord(data: unknown): data is EntityAttachmentRecord {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.attachmentId === "string" &&
+    typeof data.entityType === "string" &&
+    typeof data.entityId === "string"
+  );
+}
+
+export function isStoredAttachmentRecord(data: unknown): data is AttachmentRecord {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.filename === "string" &&
+    typeof data.mimeType === "string"
   );
 }
 

@@ -7,6 +7,7 @@ import {
   mergeDependsOn,
   mergePatchMetaOp,
   mergePlainPatchObjects,
+  tryCompactOrChainTaskUpdate,
   unionAttachmentIds,
 } from "./compactor-merge.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
@@ -306,6 +307,18 @@ export async function enqueueWithCompaction(
           rewrittenOp,
           input.nowIso,
         );
+        if (compacted) return compacted;
+      } else if (rewrittenOp.kind === "task.update") {
+        const compacted = await tryCompactOrChainTaskUpdate({
+          tx,
+          existing,
+          op: rewrittenOp,
+          partitionKey,
+          clientId: input.clientId,
+          clientSeq: allocatedSeq,
+          nowIso: input.nowIso,
+          deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
+        });
         if (compacted) return compacted;
       }
     }

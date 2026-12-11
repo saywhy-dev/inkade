@@ -6,7 +6,7 @@ import { DatabaseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 
-export function mergeEntityPropertyFields(
+function mergeEntityPropertyFields(
   schemas: readonly EntityPropertySchema[],
   spaceId: ProjectRecord["spaceId"],
   projectId: ProjectRecord["id"],

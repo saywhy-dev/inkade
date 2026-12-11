@@ -58,7 +58,6 @@ export type {
 
 export {
   MarginaliaInlineLayer,
-  resolveClickedCommentMark,
   type MarginaliaInlineAnchorTarget,
 } from "./MarginaliaInlinePopover.tsx";
 

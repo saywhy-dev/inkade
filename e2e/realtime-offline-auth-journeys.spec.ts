@@ -20,8 +20,8 @@ interface OutlineNodeDto {
 
 interface ThreadBindingDto {
   readonly id: string;
-  readonly documentId: string;
-  readonly nodeId: string | null;
+  readonly target: { readonly entityType: string; readonly entityId: string };
+  readonly anchor?: Record<string, unknown> | null;
   readonly externalThreadId: string;
   readonly status: string;
 }
@@ -122,8 +122,7 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
             },
             body: JSON.stringify({
               clientId: `cli_e2e_${unique}`,
-              minProtocolVersion: 1,
-              maxProtocolVersion: 1,
+              protocolVersion: 2,
               mutations: [
                 {
                   mutationId: `mut_e2e_${unique}`,
@@ -385,14 +384,15 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
     const nodeC = nodeCRes.body.node;
 
     const binding = await seeder.createBinding<ThreadBindingDto>({
-      documentId: doc.id,
-      nodeId: nodeB.id,
+      target: { entityType: "outline_node", entityId: nodeB.id },
+      spaceId: "spc_research",
       adeKind: "bb",
       externalThreadId: `thr_outline_keep_${suffix}`,
       title: `Preserve Binding ${suffix}`,
       status: "running",
     });
-    expect(binding.nodeId).toBe(nodeB.id);
+    expect(binding.target.entityType).toBe("outline_node");
+    expect(binding.target.entityId).toBe(nodeB.id);
 
     await page.goto(`/docs/${doc.id}`);
     const outliner = page.locator(".inkade-pm-outliner .ProseMirror");
@@ -486,12 +486,13 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
     const bindingsRes = await apiJson<{ bindings: ThreadBindingDto[] }>(
       request,
       "GET",
-      `/api/v1/thread-bindings?documentId=${encodeURIComponent(doc.id)}`,
+      `/api/v1/thread-bindings?targetType=outline_node&targetId=${encodeURIComponent(nodeB.id)}`,
     );
     expect(bindingsRes.status).toBe(200);
     const persistedBinding = bindingsRes.body.bindings.find((b) => b.id === binding.id);
     expect(persistedBinding).toBeDefined();
-    expect(persistedBinding?.nodeId).toBe(nodeB.id);
+    expect(persistedBinding?.target.entityType).toBe("outline_node");
+    expect(persistedBinding?.target.entityId).toBe(nodeB.id);
   });
 
   test("4. Embed readonly=1 emits zero PATCH requests on typing and rejects single-use embedTicket replay", async ({

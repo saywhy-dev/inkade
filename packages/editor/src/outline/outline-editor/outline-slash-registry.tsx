@@ -26,7 +26,7 @@ import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { findNoteInItem } from "./pm-helpers.ts";
 import type { ActiveTrigger, OutlineLatestState, SlashCommandOption } from "./types.ts";
 
-export const OUTLINE_SLASH_COMMAND_DEFS = [
+const OUTLINE_SLASH_COMMAND_DEFS = [
   {
     id: "todo",
     labelKey: "outline.slashTodoLabel",

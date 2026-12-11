@@ -80,7 +80,7 @@ export const CREATED_ENTITY_ACTIONS: ReadonlySet<string> = new Set([
   "entity_comment.create",
 ]);
 
-export const REVERSIBLE_SPACE_CREATE_ACTIONS: ReadonlySet<string> = new Set([
+const REVERSIBLE_SPACE_CREATE_ACTIONS: ReadonlySet<string> = new Set([
   "import.space.create",
   "space.create",
   "ensure_space_path",

@@ -11,7 +11,7 @@ export interface SeededMobileSmokeFixtures {
   readonly outlineId: string;
   readonly inboxDocId: string;
   readonly dailyDocId: string;
-  readonly highlightId: string;
+  readonly commentId: string;
   readonly threadBindingId: string;
   readonly secondWorkspaceId: string;
   readonly secondWorkspaceName: string;
@@ -103,20 +103,25 @@ async function seedDocumentsAndHighlights(baseUrl: string, spaceId: string) {
     changeSummary: "Record v2 revision for mobile E2E inspection",
   });
 
-  const highlight = (
-    await apiJson<{ readonly highlight: { readonly id: string } }>(
+  const comment = (
+    await apiJson<{ readonly comment: { readonly id: string } }>(
       baseUrl,
       "POST",
-      `/api/v1/documents/${encodeURIComponent(article.id)}/highlights`,
+      "/api/v1/comments",
       {
-        quote: "Mobile Editor Bridge",
-        prefixContext: "Revision v2: The **",
-        suffixContext: "** synchronizes React Native",
+        targetType: "document",
+        targetId: article.id,
+        anchorKind: "text_quote",
+        anchor: {
+          quote: "Mobile Editor Bridge",
+          prefixContext: "Revision v2: The **",
+          suffixContext: "** synchronizes React Native",
+        },
         color: "amber",
-        noteMarkdown: "Anchored highlight verified during Android smoke pass.",
+        bodyMarkdown: "Anchored highlight verified during Android smoke pass.",
       },
     )
-  ).highlight;
+  ).comment;
 
   const outline = (
     await apiJson<{ readonly document: { readonly id: string } }>(baseUrl, "POST", "/api/v1/documents", {
@@ -149,7 +154,7 @@ async function seedDocumentsAndHighlights(baseUrl: string, spaceId: string) {
     })
   ).document;
 
-  return { articleId: article.id, articleTitle, highlightId: highlight.id, outlineId: outline.id, inboxDocId: inboxDoc.id };
+  return { articleId: article.id, articleTitle, commentId: comment.id, outlineId: outline.id, inboxDocId: inboxDoc.id };
 }
 
 async function seedWorkspaceFixtures(baseUrl: string): Promise<SeededMobileSmokeFixtures> {
@@ -166,11 +171,13 @@ async function seedWorkspaceFixtures(baseUrl: string): Promise<SeededMobileSmoke
   const docs = await seedDocumentsAndHighlights(baseUrl, customSpaceId);
 
   await apiJson(baseUrl, "POST", "/api/v1/tasks", {
+    spaceId: customSpaceId,
     title: "Review Android E2E smoke report",
     scheduledDate: todayDate,
     priority: "p1",
   });
   await apiJson(baseUrl, "POST", "/api/v1/tasks", {
+    spaceId: customSpaceId,
     title: "Audit iOS Simulator release bundle",
     priority: "p2",
   });
@@ -189,7 +196,7 @@ async function seedWorkspaceFixtures(baseUrl: string): Promise<SeededMobileSmoke
 
   const threadBindingId = (
     await apiJson<{ readonly binding: { readonly id: string } }>(baseUrl, "POST", "/api/v1/thread-bindings", {
-      documentId: docs.articleId,
+      target: { entityType: "document", entityId: docs.articleId },
       adeKind: "codex",
       externalThreadId: "thr_android_smoke_01",
       title: "Mobile E2E Architecture Review",

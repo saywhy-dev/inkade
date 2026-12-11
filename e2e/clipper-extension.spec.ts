@@ -306,19 +306,24 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       expect(clippedDoc.contentMarkdown).toContain("clipperVersion");
       const docId = clippedDoc.id;
 
-      // 6. Create a persisted W3C highlight and verify Shadow DOM overlay renders on page reload
-      const hlRes = await apiJson<{ readonly highlight: { readonly id: string } }>(
+      // 6. Create a persisted W3C entity comment highlight and verify Shadow DOM overlay renders on page reload
+      const hlRes = await apiJson<{ readonly comment: { readonly id: string } }>(
         request,
         "POST",
-        `/api/v1/documents/${docId}/highlights`,
+        "/api/v1/comments",
         {
           token: rawToken,
           data: {
-            quote: highlightQuote,
-            prefixContext: "clean HTML semantics into local-first Markdown documents.",
-            suffixContext: "",
+            targetType: "document",
+            targetId: docId,
+            anchorKind: "text_quote",
+            anchor: {
+              quote: highlightQuote,
+              prefixContext: "clean HTML semantics into local-first Markdown documents.",
+              suffixContext: "",
+            },
             color: "amber",
-            noteMarkdown: "Playwright extension verification note",
+            bodyMarkdown: "Playwright extension verification note",
           },
         },
       );

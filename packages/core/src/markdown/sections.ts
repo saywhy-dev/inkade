@@ -71,7 +71,7 @@ export function buildSectionIndexFromTree(
   return entries;
 }
 
-export function buildSectionIndex(markdown: string): InternalSectionEntry[] {
+function buildSectionIndex(markdown: string): InternalSectionEntry[] {
   const tree = parseAst(markdown);
   return buildSectionIndexFromTree(tree, markdown.length);
 }

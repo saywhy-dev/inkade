@@ -96,7 +96,7 @@ export interface AliasRow {
   readonly canonical_entity_id: string;
 }
 
-export function normalizeBlobBytes(raw: unknown): Uint8Array {
+function normalizeBlobBytes(raw: unknown): Uint8Array {
   if (raw instanceof Uint8Array) {
     return new Uint8Array(raw);
   }

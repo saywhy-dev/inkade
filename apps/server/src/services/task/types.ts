@@ -5,6 +5,7 @@ import {
   type AdeThreadBinding,
   type ContentTrustTier,
   type EntityRef,
+  type AuditUndoPayload,
   type InkadeEntityChangeAction,
   type Space,
   type SpaceId,
@@ -214,6 +215,38 @@ export function publishTaskEvent(
   });
 }
 
+/** Builds a strict schema-valid `task_restore` undo snapshot from a pre-mutation task record. */
+export function buildTaskRestoreUndoPayload(before: TaskRecord): AuditUndoPayload {
+  return {
+    kind: "task_restore",
+    taskId: before.id,
+    spaceId: before.spaceId,
+    priorTrashedAt: before.trashedAt,
+    priorFields: {
+      title: before.title,
+      ...(before.descriptionMarkdown.length <= 32_768
+        ? { descriptionMarkdown: before.descriptionMarkdown }
+        : {}),
+      statusId: before.statusId,
+      priority: before.priority,
+      projectId: before.projectId,
+      milestoneId: before.milestoneId,
+      scheduledDate: before.scheduledDate,
+      dueDate: before.dueDate,
+      assigneeId: before.assigneeId,
+      version: before.version,
+    },
+  };
+}
+
+/** Builds a schema-valid `task_delete` undo payload for newly created tasks. */
+export function buildTaskDeleteUndoPayload(taskId: TaskId): AuditUndoPayload {
+  return {
+    kind: "task_delete",
+    taskId,
+  };
+}
+
 export async function recordTaskAudit(
   deps: TaskServiceDeps,
   principal: Principal,
@@ -221,20 +254,44 @@ export async function recordTaskAudit(
     readonly action: string;
     readonly spaceId: SpaceId | null;
     readonly summary: string;
+    readonly entityId?: TaskId | undefined;
+    readonly entityVersionBefore?: number | null | undefined;
+    readonly entityVersionAfter?: number | null | undefined;
     readonly reversible?: boolean | undefined;
+    readonly undoPayload?: AuditUndoPayload | null | undefined;
+    readonly recordImmediately?: boolean | undefined;
   },
   ctx?: ExecutionContext,
 ): Promise<void> {
-  await deps.auditService?.captureOrRecord(
+  if (!deps.auditService || ctx?.suppressAudit) return;
+  const resource = options.entityId ? `task:${options.entityId}` : "task";
+  const payload = {
+    action: options.action,
+    resource,
+    spaceId: options.spaceId,
+    summary: options.summary,
+    ...(options.entityId !== undefined
+      ? { entityType: "task" as const, entityId: options.entityId }
+      : {}),
+    ...(options.entityVersionBefore !== undefined
+      ? { entityVersionBefore: options.entityVersionBefore }
+      : {}),
+    ...(options.entityVersionAfter !== undefined
+      ? { entityVersionAfter: options.entityVersionAfter }
+      : {}),
+    ...(options.reversible !== undefined ? { reversible: options.reversible } : {}),
+    ...(options.undoPayload !== undefined ? { undoPayload: options.undoPayload } : {}),
+  };
+  if (options.recordImmediately || ctx?.auditSink?.recorded) {
+    await deps.auditService.recordCapturedEvent(principal, payload, ctx);
+    return;
+  }
+  await deps.auditService.captureOrRecord(
     principal,
     {
       fallbackAction: options.action,
-      fallbackResource: "task",
-      action: options.action,
-      resource: "task",
-      spaceId: options.spaceId,
-      summary: options.summary,
-      ...(options.reversible !== undefined ? { reversible: options.reversible } : {}),
+      fallbackResource: resource,
+      ...payload,
     },
     ctx,
   );

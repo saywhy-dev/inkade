@@ -10,7 +10,8 @@ import {
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { readReplicaTask, readReplicaTasks } from "../replica/replica-tasks.ts";
+import { syncTaskCachesFromReplica } from "../replica/replica-cache-sync.ts";
+import { readReplicaTask } from "../replica/replica-tasks.ts";
 import {
   resolveDefaultTaskStatusId,
   resolveWorkspaceId,
@@ -27,11 +28,7 @@ export async function syncTaskListCaches(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore | null,
 ): Promise<void> {
-  if (!replicaStore) return;
-  const tasks = await readReplicaTasks(replicaStore);
-  if (tasks !== null) {
-    queryClient.setQueryData(inkadeQueryKeys.tasks({}), tasks);
-  }
+  await syncTaskCachesFromReplica(queryClient, replicaStore);
 }
 
 export async function buildOptimisticTaskRecord(

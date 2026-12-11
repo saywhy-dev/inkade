@@ -5,7 +5,7 @@ import {
   type EmbedHostWindowLike,
   type EmbedIframeLike,
   type EmbedMessageEventLike,
-} from "./embed-host.ts";
+} from "./embed.ts";
 import { jsonResponse, makeTestEventBase, waitForCondition } from "./test-helpers.ts";
 
 function createMockHostHarness(origin = "https://inkade.example") {

@@ -1,18 +1,6 @@
 import { isNodeRangeSelection } from "@tiptap/extension-node-range";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import type { TriggerMatch } from "../types.ts";
-
-export function triggersEqual(a: TriggerMatch | null, b: TriggerMatch | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    a.kind === b.kind &&
-    a.query === b.query &&
-    a.rangeFrom === b.rangeFrom &&
-    a.rangeTo === b.rangeTo
-  );
-}
 
 /**
  * Syncs native DOM text selection back to ProseMirror on mouseup when not marquee-dragging,

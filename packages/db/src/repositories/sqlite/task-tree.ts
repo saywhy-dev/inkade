@@ -21,7 +21,7 @@ import {
 import { collectTaskSubtreeRowsSync, findWorkflowStateByCategorySync } from "./task-queries.ts";
 import { ensureWorkspaceDefaultStatesSync } from "./workflow-state.repo.ts";
 
-export const MAX_TASK_TREE_DEPTH = 64;
+const MAX_TASK_TREE_DEPTH = 64;
 const DEFAULT_WORKSPACE_KEY_PREFIX = "TSK";
 const WORKSPACE_COUNTER_SCOPE_KEY = "ws";
 

@@ -1,6 +1,10 @@
 import type {
+  AttachmentId,
+  AttachmentRecord,
   CommentAnchorKind,
+  CommentColor,
   CommentStatus,
+  EntityAttachmentRecord,
   EntityCommentListItem,
   EntityCommentRecord,
   EntityLinkRecord,
@@ -18,6 +22,8 @@ import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   compareLexicalAsc,
   compareLexicalDesc,
+  isStoredAttachmentRecord,
+  isStoredEntityAttachmentRecord,
   isStoredEntityCommentRecord,
   isStoredEntityLinkRecord,
   isStoredEntityPropertySchemaRecord,
@@ -32,8 +38,22 @@ export interface ReadReplicaEntityCommentsFilter {
   readonly spaceId?: SpaceId | undefined;
   readonly anchorKind?: CommentAnchorKind | undefined;
   readonly status?: CommentStatus | "all" | undefined;
+  readonly color?: CommentColor | undefined;
+  readonly query?: string | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
+}
+
+export interface ReadReplicaAttachmentsFilter {
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly orphanOnly?: boolean | undefined;
+}
+
+export interface ReadReplicaEntityAttachmentsFilter {
+  readonly entityType?: EntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly attachmentId?: AttachmentId | undefined;
 }
 
 export interface ReadReplicaProjectsParams {
@@ -83,6 +103,12 @@ export async function readReplicaEntityComments(
     if (filter.targetId !== undefined && comment.targetId !== filter.targetId) continue;
     if (filter.anchorKind !== undefined && comment.anchorKind !== filter.anchorKind) continue;
     if (filter.status && filter.status !== "all" && comment.status !== filter.status) continue;
+    if (filter.color !== undefined && comment.color !== filter.color) continue;
+    if (filter.query?.trim()) {
+      const needle = filter.query.trim().toLowerCase();
+      const hay = `${comment.bodyMarkdown}\n${comment.anchor?.quote ?? ""}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+    }
     comments.push(comment);
   }
   const sorted = [...comments].sort((a, b) => {
@@ -156,6 +182,80 @@ export async function readReplicaEntityLinks(
     links.push(link);
   }
   return [...links].sort((a, b) => compareLexicalDesc(a.updatedAt, b.updatedAt) || compareLexicalAsc(a.id, b.id));
+}
+
+/** Reads non-deleted `entity_attachment` bindings from `replicaStore` matching `filter`. */
+export async function readReplicaEntityAttachments(
+  replicaStore: LocalReplicaStore,
+  filter: ReadReplicaEntityAttachmentsFilter = {},
+): Promise<EntityAttachmentRecord[]> {
+  const scopeRootType = filter.entityType ? toReplicaSyncEntityType(filter.entityType) : null;
+  const scopeFilter =
+    scopeRootType && filter.entityId
+      ? { scopeRootType, scopeRootId: filter.entityId }
+      : undefined;
+  const entities = await replicaStore.listEntities("entity_attachment", scopeFilter);
+  const bindings: EntityAttachmentRecord[] = [];
+  for (const entity of entities) {
+    if (!isStoredEntityAttachmentRecord(entity.data)) continue;
+    const binding = entity.data;
+    if (binding.deletedAt !== null) continue;
+    if (filter.entityType !== undefined && binding.entityType !== filter.entityType) continue;
+    if (filter.entityId !== undefined && binding.entityId !== filter.entityId) continue;
+    if (filter.attachmentId !== undefined && binding.attachmentId !== filter.attachmentId) continue;
+    bindings.push(binding);
+  }
+  return [...bindings].sort(
+    (a, b) => compareLexicalAsc(a.createdAt, b.createdAt) || compareLexicalAsc(a.id, b.id),
+  );
+}
+
+/** Projects `AttachmentRecord` items from `entity_attachment` + `attachment_meta` in `replicaStore`. */
+export async function readReplicaAttachments(
+  replicaStore: LocalReplicaStore,
+  filter: ReadReplicaAttachmentsFilter = {},
+  fallbackById?: ReadonlyMap<AttachmentId, AttachmentRecord>,
+): Promise<AttachmentRecord[]> {
+  if (filter.entityType !== undefined && filter.entityId !== undefined) {
+    const bindings = await readReplicaEntityAttachments(replicaStore, {
+      entityType: filter.entityType,
+      entityId: filter.entityId,
+    });
+    const seenIds = new Set<AttachmentId>();
+    const items: AttachmentRecord[] = [];
+    for (const binding of bindings) {
+      if (seenIds.has(binding.attachmentId)) continue;
+      seenIds.add(binding.attachmentId);
+      const metaEntity = await replicaStore.getEntity("attachment_meta", binding.attachmentId);
+      const record =
+        metaEntity && isStoredAttachmentRecord(metaEntity.data)
+          ? metaEntity.data
+          : fallbackById?.get(binding.attachmentId);
+      if (record) items.push(record);
+    }
+    return items;
+  }
+
+  const [metaEntities, allBindings] = await Promise.all([
+    replicaStore.listEntities("attachment_meta"),
+    filter.orphanOnly ? readReplicaEntityAttachments(replicaStore, {}) : Promise.resolve([]),
+  ]);
+  const boundIds = new Set(allBindings.map((b) => b.attachmentId));
+  const byId = new Map<AttachmentId, AttachmentRecord>();
+  for (const entity of metaEntities) {
+    if (!isStoredAttachmentRecord(entity.data)) continue;
+    if (filter.orphanOnly && boundIds.has(entity.data.id)) continue;
+    byId.set(entity.data.id, entity.data);
+  }
+  if (fallbackById) {
+    for (const [id, record] of fallbackById) {
+      if (filter.orphanOnly && boundIds.has(id)) continue;
+      if (!byId.has(id)) byId.set(id, record);
+    }
+  }
+  return [...byId.values()].sort(
+    (a, b) => compareLexicalDesc(a.createdAt, b.createdAt) || compareLexicalAsc(a.id, b.id),
+  );
 }
 
 export async function readReplicaPropertySchemas(

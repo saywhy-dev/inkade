@@ -200,7 +200,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     const highlightPanel = page.locator('[data-slot="editor-bubble-highlight-panel"]');
     await expect(highlightPanel).toBeVisible();
     await highlightPanel.getByRole("button", { name: "琥珀高亮" }).click();
-    await expect(pm.locator("mark[data-highlight-id]").first()).toBeVisible();
+    await expect(pm.locator("mark[data-comment-id]").first()).toBeVisible();
 
     // Table column-resize hover must show resize handle without spawning vertical/horizontal scrollbars
     const secondHeader = pm.locator("table th").nth(1);
@@ -565,12 +565,24 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     });
     const sourceId = sourceDoc.id;
 
-    // Seed two highlights inside the SAME text node to verify reverse-offset DOM wrapping
-    await apiJson(request, "POST", `/api/v1/documents/${targetId}/highlights`, {
-      data: { quote: "第一处待高亮短语", color: "amber", prefixContext: "", suffixContext: "" },
+    // Seed two comments inside the SAME text node to verify reverse-offset DOM wrapping
+    await apiJson(request, "POST", "/api/v1/comments", {
+      data: {
+        targetType: "document",
+        targetId,
+        anchorKind: "text_quote",
+        anchor: { quote: "第一处待高亮短语", prefixContext: "", suffixContext: "" },
+        color: "amber",
+      },
     });
-    await apiJson(request, "POST", `/api/v1/documents/${targetId}/highlights`, {
-      data: { quote: "同段落第二处待高亮短语", color: "emerald", prefixContext: "", suffixContext: "" },
+    await apiJson(request, "POST", "/api/v1/comments", {
+      data: {
+        targetType: "document",
+        targetId,
+        anchorKind: "text_quote",
+        anchor: { quote: "同段落第二处待高亮短语", prefixContext: "", suffixContext: "" },
+        color: "emerald",
+      },
     });
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -585,8 +597,8 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await enterReadingMode();
     const prose = page.locator(".inkade-prose");
     await expect(prose.locator("mark[data-inkade-mark='true']", { hasText: "源码高亮语法" })).toBeVisible();
-    await expect(prose.locator("mark[data-highlight-id]", { hasText: "第一处待高亮短语" })).toBeVisible();
-    await expect(prose.locator("mark[data-highlight-id]", { hasText: "同段落第二处待高亮短语" })).toBeVisible();
+    await expect(prose.locator("mark[data-comment-id]", { hasText: "第一处待高亮短语" })).toBeVisible();
+    await expect(prose.locator("mark[data-comment-id]", { hasText: "同段落第二处待高亮短语" })).toBeVisible();
 
     // Open Reader reading preferences popover via document overflow menu -> verify shared TypographySettingsPanel renders inside PopoverPopup with zero horizontal overflow
     await page.getByRole("button", { name: "更多文档操作" }).click();

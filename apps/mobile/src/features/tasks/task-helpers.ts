@@ -24,7 +24,6 @@ import {
 export {
   classifyTaskDateTone,
   getTaskEffectiveDate,
-  getTaskProjectionRowKey as getMobileTaskRowKey,
   isTaskOverdue,
   type TaskDateVisualTone,
   type TaskProjectionItem,

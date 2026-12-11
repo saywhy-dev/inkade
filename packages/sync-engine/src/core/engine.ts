@@ -173,9 +173,10 @@ export class SyncEngine {
     bufferLocalDraftContent(this.ctx, this.pendingLocalDrafts, this.timers, input);
   }
 
-  /** Immediately drains all debounced local drafts into the strict outbox store. */
+  /** Immediately drains all debounced local drafts and awaits in-flight outbox writes cleanly. */
   async flushLocalDraftsNow(): Promise<void> {
     await drainLocalDraftsToOutbox(this.ctx, this.pendingLocalDrafts, this.timers);
+    await this.outboxOpTail;
   }
 
   /** Stages an offline attachment blob with deterministic `att_<ulid>` ID and SHA-256. */

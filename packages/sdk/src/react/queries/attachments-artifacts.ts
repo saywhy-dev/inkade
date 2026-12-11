@@ -1,16 +1,27 @@
-import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import type {
-  AttachmentRecord,
-  DocumentArtifact,
-  DocumentArtifactId,
-  DocumentArtifactSummary,
-  DocumentId,
-  EntityType,
-  SandboxRuntimeConfigStatus,
+import {
+  queryOptions,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import {
+  isPlainRecord,
+  type AttachmentId,
+  type AttachmentRecord,
+  type DocumentArtifact,
+  type DocumentArtifactId,
+  type DocumentArtifactSummary,
+  type DocumentId,
+  type EntityType,
+  type SandboxRuntimeConfigStatus,
 } from "@inkade/core";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { useInkadeClient } from "../provider.tsx";
+import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
+import { readReplicaAttachments, isStoredAttachmentRecord } from "../replica/replica-readers.ts";
+import { executeQueryWithReplicaFallback, requireInkadeClient } from "../replica/replica-fallback.ts";
+import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const attachmentsArtifactsQueryOptions = {
@@ -50,6 +61,79 @@ export const attachmentsArtifactsQueryOptions = {
     }),
 };
 
+function findCachedAttachmentById(
+  queryClient: QueryClient,
+  attachmentId: AttachmentId,
+): AttachmentRecord | undefined {
+  for (const q of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.attachmentsPrefix() })) {
+    const data = q.state.data;
+    if (!Array.isArray(data)) continue;
+    for (const item of data) {
+      if (isPlainRecord(item) && item.id === attachmentId && isStoredAttachmentRecord(item)) {
+        return item;
+      }
+    }
+  }
+  return undefined;
+}
+
+async function mergePendingOutboxAttachments(
+  remote: readonly AttachmentRecord[],
+  filter: {
+    readonly entityType?: EntityType | undefined;
+    readonly entityId?: string | undefined;
+    readonly orphanOnly?: boolean | undefined;
+  },
+  syncCtx: SyncEngineContextValue | null,
+  queryClient: QueryClient,
+): Promise<readonly AttachmentRecord[]> {
+  if (!filter.entityType || !filter.entityId || !syncCtx?.outboxStore) return remote;
+  const pending = await syncCtx.outboxStore.listMutations({ status: ["pending", "in_flight"] });
+  if (pending.length === 0) return remote;
+
+  const toAdd = new Set<AttachmentId>();
+  const toRemove = new Set<AttachmentId>();
+  for (const mutation of pending) {
+    const op = mutation.op;
+    if (
+      op.kind === "attachment.bind_entity" &&
+      op.targetType === filter.entityType &&
+      op.targetId === filter.entityId
+    ) {
+      toAdd.add(op.attachmentId);
+      toRemove.delete(op.attachmentId);
+    } else if (
+      op.kind === "attachment.unbind_entity" &&
+      op.targetType === filter.entityType &&
+      op.targetId === filter.entityId
+    ) {
+      toAdd.delete(op.attachmentId);
+      toRemove.add(op.attachmentId);
+    }
+  }
+  if (toAdd.size === 0 && toRemove.size === 0) return remote;
+
+  const merged = remote.filter((att) => !toRemove.has(att.id));
+  const presentIds = new Set(merged.map((att) => att.id));
+  for (const attId of toAdd) {
+    if (presentIds.has(attId)) continue;
+    const replicaEntity = syncCtx.replicaStore
+      ? await syncCtx.replicaStore.getEntity("attachment_meta", attId)
+      : null;
+    const candidate =
+      replicaEntity && isStoredAttachmentRecord(replicaEntity.data)
+        ? replicaEntity.data
+        : findCachedAttachmentById(queryClient, attId);
+    if (candidate) {
+      merged.push(candidate);
+      presentIds.add(candidate.id);
+    }
+  }
+  return merged;
+}
+
 export function useInkadeAttachments(
   filter: {
     readonly entityType?: EntityType | undefined;
@@ -58,9 +142,29 @@ export function useInkadeAttachments(
   } = {},
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly AttachmentRecord[]> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+  const normalizedFilter = {
+    ...(filter.entityType !== undefined ? { entityType: filter.entityType } : {}),
+    ...(filter.entityId !== undefined ? { entityId: filter.entityId } : {}),
+    ...(filter.orphanOnly !== undefined ? { orphanOnly: filter.orphanOnly } : {}),
+  };
   return useQuery({
-    ...attachmentsArtifactsQueryOptions.attachments(client, filter),
+    queryKey: inkadeQueryKeys.attachments(normalizedFilter),
+    queryFn: () =>
+      executeQueryWithReplicaFallback({
+        syncCtx,
+        fetchRemote: async () => {
+          const remote = await requireInkadeClient(client).attachments.list(filter);
+          return mergePendingOutboxAttachments(remote, normalizedFilter, syncCtx, queryClient);
+        },
+        readReplica: (replicaStore) => readReplicaAttachments(replicaStore, normalizedFilter),
+      }),
     ...applyBaseOptions(options),
   });
 }

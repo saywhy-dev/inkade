@@ -45,35 +45,49 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
       tags: ["primitives", `topic-${suffix}`],
     });
 
-    const hl1Res = await apiJson<{ highlight: { id: string } }>(
+    const hl1Res = await apiJson<{ comment: { id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${doc1Id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          quote: `${sharedTerm} 采用 SQLite WAL 与本地增量同步队列`,
-          noteMarkdown: "补充断网恢复测试边界",
+          targetType: "document",
+          targetId: doc1Id,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: `${sharedTerm} 采用 SQLite WAL 与本地增量同步队列`,
+            prefixContext: "",
+            suffixContext: "",
+          },
+          bodyMarkdown: "补充断网恢复测试边界",
           color: "amber",
         },
       },
     );
     expect(hl1Res.status).toBe(201);
-    const hl1Id = hl1Res.body.highlight.id;
+    const hl1Id = hl1Res.body.comment.id;
 
-    const hl2Res = await apiJson<{ highlight: { id: string } }>(
+    const hl2Res = await apiJson<{ comment: { id: string } }>(
       request,
       "POST",
-      `/api/v1/documents/${doc1Id}/highlights`,
+      "/api/v1/comments",
       {
         data: {
-          quote: `${sharedTerm} 在跨文档引用和划线聚合中的作用域隔离原则`,
-          noteMarkdown: "确认只读 token fail-closed",
-          color: "blue",
+          targetType: "document",
+          targetId: doc1Id,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: `${sharedTerm} 在跨文档引用和划线聚合中的作用域隔离原则`,
+            prefixContext: "",
+            suffixContext: "",
+          },
+          bodyMarkdown: "确认只读 token fail-closed",
+          color: "sky",
         },
       },
     );
     expect(hl2Res.status).toBe(201);
-    const hl2Id = hl2Res.body.highlight.id;
+    const hl2Id = hl2Res.body.comment.id;
 
     // 1. G1 Batch Marginalia (real copy feedback + send menu) + G4 Quiet Contextual Resurfacing
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -148,7 +162,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     }
     await expect(strictSwitch).toHaveAttribute("aria-checked", "true");
     await expect(page.locator('[data-testid="ask-depth-control"]')).toBeVisible();
-    await expect(page.locator('[data-testid="ask-highlight-scope-badge"]')).toBeVisible();
+    await expect(page.locator('[data-testid="ask-comment-scope-badge"]')).toBeVisible();
 
     const synthesisTemplates = page.locator('[data-testid="ask-synthesis-templates"]');
     await expect(synthesisTemplates).toBeVisible();
@@ -164,10 +178,13 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     expect(askRes.status(), await askRes.text()).toBe(200);
     const askReqPayload = askRes.request().postDataJSON() as {
       readonly strictGrounded?: boolean;
-      readonly highlightIds?: readonly string[];
+      readonly context?: {
+        readonly entities?: ReadonlyArray<{ readonly entityType: string; readonly entityId: string }>;
+      };
     };
     expect(askReqPayload.strictGrounded).toBe(true);
-    expect(askReqPayload.highlightIds).toEqual(expect.arrayContaining([hl1Id, hl2Id]));
+    const selectedEntityIds = (askReqPayload.context?.entities ?? []).map((e) => e.entityId);
+    expect(selectedEntityIds).toEqual(expect.arrayContaining([hl1Id, hl2Id]));
     const askResText = (await askRes.body()).toString("utf8");
     expect(askResText.length).toBeGreaterThan(0);
     expect(askResText).toContain(doc1Id);
@@ -217,7 +234,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
           name: `透明预算包-${suffix}`,
           description: "验证预算进度条与逐文档拆解",
           rules: {
-            pinnedDocIds: [dup1Id],
+            pinnedEntities: [{ entityType: "document", entityId: dup1Id }],
             excludeSystem: true,
           },
         },
@@ -248,7 +265,10 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     const patchPackRes = await apiJson(request, "PATCH", `/api/v1/context-packs/${packId}`, {
       data: {
         rules: {
-          pinnedDocIds: [dup1Id, dup2Id],
+          pinnedEntities: [
+            { entityType: "document", entityId: dup1Id },
+            { entityType: "document", entityId: dup2Id },
+          ],
           excludeSystem: true,
         },
       },

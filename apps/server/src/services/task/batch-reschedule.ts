@@ -17,6 +17,7 @@ import {
   loadAuthorizedTask,
 } from "../scope-guard.ts";
 import {
+  buildTaskRestoreUndoPayload,
   publishTaskEvent,
   recordTaskAudit,
   type TaskBatchUpdateResult,
@@ -69,21 +70,45 @@ export async function batchUpdateTasksOp(
   }
 
   const pushdown = buildEntityScopePushdown(principal, allSpaces, "task");
+  const beforeById = new Map(authorizedTasks.map((t) => [t.id, t]));
   const updated = await deps.tx.runInTx(() =>
     deps.taskRepo.batchUpdateTasks(principal.workspaceId, parsed, pushdown.filter),
   );
 
-  await recordTaskAudit(
-    deps,
-    principal,
-    {
-      action: "task.batch_update",
-      spaceId: authorizedTasks[0]?.spaceId ?? null,
-      summary: `Batch update ${updated.length} task(s)`,
-      reversible: true,
-    },
-    ctx,
-  );
+  if (updated.length === 0) {
+    await recordTaskAudit(
+      deps,
+      principal,
+      {
+        action: "task.batch_update",
+        spaceId: authorizedTasks[0]?.spaceId ?? null,
+        summary: "Batch update 0 task(s)",
+        reversible: false,
+      },
+      ctx,
+    );
+  } else {
+    const recordImmediately = updated.length > 1;
+    for (const after of updated) {
+      const before = beforeById.get(after.id);
+      await recordTaskAudit(
+        deps,
+        principal,
+        {
+          action: "task.batch_update",
+          spaceId: after.spaceId,
+          summary: `Batch update task ${after.taskKey ?? after.id}`,
+          entityId: after.id,
+          entityVersionBefore: before?.version ?? null,
+          entityVersionAfter: after.version,
+          reversible: before !== undefined,
+          ...(before ? { undoPayload: buildTaskRestoreUndoPayload(before) } : {}),
+          ...(recordImmediately ? { recordImmediately: true } : {}),
+        },
+        ctx,
+      );
+    }
+  }
 
   if (!ctx?.suppressSse) {
     for (const task of updated) {
@@ -101,7 +126,7 @@ export async function rescheduleTaskOp(
 ): Promise<TaskRecord> {
   assertNonEmptyWritePrincipal(principal, "reschedule task");
   const parsed = rescheduleTaskInputSchema.parse(rawInput);
-  await loadAuthorizedTask(
+  const { task: before } = await loadAuthorizedTask(
     { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
     principal,
     parsed.taskId,
@@ -117,7 +142,11 @@ export async function rescheduleTaskOp(
       action: "task.reschedule",
       spaceId: updated.spaceId,
       summary: `Reschedule task ${updated.taskKey ?? updated.id}`,
+      entityId: updated.id,
+      entityVersionBefore: before.version,
+      entityVersionAfter: updated.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(before),
     },
     ctx,
   );
@@ -144,13 +173,14 @@ export async function deleteTaskOp(
     { allowTrashed: hard },
   );
 
-  await deps.tx.runInTx(async () => {
+  const trashedTasks = await deps.tx.runInTx(async () => {
     if (hard) {
       await deps.taskRepo.hardDeleteTaskTree(principal.workspaceId, taskId);
-      return;
+      return [] as const;
     }
-    await deps.taskRepo.trashTaskTree(principal.workspaceId, taskId);
+    return deps.taskRepo.trashTaskTree(principal.workspaceId, taskId);
   });
+  const afterTask = trashedTasks.find((t) => t.id === taskId) ?? null;
 
   await recordTaskAudit(
     deps,
@@ -159,7 +189,11 @@ export async function deleteTaskOp(
       action: hard ? "task.hard_delete" : "task.trash",
       spaceId: task.spaceId,
       summary: `${hard ? "Hard delete" : "Trash"} task ${task.taskKey ?? task.id}`,
+      entityId: task.id,
+      entityVersionBefore: task.version,
+      entityVersionAfter: hard ? null : (afterTask?.version ?? task.version),
       reversible: !hard,
+      ...(!hard ? { undoPayload: buildTaskRestoreUndoPayload(task) } : {}),
     },
     ctx,
   );
@@ -177,7 +211,7 @@ export async function restoreTaskOp(
   ctx?: ExecutionContext,
 ): Promise<TaskRecord> {
   assertNonEmptyWritePrincipal(principal, "restore task");
-  await loadAuthorizedTask(
+  const { task: before } = await loadAuthorizedTask(
     { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
     principal,
     taskId,
@@ -194,7 +228,11 @@ export async function restoreTaskOp(
       action: "task.restore",
       spaceId: restored.spaceId,
       summary: `Restore task ${restored.taskKey ?? restored.id}`,
+      entityId: restored.id,
+      entityVersionBefore: before.version,
+      entityVersionAfter: restored.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(before),
     },
     ctx,
   );

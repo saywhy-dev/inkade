@@ -21,7 +21,7 @@ import {
  */
 const BlurTargetContext = createContext<NativeBlurTargetRef | null>(null);
 
-export function useNativeBlurTarget(): NativeBlurTargetRef | null {
+function useNativeBlurTarget(): NativeBlurTargetRef | null {
   return useContext(BlurTargetContext);
 }
 
@@ -296,7 +296,7 @@ export function NativeGlassSurface({
   children,
 }: NativeGlassSurfaceProps): React.ReactElement {
   const { theme } = useMobileTheme();
-  const contextBlurTarget = useContext(BlurTargetContext);
+  const contextBlurTarget = useNativeBlurTarget();
   const adapter = resolveNativeGlassAdapter();
 
   const resolvedRadius = theme.radii.pill === 0 ? 0 : (borderRadius ?? theme.radii.control);

@@ -190,6 +190,22 @@ test.describe("Outline, Daily & Global Tasks", () => {
     expect(createdTodo.status).toBe(201);
     seeder.trackOutlineNode(createdTodo.body.node.id);
 
+    const createdFocusTask = await apiJson<{ task: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_daily",
+          title: `${taskTitle} #e2e`,
+          scheduledDate: today,
+          tags: ["e2e"],
+        },
+      },
+    );
+    expect(createdFocusTask.status).toBe(201);
+    seeder.trackTask(createdFocusTask.body.task.id);
+
     const prevDate = shiftDateString(today, -2);
     const prevDaily = await apiJson<{ document: { id: string } }>(
       request,

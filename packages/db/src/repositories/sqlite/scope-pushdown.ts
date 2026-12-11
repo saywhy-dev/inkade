@@ -15,7 +15,7 @@ import { buildSqlVisibilityPushdown, buildVisibilityClause } from "./visibility-
 export { escapeSqlLike, toSqlLikePattern };
 
 /** Explicit Drizzle false predicate returned by callers when scope filters fail closed. */
-export const SQL_DENY_ALL: SQL = sql`0 = 1`;
+const SQL_DENY_ALL: SQL = sql`0 = 1`;
 
 export interface EntityScopePushdownFilter {
   readonly spaceId?: string | undefined;

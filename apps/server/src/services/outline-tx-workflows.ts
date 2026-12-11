@@ -20,7 +20,7 @@ import {
 } from "./outline/tx-helpers.ts";
 
 export type { OutlineTxActorOptions, OutlineTxRepos };
-export { rolloverUncheckedNodesInTx, restoreOutlineRevisionInTx, syncOutlineSideEffects };
+export { rolloverUncheckedNodesInTx, restoreOutlineRevisionInTx };
 
 export interface SyncMirrorClusterOptions {
   readonly actorType: ActorType;

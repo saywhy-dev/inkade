@@ -167,7 +167,7 @@ function useDocumentDetailWorkflowHooks({
  * "Keep mine" must submit exactly what the editor holds. `draftMarkdown` is fed by a 260 ms-debounced
  * editor emit, so resolving a conflict right after typing used to persist a version missing its tail.
  */
-export function resolveKeepMineMarkdown(
+function resolveKeepMineMarkdown(
   editorRef: React.RefObject<{ flushMarkdown(): string } | null>,
   draftMarkdown: string,
 ): string {

@@ -55,11 +55,11 @@ export interface BindingOpsDeps {
   readonly steerRateLimiter: SlidingWindowRateLimiter;
 }
 
-export function nodeIdForTarget(target: EntityRef): OutlineNodeId | null {
+function nodeIdForTarget(target: EntityRef): OutlineNodeId | null {
   return target.entityType === "outline_node" ? asOutlineNodeId(target.entityId) : null;
 }
 
-export async function withBindingNotFound<T>(bindingId: ThreadBindingId, run: () => Promise<T>): Promise<T> {
+async function withBindingNotFound<T>(bindingId: ThreadBindingId, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {

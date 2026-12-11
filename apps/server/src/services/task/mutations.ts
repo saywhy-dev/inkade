@@ -33,6 +33,8 @@ import {
 } from "../scope-guard.ts";
 import { reconcileTaskRecurrenceOnUpdate } from "./recurrence.ts";
 import {
+  buildTaskDeleteUndoPayload,
+  buildTaskRestoreUndoPayload,
   collectEffectiveCreateTags,
   isWorkflowStateAllowedForTask,
   pickApplicableWorkflowState,
@@ -355,7 +357,11 @@ export async function createTaskOp(
       action: "task.create",
       spaceId: created.spaceId,
       summary: `Create task ${created.taskKey ?? created.id}: ${created.title}`,
+      entityId: created.id,
+      entityVersionBefore: null,
+      entityVersionAfter: created.version,
       reversible: true,
+      undoPayload: buildTaskDeleteUndoPayload(created.id),
     },
     ctx,
   );
@@ -465,10 +471,33 @@ export async function updateTaskOp(
       action: "task.update",
       spaceId: result.task.spaceId,
       summary: `Update task ${result.task.taskKey ?? result.task.id}`,
+      entityId: result.task.id,
+      entityVersionBefore: existing.version,
+      entityVersionAfter: result.task.version,
       reversible: true,
+      undoPayload: buildTaskRestoreUndoPayload(existing),
+      ...(result.spawnedTask ? { recordImmediately: true } : {}),
     },
     ctx,
   );
+  if (result.spawnedTask) {
+    await recordTaskAudit(
+      deps,
+      principal,
+      {
+        action: "task.create",
+        spaceId: result.spawnedTask.spaceId,
+        summary: `Spawn recurring task ${result.spawnedTask.taskKey ?? result.spawnedTask.id}: ${result.spawnedTask.title}`,
+        entityId: result.spawnedTask.id,
+        entityVersionBefore: null,
+        entityVersionAfter: result.spawnedTask.version,
+        reversible: true,
+        undoPayload: buildTaskDeleteUndoPayload(result.spawnedTask.id),
+        recordImmediately: true,
+      },
+      ctx,
+    );
+  }
   if (!ctx?.suppressSse) {
     publishTaskEvent(deps, principal, "updated", result.task);
     if (result.spawnedTask) publishTaskEvent(deps, principal, "created", result.spawnedTask);

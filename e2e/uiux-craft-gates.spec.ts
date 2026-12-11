@@ -282,16 +282,27 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     const [createRes] = await Promise.all([
       page.waitForResponse(
         (res) =>
-          (res.url().includes("/api/v1/tasks") || res.url().includes("/api/v1/outline-nodes")) &&
+          (res.url().includes("/api/v1/tasks") ||
+            res.url().includes("/api/v1/outline-nodes") ||
+            res.url().includes("/api/v1/sync/push")) &&
           res.request().method() === "POST",
       ),
       dialog.locator('button[type="submit"]').click(),
     ]);
     expect([200, 201]).toContain(createRes.status());
     const createdBody = (await createRes.json().catch(() => null)) as
-      | { readonly node?: { readonly id?: string } }
+      | {
+          readonly task?: { readonly id?: string };
+          readonly node?: { readonly id?: string };
+          readonly results?: ReadonlyArray<{ readonly canonicalEntityId?: string }>;
+        }
       | null;
-    if (createdBody?.node?.id) {
+    const syncedTaskId = createdBody?.results?.[0]?.canonicalEntityId;
+    if (createdBody?.task?.id) {
+      seeder.trackTask(createdBody.task.id);
+    } else if (syncedTaskId?.startsWith("tsk_")) {
+      seeder.trackTask(syncedTaskId);
+    } else if (createdBody?.node?.id) {
       seeder.trackOutlineNode(createdBody.node.id);
     }
 
@@ -321,11 +332,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     });
     expect(createTaskRes.status()).toBe(201);
     const createdTask = (await createTaskRes.json()) as {
-      readonly node?: { readonly id?: string };
-      readonly document?: { readonly id?: string };
+      readonly task?: { readonly id?: string };
     };
-    if (createdTask.node?.id) seeder.trackOutlineNode(createdTask.node.id);
-    if (createdTask.document?.id) seeder.trackDocument(createdTask.document.id);
+    if (createdTask.task?.id) seeder.trackTask(createdTask.task.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoAndWaitReady(page, "/tasks", page.locator('[data-slot="task-item-card"]').first());
@@ -388,11 +397,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     });
     expect(createTaskRes.status()).toBe(201);
     const createdTask = (await createTaskRes.json()) as {
-      readonly node?: { readonly id?: string };
-      readonly document?: { readonly id?: string };
+      readonly task?: { readonly id?: string };
     };
-    if (createdTask.node?.id) seeder.trackOutlineNode(createdTask.node.id);
-    if (createdTask.document?.id) seeder.trackDocument(createdTask.document.id);
+    if (createdTask.task?.id) seeder.trackTask(createdTask.task.id);
 
     // Measure cold-load CLS on /tasks?view=agenda from initial paint
     await page.addInitScript(() => {

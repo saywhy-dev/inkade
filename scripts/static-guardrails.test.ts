@@ -1428,6 +1428,10 @@ describe("coverage-ratchet hardening (M0-03)", () => {
       "apps/server/src/services/scope-guard.ts",
       "apps/server/src/services/ask-service.ts",
       "apps/server/src/services/context-pack-service.ts",
+      "apps/server/src/services/task-service.ts",
+      "apps/server/src/services/project-service.ts",
+      "apps/server/src/services/guidance-service.ts",
+      "apps/server/src/services/entity-comment-service.ts",
     ]);
   });
 });

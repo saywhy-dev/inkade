@@ -36,7 +36,11 @@ export interface InboxTriageMutationsOptions {
 
 export interface TriageHelpers {
   readonly advanceSelectionIfActive: (removedItemId: string) => void;
-  readonly animateTriageExit: (itemId: string, docId?: DocumentId) => void;
+  readonly animateTriageExit: (
+    itemId: string,
+    docId?: DocumentId,
+    opts?: { readonly skipInvalidate?: boolean | undefined },
+  ) => void;
   readonly invalidateAllTriageQueries: (docId?: DocumentId) => void;
   readonly resolveDocItemId: (docId: DocumentId, fallbackPrefix?: "clip" | "rev") => string;
   readonly setSelectedItemId: (itemId: string | null) => void;
@@ -79,7 +83,7 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
       networkMode: "always",
       onSuccess: (updated, v) => {
         advanceSelectionIfActive(v.itemId);
-        animateTriageExit(v.itemId, updated.id);
+        animateTriageExit(v.itemId, updated.id, { skipInvalidate: Boolean(syncCtx?.engine) });
         inkadeNotifier.success(t("inbox.movedToSpace"), updated.title);
       },
       onError: (err) => inkadeNotifier.error(t("inbox.moveFailed"), err),
@@ -112,7 +116,7 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
       networkMode: "always",
       onSuccess: ({ updated, originalDoc }, v) => {
         advanceSelectionIfActive(v.itemId);
-        animateTriageExit(v.itemId, updated.id);
+        animateTriageExit(v.itemId, updated.id, { skipInvalidate: Boolean(syncCtx?.engine) });
         notifyWithUndo(
           t("inbox.archivedToast"),
           async () => {
@@ -121,7 +125,7 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
               spaceId: originalDoc.spaceId,
               triagePatch: { archived: originalDoc.triage?.archived ?? false },
             });
-            invalidateAllTriageQueries(originalDoc.id);
+            if (!syncCtx?.engine) invalidateAllTriageQueries(originalDoc.id);
             setSelectedItemId(v.itemId);
             inkadeNotifier.success(t("inbox.restoredClip"), originalDoc.title);
           },
@@ -140,6 +144,7 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
 
 function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
 
   const snoozeItemBase = useInkadeMutation<
@@ -167,7 +172,9 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
       onSuccess: ({ item, untilIso, prevSnoozedUntil, itemId }) => {
         ctx.setSnoozePopoverOpen(false);
         helpers.advanceSelectionIfActive(itemId);
-        if (isDocBackedInboxItem(item)) helpers.animateTriageExit(itemId, item.doc.id);
+        if (isDocBackedInboxItem(item)) {
+          helpers.animateTriageExit(itemId, item.doc.id, { skipInvalidate: Boolean(syncCtx?.engine) });
+        }
         const toastTitle = untilIso
           ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) })
           : t("inbox.wokenToast");
@@ -179,7 +186,7 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
                 documentId: item.doc.id,
                 triagePatch: { snoozedUntil: prevSnoozedUntil },
               });
-              helpers.invalidateAllTriageQueries(item.doc.id);
+              if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(item.doc.id);
             } else {
               setBindingInboxSnooze(item.id, prevSnoozedUntil);
             }
@@ -223,7 +230,7 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
     {
       networkMode: "always",
       onSuccess: ({ nextUnread, docId }) => {
-        if (docId) helpers.invalidateAllTriageQueries(docId);
+        if (docId && !syncCtx?.engine) helpers.invalidateAllTriageQueries(docId);
         inkadeNotifier.success(nextUnread ? t("inbox.markedUnreadToast") : t("inbox.markedReadToast"));
       },
       onError: (err) => inkadeNotifier.error(t("inbox.unreadToggleFailed"), err),
@@ -235,6 +242,7 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
 
 function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const { invalidateAllTriageQueries } = helpers;
 
@@ -260,11 +268,11 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
               ),
             );
             const failed = results.filter((r) => r.status === "rejected").length;
-            invalidateAllTriageQueries();
+            if (!syncCtx?.engine) invalidateAllTriageQueries();
             if (failed > 0) {
               throw new Error(t("inbox.clearReadPartialRollbackFailed", { failed, total: committed.length, reason: err instanceof Error ? err.message : String(err) }));
             }
-          } else {
+          } else if (!syncCtx?.engine) {
             invalidateAllTriageQueries();
           }
           throw err;
@@ -278,14 +286,14 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
           inkadeNotifier.success(t("inbox.clearReadNone"));
           return;
         }
-        invalidateAllTriageQueries();
+        if (!syncCtx?.engine) invalidateAllTriageQueries();
         notifyWithUndo(t("inbox.clearedReadToast", { count: snapshots.length }), async () => {
           await Promise.all(
             snapshots.map((orig) =>
               patchDocMeta.mutateAsync({ documentId: orig.id, spaceId: orig.spaceId, triagePatch: { archived: orig.triage?.archived ?? false } }),
             ),
           );
-          invalidateAllTriageQueries();
+          if (!syncCtx?.engine) invalidateAllTriageQueries();
           inkadeNotifier.success(t("inbox.restoredClip"));
         });
       },
@@ -296,6 +304,7 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
 
 function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
   const createDoc = useLocalFirstCreateDocument();
   const trashRestore = useLocalFirstTrashRestoreDocument();
 
@@ -326,7 +335,7 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
               // Best-effort cleanup; original trash failure still surfaces below.
             }
           }
-          helpers.invalidateAllTriageQueries(fullDoc.id);
+          if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(fullDoc.id);
           throw trashErr;
         }
         return { article, origId: fullDoc.id };
@@ -336,7 +345,7 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
       networkMode: "always",
       onSuccess: ({ article, origId }, v) => {
         helpers.advanceSelectionIfActive(v.itemId);
-        helpers.animateTriageExit(v.itemId, origId);
+        helpers.animateTriageExit(v.itemId, origId, { skipInvalidate: Boolean(syncCtx?.engine) });
         const space = ctx.spaces.find((s) => s.id === ctx.researchSpaceId)?.name ?? ctx.researchSpaceId;
         inkadeNotifier.success(t("inbox.convertedToArticle"), t("inbox.promotedStayToast", { title: article.title, space }));
       },

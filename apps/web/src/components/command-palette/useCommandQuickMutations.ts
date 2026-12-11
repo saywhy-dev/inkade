@@ -111,6 +111,7 @@ export function useCommandQuickMutations({
         });
       },
       onSuccessInvalidate: ({ data, queryClient }) => {
+        if (data.mutationId) return [];
         const targetDate = data.task?.scheduledDate ?? todayStr;
         return [
           queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) }),

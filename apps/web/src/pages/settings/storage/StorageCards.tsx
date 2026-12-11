@@ -20,7 +20,7 @@ import type { StorageMetricsSummary } from "../storage-metrics.ts";
 import type { useStorageBucketSegments } from "../use-storage-bucket-segments.ts";
 import { AttachmentsTable } from "./AttachmentsTable.tsx";
 
-export function StorageCompactStatsStrip({
+function StorageCompactStatsStrip({
   metrics,
   orphanCount,
   orphanBytes,

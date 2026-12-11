@@ -116,7 +116,7 @@ export function unwrapExpr(expr: AstNodeLike | null | undefined): AstNodeLike | 
   return curr;
 }
 
-export function collectStringLiterals(
+function collectStringLiterals(
   expr: AstNodeLike | null | undefined,
   out: string[],
 ): void {

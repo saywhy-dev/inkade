@@ -39,7 +39,7 @@ export function rewriteInlineTagInMarkdown(markdown: string, sourceTag: string, 
   return rewritten;
 }
 
-export function rewriteTagArray(
+function rewriteTagArray(
   items: readonly unknown[],
   sourceTag: string,
   targetTag: string | null,
@@ -115,7 +115,7 @@ function parseJsonObjectSafe(raw: string): Record<string, unknown> | null {
   }
 }
 
-export function rewriteSavedViewFilterJson(
+function rewriteSavedViewFilterJson(
   filterJson: string,
   sourceTag: string,
   targetTag: string | null,
@@ -130,7 +130,7 @@ export function rewriteSavedViewFilterJson(
   return changed ? { changed: true, nextJson: JSON.stringify(obj) } : { changed: false, nextJson: filterJson };
 }
 
-export function rewriteJsonObjectTagArrayField(
+function rewriteJsonObjectTagArrayField(
   rawJson: string,
   fieldKey: string,
   sourceTag: string,
@@ -145,7 +145,7 @@ export function rewriteJsonObjectTagArrayField(
   return { changed: true, nextJson: JSON.stringify(obj) };
 }
 
-export function rewriteJsonTagArrayString(
+function rewriteJsonTagArrayString(
   rawJson: string,
   sourceTag: string,
   targetTag: string | null,

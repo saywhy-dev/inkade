@@ -21,7 +21,7 @@ export const FTS_COLUMN_NAMES = [
 
 export type FtsColumnName = (typeof FTS_COLUMN_NAMES)[number];
 
-export const FTS_COLUMN_WEIGHTS: Readonly<Record<FtsColumnName, number>> = {
+const FTS_COLUMN_WEIGHTS: Readonly<Record<FtsColumnName, number>> = {
   entity_key: 0,
   workspace_id: 0,
   entity_type: 0,

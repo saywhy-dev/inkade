@@ -30,7 +30,7 @@ import {
   useDocumentTaskEmbedHandlers,
 } from "./useDocumentTaskEmbedHandlers.ts";
 
-export { buildDocumentRailMarginaliaProps, buildSharedCommentContext, uploadDocumentAttachmentWithOfflineFallback };
+export { buildDocumentRailMarginaliaProps, uploadDocumentAttachmentWithOfflineFallback };
 
 export interface DocumentDetailStageProps {
   readonly state: DocumentDetailState;

@@ -10,7 +10,7 @@ export interface DragBlockTarget {
   readonly pos: number;
 }
 
-export function resolveTopLevelBlockPos(editor: Editor, pos: number): number {
+function resolveTopLevelBlockPos(editor: Editor, pos: number): number {
   try {
     const resolved = editor.state.doc.resolve(Math.min(pos, editor.state.doc.content.size));
     return resolved.depth >= 1 ? resolved.before(1) : pos;
@@ -24,7 +24,7 @@ export function resolveTopLevelBlockPos(editor: Editor, pos: number): number {
  * Resolves a safe sibling insertion position after `target`, walking up out of
  * strict containers (e.g. list items) so block inserts stay schema-valid.
  */
-export function resolveBlockInsertPos(
+function resolveBlockInsertPos(
   editor: Editor,
   pos: number,
   node: PMNode,

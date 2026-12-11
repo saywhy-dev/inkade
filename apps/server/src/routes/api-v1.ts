@@ -90,7 +90,7 @@ const SYNC_POKE_ENTITY_PATH_PATTERNS = [
  * replica and reload hydration keep stale state. Publishing at the request boundary
  * (not per repository write) keeps bulk operations from storming peers.
  */
-export async function publishSyncPoke(
+async function publishSyncPoke(
   services: Pick<InkadeServices, "publishRestSyncPoke">,
   workspaceId: WorkspaceId,
 ): Promise<void> {

@@ -63,6 +63,7 @@ function createDeferredGate(): { promise: Promise<void>; release: () => void } {
 test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ", () => {
   test("1. SW transitive prewarm serves cold-reloaded unvisited routes offline and supports offline Cmd+K CJK search", async ({
     browser,
+    request,
     seeder,
     baseURL,
   }) => {
@@ -85,6 +86,20 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
         `- [ ] ${taskTitle}`,
       ].join("\n"),
     });
+    const offlineTaskRes = await apiJson<{ readonly task: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(offlineTaskRes.status).toBe(201);
+    seeder.trackTask(offlineTaskRes.body.task.id);
     await seeder.createDocument({
       spaceId: "spc_research",
       kind: "clip",

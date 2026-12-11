@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
   type DocumentRecord,
+  type InboxFeedResponse,
+  type Space,
 } from "@inkade/core";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
@@ -183,5 +186,153 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       `${DOC_ID}:synced v2:v2`,
       "doc_rest_only:fresh REST doc:v1",
     ]);
+  });
+
+  test("syncs infinite and single inbox-feed caches from optimistic/replica updates and invalidates inboxFeed only when settled", async () => {
+    const queryClient = new QueryClient();
+    const inboxSpaceId = asSpaceId("spc_inbox");
+    const clipId = asDocumentId("doc_inbox_sync_clip");
+    const inboxSpace: Space = {
+      id: inboxSpaceId,
+      workspaceId: asWorkspaceId("ws_hydrate"),
+      parentId: null,
+      name: "Inbox",
+      slug: "inbox",
+      icon: "inbox",
+      color: "slate",
+      defaultKind: "clip",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T09:00:00.000Z",
+    };
+    const clipV1: DocumentRecord = {
+      ...makeDoc("Clip One", 1),
+      id: clipId,
+      spaceId: inboxSpaceId,
+      kind: "clip",
+      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+    };
+    const store = new MemoryReplicaStore("hydrate-inbox-feed");
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("space", inboxSpaceId, inboxSpace, {
+        spaceId: inboxSpaceId,
+        scopeRootType: "space",
+        scopeRootId: inboxSpaceId,
+        version: 1,
+        updatedAt: inboxSpace.updatedAt,
+      }),
+      buildReplicaEntityRecord("document", clipId, clipV1, {
+        spaceId: inboxSpaceId,
+        scopeRootType: "document",
+        scopeRootId: clipId,
+        version: 1,
+        updatedAt: clipV1.updatedAt,
+      }),
+    ]);
+
+    const feedInfiniteKey = [...inkadeQueryKeys.inboxFeed({ includeRead: true, limit: 100 }), "infinite"] as const;
+    const feedSingleKey = inkadeQueryKeys.inboxFeed({ includeRead: true });
+    const commentReply = {
+      kind: "comment_reply" as const,
+      id: "comment_reply:cmt_1",
+      commentId: asEntityCommentId("cmt_1"),
+      parentId: null,
+      targetType: "document" as const,
+      targetId: DOC_ID,
+      targetTitle: "Other Doc",
+      spaceId: SPACE_ID,
+      anchorKind: "entity" as const,
+      quote: "",
+      authorType: "agent" as const,
+      authorName: "Agent",
+      bodyMarkdown: "Reviewed",
+      commentStatus: "open" as const,
+      updatedAt: "2026-12-09T10:01:00.000Z",
+      isRead: false,
+    };
+    const seedResponse = (doc: DocumentRecord): InboxFeedResponse => ({
+      items: [
+        {
+          kind: "triage",
+          id: `triage:${doc.id}`,
+          documentId: doc.id,
+          spaceId: doc.spaceId,
+          documentKind: doc.kind,
+          title: doc.title,
+          updatedAt: doc.updatedAt,
+          isRead: false,
+          document: doc,
+        },
+        commentReply,
+      ],
+      nextCursor: null,
+      counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 1 },
+    });
+    queryClient.setQueryData(feedInfiniteKey, { pages: [seedResponse(clipV1)], pageParams: [undefined] });
+    queryClient.setQueryData(feedSingleKey, seedResponse(clipV1));
+
+    // Optimistic archive updates cached infinite/single feed items synchronously while keeping comment_reply.
+    const clipArchivedOpt: DocumentRecord = {
+      ...clipV1,
+      spaceId: SPACE_ID,
+      triage: { archived: true, snoozedUntil: null, markedUnread: false },
+      updatedAt: "2026-12-09T10:05:00.000Z",
+    };
+    const prevEntity = await store.getEntity<DocumentRecord>("document", clipId);
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("document", clipId, clipArchivedOpt, {
+        existing: prevEntity,
+        spaceId: SPACE_ID,
+        scopeRootType: "document",
+        scopeRootId: clipId,
+        version: 1,
+        updatedAt: clipArchivedOpt.updatedAt,
+      }),
+    ]);
+    await hydrateDocumentListsFromReplica(queryClient, store);
+
+    const afterOpt = queryClient.getQueryData<{ pages: InboxFeedResponse[] }>(feedInfiniteKey);
+    const optTriage = afterOpt?.pages[0]?.items.find((it) => it.kind === "triage");
+    expect(optTriage?.kind === "triage" ? optTriage.document.triage?.archived : null).toBe(true);
+    expect(optTriage?.isRead).toBe(true);
+    expect(afterOpt?.pages[0]?.items.some((it) => it.kind === "comment_reply")).toBe(true);
+
+    // Online pull of v2 with stale v1 in cache upgrades feed monotonically and emits inboxFeedPrefix invalidation only once settled.
+    queryClient.setQueryData(feedInfiniteKey, { pages: [seedResponse(clipV1)], pageParams: [undefined] });
+    const clipV2: DocumentRecord = { ...clipArchivedOpt, version: 2, updatedAt: "2026-12-09T10:06:00.000Z" };
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("document", clipId, clipV2, {
+        existing: await store.getEntity<DocumentRecord>("document", clipId),
+        spaceId: SPACE_ID,
+        scopeRootType: "document",
+        scopeRootId: clipId,
+        version: 2,
+        updatedAt: clipV2.updatedAt,
+      }),
+    ]);
+    const invalidatedKeys: string[] = [];
+    const origInv = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = (filters, opts) => {
+      invalidatedKeys.push(JSON.stringify(filters?.queryKey));
+      return origInv(filters, opts);
+    };
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      hasPendingOutbox: true,
+      changedDocumentIds: [clipId],
+    });
+    const afterPending = queryClient.getQueryData<{ pages: InboxFeedResponse[] }>(feedInfiniteKey);
+    const upgradedTriage = afterPending?.pages[0]?.items.find((it) => it.kind === "triage");
+    expect(upgradedTriage?.kind === "triage" ? upgradedTriage.document.version : 0).toBe(2);
+    expect(invalidatedKeys).not.toContain(JSON.stringify(inkadeQueryKeys.inboxFeedPrefix()));
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      hasPendingOutbox: false,
+      changedDocumentIds: [clipId],
+    });
+    expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.inboxFeedPrefix()));
   });
 });

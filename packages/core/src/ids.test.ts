@@ -67,7 +67,7 @@ describe("@inkade/core V2 branded IDs & prefix hygiene", () => {
     ]) {
       expect(keys.has(obsolete)).toBe(false);
     }
-    expect("tasksInbox" in DEFAULT_SPACE_SLUGS).toBe(false);
+    expect(Object.keys(DEFAULT_SPACE_SLUGS).sort()).toEqual(["daily", "inbox", "research"]);
   });
 
   test("validates all V2 canonical IDs, casters, and Zod schemas", () => {

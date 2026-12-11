@@ -133,7 +133,7 @@ export interface WorkflowStateCategoryStyleSpec {
   readonly textClass: string;
 }
 
-export const WORKFLOW_STATE_CATEGORY_STYLES: Readonly<
+const WORKFLOW_STATE_CATEGORY_STYLES: Readonly<
   Record<WorkflowStateCategory, WorkflowStateCategoryStyleSpec>
 > = {
   triage: {

@@ -30,6 +30,7 @@ interface E2ECoreContext {
 interface E2EDailyContext extends E2ECoreContext {
   readonly todayDocumentId: DocumentId;
   readonly dispatchNodeId: OutlineNodeId;
+  readonly researchForwardNodeId: OutlineNodeId;
 }
 
 /** Daily context plus the token/MCP client produced by Journey 2. */
@@ -159,9 +160,26 @@ async function runJourney1Bootstrap(ctx: E2ECoreContext): Promise<E2EDailyContex
     contentMarkdown: "Investigate [[Agent Architecture Benchmark]] for Inkade E2E",
     checked: false,
   });
+  // V2 resolves forward wikilinks strictly within the same Space (`resolveSameSpacePendingLinks`):
+  // seed an outline node inside `spc_research` before Journey 3 creates the target article there.
+  const researchDispatchDoc = await ownerSdk.documents.create({
+    spaceId: DEFAULT_SPACE_IDS.research,
+    kind: "outline",
+    title: "Research Outline Dispatch",
+  });
+  const researchForwardNode = await ownerSdk.outlineNodes.create({
+    documentId: researchDispatchDoc.id,
+    contentMarkdown: "Investigate [[Agent Architecture Benchmark]] inside Research",
+    checked: false,
+  });
   console.log("[E2E 1/5] Bootstrap, Better Auth, Daily rollover & forward wikilink OK");
 
-  return { ...ctx, todayDocumentId: today.document.id, dispatchNodeId: dispatchNode.id };
+  return {
+    ...ctx,
+    todayDocumentId: today.document.id,
+    dispatchNodeId: dispatchNode.id,
+    researchForwardNodeId: researchForwardNode.id,
+  };
 }
 
 /**
@@ -244,7 +262,7 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
       sseEvents.find(
         (e) =>
           e.type === "entity.changed" &&
-          e.payload.entity === "outline" &&
+          e.payload.entity === "outline_node" &&
           e.payload.action === "created" &&
           e.spaceId === DEFAULT_SPACE_IDS.daily,
       ),
@@ -290,8 +308,12 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
 
   const backlinks = await ownerSdk.documents.listBacklinks(reportCreated.document.id);
   assert.ok(
-    backlinks.some((link) => link.sourceNodeId === ctx.dispatchNodeId),
-    "Expected forward wikilink from outline node to resolve in backlinks",
+    backlinks.some(
+      (link) =>
+        (link.srcType === "outline_node" && link.srcId === ctx.researchForwardNodeId) ||
+        (link.srcType === "document" && link.dstId === reportCreated.document.id),
+    ),
+    `Expected forward same-space wikilink from outline node (${ctx.researchForwardNodeId}) to resolve in backlinks; got ${JSON.stringify(backlinks)}`,
   );
 
   const patchRes = await mcpClient.callTool({

@@ -93,7 +93,7 @@ function decodePercentEscapes(raw: string): string {
  * Percent-encodes characters that would terminate or escape a Markdown link destination
  * (`)`, `(`, quotes, angle brackets, backslashes, spaces, control characters).
  */
-export function encodeMarkdownUrlTarget(raw: string): string {
+function encodeMarkdownUrlTarget(raw: string): string {
   return stripControlChars(raw)
     .replace(/ /g, "%20")
     .replace(/[()<>"'`\\]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);

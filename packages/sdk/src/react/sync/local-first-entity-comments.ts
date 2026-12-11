@@ -21,10 +21,10 @@ import type { InkadeClient, ReplyEntityCommentInput } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import { syncCommentCachesFromReplica } from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import {
   buildReplicaEntityRecord,
-  readReplicaEntityComments,
   toReplicaSyncEntityType,
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
@@ -100,9 +100,7 @@ async function syncTargetCommentCache(
   targetType: EntityType,
   targetId: string,
 ): Promise<void> {
-  if (!replicaStore) return;
-  const items = await readReplicaEntityComments(replicaStore, { targetType, targetId });
-  queryClient.setQueryData(inkadeQueryKeys.entityComments({ targetType, targetId }), items);
+  await syncCommentCachesFromReplica(queryClient, replicaStore, { targetType, targetId });
 }
 
 async function resolveCommentSpaceId(

@@ -82,7 +82,7 @@ function selectTextareaMatch(
   }
 }
 
-export function clearDomSearchHighlights(root: HTMLElement | null): void {
+function clearDomSearchHighlights(root: HTMLElement | null): void {
   if (!root) return;
   const marks = root.querySelectorAll(`mark[${DOM_MARK_ATTR}]`);
   for (const mark of marks) {

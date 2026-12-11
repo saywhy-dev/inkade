@@ -35,7 +35,7 @@ export interface ProjectSummaryCardModel {
   readonly completionPercent: number;
 }
 
-export function resolveProjectStatusLabelKey(status: ProjectStatus): ProjectStatusLabelKey {
+function resolveProjectStatusLabelKey(status: ProjectStatus): ProjectStatusLabelKey {
   return PROJECT_STATUS_LABEL_KEYS[status];
 }
 

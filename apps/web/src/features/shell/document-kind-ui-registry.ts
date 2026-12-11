@@ -2,7 +2,6 @@ import {
   DOCUMENT_KIND_CAPABILITIES,
   type DocumentKind,
   type DocumentKindCapabilities,
-  TOKEN_PERMISSIONS,
   type TokenPermission,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -110,13 +109,4 @@ export function getPermissionLabels(
     write: getPermissionLabel("write", translate),
     admin: getPermissionLabel("admin", translate),
   };
-}
-
-export function listPermissionOptions(
-  translate: ShellTranslateFn,
-): ReadonlyArray<{ readonly value: TokenPermission; readonly label: string }> {
-  return TOKEN_PERMISSIONS.map((permission) => ({
-    value: permission,
-    label: getPermissionLabel(permission, translate),
-  }));
 }

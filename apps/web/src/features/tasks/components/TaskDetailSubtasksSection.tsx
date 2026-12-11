@@ -78,9 +78,11 @@ export function TaskDetailSubtasksSection({ task, fallbackSubtasks = [], readonl
     const trimmed = newSubtaskTitle.trim();
     if (!trimmed) return;
     try {
-      await localTaskMutations.create.mutateAsync({ input: { spaceId: task.spaceId, projectId: task.projectId, parentTaskId: task.id, title: trimmed, parseQuickSyntax: true } });
+      const res = await localTaskMutations.create.mutateAsync({ input: { spaceId: task.spaceId, projectId: task.projectId, parentTaskId: task.id, title: trimmed, parseQuickSyntax: true } });
       setNewSubtaskTitle("");
-      void subtasksQuery.refetch();
+      if (!res.mutationId) {
+        void subtasksQuery.refetch();
+      }
     } catch (err) {
       inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err);
     }
@@ -108,7 +110,7 @@ export function TaskDetailSubtasksSection({ task, fallbackSubtasks = [], readonl
               key={sub.id}
               onMove={handleMoveSubtask}
               onSelect={onSelectSubtask}
-              onToggle={(target, next) => void localTaskMutations.complete.mutateAsync({ taskId: target.id, completed: next, baseVersion: target.version }).then(() => void subtasksQuery.refetch()).catch((err: unknown) => inkadeNotifier.error(t("tasks.toggleFailed"), err))}
+              onToggle={(target, next) => void localTaskMutations.complete.mutateAsync({ taskId: target.id, completed: next, baseVersion: target.version }).then((res) => { if (!res.mutationId) void subtasksQuery.refetch(); }).catch((err: unknown) => inkadeNotifier.error(t("tasks.toggleFailed"), err))}
               readonly={readonly}
               reordering={reorderMutation.isPending}
               subtask={sub}

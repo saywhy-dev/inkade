@@ -129,30 +129,29 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await resetClientAppearanceAndLocale(page);
   });
 
-  test("T40: Tasks Inbox isolation, quiet batch writes & Inbox batch rollback", async ({
+  test("T40: First-class Task isolation, quiet batch writes & Inbox batch rollback", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t40");
     const standaloneTitle = `T40独立待办-${suffix}`;
 
     const taskRes = await apiJson<{
-      node: { id: string };
-      document: { id: string; title: string; visibility: string; properties?: Record<string, unknown> | null };
+      task: { id: string; title: string; spaceId: string; properties?: Record<string, unknown> | null };
     }>(request, "POST", "/api/v1/tasks", {
-      data: { title: standaloneTitle },
+      data: { spaceId: "spc_research", title: standaloneTitle },
     });
     expect(taskRes.status).toBe(201);
-    expect(taskRes.body.document.visibility).toBe("tasks_inbox");
+    expect(taskRes.body.task.id).toMatch(/^tsk_/);
+    seeder.trackTask(taskRes.body.task.id);
 
     const listedDocs = await apiJson<{
       documents: Array<{ id: string; title: string; visibility: string; properties?: Record<string, unknown> | null }>;
     }>(request, "GET", "/api/v1/documents?limit=200");
     expect(listedDocs.status).toBe(200);
     expect(
-      listedDocs.body.documents.some(
-        (d) => d.title === "Tasks Inbox" || d.visibility === "tasks_inbox",
-      ),
+      listedDocs.body.documents.some((d) => d.title === "Tasks Inbox"),
     ).toBe(false);
 
     const searchRes = await apiJson<{ hits: Array<{ title: string }> }>(
@@ -287,6 +286,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
   test("T41: Bidirectional Article task sync, Schedule x Deadline drawer, FullCalendar Agenda & read-only ICS overlay", async ({
     page,
+    request,
     seeder,
   }) => {
     const suffix = uniqueSuffix("t41");
@@ -294,11 +294,37 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const taskTitle = `T41双向任务-${suffix}`;
     const proseLine = `正文保留段落-${suffix}`;
 
+    const createdTaskRes = await apiJson<{ readonly task: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+        },
+      },
+    );
+    expect(createdTaskRes.status).toBe(201);
+    const taskId = createdTaskRes.body.task.id;
+    seeder.trackTask(taskId);
+
     const articleDoc = await seeder.createDocument({
       spaceId: "spc_research",
       kind: "article",
       title: `T41-Article-${suffix}`,
-      contentMarkdown: `# Task Sync Note\n\n- [ ] ${taskTitle}\n\n${proseLine}\n`,
+      contentMarkdown: [
+        "# Task Sync Note",
+        "",
+        "```inkade-task",
+        `id: ${taskId}`,
+        `title: ${taskTitle}`,
+        "display: card",
+        "```",
+        "",
+        proseLine,
+        "",
+      ].join("\n"),
     });
     const article = { body: { document: articleDoc } };
 
@@ -306,25 +332,36 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/tasks");
     const taskCheckbox = page.getByRole("checkbox", { name: new RegExp(taskTitle) });
     await expect(taskCheckbox).toBeVisible();
-    const completePatch = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/tasks/") && res.request().method() === "PATCH",
-    );
     await taskCheckbox.click();
-    await completePatch;
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{ task: { completedAt: string | null } }>(
+          request,
+          "GET",
+          `/api/v1/tasks/${taskId}`,
+        );
+        return Boolean(res.body.task?.completedAt);
+      })
+      .toBe(true);
 
     await page.goto(`/docs/${article.body.document.id}`);
     await expect(page.getByText(proseLine)).toBeVisible();
-    const docCheckbox = page.locator('ul[data-type="taskList"] input[type="checkbox"]').first();
-    await expect(docCheckbox).toBeChecked();
+    const docCheckbox = page.getByTestId(`inkade-task-checkbox-${taskId}`);
+    await expect(docCheckbox).toBeVisible();
+    await expect(docCheckbox).toHaveAttribute("aria-checked", "true");
 
-    // Bidirectional reverse sync: uncheck inside Article -> verify unchecked again in /tasks
-    const articleSyncPatch = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/documents/${article.body.document.id}`) &&
-        res.request().method() === "PATCH",
-    );
+    // Bidirectional reverse sync: uncheck embedded ```inkade-task``` inside Article -> verify unchecked again in /tasks
     await docCheckbox.click();
-    await articleSyncPatch;
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{ task: { completedAt: string | null } }>(
+          request,
+          "GET",
+          `/api/v1/tasks/${taskId}`,
+        );
+        return res.body.task?.completedAt ?? null;
+      })
+      .toBeNull();
 
     await page.goto("/tasks");
     await expect(page.getByRole("checkbox", { name: new RegExp(taskTitle) })).not.toBeChecked();
@@ -341,7 +378,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const waitTaskPatch = () =>
       page.waitForResponse(
-        (res) => res.url().includes("/api/v1/tasks/") && res.request().method() === "PATCH",
+        (res) =>
+          ((res.url().includes("/api/v1/tasks/") && res.request().method() === "PATCH") ||
+            (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+          res.status() === 200,
       );
 
     // Open Schedule popover pill -> pick today via Control UI DatePicker, 10:00 via TimePicker, and 1h duration (instant auto-save)
@@ -356,7 +396,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect((await scheduleDatePatch).status()).toBe(200);
 
     const scheduleTimePatch = waitTaskPatch();
-    await page.locator('[data-slot="inkade-time-picker-trigger"][aria-label="开始时间"]').click();
+    await page.locator('[data-slot="inkade-time-picker-trigger"][aria-label="开始时间"]').last().click();
     const timeInput = page.locator('[data-slot="inkade-time-picker-popup"] input');
     await timeInput.fill("10:00");
     await timeInput.press("Enter");
@@ -429,8 +469,14 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
   }) => {
     const suffix = uniqueSuffix("t42");
     seeder.onCleanup(async () => {
-      await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
-        data: { fields: [] },
+      await apiJson(request, "PUT", "/api/v1/property-schemas", {
+        data: {
+          entityType: "document",
+          scopeType: "space",
+          scopeId: "spc_research",
+          spaceId: "spc_research",
+          fields: [],
+        },
       });
     });
     const docADoc = await seeder.createDocument<{ id: string; title: string }>({
@@ -484,7 +530,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const saveSchemaResp = page.waitForResponse(
       (res) =>
-        res.url().includes("/api/v1/spaces/spc_research/schema") && res.request().method() === "PUT",
+        res.url().includes("/api/v1/property-schemas") && res.request().method() === "PUT",
     );
     await schemaDialog.getByRole("button", { name: "保存 Schema" }).click();
     await saveSchemaResp;
@@ -899,8 +945,14 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const suffix = uniqueSuffix("t45");
     await page.setViewportSize({ width: 1440, height: 900 });
     seeder.onCleanup(async () => {
-      await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
-        data: { fields: [] },
+      await apiJson(request, "PUT", "/api/v1/property-schemas", {
+        data: {
+          entityType: "document",
+          scopeType: "space",
+          scopeId: "spc_research",
+          spaceId: "spc_research",
+          fields: [],
+        },
       });
     });
 
@@ -984,8 +1036,12 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(canvas).toBeVisible();
 
     // Digital Garden publishing + unauthenticated /site/:slug + /site/:slug/feed.xml isolation
-    await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
+    await apiJson(request, "PUT", "/api/v1/property-schemas", {
       data: {
+        entityType: "document",
+        scopeType: "space",
+        scopeId: "spc_research",
+        spaceId: "spc_research",
         fields: [
           {
             key: "public_badge",

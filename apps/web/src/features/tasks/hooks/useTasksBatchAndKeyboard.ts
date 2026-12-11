@@ -196,8 +196,9 @@ export function useTasksBatchAndKeyboard({
   const handleToggleBatchSelect = useCallback(
     (taskId: TaskId, shiftKey: boolean): void => {
       if (isReadOnly) return;
+      const anchor = lastBatchAnchorRef.current;
       setSelectedBatchIds((prev) =>
-        computeNextBatchSelection(prev, taskId, shiftKey, lastBatchAnchorRef.current, visibleOrderedTasks),
+        computeNextBatchSelection(prev, taskId, shiftKey, anchor, visibleOrderedTasks),
       );
       lastBatchAnchorRef.current = taskId;
     },

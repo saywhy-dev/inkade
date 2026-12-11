@@ -137,7 +137,9 @@ export function useTaskQuickAddAndDeleteMutations(params: {
             else if (scheduledDate === todayStr) inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
             else inkadeNotifier.success(t("tasks.quickAddCreatedForDateToast", { date: scheduledDate }));
           }
-          void Promise.all(invalidateAllTaskDomainCaches(queryClient, res.task?.id));
+          if (!res.mutationId) {
+            void Promise.all(invalidateAllTaskDomainCaches(queryClient, res.task?.id));
+          }
         })
         .catch((err: unknown) => {
           inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err);
@@ -153,9 +155,11 @@ export function useTaskQuickAddAndDeleteMutations(params: {
     mutateAsync: async (task: TaskRecord): Promise<void> => {
       if (isReadOnly) throw new Error("Read-only mode");
       try {
-        await localTaskMutations.remove.mutateAsync({ taskId: task.id });
+        const res = await localTaskMutations.remove.mutateAsync({ taskId: task.id });
         inkadeNotifier.success(t("tasks.deleteSuccessToast"));
-        void Promise.all(invalidateAllTaskDomainCaches(queryClient, task.id));
+        if (!res.mutationId) {
+          void Promise.all(invalidateAllTaskDomainCaches(queryClient, task.id));
+        }
       } catch (err) {
         inkadeNotifier.error(t("tasks.deleteFailedToast"), err);
         throw err;
@@ -209,7 +213,7 @@ export function useTaskConvertNoteMutation(params: {
         });
       },
       onSuccessInvalidate: ({ variables, queryClient: qc }) =>
-        invalidateAllTaskDomainCaches(qc, variables.task.id),
+        syncCtx?.engine ? [] : invalidateAllTaskDomainCaches(qc, variables.task.id),
     },
     {
       networkMode: "always",
@@ -240,7 +244,9 @@ export function useTaskConvertNoteMutation(params: {
                 }
               },
             });
-            await Promise.all(invalidateAllTaskDomainCaches(queryClient, result.task.id));
+            if (!syncCtx?.engine) {
+              await Promise.all(invalidateAllTaskDomainCaches(queryClient, result.task.id));
+            }
           },
         });
       },

@@ -76,7 +76,7 @@ export interface AttachmentBindingAuthDeps extends EntityAuthRepos {
 }
 
 /** Checks whether a principal can read the target referenced by an attachment binding row. */
-export async function canReadEntityAttachmentBinding(
+async function canReadEntityAttachmentBinding(
   deps: EntityAuthRepos & { readonly entityCommentRepo?: EntityCommentRepo | undefined },
   principal: Principal,
   binding: EntityAttachmentRecord,

@@ -287,6 +287,7 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
             readyAttachments,
             {
               syncEngine: syncCtx?.engine,
+              replicaStore: syncCtx?.replicaStore,
               queryClient,
             },
           );

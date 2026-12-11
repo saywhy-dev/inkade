@@ -200,17 +200,19 @@ function useCommentReviewActions({
   });
 
   const resolveCommentMutation = useInkadeMutation<
-    unknown,
+    { readonly comment: EntityCommentRecord | null; readonly mutationId: string | null },
     { readonly commentId: EntityCommentId; readonly documentId?: DocumentId | undefined }
   >(
     {
       mutationFn: (_client, vars) => localComments.resolve.mutateAsync(vars.commentId),
-      onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.entityCommentChanged(queryClient, {
-          targetType: "document",
-          targetId: variables.documentId ?? documentId,
-          commentId: variables.commentId,
-        }),
+      onSuccessInvalidate: ({ data, variables, queryClient }) =>
+        data.mutationId
+          ? []
+          : inkadeInvalidations.entityCommentChanged(queryClient, {
+              targetType: "document",
+              targetId: variables.documentId ?? documentId,
+              commentId: variables.commentId,
+            }),
     },
     {
       networkMode: "always",
@@ -220,17 +222,19 @@ function useCommentReviewActions({
   );
 
   const reopenCommentMutation = useInkadeMutation<
-    unknown,
+    { readonly comment: EntityCommentRecord | null; readonly mutationId: string | null },
     { readonly commentId: EntityCommentId; readonly documentId?: DocumentId | undefined }
   >(
     {
       mutationFn: (_client, vars) => localComments.reopen.mutateAsync(vars.commentId),
-      onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.entityCommentChanged(queryClient, {
-          targetType: "document",
-          targetId: variables.documentId ?? documentId,
-          commentId: variables.commentId,
-        }),
+      onSuccessInvalidate: ({ data, variables, queryClient }) =>
+        data.mutationId
+          ? []
+          : inkadeInvalidations.entityCommentChanged(queryClient, {
+              targetType: "document",
+              targetId: variables.documentId ?? documentId,
+              commentId: variables.commentId,
+            }),
     },
     {
       networkMode: "always",

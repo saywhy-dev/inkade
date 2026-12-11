@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, SettingRow, SettingsGroup } from "@inkade/ui";
+import { Button, SettingRow } from "@inkade/ui";
 import { DownloadIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
@@ -32,13 +32,5 @@ export function BackupExportRow(): React.ReactElement {
         </Button>
       </SettingRow>
     </div>
-  );
-}
-
-export function BackupExportTab(): React.ReactElement {
-  return (
-    <SettingsGroup>
-      <BackupExportRow />
-    </SettingsGroup>
   );
 }

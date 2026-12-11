@@ -99,7 +99,7 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
 /**
  * Formats an error into a compact structured MCP self-recovery payload.
  */
-export function formatMcpErrorPayload(
+function formatMcpErrorPayload(
   error: unknown,
   extra?: McpFailureExtra,
 ): McpStructuredErrorPayload {

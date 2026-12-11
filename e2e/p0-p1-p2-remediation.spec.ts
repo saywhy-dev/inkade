@@ -51,10 +51,18 @@ interface OutlineNodeDto {
   readonly recurrenceRule?: string | null;
 }
 
+interface TaskRecordDto {
+  readonly id: string;
+  readonly spaceId: string;
+  readonly title: string;
+  readonly scheduledDate?: string | null;
+  readonly dueDate?: string | null;
+  readonly recurrenceRule?: string | null;
+  readonly completedAt?: string | null;
+}
+
 interface TaskListDto {
-  readonly tasks: Array<{
-    readonly node: OutlineNodeDto;
-  }>;
+  readonly tasks: TaskRecordDto[];
 }
 
 test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
@@ -513,47 +521,41 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     const overdueAnytimeTitle = `逾期随时任务-${suffix}`;
     const recurringTitle = `每日周期任务-${suffix}`;
 
-    // 3a. Create Checkbox task under today's Daily, then patch scheduledDate: null -> Anytime
-    const dailyRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "GET",
-      `/api/v1/documents/daily/${today}`,
-    );
-    expect(dailyRes.status).toBe(200);
-
-    const dailyTaskRes = await apiJson<{ node: OutlineNodeDto }>(
-      request,
-      "POST",
-      "/api/v1/outline-nodes",
-      {
-        data: {
-          documentId: dailyRes.body.document.id,
-          parentNodeId: null,
-          contentMarkdown: movedAnytimeTitle,
-          checked: false,
-        },
-      },
-    );
-    expect(dailyTaskRes.status).toBe(201);
-    const movedNodeId = dailyTaskRes.body.node.id;
-    seeder.trackOutlineNode(movedNodeId);
-
-    const patchAnytimeRes = await apiJson<{ node: OutlineNodeDto }>(
-      request,
-      "PATCH",
-      `/api/v1/tasks/${movedNodeId}`,
-      { data: { scheduledDate: null } },
-    );
-    expect(patchAnytimeRes.status).toBe(200);
-    expect(patchAnytimeRes.body.node.scheduledDate ?? null).toBeNull();
-
-    // 3b. Seed an Anytime task with an overdue dueDate
-    const overdueRes = await apiJson<{ node: OutlineNodeDto }>(
+    // 3a. Create Task scheduled today, then patch scheduledDate: null -> Anytime
+    const dailyTaskRes = await apiJson<{ task: TaskRecordDto }>(
       request,
       "POST",
       "/api/v1/tasks",
       {
         data: {
+          spaceId: "spc_daily",
+          title: movedAnytimeTitle,
+          scheduledDate: today,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(dailyTaskRes.status).toBe(201);
+    const movedTaskId = dailyTaskRes.body.task.id;
+    seeder.trackTask(movedTaskId);
+
+    const patchAnytimeRes = await apiJson<{ task: TaskRecordDto }>(
+      request,
+      "PATCH",
+      `/api/v1/tasks/${movedTaskId}`,
+      { data: { scheduledDate: null } },
+    );
+    expect(patchAnytimeRes.status).toBe(200);
+    expect(patchAnytimeRes.body.task.scheduledDate ?? null).toBeNull();
+
+    // 3b. Seed an Anytime task with an overdue dueDate
+    const overdueRes = await apiJson<{ task: TaskRecordDto }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_daily",
           title: overdueAnytimeTitle,
           scheduledDate: null,
           dueDate: overdueDate,
@@ -562,15 +564,16 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       },
     );
     expect(overdueRes.status).toBe(201);
-    seeder.trackOutlineNode(overdueRes.body.node.id);
+    seeder.trackTask(overdueRes.body.task.id);
 
     // 3c. Seed a daily recurring task scheduled for today
-    const recurRes = await apiJson<{ node: OutlineNodeDto }>(
+    const recurRes = await apiJson<{ task: TaskRecordDto }>(
       request,
       "POST",
       "/api/v1/tasks",
       {
         data: {
+          spaceId: "spc_daily",
           title: recurringTitle,
           scheduledDate: today,
           recurrenceRule: "daily",
@@ -579,8 +582,8 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       },
     );
     expect(recurRes.status).toBe(201);
-    const recurNodeId = recurRes.body.node.id;
-    seeder.trackOutlineNode(recurNodeId);
+    const recurTaskId = recurRes.body.task.id;
+    seeder.trackTask(recurTaskId);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -604,25 +607,41 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     const recurCard = page.locator('[data-slot="task-item-card"]', { hasText: recurringTitle }).first();
     await expect(recurCard).toBeVisible();
 
-    const firstCompletePromise = page.waitForResponse(
-      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
-    );
+    const waitTaskSyncOrComplete = () =>
+      page.waitForResponse(
+        (res) =>
+          ((res.url().includes(`/api/v1/tasks/${recurTaskId}`) &&
+            (res.request().method() === "POST" || res.request().method() === "PATCH")) ||
+            (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+          res.status() === 200,
+      );
+
+    const firstCompletePromise = waitTaskSyncOrComplete();
     await recurCard.getByRole("checkbox").click();
     expect((await firstCompletePromise).status()).toBe(200);
 
-    const openAfterFirst = await apiJson<TaskListDto>(request, "GET", "/api/v1/tasks?status=open");
-    expect(openAfterFirst.status).toBe(200);
-    const successorsAfterFirst = openAfterFirst.body.tasks.filter(
-      (item) =>
-        item.node.contentText.includes(recurringTitle) &&
-        item.node.id !== recurNodeId &&
-        item.node.checked === false,
-    );
-    expect(successorsAfterFirst).toHaveLength(1);
-    if (successorsAfterFirst[0]) {
-      seeder.trackOutlineNode(successorsAfterFirst[0].node.id);
+    let firstSuccessorId: string | undefined;
+    await expect
+      .poll(async () => {
+        const openAfterFirst = await apiJson<TaskListDto>(
+          request,
+          "GET",
+          "/api/v1/tasks?includeCompleted=false",
+        );
+        if (openAfterFirst.status !== 200) return [];
+        const matches = openAfterFirst.body.tasks.filter(
+          (item) =>
+            item.title.includes(recurringTitle) &&
+            item.id !== recurTaskId &&
+            (item.completedAt ?? null) === null,
+        );
+        firstSuccessorId = matches[0]?.id;
+        return matches.map((m) => m.scheduledDate ?? null);
+      })
+      .toEqual([tomorrow]);
+    if (firstSuccessorId) {
+      seeder.trackTask(firstSuccessorId);
     }
-    expect(successorsAfterFirst[0]?.node.scheduledDate).toBe(tomorrow);
 
     // Switch to 已完成 to uncheck original task, then switch back to 未完成 / 全部 and re-check
     await setTaskStatusFilter(page, "completed");
@@ -631,9 +650,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       .first();
     await expect(completedCard).toBeVisible();
 
-    const uncheckPromise = page.waitForResponse(
-      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
-    );
+    const uncheckPromise = waitTaskSyncOrComplete();
     await completedCard.getByRole("checkbox").click();
     expect((await uncheckPromise).status()).toBe(200);
 
@@ -644,19 +661,23 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       .first();
     await expect(reopenedOrigCard).toBeVisible();
 
-    const recheckPromise = page.waitForResponse(
-      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
-    );
+    const recheckPromise = waitTaskSyncOrComplete();
     await reopenedOrigCard.getByRole("checkbox").click();
     expect((await recheckPromise).status()).toBe(200);
 
-    const openAfterRecheck = await apiJson<TaskListDto>(request, "GET", "/api/v1/tasks?status=open");
-    expect(openAfterRecheck.status).toBe(200);
-    const openMatching = openAfterRecheck.body.tasks.filter(
-      (item) => item.node.contentText.includes(recurringTitle) && item.node.checked === false,
-    );
-    expect(openMatching).toHaveLength(1);
-    expect(openMatching[0]?.node.scheduledDate).toBe(tomorrow);
+    await expect
+      .poll(async () => {
+        const openAfterRecheck = await apiJson<TaskListDto>(
+          request,
+          "GET",
+          "/api/v1/tasks?includeCompleted=false",
+        );
+        if (openAfterRecheck.status !== 200) return [];
+        return openAfterRecheck.body.tasks
+          .filter((item) => item.title.includes(recurringTitle) && (item.completedAt ?? null) === null)
+          .map((item) => item.scheduledDate ?? null);
+      })
+      .toEqual([tomorrow]);
   });
 
   test("4. Daily approval 500 rollback, Inbox error vs Inbox Zero, deepLink sanitization & Trash lossless pagination", async ({
@@ -677,7 +698,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     const dailyDocId = dailyRes.body.document.id;
 
     const approvalBinding = await seeder.createBinding({
-      documentId: dailyDocId,
+      target: { entityType: "document", entityId: dailyDocId },
       adeKind: "bb",
       externalThreadId: `ext-apr500-${suffix}`,
       title: `审批回滚验证-${suffix}`,
@@ -790,9 +811,11 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
           bindings: [
             {
               id: `bnd_xss_${suffix}`,
-              documentId: dailyDocId,
-              nodeId: null,
-              selectionAnchor: null,
+              workspaceId: "ws_default",
+              spaceId: "spc_daily",
+              target: { entityType: "document", entityId: dailyDocId },
+              targetTitle: null,
+              anchor: null,
               adeKind: "bb",
               externalWorkspaceId: null,
               externalThreadId: `thr_xss_${suffix}`,
@@ -803,18 +826,25 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
               unreadResult: false,
               parentBindingId: null,
               progressSteps: [],
+              activities: [],
               pendingApproval: null,
               steeringQueue: [],
               runningSince: null,
+              lastAckAt: null,
+              cancelRequestedAt: null,
+              leaseExpiresAt: null,
+              releasedAt: null,
               lastSyncedAt: nowIso,
               createdAt: nowIso,
               updatedAt: nowIso,
             },
             {
               id: `bnd_safe_${suffix}`,
-              documentId: dailyDocId,
-              nodeId: null,
-              selectionAnchor: null,
+              workspaceId: "ws_default",
+              spaceId: "spc_daily",
+              target: { entityType: "document", entityId: dailyDocId },
+              targetTitle: null,
+              anchor: null,
               adeKind: "bb",
               externalWorkspaceId: null,
               externalThreadId: `thr_safe_${suffix}`,
@@ -825,9 +855,14 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
               unreadResult: false,
               parentBindingId: null,
               progressSteps: [],
+              activities: [],
               pendingApproval: null,
               steeringQueue: [],
               runningSince: null,
+              lastAckAt: null,
+              cancelRequestedAt: null,
+              leaseExpiresAt: null,
+              releasedAt: null,
               lastSyncedAt: nowIso,
               createdAt: nowIso,
               updatedAt: nowIso,

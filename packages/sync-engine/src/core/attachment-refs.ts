@@ -112,7 +112,7 @@ const OP_REF_EXTRACTORS: { readonly [K in SyncMutationOp["kind"]]: OpRefExtracto
   "tag.upsert_meta": NOOP_REF_EXTRACTOR,
 };
 
-export function collectReferencedIdsFromOp(
+function collectReferencedIdsFromOp(
   op: OutboxMutationRecord["op"],
   target: Set<AttachmentId>,
 ): void {

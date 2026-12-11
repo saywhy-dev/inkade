@@ -111,7 +111,7 @@ function addAnchorNodeDeps(
 
 const CREATE_OP_KINDS = new Set<SyncMutationOp["kind"]>(Object.values(CREATE_KIND_BY_ENTITY));
 
-export function addEntityCreateByIdDeps(
+function addEntityCreateByIdDeps(
   deps: Set<string>,
   entityId: string,
   candidates: readonly OutboxMutationRecord[],

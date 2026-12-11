@@ -27,7 +27,7 @@ export type DocumentUpdateContentOp = Extract<
   { readonly kind: "document.update_content" }
 >;
 
-export async function reconcileOpenCommentsAfterMerge(
+async function reconcileOpenCommentsAfterMerge(
   entityCommentRepo: EntityCommentRepo,
   workspaceId: WorkspaceId,
   updatedDoc: DocumentRecord,

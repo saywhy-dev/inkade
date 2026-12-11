@@ -22,7 +22,7 @@ export function markRefreshDecosTr(tr: Transaction): Transaction {
   return tr;
 }
 
-export function markReconcileTr(tr: Transaction): Transaction {
+function markReconcileTr(tr: Transaction): Transaction {
   tr.setMeta(PM_TX_META.ADD_TO_HISTORY, false);
   tr.setMeta(PM_TX_META.RECONCILE, true);
   return tr;

@@ -355,25 +355,20 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
       ].join("\n"),
     });
 
-    const outlineTaskDoc = await seeder.createDocument({
-      spaceId: "spc_research",
-      kind: "outline",
-      title: `大纲任务来源-${suffix}`,
-    });
-
-    const outlineTaskRes = await apiJson<{ node: { id: string } }>(
+    const outlineTaskRes = await apiJson<{ task: { id: string } }>(
       request,
       "POST",
       "/api/v1/tasks",
       {
         data: {
-          documentId: outlineTaskDoc.id,
-          contentMarkdown: `**重点任务** 验证 ${snakeIdent} 原样保留`,
+          spaceId: "spc_research",
+          title: `**重点任务** 验证 ${snakeIdent} 原样保留`,
           parseQuickSyntax: false,
         },
       },
     );
     expect(outlineTaskRes.status).toBe(201);
+    seeder.trackTask(outlineTaskRes.body.task.id);
 
     const clipDoc = await seeder.createDocument({
       spaceId: "spc_inbox",

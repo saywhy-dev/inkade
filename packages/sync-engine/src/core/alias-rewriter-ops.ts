@@ -226,7 +226,7 @@ export function rewriteCollabOrTagOp(op: CollabOrTagOp, aliases: ReadonlyMap<str
   }
 }
 
-export function rewriteSavedViewUpsertOp(
+function rewriteSavedViewUpsertOp(
   op: Extract<SyncMutationOp, { kind: "saved_view.upsert" }>,
   aliases: ReadonlyMap<string, string>,
 ): Extract<SyncMutationOp, { kind: "saved_view.upsert" }> {

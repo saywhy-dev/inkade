@@ -103,7 +103,7 @@ export async function computeTargetEntityCascade(
   return cascade;
 }
 
-export function hasDocumentCascadeConflict(
+function hasDocumentCascadeConflict(
   anchor: AuditLogRecord,
   affectedEntries: readonly AuditLogRecord[],
   currentEntityVersion: number | null | undefined,

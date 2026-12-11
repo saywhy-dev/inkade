@@ -17,7 +17,7 @@ import type { EngineRuntimeContext } from "./engine-types.ts";
 import { toSyncMutationEnvelope, utf8ByteLength } from "./partitioner.ts";
 import { utf8Encode } from "./utf8.ts";
 
-export async function uploadContentChunks(
+async function uploadContentChunks(
   ctx: EngineRuntimeContext,
   sha256: string,
   rawBytes: Uint8Array,

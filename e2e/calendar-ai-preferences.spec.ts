@@ -290,34 +290,25 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const tomorrow = shiftDateString(today, 1);
 
     // Seed bound Daily task to verify reschedule preserves nodeId + AdeThreadBinding
-    const dailyRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "GET",
-      `/api/v1/documents/daily/${today}`,
-    );
-    expect(dailyRes.status).toBe(200);
-    const dailyDocId = dailyRes.body.document.id;
-
-    const boundTaskRes = await apiJson<{ node: { id: string } }>(
+    const boundTaskRes = await apiJson<{ task: { id: string } }>(
       request,
       "POST",
-      "/api/v1/outline-nodes",
+      "/api/v1/tasks",
       {
         data: {
-          documentId: dailyDocId,
-          contentMarkdown: `绑定会话待改期-${suffix}`,
-          checked: false,
+          spaceId: "spc_daily",
+          title: `绑定会话待改期-${suffix}`,
+          scheduledDate: today,
         },
       },
     );
     expect(boundTaskRes.status).toBe(201);
-    const boundNodeId = boundTaskRes.body.node.id;
-    expect(boundNodeId).toBeTruthy();
-    seeder.trackOutlineNode(boundNodeId);
+    const boundTaskId = boundTaskRes.body.task.id;
+    expect(boundTaskId).toBeTruthy();
+    seeder.trackTask(boundTaskId);
 
     const boundThread = await seeder.createBinding({
-      documentId: dailyDocId,
-      nodeId: boundNodeId,
+      target: { entityType: "task", entityId: boundTaskId },
       adeKind: "bb",
       externalThreadId: `ext-resched-${suffix}`,
       title: `Reschedule Keeper ${suffix}`,
@@ -326,12 +317,13 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // Seed weekly recurring task due today
     const recurTitle = `每周例会总结-${suffix}`;
-    const recurRes = await apiJson<{ node: { id: string } }>(
+    const recurRes = await apiJson<{ task: { id: string } }>(
       request,
       "POST",
       "/api/v1/tasks",
       {
         data: {
+          spaceId: "spc_daily",
           title: recurTitle,
           scheduledDate: today,
           priority: "p2",
@@ -340,7 +332,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       },
     );
     expect(recurRes.status).toBe(201);
-    seeder.trackOutlineNode(recurRes.body.node.id);
+    seeder.trackTask(recurRes.body.task.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -368,21 +360,19 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     const tasksAfterComplete = await apiJson<{
       tasks: Array<{
-        node: {
-          id: string;
-          contentText: string;
-          scheduledDate?: string | null;
-          checked: boolean | null;
-        };
+        id: string;
+        title: string;
+        scheduledDate?: string | null;
+        completedAt: string | null;
       }>;
-    }>(request, "GET", `/api/v1/tasks?status=open`);
+    }>(request, "GET", "/api/v1/tasks?includeCompleted=false");
     const nextWeekDate = shiftDateString(today, 7);
     expect(
       tasksAfterComplete.body.tasks.some(
         (item) =>
-          item.node.contentText.includes(recurTitle) &&
-          item.node.scheduledDate === nextWeekDate &&
-          item.node.checked === false,
+          item.title.includes(recurTitle) &&
+          item.scheduledDate === nextWeekDate &&
+          item.completedAt === null,
       ),
     ).toBe(true);
 
@@ -407,25 +397,30 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(agendaView).toContainText("09:00");
     await expect(agendaView).toContainText("18:00");
 
-    // Non-destructive reschedule of Daily task keeps same nodeId & AdeThreadBinding
-    const reschedApi = await apiJson<{ node: { id: string; scheduledDate: string | null } }>(
+    // Non-destructive reschedule of Task keeps same taskId & AdeThreadBinding
+    const reschedApi = await apiJson<{ task: { id: string; scheduledDate: string | null } }>(
       request,
       "PATCH",
-      `/api/v1/outline-nodes/${boundNodeId}`,
+      `/api/v1/tasks/${boundTaskId}`,
       { data: { scheduledDate: tomorrow } },
     );
     expect(reschedApi.status).toBe(200);
-    expect(reschedApi.body.node.id).toBe(boundNodeId);
-    expect(reschedApi.body.node.scheduledDate).toBe(tomorrow);
+    expect(reschedApi.body.task.id).toBe(boundTaskId);
+    expect(reschedApi.body.task.scheduledDate).toBe(tomorrow);
 
-    const preservedBindings = await apiJson<{ bindings: Array<{ id: string; nodeId: string | null }> }>(
+    const preservedBindings = await apiJson<{
+      bindings: Array<{ id: string; target: { entityType: string; entityId: string } }>;
+    }>(
       request,
       "GET",
-      `/api/v1/thread-bindings?documentId=${dailyDocId}`,
+      `/api/v1/thread-bindings?targetType=task&targetId=${encodeURIComponent(boundTaskId)}`,
     );
     expect(
       preservedBindings.body.bindings.some(
-        (b) => b.id === boundThread.id && b.nodeId === boundNodeId,
+        (b) =>
+          b.id === boundThread.id &&
+          b.target.entityType === "task" &&
+          b.target.entityId === boundTaskId,
       ),
     ).toBe(true);
   });
@@ -659,7 +654,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // ThinkingIndicator live server timer using runningSince >= 75s ago (asserts server-backed initial elapsed + live tick)
     const runningSinceIso = new Date(Date.now() - 75_000).toISOString();
     await seeder.createBinding({
-      documentId: articleId,
+      target: { entityType: "document", entityId: articleId },
       adeKind: "bb",
       externalThreadId: `ext-timer-${suffix}`,
       title: `Live Timer Agent ${suffix}`,
@@ -711,7 +706,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     const deniedTask = await apiJson(request, "POST", "/api/v1/tasks", {
       token: roToken.rawToken,
-      data: { title: "Should Be Blocked", documentId: docId },
+      data: { spaceId: "spc_research", title: "Should Be Blocked" },
     });
     expect(deniedTask.status).toBe(403);
 
@@ -737,7 +732,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     });
 
     await seeder.createBinding({
-      documentId: docId,
+      target: { entityType: "document", entityId: docId },
       adeKind: "paseo",
       externalThreadId: `ext-appr-${suffix}`,
       title: `审批闭环-${suffix}`,
@@ -790,11 +785,11 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // 4) Daily Focus Rail Amie scheduling
     const today = getTodayLocalDate();
     const focusTaskTitle = `Focus时间块任务-${suffix}`;
-    const focusTaskRes = await apiJson<{ node: { id: string } }>(request, "POST", "/api/v1/tasks", {
-      data: { title: focusTaskTitle, scheduledDate: today },
+    const focusTaskRes = await apiJson<{ task: { id: string } }>(request, "POST", "/api/v1/tasks", {
+      data: { spaceId: "spc_daily", title: focusTaskTitle, scheduledDate: today },
     });
     expect(focusTaskRes.status).toBe(201);
-    seeder.trackOutlineNode(focusTaskRes.body.node.id);
+    seeder.trackTask(focusTaskRes.body.task.id);
     await page.goto("/daily");
     const dailyProse = page.locator(".inkade-pm-outliner .ProseMirror");
     await expect(dailyProse).toBeVisible();

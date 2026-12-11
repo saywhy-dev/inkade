@@ -23,6 +23,7 @@ import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import { syncEntityLinkCachesFromReplica } from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
@@ -122,6 +123,10 @@ async function runCreateTask(
     vars.input,
     nowIso,
   );
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    { kind: "task.create", entityId: taskId, input: vars.input },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("task", taskId, optimistic, {
@@ -134,11 +139,6 @@ async function runCreateTask(
     await syncTaskListCaches(deps.queryClient, replicaStore);
   }
   deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), optimistic);
-
-  const record = await deps.syncCtx.engine.enqueueMutation(
-    { kind: "task.create", entityId: taskId, input: vars.input },
-    vars.groupId ? { groupId: vars.groupId } : undefined,
-  );
   return { task: optimistic, mutationId: record.mutationId };
 }
 
@@ -160,6 +160,20 @@ async function runUpdateTask(
   const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
   const nowIso = new Date().toISOString();
   const updated = existing ? applyOptimisticTaskPatch(existing, vars.patch, nowIso) : null;
+  const knownVersion = existingEntity?.version ?? existing?.version;
+  const baseVersion =
+    vars.baseVersion !== undefined && knownVersion !== undefined
+      ? Math.max(vars.baseVersion, knownVersion)
+      : (vars.baseVersion ?? knownVersion);
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    {
+      kind: "task.update",
+      entityId: vars.taskId,
+      ...(baseVersion !== undefined ? { baseVersion } : {}),
+      patch: vars.patch,
+    },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
 
   if (updated && replicaStore) {
     await replicaStore.applyEntriesMonotonic([
@@ -174,17 +188,6 @@ async function runUpdateTask(
     await syncTaskListCaches(deps.queryClient, replicaStore);
   }
   if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.task(vars.taskId), updated);
-
-  const baseVersion = vars.baseVersion ?? existing?.version;
-  const record = await deps.syncCtx.engine.enqueueMutation(
-    {
-      kind: "task.update",
-      entityId: vars.taskId,
-      ...(baseVersion !== undefined ? { baseVersion } : {}),
-      patch: vars.patch,
-    },
-    vars.groupId ? { groupId: vars.groupId } : undefined,
-  );
   return { task: updated, mutationId: record.mutationId };
 }
 
@@ -200,17 +203,26 @@ async function runCompleteTask(
     return { task: updated, mutationId: null };
   }
   const replicaStore = deps.syncCtx.replicaStore;
+  const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
   const statusId = await resolveTaskStatusIdForCategory(
     replicaStore,
     deps.queryClient,
     completed ? ["completed"] : ["unstarted", "backlog", "triage"],
   );
-  return runUpdateTask(deps, {
+  const result = await runUpdateTask(deps, {
     taskId: vars.taskId,
     baseVersion: vars.baseVersion,
     groupId: vars.groupId,
     patch: { completed, ...(statusId ? { statusId } : {}) },
   });
+  if ((existing?.recurrenceRule || existing?.spawnedNextTaskId) && deps.syncCtx.engine.getState().online) {
+    await deps.syncCtx.engine.syncNow().catch(() => undefined);
+    const settled = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+    if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
+    if (settled) deps.queryClient.setQueryData(inkadeQueryKeys.task(vars.taskId), settled);
+    return { task: settled ?? result.task, mutationId: result.mutationId };
+  }
+  return result;
 }
 
 async function runRemoveTask(
@@ -224,8 +236,18 @@ async function runRemoveTask(
   }
   const replicaStore = deps.syncCtx.replicaStore;
   const nowIso = new Date().toISOString();
+  const existing = replicaStore
+    ? await loadExistingTask(replicaStore, deps.queryClient, vars.taskId)
+    : null;
+  const record = await deps.syncCtx.engine.enqueueMutation(
+    {
+      kind: "task.delete",
+      entityId: vars.taskId,
+      ...(vars.hard !== undefined ? { hard: vars.hard } : {}),
+    },
+    vars.groupId ? { groupId: vars.groupId } : undefined,
+  );
   if (replicaStore) {
-    const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
     if (vars.hard || !existing) {
       await replicaStore.deleteEntity("task", vars.taskId);
     } else {
@@ -242,14 +264,6 @@ async function runRemoveTask(
     await syncTaskListCaches(deps.queryClient, replicaStore);
   }
   deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.task(vars.taskId) });
-  const record = await deps.syncCtx.engine.enqueueMutation(
-    {
-      kind: "task.delete",
-      entityId: vars.taskId,
-      ...(vars.hard !== undefined ? { hard: vars.hard } : {}),
-    },
-    vars.groupId ? { groupId: vars.groupId } : undefined,
-  );
   return { mutationId: record.mutationId };
 }
 
@@ -307,6 +321,22 @@ async function runPromoteChecklistWithLink(
     updatedAt: nowIso,
   };
 
+  const ops: SyncMutationOp[] = [
+    { kind: "task.create", entityId: taskId, input: vars.input },
+    {
+      kind: "entity_link.create",
+      entityId: linkId,
+      input: {
+        srcType: "task",
+        srcId: taskId,
+        dstType: "document",
+        dstId: vars.sourceDocumentId,
+        relationKind,
+        anchor,
+      },
+    },
+  ];
+  const records = await deps.syncCtx.engine.enqueueMutationGroup(ops, vars.groupId);
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("task", taskId, optimisticTask, {
@@ -324,25 +354,9 @@ async function runPromoteChecklistWithLink(
       }),
     ]);
     await syncTaskListCaches(deps.queryClient, replicaStore);
+    await syncEntityLinkCachesFromReplica(deps.queryClient, replicaStore);
   }
   deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), optimisticTask);
-
-  const ops: SyncMutationOp[] = [
-    { kind: "task.create", entityId: taskId, input: vars.input },
-    {
-      kind: "entity_link.create",
-      entityId: linkId,
-      input: {
-        srcType: "task",
-        srcId: taskId,
-        dstType: "document",
-        dstId: vars.sourceDocumentId,
-        relationKind,
-        anchor,
-      },
-    },
-  ];
-  const records = await deps.syncCtx.engine.enqueueMutationGroup(ops, vars.groupId);
   return {
     task: optimisticTask,
     link: optimisticLink,

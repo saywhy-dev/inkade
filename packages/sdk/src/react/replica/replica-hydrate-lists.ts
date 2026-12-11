@@ -8,6 +8,7 @@ import {
   mergeMonotonicOnlineDocumentList,
 } from "./replica-hydrate-pages.ts";
 import { readReplicaDocuments } from "./replica-readers.ts";
+import { syncInboxFeedCachesFromReplica } from "./replica-inbox-feed-sync.ts";
 
 function isDocumentListFilterQueryKey(
   queryKey: readonly unknown[],
@@ -102,5 +103,6 @@ export async function hydrateDocumentListsFromReplica(
       );
     }
   }
+  await syncInboxFeedCachesFromReplica(queryClient, replicaStore, options);
 }
 

@@ -53,10 +53,12 @@ export function useDailyTaskMutations({
           patch,
           baseVersion: vars.baseVersion,
         })
-        .then(() => {
+        .then((res) => {
           setSchedulePopoverTaskId(null);
           inkadeNotifier.success(t("daily.scheduleUpdatedToast"));
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          if (!res.mutationId) {
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          }
         })
         .catch((err: unknown) => {
           inkadeNotifier.error(t("tasks.rescheduleFailed"), err);
@@ -73,8 +75,10 @@ export function useDailyTaskMutations({
           completed: vars.nextCompleted,
           baseVersion: vars.task.version,
         })
-        .then(() => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        .then((res) => {
+          if (!res.mutationId) {
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          }
         })
         .catch((err: unknown) => {
           inkadeNotifier.error(t("tasks.toggleFailed"), err);
@@ -97,7 +101,9 @@ export function useDailyTaskMutations({
           },
         });
         inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        if (!res.mutationId) {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        }
         return res.task;
       } catch (err) {
         inkadeNotifier.error(t("tasks.quickAddCreateFailed"), err);

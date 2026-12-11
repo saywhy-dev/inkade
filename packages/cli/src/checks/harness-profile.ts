@@ -13,7 +13,7 @@ export interface HarnessProfileOutcome {
   readonly targetProfiles: readonly HarnessWakeProfile[];
 }
 
-export function scanUserHarnessProfilesReadOnly(configDir: string): {
+function scanUserHarnessProfilesReadOnly(configDir: string): {
   readonly userProfiles: readonly HarnessWakeProfile[];
   readonly invalidFiles: readonly { readonly file: string; readonly error: string }[];
   readonly configDirExists: boolean;

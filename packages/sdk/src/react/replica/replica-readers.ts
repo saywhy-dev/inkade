@@ -32,15 +32,13 @@ import {
 
 export { readReplicaDocument, readReplicaOutlineNodes } from "./replica-document-readers.ts";
 export {
-  compareLexicalAsc,
-  compareLexicalDesc,
   hasBootstrappedReplica,
-  isStoredDocumentRecord,
-  isStoredOutlineNode,
-  isStoredTaskRecord,
+  isStoredAttachmentRecord,
   toReplicaSyncEntityType,
 } from "./replica-reader-primitives.ts";
 export {
+  readReplicaAttachments,
+  readReplicaEntityAttachments,
   readReplicaEntityComments,
   readReplicaEntityLinks,
   readReplicaProjects,
