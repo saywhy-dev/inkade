@@ -69,7 +69,7 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   EXPECT: [typecheck] completed
   EVIDENCE: automatic-evidence=v1; definition-sha256=7d50b7c89eefbc9e4424cf330434159370b0370354fb833a03f48a53a836d5db; exit=0; EXPECT=matched; output-sha256=3ba4ec12d97210c013f2f74072803e99ead955a7a2d6bb461f159ddbfd52785e; output-bytes=141; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G13: worktree working tree is clean after M0 commits and only GATES.md and docs/ENTERPRISE-KERNEL-V2-PLAN.md are added/touched in docs or markdown since 8c6d5e06
+- [x] M0-G13: worktree working tree is clean after M0 commits and only GATES.md and docs/ENTERPRISE-KERNEL-V2-PLAN.md are added/touched in docs or markdown since 8c6d5e06
   CHECK: bun -e 'import { spawnSync } from "node:child_process"; const st = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8" }); if (st.status !== 0 || st.stdout.trim() !== "") { console.error("Dirty tree:\n" + st.stdout); process.exit(1); } const df = spawnSync("git", ["diff", "--name-only", "8c6d5e06..HEAD", "--", "docs/", "*.md"], { encoding: "utf8" }); const files = df.stdout.trim().split(/\r?\n/).filter(Boolean).sort(); if (df.status !== 0 || JSON.stringify(files) !== JSON.stringify(["GATES.md", "docs/ENTERPRISE-KERNEL-V2-PLAN.md"])) { console.error("Unexpected docs diff:", files); process.exit(1); } console.log("M0_G13_CLEAN_TREE_VERIFIED");'
   EXPECT: M0_G13_CLEAN_TREE_VERIFIED
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=e4b7a23af1ddfe5eaa298868e4d8d5882a44f4f116ae62892c748476b2f77ed2; exit=0; EXPECT=matched; output-sha256=da7332ba4e0b30c6d4e6ced8bd2880689cbb4bf9b1ead039f57730bc6c64e99b; output-bytes=27; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
