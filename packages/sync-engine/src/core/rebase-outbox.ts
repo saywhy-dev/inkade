@@ -190,13 +190,9 @@ export async function blockTransitiveDependentsInTx(
   const seedIds = new Set(options.seeds.map((s) => s.mutationId));
   const blockedIds = new Set<string>(seedIds);
   const blockedGroupIds = new Set<string>();
-  const seedGroupToMutationId = new Map<string, string>();
   for (const seed of options.seeds) {
     if (seed.groupId) {
       blockedGroupIds.add(seed.groupId);
-      if (!seedGroupToMutationId.has(seed.groupId)) {
-        seedGroupToMutationId.set(seed.groupId, seed.mutationId);
-      }
     }
   }
 
@@ -231,22 +227,8 @@ export async function blockTransitiveDependentsInTx(
       (options.includeInFlight === true && m.status === "in_flight");
     if (!isBlockable) continue;
 
-    let nextDependsOn = m.dependsOn;
-    const groupSeedId = m.groupId ? seedGroupToMutationId.get(m.groupId) : undefined;
-    if (groupSeedId && !nextDependsOn.includes(groupSeedId)) {
-      nextDependsOn = [...nextDependsOn, groupSeedId];
-    }
-    if (
-      m.derivedFromMutationId &&
-      seedIds.has(m.derivedFromMutationId) &&
-      !nextDependsOn.includes(m.derivedFromMutationId)
-    ) {
-      nextDependsOn = [...nextDependsOn, m.derivedFromMutationId];
-    }
-
     await tx.putMutation({
       ...m,
-      dependsOn: nextDependsOn,
       status: "blocked_by_dependency",
       lastErrorCode: options.errorCode,
       lastErrorMessage: options.errorMessage,

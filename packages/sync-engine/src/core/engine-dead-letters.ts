@@ -1,5 +1,5 @@
 import { isPlainRecord, sha256Hex, type SyncEntityType, type SyncMutationOp } from "@inkade/core";
-import type { OutboxMutationRecord } from "../types/index.ts";
+import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
 
@@ -60,6 +60,74 @@ async function pruneDiscardedOptimisticEntity(
   }
 }
 
+function collectTransitiveMutationClosure(
+  all: readonly OutboxMutationRecord[],
+  seedIds: ReadonlySet<string>,
+  seedGroupIds: ReadonlySet<string>,
+): Set<string> {
+  const affectedIds = new Set<string>(seedIds);
+  const affectedGroups = new Set<string>(seedGroupIds);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const m of all) {
+      if (affectedIds.has(m.mutationId)) continue;
+      const inGroup = Boolean(m.groupId && affectedGroups.has(m.groupId));
+      const linked =
+        inGroup ||
+        m.dependsOn.some((depId) => affectedIds.has(depId)) ||
+        (m.derivedFromMutationId != null && affectedIds.has(m.derivedFromMutationId));
+      if (linked) {
+        affectedIds.add(m.mutationId);
+        if (m.groupId) affectedGroups.add(m.groupId);
+        expanded = true;
+      }
+    }
+  }
+  return affectedIds;
+}
+
+function computeStillBlockedIds(
+  all: readonly OutboxMutationRecord[],
+  remainingDeadLetters: readonly DeadLetterRecord[],
+  candidateIds: ReadonlySet<string>,
+): Set<string> {
+  const blockerIds = new Set<string>();
+  const blockerGroups = new Set<string>();
+  for (const dl of remainingDeadLetters) {
+    blockerIds.add(dl.mutationId);
+    if (dl.groupId) blockerGroups.add(dl.groupId);
+  }
+  for (const m of all) {
+    const isExternalBlocker =
+      m.status === "conflict" ||
+      (m.status === "blocked_by_dependency" &&
+        (!candidateIds.has(m.mutationId) || m.lastErrorCode === "CONFLICT_DISCARDED_DEPENDENCY"));
+    if (isExternalBlocker) {
+      blockerIds.add(m.mutationId);
+      if (m.groupId) blockerGroups.add(m.groupId);
+    }
+  }
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const m of all) {
+      if (blockerIds.has(m.mutationId)) continue;
+      const inBlockedGroup = Boolean(m.groupId && blockerGroups.has(m.groupId));
+      const blockedByEdge =
+        inBlockedGroup ||
+        m.dependsOn.some((depId) => blockerIds.has(depId)) ||
+        (m.derivedFromMutationId != null && blockerIds.has(m.derivedFromMutationId));
+      if (blockedByEdge) {
+        blockerIds.add(m.mutationId);
+        if (m.groupId) blockerGroups.add(m.groupId);
+        expanded = true;
+      }
+    }
+  }
+  return blockerIds;
+}
+
 export async function retryDeadLetter(
   ctx: EngineRuntimeContext,
   mutationId: string,
@@ -71,68 +139,46 @@ export async function retryDeadLetter(
       throw new Error(`Dead letter ${mutationId} not found`);
     }
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
-    const remainingDeadIds = new Set(remainingDeadList.map((d) => d.mutationId));
-    const remainingDeadGroupIds = target.groupId
-      ? remainingDeadList.filter((d) => d.groupId === target.groupId).map((d) => d.mutationId)
-      : [];
     const nowIso = ctx.nowIso();
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       await tx.deleteDeadLetter(mutationId);
-      const mergedDependsOn = [...new Set([...target.dependsOn, ...remainingDeadGroupIds])];
-      const hasDeadBlocker = mergedDependsOn.some((depId) => remainingDeadIds.has(depId));
       const retriedRecord: OutboxMutationRecord = {
         mutationId: target.mutationId,
         clientId: target.clientId,
         clientSeq: target.clientSeq,
         partitionKey: target.partitionKey,
         ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
-        dependsOn: mergedDependsOn,
+        dependsOn: [...target.dependsOn],
         ...(target.derivedFromMutationId !== undefined
           ? { derivedFromMutationId: target.derivedFromMutationId }
           : {}),
         op: target.op,
-        status: hasDeadBlocker ? "blocked_by_dependency" : "pending",
+        status: "blocked_by_dependency",
         retryCount: 0,
         nextRetryAt: 0,
         createdAt: target.failedAt,
         updatedAt: nowIso,
-        lastErrorCode: hasDeadBlocker ? "DEPENDENCY_DEAD_LETTERED" : null,
-        lastErrorMessage: hasDeadBlocker
-          ? "Waiting for remaining dead-lettered group/upstream dependency"
-          : null,
+        lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+        lastErrorMessage: "Waiting for remaining dead-lettered group/upstream dependency",
       };
       await tx.putMutation(retriedRecord);
 
       const all = await tx.getAllMutations();
-      const blockedSet = new Set<string>();
+      const seedGroups = new Set<string>(target.groupId ? [target.groupId] : []);
+      const affectedIds = collectTransitiveMutationClosure(all, new Set([mutationId]), seedGroups);
+      const stillBlocked = computeStillBlockedIds(all, remainingDeadList, affectedIds);
+
       for (const m of all) {
-        if (m.status === "blocked_by_dependency") {
-          blockedSet.add(m.mutationId);
-        }
-      }
-      // Unblock dependents iteratively if none of their dependencies remain dead/blocked.
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (const m of all) {
-          if (!blockedSet.has(m.mutationId)) continue;
-          const stillBlocked =
-            m.dependsOn.some((depId) => remainingDeadIds.has(depId) || blockedSet.has(depId)) ||
-            (m.derivedFromMutationId != null &&
-              (remainingDeadIds.has(m.derivedFromMutationId) ||
-                blockedSet.has(m.derivedFromMutationId)));
-          if (!stillBlocked) {
-            blockedSet.delete(m.mutationId);
-            await tx.putMutation({
-              ...m,
-              status: "pending",
-              lastErrorCode: null,
-              lastErrorMessage: null,
-              updatedAt: nowIso,
-            });
-            changed = true;
-          }
+        if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
+        if (!stillBlocked.has(m.mutationId)) {
+          await tx.putMutation({
+            ...m,
+            status: "pending",
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            updatedAt: nowIso,
+          });
         }
       }
     });
@@ -153,35 +199,43 @@ export async function discardDeadLetter(
     if (!target) {
       return null;
     }
+    const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       await tx.deleteDeadLetter(mutationId);
       const all = await tx.getAllMutations();
-      const affectedIds = new Set<string>([mutationId]);
-      let expanded = true;
-      while (expanded) {
-        expanded = false;
-        for (const m of all) {
-          if (affectedIds.has(m.mutationId)) continue;
-          if (m.dependsOn.some((dep) => affectedIds.has(dep))) {
-            affectedIds.add(m.mutationId);
-            expanded = true;
-          }
-        }
-      }
+      const seedGroups = new Set<string>(target.groupId ? [target.groupId] : []);
+      const affectedIds = collectTransitiveMutationClosure(all, new Set([mutationId]), seedGroups);
       affectedIds.delete(mutationId);
 
-      for (const m of all) {
-        if (!affectedIds.has(m.mutationId)) continue;
-        if (m.status !== "blocked_by_dependency") continue;
-        if (dependentAction === "drop") {
-          await tx.deleteMutation(m.mutationId);
+      if (dependentAction === "drop") {
+        for (const m of all) {
+          if (!affectedIds.has(m.mutationId)) continue;
+          const isGroupSibling = Boolean(target.groupId && m.groupId === target.groupId);
+          if (m.status === "blocked_by_dependency" || (isGroupSibling && m.status === "pending")) {
+            await tx.deleteMutation(m.mutationId);
+          }
+        }
+        return;
+      }
+
+      const sanitizedAll = all.map((m) => {
+        if (!affectedIds.has(m.mutationId)) return m;
+        return {
+          ...m,
+          dependsOn: m.dependsOn.filter((dep) => dep !== mutationId),
+          ...(m.derivedFromMutationId === mutationId ? { derivedFromMutationId: null } : {}),
+        };
+      });
+      const stillBlocked = computeStillBlockedIds(sanitizedAll, remainingDeadList, affectedIds);
+      for (const m of sanitizedAll) {
+        if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
+        if (stillBlocked.has(m.mutationId)) {
+          await tx.putMutation({ ...m, updatedAt: nowIso });
         } else {
-          const nextDeps = m.dependsOn.filter((dep) => dep !== mutationId);
           await tx.putMutation({
             ...m,
-            dependsOn: nextDeps,
             status: "pending",
             lastErrorCode: null,
             lastErrorMessage: null,

@@ -1361,4 +1361,116 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     expect(packPushBatch(await outB.listMutations(), { now: Date.now() })).toEqual([]);
     await engB.stop();
   });
+
+  test("R2-P1-1: retryDeadLetter and discardDeadLetter enforce symmetric dependsOn + derivedFromMutationId + groupId closure without split-group push, orphan blocks, or retry cycles", async () => {
+    const makeDocOp = (id: string) => ({
+      kind: "document.create" as const,
+      entityId: asDocumentId(id),
+      input: { spaceId: SPC_A, kind: "article" as const, title: id },
+    });
+    const ts = "2026-12-10T00:00:00.000Z";
+
+    // Attack B: dual dead letters blocking downstream atomic group {m_c(dependsOn:[m_a,m_b]), m_d(groupId:grp_split)}
+    const repB = new MemoryReplicaStore("r2-p1-1-b");
+    const outB = new MemoryOutboxStore("r2-p1-1-b");
+    await outB.putDeadLetter({
+      mutationId: "m_a", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_a",
+      dependsOn: [], op: makeDocOp("doc_a"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+    });
+    await outB.putDeadLetter({
+      mutationId: "m_b", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_b",
+      dependsOn: [], op: makeDocOp("doc_b"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+    });
+    await outB.enqueue({
+      mutationId: "m_c", clientId: "c1", clientSeq: 3, partitionKey: "doc:doc_c", groupId: "grp_split",
+      dependsOn: ["m_a", "m_b"], op: makeDocOp("doc_c"), status: "blocked_by_dependency",
+      retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+    });
+    await outB.enqueue({
+      mutationId: "m_d", clientId: "c1", clientSeq: 4, partitionKey: "doc:doc_d", groupId: "grp_split",
+      dependsOn: [], op: makeDocOp("doc_d"), status: "blocked_by_dependency",
+      retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+    });
+    const engB = new SyncEngine({
+      namespace: "r2-p1-1-b", replicaStore: repB, outboxStore: outB, initialOnline: false,
+      transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
+    });
+    await engB.start();
+    await engB.retryDeadLetter("m_a");
+    expect((await outB.getMutation("m_a"))?.status).toBe("pending");
+    expect((await outB.getMutation("m_c"))?.status).toBe("blocked_by_dependency");
+    expect((await outB.getMutation("m_d"))?.status).toBe("blocked_by_dependency");
+    await engB.discardDeadLetter("m_b", { dependentAction: "drop" });
+    expect(await outB.getMutation("m_c")).toBeNull();
+    expect(await outB.getMutation("m_d")).toBeNull();
+    expect(packPushBatch(await outB.listMutations(), { now: Date.now() }).map((m) => m.mutationId)).toEqual(["m_a"]);
+    await engB.stop();
+
+    // Attack A & A2: discardDeadLetter drop and unblock propagate across groupId and derivedFromMutationId
+    for (const action of ["drop", "unblock"] as const) {
+      const repA = new MemoryReplicaStore(`r2-p1-1-a-${action}`);
+      const outA = new MemoryOutboxStore(`r2-p1-1-a-${action}`);
+      await outA.putDeadLetter({
+        mutationId: "m1_root", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_1",
+        dependsOn: [], op: makeDocOp("doc_1"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+      });
+      await outA.enqueue({
+        mutationId: "m2_child_grp", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_2", groupId: "grp_down",
+        dependsOn: ["m1_root"], op: makeDocOp("doc_2"), status: "blocked_by_dependency",
+        retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      });
+      await outA.enqueue({
+        mutationId: "m3_grp_sib", clientId: "c1", clientSeq: 3, partitionKey: "doc:doc_3", groupId: "grp_down",
+        dependsOn: [], op: makeDocOp("doc_3"), status: "blocked_by_dependency",
+        retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      });
+      await outA.enqueue({
+        mutationId: "m4_derived_grand", clientId: "c1", clientSeq: 4, partitionKey: "doc:doc_4",
+        dependsOn: [], derivedFromMutationId: "m2_child_grp", op: makeDocOp("doc_4"), status: "blocked_by_dependency",
+        retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      });
+      const engA = new SyncEngine({
+        namespace: `r2-p1-1-a-${action}`, replicaStore: repA, outboxStore: outA, initialOnline: false,
+        transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
+      });
+      await engA.start();
+      await engA.discardDeadLetter("m1_root", { dependentAction: action });
+      if (action === "drop") {
+        expect(await outA.listMutations()).toEqual([]);
+      } else {
+        const remaining = await outA.listMutations();
+        expect(remaining.map((m) => `${m.mutationId}:${m.status}`)).toEqual([
+          "m2_child_grp:pending",
+          "m3_grp_sib:pending",
+          "m4_derived_grand:pending",
+        ]);
+      }
+      await engA.stop();
+    }
+
+    // Attack C: sequential retryDeadLetter of two dead-lettered siblings in same group never creates a cycle
+    const repC = new MemoryReplicaStore("r2-p1-1-c");
+    const outC = new MemoryOutboxStore("r2-p1-1-c");
+    await outC.putDeadLetter({
+      mutationId: "dl_1", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_dl1", groupId: "grp_cyc",
+      dependsOn: [], op: makeDocOp("doc_dl1"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+    });
+    await outC.putDeadLetter({
+      mutationId: "dl_2", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_dl2", groupId: "grp_cyc",
+      dependsOn: ["dl_1"], op: makeDocOp("doc_dl2"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+    });
+    const engC = new SyncEngine({
+      namespace: "r2-p1-1-c", replicaStore: repC, outboxStore: outC, initialOnline: false,
+      transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
+    });
+    await engC.start();
+    await engC.retryDeadLetter("dl_1");
+    expect((await outC.getMutation("dl_1"))?.status).toBe("blocked_by_dependency");
+    expect((await outC.getMutation("dl_1"))?.dependsOn).toEqual([]);
+    await engC.retryDeadLetter("dl_2");
+    expect((await outC.getMutation("dl_1"))?.status).toBe("pending");
+    expect((await outC.getMutation("dl_2"))?.status).toBe("pending");
+    expect(packPushBatch(await outC.listMutations(), { now: Date.now() }).map((m) => m.mutationId)).toEqual(["dl_1", "dl_2"]);
+    await engC.stop();
+  });
 });
