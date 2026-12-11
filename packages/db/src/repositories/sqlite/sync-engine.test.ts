@@ -24,6 +24,7 @@ import {
   workspaces,
 } from "../../schema/sqlite.ts";
 import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { createSqliteRepositories } from "./index.ts";
 import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
 import { createSqliteEntityCommentRepo } from "./entity-comment.repo.ts";
 import { createSqliteEntityLinkRepo } from "./entity-link.repo.ts";
@@ -353,6 +354,81 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
       expect(snapNone.candidates.map((c) => c.entityId).sort()).toEqual(["eps_global", "svw_global", "ws_default", "wst_global"]);
       const bucketsNone = await bundle.sync.computeScopedChecksumBuckets(WS_ID, scopeNone);
       expect(bucketsNone.reduce((s, b) => s + b.count, 0)).toBe(snapNone.candidates.length);
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("[P1-1r2] cross-space move emits prevSpaceId sync_changelog puts for root-owned document and task child entities", async () => {
+    const bundle = setupSyncBundle();
+    try {
+      const spRes = asSpaceId("spc_res_r2");
+      const spPrj = asSpaceId("spc_prj_r2");
+      seedSpace(bundle, spRes, "Res R2");
+      seedSpace(bundle, spPrj, "Prj R2");
+      const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
+      await repos.workflowState.ensureWorkspaceDefaultStates(WS_ID);
+      const doc = await repos.document.createDocument(WS_ID, { spaceId: spRes, kind: "outline", title: "Move Outline", contentMarkdown: "" });
+      const node = await repos.outline.createOutlineNode(WS_ID, { documentId: doc.id, parentNodeId: null, contentMarkdown: "Child bullet" });
+      const docBinding = await repos.threadBinding.upsertThreadBinding(WS_ID, {
+        target: { entityType: "document", entityId: doc.id },
+        spaceId: spRes,
+        adeKind: "codex",
+        externalThreadId: "thr_doc_move_r2",
+        title: "Doc Binding",
+      });
+      const art = await repos.attachment.createDocumentArtifact(WS_ID, {
+        documentId: doc.id,
+        title: "Art",
+        htmlSource: "<p>ok</p>",
+        fallbackMarkdown: "ok",
+        capabilities: {},
+        sources: [],
+        heightPx: 200,
+        sha256: "a".repeat(64),
+      });
+
+      const task = await repos.task.createTask(WS_ID, { spaceId: spRes, title: "Move Task" });
+      const rem = await repos.taskReminder.createReminder(WS_ID, task.id, { fireAt: "2026-12-20T00:00:00.000Z", channel: "in_app" });
+      const foc = await repos.focusSession.startFocusSession(WS_ID, asUserId("usr_owner"), { taskId: task.id, mode: "pomodoro", plannedMinutes: 25 });
+      const taskBinding = await repos.threadBinding.upsertThreadBinding(WS_ID, {
+        target: { entityType: "task", entityId: task.id },
+        spaceId: spRes,
+        adeKind: "claude",
+        externalThreadId: "thr_task_move_r2",
+        title: "Task Binding",
+      });
+
+      // Nested taskFilter.spaceId saved view is scoped to spPrj
+      const nestedView = await repos.savedView.createSavedView(WS_ID, {
+        targetEntityType: "task",
+        name: "Prj Task View",
+        filter: { taskFilter: { spaceId: spPrj } },
+      });
+      const snapRes = await bundle.sync.getBootstrapSnapshot(WS_ID, { allowedSpaceIds: [spRes], principalKey: "user:a" }, { mode: "bootstrap_full" });
+      expect(snapRes.candidates.some((c) => c.entityId === nestedView.id)).toBe(false);
+
+      const stateBefore = await bundle.sync.getWorkspaceState(WS_ID);
+      await repos.document.updateDocument(WS_ID, doc.id, { spaceId: spPrj });
+      await repos.task.updateTask(WS_ID, task.id, { spaceId: spPrj });
+
+      const changes = await bundle.sync.listChangelogSince(WS_ID, stateBefore!.currentSeq, { limit: 200 });
+      const byKey = new Map(changes.map((c) => [`${c.entityType}:${c.entityId}`, c]));
+      for (const expectedKey of [
+        `document:${doc.id}`,
+        `outline_node:${node.id}`,
+        `thread_binding:${docBinding.id}`,
+        `document_artifact:${art.id}`,
+        `task:${task.id}`,
+        `task_reminder:${rem.id}`,
+        `focus_session:${foc.id}`,
+        `thread_binding:${taskBinding.id}`,
+      ]) {
+        const entry = byKey.get(expectedKey);
+        expect(entry, `missing changelog entry for ${expectedKey}`).toBeDefined();
+        expect(entry?.spaceId).toBe(spPrj);
+        expect(entry?.prevSpaceIds).toContain(spRes);
+      }
     } finally {
       bundle.sqlite.close();
     }

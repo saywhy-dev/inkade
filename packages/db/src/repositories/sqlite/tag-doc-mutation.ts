@@ -9,6 +9,7 @@ import {
 } from "@inkade/core";
 import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
+import { unbindGuidanceRefsForDocumentSync } from "./document-helpers.ts";
 import { upsertSearchIndexAndFtsSync, type SqliteRepoContext } from "./helpers/index.ts";
 import { rewriteInlineTagInMarkdown, rewriteWorkspaceTagConfigSitesSync } from "./tag-rewrite.ts";
 
@@ -159,6 +160,9 @@ function rewriteTaggedDocumentBodiesSync(
     const nextExcerpt = parsed ? parsed.excerpt : doc.excerpt;
 
     if (nextMd !== doc.contentMarkdown) {
+      if (doc.ownerAttestedHash !== null) {
+        unbindGuidanceRefsForDocumentSync(ctx, workspaceId, doc.id, ts);
+      }
       ctx.db
         .update(documents)
         .set({ contentMarkdown: nextMd, contentText: nextText, excerpt: nextExcerpt, version: doc.version + 1, updatedAt: ts })

@@ -169,7 +169,7 @@ export function hydrateSavedViewEntities(
   for (const row of rows) {
     if (!isEntityTypeAllowed("saved_view", row.targetEntityType, hydrate.scope)) continue;
     const mapped = mapSavedViewToSync(row);
-    const filterSpaceId = mapped.filter.spaceId;
+    const filterSpaceId = mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId;
     if (!isEntityOrNullableSpaceAllowed(filterSpaceId ?? null, hydrate.scope)) continue;
     results.push({
       entityType: "saved_view",

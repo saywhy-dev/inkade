@@ -36,68 +36,18 @@ function updatePolymorphicSpaceChunkSync(
   nextSpaceId: string,
 ): void {
   const ph = chunk.map(() => "?").join(", ");
-  sqlite
-    .query(
-      `UPDATE entity_roots SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_tags SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_comments SET space_id = ? WHERE workspace_id = ? AND target_type = ? AND target_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_links SET src_space_id = ? WHERE workspace_id = ? AND src_type = ? AND src_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_links SET dst_space_id = ? WHERE workspace_id = ? AND dst_type = ? AND dst_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_attachments SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_property_index SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE entity_chunks SET space_id = ?
-       WHERE workspace_id = ? AND ((entity_type = ? AND entity_id IN (${ph})) OR (scope_root_type = ? AND scope_root_id IN (${ph})))`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE ade_thread_bindings SET space_id = ? WHERE workspace_id = ? AND target_type = ? AND target_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE search_index SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE search_fts SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk);
-  sqlite
-    .query(
-      `UPDATE sync_entity_checksums SET space_id = ?
-       WHERE workspace_id = ? AND ((entity_type = ? AND entity_id IN (${ph})) OR (scope_root_type = ? AND scope_root_id IN (${ph})))`,
-    )
-    .run(nextSpaceId, workspaceId, entityType, ...chunk, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_roots SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_tags SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_comments SET space_id = ? WHERE workspace_id = ? AND target_type = ? AND target_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_links SET src_space_id = ? WHERE workspace_id = ? AND src_type = ? AND src_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_links SET dst_space_id = ? WHERE workspace_id = ? AND dst_type = ? AND dst_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_attachments SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_property_index SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE entity_chunks SET space_id = ? WHERE workspace_id = ? AND ((entity_type = ? AND entity_id IN (${ph})) OR (scope_root_type = ? AND scope_root_id IN (${ph})))`).run(nextSpaceId, workspaceId, entityType, ...chunk, entityType, ...chunk);
+  sqlite.query(`UPDATE ade_thread_bindings SET space_id = ? WHERE workspace_id = ? AND target_type = ? AND target_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE search_index SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE search_fts SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE sync_entity_checksums SET space_id = ? WHERE workspace_id = ? AND ((entity_type = ? AND entity_id IN (${ph})) OR (scope_root_type = ? AND scope_root_id IN (${ph})))`).run(nextSpaceId, workspaceId, entityType, ...chunk, entityType, ...chunk);
 }
 
 function collectLinkSpaceMoveEntriesSync(
@@ -252,11 +202,54 @@ function collectClassASpaceMoveEntriesSync(
   return entries;
 }
 
-/**
- * Atomically migrates `space_id` across entity_roots, all polymorphic child tables,
- * search_index/search_fts, and sync_entity_checksums, emitting Class A sync updates so
- * `prev_space_ids_json` preserves prior spaces for out-of-scope clients.
- */
+function collectRootOwnedChildSpaceMoveEntriesSync(
+  sqlite: Database,
+  workspaceId: string,
+  entityType: SyncEntityType,
+  chunk: readonly string[],
+  nextSpaceId: SpaceId,
+  occurredAt: string,
+): SyncChangeRecordInput[] {
+  const ph = chunk.map(() => "?").join(", ");
+  const vis = resolveRootVisibilityClause(entityType, "c.scope_root_id");
+  const rows = sqlite
+    .query<
+      {
+        entity_type: SyncEntityType;
+        entity_id: string;
+        scope_root_id: string;
+        space_id: string | null;
+        entity_subtype: string | null;
+        visibility: string | null;
+      },
+      Array<string>
+    >(
+      `SELECT c.entity_type, c.entity_id, c.scope_root_id, c.space_id, c.entity_subtype, c.visibility
+       FROM sync_entity_checksums c
+       INNER JOIN entity_roots er ON er.entity_type = c.scope_root_type AND er.entity_id = c.scope_root_id
+       ${vis.joinSql}
+       WHERE c.workspace_id = ?
+         AND c.scope_root_type = ?
+         AND c.scope_root_id IN (${ph})
+         AND NOT (c.entity_type = ? AND c.entity_id IN (${ph}))
+         AND c.entity_type NOT IN ('entity_tag', 'entity_comment', 'entity_link', 'entity_attachment')
+         AND er.trashed_at IS NULL${vis.whereCond}`,
+    )
+    .all(workspaceId, entityType, ...chunk, entityType, ...chunk);
+  return rows.map((r) => ({
+    entityType: r.entity_type,
+    entityId: r.entity_id,
+    op: "put" as const,
+    scopeRootType: entityType,
+    scopeRootId: r.scope_root_id,
+    spaceId: nextSpaceId,
+    ...(r.space_id && r.space_id !== nextSpaceId ? { prevSpaceId: asSpaceId(r.space_id) } : {}),
+    entitySubtype: r.entity_subtype,
+    visibility: r.visibility,
+    occurredAt,
+  }));
+}
+
 export function migrateEntitySpaceSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -270,14 +263,8 @@ export function migrateEntitySpaceSync(
   const syncEntries: SyncChangeRecordInput[] = [];
   for (const chunk of chunkIdsForInArray(uniqueIds)) {
     syncEntries.push(
-      ...collectClassASpaceMoveEntriesSync(
-        ctx.sqlite,
-        workspaceId,
-        entityType,
-        chunk,
-        nextSpaceId,
-        occurredAt,
-      ),
+      ...collectClassASpaceMoveEntriesSync(ctx.sqlite, workspaceId, entityType, chunk, nextSpaceId, occurredAt),
+      ...collectRootOwnedChildSpaceMoveEntriesSync(ctx.sqlite, workspaceId, entityType, chunk, nextSpaceId, occurredAt),
     );
     updatePolymorphicSpaceChunkSync(ctx.sqlite, workspaceId, entityType, chunk, nextSpaceId);
   }

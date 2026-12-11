@@ -123,7 +123,10 @@ export class SqliteSavedViewRepo implements SavedViewRepo {
             op: "put",
             scopeRootType: "saved_view",
             scopeRootId: row.id,
-            spaceId: input.filter?.spaceId ? asSpaceId(input.filter.spaceId) : null,
+            spaceId:
+              (input.filter?.spaceId ?? input.filter?.taskFilter?.spaceId)
+                ? asSpaceId((input.filter?.spaceId ?? input.filter?.taskFilter?.spaceId)!)
+                : null,
             occurredAt: ts,
           },
         ],
@@ -197,7 +200,10 @@ export class SqliteSavedViewRepo implements SavedViewRepo {
             op: "put",
             scopeRootType: "saved_view",
             scopeRootId: mapped.id,
-            spaceId: mapped.filter.spaceId ? asSpaceId(mapped.filter.spaceId) : null,
+            spaceId:
+              (mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId)
+                ? asSpaceId((mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId)!)
+                : null,
             occurredAt: ts,
           },
         ],

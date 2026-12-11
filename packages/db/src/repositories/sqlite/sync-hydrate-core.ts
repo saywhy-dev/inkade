@@ -234,7 +234,10 @@ const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; rea
   {
     entityType: "saved_view",
     sql: `SELECT v.id AS entity_id, 'saved_view' AS scope_root_type, v.id AS scope_root_id,
-                 CASE WHEN json_valid(v.filter_json) AND json_type(v.filter_json, '$.spaceId') = 'text' THEN NULLIF(json_extract(v.filter_json, '$.spaceId'), '') ELSE NULL END AS space_id,
+                 CASE WHEN json_valid(v.filter_json) THEN COALESCE(
+                   CASE WHEN json_type(v.filter_json, '$.spaceId') = 'text' THEN NULLIF(json_extract(v.filter_json, '$.spaceId'), '') ELSE NULL END,
+                   CASE WHEN json_type(v.filter_json, '$.taskFilter.spaceId') = 'text' THEN NULLIF(json_extract(v.filter_json, '$.taskFilter.spaceId'), '') ELSE NULL END
+                 ) ELSE NULL END AS space_id,
                  v.target_entity_type AS entity_subtype, NULL AS visibility
           FROM saved_views v WHERE v.workspace_id = ?`,
   },

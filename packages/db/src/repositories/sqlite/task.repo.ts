@@ -251,7 +251,8 @@ export class SqliteTaskRepo implements TaskRepo {
         throw new InkadeError("NOT_FOUND", "One or more tasks were not found");
       }
       const ts = nowIso();
-      return rows.map((row) => applySingleTaskUpdateSync(this.ctx, workspaceId, row, input, ts));
+      const orderedRows = [...rows].sort((a, b) => a.treeDepth - b.treeDepth);
+      return orderedRows.map((row) => applySingleTaskUpdateSync(this.ctx, workspaceId, row, input, ts));
     });
   }
 
