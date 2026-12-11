@@ -9,7 +9,7 @@ import {
   type SyncEntityType,
 } from "@inkade/core";
 import type { SyncChangeRecordInput, SyncWorkspaceStateRecord } from "../ports/sync.port.ts";
-import { nowIso } from "./helpers/index.ts";
+import { nowIso } from "./helpers/common.ts";
 import {
   collectRestoredChildEntriesSync,
   lookupEntityMetaForSync,
@@ -237,6 +237,8 @@ function applySingleSyncChangeSync(
   const previous = stmts.lookupPreviousStmt.get(workspaceId, entry.entityType, entry.entityId);
   const previousSpaceIds = new Set(parseStringArray(previous?.prev_space_ids_json));
   if (previous?.space_id) previousSpaceIds.add(previous.space_id);
+  if (entry.prevSpaceId && entry.prevSpaceId !== (entry.spaceId ?? null)) previousSpaceIds.add(entry.prevSpaceId);
+  const effectivePrevSpaceId = previous?.space_id ?? (entry.prevSpaceId !== (entry.spaceId ?? null) ? entry.prevSpaceId ?? null : null);
 
   const liveMeta = lookupEntityMetaForSync(sqlite, workspaceId, entry.entityType, entry.entityId);
   const resolvedSubtype = entry.entitySubtype ?? liveMeta.entitySubtype ?? null;
@@ -247,7 +249,7 @@ function applySingleSyncChangeSync(
   const previousTagsJson = resolveEntryTagsJsonSync(sqlite, workspaceId, entry, liveMeta, previous, stmts.lookupTagsStmt);
   stmts.upsertChangelogStmt.run(
     workspaceId, entry.entityType, entry.entityId, seq, entry.scopeRootType, entry.scopeRootId,
-    entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, previous?.space_id ?? null,
+    entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, effectivePrevSpaceId,
     serializeSortedSet(previousSpaceIds), serializeSortedSet(previousSubtypes), previousTagsJson, entry.op, occurredAt,
   );
 

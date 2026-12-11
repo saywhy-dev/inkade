@@ -1,7 +1,12 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, InkadeError, type DocumentRecord, type EntityType, type UserId } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, InkadeError, type DocumentRecord, type EntityType, type UserId } from "@inkade/core";
 import { documents, entityLinks, entityRoots, outlineNodes } from "../../schema/sqlite.ts";
-import { requireDocumentSync, restoreActiveOutlineNodesFtsSync } from "./document-helpers.ts";
+import {
+  requireDocumentSync,
+  restoreActiveOutlineNodesFtsSync,
+  unbindGuidanceRefsForDocumentSync,
+  upsertDocumentSearchIndexSync,
+} from "./document-helpers.ts";
 import { findActiveDailyRowSync } from "./document-repo-create.ts";
 import { hydrateDocumentRowSync } from "./document-repo-hydrate.ts";
 import { deleteEntityRootSync, markEntityRootTrashedSync } from "./entity-root.repo.ts";
@@ -10,7 +15,6 @@ import {
   chunkIdsForInArray,
   deleteSearchIndexByScopeRootSync,
   nowIso,
-  upsertSearchIndexAndFtsSync,
   type SqliteRepoContext,
 } from "./helpers/index.ts";
 import {
@@ -49,6 +53,7 @@ export function trashDocumentSync(
 ): DocumentRecord {
   const current = requireDocumentSync(ctx, workspaceId, documentId);
   const ts = current.trashedAt ?? nowIso();
+  unbindGuidanceRefsForDocumentSync(ctx, workspaceId, documentId, ts);
   setTrashedAtSync(ctx, workspaceId, documentId, ts, ts);
   deleteSearchIndexByScopeRootSync(ctx.sqlite, documentId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
@@ -94,20 +99,7 @@ export function restoreDocumentSync(
   const ts = nowIso();
   setTrashedAtSync(ctx, workspaceId, documentId, null, ts);
   const restored = { ...current, trashedAt: null, updatedAt: ts };
-  upsertSearchIndexAndFtsSync(ctx.sqlite, {
-    entityKey: `doc:${documentId}`,
-    workspaceId,
-    entityType: "document",
-    entitySubtype: current.kind,
-    entityId: documentId,
-    scopeRootId: documentId,
-    spaceId: current.spaceId,
-    trustTier: current.trustTier,
-    trashedAt: null,
-    updatedAt: ts,
-    title: current.title,
-    body: current.contentText,
-  });
+  upsertDocumentSearchIndexSync(ctx.sqlite, restored, ts);
   restoreActiveOutlineNodesFtsSync(ctx, workspaceId, restored);
   const spaceId = asSpaceId(current.spaceId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
@@ -140,7 +132,7 @@ export function attestDocumentOwnerSync(
   documentId: string,
   input: {
     readonly attestedBy: UserId;
-    readonly attestedHash: string;
+    readonly attestedHash?: string | undefined;
     readonly attestedAt?: string | undefined;
     readonly expectedVersion?: number | undefined;
   },
@@ -149,16 +141,15 @@ export function attestDocumentOwnerSync(
   if (current.trashedAt !== null) {
     throw new InkadeError("VALIDATION_ERROR", `Cannot attest trashed document "${documentId}"`);
   }
-  if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
-    throw new InkadeError(
-      "VERSION_CONFLICT",
-      `Version mismatch for document "${documentId}": expected ${input.expectedVersion}, actual ${current.version}`,
-      { expectedVersion: input.expectedVersion, actualVersion: current.version },
-    );
+  if (current.kind !== "article") {
+    throw new InkadeError("VALIDATION_ERROR", `Guidance document "${documentId}" must be an article`);
   }
-  const cleanHash = input.attestedHash.trim();
-  if (!cleanHash) {
-    throw new InkadeError("VALIDATION_ERROR", "attestedHash must be non-empty");
+  if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
+    throw new InkadeError("VERSION_CONFLICT", `Version mismatch for document "${documentId}": expected ${input.expectedVersion}, actual ${current.version}`, { expectedVersion: input.expectedVersion, actualVersion: current.version });
+  }
+  const canonicalHash = computeGuidanceContentHash(current.title, current.contentMarkdown);
+  if (input.attestedHash !== undefined && input.attestedHash.trim().toLowerCase() !== canonicalHash) {
+    throw new InkadeError("VALIDATION_ERROR", "attestedHash must match canonical guidance content hash");
   }
   const ts = nowIso();
   const attestedAt = input.attestedAt ?? ts;
@@ -169,7 +160,7 @@ export function attestDocumentOwnerSync(
       trustTier: "owner_authored",
       ownerAttestedAt: attestedAt,
       ownerAttestedBy: input.attestedBy,
-      ownerAttestedHash: cleanHash,
+      ownerAttestedHash: canonicalHash,
       version: nextVersion,
       updatedAt: ts,
     })
@@ -181,24 +172,11 @@ export function attestDocumentOwnerSync(
     trustTier: "owner_authored",
     ownerAttestedAt: attestedAt,
     ownerAttestedBy: input.attestedBy,
-    ownerAttestedHash: cleanHash,
+    ownerAttestedHash: canonicalHash,
     version: nextVersion,
     updatedAt: ts,
   };
-  upsertSearchIndexAndFtsSync(ctx.sqlite, {
-    entityKey: `doc:${documentId}`,
-    workspaceId,
-    entityType: "document",
-    entitySubtype: current.kind,
-    entityId: documentId,
-    scopeRootId: documentId,
-    spaceId: current.spaceId,
-    trustTier: "owner_authored",
-    trashedAt: null,
-    updatedAt: ts,
-    title: current.title,
-    body: current.contentText,
-  });
+  upsertDocumentSearchIndexSync(ctx.sqlite, updatedRow, ts);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
       entityType: "document",
@@ -294,8 +272,20 @@ export function hardDeleteDocumentSync(
     .map((r) => r.id);
   const ts = nowIso();
 
+  unbindGuidanceRefsForDocumentSync(ctx, workspaceId, documentId, ts);
   orphanIncomingEntityLinksSync(ctx, workspaceId, "document", [documentId], ts);
   orphanIncomingEntityLinksSync(ctx, workspaceId, "outline_node", childNodeIds, ts);
+  recordSyncChangeSync(ctx.sqlite, workspaceId, [{
+    entityType: "document",
+    entityId: documentId,
+    op: "del",
+    scopeRootType: "document",
+    scopeRootId: documentId,
+    spaceId: asSpaceId(current.spaceId),
+    entitySubtype: current.kind,
+    visibility: current.visibility,
+    occurredAt: ts,
+  }]);
   deleteScopeRootChildChecksumsSync(ctx.sqlite, workspaceId, "document", documentId);
   deleteSearchIndexByScopeRootSync(ctx.sqlite, documentId);
   ctx.db
@@ -315,19 +305,6 @@ export function hardDeleteDocumentSync(
       .run();
   }
   deleteEntityRootSync(ctx.db, asWorkspaceId(workspaceId), "document", documentId);
-
-  recordSyncChangeSync(ctx.sqlite, workspaceId, [
-    {
-      entityType: "document",
-      entityId: documentId,
-      op: "del",
-      scopeRootType: "document",
-      scopeRootId: documentId,
-      spaceId: asSpaceId(current.spaceId),
-      entitySubtype: current.kind,
-      visibility: current.visibility,
-    },
-  ]);
 }
 
 /** Sets the agent-update badge, emitting a changelog entry only for live documents. */

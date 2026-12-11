@@ -4,6 +4,7 @@ import {
   asAttachmentId,
   asDocumentId,
   asEntityChunkId,
+  asOutlineNodeId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
@@ -55,7 +56,7 @@ function setupBundle() {
 
 function seedDoc(
   bundle: ReturnType<typeof setupBundle>,
-  opts: { id: string; spaceId?: typeof SPC_RES; kind?: "article" | "outline"; title?: string; contentMarkdown?: string; trashedAt?: string | null },
+  opts: { id: string; spaceId?: typeof SPC_RES; kind?: "article" | "outline"; visibility?: "user" | "system_hidden"; title?: string; contentMarkdown?: string; trashedAt?: string | null },
 ) {
   const spaceId = opts.spaceId ?? SPC_RES;
   const trashedAt = opts.trashedAt ?? null;
@@ -66,6 +67,7 @@ function seedDoc(
       workspaceId: WS_ID,
       spaceId,
       kind: opts.kind ?? "article",
+      visibility: opts.visibility ?? "user",
       title: opts.title ?? opts.id,
       slug: opts.id,
       contentMarkdown: opts.contentMarkdown ?? "",
@@ -260,6 +262,46 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       expect(attention.find((i) => i.itemType === "briefing")).toMatchObject({ target: { entityType: "document", entityId: "doc_vis_art" }, status: "failed", unreadResult: false, hasPendingApproval: false });
       expect(String(asEntityChunkId("chk_x"))).toBe("chk_x");
       expect(String(asApiTokenId("tok_x"))).toBe("tok_x");
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("[P0-2 & P2-1] RagIndexRepo hides system_hidden docs/outline_nodes by default and listChunkEmbeddings checks entity_roots.trashed_at", async () => {
+    const bundle = setupBundle();
+    try {
+      seedDoc(bundle, { id: "doc_sys", kind: "outline", visibility: "system_hidden" });
+      seedDoc(bundle, { id: "doc_pub", kind: "article", visibility: "user" });
+      bundle.db.insert(outlineNodes).values({
+        id: "nod_sys", documentId: "doc_sys", orderKey: "a0", contentMarkdown: "Secret outline bullet", createdAt: TS, updatedAt: TS,
+      }).run();
+      registerEntityRootSync(bundle.db, { entityType: "outline_node", entityId: "nod_sys", workspaceId: WS_ID, spaceId: SPC_RES });
+
+      const sysChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_sys" }, [
+        { entityType: "document", entityId: "doc_sys", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_sys", headingPath: null, tokenCount: 4, snippet: "secret", contentText: "hidden token", contentHash: "h_s1", trustTier: "owner_authored" },
+      ]);
+      const sysNodeChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "outline_node", entityId: "nod_sys" }, [
+        { entityType: "outline_node", entityId: "nod_sys", nodeId: asOutlineNodeId("nod_sys"), chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_sys", headingPath: null, tokenCount: 4, snippet: "secret", contentText: "hidden node", contentHash: "h_s2", trustTier: "owner_authored" },
+      ]);
+      const pubChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_pub" }, [
+        { entityType: "document", entityId: "doc_pub", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_pub", headingPath: null, tokenCount: 4, snippet: "pub", contentText: "public body", contentHash: "h_p1", trustTier: "owner_authored" },
+      ]);
+
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
+        { chunkId: sysChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 0] },
+        { chunkId: sysNodeChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [0, 1] },
+        { chunkId: pubChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 1] },
+      ]);
+
+      // [P0-2] Default RAG queries omit system_hidden doc + outline_node; includeSystem: true exposes them
+      expect((await bundle.ragIndex.listEntityChunks(WS_ID)).map((c) => c.entityId)).toEqual(["doc_pub"]);
+      expect((await bundle.ragIndex.listEntityChunks(WS_ID, { includeSystem: true })).map((c) => c.entityId).sort()).toEqual(["doc_pub", "doc_sys", "nod_sys"]);
+      expect((await bundle.ragIndex.listEntityChunkVectors(WS_ID, { modelKey: "m1" })).map((c) => c.entityId)).toEqual(["doc_pub"]);
+      expect((await bundle.ragIndex.listEntityChunkVectors(WS_ID, { modelKey: "m1", includeSystem: true })).map((c) => c.entityId).sort()).toEqual(["doc_pub", "doc_sys", "nod_sys"]);
+
+      // [P2-1] Even if entity_chunks.trashed_at wasn't synced, entity_roots.trashed_at IS NOT NULL filters listChunkEmbeddings
+      bundle.sqlite.query("UPDATE entity_roots SET trashed_at = ? WHERE entity_type = 'document' AND entity_id = 'doc_pub'").run(TS);
+      expect(await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1")).toEqual([]);
     } finally {
       bundle.sqlite.close();
     }

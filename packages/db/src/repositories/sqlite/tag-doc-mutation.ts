@@ -109,20 +109,22 @@ function rewriteOutlineNodesForDocSync(
       .run();
 
     if (doc.trashedAt !== null) continue;
-    upsertSearchIndexAndFtsSync(ctx.sqlite, {
-      entityKey: `nod:${node.id}`,
-      workspaceId,
-      entityType: "outline_node",
-      entitySubtype: doc.kind,
-      entityId: node.id,
-      scopeRootId: doc.id,
-      spaceId: doc.spaceId,
-      trustTier: doc.trustTier,
-      trashedAt: null,
-      updatedAt: ts,
-      title: doc.title,
-      body: [nextContentText, nextNoteText].filter((s) => s.length > 0).join(" "),
-    });
+    if (doc.visibility !== "system_hidden") {
+      upsertSearchIndexAndFtsSync(ctx.sqlite, {
+        entityKey: `nod:${node.id}`,
+        workspaceId,
+        entityType: "outline_node",
+        entitySubtype: doc.kind,
+        entityId: node.id,
+        scopeRootId: doc.id,
+        spaceId: doc.spaceId,
+        trustTier: doc.trustTier,
+        trashedAt: null,
+        updatedAt: ts,
+        title: doc.title,
+        body: [nextContentText, nextNoteText].filter((s) => s.length > 0).join(" "),
+      });
+    }
     syncEntries.push({
       entityType: "outline_node",
       entityId: node.id,
@@ -164,7 +166,7 @@ function rewriteTaggedDocumentBodiesSync(
         .run();
     }
     if (doc.trashedAt !== null) continue;
-    if (nextMd !== doc.contentMarkdown) {
+    if (nextMd !== doc.contentMarkdown && doc.visibility !== "system_hidden") {
       upsertSearchIndexAndFtsSync(ctx.sqlite, {
         entityKey: `doc:${doc.id}`,
         workspaceId,

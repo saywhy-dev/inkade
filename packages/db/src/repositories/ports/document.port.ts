@@ -132,7 +132,7 @@ export interface DocumentRepo {
     documentId: DocumentId,
     input: {
       readonly attestedBy: UserId;
-      readonly attestedHash: string;
+      readonly attestedHash?: string | undefined;
       readonly attestedAt?: string | undefined;
       readonly expectedVersion?: number | undefined;
     },

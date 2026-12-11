@@ -32,6 +32,7 @@ import {
   workspaces,
 } from "../../schema/sqlite.ts";
 import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { createSqliteDocumentRepo } from "./document.repo.ts";
 import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
 import { createSqliteEntityCommentRepo } from "./entity-comment.repo.ts";
 import { createSqliteEntityLinkRepo } from "./entity-link.repo.ts";
@@ -40,6 +41,7 @@ import { createSqliteEntityRootRepo, registerEntityRootSync } from "./entity-roo
 import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
 import type { SqliteRepoContext } from "./helpers/index.ts";
 import { createSqliteIdempotencyRepo } from "./idempotency.repo.ts";
+import { createSqliteOutlineRepo } from "./outline.repo.ts";
 import { createSqliteRagIndexRepo } from "./rag-index.repo.ts";
 import { createSqliteSearchFtsRepo } from "./search-fts.repo.ts";
 import { createSqliteTagRepo } from "./tag.repo.ts";
@@ -412,6 +414,89 @@ describe("Entity Kernel V2 repositories", () => {
       expect(String(asTaskId("tsk_x"))).toBe("tsk_x");
       expect(String(asThreadBindingId("bnd_x"))).toBe("bnd_x");
       expect(String(asApiTokenId("tok_x"))).toBe("tok_x");
+    } finally {
+      k.sqlite.close();
+    }
+  });
+
+  test("[P0-2, P1-4, P2-2] blocks system_hidden comments/outline FTS leaks and enforces trustTier/visibility pushdown on queryPropertyIndex", async () => {
+    const k = setupKernel();
+    try {
+      const ctx: SqliteRepoContext = { sqlite: k.sqlite, db: k.db, tx: new SqliteTransactionRunner(k.sqlite) };
+      const docRepo = createSqliteDocumentRepo(ctx);
+      const outlineRepo = createSqliteOutlineRepo(ctx);
+
+      // [P2-2] Repo creation & outline node indexing skip search_index / search_fts for system_hidden
+      const sysDoc = await docRepo.createDocument(
+        WS_ID,
+        { spaceId: SPC_A, kind: "outline", title: "Internal Secret Config", contentMarkdown: "" },
+        { visibility: "system_hidden" },
+      );
+      const sysNode = await outlineRepo.createOutlineNode(WS_ID, {
+        documentId: sysDoc.id,
+        parentNodeId: null,
+        contentMarkdown: "Internal hidden bullet keyword_xyz",
+      });
+      expect(
+        k.sqlite.query<{ cnt: number }, [string]>("SELECT count(*) AS cnt FROM search_index WHERE scope_root_id = ?").get(sysDoc.id)?.cnt,
+      ).toBe(0);
+      expect(
+        k.sqlite.query<{ cnt: number }, [string]>("SELECT count(*) AS cnt FROM search_fts WHERE scope_root_id = ?").get(sysDoc.id)?.cnt,
+      ).toBe(0);
+
+      // [P0-2] Even if FTS row is manually injected for system_hidden outline_node, searchFts rejects unless includeSystem: true
+      await k.searchFts.upsertSearchIndexAndFts({
+        entityKey: `nod:${sysNode.id}`,
+        workspaceId: WS_ID,
+        entityType: "outline_node",
+        entitySubtype: "outline",
+        entityId: sysNode.id,
+        scopeRootId: sysDoc.id,
+        spaceId: SPC_A,
+        trustTier: "owner_authored",
+        updatedAt: TS,
+        title: sysDoc.title,
+        body: "Internal hidden bullet keyword_xyz",
+      });
+      expect(await k.searchFts.searchFts(WS_ID, "keyword_xyz")).toEqual([]);
+      expect((await k.searchFts.searchFts(WS_ID, "keyword_xyz", { includeSystem: true })).map((h) => h.entityId)).toEqual([sysNode.id]);
+
+      // [P0-2] EntityCommentRepo filters system_hidden document & outline_node targets unless includeSystem: true
+      const pubDoc = await docRepo.createDocument(WS_ID, { spaceId: SPC_A, kind: "article", title: "Public Doc" });
+      await k.entityComment.createComment(WS_ID, { spaceId: SPC_A, targetType: "document", targetId: sysDoc.id, bodyMarkdown: "Hidden doc comment", authorType: "human", authorName: "Owner" });
+      await k.entityComment.createComment(WS_ID, { spaceId: SPC_A, targetType: "outline_node", targetId: sysNode.id, bodyMarkdown: "Hidden node comment", authorType: "human", authorName: "Owner" });
+      await k.entityComment.createComment(WS_ID, { spaceId: SPC_A, targetType: "document", targetId: pubDoc.id, bodyMarkdown: "Visible comment", authorType: "human", authorName: "Owner" });
+
+      expect((await k.entityComment.listComments(WS_ID)).comments.map((c) => c.bodyMarkdown)).toEqual(["Visible comment"]);
+      expect((await k.entityComment.listComments(WS_ID, { includeSystem: true })).comments).toHaveLength(3);
+      expect((await k.entityComment.listInboxCommentReplies(WS_ID)).map((c) => c.bodyMarkdown)).toEqual(["Visible comment"]);
+      expect(await k.entityComment.listInboxCommentReplies(WS_ID, { includeSystem: true })).toHaveLength(3);
+
+      // [P1-4] queryPropertyIndex enforces trustTier, entitySubtypes, visibility & fail-closed on non-trust tables
+      const untrustedDoc = await docRepo.createDocument(
+        WS_ID,
+        { spaceId: SPC_A, kind: "clip", title: "Clip" },
+        { trustTier: "external_clip" },
+      );
+      await k.entityProperty.replaceEntityProperties(WS_ID, SPC_A, { entityType: "document", entityId: pubDoc.id }, [
+        { workspaceId: WS_ID, spaceId: SPC_A, entityType: "document", entityId: pubDoc.id, fieldKey: "tier", valueIndex: 0, valueText: "a", valueNum: null, valueNumInt: null, valueDate: null, valueBool: null, schemaVersion: 1, updatedAt: TS },
+      ]);
+      await k.entityProperty.replaceEntityProperties(WS_ID, SPC_A, { entityType: "document", entityId: untrustedDoc.id }, [
+        { workspaceId: WS_ID, spaceId: SPC_A, entityType: "document", entityId: untrustedDoc.id, fieldKey: "tier", valueIndex: 0, valueText: "a", valueNum: null, valueNumInt: null, valueDate: null, valueBool: null, schemaVersion: 1, updatedAt: TS },
+      ]);
+      await k.entityProperty.replaceEntityProperties(WS_ID, SPC_A, { entityType: "document", entityId: sysDoc.id }, [
+        { workspaceId: WS_ID, spaceId: SPC_A, entityType: "document", entityId: sysDoc.id, fieldKey: "tier", valueIndex: 0, valueText: "a", valueNum: null, valueNumInt: null, valueDate: null, valueBool: null, schemaVersion: 1, updatedAt: TS },
+      ]);
+      k.db.insert(projects).values({ id: "prj_prop", workspaceId: WS_ID, spaceId: SPC_A, slug: "pp", keyPrefix: "PP", name: "PP", createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(k.db, { entityType: "project", entityId: "prj_prop", workspaceId: WS_ID, spaceId: SPC_A });
+      await k.entityProperty.replaceEntityProperties(WS_ID, SPC_A, { entityType: "project", entityId: "prj_prop" }, [
+        { workspaceId: WS_ID, spaceId: SPC_A, entityType: "project", entityId: "prj_prop", fieldKey: "tier", valueIndex: 0, valueText: "a", valueNum: null, valueNumInt: null, valueDate: null, valueBool: null, schemaVersion: 1, updatedAt: TS },
+      ]);
+
+      expect((await k.entityProperty.queryPropertyIndex(WS_ID, { entityType: "document", fieldKey: "tier", scope: { allowedTrustTiers: ["owner_authored"] } })).map((r) => r.entityId)).toEqual([pubDoc.id]);
+      expect((await k.entityProperty.queryPropertyIndex(WS_ID, { entityType: "document", fieldKey: "tier", scope: { entitySubtypes: ["clip"] } })).map((r) => r.entityId)).toEqual([untrustedDoc.id]);
+      expect((await k.entityProperty.queryPropertyIndex(WS_ID, { entityType: "document", fieldKey: "tier", scope: { includeSystem: true } })).map((r) => r.entityId).sort()).toEqual([pubDoc.id, sysDoc.id, untrustedDoc.id].sort());
+      expect(await k.entityProperty.queryPropertyIndex(WS_ID, { entityType: "project", fieldKey: "tier", scope: { allowedTrustTiers: ["owner_authored"] } })).toEqual([]);
     } finally {
       k.sqlite.close();
     }

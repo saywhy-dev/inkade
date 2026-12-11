@@ -11,9 +11,11 @@ import {
 import { createSqliteDatabase } from "../../client.ts";
 import {
   documents,
+  entityPropertySchemas,
   outlineNodes,
   projects,
   projectMilestones,
+  savedViews,
   spaces,
   taskReminders,
   tasks,
@@ -22,6 +24,7 @@ import {
   workspaces,
 } from "../../schema/sqlite.ts";
 import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
 import { createSqliteEntityCommentRepo } from "./entity-comment.repo.ts";
 import { createSqliteEntityLinkRepo } from "./entity-link.repo.ts";
 import { createSqliteEntityPropertyRepo } from "./entity-property.repo.ts";
@@ -29,6 +32,7 @@ import { registerEntityRootSync } from "./entity-root.repo.ts";
 import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
 import type { SqliteRepoContext } from "./helpers/index.ts";
 import { createSqliteSyncRepo } from "./sync.repo.ts";
+import { backfillSyncChecksumsIfEmptySync } from "./sync-hydrate-core.ts";
 import {
   deleteScopeRootChildChecksumsSync,
   recordRestoredEntityChildrenSync,
@@ -51,6 +55,7 @@ function setupSyncBundle() {
     ctx,
     sync: createSqliteSyncRepo(ctx),
     attachment: createSqliteAttachmentRepo(ctx),
+    entityAttachment: createSqliteEntityAttachmentRepo(ctx),
     entityTag: createSqliteEntityTagRepo(ctx),
     entityComment: createSqliteEntityCommentRepo(ctx),
     entityLink: createSqliteEntityLinkRepo(ctx),
@@ -278,6 +283,76 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
 
       await bundle.sync.saveAppliedMutation(WS_ID, { clientId: "cli_1", mutationId: "mut_1", clientSeq: 1, status: "applied", resultJson: JSON.stringify({ ok: true }) });
       expect((await bundle.sync.getAppliedMutation(WS_ID, "cli_1", "mut_1"))?.status).toBe("applied");
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("[P1-1] aligns BACKFILL_SOURCES, upsertPropertySchema & buildSyncScopeWhereSql for workflow_state, entity_property_schema, saved_view & attachment_meta", async () => {
+    const bundle = setupSyncBundle();
+    try {
+      const spA = asSpaceId("spc_a");
+      const spB = asSpaceId("spc_b");
+      seedSpace(bundle, spA, "Space A");
+      seedSpace(bundle, spB, "Space B");
+      seedDoc(bundle, "doc_a", spA);
+      seedDoc(bundle, "doc_b", spB);
+
+      bundle.db.insert(projects).values({ id: "prj_b", workspaceId: WS_ID, spaceId: spB, slug: "proj-b", keyPrefix: "PB", name: "Project B", createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(bundle.db, { entityType: "project", entityId: "prj_b", workspaceId: WS_ID, spaceId: spB });
+
+      // upsertPropertySchema auto-resolves spaceId from parent project
+      const projSchema = await bundle.entityProperty.upsertPropertySchema(WS_ID, {
+        entityType: "task",
+        scopeType: "project",
+        scopeId: "prj_b",
+        fields: [{ key: "stage", label: "Stage", type: "text", options: [], showInTable: true, showInCard: true, requiredByAgent: false }],
+      });
+      expect(projSchema.spaceId).toBe(spB);
+
+      // Seed legacy null-space project schema, global/space/project workflow_states, saved_views, and attachments, then run cold backfill
+      bundle.db.insert(workflowStates).values([
+        { id: "wst_global", workspaceId: WS_ID, scopeType: "workspace", name: "Global", category: "unstarted", position: 0, isDefault: true, createdAt: TS, updatedAt: TS },
+        { id: "wst_spa", workspaceId: WS_ID, scopeType: "space", scopeId: spA, name: "SpaceA", category: "started", position: 1, isDefault: false, createdAt: TS, updatedAt: TS },
+        { id: "wst_prjb", workspaceId: WS_ID, scopeType: "project", scopeId: "prj_b", name: "ProjB", category: "completed", position: 2, isDefault: false, createdAt: TS, updatedAt: TS },
+      ]).run();
+      bundle.db.insert(entityPropertySchemas).values({
+        id: "eps_global", workspaceId: WS_ID, spaceId: null, entityType: "document", scopeType: "workspace", scopeId: null, fieldsJson: "[]", updatedAt: TS,
+      }).run();
+      bundle.db.insert(entityPropertySchemas).values({
+        id: "eps_prjb_legacy", workspaceId: WS_ID, spaceId: null, entityType: "document", scopeType: "project", scopeId: "prj_b", fieldsJson: "[]", updatedAt: TS,
+      }).run();
+      bundle.db.insert(savedViews).values([
+        { id: "svw_global", workspaceId: WS_ID, targetEntityType: "document", name: "All", filterJson: "{}", createdAt: TS, updatedAt: TS },
+        { id: "svw_spb", workspaceId: WS_ID, targetEntityType: "document", name: "Only B", filterJson: JSON.stringify({ spaceId: spB }), createdAt: TS, updatedAt: TS },
+      ]).run();
+      const attA = await bundle.attachment.createAttachment(WS_ID, { mimeType: "text/plain", byteSize: 4, sha256: "sa", storageKey: "ka", filename: "a.txt" });
+      const attB = await bundle.attachment.createAttachment(WS_ID, { mimeType: "text/plain", byteSize: 4, sha256: "sb", storageKey: "kb", filename: "b.txt" });
+      const attUnbound = await bundle.attachment.createAttachment(WS_ID, { mimeType: "text/plain", byteSize: 4, sha256: "su", storageKey: "ku", filename: "u.txt" });
+      await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: spA, entityType: "document", entityId: "doc_a", attachmentId: attA.id, role: "inline" });
+      await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: spB, entityType: "document", entityId: "doc_b", attachmentId: attB.id, role: "inline" });
+
+      bundle.sqlite.exec("DELETE FROM sync_entity_checksums; DELETE FROM sync_changelog;");
+      backfillSyncChecksumsIfEmptySync(bundle.sqlite, WS_ID);
+
+      // Space-A restricted client: bucket counts & bootstrap match exact visibility (no Space-B project states/schemas/saved_views/attachments, includes attA)
+      const scopeA = { allowedSpaceIds: [spA], principalKey: "user:a" };
+      const snapA = await bundle.sync.getBootstrapSnapshot(WS_ID, scopeA, { mode: "bootstrap_full" });
+      const idsA = (et: string) => snapA.candidates.filter((c) => c.entityType === et).map((c) => c.entityId).sort();
+      expect(idsA("workflow_state")).toEqual(["wst_global", "wst_spa"]);
+      expect(idsA("entity_property_schema")).toEqual(["eps_global"]);
+      expect(idsA("saved_view")).toEqual(["svw_global"]);
+      expect(idsA("attachment_meta")).toEqual([attA.id]);
+      const bucketsA = await bundle.sync.computeScopedChecksumBuckets(WS_ID, scopeA);
+      expect(bucketsA.reduce((s, b) => s + b.count, 0)).toBe(snapA.candidates.length);
+      expect(idsA("attachment_meta")).not.toContain(attUnbound.id);
+
+      // Empty space allowlist sees only workspace-global workflow_state / schema / saved_view and 0 project/space/attachment items
+      const scopeNone = { allowedSpaceIds: [] as SpaceId[], principalKey: "user:none" };
+      const snapNone = await bundle.sync.getBootstrapSnapshot(WS_ID, scopeNone, { mode: "bootstrap_full" });
+      expect(snapNone.candidates.map((c) => c.entityId).sort()).toEqual(["eps_global", "svw_global", "ws_default", "wst_global"]);
+      const bucketsNone = await bundle.sync.computeScopedChecksumBuckets(WS_ID, scopeNone);
+      expect(bucketsNone.reduce((s, b) => s + b.count, 0)).toBe(snapNone.candidates.length);
     } finally {
       bundle.sqlite.close();
     }

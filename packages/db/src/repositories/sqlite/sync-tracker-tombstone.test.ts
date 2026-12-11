@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
 import { createSqliteDatabase } from "../../client.ts";
 import { documents, spaces, workspaces } from "../../schema/sqlite.ts";
+import { createSqliteDocumentRepo } from "./document.repo.ts";
 import { registerEntityRootSync } from "./entity-root.repo.ts";
 import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
@@ -122,6 +123,36 @@ describe("sync changelog previous-space, subtype, and cumulative tag tracking", 
 
       expect(parseSortedJsonArray(readSnapshot()?.prev_tags_json)).toEqual(["keep", "research"]);
       expect(parseSortedJsonArray(readSnapshot()?.prev_subtypes_json)).toEqual(["article"]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("[P1-2] hardDeleteDocument writes sync_changelog tombstone before FK cascade deletes dynamic entity_tags", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const tx = new SqliteTransactionRunner(sqlite);
+      const ctx = { sqlite, db, tx };
+      const docRepo = createSqliteDocumentRepo(ctx);
+      const entityTagRepo = createSqliteEntityTagRepo(ctx);
+      const spRes = asSpaceId("spc_research");
+      db.insert(workspaces).values({ id: WS_ID, slug: "personal", name: "Personal", ownerUserId: asUserId("usr_owner"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: spRes, workspaceId: WS_ID, slug: "research", name: "Research", createdAt: TS, updatedAt: TS }).run();
+
+      const doc = await docRepo.createDocument(WS_ID, { spaceId: spRes, kind: "article", title: "Delete Me", contentMarkdown: "Body without inline tags" });
+      await entityTagRepo.attachTag(WS_ID, spRes, { entityType: "document", entityId: doc.id }, "dyn-tag");
+      await docRepo.hardDeleteDocument(WS_ID, doc.id);
+
+      const tombstone = sqlite
+        .query<{ op: string; prev_tags_json: string | null }, [string]>(
+          `SELECT op, prev_tags_json FROM sync_changelog WHERE entity_type = 'document' AND entity_id = ?`,
+        )
+        .get(doc.id);
+      expect(tombstone?.op).toBe("del");
+      expect(parseSortedJsonArray(tombstone?.prev_tags_json)).toEqual(["dyn-tag"]);
+      expect(
+        sqlite.query<{ cnt: number }, [string, string]>("SELECT count(*) AS cnt FROM sync_entity_checksums WHERE scope_root_id = ? OR entity_id = ?").get(doc.id, doc.id)?.cnt,
+      ).toBe(0);
     } finally {
       sqlite.close();
     }

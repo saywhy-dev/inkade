@@ -8,7 +8,7 @@ import {
   adeThreadBindings, documents, entityComments, projects, spaces, tasks, workflowStates,
 } from "../../schema/sqlite.ts";
 import type { ListSpacesOptions, SpaceRepo } from "../ports/space.port.ts";
-import { DOCUMENT_SUMMARY_COLUMNS } from "./document-helpers.ts";
+import { assertValidGuidanceDocumentSync, DOCUMENT_SUMMARY_COLUMNS } from "./document-helpers.ts";
 import { hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
 import {
   deleteEntityRootSync, markEntityRootTrashedSync, registerEntityRootSync,
@@ -38,14 +38,7 @@ function assertSpaceCycleSync(ctx: SqliteRepoContext, workspaceId: string, space
 }
 
 function assertGuidanceDocValidSync(ctx: SqliteRepoContext, workspaceId: string, guidanceDocId: string | null | undefined): void {
-  if (!guidanceDocId) return;
-  const doc = ctx.db
-    .select({ id: documents.id, trustTier: documents.trustTier, ownerAttestedHash: documents.ownerAttestedHash, trashedAt: documents.trashedAt })
-    .from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, guidanceDocId))).get();
-  if (!doc) throw new InkadeError("NOT_FOUND", `Document "${guidanceDocId}" not found`);
-  if (doc.trashedAt !== null || doc.trustTier !== "owner_authored" || doc.ownerAttestedHash === null) {
-    throw new InkadeError("VALIDATION_ERROR", `Guidance document "${guidanceDocId}" must be active, owner_authored, and owner-attested`);
-  }
+  assertValidGuidanceDocumentSync(ctx, workspaceId, guidanceDocId);
 }
 
 function emitSpaceSync(ctx: SqliteRepoContext, workspaceId: string, spaceId: SpaceId, op: "put" | "del", ts?: string): void {

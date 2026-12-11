@@ -11,12 +11,11 @@ import { adeThreadBindings, tasks } from "../../schema/sqlite.ts";
 import type {
   CreateTaskRepoOptions, ListTasksOptions, TaskRepo, TaskSequenceAllocation, UpdateTaskRepoOptions,
 } from "../ports/task.port.ts";
-import { markEntityRootTrashedSync, updateEntityRootSpaceSync } from "./entity-root.repo.ts";
 import {
-  loadTagsForEntitiesSync, nowIso, replaceEntityTagsSync, syncToPromise, type SqliteRepoContext,
+  loadTagsForEntitiesSync, migrateEntitySpaceSync, nowIso, replaceEntityTagsSync, syncToPromise,
+  type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "./scope-pushdown.ts";
-import { updateEntityChildrenSpaceInChecksumsSync } from "./sync-tracker.ts";
 import {
   getTaskByIdSync, getTaskByKeySync, getTaskSubtreeSync, hydrateTaskRowsSync, listSubtasksSync, listTasksSync,
 } from "./task-queries.ts";
@@ -26,12 +25,6 @@ import {
   moveSpaceForProjectTasksSync, resolveDefaultWorkflowStateForTaskSync, resolveTaskStatusTransitionSync,
   restoreTaskSync, syncDescendantDepthsSync, syncTaskIndexAndChangeSync, trashTaskTreeSync,
 } from "./task-tree.ts";
-
-function resolveTrashedTimestamp(trashed: boolean | undefined, existing: string | null, ts: string): string | null {
-  if (trashed === undefined) return existing;
-  if (!trashed) return null;
-  return existing ?? ts;
-}
 
 function serializePropertiesPatch(properties: Record<string, unknown> | null | undefined, existingJson: string | null): string | null {
   if (properties === undefined) return existingJson;
@@ -96,7 +89,9 @@ function applySingleTaskUpdateSync(
   const title = input.title !== undefined ? input.title.trim() : existing.title;
   const descMd = input.descriptionMarkdown ?? existing.descriptionMarkdown;
   const descText = input.descriptionMarkdown !== undefined ? markdownToPlainText(descMd) : existing.descriptionText;
-  const trashedAt = resolveTrashedTimestamp(input.trashed, existing.trashedAt, ts);
+  const trashedNow = input.trashed === true && existing.trashedAt === null;
+  const restoredNow = input.trashed === false && existing.trashedAt !== null;
+  const nextVersion = trashedNow || restoredNow ? existing.version : existing.version + 1;
   const trustTier = options?.trustTier ?? existing.trustTier;
 
   ctx.db.update(tasks).set({
@@ -118,23 +113,29 @@ function applySingleTaskUpdateSync(
     recurrenceMode: input.recurrenceMode ?? existing.recurrenceMode,
     spawnedNextTaskId: options?.spawnedNextTaskId !== undefined ? options.spawnedNextTaskId : existing.spawnedNextTaskId,
     trustTier, propertiesJson: serializePropertiesPatch(input.properties, existing.propertiesJson),
-    version: existing.version + 1, completedAt: timing.completedAt, canceledAt: timing.canceledAt, trashedAt, updatedAt: ts,
+    version: nextVersion, completedAt: timing.completedAt, canceledAt: timing.canceledAt,
+    trashedAt: existing.trashedAt, updatedAt: ts,
   }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, existing.id))).run();
 
   if (treeDepth !== existing.treeDepth) syncDescendantDepthsSync(ctx, workspaceId, existing.id, treeDepth, ts);
   if (spaceId !== existing.spaceId) {
-    updateEntityRootSpaceSync(ctx.db, workspaceId, "task", existing.id, asSpaceId(spaceId));
-    updateEntityChildrenSpaceInChecksumsSync(ctx.sqlite, workspaceId, "task", existing.id, asSpaceId(spaceId));
+    migrateEntitySpaceSync(ctx, workspaceId, "task", [existing.id], asSpaceId(spaceId), ts);
   }
-  if (trashedAt !== existing.trashedAt) markEntityRootTrashedSync(ctx.db, workspaceId, "task", existing.id, trashedAt);
 
   const tags = input.tags !== undefined
     ? replaceEntityTagsSync(ctx.db, { workspaceId, spaceId, entityType: "task", entityId: existing.id, tags: input.tags })
     : (loadTagsForEntitiesSync(ctx.db, workspaceId, "task", [existing.id]).get(existing.id) ?? []);
-  syncTaskIndexAndChangeSync(ctx, {
-    workspaceId, taskId: existing.id, spaceId, projectId, sourceKind: existing.sourceKind,
-    trustTier, title, descriptionText: descText, taskKey: existing.taskKey, tags, trashedAt, occurredAt: ts,
-  });
+  if (trashedNow) {
+    trashTaskTreeSync(ctx, workspaceId, existing.id as TaskId, ts);
+  } else if (restoredNow) {
+    restoreTaskSync(ctx, workspaceId, existing.id as TaskId, ts);
+  } else {
+    syncTaskIndexAndChangeSync(ctx, {
+      workspaceId, taskId: existing.id, spaceId, projectId, sourceKind: existing.sourceKind,
+      trustTier, title, descriptionText: descText, taskKey: existing.taskKey, tags,
+      trashedAt: existing.trashedAt, occurredAt: ts,
+    });
+  }
   const updated = getTaskByIdSync(ctx, workspaceId, existing.id as TaskId);
   if (!updated) throw new InkadeError("NOT_FOUND", `Task "${existing.id}" not found after update`);
   return updated;

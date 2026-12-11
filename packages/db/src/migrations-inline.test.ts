@@ -330,9 +330,14 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       const sqlite = bundle.sqlite;
       const now = "2026-12-11T00:00:00.000Z";
 
+      const validHash1 = "a".repeat(64);
+      const validHash2 = "b".repeat(64);
+      const validHash3 = "c".repeat(64);
       sqlite.exec(`
         INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
-          VALUES ('ws_t', 'ws-t', 'Trigger WS', 'usr_owner', '${now}', '${now}');
+          VALUES
+            ('ws_t', 'ws-t', 'Trigger WS', 'usr_owner', '${now}', '${now}'),
+            ('ws_other', 'ws-other', 'Other WS', 'usr_owner', '${now}', '${now}');
         INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
           VALUES ('spc_t', 'ws_t', 'spc-t', 'Space T', 0, '${now}', '${now}');
         INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, trust_tier, content_markdown, created_at, updated_at)
@@ -340,14 +345,19 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
             ('doc_unattested', 'ws_t', 'spc_t', 'article', 'Unattested', 'unattested', 'owner_authored', '# Rule', '${now}', '${now}'),
             ('doc_collab', 'ws_t', 'spc_t', 'article', 'Collab', 'collab', 'collaborator_input', '# Collab', '${now}', '${now}'),
             ('doc_attested', 'ws_t', 'spc_t', 'article', 'Attested', 'attested', 'owner_authored', '# Attested Rule', '${now}', '${now}'),
+            ('doc_outline', 'ws_t', 'spc_t', 'outline', 'Outline', 'outline-doc', 'owner_authored', '', '${now}', '${now}'),
+            ('doc_bad_hash', 'ws_t', 'spc_t', 'article', 'BadHash', 'bad-hash', 'owner_authored', '# Bad Hash', '${now}', '${now}'),
             ('doc_trashed', 'ws_t', 'spc_t', 'article', 'Trashed', 'trashed', 'owner_authored', '# Trashed Rule', '${now}', '${now}');
         UPDATE documents
-          SET owner_attested_at = '${now}', owner_attested_by = 'usr_owner', owner_attested_hash = 'hash_v1'
-          WHERE id IN ('doc_attested', 'doc_trashed');
+          SET owner_attested_at = '${now}', owner_attested_by = 'usr_owner', owner_attested_hash = '${validHash1}'
+          WHERE id IN ('doc_attested', 'doc_outline', 'doc_trashed');
+        UPDATE documents
+          SET owner_attested_at = '${now}', owner_attested_by = 'usr_owner', owner_attested_hash = 'not-64-hex'
+          WHERE id = 'doc_bad_hash';
         UPDATE documents SET trashed_at = '${now}' WHERE id = 'doc_trashed';
       `);
 
-      // Negative 1: unattested / collaborator / trashed docs rejected on spaces INSERT & UPDATE
+      // Negative 1: unattested / collaborator / trashed / outline / invalid-hash docs rejected on spaces INSERT & UPDATE
       expect(() =>
         sqlite
           .query(
@@ -369,7 +379,19 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
           .run(),
       ).toThrow(/GUIDANCE_UNATTESTED/);
 
-      // Negative 2: unattested / collaborator doc rejected on projects INSERT & UPDATE
+      expect(() =>
+        sqlite
+          .query(`UPDATE spaces SET guidance_doc_id = 'doc_outline' WHERE id = 'spc_t'`)
+          .run(),
+      ).toThrow(/GUIDANCE_UNATTESTED/);
+
+      expect(() =>
+        sqlite
+          .query(`UPDATE spaces SET guidance_doc_id = 'doc_bad_hash' WHERE id = 'spc_t'`)
+          .run(),
+      ).toThrow(/GUIDANCE_UNATTESTED/);
+
+      // Negative 2: unattested / collaborator / outline doc rejected on projects INSERT & UPDATE
       expect(() =>
         sqlite
           .query(
@@ -395,37 +417,53 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
           .run(),
       ).toThrow(/GUIDANCE_UNATTESTED/);
 
-      // Trigger test A: Atomic owner re-attestation with new content + new hash preserves attestation
+      // Trigger test A: Even same-SQL content edit + forged owner_attested_hash clears attestation & unbinds references
       sqlite.exec(`
         UPDATE documents
         SET content_markdown = '# Attested Rule v2',
             owner_attested_at = '${now}',
             owner_attested_by = 'usr_owner',
-            owner_attested_hash = 'hash_v2'
+            owner_attested_hash = '${validHash2}'
         WHERE id = 'doc_attested';
       `);
-      const afterReattest = sqlite
-        .query<{ owner_attested_hash: string | null; owner_attested_by: string | null }, []>(
-          "SELECT owner_attested_hash, owner_attested_by FROM documents WHERE id = 'doc_attested'",
-        )
-        .get();
-      expect(afterReattest).toEqual({
-        owner_attested_hash: "hash_v2",
-        owner_attested_by: "usr_owner",
-      });
-
-      // Trigger test B: Un-rehashed content edit automatically clears all owner_attested_* columns
-      sqlite.exec(`UPDATE documents SET content_markdown = '# Tampered without rehash' WHERE id = 'doc_attested';`);
-      const afterContentEdit = sqlite
+      const afterSameSqlForge = sqlite
         .query<{ owner_attested_at: string | null; owner_attested_by: string | null; owner_attested_hash: string | null }, []>(
           "SELECT owner_attested_at, owner_attested_by, owner_attested_hash FROM documents WHERE id = 'doc_attested'",
         )
         .get();
-      expect(afterContentEdit).toEqual({
+      expect(afterSameSqlForge).toEqual({
         owner_attested_at: null,
         owner_attested_by: null,
         owner_attested_hash: null,
       });
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM spaces WHERE id = 'spc_t'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM projects WHERE id = 'prj_ok'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
+
+      // Re-attest cleanly via owner_attested_* only, then verify title tamper + trust drop + cross-tenant/trash auto-unbind
+      sqlite.exec(`
+        UPDATE documents
+        SET owner_attested_at = '${now}', owner_attested_by = 'usr_owner', owner_attested_hash = '${validHash2}'
+        WHERE id = 'doc_attested';
+        UPDATE spaces SET guidance_doc_id = 'doc_attested' WHERE id = 'spc_t';
+        UPDATE documents SET title = 'Tampered Prompt Title', owner_attested_hash = '${validHash3}' WHERE id = 'doc_attested';
+      `);
+      expect(
+        sqlite
+          .query<{ owner_attested_hash: string | null }, []>(
+            "SELECT owner_attested_hash FROM documents WHERE id = 'doc_attested'",
+          )
+          .get()?.owner_attested_hash,
+      ).toBeNull();
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM spaces WHERE id = 'spc_t'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
 
       // Re-attest cleanly, then test C: trust_tier downgrade wipes owner_attested_* even if caller tries to pass hash
       sqlite.exec(`
@@ -433,13 +471,15 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         SET trust_tier = 'owner_authored',
             owner_attested_at = '${now}',
             owner_attested_by = 'usr_owner',
-            owner_attested_hash = 'hash_v3'
+            owner_attested_hash = '${validHash3}'
         WHERE id = 'doc_attested';
+        UPDATE spaces SET guidance_doc_id = 'doc_attested' WHERE id = 'spc_t';
+        UPDATE projects SET guidance_doc_id = 'doc_attested' WHERE id = 'prj_ok';
       `);
       sqlite.exec(`
         UPDATE documents
         SET trust_tier = 'collaborator_input',
-            owner_attested_hash = 'hash_forged'
+            owner_attested_hash = '${"d".repeat(64)}'
         WHERE id = 'doc_attested';
       `);
       const afterTrustDrop = sqlite
@@ -452,6 +492,35 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         owner_attested_by: null,
         owner_attested_hash: null,
       });
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM spaces WHERE id = 'spc_t'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM projects WHERE id = 'prj_ok'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
+
+      // Test D: trashed_at or cross-workspace move clears attestation and unbinds references
+      sqlite.exec(`
+        UPDATE documents
+        SET trust_tier = 'owner_authored',
+            owner_attested_at = '${now}',
+            owner_attested_by = 'usr_owner',
+            owner_attested_hash = '${validHash3}'
+        WHERE id = 'doc_attested';
+        UPDATE spaces SET guidance_doc_id = 'doc_attested' WHERE id = 'spc_t';
+        UPDATE projects SET guidance_doc_id = 'doc_attested' WHERE id = 'prj_ok';
+        UPDATE documents SET workspace_id = 'ws_other' WHERE id = 'doc_attested';
+      `);
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM spaces WHERE id = 'spc_t'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
+      expect(
+        sqlite.query<{ guidance_doc_id: string | null }, []>("SELECT guidance_doc_id FROM projects WHERE id = 'prj_ok'").get()
+          ?.guidance_doc_id,
+      ).toBeNull();
 
       bundle.sqlite.close();
     } finally {

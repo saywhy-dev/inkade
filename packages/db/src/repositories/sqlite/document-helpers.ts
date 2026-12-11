@@ -2,6 +2,7 @@ import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
   asSpaceId,
   asWorkspaceId,
+  computeGuidanceContentHash,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -10,7 +11,7 @@ import {
   type ExecutionMode,
   type ExtractedWikilink,
 } from "@inkade/core";
-import { documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
+import { documentRevisions, documents, projects, spaces } from "../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "../ports/document.port.ts";
 import { registerEntityRootSync } from "./entity-root.repo.ts";
 import {
@@ -148,11 +149,34 @@ export function encodeOptionalJson(
   return val ? JSON.stringify(val) : null;
 }
 
+export function upsertDocumentSearchIndexSync(
+  sqlite: SqliteRepoContext["sqlite"],
+  doc: typeof documents.$inferSelect,
+  updatedAt: string,
+): void {
+  if (doc.visibility === "system_hidden") return;
+  upsertSearchIndexAndFtsSync(sqlite, {
+    entityKey: `doc:${doc.id}`,
+    workspaceId: doc.workspaceId,
+    entityType: "document",
+    entitySubtype: doc.kind,
+    entityId: doc.id,
+    scopeRootId: doc.id,
+    spaceId: doc.spaceId,
+    trustTier: doc.trustTier,
+    trashedAt: doc.trashedAt,
+    updatedAt,
+    title: doc.title,
+    body: doc.contentText,
+  });
+}
+
 export function restoreActiveOutlineNodesFtsSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   doc: typeof documents.$inferSelect,
 ): void {
+  if (doc.visibility === "system_hidden") return;
   const activeNodes = ctx.sqlite
     .query<{ id: string; content_text: string; note_text: string }, [string]>(
       "SELECT id, content_text, note_text FROM outline_nodes WHERE document_id = ? AND deleted_at IS NULL",
@@ -250,20 +274,7 @@ export function finalizeCreatedDocumentSync(
     slug: row.slug,
     title: row.title,
   });
-  upsertSearchIndexAndFtsSync(ctx.sqlite, {
-    entityKey: `doc:${row.id}`,
-    workspaceId,
-    entityType: "document",
-    entitySubtype: row.kind,
-    entityId: row.id,
-    scopeRootId: row.id,
-    spaceId: row.spaceId,
-    trustTier: row.trustTier,
-    trashedAt: row.trashedAt,
-    updatedAt: row.updatedAt,
-    title: row.title,
-    body: row.contentText,
-  });
+  upsertDocumentSearchIndexSync(ctx.sqlite, row, row.updatedAt);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
       entityType: "document",
@@ -278,4 +289,106 @@ export function finalizeCreatedDocumentSync(
     },
   ]);
   return mapDocumentRow(row, params.tags);
+}
+
+const GUIDANCE_HASH_HEX_RE = /^[0-9a-f]{64}$/;
+
+/** Validates that a guidance document is an active, owner-attested `article` matching its digest. */
+export function assertValidGuidanceDocumentSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  guidanceDocId: string | null | undefined,
+): void {
+  if (!guidanceDocId) return;
+  const doc = ctx.db
+    .select({
+      id: documents.id,
+      kind: documents.kind,
+      title: documents.title,
+      contentMarkdown: documents.contentMarkdown,
+      trustTier: documents.trustTier,
+      ownerAttestedAt: documents.ownerAttestedAt,
+      ownerAttestedHash: documents.ownerAttestedHash,
+      trashedAt: documents.trashedAt,
+    })
+    .from(documents)
+    .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, guidanceDocId)))
+    .get();
+  if (!doc) throw new InkadeError("NOT_FOUND", `Document "${guidanceDocId}" not found`);
+  const normalizedHash = doc.ownerAttestedHash?.trim().toLowerCase() ?? "";
+  if (
+    doc.trashedAt !== null ||
+    doc.kind !== "article" ||
+    doc.trustTier !== "owner_authored" ||
+    !doc.ownerAttestedAt ||
+    doc.ownerAttestedAt.trim().length === 0 ||
+    !GUIDANCE_HASH_HEX_RE.test(normalizedHash) ||
+    normalizedHash !== computeGuidanceContentHash(doc.title, doc.contentMarkdown)
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Guidance document "${guidanceDocId}" must be an active, owner_authored, owner-attested article`,
+    );
+  }
+}
+
+/** Unbinds any Space/Project `guidanceDocId` pointing at `documentId` and records sync changes. */
+export function unbindGuidanceRefsForDocumentSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  documentId: string,
+  ts: string,
+): void {
+  const affectedSpaces = ctx.db
+    .select({ id: spaces.id })
+    .from(spaces)
+    .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.guidanceDocId, documentId)))
+    .all();
+  if (affectedSpaces.length > 0) {
+    ctx.db
+      .update(spaces)
+      .set({ guidanceDocId: null, updatedAt: ts })
+      .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.guidanceDocId, documentId)))
+      .run();
+    recordSyncChangeSync(
+      ctx.sqlite,
+      workspaceId,
+      affectedSpaces.map((s) => ({
+        entityType: "space" as const,
+        entityId: s.id,
+        op: "put" as const,
+        scopeRootType: "space" as const,
+        scopeRootId: s.id,
+        spaceId: asSpaceId(s.id),
+        occurredAt: ts,
+      })),
+    );
+  }
+  const affectedProjects = ctx.db
+    .select({ id: projects.id, spaceId: projects.spaceId, version: projects.version })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, workspaceId), eq(projects.guidanceDocId, documentId)))
+    .all();
+  if (affectedProjects.length > 0) {
+    for (const p of affectedProjects) {
+      ctx.db
+        .update(projects)
+        .set({ guidanceDocId: null, version: p.version + 1, updatedAt: ts })
+        .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, p.id)))
+        .run();
+    }
+    recordSyncChangeSync(
+      ctx.sqlite,
+      workspaceId,
+      affectedProjects.map((p) => ({
+        entityType: "project" as const,
+        entityId: p.id,
+        op: "put" as const,
+        scopeRootType: "project" as const,
+        scopeRootId: p.id,
+        spaceId: asSpaceId(p.spaceId),
+        occurredAt: ts,
+      })),
+    );
+  }
 }

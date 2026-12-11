@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import {
+  computeGuidanceContentHash,
   InkadeError,
   parseDocumentOnceCached,
   type ActorType,
@@ -120,32 +121,42 @@ function resolveNextUnreadFlag(
 
 function resolveNextAttestation(
   current: DocumentRow,
+  titleChanged: boolean,
   mdChanged: boolean,
+  nextTitle: string,
+  nextMarkdown: string,
   options: UpdateDocumentOptions | undefined,
 ): {
   readonly nextAttestedAt: string | null;
   readonly nextAttestedBy: string | null;
   readonly nextAttestedHash: string | null;
 } {
-  const trustDropped = options?.trustTier !== undefined && options.trustTier !== "owner_authored";
+  const nextTrustTier = options?.trustTier ?? current.trustTier;
+  if (current.kind !== "article" || nextTrustTier !== "owner_authored" || titleChanged || mdChanged) {
+    return { nextAttestedAt: null, nextAttestedBy: null, nextAttestedHash: null };
+  }
   const hasExplicitAttestation =
     options?.ownerAttestedAt !== undefined ||
     options?.ownerAttestedBy !== undefined ||
     options?.ownerAttestedHash !== undefined;
   if (hasExplicitAttestation) {
+    const nextHash =
+      options?.ownerAttestedHash !== undefined
+        ? (options.ownerAttestedHash?.trim().toLowerCase() ?? null)
+        : current.ownerAttestedHash;
+    if (nextHash !== null && nextHash !== computeGuidanceContentHash(nextTitle, nextMarkdown)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "ownerAttestedHash does not match canonical guidance content hash",
+      );
+    }
     return {
       nextAttestedAt:
         options?.ownerAttestedAt !== undefined ? options.ownerAttestedAt : current.ownerAttestedAt,
       nextAttestedBy:
         options?.ownerAttestedBy !== undefined ? options.ownerAttestedBy : current.ownerAttestedBy,
-      nextAttestedHash:
-        options?.ownerAttestedHash !== undefined
-          ? options.ownerAttestedHash
-          : current.ownerAttestedHash,
+      nextAttestedHash: nextHash,
     };
-  }
-  if (mdChanged || trustDropped) {
-    return { nextAttestedAt: null, nextAttestedBy: null, nextAttestedHash: null };
   }
   return {
     nextAttestedAt: current.ownerAttestedAt,
@@ -207,6 +218,7 @@ export function buildDocumentUpdatePlan(
       ? computeUniqueDocumentSlugSync(ctx.sqlite, workspaceId, input.slug, documentId)
       : current.slug;
   const nextMarkdown = input.contentMarkdown ?? current.contentMarkdown;
+  const titleChanged = input.title !== undefined && nextTitle !== current.title;
   const mdChanged =
     input.contentMarkdown !== undefined && nextMarkdown !== current.contentMarkdown;
   const parsedNext =
@@ -214,7 +226,14 @@ export function buildDocumentUpdatePlan(
   const actorType: ActorType = options?.actorType ?? "human";
   const nextUnread = resolveNextUnreadFlag(input, current, actorType, mdChanged);
   const { triage, changed: triageChanged } = resolveNextTriage(ctx, documentId, input);
-  const attestation = resolveNextAttestation(current, mdChanged, options);
+  const attestation = resolveNextAttestation(
+    current,
+    titleChanged,
+    mdChanged,
+    nextTitle,
+    nextMarkdown,
+    options,
+  );
 
   const base = {
     current,

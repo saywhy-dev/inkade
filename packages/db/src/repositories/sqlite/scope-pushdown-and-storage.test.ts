@@ -141,6 +141,12 @@ describe("sqlite scope pushdown, storage stats & attachment contracts", () => {
     expect(buildSqlEntityScopePushdown([], [], ["document"], { allowedTrustTiers: [] }, cols)).toBe(false);
     expect(buildSqlEntityScopePushdown([], [], ["task"], { allowedEntityTypes: ["document"] }, { ...cols, entityTypeCol: undefined, fixedEntityType: "task" })).toBe(false);
     expect(buildSqlEntityScopePushdown([], [], ["document"], { visibility: "system_hidden" }, cols)).toBe(true); // user default overridden unless allowedVisibilities rejects it
+
+    // [P1-4] Non-empty allowedTrustTiers or entitySubtypes must fail closed when column mappings are omitted
+    expect(buildEntityScopeConditions(ws, ["document"], { allowedTrustTiers: ["owner_authored"] })).toBeNull();
+    expect(buildEntityScopeConditions(ws, ["document"], { entitySubtypes: ["article"] })).toBeNull();
+    expect(buildSqlEntityScopePushdown([], [], ["document"], { allowedTrustTiers: ["owner_authored"] }, cols)).toBe(false);
+    expect(buildSqlEntityScopePushdown([], [], ["document"], { entitySubtypes: ["article"] }, cols)).toBe(false);
   });
 
   test("buildEntityScopeConditions exercises all Drizzle branches against real SQLite rows", async () => {

@@ -1,6 +1,7 @@
 import { countBpeTokens, truncateToTokenBudget } from "./chunking.ts";
 import type { DocumentId } from "./ids.ts";
 import { sha256Hex } from "./sync/hash.ts";
+import type { DocumentKind } from "./types/common.ts";
 import type { ContentTrustTier } from "./types/trust.ts";
 
 export const GUIDANCE_MAX_SPACE_DEPTH = 3 as const;
@@ -14,6 +15,8 @@ export const GUIDANCE_ERROR_CODES = {
 export type GuidanceLayerKind = "workspace" | "space" | "project";
 
 export type GuidanceRejectionReason =
+  | "trashed"
+  | "unsupported_kind"
   | "untrusted_tier"
   | "missing_attestation"
   | "missing_hash"
@@ -33,6 +36,8 @@ export interface GuidanceLayerCandidate extends GuidanceLayerRef {
   readonly trustTier: ContentTrustTier;
   readonly ownerAttestedAt: string | null;
   readonly ownerAttestedHash: string | null;
+  readonly trashedAt?: string | null | undefined;
+  readonly documentKind?: DocumentKind | undefined;
   /** Space distance from target entity (`0` = closest child Space, `1` = parent, etc.). */
   readonly depth?: number | undefined;
 }
@@ -81,12 +86,14 @@ interface NormalizedAttestedLayer extends Omit<ResolvedGuidanceLayer, "precedenc
   readonly orderIndex: number;
 }
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
 /**
  * Computes the canonical SHA-256 content digest used to bind `owner_attested_hash`
- * to a guidance document's Markdown body.
+ * to a guidance document's normalized title and Markdown body.
  */
-export function computeGuidanceContentHash(contentMarkdown: string): string {
-  return sha256Hex(contentMarkdown);
+export function computeGuidanceContentHash(title: string, contentMarkdown: string): string {
+  return sha256Hex(`${title.trim()}\n---\n${contentMarkdown}`);
 }
 
 function rejectCandidate(
@@ -109,6 +116,12 @@ function rejectCandidate(
 export function validateGuidanceAttestation(
   candidate: GuidanceLayerCandidate,
 ): GuidanceRejection | null {
+  if (candidate.trashedAt != null) {
+    return rejectCandidate(candidate, "trashed");
+  }
+  if (candidate.documentKind && candidate.documentKind !== "article") {
+    return rejectCandidate(candidate, "unsupported_kind");
+  }
   if (candidate.trustTier !== "owner_authored") {
     return rejectCandidate(candidate, "untrusted_tier");
   }
@@ -117,12 +130,17 @@ export function validateGuidanceAttestation(
   }
   if (
     !candidate.ownerAttestedHash ||
-    candidate.ownerAttestedHash.trim().length === 0 ||
+    !SHA256_HEX_RE.test(candidate.ownerAttestedHash) ||
     candidate.contentHash.trim().length === 0
   ) {
     return rejectCandidate(candidate, "missing_hash");
   }
-  if (candidate.ownerAttestedHash !== candidate.contentHash) {
+  const normalizedAttestedHash = candidate.ownerAttestedHash.toLowerCase();
+  const expectedHash = computeGuidanceContentHash(candidate.title, candidate.contentMarkdown);
+  if (
+    normalizedAttestedHash !== expectedHash ||
+    normalizedAttestedHash !== candidate.contentHash.trim().toLowerCase()
+  ) {
     return rejectCandidate(candidate, "hash_mismatch");
   }
   return null;

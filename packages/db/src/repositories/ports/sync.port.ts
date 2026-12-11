@@ -25,6 +25,7 @@ export interface SyncChangeRecordInput {
   readonly scopeRootType: SyncEntityType;
   readonly scopeRootId: string;
   readonly spaceId?: SpaceId | null | undefined;
+  readonly prevSpaceId?: SpaceId | null | undefined;
   readonly entitySubtype?: string | null | undefined;
   readonly visibility?: string | null | undefined;
   readonly occurredAt?: string | undefined;

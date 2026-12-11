@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   asEntityChunkId,
   asSpaceId,
@@ -37,6 +37,25 @@ interface RawChunkVectorRow {
   readonly modelKey: string;
   readonly dimensions: number;
   readonly vectorBlob: Uint8Array;
+}
+
+interface RawChunkEmbeddingRow {
+  readonly chunkId: string;
+  readonly workspaceId: string;
+  readonly modelKey: string;
+  readonly dimensions: number;
+  readonly vectorBlob: Uint8Array;
+  readonly updatedAt: string;
+}
+
+const CHUNK_DOC_VISIBILITY_JOINS = `LEFT JOIN outline_nodes ec_on ON ec.entity_type = 'outline_node' AND ec_on.id = ec.entity_id LEFT JOIN documents d ON d.id = CASE WHEN ec.entity_type = 'document' THEN ec.entity_id WHEN ec.scope_root_type = 'document' THEN ec.scope_root_id WHEN ec.entity_type = 'outline_node' THEN ec_on.document_id ELSE NULL END`;
+
+function appendChunkVisibilityAndIds(whereClauses: string[], params: Array<string | number>, includeSystem: boolean | undefined, entityIds: readonly string[] | undefined): void {
+  if (!includeSystem) whereClauses.push("(d.id IS NULL OR d.visibility = 'user')");
+  if (entityIds && entityIds.length > 0) {
+    whereClauses.push(`ec.entity_id IN (${entityIds.map(() => "?").join(", ")})`);
+    params.push(...entityIds);
+  }
 }
 
 function hasChunkMetadataDiff(
@@ -158,15 +177,11 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
       if (options.entityIds !== undefined && options.entityIds.length === 0) return [];
       const whereClauses: string[] = ["ec.workspace_id = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
       const params: Array<string | number> = [workspaceId];
-
       if (options.entityId) {
         whereClauses.push("ec.entity_id = ?");
         params.push(options.entityId);
       }
-      if (options.entityIds && options.entityIds.length > 0) {
-        whereClauses.push(`ec.entity_id IN (${options.entityIds.map(() => "?").join(", ")})`);
-        params.push(...options.entityIds);
-      }
+      appendChunkVisibilityAndIds(whereClauses, params, options.includeSystem, options.entityIds);
 
       const entityTypes = options.entityType ? [options.entityType] : (["*"] as const);
       const scopeOk = buildSqlEntityScopePushdown(
@@ -189,6 +204,7 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
                   ec.trashed_at AS trashedAt, ec.updated_at AS updatedAt
            FROM entity_chunks ec
            INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
            WHERE ${whereClauses.join(" AND ")}
            ORDER BY ec.entity_type ASC, ec.entity_id ASC, ec.chunk_index ASC`,
         )
@@ -209,35 +225,31 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
   listChunkEmbeddings(
     workspaceId: WorkspaceId,
     modelKey: string,
-    options?: { readonly entityType?: EntityType | undefined; readonly entityIds?: readonly string[] | undefined },
+    options?: { readonly entityType?: EntityType | undefined; readonly entityIds?: readonly string[] | undefined; readonly includeSystem?: boolean | undefined },
   ): Promise<readonly ChunkEmbeddingRecord[]> {
     return syncToPromise(() => {
       if (options?.entityIds !== undefined && options.entityIds.length === 0) return [];
-      const conds = [eq(chunkEmbeddings.workspaceId, workspaceId), eq(chunkEmbeddings.modelKey, modelKey), isNull(entityChunks.trashedAt)];
-      if (options?.entityType) conds.push(eq(entityChunks.entityType, options.entityType));
-      if (options?.entityIds && options.entityIds.length > 0) conds.push(inArray(entityChunks.entityId, [...options.entityIds]));
-
-      return this.ctx.db
-        .select({
-          chunkId: chunkEmbeddings.chunkId,
-          workspaceId: chunkEmbeddings.workspaceId,
-          modelKey: chunkEmbeddings.modelKey,
-          dimensions: chunkEmbeddings.dimensions,
-          vectorBlob: chunkEmbeddings.vectorBlob,
-          updatedAt: chunkEmbeddings.updatedAt,
-        })
-        .from(chunkEmbeddings)
-        .innerJoin(entityChunks, eq(chunkEmbeddings.chunkId, entityChunks.id))
-        .where(and(...conds))
-        .all()
-        .map((row) => ({
-          chunkId: asEntityChunkId(row.chunkId),
-          workspaceId: asWorkspaceId(row.workspaceId),
-          modelKey: row.modelKey,
-          dimensions: row.dimensions,
-          vector: decodeFloat32Vector(row.vectorBlob),
-          updatedAt: row.updatedAt,
-        }));
+      const whereClauses: string[] = ["ce.workspace_id = ?", "ce.model_key = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
+      const params: Array<string | number> = [workspaceId, modelKey];
+      if (options?.entityType) {
+        whereClauses.push("ec.entity_type = ?");
+        params.push(options.entityType);
+      }
+      appendChunkVisibilityAndIds(whereClauses, params, options?.includeSystem, options?.entityIds);
+      const rows = this.ctx.sqlite
+        .query<RawChunkEmbeddingRow, Array<string | number>>(
+          `SELECT ce.chunk_id AS chunkId, ce.workspace_id AS workspaceId, ce.model_key AS modelKey,
+                  ce.dimensions, ce.vector_blob AS vectorBlob, ce.updated_at AS updatedAt
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS} WHERE ${whereClauses.join(" AND ")}`,
+        )
+        .all(...params);
+      return rows.map((row) => ({
+        chunkId: asEntityChunkId(row.chunkId), workspaceId: asWorkspaceId(row.workspaceId), modelKey: row.modelKey,
+        dimensions: Number(row.dimensions), vector: decodeFloat32Vector(row.vectorBlob), updatedAt: row.updatedAt,
+      }));
     });
   }
 
@@ -249,15 +261,11 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
       if (filter.entityIds !== undefined && filter.entityIds.length === 0) return [];
       const whereClauses: string[] = ["ce.workspace_id = ?", "ec.workspace_id = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
       const params: Array<string | number> = [workspaceId, workspaceId];
-
       if (filter.modelKey) {
         whereClauses.push("ce.model_key = ?");
         params.push(filter.modelKey);
       }
-      if (filter.entityIds && filter.entityIds.length > 0) {
-        whereClauses.push(`ec.entity_id IN (${filter.entityIds.map(() => "?").join(", ")})`);
-        params.push(...filter.entityIds);
-      }
+      appendChunkVisibilityAndIds(whereClauses, params, filter.includeSystem, filter.entityIds);
       if (filter.projectId) {
         whereClauses.push(
           `(ec.scope_root_type = 'project' AND ec.scope_root_id = ?
@@ -287,6 +295,7 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
            FROM chunk_embeddings ce
            INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
            INNER JOIN entity_roots er ON er.entity_type = ec.entity_type AND er.entity_id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
            WHERE ${whereClauses.join(" AND ")}`,
         )
         .all(...params);

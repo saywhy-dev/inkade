@@ -176,10 +176,12 @@ export function buildEntityScopeConditions(
   }
   if (filter?.spaceId) conditions.push(eq(spaceIdCol, filter.spaceId));
   if (filter?.spaceIds) conditions.push(inArray(spaceIdCol, [...filter.spaceIds]));
-  if (filter?.entitySubtypes && options?.entitySubtypeCol) {
+  if (filter?.entitySubtypes) {
+    if (!options?.entitySubtypeCol) return null;
     conditions.push(inArray(options.entitySubtypeCol, [...filter.entitySubtypes]));
   }
-  if (filter?.allowedTrustTiers && options?.trustTierCol) {
+  if (filter?.allowedTrustTiers) {
+    if (!options?.trustTierCol) return null;
     conditions.push(inArray(options.trustTierCol, [...filter.allowedTrustTiers]));
   }
 
@@ -282,13 +284,15 @@ export function buildSqlEntityScopePushdown(
     whereClauses.push(`${columns.spaceIdCol} IN (${filter.spaceIds.map(() => "?").join(", ")})`);
     params.push(...filter.spaceIds);
   }
-  if (filter?.entitySubtypes && columns.entitySubtypeCol) {
+  if (filter?.entitySubtypes) {
+    if (!columns.entitySubtypeCol) return false;
     whereClauses.push(
       `${columns.entitySubtypeCol} IN (${filter.entitySubtypes.map(() => "?").join(", ")})`,
     );
     params.push(...filter.entitySubtypes);
   }
-  if (filter?.allowedTrustTiers && columns.trustTierCol) {
+  if (filter?.allowedTrustTiers) {
+    if (!columns.trustTierCol) return false;
     whereClauses.push(
       `${columns.trustTierCol} IN (${filter.allowedTrustTiers.map(() => "?").join(", ")})`,
     );

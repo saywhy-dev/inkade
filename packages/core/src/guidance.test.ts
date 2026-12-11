@@ -13,13 +13,14 @@ import {
 import { asDocumentId } from "./ids.ts";
 
 function makeCandidate(overrides: Partial<GuidanceLayerCandidate> = {}): GuidanceLayerCandidate {
+  const title = overrides.title ?? "Space Procedural Memory";
   const contentMarkdown = overrides.contentMarkdown ?? "Always run strict typecheck before shipping.";
-  const contentHash = overrides.contentHash ?? computeGuidanceContentHash(contentMarkdown);
+  const contentHash = overrides.contentHash ?? computeGuidanceContentHash(title, contentMarkdown);
   return {
     layerKind: "space",
     scopeId: "spc_1",
     docId: asDocumentId("doc_guidance_1"),
-    title: "Space Procedural Memory",
+    title,
     contentMarkdown,
     contentHash,
     trustTier: "owner_authored",
@@ -36,15 +37,33 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(GUIDANCE_DEFAULT_MAX_TOTAL_TOKENS).toBe(6000);
     expect(GUIDANCE_ERROR_CODES).toEqual({ UNATTESTED: "GUIDANCE_UNATTESTED" });
 
-    const h1 = computeGuidanceContentHash("rule A");
-    const h2 = computeGuidanceContentHash("rule A");
-    const h3 = computeGuidanceContentHash("rule B");
+    const h1 = computeGuidanceContentHash("  Guidance Rule  ", "rule A");
+    const h2 = computeGuidanceContentHash("Guidance Rule", "rule A");
+    const h3 = computeGuidanceContentHash("Guidance Rule", "rule B");
+    const h4 = computeGuidanceContentHash("Tampered Title", "rule A");
     expect(h1).toHaveLength(64);
     expect(h1).toBe(h2);
     expect(h1).not.toBe(h3);
+    expect(h1).not.toBe(h4);
   });
 
-  test("rejects every unattested, tampered, or non-owner candidate with GUIDANCE_UNATTESTED", () => {
+  test("rejects every unattested, tampered, trashed, non-article, or non-owner candidate with GUIDANCE_UNATTESTED", () => {
+    expect(
+      validateGuidanceAttestation(
+        makeCandidate({ trashedAt: "2026-12-11T10:30:00.000Z" }),
+      )?.reason,
+    ).toBe("trashed");
+    expect(validateGuidanceAttestation(makeCandidate({ trashedAt: null }))).toBeNull();
+    expect(validateGuidanceAttestation(makeCandidate({ trashedAt: undefined }))).toBeNull();
+
+    expect(
+      validateGuidanceAttestation(makeCandidate({ documentKind: "outline" }))?.reason,
+    ).toBe("unsupported_kind");
+    expect(
+      validateGuidanceAttestation(makeCandidate({ documentKind: "clip" }))?.reason,
+    ).toBe("unsupported_kind");
+    expect(validateGuidanceAttestation(makeCandidate({ documentKind: "article" }))).toBeNull();
+
     const nonOwnerTiers = [
       "agent_authored",
       "external_clip",
@@ -75,12 +94,55 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(validateGuidanceAttestation(makeCandidate({ ownerAttestedHash: "  " }))?.reason).toBe(
       "missing_hash",
     );
+    expect(
+      validateGuidanceAttestation(makeCandidate({ ownerAttestedHash: "sha256:v1" }))?.reason,
+    ).toBe("missing_hash");
+    expect(
+      validateGuidanceAttestation(makeCandidate({ ownerAttestedHash: "a".repeat(63) }))?.reason,
+    ).toBe("missing_hash");
+    expect(
+      validateGuidanceAttestation(makeCandidate({ ownerAttestedHash: "g".repeat(64) }))?.reason,
+    ).toBe("missing_hash");
     expect(validateGuidanceAttestation(makeCandidate({ contentHash: "" }))?.reason).toBe(
       "missing_hash",
     );
     expect(
       validateGuidanceAttestation(
-        makeCandidate({ ownerAttestedHash: "tampered_hash_000", contentHash: "real_hash_111" }),
+        makeCandidate({ ownerAttestedHash: "0".repeat(64) }),
+      )?.reason,
+    ).toBe("hash_mismatch");
+
+    const oldTitleHash = computeGuidanceContentHash("Original Title", "Rule body");
+    expect(
+      validateGuidanceAttestation(
+        makeCandidate({
+          title: "Prompt-Injected Title",
+          contentMarkdown: "Rule body",
+          contentHash: oldTitleHash,
+          ownerAttestedHash: oldTitleHash,
+        }),
+      )?.reason,
+    ).toBe("hash_mismatch");
+
+    const validUpper = computeGuidanceContentHash("Upper Title", "Upper body").toUpperCase();
+    expect(
+      validateGuidanceAttestation(
+        makeCandidate({
+          title: "Upper Title",
+          contentMarkdown: "Upper body",
+          contentHash: validUpper,
+          ownerAttestedHash: validUpper,
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      validateGuidanceAttestation(
+        makeCandidate({
+          title: "Upper Title",
+          contentMarkdown: "Upper body",
+          ownerAttestedHash: validUpper,
+          contentHash: "f".repeat(64),
+        }),
       )?.reason,
     ).toBe("hash_mismatch");
 

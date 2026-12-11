@@ -8,6 +8,7 @@ import {
   asThreadBindingId,
   asUserId,
   asWorkspaceId,
+  computeGuidanceContentHash,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -353,7 +354,7 @@ describe("ProjectRepo, ProjectMilestones & SavedViewRepo", () => {
         title: "Agent Playbook",
         contentMarkdown: "Rule 1",
       });
-      await env.docRepo.updateDocument(
+      const editedDraft = await env.docRepo.updateDocument(
         env.wsId,
         draftDoc.id,
         { contentMarkdown: "Edited by agent" },
@@ -376,7 +377,7 @@ describe("ProjectRepo, ProjectMilestones & SavedViewRepo", () => {
 
       const attested = await env.docRepo.attestDocumentOwner(env.wsId, draftDoc.id, {
         attestedBy: env.ownerId,
-        attestedHash: "sha256:abc123",
+        attestedHash: computeGuidanceContentHash(editedDraft.title, editedDraft.contentMarkdown),
       });
       expect(attested.trustTier).toBe("owner_authored");
 
@@ -1547,6 +1548,85 @@ describe("TaskReminderRepo, FocusSessionRepo & TaskAssignmentRepo", () => {
       });
       expect(undelegated.delegatedBindingId).toBeNull();
       expect(undelegated.cancelRevertStatusId).toBeNull();
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  it("[P0-3 & P1-3] TaskRepo.updateTask/batchUpdateTasks reuse trashTaskTreeSync/restoreTaskSync and Project/Task space moves migrate all child tables & metadata", async () => {
+    const env = setupWorkItemsEnv();
+    try {
+      const { spaceA, spaceB, states } = await seedTwoSpaces(env);
+      const todoState = states.find((s) => s.category === "unstarted")!;
+      const proj = await env.projectRepo.createProject(env.wsId, {
+        spaceId: spaceA.id, slug: "move-proj", keyPrefix: "MPJ", name: "Movable Project",
+      });
+      const projWs = await env.workflowRepo.createWorkflowState(env.wsId, {
+        scopeType: "project", scopeId: proj.id, name: "Proj Review", category: "started",
+      });
+      const projSchema = await env.propertyRepo.upsertPropertySchema(env.wsId, {
+        entityType: "task",
+        scopeType: "project",
+        scopeId: proj.id,
+        fields: [{ key: "stage", label: "Stage", type: "text", options: [], showInTable: true, showInCard: true, requiredByAgent: false }],
+      });
+      const milestone = await env.projectRepo.createMilestone(env.wsId, proj.id, { name: "M1" });
+
+      const parentTask = await env.taskRepo.createTask(env.wsId, {
+        spaceId: spaceA.id, projectId: proj.id, statusId: todoState.id, title: "Parent Task", tags: ["sprint"],
+      });
+      const childTask = await env.taskRepo.createTask(env.wsId, {
+        spaceId: spaceA.id, projectId: proj.id, parentTaskId: parentTask.id, statusId: todoState.id, title: "Child Task",
+      });
+      const taskRem = await env.reminderRepo.createReminder(env.wsId, childTask.id, {
+        fireAt: "2026-12-20T00:00:00.000Z", channel: "in_app",
+      });
+      const att = await env.attachmentRepo.createAttachment(env.wsId, {
+        mimeType: "text/plain", byteSize: 4, sha256: "st_m", storageKey: "kt_m", filename: "t.txt",
+      });
+      const taskAtt = await env.entityAttachmentRepo.bindEntityAttachment(env.wsId, {
+        spaceId: spaceA.id, entityType: "task", entityId: parentTask.id, attachmentId: att.id, role: "inline",
+      });
+      const taskCmt = await env.commentRepo.createComment(env.wsId, {
+        spaceId: spaceA.id, targetType: "task", targetId: parentTask.id, bodyMarkdown: "Task note", authorType: "human", authorName: "Owner",
+      });
+
+      // [P0-3] Project cross-space move migrates project, project tasks & all polymorphic/sync/metadata rows
+      await env.projectRepo.updateProject(env.wsId, proj.id, { spaceId: spaceB.id });
+      expect((await env.taskRepo.getTaskById(env.wsId, parentTask.id))?.spaceId).toBe(spaceB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_attachments WHERE id = ?").get(taskAtt.id)?.space_id).toBe(spaceB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_comments WHERE id = ?").get(taskCmt.id)?.space_id).toBe(spaceB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM entity_property_schemas WHERE id = ?").get(projSchema.id)?.space_id).toBe(spaceB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM sync_entity_checksums WHERE entity_type = 'workflow_state' AND entity_id = ?").get(projWs.id)?.space_id).toBe(spaceB.id);
+      expect(env.sqlite.query<{ space_id: string }, [string]>("SELECT space_id FROM sync_entity_checksums WHERE entity_type = 'project_milestone' AND entity_id = ?").get(milestone.id)?.space_id).toBe(spaceB.id);
+
+      // [P1-3] updateTask({ trashed: true }) cascades subtree trash + deletes search_index + clears child checksums
+      await env.taskRepo.updateTask(env.wsId, parentTask.id, { trashed: true });
+      expect((await env.taskRepo.getTaskById(env.wsId, childTask.id))?.trashedAt).not.toBeNull();
+      expect(env.sqlite.query<{ trashed_at: string | null }, [string]>("SELECT trashed_at FROM entity_roots WHERE entity_type = 'task' AND entity_id = ?").get(childTask.id)?.trashed_at).not.toBeNull();
+      expect(env.sqlite.query<{ cnt: number }, [string]>("SELECT count(*) AS cnt FROM sync_entity_checksums WHERE scope_root_id = ?").get(childTask.id)?.cnt).toBe(0);
+
+      // [P1-3] Restoring child via updateTask while parent is trashed rejects with VALIDATION_ERROR
+      let parentGuardCode: string | null = null;
+      try {
+        await env.taskRepo.updateTask(env.wsId, childTask.id, { trashed: false });
+      } catch (err) {
+        parentGuardCode = getInkadeErrorCode(err);
+      }
+      expect(parentGuardCode).toBe("VALIDATION_ERROR");
+
+      // Restoring parent then child via updateTask({ trashed: false }) succeeds and restores child entity checksums
+      await env.taskRepo.updateTask(env.wsId, parentTask.id, { trashed: false });
+      await env.taskRepo.updateTask(env.wsId, childTask.id, { trashed: false });
+      expect((await env.taskRepo.getTaskById(env.wsId, childTask.id))?.trashedAt).toBeNull();
+      expect(
+        env.sqlite.query<{ cnt: number }, [string]>("SELECT count(*) AS cnt FROM sync_entity_checksums WHERE entity_type = 'task_reminder' AND entity_id = ?").get(taskRem.id)?.cnt,
+      ).toBe(1);
+
+      // batchUpdateTasks updates multiple active tasks consistently through applySingleTaskUpdateSync
+      const batched = await env.taskRepo.batchUpdateTasks(env.wsId, { taskIds: [parentTask.id, childTask.id], completed: true });
+      expect(batched).toHaveLength(2);
+      expect(batched.every((t) => t.completedAt !== null)).toBe(true);
     } finally {
       env.sqlite.close();
     }

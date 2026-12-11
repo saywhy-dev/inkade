@@ -75,6 +75,7 @@
         "packages/db/src/repositories/sqlite/token-rule.repo.ts",
         "packages/db/src/repositories/sqlite/wake*.ts",
         "packages/db/src/repositories/sqlite/mappers/automation.ts",
+        "packages/db/src/repositories/sqlite/mappers/entities.ts",
         "packages/db/src/repositories/sqlite/mappers/wake.ts",
         "packages/db/src/repositories/sqlite/mappers/index.ts",
         "packages/db/src/sqlite-repository.test.ts"
@@ -104,12 +105,15 @@
         "packages/db/src/repositories/ports/context-pack.port.ts",
         "packages/db/src/repositories/ports/ingest.port.ts",
         "packages/db/src/repositories/ports/public-site.port.ts",
+        "packages/db/src/repositories/ports/saved-view.port.ts",
         "packages/db/src/repositories/ports/share.port.ts",
         "packages/db/src/repositories/ports/thread-binding.port.ts",
         "packages/db/src/repositories/sqlite/document*.ts",
         "packages/db/src/repositories/sqlite/outline*.ts",
         "packages/db/src/repositories/sqlite/space.repo.ts",
         "packages/db/src/repositories/sqlite/task.repo.ts",
+        "packages/db/src/repositories/sqlite/task-queries.ts",
+        "packages/db/src/repositories/sqlite/task-tree.ts",
         "packages/db/src/repositories/sqlite/task-reminder*.ts",
         "packages/db/src/repositories/sqlite/task-assignment*.ts",
         "packages/db/src/repositories/sqlite/project*.ts",
@@ -128,6 +132,7 @@
         "packages/db/src/repositories/sqlite/workspace*.ts",
         "packages/db/src/repositories/sqlite/mappers/assets.ts",
         "packages/db/src/repositories/sqlite/mappers/documents.ts",
+        "packages/db/src/repositories/sqlite/mappers/work-items.ts",
         "packages/db/src/repositories/sqlite/mappers/workspace.ts"
       ]
     },

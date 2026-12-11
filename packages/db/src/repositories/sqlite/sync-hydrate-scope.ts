@@ -26,7 +26,7 @@ export interface ScopedEntityRootMeta {
 }
 
 const GLOBAL_UNSPACED_TYPES_SQL =
-  "('workspace', 'workflow_state', 'entity_property_schema', 'document_template', 'saved_view', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack')";
+  "('workspace', 'document_template', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack')";
 
 const TAG_GATED_ROOT_TYPES_SQL = "('document', 'outline_node', 'project', 'task')";
 
@@ -188,17 +188,23 @@ export function buildSyncScopeWhereSql(
   params.push(scope.principalKey);
 
   if (scope.allowedSpaceIds !== "*") {
+    const unspacedGlobalExpr = `(${tableAlias}.space_id IS NULL AND (${tableAlias}.entity_type IN ${GLOBAL_UNSPACED_TYPES_SQL} OR ${tableAlias}.entity_type = 'saved_view' OR (${tableAlias}.entity_type IN ('workflow_state', 'entity_property_schema') AND ${tableAlias}.scope_root_type NOT IN ('space', 'project'))))`;
     if (scope.allowedSpaceIds.length === 0) {
-      clauses.push(
-        `(${tableAlias}.space_id IS NULL AND ${tableAlias}.entity_type IN ${GLOBAL_UNSPACED_TYPES_SQL})`,
-      );
+      clauses.push(unspacedGlobalExpr);
     } else {
       const ph = scope.allowedSpaceIds.map(() => "?").join(", ");
-      clauses.push(`(${tableAlias}.space_id IS NULL OR ${tableAlias}.space_id IN (${ph}))`);
-      params.push(...scope.allowedSpaceIds);
       clauses.push(
-        `(${tableAlias}.entity_type NOT IN ('attachment_meta', 'document_asset') OR ${tableAlias}.space_id IS NOT NULL)`,
+        `(${unspacedGlobalExpr}
+          OR ${tableAlias}.space_id IN (${ph})
+          OR (${tableAlias}.entity_type = 'attachment_meta' AND EXISTS (
+            SELECT 1 FROM entity_attachments ea
+            WHERE ea.workspace_id = ${tableAlias}.workspace_id
+              AND ea.attachment_id = ${tableAlias}.entity_id
+              AND ea.deleted_at IS NULL
+              AND ea.space_id IN (${ph})
+          )))`,
       );
+      params.push(...scope.allowedSpaceIds, ...scope.allowedSpaceIds);
     }
   }
 

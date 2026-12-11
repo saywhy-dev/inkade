@@ -8,15 +8,15 @@ import { projectMilestones, projects, spaces, tasks, workflowStates } from "../.
 import type { TaskSequenceAllocation } from "../ports/task.port.ts";
 import { orphanIncomingEntityLinksSync } from "./document-repo-lifecycle.ts";
 import {
-  deleteEntityRootSync, markEntityRootTrashedSync, registerEntityRootSync, updateEntityRootSpaceSync,
+  deleteEntityRootSync, markEntityRootTrashedSync, registerEntityRootSync,
 } from "./entity-root.repo.ts";
 import {
   chunkIdsForInArray, deleteEntitySearchIndexSync, loadTagsForEntitiesSync,
-  nowIso, upsertSearchIndexAndFtsSync, type SqliteRepoContext,
+  migrateEntitySpaceSync, nowIso, upsertSearchIndexAndFtsSync, type SqliteRepoContext,
 } from "./helpers/index.ts";
 import {
   deleteScopeRootChildChecksumsSync, recordRestoredEntityChildrenSync,
-  recordSyncChangeSync, updateEntityChildrenSpaceInChecksumsSync,
+  recordSyncChangeSync,
 } from "./sync-tracker.ts";
 import { collectTaskSubtreeRowsSync, findWorkflowStateByCategorySync } from "./task-queries.ts";
 import { ensureWorkspaceDefaultStatesSync } from "./workflow-state.repo.ts";
@@ -312,10 +312,15 @@ export function moveSpaceForProjectTasksSync(
   ctx.db.update(tasks).set({ spaceId, version: sql`${tasks.version} + 1`, updatedAt: ts })
     .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.projectId, projectId))).run();
 
-  const typedWorkspaceId = asWorkspaceId(workspaceId);
+  migrateEntitySpaceSync(
+    ctx,
+    workspaceId,
+    "task",
+    affected.map((r) => r.id),
+    spaceId,
+    ts,
+  );
   for (const row of affected) {
-    updateEntityRootSpaceSync(ctx.db, typedWorkspaceId, "task", row.id, spaceId);
-    updateEntityChildrenSpaceInChecksumsSync(ctx.sqlite, workspaceId, "task", row.id, spaceId);
     if (row.trashedAt === null) {
       syncTaskIndexAndChangeSync(ctx, {
         workspaceId, taskId: row.id, spaceId, projectId, sourceKind: row.sourceKind, trustTier: row.trustTier,

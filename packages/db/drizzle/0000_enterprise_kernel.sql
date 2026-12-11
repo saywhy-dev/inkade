@@ -1408,8 +1408,13 @@ BEGIN
     SELECT 1 FROM `documents` d
     WHERE d.`id` = NEW.`guidance_doc_id`
       AND d.`workspace_id` = NEW.`workspace_id`
+      AND d.`kind` = 'article'
       AND d.`trust_tier` = 'owner_authored'
-      AND d.`owner_attested_hash` IS NOT NULL
+      AND d.`owner_attested_at` IS NOT NULL
+      AND length(trim(coalesce(d.`owner_attested_at`, ''))) > 0
+      AND length(trim(coalesce(d.`owner_attested_hash`, ''))) = 64
+      AND length(d.`owner_attested_hash`) = 64
+      AND d.`owner_attested_hash` NOT GLOB '*[^0-9a-fA-F]*'
       AND d.`trashed_at` IS NULL
   );
 END;
@@ -1423,8 +1428,13 @@ BEGIN
     SELECT 1 FROM `documents` d
     WHERE d.`id` = NEW.`guidance_doc_id`
       AND d.`workspace_id` = NEW.`workspace_id`
+      AND d.`kind` = 'article'
       AND d.`trust_tier` = 'owner_authored'
-      AND d.`owner_attested_hash` IS NOT NULL
+      AND d.`owner_attested_at` IS NOT NULL
+      AND length(trim(coalesce(d.`owner_attested_at`, ''))) > 0
+      AND length(trim(coalesce(d.`owner_attested_hash`, ''))) = 64
+      AND length(d.`owner_attested_hash`) = 64
+      AND d.`owner_attested_hash` NOT GLOB '*[^0-9a-fA-F]*'
       AND d.`trashed_at` IS NULL
   );
 END;
@@ -1438,8 +1448,13 @@ BEGIN
     SELECT 1 FROM `documents` d
     WHERE d.`id` = NEW.`guidance_doc_id`
       AND d.`workspace_id` = NEW.`workspace_id`
+      AND d.`kind` = 'article'
       AND d.`trust_tier` = 'owner_authored'
-      AND d.`owner_attested_hash` IS NOT NULL
+      AND d.`owner_attested_at` IS NOT NULL
+      AND length(trim(coalesce(d.`owner_attested_at`, ''))) > 0
+      AND length(trim(coalesce(d.`owner_attested_hash`, ''))) = 64
+      AND length(d.`owner_attested_hash`) = 64
+      AND d.`owner_attested_hash` NOT GLOB '*[^0-9a-fA-F]*'
       AND d.`trashed_at` IS NULL
   );
 END;
@@ -1453,29 +1468,42 @@ BEGIN
     SELECT 1 FROM `documents` d
     WHERE d.`id` = NEW.`guidance_doc_id`
       AND d.`workspace_id` = NEW.`workspace_id`
+      AND d.`kind` = 'article'
       AND d.`trust_tier` = 'owner_authored'
-      AND d.`owner_attested_hash` IS NOT NULL
+      AND d.`owner_attested_at` IS NOT NULL
+      AND length(trim(coalesce(d.`owner_attested_at`, ''))) > 0
+      AND length(trim(coalesce(d.`owner_attested_hash`, ''))) = 64
+      AND length(d.`owner_attested_hash`) = 64
+      AND d.`owner_attested_hash` NOT GLOB '*[^0-9a-fA-F]*'
       AND d.`trashed_at` IS NULL
   );
 END;
 --> statement-breakpoint
 CREATE TRIGGER `trg_documents_invalidate_guidance_on_trust_drop`
-AFTER UPDATE OF `trust_tier`, `content_markdown` ON `documents`
+AFTER UPDATE OF `title`, `content_markdown`, `kind`, `trust_tier`, `trashed_at`, `workspace_id` ON `documents`
 WHEN (
-  NEW.`owner_attested_at` IS NOT NULL
-  OR NEW.`owner_attested_by` IS NOT NULL
-  OR NEW.`owner_attested_hash` IS NOT NULL
-) AND (
-  NEW.`trust_tier` <> 'owner_authored'
-  OR (
-    NEW.`content_markdown` <> OLD.`content_markdown`
-    AND NEW.`owner_attested_hash` = OLD.`owner_attested_hash`
-  )
+  NEW.`kind` <> 'article'
+  OR NEW.`trust_tier` <> 'owner_authored'
+  OR NEW.`trashed_at` IS NOT NULL
+  OR NEW.`workspace_id` <> OLD.`workspace_id`
+  OR NEW.`title` <> OLD.`title`
+  OR NEW.`content_markdown` <> OLD.`content_markdown`
 )
 BEGIN
   UPDATE `documents`
   SET `owner_attested_at` = NULL,
       `owner_attested_by` = NULL,
       `owner_attested_hash` = NULL
-  WHERE `id` = NEW.`id`;
+  WHERE `id` = NEW.`id`
+    AND (
+      `owner_attested_at` IS NOT NULL
+      OR `owner_attested_by` IS NOT NULL
+      OR `owner_attested_hash` IS NOT NULL
+    );
+  UPDATE `spaces`
+  SET `guidance_doc_id` = NULL
+  WHERE `guidance_doc_id` = OLD.`id`;
+  UPDATE `projects`
+  SET `guidance_doc_id` = NULL
+  WHERE `guidance_doc_id` = OLD.`id`;
 END;

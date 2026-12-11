@@ -242,7 +242,7 @@ export class SqliteSearchFtsRepo implements SearchFtsRepo {
            FROM search_fts
            INNER JOIN search_index si ON si.entity_key = search_fts.entity_key
            INNER JOIN entity_roots er ON er.entity_type = si.entity_type AND er.entity_id = si.entity_id
-           LEFT JOIN documents d ON si.entity_type = 'document' AND d.id = si.entity_id
+           LEFT JOIN documents d ON (si.entity_type = 'document' AND d.id = si.entity_id) OR (si.entity_type = 'outline_node' AND d.id = si.scope_root_id)
            WHERE ${spec.whereSql}
          )
          SELECT * FROM ranked

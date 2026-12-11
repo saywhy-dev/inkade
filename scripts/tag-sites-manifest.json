@@ -246,6 +246,11 @@
       "renameCoverage": "tag-table-storage"
     },
     {
+      "file": "packages/db/src/repositories/sqlite/helpers/space-migrate.ts",
+      "role": "db-repo-read-write",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
       "file": "packages/db/src/repositories/sqlite/helpers/tags.ts",
       "role": "db-repo-read-write",
       "renameCoverage": "tag-table-storage"

@@ -83,12 +83,26 @@ function buildPropertyFilterConditions(workspaceId: WorkspaceId, filter: QueryEn
   if (filter.scope?.trashedOnly) conds.push(isNotNull(entityRoots.trashedAt));
   else if (!filter.scope?.includeTrashed) conds.push(isNull(entityRoots.trashedAt));
 
-  if (filter.scope) {
+  if (filter.scope || filter.entityType === "document") {
+    const entityCols =
+      filter.entityType === "document"
+        ? {
+            entitySubtypeCol: documents.kind,
+            visibilityCol: documents.visibility,
+            trustTierCol: documents.trustTier,
+          }
+        : filter.entityType === "task"
+          ? {
+              entitySubtypeCol: tasks.sourceKind,
+              trustTierCol: tasks.trustTier,
+            }
+          : {};
     const scopeConds = buildEntityScopeConditions(workspaceId, [filter.entityType], filter.scope, {
       workspaceCol: entityPropertyIndex.workspaceId,
       entityIdCol: entityPropertyIndex.entityId,
       fixedEntityType: filter.entityType,
       spaceIdCol: entityPropertyIndex.spaceId,
+      ...entityCols,
     });
     if (!scopeConds) return null;
     conds.push(...scopeConds);
@@ -127,7 +141,20 @@ export class SqliteEntityPropertyRepo implements EntityPropertyRepo {
     return this.ctx.tx.runAtomic(() => {
       const scopeId = input.scopeType === "workspace" ? null : (input.scopeId?.trim() ?? "");
       if (input.scopeType !== "workspace" && !scopeId) throw new InkadeError("VALIDATION_ERROR", `scopeId is required when scopeType is "${input.scopeType}"`);
-      const resolvedSpaceId = input.spaceId !== undefined ? input.spaceId : input.scopeType === "space" && scopeId ? asSpaceId(scopeId) : null;
+      let resolvedSpaceId: SpaceId | null = input.spaceId ?? null;
+      if (input.spaceId === undefined && scopeId) {
+        if (input.scopeType === "space") {
+          resolvedSpaceId = asSpaceId(scopeId);
+        } else if (input.scopeType === "project") {
+          const proj = this.ctx.db
+            .select({ spaceId: projects.spaceId })
+            .from(projects)
+            .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, scopeId)))
+            .get();
+          if (!proj) throw new InkadeError("NOT_FOUND", `Project "${scopeId}" not found`);
+          resolvedSpaceId = asSpaceId(proj.spaceId);
+        }
+      }
 
       const existing = this.ctx.db
         .select()
@@ -200,6 +227,8 @@ export class SqliteEntityPropertyRepo implements EntityPropertyRepo {
         .select({ epi: entityPropertyIndex })
         .from(entityPropertyIndex)
         .innerJoin(entityRoots, and(eq(entityRoots.entityType, entityPropertyIndex.entityType), eq(entityRoots.entityId, entityPropertyIndex.entityId)))
+        .leftJoin(documents, and(eq(entityPropertyIndex.entityType, "document"), eq(documents.id, entityPropertyIndex.entityId)))
+        .leftJoin(tasks, and(eq(entityPropertyIndex.entityType, "task"), eq(tasks.id, entityPropertyIndex.entityId)))
         .where(and(...conds))
         .all()
         .map((row) => mapEntityPropertyIndexRow(row.epi));

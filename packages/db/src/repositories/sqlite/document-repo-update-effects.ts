@@ -1,20 +1,16 @@
-import { and, eq } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, createId, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
-import { documentRevisions, entityTags } from "../../schema/sqlite.ts";
+import { asSpaceId, createId, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
+import { documentRevisions } from "../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "../ports/document.port.ts";
 import { syncDocumentOutgoingLinksSync } from "./document-helpers.ts";
 import type { DocumentUpdatePlan } from "./document-repo-update-plan.ts";
-import { updateEntityRootSpaceSync } from "./entity-root.repo.ts";
 import {
+  migrateEntitySpaceSync,
   resolveSameSpacePendingLinksSync,
   upsertSearchIndexAndFtsSync,
   type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { pruneDocumentRevisionsSync } from "./revision-helpers.ts";
-import {
-  recordSyncChangeSync,
-  updateEntityChildrenSpaceInChecksumsSync,
-} from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 function recordUpdateRevisionSync(
   ctx: SqliteRepoContext,
@@ -78,34 +74,17 @@ function migrateDocumentSpaceSync(
   workspaceId: string,
   documentId: string,
   nextSpaceId: string,
+  occurredAt: string,
 ): void {
   const spaceId = asSpaceId(nextSpaceId);
-  updateEntityRootSpaceSync(ctx.db, asWorkspaceId(workspaceId), "document", documentId, spaceId);
-  ctx.db
-    .update(entityTags)
-    .set({ spaceId })
-    .where(
-      and(
-        eq(entityTags.workspaceId, workspaceId),
-        eq(entityTags.entityType, "document"),
-        eq(entityTags.entityId, documentId),
-      ),
-    )
-    .run();
-  ctx.sqlite
-    .query(
-      `UPDATE entity_roots SET space_id = ?
-       WHERE workspace_id = ? AND entity_type = 'outline_node'
-         AND entity_id IN (SELECT id FROM outline_nodes WHERE document_id = ?)`,
-    )
-    .run(nextSpaceId, workspaceId, documentId);
-  ctx.sqlite
-    .query("UPDATE search_index SET space_id = ? WHERE workspace_id = ? AND scope_root_id = ?")
-    .run(nextSpaceId, workspaceId, documentId);
-  ctx.sqlite
-    .query("UPDATE search_fts SET space_id = ? WHERE workspace_id = ? AND scope_root_id = ?")
-    .run(nextSpaceId, workspaceId, documentId);
-  updateEntityChildrenSpaceInChecksumsSync(ctx.sqlite, workspaceId, "document", documentId, spaceId);
+  migrateEntitySpaceSync(ctx, workspaceId, "document", [documentId], spaceId, occurredAt);
+  const nodeIds = ctx.sqlite
+    .query<{ id: string }, [string]>("SELECT id FROM outline_nodes WHERE document_id = ?")
+    .all(documentId)
+    .map((r) => r.id);
+  if (nodeIds.length > 0) {
+    migrateEntitySpaceSync(ctx, workspaceId, "outline_node", nodeIds, spaceId, occurredAt);
+  }
 }
 
 function syncUpdateFtsSync(
@@ -116,22 +95,21 @@ function syncUpdateFtsSync(
   options: UpdateDocumentOptions | undefined,
 ): void {
   if (plan.current.trashedAt !== null) return;
-  upsertSearchIndexAndFtsSync(ctx.sqlite, {
-    entityKey: `doc:${documentId}`,
-    workspaceId,
-    entityType: "document",
-    entitySubtype: plan.current.kind,
-    entityId: documentId,
-    scopeRootId: documentId,
-    spaceId: plan.nextSpaceId,
-    trustTier: options?.trustTier ?? plan.current.trustTier,
-    trashedAt: null,
-    updatedAt: plan.ts,
-    title: plan.nextTitle,
-    body: plan.nextText,
-  });
-  if (plan.nextSpaceId !== plan.current.spaceId) {
-    migrateDocumentSpaceSync(ctx, workspaceId, documentId, plan.nextSpaceId);
+  if (plan.current.visibility !== "system_hidden") {
+    upsertSearchIndexAndFtsSync(ctx.sqlite, {
+      entityKey: `doc:${documentId}`,
+      workspaceId,
+      entityType: "document",
+      entitySubtype: plan.current.kind,
+      entityId: documentId,
+      scopeRootId: documentId,
+      spaceId: plan.nextSpaceId,
+      trustTier: options?.trustTier ?? plan.current.trustTier,
+      trashedAt: null,
+      updatedAt: plan.ts,
+      title: plan.nextTitle,
+      body: plan.nextText,
+    });
   }
 }
 
@@ -169,6 +147,9 @@ export function applyDocumentUpdateEffectsSync(
 ): void {
   recordUpdateRevisionSync(ctx, documentId, input, plan, options);
   syncUpdateLinksSync(ctx, workspaceId, documentId, plan);
+  if (plan.nextSpaceId !== plan.current.spaceId) {
+    migrateDocumentSpaceSync(ctx, workspaceId, documentId, plan.nextSpaceId, plan.ts);
+  }
   syncUpdateFtsSync(ctx, workspaceId, documentId, plan, options);
   recordUpdateSyncChangeSync(ctx, workspaceId, documentId, plan);
 }

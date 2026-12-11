@@ -106,6 +106,7 @@ export function syncOutlineNodeContentEffectsSync(
       tags,
     });
   }
+  if (params.doc.visibility === "system_hidden") return;
   upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `nod:${params.nodeId}`,
     workspaceId: params.workspaceId,

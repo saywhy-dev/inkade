@@ -48,7 +48,8 @@ const COMMENT_TITLE_JOINS = `
   LEFT JOIN documents d ON ec.target_type = 'document' AND d.id = ec.target_id
   LEFT JOIN tasks t ON ec.target_type = 'task' AND t.id = ec.target_id
   LEFT JOIN projects p ON ec.target_type = 'project' AND p.id = ec.target_id
-  LEFT JOIN outline_nodes o ON ec.target_type = 'outline_node' AND o.id = ec.target_id`;
+  LEFT JOIN outline_nodes o ON ec.target_type = 'outline_node' AND o.id = ec.target_id
+  LEFT JOIN documents od ON ec.target_type = 'outline_node' AND od.id = o.document_id`;
 
 function toSyncScopeRootType(entityType: EntityType): SyncEntityType | null {
   return entityType === "entity_property_index" ? null : entityType;
@@ -91,6 +92,9 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
       const whereClauses: string[] = ["ec.workspace_id = ?", "er.trashed_at IS NULL"];
       const params: Array<string | number> = [workspaceId];
       if (!options.includeDeleted) whereClauses.push("ec.deleted_at IS NULL");
+      if (!options.includeSystem) {
+        whereClauses.push("(d.id IS NULL OR d.visibility = 'user')", "(od.id IS NULL OR od.visibility = 'user')");
+      }
 
       const eqFilters: Array<readonly [string, string | undefined]> = [
         ["ec.target_type = ?", options.targetType],
@@ -312,6 +316,9 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
   listInboxCommentReplies(workspaceId: WorkspaceId, options: EntityScopePushdownFilter & { readonly limit?: number | undefined } = {}): Promise<readonly InboxFeedCommentReplyItem[]> {
     return syncToPromise(() => {
       const whereClauses: string[] = ["ec.workspace_id = ?", "ec.deleted_at IS NULL", "er.trashed_at IS NULL"];
+      if (!options.includeSystem) {
+        whereClauses.push("(d.id IS NULL OR d.visibility = 'user')", "(od.id IS NULL OR od.visibility = 'user')");
+      }
       const params: Array<string | number> = [workspaceId];
       const scopeOk = buildSqlEntityScopePushdown(whereClauses, params, ["*"], options, {
         workspaceIdExpr: "ec.workspace_id",

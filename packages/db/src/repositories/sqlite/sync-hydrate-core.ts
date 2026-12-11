@@ -208,8 +208,10 @@ const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; rea
   {
     entityType: "workflow_state",
     sql: `SELECT ws.id AS entity_id, CASE WHEN ws.scope_type IN ('space', 'project') THEN ws.scope_type ELSE 'workflow_state' END AS scope_root_type,
-                 COALESCE(ws.scope_id, ws.id) AS scope_root_id, CASE WHEN ws.scope_type = 'space' THEN ws.scope_id ELSE NULL END AS space_id, NULL AS entity_subtype, NULL AS visibility
-          FROM workflow_states ws WHERE ws.workspace_id = ?`,
+                 COALESCE(ws.scope_id, ws.id) AS scope_root_id,
+                 CASE WHEN ws.scope_type = 'space' THEN ws.scope_id WHEN ws.scope_type = 'project' THEN p.space_id ELSE NULL END AS space_id,
+                 NULL AS entity_subtype, NULL AS visibility
+          FROM workflow_states ws LEFT JOIN projects p ON ws.scope_type = 'project' AND p.id = ws.scope_id WHERE ws.workspace_id = ?`,
   },
   { entityType: "project", sql: `SELECT p.id AS entity_id, 'project' AS scope_root_type, p.id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM projects p WHERE p.workspace_id = ? AND p.archived_at IS NULL` },
   { entityType: "project_milestone", sql: `SELECT pm.id AS entity_id, 'project' AS scope_root_type, pm.project_id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM project_milestones pm INNER JOIN projects p ON p.id = pm.project_id WHERE pm.workspace_id = ? AND p.archived_at IS NULL` },
@@ -223,11 +225,19 @@ const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; rea
   {
     entityType: "entity_property_schema",
     sql: `SELECT eps.id AS entity_id, CASE WHEN eps.scope_type IN ('space', 'project') THEN eps.scope_type ELSE 'entity_property_schema' END AS scope_root_type,
-                 COALESCE(eps.scope_id, eps.id) AS scope_root_id, eps.space_id, eps.entity_type AS entity_subtype, NULL AS visibility
-          FROM entity_property_schemas eps WHERE eps.workspace_id = ?`,
+                 COALESCE(eps.scope_id, eps.id) AS scope_root_id,
+                 COALESCE(eps.space_id, CASE WHEN eps.scope_type = 'space' THEN eps.scope_id WHEN eps.scope_type = 'project' THEN p.space_id ELSE NULL END) AS space_id,
+                 eps.entity_type AS entity_subtype, NULL AS visibility
+          FROM entity_property_schemas eps LEFT JOIN projects p ON eps.scope_type = 'project' AND p.id = eps.scope_id WHERE eps.workspace_id = ?`,
   },
   { entityType: "document_template", sql: `SELECT t.id AS entity_id, 'document_template' AS scope_root_type, t.id AS scope_root_id, NULL AS space_id, t.kind AS entity_subtype, NULL AS visibility FROM document_templates t WHERE t.workspace_id = ?` },
-  { entityType: "saved_view", sql: `SELECT v.id AS entity_id, 'saved_view' AS scope_root_type, v.id AS scope_root_id, NULL AS space_id, v.target_entity_type AS entity_subtype, NULL AS visibility FROM saved_views v WHERE v.workspace_id = ?` },
+  {
+    entityType: "saved_view",
+    sql: `SELECT v.id AS entity_id, 'saved_view' AS scope_root_type, v.id AS scope_root_id,
+                 CASE WHEN json_valid(v.filter_json) AND json_type(v.filter_json, '$.spaceId') = 'text' THEN NULLIF(json_extract(v.filter_json, '$.spaceId'), '') ELSE NULL END AS space_id,
+                 v.target_entity_type AS entity_subtype, NULL AS visibility
+          FROM saved_views v WHERE v.workspace_id = ?`,
+  },
   { entityType: "workspace_tag", sql: `SELECT wt.tag_key AS entity_id, 'workspace_tag' AS scope_root_type, wt.tag_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspace_tags wt WHERE wt.workspace_id = ?` },
   { entityType: "user_preferences", sql: `SELECT up.principal_key AS entity_id, 'user_preferences' AS scope_root_type, up.principal_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM user_preferences up WHERE up.workspace_id = ?` },
   { entityType: "attachment_meta", sql: `SELECT a.id AS entity_id, 'attachment_meta' AS scope_root_type, a.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM attachments a WHERE a.workspace_id = ?` },

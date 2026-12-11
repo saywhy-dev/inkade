@@ -22,6 +22,7 @@ import {
   buildDocumentListConditions,
   buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
+  unbindGuidanceRefsForDocumentSync,
 } from "./document-helpers.ts";
 import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-repo-create.ts";
 import { hydrateDocumentRowSync, hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
@@ -226,6 +227,9 @@ export class SqliteDocumentRepo implements DocumentRepo {
   ): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() => {
       const plan = buildDocumentUpdatePlan(this.ctx, workspaceId, documentId, input, options);
+      if (plan.current.ownerAttestedHash !== null && plan.nextAttestedHash === null) {
+        unbindGuidanceRefsForDocumentSync(this.ctx, workspaceId, documentId, plan.ts);
+      }
       persistDocumentUpdateSync(this.ctx, workspaceId, documentId, plan, options);
       const savedTags = resolveSavedTagsSync(this.ctx, documentId, input, plan);
       applyDocumentUpdateEffectsSync(
@@ -246,7 +250,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
     documentId: DocumentId,
     input: {
       readonly attestedBy: UserId;
-      readonly attestedHash: string;
+      readonly attestedHash?: string | undefined;
       readonly attestedAt?: string | undefined;
       readonly expectedVersion?: number | undefined;
     },

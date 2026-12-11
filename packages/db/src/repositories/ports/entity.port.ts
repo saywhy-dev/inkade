@@ -244,6 +244,7 @@ export interface ListEntityCommentsOptions {
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly query?: string | undefined;
   readonly includeDeleted?: boolean | undefined;
+  readonly includeSystem?: boolean | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
 }

@@ -7,17 +7,20 @@ import {
 } from "@inkade/core";
 import { documents, projectMilestones, projects, spaces, tasks, workflowStates } from "../../schema/sqlite.ts";
 import type { ListProjectsOptions, ProjectRepo } from "../ports/project.port.ts";
+import { assertValidGuidanceDocumentSync } from "./document-helpers.ts";
 import {
-  deleteEntityRootSync, markEntityRootTrashedSync, registerEntityRootSync, updateEntityRootSpaceSync,
+  deleteEntityRootSync, markEntityRootTrashedSync, registerEntityRootSync,
 } from "./entity-root.repo.ts";
 import {
-  deleteEntitySearchIndexSync, nowIso, syncToPromise, upsertSearchIndexAndFtsSync, type SqliteRepoContext,
+  deleteEntitySearchIndexSync, migrateEntitySpaceSync, migrateProjectScopedMetadataSpaceSync,
+  nowIso, syncToPromise, upsertSearchIndexAndFtsSync, type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { mapProjectMilestoneRow, mapProjectRow } from "./mappers/work-items.ts";
 import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 import {
-  deleteScopeRootChildChecksumsSync, recordSyncChangeSync, updateEntityChildrenSpaceInChecksumsSync,
+  deleteScopeRootChildChecksumsSync, recordSyncChangeSync,
 } from "./sync-tracker.ts";
+import { moveSpaceForProjectTasksSync } from "./task-tree.ts";
 
 function assertSpaceExistsSync(ctx: SqliteRepoContext, workspaceId: string, spaceId: string): void {
   const row = ctx.db.select({ id: spaces.id }).from(spaces)
@@ -29,13 +32,14 @@ function assertDocRefSync(
   ctx: SqliteRepoContext, workspaceId: string, docId: string | null | undefined, requireAttestedGuidance: boolean,
 ): void {
   if (!docId) return;
+  if (requireAttestedGuidance) {
+    assertValidGuidanceDocumentSync(ctx, workspaceId, docId);
+    return;
+  }
   const doc = ctx.db
-    .select({ id: documents.id, trustTier: documents.trustTier, ownerAttestedHash: documents.ownerAttestedHash, trashedAt: documents.trashedAt })
+    .select({ id: documents.id })
     .from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, docId))).get();
   if (!doc) throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
-  if (requireAttestedGuidance && (doc.trashedAt !== null || doc.trustTier !== "owner_authored" || doc.ownerAttestedHash === null)) {
-    throw new InkadeError("VALIDATION_ERROR", `Guidance document "${docId}" must be active, owner_authored, and owner-attested`);
-  }
 }
 
 function assertUniqueSlugAndPrefixSync(
@@ -211,8 +215,17 @@ export class SqliteProjectRepo implements ProjectRepo {
       }).where(eq(projects.id, projectId)).run();
 
       if (nextSpaceId !== current.spaceId) {
-        updateEntityRootSpaceSync(this.ctx.db, workspaceId, "project", projectId, asSpaceId(nextSpaceId));
-        updateEntityChildrenSpaceInChecksumsSync(this.ctx.sqlite, workspaceId, "project", projectId, asSpaceId(nextSpaceId));
+        const targetSpaceId = asSpaceId(nextSpaceId);
+        migrateEntitySpaceSync(this.ctx, workspaceId, "project", [projectId], targetSpaceId, ts);
+        moveSpaceForProjectTasksSync(this.ctx, workspaceId, projectId, targetSpaceId);
+        migrateProjectScopedMetadataSpaceSync(
+          this.ctx,
+          workspaceId,
+          projectId,
+          targetSpaceId,
+          nextRow.archivedAt !== null,
+          ts,
+        );
       }
       if (nextArchivedAt !== current.archivedAt) markEntityRootTrashedSync(this.ctx.db, workspaceId, "project", projectId, nextArchivedAt);
       syncProjectIndexAndChangeSync(this.ctx, nextRow, "put", ts);

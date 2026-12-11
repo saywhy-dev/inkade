@@ -45,14 +45,15 @@ function resolveStateSpaceIdSync(
 
 function emitWorkflowStateSync(
   ctx: SqliteRepoContext, workspaceId: string, stateIds: readonly string[],
-  op: "put" | "del", spaceId: SpaceId | null, ts: string,
+  op: "put" | "del", scopeType: WorkflowScopeType, scopeId: string | null, spaceId: SpaceId | null, ts: string,
 ): void {
   if (stateIds.length === 0) return;
+  const scopeRootType = scopeType === "space" || scopeType === "project" ? scopeType : "workflow_state";
   recordSyncChangeSync(
     ctx.sqlite, workspaceId,
     stateIds.map((id) => ({
       entityType: "workflow_state" as const, entityId: id, op,
-      scopeRootType: "workflow_state" as const, scopeRootId: id, spaceId, occurredAt: ts,
+      scopeRootType, scopeRootId: scopeId ?? id, spaceId, occurredAt: ts,
     })),
     ts,
   );
@@ -85,7 +86,7 @@ function clearDefaultInScopeSync(
   const prev = ctx.db.select({ id: workflowStates.id }).from(workflowStates).where(and(...conds)).all();
   if (prev.length === 0) return;
   ctx.db.update(workflowStates).set({ isDefault: false, updatedAt: ts }).where(and(...conds)).run();
-  emitWorkflowStateSync(ctx, workspaceId, prev.map((r) => r.id), "put", resolveStateSpaceIdSync(ctx, workspaceId, scopeType, scopeId), ts);
+  emitWorkflowStateSync(ctx, workspaceId, prev.map((r) => r.id), "put", scopeType, scopeId, resolveStateSpaceIdSync(ctx, workspaceId, scopeType, scopeId), ts);
 }
 
 function assertUniqueNameAndPosSync(
@@ -167,7 +168,7 @@ export function ensureWorkspaceDefaultStatesSync(
     updatedAt: ts,
   }));
   ctx.db.insert(workflowStates).values(rows).run();
-  emitWorkflowStateSync(ctx, workspaceId, rows.map((r) => r.id), "put", null, ts);
+  emitWorkflowStateSync(ctx, workspaceId, rows.map((r) => r.id), "put", "workspace", null, null, ts);
   return rows.map(mapWorkflowStateRow);
 }
 
@@ -252,7 +253,7 @@ export class SqliteWorkflowStateRepo implements WorkflowStateRepo {
         color: input.color ?? "slate", position, isDefault, createdAt: ts, updatedAt: ts,
       };
       this.ctx.db.insert(workflowStates).values(row).run();
-      emitWorkflowStateSync(this.ctx, workspaceId, [row.id], "put", spaceId, ts);
+      emitWorkflowStateSync(this.ctx, workspaceId, [row.id], "put", scopeType, scopeId, spaceId, ts);
       return mapWorkflowStateRow(row);
     });
   }
@@ -286,7 +287,7 @@ export class SqliteWorkflowStateRepo implements WorkflowStateRepo {
       this.ctx.db.update(workflowStates)
         .set({ name: nextRow.name, category: nextRow.category, color: nextRow.color, position: nextRow.position, isDefault: nextRow.isDefault, updatedAt: ts })
         .where(eq(workflowStates.id, stateId)).run();
-      emitWorkflowStateSync(this.ctx, workspaceId, [stateId], "put", resolveStateSpaceIdSync(this.ctx, workspaceId, current.scopeType, current.scopeId), ts);
+      emitWorkflowStateSync(this.ctx, workspaceId, [stateId], "put", current.scopeType, current.scopeId, resolveStateSpaceIdSync(this.ctx, workspaceId, current.scopeType, current.scopeId), ts);
       return mapWorkflowStateRow(nextRow);
     });
   }
@@ -325,7 +326,7 @@ export class SqliteWorkflowStateRepo implements WorkflowStateRepo {
         .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.cancelRevertStatusId, stateId))).run();
       this.ctx.db.delete(workflowStates)
         .where(and(eq(workflowStates.workspaceId, workspaceId), eq(workflowStates.id, stateId))).run();
-      emitWorkflowStateSync(this.ctx, workspaceId, [stateId], "del", resolveStateSpaceIdSync(this.ctx, workspaceId, source.scopeType, source.scopeId), ts);
+      emitWorkflowStateSync(this.ctx, workspaceId, [stateId], "del", source.scopeType, source.scopeId, resolveStateSpaceIdSync(this.ctx, workspaceId, source.scopeType, source.scopeId), ts);
       return { migratedTasks: affected.length };
     });
   }

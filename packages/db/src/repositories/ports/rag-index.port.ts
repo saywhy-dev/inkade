@@ -33,6 +33,7 @@ export interface ListEntityChunksOptions {
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
+  readonly includeSystem?: boolean | undefined;
 }
 
 export interface ListEntityChunkVectorsFilter {
@@ -45,6 +46,7 @@ export interface ListEntityChunkVectorsFilter {
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly tag?: string | undefined;
   readonly entityIds?: readonly string[] | undefined;
+  readonly includeSystem?: boolean | undefined;
 }
 
 export interface RagIndexRepo {
@@ -67,6 +69,7 @@ export interface RagIndexRepo {
     options?: {
       readonly entityType?: EntityType | undefined;
       readonly entityIds?: readonly string[] | undefined;
+      readonly includeSystem?: boolean | undefined;
     },
   ): Promise<readonly ChunkEmbeddingRecord[]>;
   listEntityChunkVectors(
