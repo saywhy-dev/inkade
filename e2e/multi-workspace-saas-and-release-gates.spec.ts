@@ -400,16 +400,16 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
 
     await page.goto("/daily", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/日记|Daily/);
+    await expect(page).toHaveTitle(/今日|日记|Daily/);
     await expect(page).toHaveTitle(/Inkade/);
 
     await page.goto("/library", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/文档库|Library/);
+    await expect(page).toHaveTitle(/知识库|文档库|Library/);
 
     await page.goto("/tasks", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/任务|Tasks/);
+    await expect(page).toHaveTitle(/待办|任务|Tasks/);
 
     await page.goto("/settings/workspace", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });

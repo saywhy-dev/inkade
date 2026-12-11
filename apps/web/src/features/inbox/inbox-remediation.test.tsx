@@ -11,7 +11,7 @@ import {
   type Space,
 } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
-import { act, useRef } from "react";
+import { act, useRef, useState } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -24,7 +24,8 @@ import {
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { buildInboxContextMenuEntries } from "../shell/EntityContextMenus.tsx";
-import { InboxView } from "./InboxView.tsx";
+import { inboxSearchSchema } from "../shell/route-search.ts";
+import { InboxView, type InboxViewUrlState } from "./InboxView.tsx";
 import { useInboxTriage } from "./useInboxTriage.ts";
 
 function makeClipDoc(id: string, title: string, unread: boolean): DocumentRecord {
@@ -40,6 +41,34 @@ function makeClipDoc(id: string, title: string, unread: boolean): DocumentRecord
     excerpt: title,
     triage: { archived: false, snoozedUntil: null, markedUnread: unread },
   });
+}
+
+function createInboxFeedClient(params: {
+  readonly spaces: readonly Space[];
+  readonly onFeedUrl?: (url: string) => void;
+  readonly getFeedResponse: (url: string) => Record<string, unknown>;
+}) {
+  const client = createTestInkadeClient((input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    params.onFeedUrl?.(url);
+    if (url.includes("/whoami")) {
+      return Promise.resolve(new Response(JSON.stringify({ principalId: "usr_1", workspaceId: "ws_default", scope: { permission: "admin", spaceIds: "*" } }), { status: 200 }));
+    }
+    if (url.includes("/api/v1/inbox/feed")) {
+      return Promise.resolve(new Response(JSON.stringify(params.getFeedResponse(url)), { status: 200 }));
+    }
+    if (url.includes("/audit-logs/batches")) {
+      return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
+    }
+    if (url.includes("/workspace/summary")) {
+      return Promise.resolve(new Response(JSON.stringify({ clipsCount: 3, unreadDigestDocsCount: 0, unreadCount: 2 }), { status: 200 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  });
+  client.spaces.list = () => Promise.resolve([...params.spaces]);
+  client.threadBindings.list = () => Promise.resolve([]);
+  client.briefings.listRuns = () => Promise.resolve([]);
+  return client;
 }
 
 describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich context menu)", () => {
@@ -130,61 +159,14 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       document: doc,
     }));
 
-    const client = createTestInkadeClient((input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/whoami")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              principalId: "usr_1",
-              workspaceId: "ws_default",
-              scope: { permission: "admin", spaceIds: "*" },
-            }),
-            { status: 200 },
-          ),
-        );
-      }
-      if (url.includes("/api/v1/inbox/feed")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              items: feedItems,
-              nextCursor: null,
-              counts: {
-                total: feedItems.length,
-                unread: 1,
-                triage: feedItems.length,
-                agent_update: 0,
-                thread_waiting: 0,
-                highlight_reply: 0,
-              },
-            }),
-            { status: 200 },
-          ),
-        );
-      }
-      if (url.includes("/audit-logs/batches")) {
-        return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
-      }
-      if (url.includes("/workspace/summary")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              clipsCount: 3,
-              unreadDigestDocsCount: 0,
-              unreadCount: 1,
-              blockedThreadsCount: 0,
-              staleThreadsCount: 0,
-            }),
-            { status: 200 },
-          ),
-        );
-      }
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const client = createInboxFeedClient({
+      spaces: [inboxSpace],
+      getFeedResponse: () => ({
+        items: feedItems,
+        nextCursor: null,
+        counts: { total: feedItems.length, unread: 1, triage: feedItems.length, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
+      }),
     });
-    client.spaces.list = () => Promise.resolve([inboxSpace]);
-    client.threadBindings.list = () => Promise.resolve([]);
-    client.briefings.listRuns = () => Promise.resolve([]);
 
     const queryClient = createTestQueryClient();
     const handle = await renderWithApp(<InboxView />, {
@@ -259,46 +241,41 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       },
     ];
 
-    const client = createTestInkadeClient((input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      requestedUrls.push(url);
-      if (url.includes("/whoami")) {
-        return Promise.resolve(new Response(JSON.stringify({ principalId: "usr_1", workspaceId: "ws_default", scope: { permission: "admin", spaceIds: "*" } }), { status: 200 }));
-      }
-      if (url.includes("/api/v1/inbox/feed")) {
-        return Promise.resolve(new Response(JSON.stringify({
-          items: feedItems,
-          nextCursor: null,
-          counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, highlight_reply: 1 },
-        }), { status: 200 }));
-      }
-      if (url.includes("/workspace/summary")) {
-        return Promise.resolve(new Response(JSON.stringify({ clipsCount: 1, unreadDigestDocsCount: 0, unreadCount: 2 }), { status: 200 }));
-      }
-      if (url.includes("/audit-logs/batches")) {
-        return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
-      }
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const client = createInboxFeedClient({
+      spaces: [inboxSpace, researchSpace],
+      onFeedUrl: (url) => requestedUrls.push(url),
+      getFeedResponse: () => ({
+        items: feedItems,
+        nextCursor: null,
+        counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, highlight_reply: 1 },
+      }),
     });
-    client.spaces.list = () => Promise.resolve([inboxSpace, researchSpace]);
-    client.threadBindings.list = () => Promise.resolve([]);
-    client.briefings.listRuns = () => Promise.resolve([]);
+
+    const urlPatches: Array<Partial<InboxViewUrlState>> = [];
+    const origReplaceState = window.history.replaceState.bind(window.history);
+    let replaceStateCalls = 0;
+    window.history.replaceState = () => {
+      replaceStateCalls += 1;
+    };
 
     let latestTriage!: ReturnType<typeof useInboxTriage>;
-    function TriageControllerProbe() {
+    function ControlledInboxHarness() {
       const ref = useRef<((idx: number) => void) | null>(null);
-      latestTriage = useInboxTriage({ scrollToIndexRef: ref });
-      return null;
+      const [urlState, setUrlState] = useState<InboxViewUrlState>({ tab: "clips" });
+      const handleUrlChange = (patch: Partial<InboxViewUrlState>) => {
+        urlPatches.push(patch);
+        setUrlState((prev) => ({ ...prev, ...patch }));
+      };
+      latestTriage = useInboxTriage({ scrollToIndexRef: ref, urlState, onUrlStateChange: handleUrlChange });
+      return <InboxView onUrlStateChange={handleUrlChange} urlState={urlState} />;
     }
 
     const queryClient = createTestQueryClient();
-    const handle = await renderWithApp(
-      <>
-        <TriageControllerProbe />
-        <InboxView />
-      </>,
-      { container: harness.container, client, queryClient },
-    );
+    const handle = await renderWithApp(<ControlledInboxHarness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
 
     try {
       const replyCard = await waitForCondition(
@@ -316,12 +293,86 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         latestTriage.setFilterRules([{ dimensionId: "space", operator: "is", values: [inboxSpace.id] }]);
       });
       await waitForCondition(
-        () => window.location.search.includes("filter="),
-        { label: "URL ?filter= synced via useInboxFilterController" },
+        () => urlPatches.some((p) => typeof p.filter === "string" && p.filter.length > 0),
+        { label: "router onUrlStateChange({ filter }) called when applying rule" },
       );
       expect(latestTriage.filteredHighlightReplies).toHaveLength(0);
+
+      act(() => {
+        latestTriage.clearFilterRules();
+      });
+      await waitForCondition(
+        () => urlPatches.some((p) => "filter" in p && p.filter === undefined),
+        { label: "router onUrlStateChange({ filter: undefined }) called when clearing rules" },
+      );
+      expect(latestTriage.filteredHighlightReplies).toHaveLength(1);
+      expect(replaceStateCalls).toBe(0);
+      expect(inboxSearchSchema.parse({ filter: "  space=is:spc_inbox  " }).filter).toBe("space=is:spc_inbox");
+      expect(inboxSearchSchema.parse({ filter: "   " }).filter).toBeUndefined();
     } finally {
-      window.history.replaceState(null, "", "/inbox");
+      window.history.replaceState = origReplaceState;
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("renders Load More when nextCursor is returned and appends page 2 items", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inboxSpace = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
+    const page1Doc = makeClipDoc("doc_page_1", "Page One Clip", true);
+    const page2Doc = makeClipDoc("doc_page_2", "Page Two Clip", true);
+    const feedCalls: string[] = [];
+
+    const toTriageItem = (doc: DocumentRecord): InboxFeedItem => ({
+      kind: "triage",
+      id: `triage:${doc.id}`,
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      documentKind: doc.kind,
+      title: doc.title,
+      updatedAt: doc.updatedAt,
+      isRead: false,
+      document: doc,
+    });
+
+    const client = createInboxFeedClient({
+      spaces: [inboxSpace],
+      onFeedUrl: (url) => {
+        if (url.includes("/api/v1/inbox/feed")) feedCalls.push(url);
+      },
+      getFeedResponse: (url) => {
+        const isPage2 = url.includes("cursor=cur_page_2");
+        return {
+          items: [toTriageItem(isPage2 ? page2Doc : page1Doc)],
+          nextCursor: isPage2 ? null : "cur_page_2",
+          counts: { total: 2, unread: 2, triage: 2, agent_update: 0, thread_waiting: 0, highlight_reply: 0 },
+        };
+      },
+    });
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(<InboxView />, { container: harness.container, client, queryClient });
+
+    try {
+      const loadMoreBtn = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="inbox-feed-load-more"]'),
+        { label: "Load More button rendered for nextCursor" },
+      );
+      expect(harness.container.textContent).toContain("Page One Clip");
+      expect(harness.container.textContent).not.toContain("Page Two Clip");
+
+      act(() => loadMoreBtn.click());
+
+      await waitForCondition(
+        () => harness!.container.textContent?.includes("Page Two Clip") === true,
+        { label: "Page Two Clip appended after clicking Load More" },
+      );
+      expect(feedCalls.some((u) => u.includes("cursor=cur_page_2"))).toBe(true);
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="inbox-feed-load-more"]') === null,
+        { label: "Load More button hidden once nextCursor is null" },
+      );
+    } finally {
       await queryClient.cancelQueries();
       await handle.unmount();
     }

@@ -274,6 +274,7 @@ export function computeHighlightGeometries(
   const results: HighlightOverlayGeometry[] = [];
 
   for (const highlight of highlights) {
+    if (highlight.anchorKind === "document" || highlight.quote.trim().length === 0) continue;
     const located = locateHighlightRange(
       doc,
       {

@@ -19,6 +19,12 @@ const optionalStringParam = z
   .unknown()
   .transform((val): string | undefined => (typeof val === "string" ? val : undefined));
 
+const optionalTrimmedString = z.unknown().transform((val): string | undefined => {
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+});
+
 const optionalBooleanParam = z.unknown().transform((val): boolean | undefined => {
   if (val === true || val === "true" || val === "1") return true;
   if (val === false || val === "false" || val === "0") return false;
@@ -72,6 +78,7 @@ export const inboxSearchSchema = z.object({
   tab: optionalInboxTabParam.optional(),
   q: optionalStringParam.optional(),
   item: optionalStringParam.optional(),
+  filter: optionalTrimmedString.optional(),
 });
 export type InboxSearchParams = z.infer<typeof inboxSearchSchema>;
 

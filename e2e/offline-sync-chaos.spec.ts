@@ -1369,7 +1369,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           }),
         });
       });
-      if ((await page.getByTestId("auth-sync-expired-banner").count()) === 0) {
+      const expiredBanner = page.locator(
+        '[data-testid="global-status-banner"][data-banner-kind="auth_expired"]',
+      );
+      if ((await expiredBanner.count()) === 0) {
         await page.getByTestId("sync-status-pill").click();
         await expect(page.getByTestId("sync-status-popover")).toBeVisible();
         const syncNowBtn = page.getByRole("button", { name: /立即同步|Sync now/i });
@@ -1377,7 +1380,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           await syncNowBtn.click();
         }
       }
-      await expect(page.getByTestId("auth-sync-expired-banner")).toBeVisible({
+      await expect(expiredBanner).toBeVisible({
         timeout: 15_000,
       });
       const idbAfterExpired = await inspectSyncIndexedDb(page);
@@ -1400,7 +1403,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           const headers = { ...route.request().headers(), authorization: `Bearer ${rawToken}` };
           await route.continue({ headers });
         });
-        if ((await revokedPage.getByTestId("auth-sync-revoked-banner").count()) === 0) {
+        const revokedBanner = revokedPage.locator(
+          '[data-testid="global-status-banner"][data-banner-kind="auth_revoked"]',
+        );
+        if ((await revokedBanner.count()) === 0) {
           await revokedPage.getByTestId("sync-status-pill").click();
           await expect(revokedPage.getByTestId("sync-status-popover")).toBeVisible();
           const revokedSyncNowBtn = revokedPage.getByRole("button", {
@@ -1410,7 +1416,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
             await revokedSyncNowBtn.click();
           }
         }
-        await expect(revokedPage.getByTestId("auth-sync-revoked-banner")).toBeVisible({
+        await expect(revokedBanner).toBeVisible({
           timeout: 15_000,
         });
 
@@ -1524,6 +1530,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       await expect(page.getByTestId("sync-status-popover")).toBeVisible();
       await page.getByRole("button", { name: /同步设置|Sync settings/i }).click();
 
+      await page.locator('[data-setting-id="sync-diagnostics"] button[aria-expanded]').click();
       await expect(page.getByTestId("sync-engine-phase")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId("sync-engine-namespace")).toBeVisible();
       await expect(page.getByTestId("sync-engine-seq")).toBeVisible();

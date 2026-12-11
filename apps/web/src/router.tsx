@@ -148,7 +148,7 @@ const inboxRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): InboxSearchParams =>
     inboxSearchSchema.parse(search),
   component: function InboxRouteComponent() {
-    const { title, text, url, tab, q, item } = inboxRoute.useSearch();
+    const { title, text, url, tab, q, item, filter } = inboxRoute.useSearch();
     const hasShareTarget = Boolean(title || text || url);
     return (
       <InboxRouteView
@@ -156,7 +156,7 @@ const inboxRoute = createRoute({
         initialQuery={q}
         initialTab={tab}
         shareTarget={hasShareTarget ? { title, text, url } : undefined}
-        urlState={{ tab, q, item }}
+        urlState={{ tab, q, item, filter }}
       />
     );
   },

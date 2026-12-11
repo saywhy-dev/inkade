@@ -6,15 +6,37 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { ArchiveIcon } from "@solar-icons/react-native/linear/archive";
+import { BookIcon } from "@solar-icons/react-native/linear/book";
+import { BookmarkIcon } from "@solar-icons/react-native/linear/bookmark";
+import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
+import { CaseIcon } from "@solar-icons/react-native/linear/case";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
+import { CodeIcon } from "@solar-icons/react-native/linear/code";
+import { CompassIcon } from "@solar-icons/react-native/linear/compass";
+import { CpuIcon } from "@solar-icons/react-native/linear/cpu";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { FolderIcon } from "@solar-icons/react-native/linear/folder";
+import { GlobeIcon } from "@solar-icons/react-native/linear/globe";
+import { HeartIcon } from "@solar-icons/react-native/linear/heart";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
+import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
+import { LayersIcon } from "@solar-icons/react-native/linear/layers";
+import { LightbulbIcon } from "@solar-icons/react-native/linear/lightbulb";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
 import { PinIcon } from "@solar-icons/react-native/linear/pin";
+import { RocketIcon } from "@solar-icons/react-native/linear/rocket";
+import { ServerIcon } from "@solar-icons/react-native/linear/server";
+import { ShieldIcon } from "@solar-icons/react-native/linear/shield";
+import { StarIcon } from "@solar-icons/react-native/linear/star";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
+import { TagIcon } from "@solar-icons/react-native/linear/tag";
+import { TestTubeIcon } from "@solar-icons/react-native/linear/test-tube";
 import { router } from "expo-router";
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   formatDocumentExcerptPreview,
   MobileRow,
@@ -23,10 +45,15 @@ import {
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
 import {
   buildDocumentMetaSignals,
+  parseDocumentIcon,
+  resolveDocumentStatusBadgeSpec,
   resolveLibraryRowMicroIndicators,
+  type DocumentSolarIconName,
+  type DocumentStatusBadgeTone,
 } from "./library-helpers.ts";
 
 export interface LibraryDocumentRowProps {
@@ -42,45 +69,141 @@ export interface LibraryDocumentRowProps {
 }
 
 const MICRO_INDICATOR_ICON_SIZE = 15;
+const DOCUMENT_ICON_SIZE = 16;
 
-export function LibraryDocumentRow({
-  doc,
-  spaceById,
-  kindLabels,
-  locale,
-  hapticsEnabled,
-  readingProgress,
-  hasLinkedThreads = false,
-  hasHighlights = false,
-  hasTasks = false,
-}: LibraryDocumentRowProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
+type SolarLinearIcon = React.ComponentType<{
+  readonly size?: number;
+  readonly color?: string;
+}>;
 
-  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-  const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, title);
-  const signals = buildDocumentMetaSignals(doc, {
-    spaceById,
-    resolveColor: resolveSpaceColor,
-    kindLabels,
-    locale,
-  });
+const DOCUMENT_ICON_COMPONENTS: Readonly<Record<DocumentSolarIconName, SolarLinearIcon>> = {
+  CalendarDays: CalendarMinimalisticIcon,
+  Inbox: InboxIcon,
+  BookOpen: BookIcon,
+  FolderKanban: LayersIcon,
+  Folder: FolderIcon,
+  Rocket: RocketIcon,
+  Cpu: CpuIcon,
+  Sparkles: StarsMinimalisticIcon,
+  FlaskConical: TestTubeIcon,
+  Code2: CodeIcon,
+  FileText: DocumentTextIcon,
+  Compass: CompassIcon,
+  Layers: LayersIcon,
+  Lightbulb: LightbulbIcon,
+  Shield: ShieldIcon,
+  Bookmark: BookmarkIcon,
+  Briefcase: CaseIcon,
+  Globe: GlobeIcon,
+  Archive: ArchiveIcon,
+  Heart: HeartIcon,
+  Star: StarIcon,
+  Terminal: CodeIcon,
+  Database: ServerIcon,
+  Tag: TagIcon,
+};
 
-  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
-    key: sig.key,
-    label: sig.label,
-    icon: sig.dotColor ? (
-      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
-    ) : undefined,
-  }));
+function resolveStatusBadgeColors(
+  theme: MobileTheme,
+  tone: DocumentStatusBadgeTone,
+): { readonly bg: string; readonly border: string; readonly text: string } {
+  if (tone === "info") {
+    return { bg: theme.colors.infoSubtle, border: theme.colors.info, text: theme.colors.info };
+  }
+  if (tone === "success") {
+    return {
+      bg: theme.colors.successSubtle,
+      border: theme.colors.success,
+      text: theme.colors.success,
+    };
+  }
+  return {
+    bg: theme.colors.subtleSurface,
+    border: theme.colors.surfaceRim,
+    text: theme.colors.mutedForeground,
+  };
+}
 
-  const microKinds = resolveLibraryRowMicroIndicators(doc, {
-    hasLinkedThreads,
-    hasHighlights,
-    hasTasks,
-  });
-  const iconColor = theme.colors.statusIconForeground;
-  const microIndicators: MobileRowMicroIndicator[] = microKinds.map((kind) => {
+function renderDocumentRowTitle(
+  baseTitle: string,
+  iconSpec: ReturnType<typeof parseDocumentIcon>,
+  theme: MobileTheme,
+): string | React.ReactNode {
+  if (iconSpec?.kind === "emoji") {
+    return `${iconSpec.glyph} ${baseTitle}`;
+  }
+  if (iconSpec?.kind !== "solar") {
+    return baseTitle;
+  }
+  const DocGlyph = DOCUMENT_ICON_COMPONENTS[iconSpec.name];
+  return (
+    <View style={styles.titleWithIcon}>
+      <View style={styles.titleIconWrap}>
+        <DocGlyph size={DOCUMENT_ICON_SIZE} color={theme.colors.mutedForeground} />
+      </View>
+      <Text
+        numberOfLines={2}
+        maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+        style={{
+          flex: 1,
+          fontSize: theme.typography.rowTitle.fontSize,
+          lineHeight: theme.typography.rowTitle.lineHeight,
+          fontWeight: theme.typography.rowTitle.fontWeight,
+          color: theme.colors.foreground,
+        }}
+      >
+        {baseTitle}
+      </Text>
+    </View>
+  );
+}
+
+function renderDocumentStatusBadge(
+  docId: string,
+  docStatus: DocumentSummary["docStatus"],
+  theme: MobileTheme,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): React.ReactNode {
+  const statusSpec = resolveDocumentStatusBadgeSpec(docStatus);
+  if (!statusSpec) return undefined;
+  const badgeColors = resolveStatusBadgeColors(theme, statusSpec.tone);
+  return (
+    <View
+      testID={`library-doc-status-${docId}`}
+      style={[
+        styles.statusBadge,
+        {
+          backgroundColor: badgeColors.bg,
+          borderColor: badgeColors.border,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: theme.radii.pill === 0 ? 0 : 999,
+        },
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.15}
+        style={[styles.statusBadgeText, { color: badgeColors.text }]}
+      >
+        {t(statusSpec.key)}
+      </Text>
+    </View>
+  );
+}
+
+function buildLibraryRowMicroIndicators(
+  doc: DocumentSummary,
+  flags: {
+    readonly hasLinkedThreads: boolean;
+    readonly hasHighlights: boolean;
+    readonly hasTasks: boolean;
+  },
+  kindLabels: Readonly<Record<DocumentKind, string>>,
+  iconColor: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): MobileRowMicroIndicator[] {
+  const microKinds = resolveLibraryRowMicroIndicators(doc, flags);
+  return microKinds.map((kind) => {
     if (kind === "pinned") {
       return {
         key: "pinned",
@@ -122,16 +245,61 @@ export function LibraryDocumentRow({
       accessibilityLabel: kindLabels.outline,
     };
   });
+}
+
+export function LibraryDocumentRow({
+  doc,
+  spaceById,
+  kindLabels,
+  locale,
+  hapticsEnabled,
+  readingProgress,
+  hasLinkedThreads = false,
+  hasHighlights = false,
+  hasTasks = false,
+}: LibraryDocumentRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  const baseTitle = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+  const resolvedIcon = parseDocumentIcon(doc.icon);
+  const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, baseTitle);
+  const signals = buildDocumentMetaSignals(doc, {
+    spaceById,
+    resolveColor: resolveSpaceColor,
+    kindLabels,
+    locale,
+  });
+
+  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
+    key: sig.key,
+    label: sig.label,
+    icon: sig.dotColor ? (
+      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
+    ) : undefined,
+  }));
+
+  const microIndicators = buildLibraryRowMicroIndicators(
+    doc,
+    { hasLinkedThreads, hasHighlights, hasTasks },
+    kindLabels,
+    theme.colors.statusIconForeground,
+    t,
+  );
+  const rowTitle = renderDocumentRowTitle(baseTitle, resolvedIcon, theme);
+  const statusBadge = renderDocumentStatusBadge(doc.id, doc.docStatus, theme, t);
 
   return (
     <MobileRow
       testID={`library-doc-row-${doc.id}`}
       density="card"
       surface="canvas"
-      title={title}
+      title={rowTitle}
+      accessibilityLabel={baseTitle}
       subtitle={cleanedSubtitle}
       meta={meta}
       microIndicators={microIndicators.length > 0 ? microIndicators : undefined}
+      trailing={statusBadge}
       readingProgress={readingProgress}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
@@ -146,5 +314,23 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
+  },
+  titleWithIcon: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+  },
+  titleIconWrap: {
+    marginTop: 2,
+    flexShrink: 0,
+  },
+  statusBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "600",
   },
 });

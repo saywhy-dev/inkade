@@ -109,7 +109,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
 
     await page.setViewportSize({ width: 1280, height: 840 });
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
 
     // Press N to focus inline Quick-Add, type inline #craft, choose Tonight, and submit
     await page.keyboard.press("n");

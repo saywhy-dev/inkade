@@ -44,12 +44,16 @@ function mapBindingsToCanvasSummaries(
 function mapHighlightsToCanvasSummaries(
   highlights: readonly DocumentHighlight[] | undefined,
 ): MobileCanvasHighlightSummary[] {
-  return (highlights ?? []).map((highlight) => ({
-    id: highlight.id,
-    quote: highlight.quote,
-    color: highlight.color,
-    noteMarkdown: highlight.noteMarkdown,
-  }));
+  return (highlights ?? [])
+    .filter(
+      (highlight) => highlight.anchorKind !== "document" && highlight.quote.trim().length > 0,
+    )
+    .map((highlight) => ({
+      id: highlight.id,
+      quote: highlight.quote,
+      color: highlight.color,
+      noteMarkdown: highlight.noteMarkdown,
+    }));
 }
 
 function mapOutlineNodesToCanvasSummaries(

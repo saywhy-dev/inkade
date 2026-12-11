@@ -11,6 +11,7 @@ import type {
   SpacePropertySchema,
   SyncEntityType,
   Workspace,
+  WorkspaceTagMeta,
 } from "@inkade/core";
 import { LocalToRemoteMigrationError } from "./types.ts";
 import type {
@@ -99,6 +100,7 @@ export async function pullBootstrapBundle(
     highlights: valuesOf<DocumentHighlight>("document_highlight"),
     highlightComments: valuesOf<HighlightComment>("highlight_comment"),
     savedViews: valuesOf<SavedView>("saved_view"),
+    workspaceTags: valuesOf<WorkspaceTagMeta>("workspace_tag"),
     preferences: valuesOf<PulledPreferencesEntry>("user_preferences"),
     attachments: valuesOf<AttachmentRecord>("attachment_meta"),
   };

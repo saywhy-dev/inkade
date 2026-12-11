@@ -152,6 +152,35 @@ function parsePendingPatchSafe(raw: unknown): UserPreferencesPatch | null {
   return parsed.data;
 }
 
+function restoreExtendedAppearanceFields(
+  preferences: UserPreferences,
+  rawPreferences: unknown,
+): UserPreferences {
+  if (!isPlainRecord(rawPreferences) || !isPlainRecord(rawPreferences.appearance)) {
+    return preferences;
+  }
+  const rawAppearance = rawPreferences.appearance;
+  const extended: Record<string, unknown> = { ...preferences.appearance };
+  let hasExtra = false;
+
+  if (typeof rawAppearance.hoverPeek === "boolean") {
+    extended.hoverPeek = rawAppearance.hoverPeek;
+    hasExtra = true;
+  }
+  if (isEnumValue(MOBILE_TYPESET_PRESETS, rawAppearance.typesetPreset)) {
+    extended.typesetPreset = rawAppearance.typesetPreset;
+    hasExtra = true;
+  }
+  if (isEnumValue(MOBILE_MOTION_PROFILES, rawAppearance.motionProfile)) {
+    extended.motionProfile = rawAppearance.motionProfile;
+    hasExtra = true;
+  }
+
+  return hasExtra
+    ? { ...preferences, appearance: extended as UserPreferences["appearance"] }
+    : preferences;
+}
+
 export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | null {
   const raw = readKvString(THEME_PREFS_SYNC_META_KEY);
   if (!raw) return null;
@@ -161,7 +190,10 @@ export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | nul
     const principalKey = typeof parsed.principalKey === "string" ? parsed.principalKey : null;
     const updatedAt = typeof parsed.updatedAt === "string" ? parsed.updatedAt : null;
     const pendingPatch = parsePendingPatchSafe(parsed.pendingPatch);
-    const preferences = parseUserPreferences(parsed.preferences);
+    const preferences = restoreExtendedAppearanceFields(
+      parseUserPreferences(parsed.preferences),
+      parsed.preferences,
+    );
     return { principalKey, updatedAt, pendingPatch, preferences };
   } catch {
     // intentional-fallback: best-effort lookup failed; absence is a valid fallback

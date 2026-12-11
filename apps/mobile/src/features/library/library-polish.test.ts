@@ -8,9 +8,13 @@ import {
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
+  filterLibraryHighlights,
   HIGHLIGHT_COLOR_LABEL_KEYS,
+  isDocumentDiscussionHighlight,
+  parseDocumentIcon,
   parseLibrarySpaceIdParam,
   parseLibraryViewParam,
+  resolveDocumentStatusBadgeSpec,
   resolveHighlightColorLabelKey,
   resolveLibraryRowMicroIndicators,
 } from "./library-helpers.ts";
@@ -101,5 +105,72 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
       expect(zhCN.mobile.library[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.library[key].trim().length).toBeGreaterThan(0);
     }
+  });
+
+  test("resolves doc.icon (emoji + preset icon key), doc.docStatus badge specs, and anchorKind='document' helpers", () => {
+    expect(parseDocumentIcon("📝")).toEqual({ kind: "emoji", glyph: "📝" });
+    expect(parseDocumentIcon("FileText")).toEqual({ kind: "solar", name: "FileText" });
+    expect(parseDocumentIcon("BookOpen")).toEqual({ kind: "solar", name: "BookOpen" });
+    expect(parseDocumentIcon("unknown-token")).toBeNull();
+    expect(parseDocumentIcon(null)).toBeNull();
+
+    for (const status of ["draft", "active", "evergreen", "archived"] as const) {
+      const spec = resolveDocumentStatusBadgeSpec(status);
+      expect(spec).not.toBeNull();
+      expect(typeof lookupKey(zhCN, spec!.key)).toBe("string");
+      expect(typeof lookupKey(enUS, spec!.key)).toBe("string");
+    }
+    expect(resolveDocumentStatusBadgeSpec(null)).toBeNull();
+
+    expect(isDocumentDiscussionHighlight({ anchorKind: "document", quote: "" })).toBe(true);
+    expect(isDocumentDiscussionHighlight({ anchorKind: "quote", quote: "   " })).toBe(true);
+    expect(isDocumentDiscussionHighlight({ anchorKind: "quote", quote: "Exact sentence" })).toBe(false);
+
+    const highlights = [
+      {
+        id: "hl_doc" as never,
+        workspaceId: asWorkspaceId("ws_1"),
+        documentId: asDocumentId("doc_1"),
+        anchorKind: "document" as const,
+        quote: "",
+        prefixContext: "",
+        suffixContext: "",
+        color: "blue" as const,
+        noteMarkdown: "Whole-document feedback",
+        bindingId: null,
+        status: "open" as const,
+        resolvedAt: null,
+        resolvedByType: null,
+        createdAt: "2026-12-08T01:00:00.000Z",
+        updatedAt: "2026-12-08T01:00:00.000Z",
+        documentTitle: "Spec",
+        documentKind: "article" as const,
+        spaceId: asSpaceId("spc_1"),
+        documentTags: [],
+      },
+      {
+        id: "hl_q" as never,
+        workspaceId: asWorkspaceId("ws_1"),
+        documentId: asDocumentId("doc_1"),
+        anchorKind: "quote" as const,
+        quote: "Exact quote",
+        prefixContext: "",
+        suffixContext: "",
+        color: "amber" as const,
+        noteMarkdown: "",
+        bindingId: null,
+        status: "open" as const,
+        resolvedAt: null,
+        resolvedByType: null,
+        createdAt: "2026-12-08T00:00:00.000Z",
+        updatedAt: "2026-12-08T00:00:00.000Z",
+        documentTitle: "Spec",
+        documentKind: "article" as const,
+        spaceId: asSpaceId("spc_1"),
+        documentTags: [],
+      },
+    ];
+    expect(filterLibraryHighlights(highlights).map((h) => h.id as string)).toEqual(["hl_doc", "hl_q"]);
+    expect(filterLibraryHighlights(highlights, { anchorKind: "document" }).map((h) => h.id as string)).toEqual(["hl_doc"]);
   });
 });

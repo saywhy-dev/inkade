@@ -5,6 +5,7 @@ import {
   asHighlightId,
   asWorkspaceId,
   type DocumentHighlight,
+  type HighlightAnchorKind,
   type MobileCanvasToHostMessage,
 } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
@@ -17,11 +18,16 @@ import {
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
+import {
+  filterQuoteHighlights,
+  toMobileCanvasHighlights,
+} from "./mobile-editor-mappers.ts";
 import { MOBILE_PRELOAD_DOC_ID } from "./mobile-editor-protocol.ts";
 import { syncReadModeHighlightNoteDots } from "./useMobileEditorListeners.ts";
 
 function makeHighlight(partial: {
   readonly id: string;
+  readonly anchorKind?: HighlightAnchorKind;
   readonly quote?: string;
   readonly noteMarkdown?: string;
 }): DocumentHighlight {
@@ -29,7 +35,7 @@ function makeHighlight(partial: {
     id: asHighlightId(partial.id),
     workspaceId: asWorkspaceId("ws_default"),
     documentId: asDocumentId("doc_1"),
-    anchorKind: "quote",
+    anchorKind: partial.anchorKind ?? "quote",
     quote: partial.quote ?? "sample",
     prefixContext: "",
     suffixContext: "",
@@ -219,5 +225,33 @@ describe("syncReadModeHighlightNoteDots", () => {
     });
 
     expect(harness.container.querySelectorAll('mark[data-has-note="true"]').length).toBe(0);
+  });
+
+  test("preserves anchorKind='document' in mapper while excluding document discussions from quote marks", () => {
+    const docId = asDocumentId("doc_anchor_kind");
+    const mapped = toMobileCanvasHighlights(docId, [
+      { id: "hl_quote", anchorKind: "quote", quote: "quoted phrase", color: "amber", noteMarkdown: "Note" },
+      { id: "hl_doc", anchorKind: "document", quote: "fallback", color: "blue", noteMarkdown: "Overall review" },
+      { id: "hl_legacy", quote: "implicit quote", color: "emerald", noteMarkdown: "" },
+    ]);
+
+    expect(mapped.map((item) => item.anchorKind)).toEqual(["quote", "document", "quote"]);
+    expect(filterQuoteHighlights(mapped).map((item) => item.id)).toEqual([
+      asHighlightId("hl_quote"),
+      asHighlightId("hl_legacy"),
+    ]);
+
+    const harness = installWebDomHarness({ locale: "en-US" });
+    activeHarness = harness;
+    const root = document.createElement("div");
+    root.innerHTML = [
+      "<p>",
+      '<mark data-highlight-id="hl_quote">quoted phrase</mark>',
+      '<mark data-highlight-id="hl_doc" data-has-note="true">should clear</mark>',
+      "</p>",
+    ].join("");
+    syncReadModeHighlightNoteDots(root, mapped);
+    expect(root.querySelector('mark[data-highlight-id="hl_quote"]')?.getAttribute("data-has-note")).toBe("true");
+    expect(root.querySelector('mark[data-highlight-id="hl_doc"]')?.getAttribute("data-has-note")).toBeNull();
   });
 });

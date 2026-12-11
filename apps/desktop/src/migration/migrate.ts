@@ -128,6 +128,7 @@ export async function migrateLocalToRemote(
     migratedEntitiesByType.highlights +
     migratedEntitiesByType.highlightComments +
     migratedEntitiesByType.savedViews +
+    (migratedEntitiesByType.workspaceTags ?? 0) +
     migratedEntitiesByType.preferences;
 
   return {

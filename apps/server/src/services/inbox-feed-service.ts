@@ -196,7 +196,8 @@ export class InboxFeedService {
         spaceIds: filter.spaceIds,
         allowedKinds: filter.allowedKinds,
         tagAllowlist: filter.tagAllowlist,
-        limit: 400,
+        // Generous ceiling so multi-page cursor pagination does not truncate older highlight replies.
+        limit: Math.max(1000, query.limit * 10),
       }),
     ]);
 

@@ -30,6 +30,7 @@ import type {
   UserPreferences,
   Workspace,
   WorkspaceId,
+  WorkspaceTagMeta,
 } from "@inkade/core";
 
 export type LocalToRemoteMigrationMode = "blank_remote" | "merge_existing";
@@ -117,6 +118,7 @@ export interface MigratedEntitiesBreakdown {
   readonly highlights: number;
   readonly highlightComments: number;
   readonly savedViews: number;
+  readonly workspaceTags?: number | undefined;
   readonly preferences: number;
 }
 
@@ -183,6 +185,7 @@ export interface PulledWorkspaceBundle {
   readonly highlights: readonly DocumentHighlight[];
   readonly highlightComments: readonly HighlightComment[];
   readonly savedViews: readonly SavedView[];
+  readonly workspaceTags: readonly WorkspaceTagMeta[];
   readonly preferences: readonly PulledPreferencesEntry[];
   readonly attachments: readonly AttachmentRecord[];
 }

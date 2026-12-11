@@ -4,6 +4,7 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeDocument } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { router } from "expo-router";
@@ -63,6 +64,13 @@ export function NativeTasksList({
     () => (selectedTaskKey ? (allTasks.find((item) => getMobileTaskRowKey(item) === selectedTaskKey) ?? null) : null),
     [allTasks, selectedTaskKey],
   );
+  const selectedSourceDocId =
+    selectedTask?.node.sourceDocId && selectedTask.node.sourceDocId !== selectedTask.document.id
+      ? selectedTask.node.sourceDocId
+      : null;
+  const sourceDocQuery = useInkadeDocument(selectedSourceDocId ?? undefined, {
+    enabled: isConnected && Boolean(selectedSourceDocId),
+  });
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -120,6 +128,7 @@ export function NativeTasksList({
 
       <TaskDetailSheet
         task={selectedTask}
+        sourceDocTitle={sourceDocQuery.data?.title ?? null}
         visible={Boolean(selectedTask)}
         onClose={() => setSelectedTaskKey(null)}
         onToggleDone={(task: WorkspaceTaskItem) => void actions.toggleTaskDone(task)}

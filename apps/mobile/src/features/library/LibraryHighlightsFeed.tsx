@@ -8,6 +8,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
+import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { router } from "expo-router";
 import React, { useCallback, useState } from "react";
@@ -22,7 +23,10 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
-import { resolveHighlightColorLabelKey } from "./library-helpers.ts";
+import {
+  isDocumentDiscussionHighlight,
+  resolveHighlightColorLabelKey,
+} from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
 
 interface HighlightFeedCardProps {
@@ -93,6 +97,7 @@ function HighlightFeedCard({
     t("document.untitledPlaceholder"),
   );
   const relativeTime = formatRelativeTime(item.createdAt, { locale });
+  const isDiscussion = isDocumentDiscussionHighlight(item);
   const hasNote = item.noteMarkdown.trim().length > 0;
 
   return (
@@ -100,7 +105,7 @@ function HighlightFeedCard({
       <Pressable
         testID={`highlight-card-${item.id}`}
         accessibilityRole="button"
-        accessibilityLabel={docTitle}
+        accessibilityLabel={isDiscussion ? `${docTitle} — ${t("document.discussionsTitle")}` : docTitle}
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
           router.push(`/doc/${item.documentId}`);
@@ -113,29 +118,53 @@ function HighlightFeedCard({
           },
         ]}
       >
-        <View
-          style={[
-            styles.quoteBlock,
-            {
-              backgroundColor: palette.bg,
-              borderColor: theme.colors.surfaceRim,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderRadius: theme.radii.pill === 0 ? 0 : 12,
-            },
-          ]}
-        >
-          <View style={styles.quoteRow}>
-            <View style={[styles.quoteSwatchDot, { backgroundColor: palette.border }]} />
-            <View style={styles.quoteTextWrap}>
-              <NativeInlineMarkdown
-                text={item.quote}
-                variant="prose"
-                numberOfLines={5}
-                color={theme.colors.foreground}
-              />
+        {isDiscussion ? (
+          <View
+            testID={`highlight-discussion-header-${item.id}`}
+            style={[
+              styles.discussionBadgeRow,
+              {
+                backgroundColor: palette.bg,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderRadius: theme.radii.pill === 0 ? 0 : 999,
+              },
+            ]}
+          >
+            <ChatRoundDotsIcon size={14} color={palette.border} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.discussionBadgeLabel, { color: theme.colors.foreground }]}
+            >
+              {t("document.discussionsTitle")}
+            </Text>
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.quoteBlock,
+              {
+                backgroundColor: palette.bg,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderRadius: theme.radii.pill === 0 ? 0 : 12,
+              },
+            ]}
+          >
+            <View style={styles.quoteRow}>
+              <View style={[styles.quoteSwatchDot, { backgroundColor: palette.border }]} />
+              <View style={styles.quoteTextWrap}>
+                <NativeInlineMarkdown
+                  text={item.quote}
+                  variant="prose"
+                  numberOfLines={5}
+                  color={theme.colors.foreground}
+                />
+              </View>
             </View>
           </View>
-        </View>
+        )}
 
         {hasNote ? (
           <View style={styles.noteWrap}>
@@ -273,6 +302,15 @@ const styles = StyleSheet.create({
   rowWrapper: { width: "100%" },
   rowBody: { paddingVertical: 14, gap: 10 },
   quoteBlock: { paddingHorizontal: 12, paddingVertical: 10 },
+  discussionBadgeRow: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  discussionBadgeLabel: { fontSize: 12.5, lineHeight: 16, fontWeight: "600" },
   quoteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   quoteSwatchDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 8, flexShrink: 0 },
   quoteTextWrap: { flex: 1, minWidth: 0 },

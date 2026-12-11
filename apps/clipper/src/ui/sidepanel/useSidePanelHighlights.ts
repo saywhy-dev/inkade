@@ -61,6 +61,10 @@ export function useSidePanelHighlights(options: {
   const handleLocateHighlight = useCallback(
     async (highlightId: HighlightId) => {
       const state = useSidePanelStore.getState();
+      const target = state.lookup?.highlights.find((h) => h.id === highlightId);
+      if (target && (target.anchorKind === "document" || target.quote.trim().length === 0)) {
+        return;
+      }
       const tabId = state.activeTab?.id;
       if (!tabId) return;
       try {

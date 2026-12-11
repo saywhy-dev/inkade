@@ -16,7 +16,7 @@ import {
 } from "@inkade/ui";
 import { AlertTriangleIcon, CalendarIcon, ChatIcon, CheckCircleIcon, MoreHorizontalIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import {
@@ -28,6 +28,7 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
+import { InboxFeedPaginationContext } from "./InboxQueuePane.tsx";
 import { InboxHighlightReplyRowItem } from "./InboxQueueRowItem.tsx";
 import { InboxQueueSection } from "./InboxQueueSection.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams, UnifiedInboxItem } from "./types.ts";
@@ -166,7 +167,19 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const visibleHighlightReplies =
     triage.activeTab === "snoozed" ? [] : triage.filteredHighlightReplies;
   const hasVisibleHighlightReplies = visibleHighlightReplies.length > 0;
-  const isEmptyInboxZero = triage.isEmptyInboxZero && triage.filteredHighlightReplies.length === 0;
+  const isEmptyInboxZero =
+    triage.isEmptyInboxZero && triage.filteredHighlightReplies.length === 0 && !triage.hasMoreFeed;
+  const { hasMoreFeed, loadingMoreFeed, loadMoreFeed } = triage;
+  const feedPagination = useMemo(
+    () => ({
+      hasMoreFeed,
+      loadingMoreFeed,
+      onLoadMoreFeed: () => {
+        void loadMoreFeed();
+      },
+    }),
+    [hasMoreFeed, loadMoreFeed, loadingMoreFeed],
+  );
   const hasEmptyQueueError =
     triage.isQueueSourcesError &&
     triage.unifiedItems.length === 0 &&
@@ -222,21 +235,23 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
               />
             )}
             <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-              <InboxQueueSection
-                filterSlot={
-                  <UnifiedFilterTrigger
-                    compact
-                    dimensions={filterDimensions}
-                    onChangeRules={triage.setFilterRules}
-                    rules={triage.filterRules}
-                    testId="inbox-filter-trigger"
-                  />
-                }
-                hasFilteredOutItems={hasFilteredOutItems}
-                onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
-                scrollToIndexRef={scrollToIndexRef}
-                triage={triage}
-              />
+              <InboxFeedPaginationContext.Provider value={feedPagination}>
+                <InboxQueueSection
+                  filterSlot={
+                    <UnifiedFilterTrigger
+                      compact
+                      dimensions={filterDimensions}
+                      onChangeRules={triage.setFilterRules}
+                      rules={triage.filterRules}
+                      testId="inbox-filter-trigger"
+                    />
+                  }
+                  hasFilteredOutItems={hasFilteredOutItems}
+                  onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
+                  scrollToIndexRef={scrollToIndexRef}
+                  triage={triage}
+                />
+              </InboxFeedPaginationContext.Provider>
               <section
                 className={`min-w-0 flex-1 overflow-hidden ${
                   triage.selectedItemId ? "flex flex-col" : "hidden md:flex md:flex-col"

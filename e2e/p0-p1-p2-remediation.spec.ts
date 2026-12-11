@@ -584,7 +584,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
 
     // Assert Daily->Anytime task displays `随时` badge and does NOT display today's date
     const movedCard = page.locator('[data-slot="task-item-card"]', { hasText: movedAnytimeTitle }).first();
@@ -727,6 +727,16 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     // 4b. Inbox API 500 must render error + Retry and NEVER show Inbox Zero
     let failInboxRequests = true;
+    await page.route("**/api/v1/inbox/feed*", (route) => {
+      if (failInboxRequests) {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated inbox feed failure" }),
+        });
+      }
+      return route.continue();
+    });
     await page.route("**/api/v1/documents*", (route) => {
       if (failInboxRequests) {
         return route.fulfill({
@@ -759,11 +769,12 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     });
 
     await page.goto("/inbox");
-    await expect(page.locator('[role="alert"]', { hasText: "加载 Inbox 失败" })).toBeVisible();
+    await expect(page.locator('[role="alert"]', { hasText: "加载收件箱失败" })).toBeVisible();
     await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
-    await expect(page.getByText(/Inbox Zero/)).toHaveCount(0);
+    await expect(page.getByText(/收件箱已清空|Inbox Zero/)).toHaveCount(0);
 
     failInboxRequests = false;
+    await page.unroute("**/api/v1/inbox/feed*");
     await page.unroute("**/api/v1/documents*");
     await page.unroute("**/api/v1/thread-bindings*");
     await page.unroute("**/api/v1/briefings/runs*");

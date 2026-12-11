@@ -5,15 +5,18 @@ import {
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
+  type InboxFeedItem,
+  type InboxFeedResponse,
   renderOutlineNodesToMarkdown,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAuditBatches,
   useInkadeBriefingRuns,
+  useInkadeClient,
   useInkadeDocument,
   useInkadeDocuments,
-  useInkadeInboxFeed,
   useInkadeOutlineNodes,
   useInkadeRevisions,
   useInkadeSpaces,
@@ -22,13 +25,79 @@ import {
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
-import { useMemo } from "react";
+import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 import {
   extractDocsAndHighlightRepliesFromFeed,
   type UnifiedInboxEntry,
 } from "./inbox-engine.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { buildDocLatestBatchMap } from "./useInboxAgentControl.ts";
+
+function isInboxFeedItemArray(value: unknown): value is readonly InboxFeedItem[] {
+  return Array.isArray(value);
+}
+
+function extractFeedPageItems(page: InboxFeedResponse | undefined): readonly InboxFeedItem[] {
+  if (!page || typeof page !== "object") return [];
+  return isInboxFeedItemArray(page.items) ? page.items : [];
+}
+
+function useInboxFeedPagination() {
+  const client = useInkadeClient();
+  const inboxFeedQuery = useInfiniteQuery<
+    InboxFeedResponse,
+    Error,
+    InfiniteData<InboxFeedResponse, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [...inkadeQueryKeys.inboxFeed({ includeRead: true, limit: 100 }), "infinite"] as const,
+    initialPageParam: undefined,
+    queryFn: ({ pageParam }) =>
+      client.inbox.feed({
+        includeRead: true,
+        limit: 100,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage &&
+      typeof lastPage === "object" &&
+      "nextCursor" in lastPage &&
+      typeof lastPage.nextCursor === "string" &&
+      lastPage.nextCursor.length > 0
+        ? lastPage.nextCursor
+        : undefined,
+  });
+
+  const feedExtracted = useMemo(() => {
+    const pages = inboxFeedQuery.data?.pages ?? [];
+    const seenIds = new Set<string>();
+    const combinedItems: InboxFeedItem[] = [];
+    for (const page of pages) {
+      for (const item of extractFeedPageItems(page)) {
+        if (!seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          combinedItems.push(item);
+        }
+      }
+    }
+    return extractDocsAndHighlightRepliesFromFeed(combinedItems);
+  }, [inboxFeedQuery.data]);
+
+  const loadMoreFeed = useCallback(async (): Promise<void> => {
+    if (!inboxFeedQuery.hasNextPage || inboxFeedQuery.isFetchingNextPage) return;
+    await inboxFeedQuery.fetchNextPage();
+  }, [inboxFeedQuery]);
+
+  return {
+    inboxFeedQuery,
+    feedExtracted,
+    hasMoreFeed: Boolean(inboxFeedQuery.hasNextPage),
+    loadingMoreFeed: inboxFeedQuery.isFetchingNextPage,
+    loadMoreFeed,
+  };
+}
 
 export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   const syncCtx = useOptionalSyncEngine();
@@ -45,19 +114,13 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     [spaces],
   );
   const summaryQuery = useInkadeWorkspaceSummary();
-  const inboxFeedQuery = useInkadeInboxFeed({ includeRead: true, limit: 100 });
+  const { inboxFeedQuery, feedExtracted, hasMoreFeed, loadingMoreFeed, loadMoreFeed } =
+    useInboxFeedPagination();
   // Passive cache/offline replica subscription: zero network calls while online, preserves pre-seeded test caches & offline replica hydration.
   const seededDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isOffline });
   const bindingsQuery = useInkadeThreadBindings({});
   const briefingRunsQuery = useInkadeBriefingRuns({ limit: 50 });
   const auditBatchesQuery = useInkadeAuditBatches(20, { enabled: isAdminPrincipal });
-
-  const feedExtracted = useMemo(() => {
-    const raw = inboxFeedQuery.data;
-    const feedItems =
-      raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
-    return extractDocsAndHighlightRepliesFromFeed(feedItems);
-  }, [inboxFeedQuery.data]);
   const docLatestBatchMap = useMemo(
     () => buildDocLatestBatchMap(auditBatchesQuery.data ?? [], briefingRunsQuery.data ?? [], t),
     [auditBatchesQuery.data, briefingRunsQuery.data, t],
@@ -112,6 +175,9 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     targetSpaces,
     summaryQuery,
     inboxFeedQuery,
+    hasMoreFeed,
+    loadingMoreFeed,
+    loadMoreFeed,
     highlightReplies: feedExtracted.highlightReplies,
     docsQuery,
     clipDocsQuery,

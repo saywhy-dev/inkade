@@ -264,6 +264,29 @@ export function ThreadsRouteView({
   return <LazyThreadsView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
 }
 
+function buildInboxRouteSearch(
+  urlState: InboxViewUrlState | undefined,
+  patch: Partial<InboxViewUrlState>,
+  shareTarget?: ShareTargetParams,
+) {
+  const merged = {
+    ...(shareTarget?.title ? { title: shareTarget.title } : {}),
+    ...(shareTarget?.text ? { text: shareTarget.text } : {}),
+    ...(shareTarget?.url ? { url: shareTarget.url } : {}),
+    ...urlState,
+    ...patch,
+  };
+  return {
+    ...(merged.title ? { title: merged.title } : {}),
+    ...(merged.text ? { text: merged.text } : {}),
+    ...(merged.url ? { url: merged.url } : {}),
+    ...(merged.tab ? { tab: merged.tab } : {}),
+    ...(merged.q ? { q: merged.q } : {}),
+    ...(merged.item ? { item: merged.item } : {}),
+    ...(merged.filter ? { filter: merged.filter } : {}),
+  };
+}
+
 export function InboxRouteView({
   initialItemId,
   initialQuery,
@@ -282,20 +305,14 @@ export function InboxRouteView({
     (patch: Partial<InboxViewUrlState>) => {
       void navigate({
         to: "/inbox",
-        search: {
-          ...(shareTarget?.title ? { title: shareTarget.title } : {}),
-          ...(shareTarget?.text ? { text: shareTarget.text } : {}),
-          ...(shareTarget?.url ? { url: shareTarget.url } : {}),
-          ...urlState,
-          ...patch,
-        },
+        search: buildInboxRouteSearch(urlState, patch, shareTarget),
         replace: true,
       });
     },
-    [navigate, shareTarget?.text, shareTarget?.title, shareTarget?.url, urlState],
+    [navigate, shareTarget, urlState],
   );
   const handleClearShareTarget = useCallback(() => {
-    void navigate({ to: "/inbox", search: { ...urlState }, replace: true });
+    void navigate({ to: "/inbox", search: buildInboxRouteSearch(urlState, {}), replace: true });
   }, [navigate, urlState]);
 
   return (

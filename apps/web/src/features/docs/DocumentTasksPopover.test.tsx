@@ -2,13 +2,23 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asDocumentTaskId,
   asHighlightId,
   asOutlineNodeId,
   asSpaceId,
+  extractMarkdownTasks,
   type CreateTaskInput,
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
+import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
+import { SyncEngineProvider } from "@inkade/sdk/react";
+import {
+  createSdkSyncTransport,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -22,7 +32,8 @@ import {
   makeTestNode,
   makeTestSpace,
 } from "../../test-utils/factories.ts";
-import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { toastManager } from "@inkade/ui";
 import { DocumentTasksPopover } from "./DocumentTasksPopover.tsx";
 import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
 
@@ -224,5 +235,119 @@ describe("DocumentTasksPopover", () => {
       spaceId: doc.spaceId,
       sourceDocId: doc.id,
     });
+  });
+
+  it("queues offline markdown/outline task toggles into SyncEngine outbox and guards/routes quick-add offline", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const replicaStore = new MemoryReplicaStore("ns_doc_tasks_offline");
+    const outboxStore = new MemoryOutboxStore("ns_doc_tasks_offline");
+    const engine = new SyncEngine({
+      namespace: "ns_doc_tasks_offline",
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(createTestInkadeClient()),
+      initialOnline: false,
+      localDebounceMs: 250,
+    });
+
+    const mdMarkdown = "# Spec\n\n- [ ] Check offline toggle\n";
+    const extracted = extractMarkdownTasks(mdMarkdown)[0]!;
+    const mdDoc = makeTestDoc({
+      id: asDocumentId("doc_md_linked"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "article",
+      title: "Spec",
+      contentMarkdown: mdMarkdown,
+    });
+    const outlineDoc = makeTestDoc({
+      id: asDocumentId("doc_outline_linked"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "outline",
+      title: "Sprint Outline",
+      contentMarkdown: "",
+    });
+    const mdTaskId = asDocumentTaskId(`tsk_${mdDoc.id}_${extracted.blockKey}`);
+    const mdTask: WorkspaceTaskItem = {
+      sourceEngine: "markdown",
+      taskId: mdTaskId,
+      blockKey: extracted.blockKey,
+      lineIndex: extracted.lineIndex,
+      node: makeTestNode({ id: asOutlineNodeId(mdTaskId), documentId: mdDoc.id, contentMarkdown: extracted.title, contentText: extracted.title, checked: false }),
+      document: { id: mdDoc.id, title: mdDoc.title, kind: "article", spaceId: mdDoc.spaceId, dailyDate: null, tags: [] },
+      bindings: [],
+    };
+    const baseOutlineTask = makeLinkedTask({ id: "nod_outline_1", title: "Outline linked todo", checked: false, sourceDocId: mdDoc.id });
+    const outlineTask: WorkspaceTaskItem = {
+      ...baseOutlineTask,
+      node: { ...baseOutlineTask.node, documentId: outlineDoc.id },
+      document: { ...baseOutlineTask.document, id: outlineDoc.id, title: outlineDoc.title },
+    };
+
+    await replicaStore.applyEntriesMonotonic([
+      { key: `document:${mdDoc.id}`, entityType: "document", entityId: mdDoc.id, spaceId: mdDoc.spaceId, documentId: mdDoc.id, version: mdDoc.version, updatedAt: mdDoc.updatedAt, syncSeq: 1, data: mdDoc },
+      { key: `document:${outlineDoc.id}`, entityType: "document", entityId: outlineDoc.id, spaceId: outlineDoc.spaceId, documentId: outlineDoc.id, version: outlineDoc.version, updatedAt: outlineDoc.updatedAt, syncSeq: 2, data: outlineDoc },
+      { key: `outline_node:${outlineTask.node.id}`, entityType: "outline_node", entityId: outlineTask.node.id, spaceId: outlineDoc.spaceId, documentId: outlineDoc.id, version: null, updatedAt: outlineTask.node.updatedAt, syncSeq: 3, data: outlineTask.node },
+    ]);
+
+    let networkCalls = 0;
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:0",
+      fetch: () => {
+        networkCalls += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      },
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.tasks({ docId: mdDoc.id, status: "all", limit: 100 }), [mdTask, outlineTask]);
+
+    const infoNotices: string[] = [];
+    const origAddToast = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: { readonly title?: string; readonly type?: string }) => {
+      if (opts.type === "info" && opts.title) infoNotices.push(opts.title);
+      return origAddToast(opts as Parameters<typeof toastManager.add>[0]);
+    }) as typeof toastManager.add;
+
+    try {
+      rendered = await renderWithApp(
+        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+          <DocumentTasksPopover doc={mdDoc} isReadOnly={false} />
+        </SyncEngineProvider>,
+        { container: harness.container, client: offlineClient, queryClient },
+      );
+
+      const pill = await waitForCondition(() => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'), { label: "offline tasks pill" });
+      clickElement(pill);
+      const popover = await waitForCondition(() => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'), { label: "offline popover" });
+      expect(popover.querySelector('[data-testid="doc-tasks-offline-hint"]')).not.toBeNull();
+
+      clickElement(popover.querySelector(`[data-testid="doc-linked-task-row-${mdTask.node.id}"] [role="checkbox"]`));
+      clickElement(popover.querySelector(`[data-testid="doc-linked-task-row-${outlineTask.node.id}"] [role="checkbox"]`));
+
+      await waitForCondition(async () => (await outboxStore.listMutations()).length === 2, { label: "both markdown & outline toggles queued" });
+      const formEl = popover.querySelector("form");
+      act(() => {
+        formEl?.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(infoNotices.length).toBeGreaterThan(0);
+
+      queryClient.setQueryData(inkadeQueryKeys.tasks({ docId: outlineDoc.id, status: "all", limit: 100 }), [outlineTask]);
+      await rendered.rerender(
+        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+          <DocumentTasksPopover doc={outlineDoc} isReadOnly={false} />
+        </SyncEngineProvider>,
+      );
+      const outlineInput = await waitForCondition(() => harness!.document.body.querySelector<HTMLInputElement>('[data-testid="doc-tasks-quick-add-input"]'), { label: "outline quick-add input" });
+      act(() => {
+        Object.getOwnPropertyDescriptor(harness!.window.HTMLInputElement.prototype, "value")?.set?.call(outlineInput, "Offline outline task");
+        outlineInput.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+      });
+      act(() => {
+        outlineInput.closest("form")?.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(async () => (await outboxStore.listMutations()).length === 3, { label: "outline quick-add queued offline" });
+      expect(networkCalls).toBe(0);
+    } finally {
+      toastManager.add = origAddToast;
+    }
   });
 });

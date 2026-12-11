@@ -16,9 +16,8 @@ import {
   DrawerPopup,
   DrawerTitle,
   DrawerTrigger,
-  GridDisclosure,
 } from "@inkade/ui";
-import { ChatIcon, ChevronDownIcon, ChevronRightIcon } from "@inkade/ui/icons";
+import { ChatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import {
@@ -186,32 +185,5 @@ export function ReaderInlineMarginaliaLayer({
       shouldSubmitOnKeyDown={slotProps.shouldSubmitOnKeyDown}
       target={target}
     />
-  );
-}
-
-export function MobileCollapsibleMarginalia({
-  slotProps,
-}: {
-  readonly slotProps: ReaderMarginaliaSlotProps;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const [open, setOpen] = useState(true);
-  const count = slotProps.highlights.length + slotProps.bindings.filter((b) => Boolean(b.selectionAnchor?.quote)).length;
-
-  return (
-    <div className="mt-4 md:hidden" data-testid="reader-mobile-marginalia">
-      <button
-        aria-expanded={open}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs font-medium text-foreground"
-        onClick={() => setOpen((prev) => !prev)}
-        type="button"
-      >
-        <span>{t("reader.marginaliaCount", { count })}</span>
-        {open ? <ChevronDownIcon className="size-3.5 text-muted-foreground" /> : <ChevronRightIcon className="size-3.5 text-muted-foreground" />}
-      </button>
-      <GridDisclosure duration="quick" open={open}>
-        <ReaderMarginaliaSlot {...slotProps} />
-      </GridDisclosure>
-    </div>
   );
 }

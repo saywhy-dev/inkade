@@ -301,7 +301,7 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
 
       // Write buttons must be hidden for read-only principal
       await expect(page.getByRole("button", { name: /快记|Quick Capture/i })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /新建 Space|New Space/i })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /新建空间|新建 Space|New Space/i })).toHaveCount(0);
 
       // Tasks page must expose Space B task with strictly disabled checkbox
       await page.goto("/tasks", { waitUntil: "domcontentloaded" });
@@ -502,9 +502,13 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
 
       // 2. Real /settings?section=sync route mounts M6 offline sync & escape-hatch controls
       await page.goto("/settings?section=sync", { waitUntil: "domcontentloaded" });
+      const syncMoreActionsBtn = page.getByRole("button", { name: /更多操作|More actions/i }).first();
+      await expect(syncMoreActionsBtn).toBeVisible({ timeout: 15_000 });
+      await syncMoreActionsBtn.click();
       await expect(
-        page.getByRole("button", { name: /导出离线逃生包|Export Escape Hatch|导出.*ZIP/i }).first(),
-      ).toBeVisible({ timeout: 15_000 });
+        page.getByRole("menuitem", { name: /导出.*逃生包|Export Escape/i }).first(),
+      ).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
 
       // 3. Stale lazy route chunk returning HTTP 404 shows ViewErrorBoundary recovery while keeping global sync pill outside the boundary
       let chunk404Intercepted = false;

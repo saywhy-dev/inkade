@@ -23,10 +23,8 @@ import {
 import { ArticleEditor, type ArticleEditorHandle } from "@inkade/editor/article";
 import {
   MarginaliaInlineLayer,
-  MarginaliaOverlay,
   partitionMarginaliaHighlights,
   resolveClickedHighlightMark,
-  useIsMdUp,
   type MarginaliaAnchorPosition,
   type MarginaliaDeliveryReceipt,
   type MarginaliaInlineAnchorTarget,
@@ -34,9 +32,6 @@ import {
   type ReaderTypographyPrefs,
 } from "@inkade/editor/core";
 import type { LinkedHighlightTaskSummary } from "./document-marginalia-bridge.ts";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { GridDisclosure } from "@inkade/ui";
-import { ChevronDownIcon, ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
@@ -144,78 +139,6 @@ export interface DocumentArticleEditStageProps {
   readonly marginalia: DocumentArticleMarginaliaProps;
   readonly workspace: DocumentArticleWorkspaceProps;
   readonly actions: DocumentArticleEditActions;
-}
-
-function MobileEditInlineMarginalia({
-  doc,
-  marginalia,
-  actions,
-  isReadOnly,
-  shouldSubmitReplyOnKeyDown,
-}: {
-  readonly doc: DocumentRecord;
-  readonly marginalia: DocumentArticleMarginaliaProps;
-  readonly actions: DocumentArticleEditActions;
-  readonly isReadOnly: boolean;
-  readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const [open, setOpen] = useState(true);
-  const count =
-    marginalia.highlights.length +
-    marginalia.bindings.filter((b) => Boolean(b.selectionAnchor?.quote)).length;
-
-  return (
-    <div className="mt-4 md:hidden" data-testid="edit-mobile-marginalia">
-      <button
-        aria-expanded={open}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs font-medium text-foreground"
-        onClick={() => setOpen((prev) => !prev)}
-        type="button"
-      >
-        <span>{t("reader.marginaliaCount", { count })}</span>
-        {open ? (
-          <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-        )}
-      </button>
-      <GridDisclosure duration="quick" open={open}>
-        <MarginaliaOverlay
-          activeHighlightId={marginalia.activeHighlightId}
-          anchorPositions={marginalia.anchorPositions}
-          batchSending={marginalia.batchSending}
-          bindings={marginalia.bindings}
-          bridgeSessions={marginalia.bridgeSessions}
-          commentsByHighlightId={marginalia.commentsByHighlightId}
-          deliveryReceipts={marginalia.deliveryReceipts}
-          docMarkdown={doc.contentMarkdown}
-          docTitle={doc.title}
-          highlights={marginalia.highlights}
-          linkedTasksByHighlightId={marginalia.linkedTasksByHighlightId}
-          mode="inline"
-          onAddComment={actions.onAddHighlightComment}
-          onAskFromHighlight={actions.onAskFromHighlight}
-          onBatchSendHighlights={actions.onBatchSendHighlights}
-          onConvertToTask={actions.onConvertToTask}
-          onDeleteHighlight={actions.onDeleteHighlight}
-          onOpenBinding={actions.onOpenBinding}
-          onReopenHighlight={actions.onReopenHighlight}
-          onResolveHighlight={actions.onResolveHighlight}
-          onSelectHighlight={actions.onScrollToHighlight}
-          onSendToAgent={actions.onSendToAgent}
-          onStatusFilterChange={actions.onStatusFilterChange}
-          onToggleLinkedTask={actions.onToggleLinkedTask}
-          onUpdateHighlight={actions.onUpdateHighlight}
-          readOnly={isReadOnly}
-          replyingHighlightId={marginalia.replyingHighlightId}
-          sendingHighlightId={marginalia.sendingHighlightId}
-          shouldSubmitOnKeyDown={shouldSubmitReplyOnKeyDown}
-          statusFilter={marginalia.statusFilter}
-        />
-      </GridDisclosure>
-    </div>
-  );
 }
 
 function EditInlineMarginaliaLayer({
@@ -326,7 +249,6 @@ export function DocumentArticleEditStage({
   actions,
 }: DocumentArticleEditStageProps): React.ReactElement {
   const { doc } = session;
-  const isMdUp = useIsMdUp();
   const sendMessageKey = useSendMessageKey();
   const [inlinePopoverTarget, setInlinePopoverTarget] = useState<MarginaliaInlineAnchorTarget | null>(null);
   const shouldSubmitReplyOnKeyDown = useCallback(
@@ -334,8 +256,6 @@ export function DocumentArticleEditStage({
     [sendMessageKey],
   );
   const { anchoredHighlights } = partitionMarginaliaHighlights(marginalia.highlights);
-  const hasMarginalia =
-    marginalia.highlights.length > 0 || marginalia.bindings.some((b) => Boolean(b.selectionAnchor?.quote));
   const inlineMarginaliaEnabled =
     !marginalia.marginRailActive && session.editorMode === "rich" && anchoredHighlights.length > 0;
 
@@ -366,15 +286,6 @@ export function DocumentArticleEditStage({
         session={session}
         workspace={workspace}
       />
-      {!isMdUp && hasMarginalia ? (
-        <MobileEditInlineMarginalia
-          actions={actions}
-          doc={doc}
-          isReadOnly={session.isReadOnly}
-          marginalia={marginalia}
-          shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
-        />
-      ) : null}
       <EditInlineMarginaliaLayer
         actions={actions}
         doc={doc}

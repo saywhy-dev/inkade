@@ -20,7 +20,7 @@ import {
 import { cn, useResolvedTheme } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
-import { DocumentCanvasFrame, useIsMdUp } from "../core/DocumentCanvasFrame.tsx";
+import { DocumentCanvasFrame } from "../core/DocumentCanvasFrame.tsx";
 import {
   partitionMarginaliaHighlights,
   resolveClickedHighlightMark,
@@ -40,7 +40,6 @@ import type { ReaderWorkspaceDoc } from "./article-reader/reader-dom-helpers.ts"
 import { closestHtmlElement } from "./article-reader/reader-utils.ts";
 import { ReaderAgentUpdateBanner, ReaderHeader } from "./article-reader/ReaderHeader.tsx";
 import {
-  MobileCollapsibleMarginalia,
   ReaderInlineMarginaliaLayer,
   ReaderMarginaliaSlot,
   ReaderTopMarginaliaDrawerTrigger,
@@ -112,9 +111,7 @@ interface ArticleReaderBodySectionProps {
   readonly ctrl: ReturnType<typeof useArticleReaderController>;
   readonly theme: "light" | "dark";
   readonly paperMode: ReaderTypographyPrefs["paper"];
-  readonly isMdUp: boolean;
   readonly hasAnchoredHighlights: boolean;
-  readonly hasAnyMarginalia: boolean;
   readonly marginaliaRailActive: boolean;
   readonly effectiveHoveredHighlightId: HighlightId | null;
   readonly handleHoverHighlight: (next: HighlightId | null) => void;
@@ -158,7 +155,7 @@ function handleReaderSurfaceClick(params: {
 }
 
 function ArticleReaderBodySection({
-  props, ctrl, theme, paperMode, isMdUp, hasAnchoredHighlights, hasAnyMarginalia,
+  props, ctrl, theme, paperMode, hasAnchoredHighlights,
   marginaliaRailActive, effectiveHoveredHighlightId, handleHoverHighlight,
   inlinePopoverTarget, setInlinePopoverTarget, marginaliaSlotBase,
 }: ArticleReaderBodySectionProps): React.ReactElement {
@@ -256,9 +253,6 @@ function ArticleReaderBodySection({
           target={inlinePopoverTarget}
         />
       </div>
-      {!isMdUp && hasAnyMarginalia ? (
-        <MobileCollapsibleMarginalia slotProps={{ ...marginaliaSlotBase, mode: "inline" }} />
-      ) : null}
     </article>
   );
 }
@@ -271,7 +265,6 @@ interface ArticleReaderStandaloneProps {
   readonly articleBody: React.ReactElement;
   readonly hasAnchoredMarginalia: boolean;
   readonly hasAnyMarginalia: boolean;
-  readonly isMdUp: boolean;
   readonly marginaliaRailActive: boolean;
   readonly marginaliaSlotBase: Omit<ReaderMarginaliaSlotProps, "mode">;
   readonly onMarginRailFitChange: (fits: boolean) => void;
@@ -285,7 +278,6 @@ function ArticleReaderStandaloneFrame({
   articleBody,
   hasAnchoredMarginalia,
   hasAnyMarginalia,
-  isMdUp,
   marginaliaRailActive,
   marginaliaSlotBase,
   onMarginRailFitChange,
@@ -298,7 +290,7 @@ function ArticleReaderStandaloneFrame({
     ) : showToc && ctrl.toc.length > 0 ? (
       <ReaderTocRail activeSlug={interactions.activeSlug} onSelectSlug={interactions.handleSelectTocSlug} toc={ctrl.toc} />
     ) : null;
-  const showStandaloneTopTrigger = isMdUp && !marginaliaRailActive && hasAnyMarginalia;
+  const showStandaloneTopTrigger = !marginaliaRailActive && hasAnyMarginalia;
   const standaloneHeader =
     doc.unreadAgentUpdate || !hideTitleHeader || !hideTypographyControl || showStandaloneTopTrigger ? (
       <>
@@ -328,7 +320,6 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const theme = useResolvedTheme(explicitTheme);
   const ctrl = useArticleReaderController(props);
   const { interactions } = ctrl;
-  const isMdUp = useIsMdUp();
   const [standaloneRailFits, setStandaloneRailFits] = useState(true);
   const [inlinePopoverTarget, setInlinePopoverTarget] = useState<MarginaliaInlineAnchorTarget | null>(null);
   const paperMode = ctrl.prefs.paper;
@@ -366,7 +357,7 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     <ReaderHeader activeFontFamily={ctrl.activeFontFamily} activeMeasure={ctrl.activeMeasure} document={doc} hideTitleHeader={hideTitleHeader} hideTypographyControl={hideTypographyControl} onEdit={navigationActions?.onEdit} onUpdatePrefs={ctrl.updatePrefs} paperMode={paperMode} prefs={ctrl.prefs} readingStats={ctrl.readingStats} />
   );
   const articleBody = (
-    <ArticleReaderBodySection ctrl={ctrl} effectiveHoveredHighlightId={effectiveHoveredHighlightId} handleHoverHighlight={handleHoverHighlight} hasAnchoredHighlights={hasAnchoredHighlights} hasAnyMarginalia={hasAnyMarginalia} inlinePopoverTarget={inlinePopoverTarget} isMdUp={isMdUp} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} paperMode={paperMode} props={props} setInlinePopoverTarget={setInlinePopoverTarget} theme={theme} />
+    <ArticleReaderBodySection ctrl={ctrl} effectiveHoveredHighlightId={effectiveHoveredHighlightId} handleHoverHighlight={handleHoverHighlight} hasAnchoredHighlights={hasAnchoredHighlights} inlinePopoverTarget={inlinePopoverTarget} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} paperMode={paperMode} props={props} setInlinePopoverTarget={setInlinePopoverTarget} theme={theme} />
   );
 
   if (embeddedInCanvas) {
@@ -380,6 +371,6 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     );
   }
   return (
-    <ArticleReaderStandaloneFrame articleBody={articleBody} ctrl={ctrl} hasAnchoredMarginalia={hasAnchoredMarginalia} hasAnyMarginalia={hasAnyMarginalia} isMdUp={isMdUp} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} onMarginRailFitChange={setStandaloneRailFits} progressBar={progressBar} props={props} readerHeader={readerHeader} />
+    <ArticleReaderStandaloneFrame articleBody={articleBody} ctrl={ctrl} hasAnchoredMarginalia={hasAnchoredMarginalia} hasAnyMarginalia={hasAnyMarginalia} marginaliaRailActive={marginaliaRailActive} marginaliaSlotBase={marginaliaSlotBase} onMarginRailFitChange={setStandaloneRailFits} progressBar={progressBar} props={props} readerHeader={readerHeader} />
   );
 }

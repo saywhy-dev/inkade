@@ -71,7 +71,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(settingsModal).toBeVisible();
     await openAppearanceSection(settingsModal);
     await settingsModal.getByRole("combobox", { name: "四阶明暗外观" }).click();
-    await page.getByRole("option", { name: "深色 Dark", exact: true }).click();
+    await page.getByRole("option", { name: "深色", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-surface", "dark");
     await page.keyboard.press("Escape");
 
@@ -110,7 +110,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(resetModal).toBeVisible();
     await openAppearanceSection(resetModal);
     await resetModal.getByRole("combobox", { name: "四阶明暗外观" }).click();
-    await page.getByRole("option", { name: "亮色 Light", exact: true }).click();
+    await page.getByRole("option", { name: "亮色", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await page.keyboard.press("Escape");
 
@@ -339,7 +339,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
 
     // Quick-syntax live preview before submit (V8: List quick-add collapsed by default until N / + Add)
     await page.keyboard.press("n");
@@ -792,10 +792,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileChecks = [
       ["/daily", page.locator(".inkade-pm-outliner")],
-      ["/tasks", page.getByRole("heading", { name: "全局待办中心" })],
-      ["/library", page.getByRole("heading", { name: "Library" })],
-      ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "Inbox" })],
-      ["/threads", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "Threads" })],
+      ["/tasks", page.getByRole("heading", { name: "待办" })],
+      ["/library", page.getByRole("heading", { name: "知识库" })],
+      ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
+      ["/threads", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "AI 线程" })],
     ] as const;
     for (const [route, readyLoc] of mobileChecks) {
       await page.goto(route);

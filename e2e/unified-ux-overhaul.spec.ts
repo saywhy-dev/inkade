@@ -171,7 +171,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
-    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
 
     // No permanent filter bar: the header trigger is the only entry point and chips only exist when rules are active
     await expect(page.getByTestId("tasks-filter-trigger")).toBeVisible();
@@ -247,7 +247,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     // Reload: the server-backed view survives, and the URL-restored filter still shows the chip
     await page.reload();
-    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "待办" })).toBeVisible();
     await expect(page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip="status"]')).toBeVisible();
     await expect(page.getByTestId("tasks-saved-views-trigger")).toBeVisible();
     await page.getByTestId("tasks-saved-views-trigger").click();
@@ -449,6 +449,6 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await page.keyboard.press("1");
     const moveRes = await moveSyncPromise;
     expect(moveRes.status()).toBe(200);
-    await expect(page.getByText("已移动至目标 Space").first()).toBeVisible();
+    await expect(page.getByText("已移动至目标空间").first()).toBeVisible();
   });
 });

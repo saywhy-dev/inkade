@@ -205,7 +205,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(page.getByTestId("daily-focus-rail")).toContainText(`优先验证微脉冲降级-${suffix}`);
 
     // 6) Navigate from Quiet Triage Strip to Unified Linear Inbox -> Approval + Undo & Conflict Radar
-    await page.getByTestId("daily-quiet-triage-strip").getByRole("button", { name: "去 Inbox 处理" }).click();
+    await page.getByTestId("daily-quiet-triage-strip").getByRole("button", { name: "去收件箱处理" }).click();
     await expect(page).toHaveURL(/\/inbox/);
 
     const approvalQueueRow = page
@@ -592,11 +592,11 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(page.getByText(taskTitle).first()).toBeVisible();
 
     await page.goto("/library");
-    await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "知识库", exact: true })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("Tasks Inbox");
 
     await page.goto("/inbox?tab=clips");
-    await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "收件箱", exact: true })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("Tasks Inbox");
     await expect(page.locator("aside")).not.toContainText("Tasks Inbox");
 

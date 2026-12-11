@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asDocumentId, asHighlightId, asWorkspaceId } from "@inkade/core";
 import type { ClipLookupResult, DocumentHighlight } from "@inkade/core/clipper-lite";
-import { initInkadeI18n } from "@inkade/i18n";
+import { InkadeI18nProvider, initInkadeI18n, zhCN } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import { act, createRef, type MutableRefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { jsonResponse } from "../../test-helpers/fixtures.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
+import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
 import { useSidePanelHighlights } from "./useSidePanelHighlights.ts";
 
 const HIGHLIGHT: DocumentHighlight = {
@@ -209,5 +211,39 @@ describe("@inkade/clipper side panel highlight note flush", () => {
     expect(useSidePanelStore.getState().noteDrafts[HIGHLIGHT.id]).toBe(
       "unsaved tail of the note",
     );
+  });
+
+  test("SidePanelHighlightsCard displays discussionsTitle and hides Locate/Drifted for anchorKind='document'", () => {
+    const docDiscussion: DocumentHighlight = {
+      ...HIGHLIGHT,
+      id: asHighlightId("hl_doc_panel"),
+      anchorKind: "document",
+      quote: "",
+      noteMarkdown: "General thoughts on this clip",
+    };
+
+    const markup = renderToStaticMarkup(
+      <InkadeI18nProvider>
+        <SidePanelHighlightsCard
+          busyHlId={null}
+          driftedHighlightIds={[docDiscussion.id]}
+          highlights={[docDiscussion, HIGHLIGHT]}
+          noteDrafts={{ [docDiscussion.id]: docDiscussion.noteMarkdown }}
+          noteSaveStates={{}}
+          onDelete={() => undefined}
+          onFlushNoteNow={() => undefined}
+          onLocate={() => undefined}
+          onNoteChange={() => undefined}
+          onUpdateColor={() => undefined}
+        />
+      </InkadeI18nProvider>,
+    );
+
+    expect(markup).toContain(zhCN.document.discussionsTitle);
+    expect(markup).toContain("Quoted sentence");
+    // Only the quote highlight renders the Locate-on-page button (not the document discussion).
+    const locateAttr = `aria-label="${zhCN.clipper.sidePanelLocateHighlight}"`;
+    expect(markup.split(locateAttr).length - 1).toBe(1);
+    expect(markup).not.toContain(zhCN.clipper.sidePanelHighlightDriftedBadge);
   });
 });

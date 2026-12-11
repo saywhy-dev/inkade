@@ -7,6 +7,7 @@ import {
   type RelatedDocumentHit,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
@@ -19,6 +20,7 @@ import {
   NativeInlineMarkdown,
   NativeRichText,
 } from "../components/native/index.ts";
+import { isDocumentDiscussionHighlight } from "../features/library/library-helpers.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
@@ -39,6 +41,7 @@ function HighlightAnnotationCard({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const swatch = theme.colors.highlights[hl.color] ?? theme.colors.highlights.amber;
   const isResolved = hl.status === "resolved";
+  const isDiscussion = isDocumentDiscussionHighlight(hl);
 
   return (
     <View
@@ -54,17 +57,36 @@ function HighlightAnnotationCard({
         },
       ]}
     >
-      <View
-        style={[
-          styles.quoteBox,
-          { backgroundColor: swatch.bg, borderRadius: theme.radii.control },
-        ]}
-      >
-        <View style={[styles.quoteSwatchDot, { backgroundColor: swatch.border }]} />
-        <View style={styles.quoteContent}>
-          <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+      {isDiscussion ? (
+        <View
+          testID={`annotation-discussion-badge-${hl.id}`}
+          style={[
+            styles.discussionHeader,
+            { backgroundColor: swatch.bg, borderRadius: theme.radii.control },
+          ]}
+        >
+          <ChatRoundDotsIcon size={15} color={swatch.border} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.discussionHeaderText, { color: theme.colors.foreground }]}
+          >
+            {t("document.discussionsTitle")}
+          </Text>
         </View>
-      </View>
+      ) : (
+        <View
+          style={[
+            styles.quoteBox,
+            { backgroundColor: swatch.bg, borderRadius: theme.radii.control },
+          ]}
+        >
+          <View style={[styles.quoteSwatchDot, { backgroundColor: swatch.border }]} />
+          <View style={styles.quoteContent}>
+            <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+          </View>
+        </View>
+      )}
 
       {hl.noteMarkdown.trim().length > 0 ? (
         <View style={styles.noteWrap}>
@@ -342,6 +364,15 @@ const styles = StyleSheet.create({
   similarityText: { fontSize: 13, lineHeight: 18, fontWeight: "600", marginTop: 2 },
   cardsGap: { gap: 12, paddingBottom: 8 },
   highlightCard: { padding: 12, gap: 10 },
+  discussionHeader: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  discussionHeaderText: { fontSize: 12.5, lineHeight: 16, fontWeight: "600" },
   quoteBox: {
     flexDirection: "row",
     alignItems: "flex-start",

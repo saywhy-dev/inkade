@@ -15,6 +15,7 @@ import {
   type DocumentHighlight,
   type DocumentId,
   type DocumentRecord,
+  type HighlightAnchorKind,
   type MobileCanvasHighlightSummary,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThreadBindingSummary,
@@ -57,15 +58,19 @@ export function toMobileCanvasDocumentRecord(state: MobileCanvasDocumentState): 
   return { ...base, kind: "article" };
 }
 
+export type MobileCanvasHighlightSummaryInput = MobileCanvasHighlightSummary & {
+  readonly anchorKind?: HighlightAnchorKind | undefined;
+};
+
 export function toMobileCanvasHighlights(
   documentId: DocumentId,
-  summaries: readonly MobileCanvasHighlightSummary[],
+  summaries: readonly MobileCanvasHighlightSummaryInput[],
 ): readonly DocumentHighlight[] {
   return summaries.map((item) => ({
     id: asHighlightId(item.id),
     workspaceId: CANVAS_WORKSPACE_ID,
     documentId,
-    anchorKind: "quote" as const,
+    anchorKind: item.anchorKind ?? ("quote" as const),
     quote: item.quote,
     prefixContext: "",
     suffixContext: "",
@@ -78,6 +83,12 @@ export function toMobileCanvasHighlights(
     createdAt: CANVAS_SYNTHETIC_EPOCH,
     updatedAt: CANVAS_SYNTHETIC_EPOCH,
   }));
+}
+
+export function filterQuoteHighlights(
+  highlights: readonly DocumentHighlight[],
+): readonly DocumentHighlight[] {
+  return highlights.filter((hl) => hl.anchorKind !== "document");
 }
 
 export function toMobileCanvasBindings(

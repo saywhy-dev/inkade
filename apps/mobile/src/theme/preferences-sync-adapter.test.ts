@@ -166,4 +166,66 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     expect(nextSnap?.updatedAt).toBeNull();
     expect(nextSnap?.pendingPatch).toBeNull();
   });
+
+  test("preserves reader.measure, layout.{enableWorkspaceTabs,weekStartDay,sendMessageKey}, and extended appearance fields losslessly across KV roundtrip", async () => {
+    const base = cloneDefaultUserPreferences();
+    const extendedAppearance = {
+      ...base.appearance,
+      uiSkinId: "modern-apple" as const,
+      hoverPeek: false,
+      typesetPreset: "relaxed" as const,
+      motionProfile: "reduced-pulse" as const,
+    };
+    const serverPrefs = {
+      ...base,
+      reader: {
+        ...base.reader,
+        measure: "88ch" as const,
+        fontFamily: "serif" as const,
+      },
+      layout: {
+        ...base.layout,
+        enableWorkspaceTabs: true,
+        weekStartDay: "sunday" as const,
+        sendMessageKey: "enter" as const,
+      },
+      appearance: extendedAppearance as typeof base.appearance,
+    };
+
+    const adapter = createMobilePreferencesStorageAdapter({
+      principalKey: "https://a.test|token|t_lossless|ws_1|usr_1",
+      readThemePrefs: readAllThemePrefs,
+      getPendingPatch: () => null,
+      applyRemoteThemePrefs: () => undefined,
+      clearLocallyOverriddenKeys: () => undefined,
+      onHydratedPendingPatch: () => undefined,
+      onFlushedSnapshot: () => undefined,
+      onPrincipalReset: () => undefined,
+    });
+
+    await adapter.writeLocal({
+      preferences: serverPrefs,
+      updatedAt: "2026-12-09T09:00:00.000Z",
+      pendingPatch: null,
+    });
+
+    // Subsequent mobile-local edit on accent must not strip non-mobile or extended Web keys.
+    persistMergedPendingPreferencesPatch({ appearance: { accentPreset: "sage" } });
+
+    const meta = readMobilePreferencesSyncMeta();
+    expect(meta?.preferences.reader.measure).toBe("88ch");
+    expect(meta?.preferences.layout.enableWorkspaceTabs).toBe(true);
+    expect(meta?.preferences.layout.weekStartDay).toBe("sunday");
+    expect(meta?.preferences.layout.sendMessageKey).toBe("enter");
+    expect((meta?.preferences.appearance as Record<string, unknown>).hoverPeek).toBe(false);
+    expect((meta?.preferences.appearance as Record<string, unknown>).typesetPreset).toBe("relaxed");
+    expect((meta?.preferences.appearance as Record<string, unknown>).motionProfile).toBe("reduced-pulse");
+
+    const localSnap = await adapter.readLocal();
+    expect(localSnap?.preferences.reader.measure).toBe("88ch");
+    expect(localSnap?.preferences.layout.enableWorkspaceTabs).toBe(true);
+    expect(localSnap?.preferences.layout.weekStartDay).toBe("sunday");
+    expect(localSnap?.preferences.layout.sendMessageKey).toBe("enter");
+    expect((localSnap?.preferences.appearance as Record<string, unknown>).hoverPeek).toBe(false);
+  });
 });

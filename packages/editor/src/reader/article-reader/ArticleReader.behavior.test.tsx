@@ -284,7 +284,7 @@ describe("ArticleReader scroll hijack regression guard", () => {
     ).not.toBeNull();
   });
 
-  it("keeps mobile collapsible marginalia below 768px and hides top drawer bar", async () => {
+  it("uses top drawer trigger and inline popover below 768px with zero bottom marginalia block", async () => {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       value: () => ({
@@ -293,6 +293,18 @@ describe("ArticleReader scroll hijack regression guard", () => {
         addEventListener: () => {},
         removeEventListener: () => {},
       }),
+    });
+    Object.defineProperty(window.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value(this: HTMLElement) {
+        if (this.getAttribute("data-slot") === "document-canvas") {
+          return { left: 0, top: 0, right: 390, bottom: 700, width: 390, height: 700, x: 0, y: 0, toJSON() {} };
+        }
+        if (this.hasAttribute("data-highlight-id")) {
+          return { left: 24, top: 140, right: 184, bottom: 162, width: 160, height: 22, x: 24, y: 140, toJSON() {} };
+        }
+        return { left: 0, top: 0, right: 390, bottom: 500, width: 390, height: 500, x: 0, y: 0, toJSON() {} };
+      },
     });
     const mountNode = domEnv?.container;
     if (!mountNode) throw new Error("missing container");
@@ -307,7 +319,26 @@ describe("ArticleReader scroll hijack regression guard", () => {
       await Promise.resolve();
     });
 
-    expect(document.querySelector('[data-testid="reader-mobile-marginalia"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="reader-top-marginalia-trigger"]')).toBeNull();
+    expect(document.querySelector('[data-testid="reader-mobile-marginalia"]')).toBeNull();
+    const topTrigger = document.querySelector<HTMLButtonElement>('[data-testid="reader-top-marginalia-trigger"]');
+    expect(topTrigger).not.toBeNull();
+    expect(document.querySelector('[data-testid="marginalia-inline-badge-hl_1"]')).not.toBeNull();
+
+    const markEl = document.querySelector<HTMLElement>('mark[data-highlight-id="hl_1"]');
+    await act(async () => {
+      markEl?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-testid="marginalia-inline-popover"]')).not.toBeNull();
+
+    await act(async () => {
+      topTrigger?.click();
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector(
+        '[role="dialog"]:not([data-testid="marginalia-inline-popover"]) [data-marginalia-highlight-id="hl_1"]',
+      ),
+    ).not.toBeNull();
   });
 });

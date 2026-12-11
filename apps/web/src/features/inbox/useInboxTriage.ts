@@ -150,26 +150,23 @@ function useInboxDerivedQueue(params: {
   return { unifiedItems, snoozedItems, tabCounts, activeTab, filteredItems, selectedItem };
 }
 
-function useInboxFilterControllerBinding(urlState: InboxViewProps["urlState"]) {
-  const initialFilterParam = useMemo(() => {
-    if (urlState && "filter" in urlState && typeof urlState.filter === "string") return urlState.filter;
-    if (typeof window !== "undefined") return new URLSearchParams(window.location.search).get("filter") ?? undefined;
-    return undefined;
-  }, [urlState]);
-  const [localFilterParam, setLocalFilterParam] = useState<string | undefined>(() => initialFilterParam);
-  const activeFilterParam =
-    urlState && "filter" in urlState && typeof urlState.filter === "string"
-      ? urlState.filter
-      : localFilterParam;
-  const handleFilterUrlPatch = useCallback((patch: { readonly filter: string | undefined }) => {
-    setLocalFilterParam(patch.filter);
-    if (typeof window !== "undefined" && typeof window.history?.replaceState === "function") {
-      const nextUrl = new URL(window.location.href);
-      if (patch.filter) nextUrl.searchParams.set("filter", patch.filter);
-      else nextUrl.searchParams.delete("filter");
-      window.history.replaceState(window.history.state, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
-    }
-  }, []);
+function useInboxFilterControllerBinding(
+  urlState: InboxViewProps["urlState"],
+  onUrlStateChange: InboxViewProps["onUrlStateChange"],
+) {
+  const isUrlControlled = Boolean(onUrlStateChange);
+  const [localFilterParam, setLocalFilterParam] = useState<string | undefined>(() => urlState?.filter);
+  const activeFilterParam = isUrlControlled ? urlState?.filter : localFilterParam;
+  const handleFilterUrlPatch = useCallback(
+    (patch: { readonly filter: string | undefined }) => {
+      if (isUrlControlled) {
+        onUrlStateChange?.({ filter: patch.filter });
+        return;
+      }
+      setLocalFilterParam(patch.filter);
+    },
+    [isUrlControlled, onUrlStateChange],
+  );
   return useInboxFilterController({
     isUrlControlled: true,
     filterParam: activeFilterParam,
@@ -311,7 +308,7 @@ export function useInboxTriage({
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
   /** Real unread-only toggle: an independent projection, never a tab swap. */
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const filterController = useInboxFilterControllerBinding(urlState);
+  const filterController = useInboxFilterControllerBinding(urlState, onUrlStateChange);
   const { filterRules, setFilterRules } = filterController;
 
   const queue = useInboxDerivedQueue({

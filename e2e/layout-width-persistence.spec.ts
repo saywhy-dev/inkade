@@ -24,7 +24,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     // --- /tasks header & body width stability across List -> Board -> Agenda ---
     await page.goto("/tasks");
     const tasksHeader = page.getByTestId("tasks-header");
-    const tasksTitle = tasksHeader.getByRole("heading", { name: "全局待办中心" });
+    const tasksTitle = tasksHeader.getByRole("heading", { name: "待办" });
     const tasksBody = page.getByTestId("tasks-body-container");
     await expect(tasksHeader).toBeVisible();
     await expect(tasksBody).toBeVisible();
@@ -173,7 +173,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     ).toBeVisible();
 
     // Navigate away to clean /library and back via sidebar link -> still remembers Tasks preferences!
-    await page.locator("aside").getByRole("link", { name: /Library/i }).first().click();
+    await page.locator("aside").getByRole("link", { name: /知识库/ }).first().click();
     await expect(page).toHaveURL(/\/library/);
     await page.locator("aside").getByRole("link", { name: /待办/i }).first().click();
     await expect(
@@ -270,7 +270,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
 
     const panel = page.getByTestId("typography-popover-panel");
     await expect(panel).toBeVisible();
-    await panel.getByRole("button", { name: "全宽铺满", exact: true }).click();
+    await panel.getByRole("button", { name: "全宽画布", exact: true }).click();
 
     const fullHost = page.locator('[data-measure="full"]').first();
     await expect(fullHost).toBeVisible();

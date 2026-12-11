@@ -605,7 +605,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       clientWidth: el.clientWidth,
     }));
     expect(popupMetrics.scrollWidth).toBeLessThanOrEqual(popupMetrics.clientWidth + 1);
-    for (const measureLabel of ["65ch 窄版", "72ch 标准", "88ch 宽版", "全宽铺满"]) {
+    for (const measureLabel of ["专注窄栏 (672px)", "标准阅读 (768px)", "宽幅文档 (960px)", "全宽画布"]) {
       const btn = prefsPanel.getByRole("button", { name: measureLabel });
       await expect(btn).toBeVisible();
       const btnBox = await btn.boundingBox();
