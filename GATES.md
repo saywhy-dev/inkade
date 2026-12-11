@@ -4,72 +4,72 @@ OWNS: docs/ENTERPRISE-KERNEL-V2-PLAN.md, GATES.md, package.json, tsconfig.base.j
 
 Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enable noImplicitReturns, add 8 permanent static gates + inkade-arch/no-memory-pagination wired into check:static, and prove every new gate fails on live-repo negative injection before starting M1.
 
-- [ ] M0-G0: gate ledger conforms to strict unlazy lint rules
+- [x] M0-G0: gate ledger conforms to strict unlazy lint rules
   CHECK: node /Users/euanguo/.agents/skills/unlazy/scripts/gate-lint.mjs --strict GATES.md
   EXPECT: LINT OK
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=d651bffb9b8cf0aeda875a153552093a731cd88828bdb4aeaf9ef61013369af3; exit=0; EXPECT=matched; output-sha256=48630b7361dd44ee870917b12c3d19b9d7bdea738aaca16bb04d4cab83b772d2; output-bytes=8; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G1: plan v3.0 frozen in repo with Kill List baseline ledger on clean worktree rooted at main
+- [x] M0-G1: plan v3.0 frozen in repo with Kill List baseline ledger on clean worktree rooted at main
   CHECK: bun -e 'import { spawnSync } from "node:child_process"; import { readFileSync } from "node:fs"; const br = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim(); const anc = spawnSync("git", ["merge-base", "--is-ancestor", "8c6d5e06", "HEAD"]).status; const plan = readFileSync("docs/ENTERPRISE-KERNEL-V2-PLAN.md", "utf8"); const base = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m0-kill-list-baseline.log", "utf8"); if (br !== "arch/enterprise-kernel-v2" || anc !== 0 || !plan.includes("FINAL v3.0") || !plan.includes("M0 基线实测") || !base.includes("BASELINE_CAPTURED")) process.exit(1); console.log("M0_G1_PLAN_BASELINE_VERIFIED");'
   EXPECT: M0_G1_PLAN_BASELINE_VERIFIED
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=33316b0320c01aba63110415cea9d102de7a7e6a00d00352be102bc3ffaf14b7; exit=0; EXPECT=matched; output-sha256=5a004bebc94cecaa1196072c000cb99a8ff9400b2148ae79e5391de2a5059cd1; output-bytes=29; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G2: server verify-e2e tsconfig is split and tsconfig.base enables noImplicitReturns and noFallthroughCasesInSwitch
+- [x] M0-G2: server verify-e2e tsconfig is split and tsconfig.base enables noImplicitReturns and noFallthroughCasesInSwitch
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const base = JSON.parse(readFileSync("tsconfig.base.json", "utf8")); const srv = JSON.parse(readFileSync("apps/server/tsconfig.json", "utf8")); const ver = JSON.parse(readFileSync("apps/server/tsconfig.verify.json", "utf8")); const ok = base.compilerOptions.noImplicitReturns === true && base.compilerOptions.noFallthroughCasesInSwitch === true && Array.isArray(srv.exclude) && srv.exclude.includes("src/verify-e2e.ts") && Array.isArray(ver.include) && ver.include.includes("src/verify-e2e.ts"); if (!ok) process.exit(1); console.log("M0_G2_TSCONFIG_SPLIT_VERIFIED");'
   EXPECT: M0_G2_TSCONFIG_SPLIT_VERIFIED
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=9707ae81d1de473e11b50935d53229b571a7ca01ab66c98f2554f89ef0198e8c; exit=0; EXPECT=matched; output-sha256=e51958881bd77e4c427ecb055ad26e4f36c3814254b3935c12ed19b343a0ec43; output-bytes=30; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G3: patched run-mutation-tests fails closed on missing targets and unmatched protected mutate paths
+- [x] M0-G3: patched run-mutation-tests fails closed on missing targets and unmatched protected mutate paths
   CHECK: bun test scripts/static-guardrails.test.ts --test-name-pattern "mutation"
   EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=6292695f4a0c50d21728f86fd38b466082a30d76ccb496ed120571ebcddc4666; exit=0; EXPECT=matched; output-sha256=2382ccbca735478134fe1ec34d2eeaf980db0d7c55101eae4dfde2d605571ae0; output-bytes=2085; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G4: patched check-coverage-ratchet enforces requireInstrumentedFiles per bucket
+- [x] M0-G4: patched check-coverage-ratchet enforces requireInstrumentedFiles per bucket
   CHECK: bun test scripts/static-guardrails.test.ts --test-name-pattern "coverage-ratchet"
   EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=af0bf6efc393fb8f8fe03a0bc98692202bf82c18e8025c7b28efcfd684948e69; exit=0; EXPECT=matched; output-sha256=0363a8508d4ecfb3de09bc4642b820a9a1af9d41e2334ffdedcc3413d760fd44; output-bytes=816; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G5: patched check-code-health enforces no ceiling increase against main
+- [x] M0-G5: patched check-code-health enforces no ceiling increase against main
   CHECK: bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
   EXPECT: ceiling increase check passed
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=a9dc29698e9dc13078e7162697cf98325d95360f007b460ed3d060ca59d1fefa; exit=0; EXPECT=matched; output-sha256=b827ca51a1b2405ea5469aba02020853c4c54a246e3f24499e4f3db5bf99a2e0; output-bytes=5028; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G6: patched check-i18n excludes test files from dynamicPrefixes and remains symmetric
+- [x] M0-G6: patched check-i18n excludes test files from dynamicPrefixes and remains symmetric
   CHECK: bun run check:i18n
   EXPECT: 0 unused keys
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=60b6f384e4656661d64a5230b78100f3dd1991729a08e1709e7d729cc4a63f00; exit=0; EXPECT=matched; output-sha256=edf5e62892bf0161c3579dc9332d1f720a5d260720cf0b52d5bce812a08ef59b; output-bytes=124; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G7: patched check-mcp-ssot enforces tool cap, schema bounds, Id param coverage, and fail-closed ID_PREFIXES lookup
+- [x] M0-G7: patched check-mcp-ssot enforces tool cap, schema bounds, Id param coverage, and fail-closed ID_PREFIXES lookup
   CHECK: bun run check:mcp-ssot
   EXPECT: check:mcp-ssot passed
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=deb5c4bd688fcc2e23c68ef114cc9992a46cdeb5912bfb636dade2ca08307c8e; exit=0; EXPECT=matched; output-sha256=06ac09de05d45fa410606c8cba5eff83f1827a148c877662648a4ea795fbe767; output-bytes=118; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G8: all 8 new permanent static gates are wired into check:static and the full 19-gate static suite succeeds
+- [x] M0-G8: all 8 new permanent static gates are wired into check:static and the full 19-gate static suite succeeds
   CHECK: bun run check:static
   EXPECT: [check:static] all 19 static gates completed
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=7b69220f572b55e52ebe87e4040d05ed271a994c255ee0e00ec19339f42bada4; exit=0; EXPECT=matched; output-sha256=8a64046ce301ac8493c6bb1df03617dee2c0df958a55f204dba29d35639237f0; output-bytes=725; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G9: ESLint inkade-arch/no-memory-pagination rule is active and full uncached workspace lint succeeds
+- [x] M0-G9: ESLint inkade-arch/no-memory-pagination rule is active and full uncached workspace lint succeeds
   CHECK: bun run lint && bun -e 'console.log("M0_G9_WORKSPACE_LINT_CLEAN")'
   EXPECT: M0_G9_WORKSPACE_LINT_CLEAN
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=df026493b8a17991e49b13da9128d65261ffbc0c1db0fffd05bef5e2bcb0a5c3; exit=0; EXPECT=matched; output-sha256=5155c85da2a09552ce712000d8cd2260301b15e4343d7e10c81e74e195d7de44; output-bytes=58; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G10: guardrail, i18n, architecture ESLint, and new M0 gate unit and negative-control test suites succeed
+- [x] M0-G10: guardrail, i18n, architecture ESLint, and new M0 gate unit and negative-control test suites succeed
   CHECK: bun test scripts/static-guardrails.test.ts scripts/check-i18n.test.ts scripts/eslint-plugin-inkade-architecture.test.ts scripts/m0-structural-gates.test.ts scripts/m0-db-serializer-gates.test.ts
   EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4dcf6bcd202a519e639ac85300510338b2c54a5225544f716f563b4b79f3bab5; exit=0; EXPECT=matched; output-sha256=0409599a0c3ac77063eb6761c888a6f54304c4cc3a7ac739fdfa5ce557714aed; output-bytes=18891; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G11: live-repo negative-injection logs prove all 8 new static gates and no-memory-pagination fail on injected violations and pass after revert
+- [x] M0-G11: live-repo negative-injection logs prove all 8 new static gates and no-memory-pagination fail on injected violations and pass after revert
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const dir = "/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m0-neg-inject"; const gates = ["check-production-wiring", "check-ownership", "check-serializers", "check-persisted-shape", "check-gate-integrity", "check-orphans", "check-fts-schema", "check-tag-sites", "no-memory-pagination"]; for (const g of gates) { const failLog = readFileSync(`${dir}/${g}.fail.log`, "utf8"); const passLog = readFileSync(`${dir}/${g}.pass.log`, "utf8"); if (!failLog.includes("EXIT_CODE=1") || !passLog.includes("EXIT_CODE=0")) { console.error("Missing negative-control proof for", g); process.exit(1); } } console.log("M0_G11_ALL_NEGATIVE_CONTROLS_VERIFIED");'
   EXPECT: M0_G11_ALL_NEGATIVE_CONTROLS_VERIFIED
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=abaaa10bfdc6db3abd3fad1d74c5130c49ad65b665c0656b97783e6040dec9fb; exit=0; EXPECT=matched; output-sha256=669928a1f35230375131684eb19d7185ecb0e4f7a7733a4155b15f17469198ff; output-bytes=38; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G12: full-repo typecheck and isolated verify-e2e tsconfig both succeed under noImplicitReturns
+- [x] M0-G12: full-repo typecheck and isolated verify-e2e tsconfig both succeed under noImplicitReturns
   CHECK: bun run typecheck && bunx tsc -p apps/server/tsconfig.verify.json --noEmit
   EXPECT: [typecheck] completed
-  EVIDENCE: pending
+  EVIDENCE: automatic-evidence=v1; definition-sha256=7d50b7c89eefbc9e4424cf330434159370b0370354fb833a03f48a53a836d5db; exit=0; EXPECT=matched; output-sha256=3ba4ec12d97210c013f2f74072803e99ead955a7a2d6bb461f159ddbfd52785e; output-bytes=141; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
 
-- [ ] M0-G13: worktree working tree is clean after M0 commits and contains no unauthorized extra process docs
-  CHECK: bun -e 'import { spawnSync } from "node:child_process"; import { existsSync } from "node:fs"; const st = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8" }); if (st.status !== 0 || st.stdout.trim() !== "") { console.error("Dirty tree:\n" + st.stdout); process.exit(1); } if (existsSync("docs/z2o")) { console.error("Forbidden docs/z2o present"); process.exit(1); } console.log("M0_G13_CLEAN_TREE_VERIFIED");'
+- [ ] M0-G13: worktree working tree is clean after M0 commits and only GATES.md and docs/ENTERPRISE-KERNEL-V2-PLAN.md are added/touched in docs or markdown since 8c6d5e06
+  CHECK: bun -e 'import { spawnSync } from "node:child_process"; const st = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8" }); if (st.status !== 0 || st.stdout.trim() !== "") { console.error("Dirty tree:\n" + st.stdout); process.exit(1); } const df = spawnSync("git", ["diff", "--name-only", "8c6d5e06..HEAD", "--", "docs/", "*.md"], { encoding: "utf8" }); const files = df.stdout.trim().split(/\r?\n/).filter(Boolean).sort(); if (df.status !== 0 || JSON.stringify(files) !== JSON.stringify(["GATES.md", "docs/ENTERPRISE-KERNEL-V2-PLAN.md"])) { console.error("Unexpected docs diff:", files); process.exit(1); } console.log("M0_G13_CLEAN_TREE_VERIFIED");'
   EXPECT: M0_G13_CLEAN_TREE_VERIFIED
   EVIDENCE: pending
