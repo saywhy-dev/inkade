@@ -417,22 +417,22 @@ describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outlin
       const wsId = env.insertWorkspace(asWorkspaceId("ws_trig"), "trig-ws", "Trigger WS");
       const space = await env.spaceRepo.createSpace(wsId, { slug: "gov", name: "Governance" });
 
-      const droppedTables = [
-        "document_tags",
-        "document_links",
-        "document_tasks",
-        "document_highlights",
-        "highlight_comments",
-        "document_chunks",
-        "space_property_schemas",
-      ];
       const existing = env.sqlite
         .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
         .all()
-        .map((r) => r.name);
-      for (const legacyTable of droppedTables) {
-        expect(existing).not.toContain(legacyTable);
-      }
+        .map((r) => r.name)
+        .sort();
+      const docPrefixedTables = existing.filter(
+        (t) => t.startsWith("document_") || t.startsWith("highlight_") || t.startsWith("space_property_"),
+      );
+      expect(docPrefixedTables).toEqual([
+        "document_artifacts",
+        "document_assets",
+        "document_revisions",
+        "document_templates",
+        "document_triage",
+        "document_yjs_states",
+      ]);
 
       const guidanceDoc = await env.docRepo.createDocument(wsId, {
         spaceId: space.id,

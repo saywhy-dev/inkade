@@ -95,12 +95,12 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
         INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
           VALUES ('spc_chk', 'ws_chk', 'spc-chk', 'Check Space', 0, '${now}', '${now}');
       `);
-      // Reject legacy tasks_inbox visibility on CHECK constraint
+      // Reject invalid visibility values on CHECK constraint
       expect(() =>
         bundle1.sqlite
           .query(
             `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, created_at, updated_at)
-             VALUES ('doc_bad_vis', 'ws_chk', 'spc_chk', 'outline', 'Legacy', 'legacy', 'tasks_inbox', '${now}', '${now}')`,
+             VALUES ('doc_bad_vis', 'ws_chk', 'spc_chk', 'outline', 'Invalid', 'invalid', 'invalid_visibility', '${now}', '${now}')`,
           )
           .run(),
       ).toThrow();

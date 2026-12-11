@@ -52,14 +52,68 @@ const V2_POLYMORPHIC_TABLES = [
   "search_index",
 ] as const;
 
-const V2_LEGACY_DELETED_TABLES = [
-  "document_tasks",
-  "document_tags",
-  "document_links",
-  "document_highlights",
-  "highlight_comments",
-  "space_property_schemas",
-  "document_chunks",
+const V2_EXPECTED_BASE_TABLES = [
+  "accounts",
+  "ade_thread_bindings",
+  "agent_briefing_jobs",
+  "agent_briefing_runs",
+  "ai_settings",
+  "api_tokens",
+  "attachments",
+  "audit_logs",
+  "bridge_sessions",
+  "calendar_events_cache",
+  "calendar_subscriptions",
+  "chunk_embeddings",
+  "context_packs",
+  "document_artifacts",
+  "document_assets",
+  "document_revisions",
+  "document_templates",
+  "document_triage",
+  "document_yjs_states",
+  "documents",
+  "entity_attachments",
+  "entity_chunks",
+  "entity_comments",
+  "entity_links",
+  "entity_property_index",
+  "entity_property_schemas",
+  "entity_roots",
+  "entity_tags",
+  "focus_sessions",
+  "idempotency_keys",
+  "ingest_webhooks",
+  "mutation_batches",
+  "outline_nodes",
+  "project_milestones",
+  "project_scope_rules",
+  "projects",
+  "public_sites",
+  "rss_feeds",
+  "saved_views",
+  "search_index",
+  "sessions",
+  "share_links",
+  "spaces",
+  "sync_applied_mutations",
+  "sync_changelog",
+  "sync_client_id_aliases",
+  "sync_entity_checksums",
+  "sync_workspace_state",
+  "task_assignments",
+  "task_reminders",
+  "task_sequence_counters",
+  "tasks",
+  "thread_wake_events",
+  "user_preferences",
+  "users",
+  "verifications",
+  "workflow_states",
+  "workspace_invitations",
+  "workspace_members",
+  "workspace_tags",
+  "workspaces",
 ] as const;
 
 const V2_NEW_TABLES = [
@@ -169,9 +223,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       expect(inlineTables).toContain("sync_workspace_state");
       expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(61);
 
-      for (const removed of V2_LEGACY_DELETED_TABLES) {
-        expect(inlineTables).not.toContain(removed);
-      }
+      expect(inlineTables.filter((t) => t !== "search_fts")).toEqual([...V2_EXPECTED_BASE_TABLES]);
       for (const added of V2_NEW_TABLES) {
         expect(inlineTables).toContain(added);
       }

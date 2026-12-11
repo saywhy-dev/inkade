@@ -115,3 +115,51 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun run test:mutation -- --mutate packages/core/src/scope.ts,packages/core/src/filter-rules.ts,packages/core/src/agent-control.ts,packages/core/src/guidance.ts,packages/core/src/entity-registry.ts && bun run check:gate-integrity
   EXPECT: [check:gate-integrity] PASS
   EVIDENCE: automatic-evidence=v1; definition-sha256=e93a21ffb544e4f918afd96d0185bf4e8a1e8d44cae16cb64b955515d43cc63a; exit=0; EXPECT=matched; output-sha256=dbccd27a70ff60d7443c313d3b6e8bb58b3a4cb804f607454aa4ba4ad675be1c; output-bytes=1693; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+
+## M2 · @inkade/db Single Baseline, entity_roots, Generic Cross-Cutting & First-Class Repos
+
+- [x] M2-G1: single baseline SQLite migrations (0000_enterprise_kernel + 0001_fts5) match migrations-inline and include entity_roots, tasks, projects, workflow_states, task_sequence_counters, task_assignments, search_index, and guidance trust triggers
+  CHECK: bun -e 'import { Database } from "bun:sqlite"; import { readdirSync, readFileSync } from "node:fs"; const files = readdirSync("packages/db/drizzle").filter(f => f.endsWith(".sql")).sort(); if (JSON.stringify(files) !== JSON.stringify(["0000_enterprise_kernel.sql", "0001_fts5.sql"])) { console.error("Unexpected migrations:", files); process.exit(1); } const db = new Database(":memory:"); db.exec("PRAGMA foreign_keys = ON;"); for (const f of files) { for (const stmt of readFileSync("packages/db/drizzle/" + f, "utf8").split("--> statement-breakpoint")) { if (stmt.trim()) db.exec(stmt); } } const tables = new Set(db.query("SELECT name FROM sqlite_master WHERE type = \x27table\x27").all().map(r => r.name)); const triggers = new Set(db.query("SELECT name FROM sqlite_master WHERE type = \x27trigger\x27").all().map(r => r.name)); const reqTables = ["entity_roots", "workflow_states", "task_sequence_counters", "projects", "project_milestones", "tasks", "task_reminders", "focus_sessions", "task_assignments", "entity_tags", "entity_links", "entity_comments", "entity_attachments", "entity_property_schemas", "entity_property_index", "entity_chunks", "search_index", "search_fts", "sync_workspace_state"]; const banned = ["document_tasks", "document_tags", "document_links", "document_highlights", "highlight_comments", "space_property_schemas", "document_chunks"]; for (const t of reqTables) if (!tables.has(t)) { console.error("Missing table:", t); process.exit(1); } for (const b of banned) if (tables.has(b)) { console.error("Banned legacy table present:", b); process.exit(1); } if (!triggers.has("trg_spaces_guidance_trust_insert") || !triggers.has("trg_projects_guidance_trust_insert")) { console.error("Missing guidance trust triggers:", [...triggers]); process.exit(1); } console.log("M2_G1_SINGLE_BASELINE_VERIFIED tables=" + tables.size + " triggers=" + triggers.size);'
+  EXPECT: M2_G1_SINGLE_BASELINE_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4d7399f16460725cd9835e5ef5b66b5fcd5d4ca60a165bc883be1010d1ed7449; exit=0; EXPECT=matched; output-sha256=7ac45647a38268ccbd42fbf69479fe95e7a38e442b345e96276c3555cfb213ff; output-bytes=52; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G2: zero legacy tables, legacy symbols, or deleted helper/repo files remain inside packages/db
+  CHECK: bun -e 'import { existsSync } from "node:fs"; import { spawnSync } from "node:child_process"; const bannedFiles = ["packages/db/src/repositories/sqlite/task-sync-helpers.ts", "packages/db/src/repositories/sqlite/highlights.ts", "packages/db/src/repositories/sqlite/highlight-comments.ts", "packages/db/src/repositories/sqlite/links.ts", "packages/db/src/repositories/sqlite/property-schema.repo.ts", "packages/db/src/repositories/sqlite/helpers.ts"]; for (const f of bannedFiles) if (existsSync(f)) { console.error("Banned file exists:", f); process.exit(1); } const rg = spawnSync("rg", ["-n", "-e", "\\bdocument_tasks\\b", "-e", "\\bdocument_tags\\b", "-e", "\\bdocument_links\\b", "-e", "\\bdocument_highlights\\b", "-e", "\\bhighlight_comments\\b", "-e", "\\bspace_property_schemas\\b", "-e", "\\bdocument_chunks\\b", "-e", "tasks_inbox", "-e", "\\ballowedKinds\\b", "-e", "taskScheduledDate", "-e", "taskSpawnedNextNodeId", "packages/db/src/", "packages/db/drizzle/"], { encoding: "utf8" }); if (rg.status === 0 && rg.stdout.trim().length > 0) { console.error("Legacy matches:\n" + rg.stdout); process.exit(1); } console.log("M2_G2_DB_ZERO_LEGACY_VERIFIED");'
+  EXPECT: M2_G2_DB_ZERO_LEGACY_VERIFIED
+  EVIDENCE: automatic-evidence=v1; definition-sha256=27c8fb1e5f78df3fbaad7c07bf3f26c3694a797a7a2caf6dd744583313dddab9; exit=0; EXPECT=matched; output-sha256=5720542d8d6725a02eb1d1f303d85b86935636192b435762a66f6dbc2dcb1f60; output-bytes=30; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G3: check:orphans passes in v2 mode proving composite entity_roots FK cascade on all 9 polymorphic tables
+  CHECK: bun run check:orphans
+  EXPECT: [check:orphans] PASS (phase=v2
+  EVIDENCE: automatic-evidence=v1; definition-sha256=4fc4b8db4fc30275012ee0066d52e8e8ae531e8a0739eeae00b57c5983e9e9fb; exit=0; EXPECT=matched; output-sha256=311d8583efc24f951d50afded59ae66d3969013ac6fda3e8438f251e31eae4d7; output-bytes=296; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G4: check:fts-schema and check:tag-sites pass cleanly on v2 schema
+  CHECK: bun run check:fts-schema && bun run check:tag-sites
+  EXPECT: [check:tag-sites] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=b9e68e9fcca5267305450bd1d96a1a426391778869350a84921c97cef37d862d; exit=0; EXPECT=matched; output-sha256=c03576c2f70f0b495c7ccd76cb0bb99f9a736897f1cae135224ea6696d2e24ed; output-bytes=231; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G5: @inkade/core and @inkade/db pass TypeScript typecheck cleanly
+  CHECK: bun run --filter @inkade/core --filter @inkade/db typecheck && bun -e 'console.log("M2_G5_CORE_DB_TYPECHECK_OK")'
+  EXPECT: M2_G5_CORE_DB_TYPECHECK_OK
+  EVIDENCE: automatic-evidence=v1; definition-sha256=16e25f5706117eca24f63cf1f299179282f62b8329a8c35c94e8b2106129b696; exit=0; EXPECT=matched; output-sha256=bba157cea52d6333d936c096a5af65fc0255d5ab5432683422c556ef63bb5be9; output-bytes=111; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G6: all @inkade/db unit, migration, concurrency fuzz, and scope pushdown tests succeed
+  CHECK: bun test packages/db
+  EXPECT: /[1-9]\d* pass[\s\S]*0 fail/
+  EVIDENCE: automatic-evidence=v1; definition-sha256=281dbdd312aaf0a51097a061408716ad20fb997cb20de4ece7912eede8a35235; exit=0; EXPECT=matched; output-sha256=5eef073c6f9c0b7995380d0518f78775703d3dada73e47609879537b8f1eb668; output-bytes=20360; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G7: uncached lint on packages/core and packages/db passes and code-health ceilings have zero regression
+  CHECK: bun run lint -- packages/core packages/db && bun run scripts/check-code-health.ts --strict --assert-no-ceiling-increase --base-ref main
+  EXPECT: ceiling increase check passed
+  EVIDENCE: automatic-evidence=v1; definition-sha256=c6e3285f3b850328107afdba20034430b37397a578b1caeee8cc6a9c3537bc60; exit=0; EXPECT=matched; output-sha256=23ecb7f891ad75d9eea58e9a8f8488624d7132f29958bb7c2a0bb3755b5df093; output-bytes=5067; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G8: db mutation testing on scope-pushdown and task.repo passes and gate-integrity passes
+  CHECK: bun run test:mutation -- --mutate packages/db/src/repositories/sqlite/scope-pushdown.ts,packages/db/src/repositories/sqlite/task.repo.ts && bun run check:gate-integrity
+  EXPECT: [check:gate-integrity] PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=e8677eb71da72ec3db3ec29a53ba5df2a326477cd0cf5875584ea5fc9ead9f14; exit=0; EXPECT=matched; output-sha256=c60f78b9e2a4794c18a050f6fa610a45236fc0ffdb9e9408751fb1100f9b7f24; output-bytes=1025; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
+
+- [x] M2-G9: Independent Read-Only Audit #1 (G6) signed off with 0 P0 and 0 P1 findings
+  CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("/Users/euanguo/.bb/thread-storage/thr_3ihg34viav/m2-audit-1.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #1 missing PASS verdict"); process.exit(1); } console.log("M2_G9_AUDIT_1_PASS");'
+  EXPECT: M2_G9_AUDIT_1_PASS
+  EVIDENCE: automatic-evidence=v1; definition-sha256=6ca2808d02be19ae9a261b2096d3f17534a6e3c535514413dcab8e4d79459346; exit=0; EXPECT=matched; output-sha256=004736d24cd0a17095ca9dd960557f2410ca60f975cd6d3128792917e0cec7ff; output-bytes=19; shell=/bin/sh; cwd=/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-kernel-v2; path=204f9a3f3078/30 entries
