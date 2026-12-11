@@ -1,11 +1,11 @@
 import {
   InkadeError,
   isClientDeterministicId,
+  isInkadeError,
   sha256Hex,
   stripControlPlaneProperties,
   validatePropertiesAgainstSchema,
   type AttachmentId,
-  type DocumentId,
   type DocumentRecord,
   type IdPrefix,
   type ScopeTarget,
@@ -14,13 +14,9 @@ import {
   type SyncMutationOp,
   type WorkspaceId,
 } from "@inkade/core";
-import type {
-  AttachmentRepo,
-  EntityAttachmentRepo,
-  EntityPropertyRepo,
-  SpaceRepo,
-} from "@inkade/db";
+import type { EntityPropertyRepo, SpaceRepo } from "@inkade/db";
 import type { Principal } from "../../types.ts";
+import { assertCanBindExistingAttachment } from "../attachment-service.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
@@ -124,25 +120,49 @@ export async function resolveBlobOrInlineMarkdown(
 }
 
 export async function bindReferencedAttachments(
-  attachmentRepo: AttachmentRepo,
-  entityAttachmentRepo: EntityAttachmentRepo,
-  workspaceId: WorkspaceId,
-  spaceId: SpaceId,
+  deps: SyncPushServiceDeps,
+  principal: Principal,
+  doc: Pick<DocumentRecord, "id" | "spaceId" | "tags">,
   attachmentIds: readonly AttachmentId[] | undefined,
-  documentId: DocumentId,
 ): Promise<void> {
   if (!attachmentIds || attachmentIds.length === 0) {
     return;
   }
+  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  assertScope(
+    principal.scope,
+    "write",
+    { entityType: "attachment_meta", spaceId: doc.spaceId, tags: doc.tags },
+    allSpaces,
+  );
+  assertScope(
+    principal.scope,
+    "write",
+    { entityType: "entity_attachment", spaceId: doc.spaceId, tags: doc.tags },
+    allSpaces,
+  );
+
   const uniqueIds = new Set(attachmentIds);
   for (const attachmentId of uniqueIds) {
-    const existing = await attachmentRepo.getAttachmentById(workspaceId, attachmentId);
+    const existing = await deps.attachmentRepo.getAttachmentById(principal.workspaceId, attachmentId);
     if (!existing) continue;
-    const bindings = await entityAttachmentRepo.listBindingsForAttachment(workspaceId, attachmentId);
+    try {
+      await assertCanBindExistingAttachment(deps, principal, existing, allSpaces);
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        // Keep unreadable / cross-space / foreign orphan attachments indistinguishable from missing IDs.
+        continue;
+      }
+      throw err;
+    }
+    const bindings = await deps.entityAttachmentRepo.listBindingsForAttachment(
+      principal.workspaceId,
+      attachmentId,
+    );
     const conflict = bindings.find(
       (b) =>
         b.deletedAt === null &&
-        !(b.entityType === "document" && b.entityId === documentId),
+        !(b.entityType === "document" && b.entityId === doc.id),
     );
     if (conflict) {
       throw new InkadeError(
@@ -151,13 +171,13 @@ export async function bindReferencedAttachments(
       );
     }
     const alreadyBound = bindings.some(
-      (b) => b.entityType === "document" && b.entityId === documentId && b.deletedAt === null,
+      (b) => b.entityType === "document" && b.entityId === doc.id && b.deletedAt === null,
     );
     if (!alreadyBound) {
-      await entityAttachmentRepo.bindEntityAttachment(workspaceId, {
-        spaceId,
+      await deps.entityAttachmentRepo.bindEntityAttachment(principal.workspaceId, {
+        spaceId: doc.spaceId,
         entityType: "document",
-        entityId: documentId,
+        entityId: doc.id,
         attachmentId,
         role: "inline",
       });

@@ -261,6 +261,7 @@ export const attachments = sqliteTable(
     extractionStatus: text("extraction_status", { enum: ATTACHMENT_EXTRACTION_STATUSES })
       .notNull()
       .default("none"),
+    uploadedByActorKey: text("uploaded_by_actor_key"),
     createdAt: text("created_at").notNull(),
   },
   (table) => [index("idx_attachments_workspace_sha").on(table.workspaceId, table.sha256)],

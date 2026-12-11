@@ -203,22 +203,24 @@ export class SqliteEntityAttachmentRepo implements EntityAttachmentRepo {
   listBindingsForAttachment(
     workspaceId: WorkspaceId,
     attachmentId: AttachmentId,
+    options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<readonly EntityAttachmentRecord[]> {
-    return syncToPromise(() =>
-      this.ctx.db
+    return syncToPromise(() => {
+      const conditions = [
+        eq(entityAttachments.workspaceId, workspaceId),
+        eq(entityAttachments.attachmentId, attachmentId),
+      ];
+      if (!options?.includeDeleted) {
+        conditions.push(isNull(entityAttachments.deletedAt));
+      }
+      return this.ctx.db
         .select()
         .from(entityAttachments)
-        .where(
-          and(
-            eq(entityAttachments.workspaceId, workspaceId),
-            eq(entityAttachments.attachmentId, attachmentId),
-            isNull(entityAttachments.deletedAt),
-          ),
-        )
+        .where(and(...conditions))
         .orderBy(asc(entityAttachments.createdAt), asc(entityAttachments.id))
         .all()
-        .map(mapEntityAttachmentRow),
-    );
+        .map(mapEntityAttachmentRow);
+    });
   }
 
   listAttachmentsByEntity(

@@ -225,6 +225,7 @@ export interface EntityAttachmentRepo {
   listBindingsForAttachment(
     workspaceId: WorkspaceId,
     attachmentId: AttachmentId,
+    options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<readonly EntityAttachmentRecord[]>;
   listAttachmentsByEntity(
     workspaceId: WorkspaceId,

@@ -2,8 +2,14 @@ import {
   createTaskInputSchema,
   ID_PREFIXES,
   InkadeError,
+  isInkadeError,
   updateTaskInputSchema,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type Space,
+  type SpaceId,
   type SyncMutationOp,
+  type TaskId,
   type TaskRecord,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
@@ -15,10 +21,10 @@ import {
   loadAuthorizedProject,
   loadAuthorizedTask,
 } from "../scope-guard.ts";
+import { resolveValidatedWorkflowState } from "../task/mutations.ts";
 import { reconcileTaskRecurrenceOnUpdate } from "../task/recurrence.ts";
 import {
   collectEffectiveCreateTags,
-  isWorkflowStateAllowedForTask,
   pickApplicableWorkflowState,
   pickMinimumTrustTier,
   resolveReporterId,
@@ -36,6 +42,97 @@ export type SyncTaskOp = Extract<
   { readonly kind: "task.create" | "task.update" | "task.delete" }
 >;
 
+async function validateTaskSyncRelations(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  targetSpaceId: SpaceId,
+  refs: {
+    readonly projectId: ProjectId | null | undefined;
+    readonly parentTaskId: TaskId | null | undefined;
+    readonly milestoneId: ProjectMilestoneId | null | undefined;
+  },
+): Promise<void> {
+  if (refs.projectId) {
+    const { project } = await loadAuthorizedProject(
+      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+      principal,
+      refs.projectId,
+      "read",
+      { allSpaces },
+    );
+    if (project.spaceId !== targetSpaceId) {
+      throw new InkadeError("VALIDATION_ERROR", "Task project must belong to the same space");
+    }
+  }
+  if (refs.parentTaskId) {
+    const { task: parent } = await loadAuthorizedTask(
+      { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
+      principal,
+      refs.parentTaskId,
+      "read",
+      { allSpaces },
+    );
+    if (parent.spaceId !== targetSpaceId) {
+      throw new InkadeError("VALIDATION_ERROR", "Parent task must belong to the same space");
+    }
+  }
+  if (refs.milestoneId) {
+    if (!refs.projectId) {
+      throw new InkadeError("VALIDATION_ERROR", "Cannot assign milestone without projectId");
+    }
+    const ms = await deps.projectRepo.getMilestoneById(principal.workspaceId, refs.milestoneId);
+    if (!ms) throw new InkadeError("NOT_FOUND", `Project milestone "${refs.milestoneId}" not found`);
+    if (ms.projectId !== refs.projectId) {
+      try {
+        await loadAuthorizedProject(
+          { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+          principal,
+          ms.projectId,
+          "read",
+          { allSpaces },
+        );
+      } catch (err) {
+        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+          throw new InkadeError("NOT_FOUND", `Project milestone "${refs.milestoneId}" not found`);
+        }
+        throw err;
+      }
+      throw new InkadeError("VALIDATION_ERROR", "Milestone belongs to a different project");
+    }
+  }
+}
+
+async function resolveTaskCreateStatusId(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  spaceId: SpaceId,
+  projectId: ProjectId | null,
+  explicitStatusId: TaskRecord["statusId"] | undefined,
+) {
+  if (explicitStatusId) {
+    await resolveValidatedWorkflowState(
+      deps,
+      principal,
+      allSpaces,
+      explicitStatusId,
+      spaceId,
+      projectId,
+      `Workflow state "${explicitStatusId}" is outside the target space/project scope`,
+    );
+    return explicitStatusId;
+  }
+  const defaultState = await pickApplicableWorkflowState(
+    deps.workflowStateRepo,
+    principal.workspaceId,
+    spaceId,
+    projectId,
+    ["unstarted", "backlog", "triage", "started"],
+  );
+  return defaultState?.id;
+}
+
 async function handleTaskCreate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -45,17 +142,12 @@ async function handleTaskCreate(
   assertNonEmptyWritePrincipal(principal, "create task");
   assertSyncDeterministicId(ID_PREFIXES.task, op.entityId, "task.create");
 
-  const existing = await deps.taskRepo.getTaskById(wsId, op.entityId);
-  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, wsId);
+  const [existing, allSpaces] = await Promise.all([
+    deps.taskRepo.getTaskById(wsId, op.entityId),
+    getAllWorkspaceSpaces(deps.spaceRepo, wsId),
+  ]);
   if (existing && existing.trashedAt === null) {
-    if (
-      !hasScopeAccess(
-        principal.scope,
-        "write",
-        { entityType: "task", spaceId: existing.spaceId, tags: existing.tags },
-        allSpaces,
-      )
-    ) {
+    if (!hasScopeAccess(principal.scope, "write", { entityType: "task", spaceId: existing.spaceId, tags: existing.tags }, allSpaces)) {
       throw new InkadeError("CONFLICT", `Task ID "${op.entityId}" conflicts with existing task`);
     }
     return {
@@ -69,61 +161,17 @@ async function handleTaskCreate(
   }
 
   const parsed = createTaskInputSchema.parse(op.input);
-  if (
-    !allSpaces.some((s) => s.id === parsed.spaceId) ||
-    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
-  ) {
+  if (!allSpaces.some((s) => s.id === parsed.spaceId) || !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
   const effectiveTags = collectEffectiveCreateTags(parsed.title, parsed.tags, parsed.parseQuickSyntax);
-  assertScope(
-    principal.scope,
-    "write",
-    { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags },
-    allSpaces,
-  );
-
-  if (parsed.projectId) {
-    const { project } = await loadAuthorizedProject(
-      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
-      principal,
-      parsed.projectId,
-      "read",
-      { allSpaces },
-    );
-    if (project.spaceId !== parsed.spaceId) {
-      throw new InkadeError("VALIDATION_ERROR", "Task project must belong to the same space");
-    }
-  }
-  if (parsed.parentTaskId) {
-    const { task: parent } = await loadAuthorizedTask(
-      { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
-      principal,
-      parsed.parentTaskId,
-      "read",
-      { allSpaces },
-    );
-    if (parent.spaceId !== parsed.spaceId) {
-      throw new InkadeError("VALIDATION_ERROR", "Parent task must belong to the same space");
-    }
-  }
-
-  let statusId = parsed.statusId;
-  if (statusId) {
-    const state = await deps.workflowStateRepo.getWorkflowStateById(wsId, statusId);
-    if (!state || !isWorkflowStateAllowedForTask(state, parsed.spaceId, parsed.projectId ?? null)) {
-      throw new InkadeError("VALIDATION_ERROR", `Workflow state "${statusId}" not allowed in target scope`);
-    }
-  } else {
-    const defaultState = await pickApplicableWorkflowState(
-      deps.workflowStateRepo,
-      wsId,
-      parsed.spaceId,
-      parsed.projectId ?? null,
-      ["unstarted", "backlog", "triage", "started"],
-    );
-    statusId = defaultState?.id;
-  }
+  assertScope(principal.scope, "write", { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags }, allSpaces);
+  await validateTaskSyncRelations(deps, principal, allSpaces, parsed.spaceId, {
+    projectId: parsed.projectId,
+    parentTaskId: parsed.parentTaskId,
+    milestoneId: parsed.milestoneId,
+  });
+  const statusId = await resolveTaskCreateStatusId(deps, principal, allSpaces, parsed.spaceId, parsed.projectId ?? null, parsed.statusId);
 
   const alloc = await deps.taskRepo.allocateTaskSequence(wsId, parsed.projectId ?? null);
   const created = await deps.taskRepo.createTask(wsId, parsed, {
@@ -134,15 +182,11 @@ async function handleTaskCreate(
     reporterId: resolveReporterId(principal),
     trustTier: resolveTaskAuthorTrustTier(principal),
   });
-
   return {
     status: "applied",
     canonicalEntityId: created.id,
     newVersion: created.version,
-    assignedFields: {
-      sequenceNumber: created.sequenceNumber ?? alloc.sequenceNumber,
-      taskKey: created.taskKey ?? alloc.taskKey,
-    },
+    assignedFields: { sequenceNumber: created.sequenceNumber ?? alloc.sequenceNumber, taskKey: created.taskKey ?? alloc.taskKey },
     entity: created,
     mutated: true,
   };
@@ -185,29 +229,22 @@ async function handleTaskUpdate(
     { entityType: "task", spaceId: nextSpaceId, tags: parsed.tags ?? existing.tags },
     allSpaces,
   );
-  if (nextProjectId) {
-    const { project } = await loadAuthorizedProject(
-      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+  const nextMilestoneId = parsed.milestoneId !== undefined ? parsed.milestoneId : existing.milestoneId;
+  await validateTaskSyncRelations(deps, principal, allSpaces, nextSpaceId, {
+    projectId: nextProjectId,
+    parentTaskId: parsed.parentTaskId,
+    milestoneId: nextMilestoneId,
+  });
+  if (parsed.statusId !== undefined) {
+    await resolveValidatedWorkflowState(
+      deps,
       principal,
-      nextProjectId,
-      "read",
-      { allSpaces },
+      allSpaces,
+      parsed.statusId,
+      nextSpaceId,
+      nextProjectId ?? null,
+      `Workflow state "${parsed.statusId}" is outside the task's space/project scope`,
     );
-    if (project.spaceId !== nextSpaceId) {
-      throw new InkadeError("VALIDATION_ERROR", "Task project must belong to the same space");
-    }
-  }
-  if (parsed.parentTaskId) {
-    const { task: parent } = await loadAuthorizedTask(
-      { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
-      principal,
-      parsed.parentTaskId,
-      "read",
-      { allSpaces },
-    );
-    if (parent.spaceId !== nextSpaceId) {
-      throw new InkadeError("VALIDATION_ERROR", "Parent task must belong to the same space");
-    }
   }
 
   const nextTrustTier = pickMinimumTrustTier(existing.trustTier, resolveTaskAuthorTrustTier(principal));
@@ -236,18 +273,14 @@ async function handleTaskDelete(
   op: Extract<SyncTaskOp, { kind: "task.delete" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  const existing = await deps.taskRepo.getTaskById(wsId, op.entityId);
-  if (!existing) {
-    assertNonEmptyWritePrincipal(principal, "delete task");
-    if (op.hard && (principal.scope.permission !== "admin" || principal.scope.denyHardDelete)) {
-      throw new SyncRejectedError("HARD_DELETE_BLOCKED", "Hard delete is blocked for this principal");
-    }
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+  assertNonEmptyWritePrincipal(principal, "delete task");
+  if (op.hard && (principal.scope.permission !== "admin" || principal.scope.denyHardDelete)) {
+    throw new SyncRejectedError("HARD_DELETE_BLOCKED", "Hard delete is blocked for this principal");
   }
-  await loadAuthorizedTask(
+  const { task: existing } = await loadAuthorizedTask(
     { taskRepo: deps.taskRepo, spaceRepo: deps.spaceRepo },
     principal,
-    existing.id,
+    op.entityId,
     op.hard ? "hard_delete" : "soft_delete",
     { allowTrashed: true },
   );

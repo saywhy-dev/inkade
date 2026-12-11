@@ -112,14 +112,6 @@ function createEntityWriteSyncPokeMiddleware(
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   const router = new Hono<InkadeAppEnv>();
   const { services, dispatcher } = deps;
-  services.syncPush.setOnAttachmentUnbound((workspaceId, attachmentId, entityType, entityId) =>
-    services.attachment.purgeEntityAttachmentFts(
-      workspaceId,
-      attachmentId,
-      entityType,
-      entityId,
-    ),
-  );
 
   registerPublicBootstrapRoutes(router, {
     dialect: deps.dialect,

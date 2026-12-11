@@ -219,6 +219,7 @@ function createInfrastructureServices(
     entityCommentService,
     entityLinkService,
     blobReader: syncBlobStore,
+    searchFtsRepo: deps.repos.searchFts,
   });
   const syncPull = new SyncPullService({
     syncRepo: deps.repos.sync,

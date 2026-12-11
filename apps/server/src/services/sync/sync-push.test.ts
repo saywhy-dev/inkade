@@ -1789,6 +1789,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
     });
 
+    const attMissingId = createClientDeterministicId(ID_PREFIXES.attachment);
     const stolenBind = await postHttpSyncPush(baseUrl, pubTok, "cli_probe_2b", [
       makeEnvelope("cli_probe_2b", `doc:${fixture.docPubId}`, {
         kind: "attachment.bind_entity",
@@ -1826,20 +1827,444 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
         referencedAttachmentIds: [fixture.attTaskSecId],
         input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Steal Task Att", contentMarkdown: "x" },
       }),
+      makeEnvelope("cli_probe_2b", "doc:missing", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [attMissingId],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Missing Att", contentMarkdown: "x" },
+      }),
     ]);
 
     expect(stolenBind.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(stolenBind.results[1]?.errorCode).toBe("NOT_FOUND");
     expect(stolenBind.results[2]?.errorCode).toBe("NOT_FOUND");
-    expect(stolenBind.results[3]?.errorCode).toBe("CONFLICT");
-    expect(stolenBind.results[4]?.errorCode).toBe("CONFLICT");
+    expect(stolenBind.results[3]?.status).toBe("applied");
+    expect(stolenBind.results[4]?.status).toBe("applied");
+    expect(stolenBind.results[5]?.status).toBe("applied");
 
     for (const attId of [fixture.attDocSecId, fixture.attTaskSecId, fixture.attPrjSecId]) {
+      const bindings = await instance.repos.entityAttachment.listBindingsForAttachment(asWorkspaceId("ws_default"), attId);
+      expect(bindings.some((b) => b.spaceId === DEFAULT_SPACE_IDS.research)).toBe(false);
       const dl = await fetch(`${baseUrl}/api/v1/attachments/${attId}/download`, {
         headers: { authorization: `Bearer ${pubTok}` },
       });
       expect(dl.status).toBe(404);
     }
+  });
+
+  test("[R2 P0-1] blocks orphan/previously-hidden-unbound attachment hijacking, enforces referencedAttachmentIds scope, and preserves self-orphan binding", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-r2-p0-1-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Pub Target Doc",
+      contentMarkdown: "pub",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Sec Source Doc",
+      contentMarkdown: "sec",
+    });
+
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "r2-p01-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+    });
+    const { rawToken: secTok } = await adminSdk.tokens.create({
+      name: "r2-p01-sec",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.inbox] },
+    });
+    const { rawToken: spaceDocOnlyTok } = await adminSdk.tokens.create({
+      name: "r2-p01-doc-only",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["space", "document"] },
+    });
+
+    const secSdk = createInkadeClient({ baseUrl, token: secTok });
+    const pubSdk = createInkadeClient({ baseUrl, token: pubTok });
+
+    const attOrphanAdmin = (await instance.services.attachment.uploadAttachment(owner, {
+      filename: "admin-orphan.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_ORPHAN_ADMIN_888"),
+    })).attachment;
+    const attOrphanSecTok = (await secSdk.attachments.upload({
+      filename: "sectok-orphan.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("SECRET_ORPHAN_SECTOK_111"),
+    })).attachment;
+    const attUnboundFromSec = (await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docSec.id, role: "inline" },
+      filename: "sec-unbound.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_UNBOUND_FROM_SEC_999"),
+    })).attachment;
+    await instance.services.attachment.unbindFromEntity(owner, attUnboundFromSec.id, {
+      entityType: "document",
+      entityId: docSec.id,
+    });
+    const attDocSec = (await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docSec.id, role: "inline" },
+      filename: "sec-bound.bin",
+      mimeType: "application/octet-stream",
+      bytes: new TextEncoder().encode("SECRET_BOUND_DOC_777"),
+    })).attachment;
+    const attOrphanPub = (await pubSdk.attachments.upload({
+      filename: "pub-orphan.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("PUB_OWN_ORPHAN_222"),
+    })).attachment;
+    const attMissingId = createClientDeterministicId(ID_PREFIXES.attachment);
+
+    // 1. spaceDocOnlyTok with referencedAttachmentIds fails with FORBIDDEN
+    const docOnlyPush = await postHttpSyncPush(baseUrl, spaceDocOnlyTok, "cli_r2_doc_only", [
+      makeEnvelope("cli_r2_doc_only", "doc:only", {
+        kind: "document.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.document),
+        referencedAttachmentIds: [attOrphanPub.id],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "No Att Perm", contentMarkdown: "x" },
+      }),
+    ]);
+    expect(docOnlyPush.results[0]?.status).toBe("rejected");
+    expect(docOnlyPush.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    // 2. REST bind + Sync attachment.bind_entity reject all 4 foreign/unbound-from-hidden attachments with 404/NOT_FOUND
+    const foreignAttIds = [attOrphanAdmin.id, attOrphanSecTok.id, attUnboundFromSec.id, attDocSec.id];
+    for (const attId of foreignAttIds) {
+      const restBind = await fetch(`${baseUrl}/api/v1/attachments/${attId}/bind`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+        body: JSON.stringify({ entityType: "document", entityId: docPub.id, role: "inline" }),
+      });
+      expect(restBind.status).toBe(404);
+
+      const syncBind = await postHttpSyncPush(baseUrl, pubTok, `cli_r2_bind_${attId}`, [
+        makeEnvelope(`cli_r2_bind_${attId}`, `doc:${docPub.id}`, {
+          kind: "attachment.bind_entity",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+          attachmentId: attId,
+          targetType: "document",
+          targetId: docPub.id,
+          role: "inline",
+        }),
+      ]);
+      expect(syncBind.results[0]?.status).toBe("rejected");
+      expect(syncBind.results[0]?.errorCode).toBe("NOT_FOUND");
+    }
+
+    // 3. document.create(referencedAttachmentIds) is 100% isomorphic between attDocSec/foreign orphans and attMissingId
+    const refIdsToTest = [...foreignAttIds, attMissingId];
+    const refRes = await postHttpSyncPush(
+      baseUrl,
+      pubTok,
+      "cli_r2_ref_oracle",
+      refIdsToTest.map((attId, idx) =>
+        makeEnvelope("cli_r2_ref_oracle", `doc:ref_${idx}`, {
+          kind: "document.create",
+          entityId: createClientDeterministicId(ID_PREFIXES.document),
+          referencedAttachmentIds: [attId],
+          input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: `Ref ${idx}`, contentMarkdown: "x" },
+        }),
+      ),
+    );
+    expect(refRes.results.every((r) => r.status === "applied")).toBe(true);
+    for (const attId of foreignAttIds) {
+      const activeBindings = await instance.repos.entityAttachment.listBindingsForAttachment(owner.workspaceId, attId);
+      expect(activeBindings.some((b) => b.spaceId === DEFAULT_SPACE_IDS.research)).toBe(false);
+      const dl = await fetch(`${baseUrl}/api/v1/attachments/${attId}/download`, {
+        headers: { authorization: `Bearer ${pubTok}` },
+      });
+      expect(dl.status).toBe(404);
+    }
+
+    // 4. pubTok CAN bind & download its own uploaded orphan via REST bind and referencedAttachmentIds
+    const ownDocId = createClientDeterministicId(ID_PREFIXES.document);
+    const ownRefRes = await postHttpSyncPush(baseUrl, pubTok, "cli_r2_own_ref", [
+      makeEnvelope("cli_r2_own_ref", `doc:${ownDocId}`, {
+        kind: "document.create",
+        entityId: ownDocId,
+        referencedAttachmentIds: [attOrphanPub.id],
+        input: { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Own Orphan Ref", contentMarkdown: "ok" },
+      }),
+    ]);
+    expect(ownRefRes.results[0]?.status).toBe("applied");
+    const ownDl = await fetch(`${baseUrl}/api/v1/attachments/${attOrphanPub.id}/download`, {
+      headers: { authorization: `Bearer ${pubTok}` },
+    });
+    expect(ownDl.status).toBe(200);
+    expect(await ownDl.text()).toBe("PUB_OWN_ORPHAN_222");
+
+    const attOrphanPub2 = (await pubSdk.attachments.upload({
+      filename: "pub-orphan-2.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("PUB_OWN_ORPHAN_333"),
+    })).attachment;
+    const ownRestBind = await fetch(`${baseUrl}/api/v1/attachments/${attOrphanPub2.id}/bind`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+      body: JSON.stringify({ entityType: "document", entityId: docPub.id, role: "inline" }),
+    });
+    expect(ownRestBind.status).toBe(200);
+
+    // 5. Idempotent upload retry with a foreign orphan attachment ID + matching SHA-256 fails closed with 409 CONFLICT
+    const adminOrphanBytes = new TextEncoder().encode("SECRET_ORPHAN_ADMIN_888");
+    const retrySteal = await fetch(`${baseUrl}/api/v1/attachments`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${pubTok}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        id: attOrphanAdmin.id,
+        sha256: sha256Hex(adminOrphanBytes),
+        filename: "stolen.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: Buffer.from(adminOrphanBytes).toString("base64"),
+      }),
+    });
+    expect(retrySteal.status).toBe(409);
+  });
+
+  test("[R2 P1-1] closes Sync Push task.update(statusId) spaceId leak and 8 write/delete existence oracles", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-r2-p1-1-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Pub PDF Companion",
+      contentMarkdown: "",
+    });
+    const docSec = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "outline",
+      title: "Sec PDF Companion",
+      contentMarkdown: "",
+    });
+    const prjPub = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Pub Prj",
+    });
+    const prjSec = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Sec Prj",
+    });
+    const msSec = await instance.services.project.createMilestone(owner, prjSec.id, { name: "Sec MS" });
+    const taskPub = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Pub Task",
+    });
+    const taskSec = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Sec Task",
+    });
+    const wfsSec = await instance.repos.workflowState.createWorkflowState(owner.workspaceId, {
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.inbox,
+      name: "Hidden Sec State",
+      category: "started",
+      position: 51,
+    });
+    const cmtSec = await instance.repos.entityComment.createComment(owner.workspaceId, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      targetType: "document",
+      targetId: docSec.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Secret comment",
+      authorType: "human",
+      authorId: owner.actorId,
+      authorName: "Owner",
+    });
+    const lnkSec = await instance.repos.entityLink.createLink(owner.workspaceId, {
+      srcType: "document",
+      srcId: docSec.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.inbox,
+      dstType: "document",
+      dstId: docSec.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.inbox,
+      relationKind: "relates_to",
+    });
+    const epsSecId = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
+    await instance.repos.entityProperty.upsertPropertySchema(owner.workspaceId, {
+      id: epsSecId,
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      entityType: "document",
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.inbox,
+      fields: [{ key: "sec_field", label: "Sec Field", type: "text", options: [], showInTable: true, showInCard: false, requiredByAgent: false }],
+    });
+    const secPdfAtt = await instance.repos.attachment.createAttachment(owner.workspaceId, {
+      filename: "sec-pdf.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("secpdf"),
+      storageKey: "sec-pdf.pdf",
+    });
+    const secAnnId = createClientDeterministicId(ID_PREFIXES.pdfAnnotation);
+    const assetSec = await instance.repos.attachment.createDocumentAsset(owner.workspaceId, {
+      attachmentId: secPdfAtt.id,
+      companionDocumentId: docSec.id,
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [{
+        id: secAnnId,
+        page: 1,
+        rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+        quote: "Sec Quote",
+        color: "amber",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+    });
+
+    const { rawToken: pubTok } = await adminSdk.tokens.create({
+      name: "r2-p11-pub",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: true },
+    });
+
+    const missingWfs = createClientDeterministicId(ID_PREFIXES.workflowState);
+    const missingTask = createClientDeterministicId(ID_PREFIXES.task);
+    const missingPrj = createClientDeterministicId(ID_PREFIXES.project);
+    const missingMs = createClientDeterministicId(ID_PREFIXES.projectMilestone);
+    const missingCmt = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const missingLnk = createClientDeterministicId(ID_PREFIXES.link);
+    const missingEps = createClientDeterministicId(ID_PREFIXES.entityPropertySchema);
+    const missingAst = createClientDeterministicId(ID_PREFIXES.documentAsset);
+
+    const oraclePush = await postHttpSyncPush(baseUrl, pubTok, "cli_r2_p11", [
+      makeEnvelope("cli_r2_p11", `task:${taskPub.id}`, { kind: "task.update", entityId: taskPub.id, patch: { statusId: wfsSec.id } }),
+      makeEnvelope("cli_r2_p11", `task:${taskPub.id}`, { kind: "task.update", entityId: taskPub.id, patch: { statusId: missingWfs } }),
+      makeEnvelope("cli_r2_p11", "task:new1", { kind: "task.create", entityId: createClientDeterministicId(ID_PREFIXES.task), input: { spaceId: DEFAULT_SPACE_IDS.research, title: "A", statusId: wfsSec.id } }),
+      makeEnvelope("cli_r2_p11", "task:new2", { kind: "task.create", entityId: createClientDeterministicId(ID_PREFIXES.task), input: { spaceId: DEFAULT_SPACE_IDS.research, title: "B", statusId: missingWfs } }),
+      makeEnvelope("cli_r2_p11", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: false }),
+      makeEnvelope("cli_r2_p11", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: false }),
+      makeEnvelope("cli_r2_p11", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: true }),
+      makeEnvelope("cli_r2_p11", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: true }),
+      makeEnvelope("cli_r2_p11", `prj:${prjSec.id}`, { kind: "project.delete", entityId: prjSec.id }),
+      makeEnvelope("cli_r2_p11", `prj:${missingPrj}`, { kind: "project.delete", entityId: missingPrj }),
+      makeEnvelope("cli_r2_p11", `prj:${prjPub.id}`, { kind: "project_milestone.delete", entityId: msSec.id, projectId: prjPub.id }),
+      makeEnvelope("cli_r2_p11", `prj:${prjPub.id}`, { kind: "project_milestone.delete", entityId: missingMs, projectId: prjPub.id }),
+      makeEnvelope("cli_r2_p11", `cmt:${cmtSec.id}`, { kind: "entity_comment.delete", entityId: cmtSec.id }),
+      makeEnvelope("cli_r2_p11", `cmt:${missingCmt}`, { kind: "entity_comment.delete", entityId: missingCmt }),
+      makeEnvelope("cli_r2_p11", `lnk:${lnkSec.id}`, { kind: "entity_link.delete", entityId: lnkSec.id }),
+      makeEnvelope("cli_r2_p11", `lnk:${missingLnk}`, { kind: "entity_link.delete", entityId: missingLnk }),
+      makeEnvelope("cli_r2_p11", `eps:${epsSecId}`, { kind: "entity_property_schema.delete", entityId: epsSecId }),
+      makeEnvelope("cli_r2_p11", `eps:${missingEps}`, { kind: "entity_property_schema.delete", entityId: missingEps }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: assetSec.id,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: missingAst,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: secAnnId,
+        assetId: assetSec.id,
+        documentId: docPub.id,
+      }),
+      makeEnvelope("cli_r2_p11", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: secAnnId,
+        assetId: missingAst,
+        documentId: docPub.id,
+      }),
+    ]);
+
+    for (let i = 0; i < oraclePush.results.length; i += 2) {
+      const hiddenRes = oraclePush.results[i]!;
+      const missingRes = oraclePush.results[i + 1]!;
+      expect(hiddenRes.status).toBe("rejected");
+      expect(missingRes.status).toBe("rejected");
+      expect(hiddenRes.errorCode).toBe(missingRes.errorCode);
+      expect(hiddenRes.errorMessage ?? "").not.toContain(DEFAULT_SPACE_IDS.inbox);
+      expect(hiddenRes.errorMessage ?? "").not.toContain(docSec.id);
+      if (hiddenRes.entityId !== prjSec.id) {
+        expect(hiddenRes.errorMessage ?? "").not.toContain(prjSec.id);
+      }
+    }
+    expect(oraclePush.results[0]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[2]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[4]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[6]?.errorCode).toBe("HARD_DELETE_BLOCKED");
+    expect(oraclePush.results[8]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[10]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[12]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[14]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[16]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[18]?.errorCode).toBe("NOT_FOUND");
+    expect(oraclePush.results[20]?.errorCode).toBe("NOT_FOUND");
+
+    // Admin with spaceIds: [research] and denyHardDelete: false also sees identical NOT_FOUND for taskSec vs missingTask on hard: true
+    const { rawToken: pubAdminTok } = await adminSdk.tokens.create({
+      name: "r2-p11-pub-admin",
+      scope: { permission: "admin", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: false },
+    });
+    const hardAdminRes = await postHttpSyncPush(baseUrl, pubAdminTok, "cli_r2_p11_admin", [
+      makeEnvelope("cli_r2_p11_admin", `task:${taskSec.id}`, { kind: "task.delete", entityId: taskSec.id, hard: true }),
+      makeEnvelope("cli_r2_p11_admin", `task:${missingTask}`, { kind: "task.delete", entityId: missingTask, hard: true }),
+    ]);
+    expect(hardAdminRes.results.map((r) => r.errorCode)).toEqual(["NOT_FOUND", "NOT_FOUND"]);
+
+    // Token with allowedEntityTypes: ["document"] cannot probe existence of visible tasks/projects/comments/links/assets via delete/upsert
+    const { rawToken: docOnlyTok } = await adminSdk.tokens.create({
+      name: "r2-p11-doc-only",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: ["document"] },
+    });
+    const pubPdfAtt = await instance.repos.attachment.createAttachment(owner.workspaceId, {
+      filename: "pub-pdf.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("pubpdf"),
+      storageKey: "pub-pdf.pdf",
+    });
+    const pubAnnId = createClientDeterministicId(ID_PREFIXES.pdfAnnotation);
+    const assetPub = await instance.repos.attachment.createDocumentAsset(owner.workspaceId, {
+      attachmentId: pubPdfAtt.id,
+      companionDocumentId: docPub.id,
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [{
+        id: pubAnnId,
+        page: 1,
+        rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+        quote: "Pub Quote",
+        color: "amber",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+    });
+    const docOnlyRes = await postHttpSyncPush(baseUrl, docOnlyTok, "cli_r2_p11_doconly", [
+      makeEnvelope("cli_r2_p11_doconly", `task:${taskPub.id}`, { kind: "task.delete", entityId: taskPub.id, hard: false }),
+      makeEnvelope("cli_r2_p11_doconly", `prj:${prjPub.id}`, { kind: "project.delete", entityId: prjPub.id }),
+      makeEnvelope("cli_r2_p11_doconly", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.pdfAnnotation),
+        assetId: assetPub.id,
+        documentId: docPub.id,
+        input: { page: 1, rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }], quote: "x" },
+      }),
+      makeEnvelope("cli_r2_p11_doconly", `doc:${docPub.id}`, {
+        kind: "pdf_annotation.delete",
+        entityId: pubAnnId,
+        assetId: assetPub.id,
+        documentId: docPub.id,
+      }),
+    ]);
+    expect(docOnlyRes.results.map((r) => r.errorCode)).toEqual([
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+    ]);
   });
 
   test("[P1-10 / Probe 2C] collapses unseen sync targets to NOT_FOUND while keeping FORBIDDEN for visible read-only targets", async () => {
@@ -1973,5 +2398,43 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     ]);
     expect(okRes.results[0]?.status).toBe("applied");
     expect(await instance.services.search.search(owner, { q: "syncUnbindGhostKeywordOmega99" })).toHaveLength(0);
+  });
+
+  test("[R2 P1-2] direct services.syncPush.push (without HTTP router) purges att:* FTS entries on attachment.unbind_entity", async () => {
+    const { instance } = await createTestApp({ prefix: "inkade-r2-p1-2-direct-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+
+    const docPub = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Direct Sync Service Unbind",
+      contentMarkdown: "base",
+    });
+    const uploaded = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: docPub.id, role: "inline" },
+      filename: "direct.txt",
+      mimeType: "text/plain",
+      extractedText: "directServiceUnbindNeedle449",
+      bytes: TINY_PNG_BYTES,
+    });
+    const hitsBefore = await instance.services.search.search(owner, { q: "directServiceUnbindNeedle449" });
+    expect(hitsBefore).toHaveLength(1);
+
+    const pushRes = await instance.services.syncPush.push(
+      owner,
+      makePushRequest("cli_r2_direct_svc", [
+        makeEnvelope("cli_r2_direct_svc", `doc:${docPub.id}`, {
+          kind: "attachment.unbind_entity",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+          attachmentId: uploaded.attachment.id,
+          targetType: "document",
+          targetId: docPub.id,
+        }),
+      ]),
+    );
+    expect(pushRes.results[0]?.status).toBe("applied");
+
+    const hitsAfter = await instance.services.search.search(owner, { q: "directServiceUnbindNeedle449" });
+    expect(hitsAfter).toHaveLength(0);
   });
 });

@@ -18,6 +18,8 @@ import {
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isWorkspaceOwnerPrincipal,
+  rethrowAsResourceNotFound,
+  type ScopeAction,
 } from "../scope-guard.ts";
 import {
   assertSyncDeterministicId,
@@ -155,6 +157,33 @@ async function handleEntityCommentCreate(
   };
 }
 
+async function loadAuthorizedCommentTarget(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  commentId: Parameters<SyncEntityHandlerDeps["entityCommentRepo"]["getCommentById"]>[1],
+  action: ScopeAction,
+) {
+  const existing = await deps.entityCommentRepo.getCommentById(principal.workspaceId, commentId);
+  if (!existing || existing.deletedAt !== null) {
+    throw new InkadeError("NOT_FOUND", `Entity comment "${commentId}" not found`);
+  }
+  const notFoundMessage = `Entity comment "${commentId}" not found`;
+  let target: Awaited<ReturnType<typeof authorizePolymorphicEntity>>;
+  try {
+    target = await authorizePolymorphicEntity(deps, principal, existing.targetType, existing.targetId, "read", "comments");
+  } catch (err) {
+    rethrowAsResourceNotFound(err, notFoundMessage);
+  }
+  assertVisibleThenScope(
+    principal,
+    action,
+    { entityType: "entity_comment", spaceId: target.spaceId, tags: target.tags },
+    target.allSpaces,
+    notFoundMessage,
+  );
+  return existing;
+}
+
 async function handleEntityCommentUpdate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -162,25 +191,7 @@ async function handleEntityCommentUpdate(
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, "update entity comment");
-  const existing = await deps.entityCommentRepo.getCommentById(wsId, op.entityId);
-  if (!existing || existing.deletedAt !== null) {
-    throw new InkadeError("NOT_FOUND", `Entity comment "${op.entityId}" not found`);
-  }
-  const target = await authorizePolymorphicEntity(
-    deps,
-    principal,
-    existing.targetType,
-    existing.targetId,
-    "read",
-    "comments",
-  );
-  assertVisibleThenScope(
-    principal,
-    "write",
-    { entityType: "entity_comment", spaceId: target.spaceId, tags: target.tags },
-    target.allSpaces,
-    `Entity comment "${op.entityId}" not found`,
-  );
+  const existing = await loadAuthorizedCommentTarget(deps, principal, op.entityId, "write");
   const parsed = updateEntityCommentInputSchema.parse({
     ...op.patch,
     ...(op.baseVersion !== undefined && op.patch.expectedVersion === undefined
@@ -204,25 +215,7 @@ async function handleEntityCommentDelete(
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, "delete entity comment");
-  const existing = await deps.entityCommentRepo.getCommentById(wsId, op.entityId);
-  if (!existing || existing.deletedAt !== null) {
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
-  }
-  const target = await authorizePolymorphicEntity(
-    deps,
-    principal,
-    existing.targetType,
-    existing.targetId,
-    "read",
-    "comments",
-  );
-  assertVisibleThenScope(
-    principal,
-    "soft_delete",
-    { entityType: "entity_comment", spaceId: target.spaceId, tags: target.tags },
-    target.allSpaces,
-    `Entity comment "${op.entityId}" not found`,
-  );
+  const existing = await loadAuthorizedCommentTarget(deps, principal, op.entityId, "soft_delete");
   await deps.entityCommentRepo.deleteComment(wsId, existing.id);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };
 }
@@ -285,6 +278,31 @@ async function handleEntityLinkCreate(
   };
 }
 
+async function loadAuthorizedLinkForOp(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  linkId: Parameters<SyncEntityHandlerDeps["entityLinkRepo"]["getLinkById"]>[1],
+  action: ScopeAction,
+) {
+  const existing = await deps.entityLinkRepo.getLinkById(principal.workspaceId, linkId);
+  if (!existing) throw new InkadeError("NOT_FOUND", `Entity link "${linkId}" not found`);
+  const notFoundMessage = `Entity link "${linkId}" not found`;
+  let srcCtx: Awaited<ReturnType<typeof authorizePolymorphicEntity>>;
+  try {
+    srcCtx = await authorizePolymorphicEntity(deps, principal, existing.srcType, existing.srcId, "write", "links");
+  } catch (err) {
+    rethrowAsResourceNotFound(err, notFoundMessage);
+  }
+  assertVisibleThenScope(
+    principal,
+    action,
+    { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
+    srcCtx.allSpaces,
+    notFoundMessage,
+  );
+  return existing;
+}
+
 async function handleEntityLinkUpdate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -292,16 +310,7 @@ async function handleEntityLinkUpdate(
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, "update entity link");
-  const existing = await deps.entityLinkRepo.getLinkById(wsId, op.entityId);
-  if (!existing) throw new InkadeError("NOT_FOUND", `Entity link "${op.entityId}" not found`);
-  const srcCtx = await authorizePolymorphicEntity(deps, principal, existing.srcType, existing.srcId, "write", "links");
-  assertVisibleThenScope(
-    principal,
-    "write",
-    { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
-    srcCtx.allSpaces,
-    `Entity link "${op.entityId}" not found`,
-  );
+  const existing = await loadAuthorizedLinkForOp(deps, principal, op.entityId, "write");
   const parsed = updateEntityLinkInputSchema.parse({
     ...op.patch,
     ...(op.baseVersion !== undefined && op.patch.expectedVersion === undefined
@@ -335,16 +344,7 @@ async function handleEntityLinkDelete(
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, "delete entity link");
-  const existing = await deps.entityLinkRepo.getLinkById(wsId, op.entityId);
-  if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
-  const srcCtx = await authorizePolymorphicEntity(deps, principal, existing.srcType, existing.srcId, "write", "links");
-  assertVisibleThenScope(
-    principal,
-    "soft_delete",
-    { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
-    srcCtx.allSpaces,
-    `Entity link "${op.entityId}" not found`,
-  );
+  const existing = await loadAuthorizedLinkForOp(deps, principal, op.entityId, "soft_delete");
   await deps.entityLinkRepo.deleteLink(wsId, existing.id);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };
 }

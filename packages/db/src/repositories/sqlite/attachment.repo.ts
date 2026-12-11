@@ -70,7 +70,8 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
       .query<typeof attachments.$inferSelect, [string]>(
         `SELECT a.id, a.workspace_id AS workspaceId, a.mime_type AS mimeType, a.byte_size AS byteSize,
                 a.sha256, a.storage_key AS storageKey, a.filename, a.extracted_text AS extractedText,
-                a.extraction_status AS extractionStatus, a.created_at AS createdAt
+                a.extraction_status AS extractionStatus, a.uploaded_by_actor_key AS uploadedByActorKey,
+                a.created_at AS createdAt
          FROM attachments a WHERE a.workspace_id = ?
            AND NOT EXISTS (SELECT 1 FROM entity_attachments ea WHERE ea.workspace_id = a.workspace_id AND ea.attachment_id = a.id AND ea.deleted_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM document_assets da WHERE da.workspace_id = a.workspace_id AND da.attachment_id = a.id)
@@ -92,7 +93,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
   createAttachment(workspaceId: WorkspaceId, input: CreateAttachmentInput): Promise<AttachmentRecord> {
     return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
-      const row: typeof attachments.$inferSelect = { id: input.id ?? createId(ID_PREFIXES.attachment), workspaceId, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, filename: input.filename, extractedText: null, extractionStatus: "none", createdAt: ts };
+      const row: typeof attachments.$inferSelect = { id: input.id ?? createId(ID_PREFIXES.attachment), workspaceId, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, filename: input.filename, extractedText: null, extractionStatus: "none", uploadedByActorKey: input.uploadedByActorKey ?? null, createdAt: ts };
       this.ctx.db.insert(attachments).values(row).run();
       this.emitAttachmentMetaSync(workspaceId, row.id, "put", ts);
       return mapAttachmentRow(row);

@@ -109,12 +109,10 @@ export async function handleDocumentUpdateContent(
 
   if (sha256Hex(serverDoc.contentMarkdown).toLowerCase() === op.contentSha256.toLowerCase()) {
     await bindReferencedAttachments(
-      deps.attachmentRepo,
-      deps.entityAttachmentRepo,
-      workspaceId,
-      serverDoc.spaceId,
+      deps,
+      principal,
+      serverDoc,
       op.referencedAttachmentIds,
-      serverDoc.id,
     );
     return {
       status: "applied",
@@ -161,12 +159,10 @@ export async function handleDocumentUpdateContent(
       },
     );
     await bindReferencedAttachments(
-      deps.attachmentRepo,
-      deps.entityAttachmentRepo,
-      workspaceId,
-      updated.spaceId,
+      deps,
+      principal,
+      updated,
       op.referencedAttachmentIds,
-      updated.id,
     );
     return {
       status: "applied",
@@ -240,12 +236,10 @@ export async function handleDocumentUpdateContent(
   );
   const mergedRevision = await deps.revisionRepo.getLatestRevision(serverDoc.id);
   await bindReferencedAttachments(
-    deps.attachmentRepo,
-    deps.entityAttachmentRepo,
-    workspaceId,
-    updated.spaceId,
+    deps,
+    principal,
+    updated,
     op.referencedAttachmentIds,
-    updated.id,
   );
   const orphanedCommentIds = await reconcileOpenCommentsAfterMerge(
     deps.entityCommentRepo,

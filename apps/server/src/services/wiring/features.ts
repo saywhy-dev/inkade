@@ -163,6 +163,7 @@ function createIntegrationFeatures(
     deps.repos.task,
     deps.repos.entityTag,
     deps.repos.outline,
+    deps.repos.project,
   );
   const calendar = new CalendarService({
     calendarRepo: deps.repos.calendar,

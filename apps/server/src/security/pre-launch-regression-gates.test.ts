@@ -688,7 +688,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       return ((await res.json()) as { rawToken: string }).rawToken;
     };
 
-    // L5-SYNC-001: pdf_annotation.upsert & delete enforce asset.companionDocumentId === doc.id
+    // L5-SYNC-001: pdf_annotation.upsert & delete collapse hidden companion doc to NOT_FOUND while keeping FORBIDDEN for visible cross-doc assets
     const inboxPdfAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
       filename: "secret.pdf",
@@ -722,7 +722,40 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
       ],
     });
+    const visibleOtherDoc = await inkade.repos.document.createDocument(asWorkspaceId("ws_default"), {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Second Research PDF Doc",
+      contentMarkdown: "research pdf 2",
+    });
+    const visiblePdfAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
+      id: createId(ID_PREFIXES.attachment),
+      filename: "visible-other.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("pdf1"),
+      storageKey: "visible-other.pdf",
+    });
+    const visiblePdfAsset = await inkade.repos.attachment.createDocumentAsset(asWorkspaceId("ws_default"), {
+      id: createId(ID_PREFIXES.documentAsset),
+      attachmentId: visiblePdfAtt.id,
+      companionDocumentId: visibleOtherDoc.id,
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [
+        {
+          id: createId(ID_PREFIXES.pdfAnnotation),
+          page: 1,
+          rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+          quote: "Visible other quote",
+          color: "amber",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    });
     const existingAnnId = inboxPdfAsset.annotations[0]!.id;
+    const visibleAnnId = visiblePdfAsset.annotations[0]!.id;
     const pdfAttack = await pushAs(researchToken, "cli_pdf_idor", [
       {
         partitionKey: `doc:${researchDocId}`,
@@ -743,15 +776,38 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
           documentId: researchDocId,
         },
       },
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "pdf_annotation.upsert",
+          entityId: createId(ID_PREFIXES.pdfAnnotation),
+          assetId: visiblePdfAsset.id,
+          documentId: researchDocId,
+          input: { page: 1, rects: [{ x: 0, y: 0, width: 0.1, height: 0.1 }], quote: "Injected 2" },
+        },
+      },
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "pdf_annotation.delete",
+          entityId: visibleAnnId,
+          assetId: visiblePdfAsset.id,
+          documentId: researchDocId,
+        },
+      },
     ]);
     expect(pdfAttack.results[0]?.status).toBe("rejected");
-    expect(pdfAttack.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(pdfAttack.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(pdfAttack.results[1]?.status).toBe("rejected");
-    expect(pdfAttack.results[1]?.errorCode).toBe("FORBIDDEN");
+    expect(pdfAttack.results[1]?.errorCode).toBe("NOT_FOUND");
+    expect(pdfAttack.results[2]?.status).toBe("rejected");
+    expect(pdfAttack.results[2]?.errorCode).toBe("FORBIDDEN");
+    expect(pdfAttack.results[3]?.status).toBe("rejected");
+    expect(pdfAttack.results[3]?.errorCode).toBe("FORBIDDEN");
     const survivedAsset = await inkade.repos.attachment.getDocumentAssetById(asWorkspaceId("ws_default"), inboxPdfAsset.id);
     expect(survivedAsset?.annotations.map((a) => a.id)).toEqual([existingAnnId]);
 
-    // L5-SYNC-002: bindReferencedAttachments refuses stealing an attachment already bound to inboxDocId
+    // L5-SYNC-002: bindReferencedAttachments skips hidden attachments isomorphically (zero binding, 404 download) while rejecting visible cross-doc stealing with CONFLICT
     const hijackAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
       filename: "bound.png",
@@ -767,25 +823,54 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       attachmentId: hijackAtt.id,
       role: "inline",
     });
+    const visibleBoundAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
+      id: createId(ID_PREFIXES.attachment),
+      filename: "visible-bound.png",
+      mimeType: "image/png",
+      byteSize: 8,
+      sha256: sha256Hex("img-visible"),
+      storageKey: "visible-bound.png",
+    });
+    await inkade.repos.entityAttachment.bindEntityAttachment(asWorkspaceId("ws_default"), {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      entityType: "document",
+      entityId: visibleOtherDoc.id,
+      attachmentId: visibleBoundAtt.id,
+      role: "inline",
+    });
+    const docWithHiddenRefId = createId(ID_PREFIXES.document);
     const hijackedDocId = createId(ID_PREFIXES.document);
     const stealRes = await pushAs(researchToken, "cli_att_hijack", [
+      {
+        partitionKey: `doc:${docWithHiddenRefId}`,
+        op: {
+          kind: "document.create",
+          entityId: docWithHiddenRefId,
+          referencedAttachmentIds: [hijackAtt.id],
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            kind: "article",
+            title: "Hidden Ref Doc",
+            contentMarkdown: `![x](/api/v1/attachments/${hijackAtt.id}/file)`,
+          },
+        },
+      },
       {
         partitionKey: `doc:${hijackedDocId}`,
         op: {
           kind: "document.create",
           entityId: hijackedDocId,
-          referencedAttachmentIds: [hijackAtt.id],
+          referencedAttachmentIds: [visibleBoundAtt.id],
           input: {
             spaceId: DEFAULT_SPACE_IDS.research,
             kind: "article",
             title: "Hijacker Doc",
-            contentMarkdown: `![x](/api/v1/attachments/${hijackAtt.id}/file)`,
+            contentMarkdown: `![x](/api/v1/attachments/${visibleBoundAtt.id}/file)`,
           },
         },
       },
     ]);
-    expect(stealRes.results[0]?.status).toBe("rejected");
-    expect(stealRes.results[0]?.errorCode).toBe("CONFLICT");
+    expect(stealRes.results[0]?.status).toBe("applied");
     expect(
       (
         await inkade.repos.entityAttachment.listBindingsForAttachment(
@@ -794,6 +879,12 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         )
       ).map((b) => b.entityId),
     ).toEqual([inboxDocId]);
+    const hiddenDl = await fetch(`${baseUrl}/api/v1/attachments/${hijackAtt.id}/download`, {
+      headers: { authorization: `Bearer ${researchToken}` },
+    });
+    expect(hiddenDl.status).toBe(404);
+    expect(stealRes.results[1]?.status).toBe("rejected");
+    expect(stealRes.results[1]?.errorCode).toBe("CONFLICT");
     expect(await inkade.repos.document.getDocumentById(asWorkspaceId("ws_default"), hijackedDocId)).toBeNull();
 
     // L5-SYNC-003: document.create against out-of-scope existing ID fails with neutral CONFLICT (no space/policy disclosure)

@@ -15,6 +15,12 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import type {
+  EntityTagRepo,
+  ProjectRepo,
+  SpaceRepo,
+  WorkflowStateRepo,
+} from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
@@ -89,8 +95,15 @@ async function resolveTargetSpaceForTask(
   return fallback.id;
 }
 
+export interface WorkflowStateValidationDeps {
+  readonly workflowStateRepo: WorkflowStateRepo;
+  readonly projectRepo: ProjectRepo;
+  readonly spaceRepo: SpaceRepo;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
+}
+
 async function isWorkflowStateVisibleToPrincipal(
-  deps: TaskServiceDeps,
+  deps: WorkflowStateValidationDeps,
   principal: Principal,
   state: WorkflowStateRecord,
   allSpaces: readonly Space[],
@@ -129,8 +142,8 @@ async function isWorkflowStateVisibleToPrincipal(
   }
 }
 
-async function resolveValidatedWorkflowState(
-  deps: TaskServiceDeps,
+export async function resolveValidatedWorkflowState(
+  deps: WorkflowStateValidationDeps,
   principal: Principal,
   allSpaces: readonly Space[],
   statusId: WorkflowStateId,

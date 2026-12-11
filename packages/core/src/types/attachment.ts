@@ -21,6 +21,7 @@ export interface AttachmentRecord {
   readonly filename: string;
   readonly extractedText?: string | null | undefined;
   readonly extractionStatus?: AttachmentExtractionStatus | undefined;
+  readonly uploadedByActorKey?: string | null | undefined;
   readonly createdAt: string;
 }
 

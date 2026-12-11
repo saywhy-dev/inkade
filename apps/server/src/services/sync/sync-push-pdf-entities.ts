@@ -3,14 +3,24 @@ import {
   InkadeError,
   buildPdfCitationUri,
   markdownToPlainText,
+  type DocumentAsset,
   type DocumentId,
+  type DocumentRecord,
   type OutlineNode,
   type OutlineNodeId,
   type PdfAnnotation,
 } from "@inkade/core";
 import {
+  assertNonEmptyWritePrincipal,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  isUnrestrictedAdmin,
+  type ScopeAction,
+} from "../scope-guard.ts";
+import {
   assertDocumentScopeAccess,
   assertSyncDeterministicId,
+  assertVisibleThenScope,
   resolveSyncActorMeta,
 } from "./sync-push-document-helpers.ts";
 import type {
@@ -103,12 +113,58 @@ function resolveNextAnnotation(
   };
 }
 
+async function resolveAuthorizedPdfAssetForDoc(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  documentId: DocumentId,
+  assetId: string,
+  assetAction: ScopeAction,
+): Promise<{ readonly doc: DocumentRecord; readonly asset: DocumentAsset }> {
+  const workspaceId = principal.workspaceId;
+  const doc = await deps.documentRepo.getDocumentById(workspaceId, documentId);
+  if (!doc) {
+    throw new InkadeError("NOT_FOUND", `Document not found: ${documentId}`);
+  }
+  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+  const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
+  assertVisibleThenScope(
+    principal,
+    assetAction,
+    { entityType: "document_asset", spaceId: doc.spaceId, tags: doc.tags },
+    spaces,
+    `Document asset not found: ${assetId}`,
+  );
+  const asset = await deps.attachmentRepo.getDocumentAssetById(workspaceId, assetId);
+  if (!asset) {
+    throw new InkadeError("NOT_FOUND", `Document asset not found: ${assetId}`);
+  }
+  if (asset.companionDocumentId === doc.id) {
+    return { doc, asset };
+  }
+  if (!isUnrestrictedAdmin(principal)) {
+    if (!asset.companionDocumentId) {
+      throw new InkadeError("NOT_FOUND", `Document asset not found: ${assetId}`);
+    }
+    const ownerDoc = await deps.documentRepo.getDocumentById(workspaceId, asset.companionDocumentId);
+    if (
+      !ownerDoc ||
+      ownerDoc.trashedAt !== null ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "document", spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "document_asset", spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", `Document asset not found: ${assetId}`);
+    }
+  }
+  throw new InkadeError("FORBIDDEN", `Document asset ${assetId} does not belong to document ${doc.id}`);
+}
+
 export async function handlePdfAnnotationUpsert(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
   op: PdfUpsertOp,
 ): Promise<SyncOpHandledResult> {
   const workspaceId = principal.workspaceId;
+  assertNonEmptyWritePrincipal(principal, "upsert PDF annotation");
   assertSyncDeterministicId(ID_PREFIXES.pdfAnnotation, op.entityId, "pdf_annotation.upsert");
   if (op.noteNodeId !== undefined) {
     assertSyncDeterministicId(
@@ -118,22 +174,13 @@ export async function handlePdfAnnotationUpsert(
     );
   }
 
-  const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
-  if (!doc) {
-    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
-  }
-  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
-
-  const asset = await deps.attachmentRepo.getDocumentAssetById(workspaceId, op.assetId);
-  if (!asset) {
-    throw new InkadeError("NOT_FOUND", `Document asset not found: ${op.assetId}`);
-  }
-  if (asset.companionDocumentId !== doc.id) {
-    throw new InkadeError(
-      "FORBIDDEN",
-      `Document asset ${op.assetId} does not belong to document ${doc.id}`,
-    );
-  }
+  const { doc, asset } = await resolveAuthorizedPdfAssetForDoc(
+    deps,
+    principal,
+    op.documentId,
+    op.assetId,
+    "write",
+  );
 
   const now = new Date().toISOString();
   const existing = asset.annotations.find((ann) => ann.id === op.entityId);
@@ -189,36 +236,17 @@ export async function handlePdfAnnotationDelete(
   op: PdfDeleteOp,
 ): Promise<SyncOpHandledResult> {
   const workspaceId = principal.workspaceId;
-  const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
-  if (doc) {
-    await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
-  } else if (principal.scope.permission === "read") {
-    throw new InkadeError("FORBIDDEN", "Read-only principal cannot delete PDF annotations");
-  }
-
-  const asset = await deps.attachmentRepo.getDocumentAssetById(workspaceId, op.assetId);
-  if (!asset) {
-    return {
-      status: "applied",
-      canonicalEntityId: op.entityId,
-      canonicalDocumentId: op.documentId,
-      mutated: false,
-    };
-  }
-  if (!doc || asset.companionDocumentId !== doc.id) {
-    throw new InkadeError(
-      "FORBIDDEN",
-      `Document asset ${op.assetId} does not belong to target document`,
-    );
-  }
+  assertNonEmptyWritePrincipal(principal, "delete PDF annotation");
+  const { doc, asset } = await resolveAuthorizedPdfAssetForDoc(
+    deps,
+    principal,
+    op.documentId,
+    op.assetId,
+    "soft_delete",
+  );
   const target = asset.annotations.find((ann) => ann.id === op.entityId);
   if (!target) {
-    return {
-      status: "applied",
-      canonicalEntityId: op.entityId,
-      canonicalDocumentId: doc.id,
-      mutated: false,
-    };
+    throw new InkadeError("NOT_FOUND", `PDF annotation not found: ${op.entityId}`);
   }
 
   await deps.attachmentRepo.updateDocumentAsset(workspaceId, asset.id, {

@@ -56,6 +56,7 @@ import {
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isUnrestrictedAdmin,
+  resolvePrincipalActorKey,
   type ScopeAction,
 } from "./scope-guard.ts";
 
@@ -80,8 +81,9 @@ export async function canReadEntityAttachmentBinding(
   principal: Principal,
   binding: EntityAttachmentRecord,
   allSpaces: readonly Space[],
+  options?: { readonly allowDeletedBinding?: boolean | undefined },
 ): Promise<boolean> {
-  if (binding.deletedAt !== null) return false;
+  if (binding.deletedAt !== null && options?.allowDeletedBinding !== true) return false;
   try {
     let targetType = binding.entityType;
     let targetId = binding.entityId;
@@ -116,26 +118,40 @@ export async function canReadEntityAttachmentBinding(
   }
 }
 
-/** Fail-closed guard preventing callers without read access from binding an already-bound attachment. */
+/** Fail-closed guard preventing callers without read access from binding an existing/orphan attachment. */
 export async function assertCanBindExistingAttachment(
   deps: AttachmentBindingAuthDeps,
   principal: Principal,
-  attachmentId: AttachmentId,
+  attachment: Pick<AttachmentRecord, "id" | "uploadedByActorKey">,
   allSpaces: readonly Space[],
 ): Promise<void> {
   if (isUnrestrictedAdmin(principal)) return;
   const priorBindings = await deps.entityAttachmentRepo.listBindingsForAttachment(
     principal.workspaceId,
-    attachmentId,
+    attachment.id,
+    { includeDeleted: true },
   );
   const activeBindings = priorBindings.filter((b) => b.deletedAt === null);
-  if (activeBindings.length === 0) return;
-  for (const binding of activeBindings) {
-    if (await canReadEntityAttachmentBinding(deps, principal, binding, allSpaces)) {
-      return;
+  if (activeBindings.length > 0) {
+    for (const binding of activeBindings) {
+      if (!(await canReadEntityAttachmentBinding(deps, principal, binding, allSpaces))) {
+        throw new InkadeError("NOT_FOUND", `Attachment "${attachment.id}" not found`);
+      }
     }
+    return;
   }
-  throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+  if (priorBindings.length > 0) {
+    for (const binding of priorBindings) {
+      if (await canReadEntityAttachmentBinding(deps, principal, binding, allSpaces, { allowDeletedBinding: true })) {
+        return;
+      }
+    }
+    throw new InkadeError("NOT_FOUND", `Attachment "${attachment.id}" not found`);
+  }
+  if (attachment.uploadedByActorKey && attachment.uploadedByActorKey === resolvePrincipalActorKey(principal)) {
+    return;
+  }
+  throw new InkadeError("NOT_FOUND", `Attachment "${attachment.id}" not found`);
 }
 
 /** Removes derived attachment FTS entries once no active binding connects attachment to document. */
@@ -264,76 +280,29 @@ export class AttachmentService {
     entityType: EntityType,
     entityId: string,
     action: ScopeAction,
-  ): Promise<{
-    readonly spaceId: SpaceId;
-    readonly tags: readonly string[];
-    readonly allSpaces: readonly Space[];
-  }> {
+  ): Promise<{ readonly spaceId: SpaceId; readonly tags: readonly string[]; readonly allSpaces: readonly Space[] }> {
     if (!BINDABLE_ATTACHMENT_ENTITY_TYPES.has(entityType)) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Attachments cannot bind to entityType "${entityType}"`,
-      );
+      throw new InkadeError("VALIDATION_ERROR", `Attachments cannot bind to entityType "${entityType}"`);
     }
-    const target = await authorizePolymorphicEntity(
-      this.deps,
-      principal,
-      entityType,
-      entityId,
-      action,
-      "attachments",
-    );
+    const target = await authorizePolymorphicEntity(this.deps, principal, entityType, entityId, action, "attachments");
     return { spaceId: target.spaceId, tags: target.tags, allSpaces: target.allSpaces };
   }
 
-  private canReadEntityBinding(
-    principal: Principal,
-    binding: EntityAttachmentRecord,
-    allSpaces: readonly Space[],
-  ): Promise<boolean> {
-    return canReadEntityAttachmentBinding(this.deps, principal, binding, allSpaces);
-  }
-
-  private async assertUploadAuthorized(
-    principal: Principal,
-    bindTarget?: BindEntityAttachmentInput,
-  ): Promise<void> {
+  private async assertUploadAuthorized(principal: Principal, bindTarget?: BindEntityAttachmentInput): Promise<void> {
     assertNonEmptyWritePrincipal(principal, "upload attachment");
     if (bindTarget) {
       const parsed = bindEntityAttachmentInputSchema.parse(bindTarget);
-      const { spaceId, allSpaces } = await this.authorizeEntity(
-        principal,
-        parsed.entityType,
-        parsed.entityId,
-        "write",
-      );
-      assertScope(
-        principal.scope,
-        "write",
-        { entityType: "attachment_meta", spaceId },
-        allSpaces,
-      );
+      const { spaceId, allSpaces } = await this.authorizeEntity(principal, parsed.entityType, parsed.entityId, "write");
+      assertScope(principal.scope, "write", { entityType: "attachment_meta", spaceId }, allSpaces);
       return;
     }
-
     if (isUnrestrictedAdmin(principal)) return;
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spaceRepo,
-      principal.workspaceId,
-    );
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
     const hasAnyWriteSpace = allSpaces.some((space) =>
-      hasScopeAccess(
-        principal.scope,
-        "write",
-        { entityType: "attachment_meta", spaceId: space.id },
-        allSpaces,
-      ),
+      hasScopeAccess(principal.scope, "write", { entityType: "attachment_meta", spaceId: space.id }, allSpaces),
     );
     if (!hasAnyWriteSpace) {
-      throw new InkadeError(
-        "FORBIDDEN",
-        "Caller lacks write permission for attachment uploads",
-      );
+      throw new InkadeError("FORBIDDEN", "Caller lacks write permission for attachment uploads");
     }
   }
 
@@ -362,11 +331,38 @@ export class AttachmentService {
     };
   }
 
-  async uploadAttachment(
+  private async tryIdempotentAttachmentRetry(
     principal: Principal,
     input: UploadAttachmentServiceInput,
+    computedSha: string,
     ctx?: ExecutionContext,
-  ): Promise<UploadAttachmentResult> {
+  ): Promise<UploadAttachmentResult | null> {
+    if (!input.id) return null;
+    const existing = await this.deps.attachmentRepo.getAttachmentById(principal.workspaceId, input.id);
+    if (!existing) return null;
+    if (!isUnrestrictedAdmin(principal)) {
+      const spaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+      try {
+        await assertCanBindExistingAttachment(this.deps, principal, existing, spaces);
+      } catch (err) {
+        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+          throw new InkadeError("CONFLICT", `Attachment "${input.id}" conflicts with existing attachment`);
+        }
+        throw err;
+      }
+    }
+    if (existing.sha256 !== computedSha) {
+      throw new InkadeError("CONFLICT", `Attachment "${input.id}" exists with a different checksum`);
+    }
+    await this.ensureBlobFileExists(existing.storageKey, input.bytes);
+    const binding = input.bindTarget ? await this.bindToEntity(principal, existing.id, input.bindTarget, ctx) : undefined;
+    return { attachment: existing, downloadUrl: buildAttachmentDownloadUrl(existing.id), ...(binding ? { binding } : {}) };
+  }
+
+  private async validateUploadInputAndSha(
+    principal: Principal,
+    input: UploadAttachmentServiceInput,
+  ): Promise<string> {
     await this.assertUploadAuthorized(principal, input.bindTarget);
     if (input.bytes.byteLength === 0) {
       throw new InkadeError("VALIDATION_ERROR", "Attachment payload cannot be empty");
@@ -377,44 +373,29 @@ export class AttachmentService {
         `Attachment size ${input.bytes.byteLength} exceeds max limit of ${this.maxBytes} bytes`,
       );
     }
-
     if (input.id !== undefined && !isClientDeterministicId(ID_PREFIXES.attachment, input.id)) {
       throw new InkadeError(
         "VALIDATION_ERROR",
         'Client-supplied attachment id must match deterministic "att_<16+ chars>" format',
       );
     }
-
     const computedSha = await sha256Hex(input.bytes);
     if (input.sha256 && input.sha256.toLowerCase() !== computedSha) {
       throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 checksum mismatch");
     }
+    return computedSha;
+  }
+
+  async uploadAttachment(
+    principal: Principal,
+    input: UploadAttachmentServiceInput,
+    ctx?: ExecutionContext,
+  ): Promise<UploadAttachmentResult> {
+    const computedSha = await this.validateUploadInputAndSha(principal, input);
+    const retryResult = await this.tryIdempotentAttachmentRetry(principal, input, computedSha, ctx);
+    if (retryResult) return retryResult;
 
     const attachmentId = input.id ?? createId(ID_PREFIXES.attachment);
-    if (input.id) {
-      const existing = await this.deps.attachmentRepo.getAttachmentById(
-        principal.workspaceId,
-        input.id,
-      );
-      if (existing) {
-        if (existing.sha256 !== computedSha) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Attachment "${input.id}" exists with a different checksum`,
-          );
-        }
-        await this.ensureBlobFileExists(existing.storageKey, input.bytes);
-        const binding = input.bindTarget
-          ? await this.bindToEntity(principal, existing.id, input.bindTarget, ctx)
-          : undefined;
-        return {
-          attachment: existing,
-          downloadUrl: buildAttachmentDownloadUrl(existing.id),
-          ...(binding ? { binding } : {}),
-        };
-      }
-    }
-
     const safeFilename = normalizeAttachmentFilename(input.filename);
     const mimeType = input.mimeType.trim() || "application/octet-stream";
     const storageKey = `${principal.workspaceId}/${attachmentId}`;
@@ -433,6 +414,7 @@ export class AttachmentService {
           byteSize: input.bytes.byteLength,
           sha256: computedSha,
           storageKey,
+          uploadedByActorKey: resolvePrincipalActorKey(principal),
         }),
       );
     } catch (err) {
@@ -445,11 +427,7 @@ export class AttachmentService {
       : undefined;
 
     if (input.extractedText?.trim()) {
-      attachment = await this.setAttachmentExtractedText(
-        principal,
-        attachment.id,
-        input.extractedText,
-      );
+      attachment = await this.setAttachmentExtractedText(principal, attachment.id, input.extractedText);
     }
 
     await this.deps.auditService?.captureOrRecord(
@@ -575,7 +553,7 @@ export class AttachmentService {
       ),
     ]);
     for (const binding of bindings) {
-      if (await this.canReadEntityBinding(principal, binding, allSpaces)) {
+      if (await canReadEntityAttachmentBinding(this.deps, principal, binding, allSpaces)) {
         return attachment;
       }
     }
@@ -612,8 +590,8 @@ export class AttachmentService {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
     }
 
-    // Prevent non-admin callers from stealing attachments already bound exclusively to an unseen space.
-    await assertCanBindExistingAttachment(this.deps, principal, attachmentId, allSpaces);
+    // Prevent non-admin callers from stealing orphan, previously hidden, or unseen attachments.
+    await assertCanBindExistingAttachment(this.deps, principal, existing, allSpaces);
 
     const target: EntityRef = {
       entityType: parsed.entityType,
@@ -654,15 +632,6 @@ export class AttachmentService {
       });
     }
     return binding;
-  }
-
-  async purgeEntityAttachmentFts(
-    workspaceId: WorkspaceId,
-    attachmentId: AttachmentId,
-    entityType: EntityType,
-    entityId: string,
-  ): Promise<void> {
-    await purgeDocumentAttachmentFts(this.deps, workspaceId, attachmentId, entityType, entityId);
   }
 
   async unbindFromEntity(
@@ -758,7 +727,7 @@ export class AttachmentService {
       for (const b of bindings) {
         if (
           isUnrestrictedAdmin(principal) ||
-          (await this.canReadEntityBinding(principal, b, allSpaces))
+          (await canReadEntityAttachmentBinding(this.deps, principal, b, allSpaces))
         ) {
           visible.push(b);
         }
@@ -806,7 +775,7 @@ export class AttachmentService {
         att.id,
       );
       for (const b of bindings) {
-        if (await this.canReadEntityBinding(principal, b, allSpaces)) {
+        if (await canReadEntityAttachmentBinding(this.deps, principal, b, allSpaces)) {
           visible.push(att);
           break;
         }

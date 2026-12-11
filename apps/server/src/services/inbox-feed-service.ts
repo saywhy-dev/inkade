@@ -1,13 +1,13 @@
 import {
-  asDocumentId, asOutlineNodeId, asTaskId, evaluateScopeAccess, InkadeError, isInboxArchivedDocument,
+  asDocumentId, asOutlineNodeId, asProjectId, asTaskId, evaluateScopeAccess, InkadeError, isInboxArchivedDocument,
   isInboxSnoozeActive, resolveInboxSpaceId, type AdeThreadBinding, type DocumentId,
   type DocumentSummary, type EntityType, type InboxFeedAgentUpdateItem, type InboxFeedCounts,
   type InboxFeedItem, type InboxFeedResponse, type InboxFeedTriageItem, type OutlineNodeId,
-  type ParsedInboxFeedQuery, type Space, type SpaceId, type TaskRecord,
+  type ParsedInboxFeedQuery, type ProjectId, type ProjectRecord, type Space, type SpaceId, type TaskRecord,
 } from "@inkade/core";
 import type {
   DocumentRepo, EntityCommentRepo, EntityTagRepo, InboxFeedKeysetCursor,
-  OutlineRepo, SpaceRepo, TaskRepo, ThreadBindingRepo,
+  OutlineRepo, ProjectRepo, SpaceRepo, TaskRepo, ThreadBindingRepo,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import { buildEntityScopePushdown, buildScopeFilter, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -188,7 +188,46 @@ export class InboxFeedService {
     private readonly taskRepo?: TaskRepo,
     private readonly entityTagRepo?: EntityTagRepo,
     private readonly outlineRepo?: OutlineRepo,
+    private readonly projectRepo?: ProjectRepo,
   ) {}
+
+  private async resolveWaitingTargetDetails(
+    principal: Principal,
+    binding: AdeThreadBinding,
+    visibleDocsById: ReadonlyMap<string, DocumentSummary>,
+    extraDocsById: ReadonlyMap<string, DocumentSummary | null>,
+    tasksById: ReadonlyMap<string, TaskRecord | null>,
+    projectsById: ReadonlyMap<string, ProjectRecord | null>,
+    outlineNodesById: ReadonlyMap<string, ResolvedOutlineNodeMeta>,
+  ): Promise<{ readonly spaceId: SpaceId | null; readonly tags: readonly string[]; readonly targetTitle: string } | null> {
+    const { entityType, entityId } = binding.target;
+    if (entityType === "document") {
+      const doc = visibleDocsById.get(entityId) ?? extraDocsById.get(entityId) ?? null;
+      return !doc || doc.trashedAt !== null || doc.visibility !== "user"
+        ? null
+        : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: doc.title };
+    }
+    if (entityType === "outline_node") {
+      const nodeMeta = outlineNodesById.get(entityId);
+      if (!nodeMeta || !nodeMeta.docId || nodeMeta.deleted) return null;
+      const doc = visibleDocsById.get(nodeMeta.docId) ?? extraDocsById.get(nodeMeta.docId) ?? null;
+      return !doc || doc.trashedAt !== null || doc.visibility !== "user"
+        ? null
+        : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: nodeMeta.title || doc.title };
+    }
+    if (entityType === "task") {
+      const task = tasksById.get(entityId) ?? null;
+      return !task || task.trashedAt !== null ? null : { spaceId: task.spaceId, tags: task.tags, targetTitle: task.title };
+    }
+    if (entityType === "project" && this.projectRepo) {
+      const project = projectsById.get(entityId) ?? null;
+      if (!project || project.archivedAt !== null) return null;
+      const tags = this.entityTagRepo ? await this.entityTagRepo.listTagsForEntity(principal.workspaceId, "project", project.id) : [];
+      return { spaceId: project.spaceId, tags, targetTitle: project.name };
+    }
+    const tags = this.entityTagRepo ? await this.entityTagRepo.listTagsForEntity(principal.workspaceId, entityType, entityId) : [];
+    return { spaceId: binding.spaceId ?? null, tags, targetTitle: binding.title };
+  }
 
   private async resolveWaitingBindingMeta(
     principal: Principal,
@@ -196,42 +235,69 @@ export class InboxFeedService {
     visibleDocsById: ReadonlyMap<string, DocumentSummary>,
     extraDocsById: ReadonlyMap<string, DocumentSummary | null>,
     tasksById: ReadonlyMap<string, TaskRecord | null>,
+    projectsById: ReadonlyMap<string, ProjectRecord | null>,
     outlineNodesById: ReadonlyMap<string, ResolvedOutlineNodeMeta>,
     allSpaces: readonly Space[],
   ): Promise<{ readonly spaceId: SpaceId; readonly targetTitle: string } | null> {
-    const { entityType, entityId } = binding.target;
-    let spaceId: SpaceId | null = binding.spaceId ?? null;
-    let tags: readonly string[] = [];
-    let targetTitle = binding.title;
+    const details = await this.resolveWaitingTargetDetails(
+      principal, binding, visibleDocsById, extraDocsById, tasksById, projectsById, outlineNodesById,
+    );
+    if (!details || !details.spaceId) return null;
+    const allowed = evaluateScopeAccess(
+      principal.scope, "read", { entityType: resolveWaitingTargetScopeEntityType(binding.target.entityType), spaceId: details.spaceId, tags: details.tags }, allSpaces,
+    ).allowed;
+    return allowed ? { spaceId: details.spaceId, targetTitle: details.targetTitle } : null;
+  }
 
-    if (entityType === "document") {
-      const doc = visibleDocsById.get(entityId) ?? extraDocsById.get(entityId) ?? null;
-      if (!doc || doc.trashedAt !== null || doc.visibility !== "user") return null;
-      spaceId = doc.spaceId;
-      tags = doc.tags;
-      targetTitle = doc.title;
-    } else if (entityType === "outline_node") {
-      const nodeMeta = outlineNodesById.get(entityId);
-      if (!nodeMeta || !nodeMeta.docId || nodeMeta.deleted) return null;
-      const doc = visibleDocsById.get(nodeMeta.docId) ?? extraDocsById.get(nodeMeta.docId) ?? null;
-      if (!doc || doc.trashedAt !== null || doc.visibility !== "user") return null;
-      spaceId = doc.spaceId;
-      tags = doc.tags;
-      targetTitle = nodeMeta.title || doc.title;
-    } else if (entityType === "task") {
-      const task = tasksById.get(entityId) ?? null;
-      if (!task || task.trashedAt !== null) return null;
-      spaceId = task.spaceId;
-      tags = task.tags;
-      targetTitle = task.title;
-    } else if (this.entityTagRepo) {
-      tags = await this.entityTagRepo.listTagsForEntity(principal.workspaceId, entityType, entityId);
+  private async loadWaitingTargets(
+    principal: Principal,
+    eligible: readonly AdeThreadBinding[],
+    visibleDocsById: ReadonlyMap<string, DocumentSummary>,
+  ) {
+    const missingDocIds = new Set<DocumentId>();
+    const missingTaskIds = new Set<string>();
+    const missingProjectIds = new Set<ProjectId>();
+    const outlineNodeIds = new Set<OutlineNodeId>();
+    for (const binding of eligible) {
+      if (binding.target.entityType === "document" && !visibleDocsById.has(binding.target.entityId)) {
+        missingDocIds.add(asDocumentId(binding.target.entityId));
+      } else if (binding.target.entityType === "task" && this.taskRepo) {
+        missingTaskIds.add(binding.target.entityId);
+      } else if (binding.target.entityType === "project" && this.projectRepo) {
+        missingProjectIds.add(asProjectId(binding.target.entityId));
+      } else if (binding.target.entityType === "outline_node" && this.outlineRepo) {
+        outlineNodeIds.add(asOutlineNodeId(binding.target.entityId));
+      }
     }
 
-    const allowed = evaluateScopeAccess(
-      principal.scope, "read", { entityType: resolveWaitingTargetScopeEntityType(entityType), spaceId, tags }, allSpaces,
-    ).allowed;
-    return allowed && spaceId ? { spaceId, targetTitle } : null;
+    const outlineNodesById = new Map<string, ResolvedOutlineNodeMeta>();
+    if (this.outlineRepo && outlineNodeIds.size > 0) {
+      const outlineRepo = this.outlineRepo;
+      await Promise.all([...outlineNodeIds].map(async (nodeId) => {
+        const docId = await outlineRepo.findDocumentIdByNodeId(principal.workspaceId, nodeId);
+        if (!docId) {
+          outlineNodesById.set(nodeId, { docId: null, deleted: true, title: null });
+          return;
+        }
+        const node = await outlineRepo.getOutlineNodeById(docId, nodeId);
+        outlineNodesById.set(nodeId, { docId, deleted: !node || node.deletedAt !== null, title: node?.contentText.trim() || null });
+        if (!visibleDocsById.has(docId)) missingDocIds.add(docId);
+      }));
+    }
+
+    const extraDocsById = new Map<string, DocumentSummary | null>();
+    const tasksById = new Map<string, TaskRecord | null>();
+    const projectsById = new Map<string, ProjectRecord | null>();
+    await Promise.all([
+      ...[...missingDocIds].map(async (docId) => extraDocsById.set(docId, await this.documentRepo.getDocumentById(principal.workspaceId, docId))),
+      ...[...missingTaskIds].map(async (taskId) => {
+        if (this.taskRepo) tasksById.set(taskId, await this.taskRepo.getTaskById(principal.workspaceId, asTaskId(taskId)));
+      }),
+      ...[...missingProjectIds].map(async (projectId) => {
+        if (this.projectRepo) projectsById.set(projectId, await this.projectRepo.getProjectById(principal.workspaceId, projectId));
+      }),
+    ]);
+    return { extraDocsById, tasksById, projectsById, outlineNodesById };
   }
 
   private async collectThreadWaitingItems(
@@ -243,53 +309,10 @@ export class InboxFeedService {
   ): Promise<InboxFeedItem[]> {
     const eligible = bindings.filter((b) => isBindingWaiting(b) || (includeRead && Boolean(b.pendingApproval?.decision)));
     if (eligible.length === 0) return [];
-
-    const missingDocIds = new Set<DocumentId>();
-    const missingTaskIds = new Set<string>();
-    const outlineNodeIds = new Set<OutlineNodeId>();
-    for (const binding of eligible) {
-      if (binding.target.entityType === "document" && !visibleDocsById.has(binding.target.entityId)) {
-        missingDocIds.add(asDocumentId(binding.target.entityId));
-      } else if (binding.target.entityType === "task" && this.taskRepo) {
-        missingTaskIds.add(binding.target.entityId);
-      } else if (binding.target.entityType === "outline_node" && this.outlineRepo) {
-        outlineNodeIds.add(asOutlineNodeId(binding.target.entityId));
-      }
-    }
-
-    const outlineNodesById = new Map<string, ResolvedOutlineNodeMeta>();
-    if (this.outlineRepo && outlineNodeIds.size > 0) {
-      const outlineRepo = this.outlineRepo;
-      await Promise.all(
-        [...outlineNodeIds].map(async (nodeId) => {
-          const docId = await outlineRepo.findDocumentIdByNodeId(principal.workspaceId, nodeId);
-          if (!docId) {
-            outlineNodesById.set(nodeId, { docId: null, deleted: true, title: null });
-            return;
-          }
-          const node = await outlineRepo.getOutlineNodeById(docId, nodeId);
-          outlineNodesById.set(nodeId, {
-            docId,
-            deleted: !node || node.deletedAt !== null,
-            title: node?.contentText.trim() || null,
-          });
-          if (!visibleDocsById.has(docId)) missingDocIds.add(docId);
-        }),
-      );
-    }
-
-    const extraDocsById = new Map<string, DocumentSummary | null>();
-    const tasksById = new Map<string, TaskRecord | null>();
-    await Promise.all([
-      ...[...missingDocIds].map(async (docId) => extraDocsById.set(docId, await this.documentRepo.getDocumentById(principal.workspaceId, docId))),
-      ...[...missingTaskIds].map(async (taskId) => {
-        if (this.taskRepo) tasksById.set(taskId, await this.taskRepo.getTaskById(principal.workspaceId, asTaskId(taskId)));
-      }),
-    ]);
-
+    const { extraDocsById, tasksById, projectsById, outlineNodesById } = await this.loadWaitingTargets(principal, eligible, visibleDocsById);
     const items: InboxFeedItem[] = [];
     for (const binding of eligible) {
-      const meta = await this.resolveWaitingBindingMeta(principal, binding, visibleDocsById, extraDocsById, tasksById, outlineNodesById, allSpaces);
+      const meta = await this.resolveWaitingBindingMeta(principal, binding, visibleDocsById, extraDocsById, tasksById, projectsById, outlineNodesById, allSpaces);
       if (!meta) continue;
       const waiting = isBindingWaiting(binding);
       items.push({

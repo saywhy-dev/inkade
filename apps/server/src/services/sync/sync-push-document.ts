@@ -99,12 +99,10 @@ async function handleDocumentCreate(
           canonicalEntityId: canonicalDoc.id,
         });
         await bindReferencedAttachments(
-          deps.attachmentRepo,
-          deps.entityAttachmentRepo,
-          workspaceId,
-          canonicalDoc.spaceId,
+          deps,
+          principal,
+          canonicalDoc,
           op.referencedAttachmentIds,
-          canonicalDoc.id,
         );
         return {
           status: "redirected",
@@ -136,12 +134,10 @@ async function handleDocumentCreate(
       );
     }
     await bindReferencedAttachments(
-      deps.attachmentRepo,
-      deps.entityAttachmentRepo,
-      workspaceId,
-      existingSameId.spaceId,
+      deps,
+      principal,
+      existingSameId,
       op.referencedAttachmentIds,
-      existingSameId.id,
     );
     return {
       status: "applied",
@@ -197,12 +193,10 @@ async function handleDocumentCreate(
   );
 
   await bindReferencedAttachments(
-    deps.attachmentRepo,
-    deps.entityAttachmentRepo,
-    workspaceId,
-    created.spaceId,
+    deps,
+    principal,
+    created,
     op.referencedAttachmentIds,
-    created.id,
   );
 
   if (created.kind === "outline") {

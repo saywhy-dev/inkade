@@ -27,6 +27,7 @@ export interface CreateAttachmentInput {
   readonly sha256: string;
   readonly storageKey: string;
   readonly filename: string;
+  readonly uploadedByActorKey?: string | null | undefined;
 }
 
 export interface CreateDocumentAssetInput {

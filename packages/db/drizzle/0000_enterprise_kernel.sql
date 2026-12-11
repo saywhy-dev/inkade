@@ -159,6 +159,7 @@ CREATE TABLE `attachments` (
 	`filename` text NOT NULL,
 	`extracted_text` text,
 	`extraction_status` text DEFAULT 'none' NOT NULL,
+	`uploaded_by_actor_key` text,
 	`created_at` text NOT NULL,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );

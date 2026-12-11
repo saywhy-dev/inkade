@@ -28,6 +28,7 @@ import {
   getAllWorkspaceSpaces,
   hasScopeAccess,
   loadAuthorizedProject,
+  rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import {
   assertSyncDeterministicId,
@@ -133,19 +134,15 @@ async function handleProjectDelete(
   op: Extract<SyncWorkItemOp, { kind: "project.delete" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  const existing = await deps.projectRepo.getProjectById(wsId, op.entityId);
-  if (!existing) {
-    assertNonEmptyWritePrincipal(principal, "delete project");
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
-  }
-  await loadAuthorizedProject(
+  assertNonEmptyWritePrincipal(principal, "delete project");
+  const { project } = await loadAuthorizedProject(
     { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
     principal,
-    existing.id,
+    op.entityId,
     "hard_delete",
   );
-  await deps.projectRepo.deleteProject(wsId, existing.id);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  await deps.projectRepo.deleteProject(wsId, project.id);
+  return { status: "applied", canonicalEntityId: project.id, mutated: true };
 }
 
 async function handleMilestoneSyncOp(
@@ -176,7 +173,9 @@ async function handleMilestoneSyncOp(
     throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
   }
   if (op.kind === "project_milestone.delete") {
-    if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+    if (!existing) {
+      throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+    }
     await deps.projectRepo.deleteMilestone(wsId, existing.id, { projectId: project.id });
     return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
@@ -206,6 +205,7 @@ async function authorizeWorkflowStateScope(
   scopeId: string | null | undefined,
   allSpaces: readonly Space[],
   action: "read" | "write" = "write",
+  notFoundMessage = "Workflow state not found",
 ): Promise<void> {
   if (action === "write") {
     assertNonEmptyWritePrincipal(principal, "mutate workflow state");
@@ -214,7 +214,7 @@ async function authorizeWorkflowStateScope(
     if (
       !hasScopeAccess(principal.scope, "read", { entityType: "workflow_state", spaceId: null }, allSpaces)
     ) {
-      throw new InkadeError("NOT_FOUND", "Workflow state not found");
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
     }
     if (action === "write") {
       assertAdminPrincipal(principal, allSpaces);
@@ -228,33 +228,39 @@ async function authorizeWorkflowStateScope(
       !allSpaces.some((s) => s.id === scopeId) ||
       !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
     ) {
-      throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
     }
     assertVisibleThenScope(
       principal,
       action,
       { entityType: "workflow_state", spaceId: asSpaceId(scopeId) },
       allSpaces,
-      "Workflow state not found",
+      notFoundMessage,
     );
     return;
   }
   if (!scopeId) {
     throw new InkadeError("VALIDATION_ERROR", "project workflow state requires scopeId");
   }
-  const { project } = await loadAuthorizedProject(
-    { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
-    principal,
-    asProjectId(scopeId),
-    action,
-    { allSpaces },
-  );
+  let projectSpaceId: Space["id"];
+  try {
+    const { project } = await loadAuthorizedProject(
+      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+      principal,
+      asProjectId(scopeId),
+      action,
+      { allSpaces },
+    );
+    projectSpaceId = project.spaceId;
+  } catch (err) {
+    rethrowAsResourceNotFound(err, notFoundMessage);
+  }
   assertVisibleThenScope(
     principal,
     action,
-    { entityType: "workflow_state", spaceId: project.spaceId },
+    { entityType: "workflow_state", spaceId: projectSpaceId },
     allSpaces,
-    "Workflow state not found",
+    notFoundMessage,
   );
 }
 
@@ -273,17 +279,41 @@ async function handleWorkflowStateSyncOp(
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Workflow state "${op.entityId}" not found`);
     }
-    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces, "write");
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      existing.scopeType,
+      existing.scopeId,
+      spaces,
+      "write",
+      `Workflow state "${op.entityId}" not found`,
+    );
     const fallback = await deps.workflowStateRepo.getWorkflowStateById(wsId, parsed.fallbackStateId);
     if (!fallback) throw new InkadeError("NOT_FOUND", `Fallback workflow state "${parsed.fallbackStateId}" not found`);
-    await authorizeWorkflowStateScope(deps, principal, fallback.scopeType, fallback.scopeId, spaces, "read");
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      fallback.scopeType,
+      fallback.scopeId,
+      spaces,
+      "read",
+      `Fallback workflow state "${parsed.fallbackStateId}" not found`,
+    );
     await deps.workflowStateRepo.deleteWithFallback(wsId, existing.id, fallback.id);
     return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
 
   const existing = await deps.workflowStateRepo.getWorkflowStateById(wsId, op.entityId);
   if (existing) {
-    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces, "write");
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      existing.scopeType,
+      existing.scopeId,
+      spaces,
+      "write",
+      `Workflow state "${op.entityId}" not found`,
+    );
     const updated = await deps.workflowStateRepo.updateWorkflowState(
       wsId,
       existing.id,

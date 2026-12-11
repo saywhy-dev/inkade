@@ -373,4 +373,54 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     expect(feed.items.some((i) => i.kind === "agent_update" && i.documentId === buriedUnreadAgentDoc.id)).toBe(true);
     expect(feed.items.some((i) => i.kind === "triage" && i.documentId === buriedMarkedUnreadDoc.id)).toBe(true);
   });
+
+  test("[R2 P2-1] InboxFeedService filters out waiting_input bindings targeting archived or deleted projects", async () => {
+    const harness = await startTestServer({ prefix: "inkade-r2-p2-1-inbox-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+
+    const prjActive = await owner.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Active Project",
+    });
+    const prjToArchive = await owner.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Archived Project",
+    });
+    const prjToDelete = await owner.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Deleted Project",
+    });
+
+    await owner.threadBindings.upsert({
+      target: { entityType: "project", entityId: prjActive.id },
+      title: "Active Project Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_prj_wait_active",
+      status: "waiting_input",
+    });
+    await owner.threadBindings.upsert({
+      target: { entityType: "project", entityId: prjToArchive.id },
+      title: "Archived Project Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_prj_wait_archived",
+      status: "waiting_input",
+    });
+    await owner.threadBindings.upsert({
+      target: { entityType: "project", entityId: prjToDelete.id },
+      title: "Deleted Project Thread",
+      adeKind: "codex",
+      externalThreadId: "ext_prj_wait_deleted",
+      status: "waiting_input",
+    });
+
+    const beforeFeed = await owner.inbox.feed({ includeRead: true, kind: "thread_waiting" });
+    expect(beforeFeed.counts.thread_waiting).toBe(3);
+
+    await owner.projects.archive(prjToArchive.id);
+    await harness.instance.repos.project.deleteProject(DEFAULT_WORKSPACE_ID, prjToDelete.id);
+
+    const afterFeed = await owner.inbox.feed({ includeRead: true, kind: "thread_waiting" });
+    expect(afterFeed.counts.thread_waiting).toBe(1);
+    expect(afterFeed.items.map((i) => i.kind === "thread_waiting" ? i.target.entityId : null)).toEqual([prjActive.id]);
+  });
 });

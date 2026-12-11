@@ -27,6 +27,7 @@ import {
   getAllWorkspaceSpaces,
   hasScopeAccess,
   loadAuthorizedProject,
+  rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import { handleCommentLinkSyncOp } from "./sync-push-comments-links.ts";
 import {
@@ -68,6 +69,7 @@ async function authorizeSchemaWriteScope(
   scopeType: PropertySchemaScopeType,
   scopeId: string | null | undefined,
   allSpaces: readonly Space[],
+  notFoundMessage = "Property schema not found",
 ): Promise<SpaceId | null> {
   assertNonEmptyWritePrincipal(principal, "mutate property schema");
   if (scopeType === "workspace" || scopeType === "template") {
@@ -86,7 +88,7 @@ async function authorizeSchemaWriteScope(
       !allSpaces.some((s) => s.id === scopeId) ||
       !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
     ) {
-      throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
     }
     const spaceId = asSpaceId(scopeId);
     assertVisibleThenScope(
@@ -94,26 +96,32 @@ async function authorizeSchemaWriteScope(
       "write",
       { entityType: "entity_property_schema", spaceId },
       allSpaces,
-      "Property schema not found",
+      notFoundMessage,
     );
     return spaceId;
   }
   if (!scopeId) throw new InkadeError("VALIDATION_ERROR", "project property schema requires scopeId");
-  const { project } = await loadAuthorizedProject(
-    { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
-    principal,
-    asProjectId(scopeId),
-    "write",
-    { allSpaces },
-  );
+  let projectSpaceId: SpaceId;
+  try {
+    const { project } = await loadAuthorizedProject(
+      { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
+      principal,
+      asProjectId(scopeId),
+      "write",
+      { allSpaces },
+    );
+    projectSpaceId = project.spaceId;
+  } catch (err) {
+    rethrowAsResourceNotFound(err, notFoundMessage);
+  }
   assertVisibleThenScope(
     principal,
     "write",
-    { entityType: "entity_property_schema", spaceId: project.spaceId },
+    { entityType: "entity_property_schema", spaceId: projectSpaceId },
     allSpaces,
-    "Property schema not found",
+    notFoundMessage,
   );
-  return project.spaceId;
+  return projectSpaceId;
 }
 
 async function handleTagAttachOrDetach(
@@ -198,7 +206,7 @@ async function handleAttachmentEntityBinding(
     );
     const attachment = await deps.attachmentRepo.getAttachmentById(wsId, op.attachmentId);
     if (!attachment) throw new InkadeError("NOT_FOUND", `Attachment "${op.attachmentId}" not found`);
-    await assertCanBindExistingAttachment(deps, principal, op.attachmentId, target.allSpaces);
+    await assertCanBindExistingAttachment(deps, principal, attachment, target.allSpaces);
     const bound = await deps.entityAttachmentRepo.bindEntityAttachment(wsId, {
       id: op.entityId,
       spaceId: target.spaceId,
@@ -229,11 +237,7 @@ async function handleAttachmentEntityBinding(
     { entityType: op.targetType, entityId: op.targetId },
   );
   if (op.targetType === "document") {
-    if (deps.searchFtsRepo) {
-      await purgeDocumentAttachmentFts(deps, wsId, op.attachmentId, op.targetType, op.targetId);
-    } else if (deps.onAttachmentUnbound) {
-      await deps.onAttachmentUnbound(wsId, op.attachmentId, op.targetType, op.targetId);
-    }
+    await purgeDocumentAttachmentFts(deps, wsId, op.attachmentId, op.targetType, op.targetId);
   }
   return { status: "applied", canonicalEntityId: removed[0]?.id ?? op.entityId, mutated: removed.length > 0 };
 }
@@ -266,13 +270,20 @@ async function handleEntityPropertySchemaSyncOp(
     return { status: "applied", canonicalEntityId: saved.id, newVersion: saved.schemaVersion, entity: saved, mutated: true };
   }
 
+  assertNonEmptyWritePrincipal(principal, "delete property schema");
   const schemas = await deps.entityPropertyRepo.listPropertySchemas(wsId);
   const existing = schemas.find((s) => s.id === op.entityId);
   if (!existing) {
-    assertNonEmptyWritePrincipal(principal, "delete property schema");
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+    throw new InkadeError("NOT_FOUND", `Property schema "${op.entityId}" not found`);
   }
-  await authorizeSchemaWriteScope(deps, principal, existing.scopeType, existing.scopeId, spaces);
+  await authorizeSchemaWriteScope(
+    deps,
+    principal,
+    existing.scopeType,
+    existing.scopeId,
+    spaces,
+    `Property schema "${op.entityId}" not found`,
+  );
   await deps.entityPropertyRepo.upsertPropertySchema(wsId, {
     entityType: existing.entityType,
     scopeType: existing.scopeType,

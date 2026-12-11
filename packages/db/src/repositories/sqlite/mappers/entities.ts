@@ -252,6 +252,7 @@ export function mapAttachmentRow(row: typeof attachments.$inferSelect): Attachme
     filename: row.filename,
     extractedText: row.extractedText,
     extractionStatus: row.extractionStatus,
+    uploadedByActorKey: row.uploadedByActorKey ?? null,
     createdAt: row.createdAt,
   };
 }
