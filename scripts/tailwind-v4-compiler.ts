@@ -48,6 +48,7 @@ export interface TailwindCompilerDeps {
 export interface ResolveCssImportOptions {
   readonly aliases?: Readonly<Record<string, string>> | undefined;
   readonly fallbackResolveFromDirs?: readonly string[] | undefined;
+  readonly emptyImports?: ReadonlySet<string> | undefined;
 }
 
 export interface CompileTailwindCssOptions {
@@ -109,6 +110,9 @@ export async function resolveTailwindCssImport(
   base: string,
   options?: ResolveCssImportOptions,
 ): Promise<TailwindLoadedStylesheet> {
+  if (options?.emptyImports?.has(id)) {
+    return { path: id, base, content: "" };
+  }
   const aliasedPath = options?.aliases?.[id];
   if (aliasedPath) {
     return readLoadedStylesheet(aliasedPath);
@@ -269,6 +273,7 @@ export async function compileTailwindV4Css(
  */
 export function createInkadeTailwindVitePlugin(
   deps: TailwindCompilerDeps,
+  importOptions?: ResolveCssImportOptions,
 ): InkadeTailwindVitePlugin {
   let rootDir = process.cwd();
   const sessions = new Map<string, CompiledTailwindSession>();
@@ -316,8 +321,10 @@ export function createInkadeTailwindVitePlugin(
           base: dirname(cleanId),
           from: cleanId,
           loadStylesheet: async (depId, base) => {
-            const loaded = await resolveTailwindCssImport(depId, base);
-            await trackDep(loaded.path);
+            const loaded = await resolveTailwindCssImport(depId, base, importOptions);
+            if (!importOptions?.emptyImports?.has(depId)) {
+              await trackDep(loaded.path);
+            }
             return loaded;
           },
         });

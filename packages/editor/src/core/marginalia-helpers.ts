@@ -376,3 +376,16 @@ export function computeMarginaliaLayout(params: {
     orphanHighlights,
   };
 }
+
+export function resolveClickedHighlightMark(eventTarget: EventTarget | null): HTMLElement | null {
+  if (!(eventTarget instanceof Element)) return null;
+  if (eventTarget.closest('[data-inkade-ui-overlay="true"]')) return null;
+  if (typeof window !== "undefined") {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return null;
+  }
+  const mark = eventTarget.closest("mark[data-highlight-id]");
+  if (!(mark instanceof HTMLElement)) return null;
+  const hlId = mark.getAttribute("data-highlight-id")?.trim();
+  return hlId ? mark : null;
+}

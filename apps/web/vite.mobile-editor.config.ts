@@ -257,13 +257,24 @@ function resolveMobileEditorChunk(id: string): string | undefined {
   return undefined;
 }
 
+const MOBILE_OMITTED_CSS_IMPORTS = new Set([
+  "./fullcalendar.css",
+  "@ctrl-ui/react/styles/recipes/calendar.css",
+  "@ctrl-ui/react/styles/recipes/timeline.css",
+  "@ctrl-ui/react/styles/recipes/resizable.css",
+  "@ctrl-ui/react/styles/recipes/code-diff.css",
+]);
+
 export default defineConfig({
   root: WEB_ROOT,
   base: "./",
   publicDir: false,
   plugins: [
     mobileEditorOptimizationPlugin(),
-    createInkadeTailwindVitePlugin({ compile, Scanner }),
+    createInkadeTailwindVitePlugin(
+      { compile, Scanner },
+      { emptyImports: MOBILE_OMITTED_CSS_IMPORTS },
+    ),
     react(),
     mobileEditorBundlePlugin(),
   ],
