@@ -255,11 +255,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
         await page.getByRole("button", { name: "更多文档操作" }).click();
         const exportSubmenuTrigger = page.getByRole("menuitem", { name: "导出" });
         await expect(exportSubmenuTrigger).toBeVisible();
-        await exportSubmenuTrigger.hover();
+        await exportSubmenuTrigger.focus();
+        await page.keyboard.press("ArrowRight");
         const exportHtmlItem = page.getByRole("menuitem", { name: "导出独立网页 (.html)" });
-        if (!(await exportHtmlItem.isVisible())) {
-          await exportSubmenuTrigger.click();
-        }
         await expect(exportHtmlItem).toBeVisible();
         await exportHtmlItem.click();
       })(),
