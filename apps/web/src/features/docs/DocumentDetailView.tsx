@@ -6,7 +6,7 @@ import {
   partitionMarginaliaHighlights,
   type MarginaliaAnchorPosition,
 } from "@inkade/editor/core";
-import { useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
+import { useInkadeTasks, useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, ScrollArea } from "@inkade/ui";
 import { AlertTriangleIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -15,6 +15,7 @@ import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
+import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -22,6 +23,7 @@ import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-detail-view-props.ts";
 import { buildDocumentRailMarginaliaProps, DocumentDetailStage } from "./DocumentDetailStage.tsx";
+import type { LinkedHighlightTaskSummary } from "./document-marginalia-bridge.ts";
 import { DocumentHeaderBar, type DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 import { DocumentOutlineSidebarPanel } from "./DocumentOutlineSidebarPanel.tsx";
 import { DocumentReviewPanels } from "./DocumentReviewPanels.tsx";
@@ -97,6 +99,7 @@ function DetailScrollCanvas({
   marginRailNode,
   canvasHeader,
   hoveredHighlightId,
+  linkedTasksByHighlightId,
   setHoveredHighlightId,
   setReaderAnchorPositions,
   onMarginRailFitChange,
@@ -113,6 +116,7 @@ function DetailScrollCanvas({
   readonly marginRailNode: React.ReactElement | undefined;
   readonly canvasHeader: React.ReactElement;
   readonly hoveredHighlightId: HighlightId | null;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
   readonly setHoveredHighlightId: React.Dispatch<React.SetStateAction<HighlightId | null>>;
   readonly setReaderAnchorPositions: React.Dispatch<React.SetStateAction<readonly MarginaliaAnchorPosition[]>>;
   readonly onMarginRailFitChange: (fits: boolean) => void;
@@ -149,6 +153,7 @@ function DetailScrollCanvas({
             <DocumentDetailStage
               doc={doc}
               hoveredHighlightId={hoveredHighlightId}
+              linkedTasksByHighlightId={linkedTasksByHighlightId}
               onHoverHighlight={setHoveredHighlightId}
               onIssueArtifactTicket={onIssueArtifactTicket}
               onOpenSecuritySettings={onOpenSecuritySettings}
@@ -170,6 +175,29 @@ function DetailScrollCanvas({
       )}
     </div>
   );
+}
+
+function useLinkedTasksByHighlightId(
+  docId: DocumentRecord["id"],
+  enabled: boolean,
+  untitledLabel: string,
+): Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> {
+  const linkedTasksQuery = useInkadeTasks({ docId, status: "all", limit: 100 }, { enabled });
+  return useMemo(() => {
+    const items = linkedTasksQuery.data ?? [];
+    const map: Record<string, LinkedHighlightTaskSummary[]> = {};
+    for (const item of items) {
+      const highlightId = item.node.sourceHighlightId;
+      if (!highlightId) continue;
+      const list = map[highlightId] ?? (map[highlightId] = []);
+      list.push({
+        id: item.taskId ?? item.node.id,
+        title: resolveTaskDisplayTitle(item.node, untitledLabel),
+        completed: item.node.checked === true,
+      });
+    }
+    return map;
+  }, [linkedTasksQuery.data, untitledLabel]);
 }
 
 function DocumentDetailBodyContent({
@@ -197,7 +225,7 @@ function DocumentDetailBodyContent({
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
   readonly onOpenSecuritySettings: () => void;
 }): React.ReactElement {
-  const { stage, review } = state;
+  const { t, stage, review } = state;
   const sendMessageKey = useSendMessageKey();
   const [readerAnchorPositions, setReaderAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
   const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
@@ -206,6 +234,11 @@ function DocumentDetailBodyContent({
   const shouldSubmitReplyOnKeyDown = useCallback(
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
     [sendMessageKey],
+  );
+  const linkedTasksByHighlightId = useLinkedTasksByHighlightId(
+    doc.id,
+    Boolean(state.documentId && !stage.pdfAsset),
+    t("common.untitled"),
   );
 
   const sharedHighlights = review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
@@ -230,6 +263,7 @@ function DocumentDetailBodyContent({
         doc,
         anchorPositions,
         hoveredHighlightId,
+        linkedTasksByHighlightId,
         onHoverHighlight: setHoveredHighlightId,
         shouldSubmitOnKeyDown: shouldSubmitReplyOnKeyDown,
       })}
@@ -254,6 +288,7 @@ function DocumentDetailBodyContent({
           canvasHeader={canvasHeader}
           doc={doc}
           hoveredHighlightId={hoveredHighlightId}
+          linkedTasksByHighlightId={linkedTasksByHighlightId}
           marginRailActive={marginRailActive}
           marginRailNode={marginRailNode}
           onIssueArtifactTicket={onIssueArtifactTicket}

@@ -8,7 +8,10 @@ import {
   type AdeThreadBinding,
   type AgentBriefingRunRecord,
   type AuditBatchId,
+  type DocumentId,
   type DocumentSummary,
+  type InboxFeedHighlightReplyItem,
+  type InboxFeedItem,
   type SpaceId,
   type ThreadBindingId,
   type ThreadConflictItem,
@@ -252,4 +255,61 @@ export function countUnifiedInboxActive(options: BuildUnifiedInboxOptions): numb
 
 export function countUnifiedInboxBadge(options: BuildUnifiedInboxOptions): number {
   return buildUnifiedInboxEntries(options).counts.exceptions;
+}
+
+export type InboxHighlightReplyEntry = InboxFeedHighlightReplyItem;
+
+/** Splits unified `/api/v1/inbox/feed` payload into document summaries and `highlight_reply` items. */
+export function extractDocsAndHighlightRepliesFromFeed(
+  feedItems: readonly InboxFeedItem[] | undefined,
+): {
+  readonly docs: readonly DocumentSummary[];
+  readonly highlightReplies: readonly InboxHighlightReplyEntry[];
+} {
+  if (!feedItems || feedItems.length === 0) {
+    return { docs: [], highlightReplies: [] };
+  }
+  const docsById = new Map<DocumentId, DocumentSummary>();
+  const highlightReplies: InboxHighlightReplyEntry[] = [];
+  for (const item of feedItems) {
+    if ((item.kind === "triage" || item.kind === "agent_update") && !docsById.has(item.document.id)) {
+      docsById.set(item.document.id, item.document);
+    } else if (item.kind === "highlight_reply") {
+      highlightReplies.push(item);
+    }
+  }
+  return { docs: [...docsById.values()], highlightReplies };
+}
+
+/** Filters `highlight_reply` feed events under active unread-only, query string, and filter rules. */
+export function filterHighlightReplyEntries(
+  entries: readonly InboxHighlightReplyEntry[],
+  options: {
+    readonly filterText?: string | undefined;
+    readonly unreadOnly?: boolean | undefined;
+    readonly spaceIds?: readonly string[] | undefined;
+    readonly excludeSpaceIds?: readonly string[] | undefined;
+    readonly docKinds?: readonly string[] | undefined;
+    readonly excludeDocKinds?: readonly string[] | undefined;
+  } = {},
+): readonly InboxHighlightReplyEntry[] {
+  const q = (options.filterText ?? "").trim().toLowerCase();
+  const list = entries.filter((item) => {
+    if (options.unreadOnly && item.isRead) return false;
+    if (options.spaceIds?.length && !options.spaceIds.includes(item.spaceId)) return false;
+    if (options.excludeSpaceIds?.includes(item.spaceId)) return false;
+    if (options.docKinds?.length && !options.docKinds.includes(item.documentKind)) return false;
+    if (options.excludeDocKinds?.includes(item.documentKind)) return false;
+    if (!q) return true;
+    return (
+      item.documentTitle.toLowerCase().includes(q) ||
+      item.quote.toLowerCase().includes(q) ||
+      item.bodyMarkdown.toLowerCase().includes(q) ||
+      item.authorName.toLowerCase().includes(q)
+    );
+  });
+  return [...list].sort((a, b) => {
+    if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
 }

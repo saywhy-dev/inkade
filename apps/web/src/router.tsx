@@ -1,11 +1,7 @@
 import { asSpaceId, ID_PREFIXES, isPrefixedId, isValidDailyDate } from "@inkade/core";
-import {
-  createRoute,
-  createRouter,
-  Navigate,
-  type StaticDataRouteOption,
-} from "@tanstack/react-router";
+import { createRoute, createRouter, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
 import { InvalidDailyDateView } from "./features/daily/InvalidDailyDateView.tsx";
+import { spaceSearchSchema, type SpaceSearchParams } from "./features/spaces/space-search.ts";
 import type { WorkspaceTabTitleKey } from "./features/shell/route-meta.ts";
 import {
   dailySearchSchema,
@@ -44,6 +40,7 @@ import {
   LazySettingsPage,
   LazyTrashPage,
   LibraryRouteView,
+  SpaceHubRouteView,
   TasksRouteView,
   ThreadsRouteView,
 } from "./router/route-views.tsx";
@@ -199,19 +196,17 @@ const spaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/spaces/$spaceId",
   staticData: workspaceStaticData("library", "tabs.library"),
-  validateSearch: (search: Record<string, unknown>): LibrarySearchParams =>
-    librarySearchSchema.parse(search),
+  validateSearch: (search: Record<string, unknown>): SpaceSearchParams => spaceSearchSchema.parse(search),
   component: function SpaceRouteComponent() {
     const { spaceId } = spaceRoute.useParams();
-    if (!isPrefixedId(ID_PREFIXES.space, spaceId)) {
-      return <Navigate replace to="/library" />;
-    }
-    const { tag, kind, pinnedOnly, unreadOnly, filter, viewId, view, sort, dir, q, doc } =
+    if (!isPrefixedId(ID_PREFIXES.space, spaceId)) return <Navigate replace to="/library" />;
+    const { tab, tag, kind, pinnedOnly, unreadOnly, filter, viewId, view, sort, dir, q, doc } =
       spaceRoute.useSearch();
     return (
-      <LibraryRouteView
+      <SpaceHubRouteView
         activeViewId={viewId}
         spaceId={asSpaceId(spaceId)}
+        tab={tab}
         urlState={{ view, sort, dir, kind, tag, pinnedOnly, unreadOnly, filter, q, doc }}
       />
     );

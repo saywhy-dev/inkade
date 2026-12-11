@@ -1,5 +1,6 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeRelatedDocuments, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { Button } from "@inkade/ui";
 import {
   ChatIcon,
@@ -8,9 +9,13 @@ import {
   ListIcon,
   PencilIcon,
   ShareIcon,
+  SparklesIcon,
 } from "@inkade/ui/icons";
+import { QueryClientContext } from "@tanstack/react-query";
 import type React from "react";
+import { useContext } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 
@@ -70,6 +75,34 @@ function buildHeaderMenuProps({
   };
 }
 
+function ConnectedRelatedNotesHintButton({
+  docId,
+}: {
+  readonly docId: DocumentRecord["id"];
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const relatedQuery = useInkadeRelatedDocuments(docId, 8);
+  const count = relatedQuery.data?.length ?? 0;
+  if (count === 0) return null;
+
+  return (
+    <Button
+      aria-label={t("document.relatedNotesHint", { count })}
+      className="gap-1 text-muted-foreground hover:text-foreground"
+      data-testid="doc-header-related-notes-hint"
+      data-touch-expand="true"
+      onClick={() => useWorkspaceShellStore.getState().openInspectorTab("relations")}
+      size="sm"
+      title={t("document.relatedNotesHint", { count })}
+      type="button"
+      variant="ghost"
+    >
+      <SparklesIcon className="size-3.5" />
+      <span className="font-mono text-[11px] tabular-nums">{count}</span>
+    </Button>
+  );
+}
+
 /**
  * Calm top header actions: conditional Diff/Mode + Annotations drawer shortcut +
  * Share + overflow `⋯` menu.
@@ -77,6 +110,9 @@ function buildHeaderMenuProps({
 export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): React.ReactElement {
   const { doc, space, draftIsUnmaterialized, view, save, onOpenTypography, navActions, docActions, anchorRef } = props;
   const { t } = useInkadeTranslation();
+  const queryClient = useContext(QueryClientContext);
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const canQueryRelated = Boolean(!draftIsUnmaterialized && doc.id && queryClient && sdkCtx);
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
   const isClip = !DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsYjs && supportsDirectMarkdown;
   const annotationsCount = view.annotationsCount ?? 0;
@@ -109,6 +145,7 @@ export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): Re
           <span className="hidden @[36rem]/header:inline">{isClip ? t("editor.clipReadModePill") : t("editor.readingModePill")}</span>
         </Button>
       ) : null}
+      {canQueryRelated ? <ConnectedRelatedNotesHintButton docId={doc.id} /> : null}
       {!draftIsUnmaterialized && navActions.onOpenAnnotations ? (
         <Button aria-label={t("inspector.tabAnnotations")} className="gap-1 text-muted-foreground hover:text-foreground" data-testid="doc-header-annotations-btn" data-touch-expand="true" onClick={navActions.onOpenAnnotations} size={annotationsCount > 0 ? "sm" : "icon-sm"} title={t("inspector.tabAnnotations")} type="button" variant="ghost">
           <ChatIcon className="size-3.5" />

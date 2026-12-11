@@ -32,7 +32,10 @@ import { useMarginaliaCardMeasurements } from "./useMarginaliaCardMeasurements.t
 import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
 
-export type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
+export type {
+  LinkedHighlightTaskSummary,
+  MarginaliaOverlayProps,
+} from "./marginalia-overlay-props.ts";
 
 export {
   computeMarginaliaLayout,

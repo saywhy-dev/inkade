@@ -2,13 +2,16 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asHighlightCommentId,
+  asHighlightId,
   asSpaceId,
   asWorkspaceId,
   type DocumentRecord,
+  type InboxFeedItem,
   type Space,
 } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
-import { act } from "react";
+import { act, useRef } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -22,6 +25,7 @@ import {
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { buildInboxContextMenuEntries } from "../shell/EntityContextMenus.tsx";
 import { InboxView } from "./InboxView.tsx";
+import { useInboxTriage } from "./useInboxTriage.ts";
 
 function makeClipDoc(id: string, title: string, unread: boolean): DocumentRecord {
   return makeTestDoc({
@@ -114,6 +118,18 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       makeClipDoc("doc_read_2", "Read Three", false),
     ];
 
+    const feedItems: InboxFeedItem[] = docs.map((doc) => ({
+      kind: "triage",
+      id: `triage:${doc.id}`,
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      documentKind: doc.kind,
+      title: doc.title,
+      updatedAt: doc.updatedAt,
+      isRead: doc.triage?.markedUnread !== true,
+      document: doc,
+    }));
+
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/whoami")) {
@@ -123,6 +139,25 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
               principalId: "usr_1",
               workspaceId: "ws_default",
               scope: { permission: "admin", spaceIds: "*" },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/inbox/feed")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: feedItems,
+              nextCursor: null,
+              counts: {
+                total: feedItems.length,
+                unread: 1,
+                triage: feedItems.length,
+                agent_update: 0,
+                thread_waiting: 0,
+                highlight_reply: 0,
+              },
             }),
             { status: 200 },
           ),
@@ -148,7 +183,6 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     });
     client.spaces.list = () => Promise.resolve([inboxSpace]);
-    client.documents.list = () => Promise.resolve(docs);
     client.threadBindings.list = () => Promise.resolve([]);
     client.briefings.listRuns = () => Promise.resolve([]);
 
@@ -181,6 +215,113 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
         { label: "dynamic clips tab badge updated to 1 under unreadOnly" },
       );
     } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("consumes single GET /api/v1/inbox/feed without 4x documents fan-out, renders highlight_reply, and syncs ?filter= via useInboxFilterController", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inboxSpace = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
+    const researchSpace = makeTestSpace({ id: asSpaceId("spc_res"), name: "Research", slug: "research" });
+    const feedDoc = makeClipDoc("doc_feed_clip", "Feed Clip", true);
+    const requestedUrls: string[] = [];
+
+    const feedItems: InboxFeedItem[] = [
+      {
+        kind: "triage",
+        id: "triage:doc_feed_clip",
+        documentId: feedDoc.id,
+        spaceId: inboxSpace.id,
+        documentKind: "clip",
+        title: feedDoc.title,
+        updatedAt: feedDoc.updatedAt,
+        isRead: false,
+        document: feedDoc,
+      },
+      {
+        kind: "highlight_reply",
+        id: "hlr_1",
+        highlightId: asHighlightId("hlt_1"),
+        commentId: asHighlightCommentId("cmt_1"),
+        documentId: asDocumentId("doc_article_9"),
+        spaceId: researchSpace.id,
+        documentTitle: "Sync Spec",
+        documentKind: "article",
+        anchorKind: "quote",
+        quote: "Must validate cursor monotonicity",
+        authorType: "agent",
+        authorName: "Auditor Bot",
+        bodyMarkdown: "Confirmed edge case handled",
+        highlightStatus: "open",
+        updatedAt: "2026-12-10T10:00:00.000Z",
+        isRead: false,
+      },
+    ];
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes("/whoami")) {
+        return Promise.resolve(new Response(JSON.stringify({ principalId: "usr_1", workspaceId: "ws_default", scope: { permission: "admin", spaceIds: "*" } }), { status: 200 }));
+      }
+      if (url.includes("/api/v1/inbox/feed")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          items: feedItems,
+          nextCursor: null,
+          counts: { total: 2, unread: 2, triage: 1, agent_update: 0, thread_waiting: 0, highlight_reply: 1 },
+        }), { status: 200 }));
+      }
+      if (url.includes("/workspace/summary")) {
+        return Promise.resolve(new Response(JSON.stringify({ clipsCount: 1, unreadDigestDocsCount: 0, unreadCount: 2 }), { status: 200 }));
+      }
+      if (url.includes("/audit-logs/batches")) {
+        return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    client.spaces.list = () => Promise.resolve([inboxSpace, researchSpace]);
+    client.threadBindings.list = () => Promise.resolve([]);
+    client.briefings.listRuns = () => Promise.resolve([]);
+
+    let latestTriage!: ReturnType<typeof useInboxTriage>;
+    function TriageControllerProbe() {
+      const ref = useRef<((idx: number) => void) | null>(null);
+      latestTriage = useInboxTriage({ scrollToIndexRef: ref });
+      return null;
+    }
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <>
+        <TriageControllerProbe />
+        <InboxView />
+      </>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      const replyCard = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="inbox-highlight-reply-hlr_1"]'),
+        { label: "highlight_reply card rendered" },
+      );
+      expect(replyCard.textContent).toContain("Sync Spec");
+      expect(replyCard.textContent).toContain("Must validate cursor monotonicity");
+      expect(replyCard.textContent).toContain("Auditor Bot");
+      expect(replyCard.textContent).toContain("Confirmed edge case handled");
+      expect(requestedUrls.some((u) => u.includes("/api/v1/inbox/feed"))).toBe(true);
+      expect(requestedUrls.filter((u) => u.includes("/api/v1/documents"))).toHaveLength(0);
+
+      act(() => {
+        latestTriage.setFilterRules([{ dimensionId: "space", operator: "is", values: [inboxSpace.id] }]);
+      });
+      await waitForCondition(
+        () => window.location.search.includes("filter="),
+        { label: "URL ?filter= synced via useInboxFilterController" },
+      );
+      expect(latestTriage.filteredHighlightReplies).toHaveLength(0);
+    } finally {
+      window.history.replaceState(null, "", "/inbox");
       await queryClient.cancelQueries();
       await handle.unmount();
     }

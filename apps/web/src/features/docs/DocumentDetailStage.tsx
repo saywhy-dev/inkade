@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  type DocumentId,
   type DocumentRecord,
   type HighlightId,
   type ViewQueryRequestInput,
@@ -18,12 +19,14 @@ import {
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import {
   buildDocumentRailMarginaliaProps,
   buildSharedHighlightContext,
+  type LinkedHighlightTaskSummary,
 } from "./document-marginalia-bridge.ts";
 import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
@@ -34,6 +37,7 @@ export interface DocumentDetailStageProps {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
   readonly hoveredHighlightId?: HighlightId | null | undefined;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
   readonly onHoverHighlight?: ((hlId: HighlightId | null) => void) | undefined;
   readonly onReaderAnchorPositionsChange?: ((positions: readonly MarginaliaAnchorPosition[]) => void) | undefined;
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
@@ -75,6 +79,41 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
     if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();
     throw err;
   }
+}
+
+function resolveWikilinkTargetId(state: DocumentDetailState, targetSlugOrTitle: string): DocumentId | null {
+  const cleanTitle = (targetSlugOrTitle.split("#")[0] ?? targetSlugOrTitle).trim().toLowerCase();
+  if (!cleanTitle) return null;
+  const match = state.workspaceDocs.find(
+    (item) =>
+      item.slug.toLowerCase() === cleanTitle ||
+      item.title.trim().toLowerCase() === cleanTitle ||
+      item.id.toLowerCase() === cleanTitle,
+  );
+  return match?.id ?? null;
+}
+
+function handleDocStageWikilinkClick(
+  state: DocumentDetailState,
+  targetSlugOrTitle: string,
+  event?: React.MouseEvent,
+): void {
+  const wantsSidePeek = Boolean(
+    event &&
+      (event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        (event.currentTarget instanceof HTMLElement && event.currentTarget.dataset.sidePeek === "true")),
+  );
+  if (wantsSidePeek) {
+    const matchedId = resolveWikilinkTargetId(state, targetSlugOrTitle);
+    if (matchedId) {
+      useWorkspaceShellStore.getState().openSidePeek(matchedId);
+      return;
+    }
+  }
+  state.stage.handleOpenWikilink(targetSlugOrTitle, event);
 }
 
 function buildArticleEditBridgeActions({
@@ -121,6 +160,7 @@ function buildArticleEditBridgeActions({
     onBatchSendHighlights: review.handleBatchSendHighlights,
     onBindAdeThread: (query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title }),
     onChangeMarkdown: draft.handleDraftMarkdownChange,
+    onConvertToTask: (hl) => review.handleConvertHighlightToTask(hl, doc.spaceId),
     onCreateHighlight: ctx.highlightActions.onCreate,
     onCreateLinkedDocument: handleCreateLinkedDocument,
     onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
@@ -145,7 +185,7 @@ function buildArticleEditBridgeActions({
     onOpenBinding: (binding) => state.openBindingTarget(binding),
     onOpenDocument: (targetId) => navigation.openDocument(targetId),
     onOpenSecuritySettings,
-    onOpenWikilink: stage.handleOpenWikilink,
+    onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
     onQueryInkadeView,
     onReopenHighlight: ctx.highlightActions.onReopen,
     onResolveConflict: () => state.openInspectorTarget("revisions"),
@@ -157,6 +197,7 @@ function buildArticleEditBridgeActions({
     onShowToolbarChange: stage.setShowFormatBar,
     onStatusFilterChange: ctx.highlightActions.onStatusFilterChange,
     onSubmitArtifactComment,
+    onToggleLinkedTask: review.handleToggleLinkedTask,
     onUpdateHighlight: ctx.highlightActions.onUpdate,
     onUploadError: (error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error),
     onUploadFile: handleUploadFile,
@@ -185,6 +226,7 @@ function DocumentArticleEditBridge(
         commentsByHighlightId: review.commentsByHighlightId,
         deliveryReceipts: review.deliveryReceipts,
         highlights: ctx.sharedHighlights,
+        linkedTasksByHighlightId: props.linkedTasksByHighlightId,
         replyingHighlightId: ctx.replyingHighlightId,
         sendingHighlightId: ctx.sendingHighlightId,
         statusFilter: stage.highlightStatusFilter,
@@ -295,7 +337,8 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
         onExcerptToDaily: (anchor, mdQuote) => void review.handleExcerptToDaily(anchor, mdQuote),
         onOpenDocument: (targetId) => navigation.openDocument(targetId),
-        onOpenSecuritySettings, onOpenWikilink: stage.handleOpenWikilink,
+        onOpenSecuritySettings,
+        onOpenWikilink: (target, event) => handleDocStageWikilinkClick(state, target, event),
       }}
       onChangeTypographyPrefs={stage.handleTypographyChange}
       onHoverHighlight={onHoverHighlight}

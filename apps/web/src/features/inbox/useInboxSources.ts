@@ -13,19 +13,28 @@ import {
   useInkadeBriefingRuns,
   useInkadeDocument,
   useInkadeDocuments,
+  useInkadeInboxFeed,
   useInkadeOutlineNodes,
   useInkadeRevisions,
   useInkadeSpaces,
   useInkadeThreadBindings,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useMemo } from "react";
-import type { UnifiedInboxEntry } from "./inbox-engine.ts";
+import {
+  extractDocsAndHighlightRepliesFromFeed,
+  type UnifiedInboxEntry,
+} from "./inbox-engine.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { buildDocLatestBatchMap } from "./useInboxAgentControl.ts";
 
 export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"]) {
+  const syncCtx = useOptionalSyncEngine();
+  const isOffline =
+    syncCtx?.engine?.getState().online === false ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
   const whoamiQuery = useInkadeWhoami();
   const isAdminPrincipal =
     whoamiQuery.data?.scope?.permission === "admin" && whoamiQuery.data?.scope?.spaceIds === "*";
@@ -36,33 +45,44 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     [spaces],
   );
   const summaryQuery = useInkadeWorkspaceSummary();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
-  const clipDocsQuery = useInkadeDocuments({ kind: "clip", limit: 500 });
-  const unreadDocsQuery = useInkadeDocuments({ unreadOnly: true, limit: 500 });
-  const inboxSpaceDocsQuery = useInkadeDocuments(
-    { spaceId: inboxSpaceId, limit: 500 },
-    { enabled: spacesQuery.isSuccess },
-  );
+  const inboxFeedQuery = useInkadeInboxFeed({ includeRead: true, limit: 100 });
+  // Passive cache/offline replica subscription: zero network calls while online, preserves pre-seeded test caches & offline replica hydration.
+  const seededDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isOffline });
   const bindingsQuery = useInkadeThreadBindings({});
   const briefingRunsQuery = useInkadeBriefingRuns({ limit: 50 });
   const auditBatchesQuery = useInkadeAuditBatches(20, { enabled: isAdminPrincipal });
 
+  const feedExtracted = useMemo(() => {
+    const raw = inboxFeedQuery.data;
+    const feedItems =
+      raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
+    return extractDocsAndHighlightRepliesFromFeed(feedItems);
+  }, [inboxFeedQuery.data]);
   const docLatestBatchMap = useMemo(
     () => buildDocLatestBatchMap(auditBatchesQuery.data ?? [], briefingRunsQuery.data ?? [], t),
     [auditBatchesQuery.data, briefingRunsQuery.data, t],
   );
   const allDocs = useMemo(() => {
     const deduped = new Map<DocumentId, DocumentSummary>();
-    for (const list of [
-      docsQuery.data,
-      clipDocsQuery.data,
-      inboxSpaceDocsQuery.data,
-      unreadDocsQuery.data,
-    ]) {
+    for (const list of [feedExtracted.docs, seededDocsQuery.data]) {
       for (const doc of list ?? []) if (!deduped.has(doc.id)) deduped.set(doc.id, doc);
     }
     return [...deduped.values()];
-  }, [clipDocsQuery.data, docsQuery.data, inboxSpaceDocsQuery.data, unreadDocsQuery.data]);
+  }, [feedExtracted.docs, seededDocsQuery.data]);
+
+  const hasSeededDocs = seededDocsQuery.data !== undefined;
+  const docsQuery = useMemo(
+    () => ({
+      data: allDocs,
+      isPending: hasSeededDocs ? false : inboxFeedQuery.isPending,
+      isError: inboxFeedQuery.isError,
+      refetch: () => inboxFeedQuery.refetch(),
+    }),
+    [allDocs, hasSeededDocs, inboxFeedQuery],
+  );
+  const clipDocsQuery = docsQuery;
+  const unreadDocsQuery = docsQuery;
+  const inboxSpaceDocsQuery = docsQuery;
 
   const allBindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
   const docsById = useMemo(() => new Map(allDocs.map((d) => [d.id, d])), [allDocs]);
@@ -91,6 +111,8 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     researchSpaceId,
     targetSpaces,
     summaryQuery,
+    inboxFeedQuery,
+    highlightReplies: feedExtracted.highlightReplies,
     docsQuery,
     clipDocsQuery,
     unreadDocsQuery,

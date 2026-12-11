@@ -1,0 +1,239 @@
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
+import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
+import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
+import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { lazyNamed } from "../../router/lazy-named.ts";
+import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
+import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
+import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import type { TasksViewUrlState } from "../tasks/types.ts";
+import { SpaceCollaborationTab } from "./SpaceCollaborationTab.tsx";
+import { SpaceHubHeader } from "./SpaceHubHeader.tsx";
+import { SpaceOverviewDrawer } from "./SpaceOverviewDrawer.tsx";
+import type { SpaceHubTab, SpaceHubViewProps } from "./types.ts";
+
+const LazyDocumentListView = lazyNamed(
+  () => import("../library/DocumentListView.tsx"),
+  "DocumentListView",
+);
+const LazyTasksView = lazyNamed(
+  () => import("../tasks/TasksView.tsx"),
+  "TasksView",
+);
+
+function SpaceEmptyTasksState({
+  isReadOnly,
+  onCreateTask,
+}: {
+  readonly isReadOnly: boolean;
+  readonly onCreateTask: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <WorkspaceLayout paneManaged>
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <Empty
+          className="w-full max-w-md rounded-xl border border-dashed py-12"
+          data-testid="space-hub-tasks-empty"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CheckSquareIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("spaceHub.emptyTasksTitle")}</EmptyTitle>
+          </EmptyHeader>
+          {!isReadOnly ? (
+            <EmptyContent>
+              <Button
+                data-testid="space-hub-empty-tasks-cta"
+                onClick={onCreateTask}
+                size="sm"
+                type="button"
+              >
+                <PlusIcon className="size-3.5" />
+                <span>{t("spaceHub.emptyTasksCta")}</span>
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </div>
+    </WorkspaceLayout>
+  );
+}
+
+function SpaceHubBody({
+  activeTab,
+  spaceId,
+  activeViewId,
+  urlState,
+  isReadOnly,
+  showEmptyTasksState,
+  effectiveTaskUrlState,
+  pinnedDocuments,
+  onTaskUrlStateChange,
+  renderDocsTab,
+  renderTasksTab,
+}: Pick<
+  SpaceHubViewProps,
+  "spaceId" | "activeViewId" | "urlState" | "renderDocsTab" | "renderTasksTab"
+> & {
+  readonly activeTab: SpaceHubTab;
+  readonly isReadOnly: boolean;
+  readonly showEmptyTasksState: boolean;
+  readonly effectiveTaskUrlState: TasksViewUrlState;
+  readonly pinnedDocuments: SpaceHubTab extends never ? never : ReturnType<typeof useInkadeSpaceSummary>["data"] extends infer D ? D extends { readonly pinnedDocuments: infer P } ? P : undefined : undefined;
+  readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
+}): React.ReactElement {
+  if (activeTab === "docs") {
+    if (renderDocsTab) return <>{renderDocsTab()}</>;
+    return (
+      <Suspense fallback={<LibraryListSkeleton />}>
+        <LazyDocumentListView
+          activeViewId={activeViewId}
+          spaceId={spaceId}
+          urlState={urlState}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activeTab === "tasks") {
+    if (showEmptyTasksState) {
+      return (
+        <SpaceEmptyTasksState
+          isReadOnly={isReadOnly}
+          onCreateTask={() =>
+            useWorkspaceShellStore.getState().openQuickCapture({
+              target: "task",
+              spaceId,
+            })
+          }
+        />
+      );
+    }
+    if (renderTasksTab) {
+      return <>{renderTasksTab(effectiveTaskUrlState, onTaskUrlStateChange)}</>;
+    }
+    return (
+      <Suspense fallback={<LibraryListSkeleton />}>
+        <LazyTasksView
+          onUrlStateChange={onTaskUrlStateChange}
+          urlState={effectiveTaskUrlState}
+        />
+      </Suspense>
+    );
+  }
+
+  return (
+    <WorkspaceLayout paneManaged>
+      <SpaceCollaborationTab pinnedDocuments={pinnedDocuments} spaceId={spaceId} />
+    </WorkspaceLayout>
+  );
+}
+
+/**
+ * Domain-centric Space Hub (`/spaces/$spaceId`) uniting Documents, Space-scoped Tasks,
+ * Collaboration (active ADE threads & open highlights), and an Overview drawer.
+ */
+export function SpaceHubView({
+  spaceId,
+  tab,
+  activeViewId,
+  urlState,
+  onTabChange,
+  renderDocsTab,
+  renderTasksTab,
+}: SpaceHubViewProps): React.ReactElement {
+  const isReadOnly = useReadOnlyMode();
+  const spacesQuery = useInkadeSpaces();
+  const summaryQuery = useInkadeSpaceSummary(spaceId);
+  const [localTab, setLocalTab] = useState<SpaceHubTab>("docs");
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const [taskFilters, setTaskFilters] = useState<Omit<TasksViewUrlState, "space">>({});
+
+  const activeTab: SpaceHubTab = tab ?? localTab;
+  const currentSpace = useMemo(
+    () => (spacesQuery.data ?? []).find((s) => s.id === spaceId) ?? null,
+    [spaceId, spacesQuery.data],
+  );
+  const summary = summaryQuery.data;
+
+  const handleTabChange = useCallback(
+    (nextTab: SpaceHubTab) => {
+      if (onTabChange) {
+        onTabChange(nextTab);
+        return;
+      }
+      setLocalTab(nextTab);
+    },
+    [onTabChange],
+  );
+
+  const effectiveTaskUrlState = useMemo<TasksViewUrlState>(
+    () => ({ ...taskFilters, space: spaceId }),
+    [spaceId, taskFilters],
+  );
+
+  const handleTaskUrlStateChange = useCallback((patch: Partial<TasksViewUrlState>) => {
+    setTaskFilters((prev) => {
+      const { space: _ignored, ...rest } = { ...prev, ...patch };
+      return rest;
+    });
+  }, []);
+
+  const showEmptyTasksState = Boolean(
+    summary && summary.openTaskCount + summary.completedTaskCount === 0,
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden" data-testid="space-hub-view">
+      <SpaceHubHeader
+        activeTab={activeTab}
+        onOpenOverview={() => setOverviewOpen(true)}
+        onTabChange={handleTabChange}
+        space={currentSpace}
+        summary={summary}
+      />
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <SpaceHubBody
+          activeTab={activeTab}
+          activeViewId={activeViewId}
+          effectiveTaskUrlState={effectiveTaskUrlState}
+          isReadOnly={isReadOnly}
+          onTaskUrlStateChange={handleTaskUrlStateChange}
+          pinnedDocuments={summary?.pinnedDocuments}
+          renderDocsTab={renderDocsTab}
+          renderTasksTab={renderTasksTab}
+          showEmptyTasksState={showEmptyTasksState}
+          spaceId={spaceId}
+          urlState={urlState}
+        />
+      </div>
+
+      <SpaceOverviewDrawer
+        isReadOnly={isReadOnly}
+        onOpenChange={setOverviewOpen}
+        onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
+        onSelectTab={handleTabChange}
+        open={overviewOpen}
+        space={currentSpace}
+        summary={summary}
+      />
+
+      {!isReadOnly && currentSpace ? (
+        <SpaceSchemaDialog
+          onOpenChange={setSchemaDialogOpen}
+          open={schemaDialogOpen}
+          spaceId={currentSpace.id}
+          spaceName={currentSpace.name}
+        />
+      ) : null}
+    </div>
+  );
+}

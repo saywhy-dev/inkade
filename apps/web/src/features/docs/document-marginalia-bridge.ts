@@ -1,5 +1,9 @@
 import type { DocumentRecord, HighlightColor, HighlightId, SelectionAnchor } from "@inkade/core";
 import type { MarginaliaAnchorPosition, MarginaliaOverlayProps } from "@inkade/editor/core";
+
+export type LinkedHighlightTaskSummary = NonNullable<
+  MarginaliaOverlayProps["linkedTasksByHighlightId"]
+>[string][number];
 import type React from "react";
 import { EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
@@ -62,10 +66,19 @@ export function buildDocumentRailMarginaliaProps(params: {
   readonly doc: DocumentRecord;
   readonly anchorPositions: readonly MarginaliaAnchorPosition[];
   readonly hoveredHighlightId: HighlightId | null;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
   readonly onHoverHighlight: (hlId: HighlightId | null) => void;
   readonly shouldSubmitOnKeyDown: (event: React.KeyboardEvent) => boolean;
 }): MarginaliaOverlayProps {
-  const { state, doc, anchorPositions, hoveredHighlightId, onHoverHighlight, shouldSubmitOnKeyDown } = params;
+  const {
+    state,
+    doc,
+    anchorPositions,
+    hoveredHighlightId,
+    linkedTasksByHighlightId,
+    onHoverHighlight,
+    shouldSubmitOnKeyDown,
+  } = params;
   const { stage, review } = state;
   const ctx = buildSharedHighlightContext(state, doc);
 
@@ -81,10 +94,12 @@ export function buildDocumentRailMarginaliaProps(params: {
     docTitle: doc.title,
     highlights: ctx.sharedHighlights,
     hoveredHighlightId,
+    linkedTasksByHighlightId,
     mode: "rail",
     onAddComment: ctx.highlightActions.onAddComment,
     onAskFromHighlight: (hl) => ctx.askForAnchor({ quote: hl.quote }),
     onBatchSendHighlights: review.handleBatchSendHighlights,
+    onConvertToTask: (hl) => review.handleConvertHighlightToTask(hl, doc.spaceId),
     onDeleteHighlight: ctx.highlightActions.onDelete,
     onHoverHighlight,
     onOpenBinding: (binding) => state.openBindingTarget(binding),
@@ -99,6 +114,7 @@ export function buildDocumentRailMarginaliaProps(params: {
     },
     onSendToAgent: review.handleSendHighlightToAgent,
     onStatusFilterChange: ctx.highlightActions.onStatusFilterChange,
+    onToggleLinkedTask: review.handleToggleLinkedTask,
     onUpdateHighlight: ctx.highlightActions.onUpdate,
     readOnly: state.isReadOnly,
     replyingHighlightId: ctx.replyingHighlightId,

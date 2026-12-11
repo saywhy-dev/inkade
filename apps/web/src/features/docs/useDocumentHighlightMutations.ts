@@ -1,19 +1,21 @@
-import type {
-  BatchSendHighlightsMode,
-  BatchSendHighlightsResult,
-  BridgeSessionId,
-  DocumentHighlight,
-  DocumentId,
-  DocumentRecord,
-  HighlightAnchorKind,
-  HighlightColor,
-  HighlightComment,
-  HighlightId,
-  ThreadBindingId,
+import {
+  asTaskTargetId,
+  type BatchSendHighlightsMode,
+  type BatchSendHighlightsResult,
+  type BridgeSessionId,
+  type DocumentHighlight,
+  type DocumentId,
+  type DocumentRecord,
+  type HighlightAnchorKind,
+  type HighlightColor,
+  type HighlightComment,
+  type HighlightId,
+  type SpaceId,
+  type ThreadBindingId,
 } from "@inkade/core";
 import type { MarginaliaDeliveryReceipt } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useLocalFirstHighlightMutations,
@@ -202,27 +204,56 @@ function useHighlightBatchSendMutation(
   );
 }
 
-export function useDocumentHighlightMutations({
+function useHighlightTaskMutations(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  documentId?: DocumentId,
+) {
+  const convertHighlightToTaskMutation = useInkadeMutation(
+    {
+      mutationFn: (
+        client,
+        payload: { readonly highlight: DocumentHighlight; readonly spaceId?: SpaceId | undefined },
+      ) => {
+        const quoteText = payload.highlight.quote.trim();
+        const title = (payload.highlight.noteMarkdown.trim() || quoteText || t("common.untitled")).slice(0, 200);
+        return client.tasks.create({
+          title,
+          ...(payload.spaceId ? { spaceId: payload.spaceId } : {}),
+          ...(documentId ? { sourceDocId: documentId } : {}),
+          sourceHighlightId: payload.highlight.id,
+          ...(quoteText ? { noteMarkdown: `> ${quoteText}` } : {}),
+          parseQuickSyntax: false,
+        });
+      },
+      onSuccessInvalidate: ({ queryClient }) => [...inkadeInvalidations.taskChanged(queryClient)],
+    },
+    {
+      onSuccess: () => inkadeNotifier.success(t("document.linkedTaskCreated")),
+      onError: (err) => inkadeNotifier.error(t("composer.taskCreateFailed"), err),
+    },
+  );
+
+  const toggleLinkedTaskMutation = useInkadeMutation(
+    {
+      mutationFn: (client, payload: { readonly taskId: string; readonly nextChecked: boolean }) =>
+        client.tasks.update(asTaskTargetId(payload.taskId), { checked: payload.nextChecked }),
+      onSuccessInvalidate: ({ queryClient }) => [...inkadeInvalidations.taskChanged(queryClient)],
+    },
+    {
+      onError: (err) => inkadeNotifier.error(t("tasks.toggleFailed"), err),
+    },
+  );
+
+  return { convertHighlightToTaskMutation, toggleLinkedTaskMutation };
+}
+
+function useHighlightReviewActions({
   t,
-  documentId,
-  setShowAgentDiff,
-  setReviewMode,
-  onBatchRevisionReady,
-}: UseDocumentHighlightMutationsOptions) {
-  const syncCtx = useOptionalSyncEngine();
-  const [deliveryReceipts, setDeliveryReceipts] = useState<
-    Readonly<Record<string, MarginaliaDeliveryReceipt>>
-  >({});
-
-  const crud = useLocalHighlightCrudMutations(t, documentId);
-
-  const flushPendingLocalHighlights = useCallback(async () => {
-    const engine = syncCtx?.engine;
-    if (engine && engine.getState().online && engine.getState().pendingCount > 0) {
-      await engine.syncNow().catch(() => undefined);
-    }
-  }, [syncCtx?.engine]);
-
+  setDeliveryReceipts,
+}: {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly setDeliveryReceipts: React.Dispatch<React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>>;
+}) {
   const sendHighlightToAgentMutation = useSendHighlightToAgentMutation({
     onSuccess: (result) => {
       setDeliveryReceipts((prev) => ({
@@ -234,31 +265,48 @@ export function useDocumentHighlightMutations({
         },
       }));
       inkadeNotifier.success(
-        result.deliveryTarget === "unowned"
-          ? t("document.sentToAgentUnowned")
-          : t("document.sentToAgentBound"),
+        result.deliveryTarget === "unowned" ? t("document.sentToAgentUnowned") : t("document.sentToAgentBound"),
       );
     },
     onError: (err) => inkadeNotifier.error(t("document.sentToAgentFailed"), err),
   });
-
   const resolveHighlightMutation = useResolveHighlightMutation({
     onSuccess: () => inkadeNotifier.success(t("document.threadResolved")),
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
   });
-
   const reopenHighlightMutation = useReopenHighlightMutation({
     onSuccess: () => inkadeNotifier.success(t("document.threadReopened")),
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
   });
+  return { sendHighlightToAgentMutation, resolveHighlightMutation, reopenHighlightMutation };
+}
 
+export function useDocumentHighlightMutations({
+  t,
+  documentId,
+  setShowAgentDiff,
+  setReviewMode,
+  onBatchRevisionReady,
+}: UseDocumentHighlightMutationsOptions) {
+  const syncCtx = useOptionalSyncEngine();
+  const [deliveryReceipts, setDeliveryReceipts] = useState<
+    Readonly<Record<string, MarginaliaDeliveryReceipt>>
+  >({});
+  const crud = useLocalHighlightCrudMutations(t, documentId);
+
+  const flushPendingLocalHighlights = useCallback(async () => {
+    const engine = syncCtx?.engine;
+    if (engine && engine.getState().online && engine.getState().pendingCount > 0) {
+      await engine.syncNow().catch(() => undefined);
+    }
+  }, [syncCtx?.engine]);
+
+  const { sendHighlightToAgentMutation, resolveHighlightMutation, reopenHighlightMutation } =
+    useHighlightReviewActions({ t, setDeliveryReceipts });
   const batchSendHighlightsMutation = useHighlightBatchSendMutation(
-    t,
-    setShowAgentDiff,
-    setReviewMode,
-    onBatchRevisionReady,
-    flushPendingLocalHighlights,
+    t, setShowAgentDiff, setReviewMode, onBatchRevisionReady, flushPendingLocalHighlights,
   );
+  const { convertHighlightToTaskMutation, toggleLinkedTaskMutation } = useHighlightTaskMutations(t, documentId);
 
   const handleBatchSendHighlights = useCallback(
     async (input: { readonly highlightIds: readonly HighlightId[]; readonly mode: BatchSendHighlightsMode }) => {
@@ -304,6 +352,21 @@ export function useDocumentHighlightMutations({
     [documentId, flushPendingLocalHighlights, sendHighlightToAgentMutation],
   );
 
+  const handleConvertHighlightToTask = useCallback(
+    async (highlight: DocumentHighlight, spaceId?: SpaceId) => {
+      if (!documentId) return;
+      await convertHighlightToTaskMutation.mutateAsync({ highlight, spaceId });
+    },
+    [convertHighlightToTaskMutation, documentId],
+  );
+
+  const handleToggleLinkedTask = useCallback(
+    async (taskId: string, nextChecked: boolean) => {
+      await toggleLinkedTaskMutation.mutateAsync({ taskId, nextChecked });
+    },
+    [toggleLinkedTaskMutation],
+  );
+
   return {
     ...crud,
     deliveryReceipts,
@@ -311,8 +374,12 @@ export function useDocumentHighlightMutations({
     resolveHighlightMutation,
     reopenHighlightMutation,
     batchSendHighlightsMutation,
+    convertHighlightToTaskMutation,
+    toggleLinkedTaskMutation,
     handleBatchSendHighlights,
     handleAddHighlightComment,
     handleSendHighlightToAgent,
+    handleConvertHighlightToTask,
+    handleToggleLinkedTask,
   };
 }

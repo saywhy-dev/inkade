@@ -18,6 +18,7 @@ import {
   ChatPlusIcon,
   CheckCircleIcon,
   CheckIcon,
+  CheckSquareIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -33,6 +34,7 @@ import {
   resolveHighlightBinding,
   type MarginaliaDeliveryReceipt,
 } from "./marginalia-helpers.ts";
+import type { LinkedHighlightTaskSummary } from "./marginalia-overlay-props.ts";
 import {
   getMarginaliaSlots,
   type MarginaliaComposerSlotProps,
@@ -49,6 +51,7 @@ export interface MarginaliaHighlightCardItem {
   readonly bindings: readonly AdeThreadBinding[];
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly deliveryReceipt?: MarginaliaDeliveryReceipt | undefined;
+  readonly linkedTasks?: readonly LinkedHighlightTaskSummary[] | undefined;
 }
 
 export interface MarginaliaHighlightCardState {
@@ -87,6 +90,8 @@ export interface MarginaliaHighlightCardActions {
   readonly onResolveHighlight?: ((highlightId: HighlightId) => void) | undefined;
   readonly onReopenHighlight?: ((highlightId: HighlightId) => void) | undefined;
   readonly onAskFromHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
+  readonly onConvertToTask?: ((highlight: DocumentHighlight) => void | Promise<unknown>) | undefined;
+  readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onReplyDraftChange: (next: string) => void;
   readonly onSubmitReply: () => Promise<void>;
   readonly shouldSubmitOnKeyDown?: ((event: React.KeyboardEvent) => boolean) | undefined;
@@ -132,45 +137,21 @@ function HighlightCardHeader({
     <div className="mb-1 flex items-start justify-between gap-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         {state.selectable && !state.readOnly && !isResolved && (
-          <Checkbox
-            aria-label={t("reader.selectHighlightForBatchAria")}
-            checked={Boolean(state.isSelected)}
-            data-testid={`marginalia-select-${hl.id}`}
-            onCheckedChange={() => actions.onToggleSelected?.(hl.id)}
-          />
+          <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${hl.id}`} onCheckedChange={() => actions.onToggleSelected?.(hl.id)} />
         )}
-        <button
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-          onClick={() => {
-            actions.onSelectHighlight?.(hl.id);
-            actions.onToggleExpand?.();
-          }}
-          title={hl.anchorKind === "document" ? quoteLabel : t("reader.jumpToHighlight")}
-          type="button"
-        >
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectHighlight?.(hl.id); actions.onToggleExpand?.(); }} title={hl.anchorKind === "document" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
           <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
           <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{quoteLabel}</span>
         </button>
       </div>
-      <div
-        className={cn(
-          "flex shrink-0 items-center gap-0.5 transition-opacity duration-[var(--duration-quick)]",
-          isBodyExpanded || state.isActive || state.isHovered
-            ? "opacity-100"
-            : "opacity-100 md:opacity-0 md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:opacity-100",
-        )}
-      >
+      <div className={cn("flex shrink-0 items-center gap-0.5 transition-opacity duration-150", isBodyExpanded || state.isActive || state.isHovered ? "opacity-100" : "opacity-100 md:opacity-0 md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:opacity-100")}>
         {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
         {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
         {!state.readOnly && !isResolved && actions.onResolveHighlight && (
-          <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveHighlight?.(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost">
-            <CheckCircleIcon className="size-3" />
-          </Button>
+          <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveHighlight?.(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-3" /></Button>
         )}
         {!state.readOnly && isResolved && actions.onReopenHighlight && (
-          <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenHighlight?.(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost">
-            <RotateCcwIcon className="size-3" />
-          </Button>
+          <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenHighlight?.(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost"><RotateCcwIcon className="size-3" /></Button>
         )}
         {!state.readOnly && actions.onUpdateHighlight && (
           <Button aria-label={t("reader.editNote")} onClick={actions.onToggleEdit} size="icon-xs" variant="ghost"><PencilIcon className="size-3" /></Button>
@@ -178,10 +159,11 @@ function HighlightCardHeader({
         {!state.readOnly && actions.onAskFromHighlight && (
           <Button aria-label={t("reader.askAgent")} onClick={() => actions.onAskFromHighlight?.(hl)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3" /></Button>
         )}
+        {!state.readOnly && actions.onConvertToTask && (
+          <Button aria-label={t("document.convertToTask")} data-testid={`marginalia-convert-task-${hl.id}`} onClick={() => void actions.onConvertToTask?.(hl)} size="icon-xs" title={t("document.convertToTask")} variant="ghost"><CheckSquareIcon className="size-3" /></Button>
+        )}
         {!state.readOnly && actions.onDeleteHighlight && (
-          <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteHighlight?.(hl.id)} size="icon-xs" variant="ghost">
-            <TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
-          </Button>
+          <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteHighlight?.(hl.id)} size="icon-xs" variant="ghost"><TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" /></Button>
         )}
       </div>
     </div>
@@ -286,16 +268,43 @@ function HighlightNoteBody({
   return null;
 }
 
+function HighlightLinkedTasksRow({
+  highlightId,
+  linkedTasks,
+  readOnly,
+  onToggleLinkedTask,
+}: {
+  readonly highlightId: HighlightId;
+  readonly linkedTasks: readonly LinkedHighlightTaskSummary[];
+  readonly readOnly: boolean;
+  readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (linkedTasks.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-col gap-1 border-t border-border/50 pt-1.5" data-testid={`marginalia-linked-tasks-${highlightId}`}>
+      <div className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+        <CheckSquareIcon className="size-3 shrink-0 text-primary" />
+        <span>{t("document.linkedTasksCount", { count: linkedTasks.length })}</span>
+      </div>
+      {linkedTasks.map((task) => {
+        const labelTitle = task.title || t("common.untitled");
+        return (
+          <label className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[11px] leading-snug text-foreground" key={task.id}>
+            <Checkbox aria-label={t("tasks.toggleTaskAria", { title: labelTitle })} checked={task.completed} data-testid={`marginalia-linked-task-checkbox-${task.id}`} disabled={readOnly || !onToggleLinkedTask} onCheckedChange={(checked) => void onToggleLinkedTask?.(task.id, Boolean(checked))} />
+            <span className={cn("min-w-0 truncate", task.completed && "line-through text-muted-foreground")}>{labelTitle}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MarginaliaHighlightCard({
-  item,
-  state,
-  actions,
-  slots,
-  style,
-  cardRef,
+  item, state, actions, slots, style, cardRef,
 }: MarginaliaHighlightCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { highlight: hl, comments, bindings, onlineBridgeSessions, deliveryReceipt } = item;
+  const { highlight: hl, comments, bindings, onlineBridgeSessions, deliveryReceipt, linkedTasks = [] } = item;
   const isResolved = hl.status === "resolved";
   const boundThread = resolveHighlightBinding(hl, bindings);
   const receiptSummary = formatThreadReceiptInfo({ highlight: hl, comments, receipt: deliveryReceipt, bindings });
@@ -321,70 +330,40 @@ export function MarginaliaHighlightCard({
       ref={style ? cardRef : undefined}
       style={style}
     >
-      <HighlightCardHeader
-        actions={actions}
-        highlight={hl}
-        isBodyExpanded={isBodyExpanded}
-        isResolved={isResolved}
-        state={state}
-      />
+      <HighlightCardHeader actions={actions} highlight={hl} isBodyExpanded={isBodyExpanded} isResolved={isResolved} state={state} />
       {!isBodyExpanded ? (
         <HighlightCompactPreview
           boundThread={boundThread}
           comments={comments}
           highlight={hl}
-          onActivate={() => {
-            actions.onSelectHighlight?.(hl.id);
-            actions.onToggleExpand?.();
-          }}
+          onActivate={() => { actions.onSelectHighlight?.(hl.id); actions.onToggleExpand?.(); }}
           showNoteText={showNoteText}
         />
       ) : null}
       <GridDisclosure duration="quick" open={isBodyExpanded}>
         <div className="flex flex-col gap-1.5">
-          {!state.isEditing && actions.onToggleExpand ? (
-            <div className="flex items-center justify-end">
-              <button
-                className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-                onClick={actions.onToggleExpand}
-                type="button"
-              >
-                <ChevronDownIcon className="size-3" />
-                {t("reader.expandResolved")}
-              </button>
+          {!state.isEditing && (actions.onToggleExpand || (!state.readOnly && actions.onConvertToTask)) ? (
+            <div className="flex items-center justify-between gap-2">
+              {!state.readOnly && actions.onConvertToTask ? (
+                <button className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" data-testid={`marginalia-footer-convert-task-${hl.id}`} onClick={() => void actions.onConvertToTask?.(hl)} type="button">
+                  <CheckSquareIcon className="size-3" />{t("document.convertToTask")}
+                </button>
+              ) : <span />}
+              {actions.onToggleExpand ? (
+                <button className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground" onClick={actions.onToggleExpand} type="button">
+                  <ChevronDownIcon className="size-3" />{t("reader.expandResolved")}
+                </button>
+              ) : null}
             </div>
           ) : null}
-          <HighlightNoteBody
-            actions={actions}
-            hasComments={comments.length > 0}
-            highlight={hl}
-            showNoteText={showNoteText}
-            slots={slots}
-            state={state}
-          />
+          <HighlightNoteBody actions={actions} hasComments={comments.length > 0} highlight={hl} showNoteText={showNoteText} slots={slots} state={state} />
           <HighlightCommentThread comments={comments} RichTextSlot={slots?.RichTextSlot} />
           {!state.readOnly && (state.canAddComment || state.canSendToAgent) && (
-            <MarginaliaReplyComposer
-              boundThread={boundThread}
-              canAddComment={state.canAddComment}
-              canSendToAgent={state.canSendToAgent}
-              ComposerSlot={slots?.ComposerSlot}
-              highlightId={hl.id}
-              isReplying={state.isReplying}
-              isSending={state.isSending}
-              onDispatchToAgent={actions.onDispatchToAgent}
-              onReplyDraftChange={actions.onReplyDraftChange}
-              onSessionPickerOpenChange={actions.onSessionPickerOpenChange}
-              onSubmitReply={actions.onSubmitReply}
-              onlineBridgeSessions={onlineBridgeSessions}
-              receiptSummary={receiptSummary}
-              replyDraft={state.replyDraft}
-              sessionPickerOpen={state.sessionPickerOpen}
-              shouldSubmitOnKeyDown={actions.shouldSubmitOnKeyDown}
-            />
+            <MarginaliaReplyComposer boundThread={boundThread} canAddComment={state.canAddComment} canSendToAgent={state.canSendToAgent} ComposerSlot={slots?.ComposerSlot} highlightId={hl.id} isReplying={state.isReplying} isSending={state.isSending} onDispatchToAgent={actions.onDispatchToAgent} onReplyDraftChange={actions.onReplyDraftChange} onSessionPickerOpenChange={actions.onSessionPickerOpenChange} onSubmitReply={actions.onSubmitReply} onlineBridgeSessions={onlineBridgeSessions} receiptSummary={receiptSummary} replyDraft={state.replyDraft} sessionPickerOpen={state.sessionPickerOpen} shouldSubmitOnKeyDown={actions.shouldSubmitOnKeyDown} />
           )}
         </div>
       </GridDisclosure>
+      <HighlightLinkedTasksRow highlightId={hl.id} linkedTasks={linkedTasks} onToggleLinkedTask={actions.onToggleLinkedTask} readOnly={state.readOnly} />
     </div>
   );
 }

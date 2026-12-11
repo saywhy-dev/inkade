@@ -76,6 +76,8 @@ export function useMarginaliaCardRenderer({
           onResolveHighlight: props.onResolveHighlight,
           onReopenHighlight: props.onReopenHighlight,
           onAskFromHighlight: props.onAskFromHighlight,
+          onConvertToTask: props.onConvertToTask,
+          onToggleLinkedTask: props.onToggleLinkedTask,
           onReplyDraftChange: (next) => setReplyDrafts((prev) => ({ ...prev, [hl.id]: next })),
           shouldSubmitOnKeyDown: props.shouldSubmitOnKeyDown,
           onSubmitReply: async () => {
@@ -100,6 +102,7 @@ export function useMarginaliaCardRenderer({
           bindings: props.bindings ?? [],
           onlineBridgeSessions,
           deliveryReceipt: (props.deliveryReceipts ?? {})[hl.id],
+          linkedTasks: (props.linkedTasksByHighlightId ?? {})[hl.id],
         }}
         key={hl.id}
         slots={{ RichTextSlot: props.RichTextSlot, ComposerSlot: props.ComposerSlot }}

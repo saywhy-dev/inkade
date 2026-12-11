@@ -28,6 +28,7 @@ import {
   type MarginaliaStatusFilter,
   type ReaderTypographyPrefs,
 } from "@inkade/editor/core";
+import type { LinkedHighlightTaskSummary } from "./document-marginalia-bridge.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GridDisclosure } from "@inkade/ui";
 import { ChevronDownIcon, ChevronRightIcon } from "@inkade/ui/icons";
@@ -60,6 +61,7 @@ export interface DocumentArticleMarginaliaProps {
   readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
   readonly anchorPositions: readonly MarginaliaAnchorPosition[];
   readonly activeHighlightId: HighlightId | null;
+  readonly linkedTasksByHighlightId?: Readonly<Record<string, readonly LinkedHighlightTaskSummary[]>> | undefined;
   readonly statusFilter: MarginaliaStatusFilter;
   readonly replyingHighlightId: HighlightId | null;
   readonly sendingHighlightId: HighlightId | null;
@@ -117,6 +119,8 @@ export interface DocumentArticleEditActions {
   }) => void | Promise<unknown>) | undefined;
   readonly onShowToolbarChange: (show: boolean) => void;
   readonly onStatusFilterChange: (next: MarginaliaStatusFilter) => void;
+  readonly onConvertToTask?: ((hl: DocumentHighlight) => void | Promise<unknown>) | undefined;
+  readonly onToggleLinkedTask?: ((taskId: string, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onSubmitArtifactComment: (
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
@@ -182,10 +186,12 @@ function MobileEditInlineMarginalia({
           docMarkdown={doc.contentMarkdown}
           docTitle={doc.title}
           highlights={marginalia.highlights}
+          linkedTasksByHighlightId={marginalia.linkedTasksByHighlightId}
           mode="inline"
           onAddComment={actions.onAddHighlightComment}
           onAskFromHighlight={actions.onAskFromHighlight}
           onBatchSendHighlights={actions.onBatchSendHighlights}
+          onConvertToTask={actions.onConvertToTask}
           onDeleteHighlight={actions.onDeleteHighlight}
           onOpenBinding={actions.onOpenBinding}
           onReopenHighlight={actions.onReopenHighlight}
@@ -193,6 +199,7 @@ function MobileEditInlineMarginalia({
           onSelectHighlight={actions.onScrollToHighlight}
           onSendToAgent={actions.onSendToAgent}
           onStatusFilterChange={actions.onStatusFilterChange}
+          onToggleLinkedTask={actions.onToggleLinkedTask}
           onUpdateHighlight={actions.onUpdateHighlight}
           readOnly={isReadOnly}
           replyingHighlightId={marginalia.replyingHighlightId}

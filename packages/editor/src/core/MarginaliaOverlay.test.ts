@@ -338,4 +338,42 @@ describe("Phase 49 marginalia helpers", () => {
     expect(html).toContain("inkade-doc-canvas-main");
     expect(html).toContain("inkade-doc-canvas-rail");
   });
+
+  it("renders convert-to-task actions and live linked task checkboxes on highlight cards", () => {
+    initInkadeI18n("en-US");
+    const highlight = makeHighlight("hlt_task_link", {
+      quote: "Actionable highlight quote",
+      noteMarkdown: "Follow up on sync protocol",
+    });
+    const overlayNode = React.createElement(MarginaliaOverlay, {
+      highlights: [highlight],
+      anchorPositions: [
+        {
+          kind: "highlight",
+          id: highlight.id,
+          top: 40,
+        },
+      ],
+      onConvertToTask: () => undefined,
+      onToggleLinkedTask: () => undefined,
+      linkedTasksByHighlightId: {
+        [highlight.id]: [
+          { id: "nod_task_1", title: "Audit sync push path", completed: false },
+          { id: "nod_task_2", title: "Ship Wave 3B badge", completed: true },
+        ],
+      },
+      mode: "inline",
+    });
+    const html = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: overlayNode,
+      }),
+    );
+    expect(html).toContain(`data-testid="marginalia-convert-task-${highlight.id}"`);
+    expect(html).toContain(`data-testid="marginalia-footer-convert-task-${highlight.id}"`);
+    expect(html).toContain(`data-testid="marginalia-linked-tasks-${highlight.id}"`);
+    expect(html).toContain("Audit sync push path");
+    expect(html).toContain("Ship Wave 3B badge");
+  });
 });

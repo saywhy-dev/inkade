@@ -2,8 +2,11 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asHighlightId,
   asOutlineNodeId,
   asSpaceId,
+  type DocumentId,
+  type OutlineNodeId,
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { act, type ComponentProps } from "react";
@@ -12,7 +15,12 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
+import {
+  createTestInkadeClient,
+  makeTestDoc,
+} from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
 
 type TaskDetailPatch = Parameters<ComponentProps<typeof TaskDetailDrawer>["onSave"]>[1];
@@ -288,6 +296,139 @@ describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
       expect(schedPatch?.scheduledStartMin).toBeNull();
       expect(schedPatch?.scheduledSlot).toBeNull();
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders source provenance jump card, auto-extracted [[wikilink]] chips, Side Peek actions, and interactive subtasks", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    useWorkspaceShellStore.setState({ sidePeekDocId: null });
+
+    const sourceDoc = makeTestDoc({
+      id: asDocumentId("doc_src_hl"),
+      title: "Protocol Audit Note",
+      slug: "protocol-audit-note",
+    });
+    const linkedDoc = makeTestDoc({
+      id: asDocumentId("doc_arch_spec"),
+      title: "Architecture Spec",
+      slug: "architecture-spec",
+    });
+    const subtask1Id = asOutlineNodeId("nod_sub_1");
+    const subtask2Id = asOutlineNodeId("nod_sub_2");
+
+    const item: WorkspaceTaskItem = {
+      sourceEngine: "outline",
+      taskId: asOutlineNodeId("nod_prov_task"),
+      node: {
+        id: asOutlineNodeId("nod_prov_task"),
+        documentId: asDocumentId("doc_daily_1"),
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Verify sync [[Architecture Spec]] contract",
+        contentText: "Verify sync Architecture Spec contract",
+        noteMarkdown: "> Must validate monotonic sequence before pull.",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+        authorId: null,
+        sourceBindingId: null,
+        sourceDocId: sourceDoc.id,
+        sourceHighlightId: asHighlightId("hlt_src_1"),
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        priority: "none",
+        recurrenceRule: null,
+        dueDate: null,
+        mirrorOfNodeId: null,
+        rolledOverToDocId: null,
+        deletedAt: null,
+        createdAt: "2026-12-06T00:00:00.000Z",
+        updatedAt: "2026-12-06T00:00:00.000Z",
+      },
+      document: {
+        id: asDocumentId("doc_daily_1"),
+        spaceId: asSpaceId("spc_daily"),
+        kind: "outline",
+        title: "Daily · 2026-12-06",
+        dailyDate: "2026-12-06",
+        tags: [],
+      },
+      bindings: [],
+      subtasks: [
+        { id: subtask1Id, contentMarkdown: "Check push sequence", contentText: "Check push sequence", checked: true },
+        { id: subtask2Id, contentMarkdown: "Check pull cursor", contentText: "Check pull cursor", checked: false },
+      ],
+    };
+
+    const openedDocs: DocumentId[] = [];
+    const toggledSubtasks: Array<{ id: OutlineNodeId; checked: boolean }> = [];
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/highlights")) {
+        return Promise.resolve(new Response(JSON.stringify({ highlights: [] }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    const handle = await renderWithApp(
+      <TaskDetailDrawer
+        item={item}
+        onOpenChange={() => {}}
+        onOpenDocument={(docId) => openedDocs.push(docId)}
+        onSave={() => {}}
+        onToggleSubtask={(subId, checked) => {
+          toggledSubtasks.push({ id: subId, checked });
+        }}
+        open
+        todayDate="2026-12-06"
+        workspaceDocs={[sourceDoc, linkedDoc]}
+      />,
+      { container: harness.container, client },
+    );
+
+    try {
+      const body = harness.document.body;
+      const provenanceCard = await waitForCondition(
+        () => body.querySelector('[data-testid="task-detail-source-provenance"]'),
+        { label: "source provenance card" },
+      );
+      expect(provenanceCard.textContent).toContain("Protocol Audit Note");
+      expect(provenanceCard.textContent).toContain("Must validate monotonic sequence before pull.");
+
+      const linkedStrip = await waitForCondition(
+        () => body.querySelector('[data-testid="task-detail-linked-docs"]'),
+        { label: "linked docs strip" },
+      );
+      expect(linkedStrip.textContent).toContain("Architecture Spec");
+
+      const jumpBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-source-jump"]')!;
+      const sidePeekLinkedBtn = body.querySelector<HTMLButtonElement>(`[data-testid="task-linked-doc-side-peek-${linkedDoc.id}"]`)!;
+      await act(async () => {
+        jumpBtn.click();
+        sidePeekLinkedBtn.click();
+        await Promise.resolve();
+      });
+      expect(openedDocs).toContain(sourceDoc.id);
+      expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(linkedDoc.id);
+
+      const subtasksSection = await waitForCondition(
+        () => body.querySelector('[data-testid="task-detail-subtasks"]'),
+        { label: "subtasks section" },
+      );
+      expect(subtasksSection.textContent).toContain("1/2");
+      const uncheckedBtn = Array.from(subtasksSection.querySelectorAll<HTMLButtonElement>("button")).find(
+        (btn) => btn.textContent?.includes("Check pull cursor"),
+      )!;
+      await act(async () => {
+        uncheckedBtn.click();
+        await Promise.resolve();
+      });
+      expect(toggledSubtasks).toEqual([{ id: subtask2Id, checked: true }]);
+      expect(subtasksSection.textContent).toContain("2/2");
+    } finally {
+      useWorkspaceShellStore.setState({ sidePeekDocId: null });
       await handle.unmount();
     }
   });

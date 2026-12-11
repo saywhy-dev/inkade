@@ -134,6 +134,7 @@ export interface WorkspaceShellState {
     readonly presetSource?: ShellGardenPresetSource | null | undefined;
   };
   readonly dispatchDialogTarget: DispatchThreadTarget | null;
+  readonly sidePeekDocId: DocumentId | null;
   readonly dailySerendipitySeq: number;
 
   readonly reportedSaveState: InkadeSaveStateChangedPayload;
@@ -176,6 +177,8 @@ export interface WorkspaceShellState {
   readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
   readonly setGardenDialogOpen: (open: boolean) => void;
   readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;
+  readonly openSidePeek: (docId: DocumentId) => void;
+  readonly closeSidePeek: () => void;
   readonly openSplitDocument: (docId: DocumentId) => void;
   readonly triggerDailySerendipity: () => void;
   readonly setReportedSaveState: (payload: InkadeSaveStateChangedPayload) => void;
@@ -225,6 +228,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   spaceDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
+  sidePeekDocId: null,
   dailySerendipitySeq: 0,
 
   reportedSaveState: { state: "saved", leaveLosesWork: false },
@@ -374,6 +378,8 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     })),
 
   openDispatchAdeDialog: (target) => set({ dispatchDialogTarget: target }),
+  openSidePeek: (sidePeekDocId) => set({ sidePeekDocId }),
+  closeSidePeek: () => set({ sidePeekDocId: null }),
 
   openSplitDocument: (docId) => {
     set({ activeRightRail: null });
